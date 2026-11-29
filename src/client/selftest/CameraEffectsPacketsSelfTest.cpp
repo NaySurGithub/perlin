@@ -320,6 +320,18 @@ namespace perlin::selftest {
                         "each received strafe scheme requests a pitch reset, including duplicate values");
                 t.Check(!camera.TakeControlPitchReset(), "a control pitch-reset event is consumed once");
             }
+            for (uint8_t scheme : {0, 1, 2, 3, 4}) {
+                rig.session.InjectIncoming(control.kId, {scheme});
+                t.Equal(camera.ControlScheme(), static_cast<int>(scheme),
+                        "literal scheme updates the active camera controls");
+                t.Equal(camera.TakeControlPitchReset(), scheme == 2 || scheme == 4,
+                        "both strafe schemes and only those schemes request the pitch reset");
+            }
+            rig.session.InjectIncoming(control.kId, {});
+            t.Check(camera.ControlScheme() == 4 && !camera.TakeControlPitchReset(),
+                    "a truncated scheme leaves the current setting and pitch alone");
+            rig.session.InjectIncoming(control.kId, {2});
+            camera.TakeControlPitchReset();
             proto::CameraShakePacket shake;
             shake.action = proto::CameraShakePacketAction::Add;
             shake.type = 1;
