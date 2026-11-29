@@ -350,8 +350,11 @@ namespace perlin {
     }
 
     bool BedrockSession::SendCreditsFinished() {
+        const uint64_t localRuntimeId = runtimeId;
+        if (localRuntimeId == 0)
+            return false;
         ShowCreditsPacket p;
-        p.runtimeEntityId = runtimeId;
+        p.runtimeEntityId = localRuntimeId;
         p.status = 1;
         return Send(p);
     }

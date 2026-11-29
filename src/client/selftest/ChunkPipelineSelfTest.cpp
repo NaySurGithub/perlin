@@ -603,6 +603,54 @@ namespace perlin::selftest {
             check.Check(std::ranges::any_of(cracks, [](const auto& crack) { return crack.x == 112 && crack.y == 0 && crack.z == 0; }),
                         "a crack event observes the preceding queued air-to-solid update");
         }
+        {
+            Rig rig(check, kBedrockProtocol);
+            proto::OpenSignPacket sign;
+            sign.position = {16, 2, 32};
+            sign.isFront = true;
+            BedrockSession::ServerForm form;
+            unsigned replies = 0;
+            rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+
+            auto block = json::Value::MakeObject();
+            block.Set("id", json::Value("Sign"));
+            auto front = json::Value::MakeObject();
+            front.Set("Text", json::Value("front line"));
+            block.Set("FrontText", std::move(front));
+            auto back = json::Value::MakeObject();
+            back.Set("Text", json::Value("back line"));
+            block.Set("BackText", std::move(back));
+            rig.session.BlockEntities().Set(16, 2, 32, block);
+            rig.Send(sign);
+            check.Check(!rig.session.TakeServerForm(form), "OpenSign ignores a sign outside the loaded chunks");
+
+            rig.session.NetLevel().EnsureChunk(1, 2);
+            rig.session.BlockEntities().Remove(16, 2, 32);
+            rig.Send(sign);
+            check.Check(!rig.session.TakeServerForm(form), "OpenSign waits for the sign block entity to exist");
+
+            block.Set("id", json::Value("Chest"));
+            rig.session.BlockEntities().Set(16, 2, 32, block);
+            rig.Send(sign);
+            check.Check(!rig.session.TakeServerForm(form), "OpenSign cannot open a non-sign block entity");
+
+            block.Set("id", json::Value("Sign"));
+            rig.session.BlockEntities().Set(16, 2, 32, block);
+            rig.Send(sign);
+            check.Check(rig.session.TakeServerForm(form) && form.json.find("front line") != std::string::npos &&
+                            form.json.find("back line") == std::string::npos,
+                        "OpenSign selects the ordinary sign's front face");
+
+            block.Set("id", json::Value("HangingSign"));
+            rig.session.BlockEntities().Set(16, 2, 32, block);
+            sign.isFront = false;
+            rig.Send(sign);
+            check.Check(rig.session.TakeServerForm(form) && form.json.find("back line") != std::string::npos &&
+                            form.json.find("front line") == std::string::npos,
+                        "OpenSign selects the hanging sign's back face");
+            check.Equal(replies, 0u, "opening the editor sends no packet before the player edits the sign");
+            rig.session.SetSentTap({});
+        }
         CheckResetDuringDecode(check);
         CheckBarrierPrefixAndStop(check);
         CheckReentrantReaderCancellation(check);
