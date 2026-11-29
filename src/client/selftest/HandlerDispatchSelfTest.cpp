@@ -398,6 +398,27 @@ int HandlerDispatch() {
     NetworkStackLatency();
     MotionPredictionHints();
     AbilityLayers();
+    {
+        BedrockSession session;
+        session.BeginReplayMode("set-player-game-type", 0, kBedrockProtocol);
+        int sent = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++sent; });
+        session.InjectIncoming(proto::SetPlayerGameTypePacket::kId, {0x02});
+        Check(session.GameType() == 0 && !session.MayFly() && !session.Instabuild(),
+              "SetPlayerGameType leaves gameplay untouched before a local player exists");
+
+        session.BeginReplayMode("set-player-game-type", 7, kBedrockProtocol);
+        session.InjectIncoming(proto::SetPlayerGameTypePacket::kId, {0x02});
+        Check(session.GameType() == 1 && session.MayFly() && session.Instabuild(),
+              "SetPlayerGameType changes the local player to creative");
+        session.InjectIncoming(proto::SetPlayerGameTypePacket::kId, {0x02});
+        Check(session.GameType() == 1 && session.MayFly() && session.Instabuild(),
+              "repeating SetPlayerGameType keeps the effective mode and abilities");
+        session.InjectIncoming(proto::SetPlayerGameTypePacket::kId, {0x00});
+        Check(session.GameType() == 0 && !session.MayFly() && !session.Instabuild(),
+              "SetPlayerGameType restores survival capabilities");
+        Check(sent == 0, "SetPlayerGameType sends no immediate packet reply");
+    }
     PlayerAttributeLifecycle();
     {
         const std::array<std::pair<uint8_t, int>, 6> failures{
@@ -587,11 +608,6 @@ int HandlerDispatch() {
         diff.difficulty = 3;
         Inject(session, diff);
         Check(session.World().difficulty == 3, "level handler: set_difficulty applied");
-
-        perlin::proto::SetPlayerGameTypePacket gt;
-        gt.gamemode = static_cast<decltype(gt.gamemode)>(1);
-        Inject(session, gt);
-        Check(session.GameType() == 1, "player-rule handler: set_player_game_type applied");
 
 
 

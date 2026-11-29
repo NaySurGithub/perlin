@@ -92,6 +92,8 @@ namespace perlin {
         });
 
         On<SetPlayerGameTypePacket>([this](const SetPlayerGameTypePacket& p) {
+            if (runtimeId == 0)
+                return;
             gameType = static_cast<int>(p.gamemode);
             int worldGameType;
             {
