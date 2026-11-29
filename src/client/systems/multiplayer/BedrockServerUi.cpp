@@ -319,22 +319,20 @@ namespace perlin {
 
         On<ModalFormRequestPacket>([this](const ModalFormRequestPacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            pendingForms.push_back({p.formId, p.data});
+            pendingForms.push_back({p.formId, p.data, serverFormRevision.load()});
             if (pendingForms.size() > 16)
                 pendingForms.pop_front();
         });
 
         On<ClientboundCloseFormPacket>([this](const ClientboundCloseFormPacket&) {
-            {
-                std::lock_guard<std::mutex> lk(serverUiMutex);
-                pendingForms.clear();
-            }
-            formClosed = true;
+            std::lock_guard lock(serverUiMutex);
+            std::erase_if(pendingForms, [](const ServerForm& form) { return form.serverRevision.has_value(); });
+            ++serverFormRevision;
         });
 
         On<ServerSettingsResponsePacket>([this](const ServerSettingsResponsePacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            pendingForms.push_back({p.formId, p.data});
+            pendingForms.push_back({p.formId, p.data, serverFormRevision.load()});
         });
 
         On<BossEventPacket>([this](const BossEventPacket& p) {
