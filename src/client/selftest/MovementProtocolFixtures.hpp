@@ -1,11 +1,21 @@
 #pragma once
 
 #include "client/systems/player/LocalPlayer.hpp"
+#include "network/ClientIdentity.hpp"
 
 namespace perlin {
     struct MovementProtocolTestAccess {
         static void Initialize(BedrockSession& session) { session.initializedSent = true; }
         static void FinishDimensionChange(BedrockSession& session) { session.FinishDimensionChange(); }
+        static void NetworkSettingsTransport(BedrockSession& session, std::unique_ptr<Transport> transport) {
+            session.replayMode = false;
+            session.identity = std::make_unique<ClientIdentity>();
+            session.net = std::move(transport);
+            session.state = BedrockSession::State::WaitingNetworkSettings;
+        }
+        static void HandleBatch(BedrockSession& session, const std::vector<uint8_t>& bytes) {
+            session.HandleBatch(bytes);
+        }
         static void SetUniqueId(BedrockSession& session, int64_t id) { session.uniqueId = id; }
         static void ResetPlayerState(BedrockSession& session) { session.ResetPlayerState(); }
         static void SetAuthTick(BedrockSession& session, uint64_t tick) { session.authTick = tick; }

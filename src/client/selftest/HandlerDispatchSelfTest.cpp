@@ -5,6 +5,7 @@
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/ItemFixtures.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
+#include "util/VarInt.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -46,6 +47,60 @@ namespace {
             Check(replies.size() == 1 && replies.front() == (protocol == kBedrockProtocol ? echo : nonServer),
                   "latency: one immediate reply preserves timestamp and uses the profile's server flag");
             session.SetSentTap({});
+        }
+    }
+
+    void NetworkSettingsCompression() {
+        using namespace perlin;
+        struct CaptureTransport : Transport {
+            std::vector<std::vector<uint8_t>> sent;
+            NetherNetServerInfo info;
+            void Disconnect() override {}
+            bool SendReliable(const std::vector<uint8_t>& data) override {
+                sent.push_back(data);
+                return true;
+            }
+            bool SendUnreliable(const std::vector<uint8_t>&) override { return false; }
+            bool TryReceive(std::vector<uint8_t>&) override { return false; }
+            bool IsConnected() const override { return true; }
+            std::string LastError() const override { return {}; }
+            const NetherNetServerInfo& Info() const override { return info; }
+        };
+        for (bool compressionHeader : {false, true}) {
+            BedrockSession session;
+            session.BeginReplayMode("network-settings-compression", 0, 2225);
+            auto capture = std::make_unique<CaptureTransport>();
+            auto& transport = *capture;
+            MovementProtocolTestAccess::NetworkSettingsTransport(session, std::move(capture));
+
+            const uint8_t algorithm = compressionHeader ? 0 : 0xff;
+            const uint8_t threshold = compressionHeader ? 0 : 1;
+            MovementProtocolTestAccess::HandleBatch(session, {
+                12, 0x8f, 1, // Frame length and NetworkSettings packet ID.
+                threshold, 0, algorithm, algorithm, 0, 0, 0, 0, 0, 0,
+            });
+            Check(session.GetState() == BedrockSession::State::WaitingPlayStatus && transport.sent.size() == 1,
+                  "network settings: a valid negotiation immediately sends one login");
+            if (transport.sent.size() == 1) {
+                const auto& batch = transport.sent.front();
+                const size_t envelope = compressionHeader ? 1 : 0;
+                if (batch.size() > envelope) {
+                    wire::Reader frame(batch.data() + envelope, batch.size() - envelope);
+                    uint32_t payloadSize = 0, packetId = 0;
+                    Check((!compressionHeader || batch[0] == 0xff) && frame.ReadVarUint32(payloadSize) &&
+                              payloadSize == frame.Remaining() && frame.ReadVarUint32(packetId) &&
+                              packetId == proto::LoginPacket::kId,
+                          "network settings: login uses the negotiated batch framing");
+                } else {
+                    Check(false, "network settings: login has a framed payload");
+                }
+            }
+            std::vector<uint8_t> difficulty{2, 60, 3};
+            if (compressionHeader)
+                difficulty.insert(difficulty.begin(), 0xff);
+            MovementProtocolTestAccess::HandleBatch(session, difficulty);
+            Check(session.World().difficulty == 3,
+                  "network settings: subsequent packets decode with the negotiated batch framing");
         }
     }
 
@@ -370,6 +425,7 @@ namespace {
 namespace perlin::selftest {
 int HandlerDispatch() {
     NetworkStackLatency();
+    NetworkSettingsCompression();
     AbilityLayers();
     PlayerAttributeLifecycle();
     {
