@@ -580,7 +580,7 @@ namespace perlin {
             }
 
 #ifdef __EMSCRIPTEN__
-            const std::string threads = ",\"max_threads\":2";
+            const std::string threads = "\"max_threads\":2";
 #else
             const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
 #ifdef PERLIN_MOBILE
@@ -590,7 +590,7 @@ namespace perlin {
             // meshing is not starved while the world loads.
             const unsigned genThreads = std::max(2u, cores / 2);
 #endif
-            const std::string threads = ",\"max_threads\":" + std::to_string(genThreads);
+            const std::string threads = "\"max_threads\":" + std::to_string(genThreads);
 #endif
             std::string extra;
             if (seed)
@@ -613,8 +613,10 @@ namespace perlin {
                 }
                 return out + "\"";
             };
+            // Render distance is negotiated by RequestChunkRadius, not fixed when the world opens.
+            // An explicit server.properties maximum (or max_view_distance in extraConfig) still applies.
             const std::string config =
-                "{\"view_distance\":" + std::to_string(std::clamp(options.renderDistance, 2, 128)) + threads + extra +
+                "{" + threads + extra +
                 ",\"block_data_dir\":" + quoted(dir) + ",\"vanilla_pack_dir\":" + quoted(packDir) + "}";
             // Perlite sets up on its own thread (pack download, world load) while the loading screen shows
             // its progress; the loopback transport waits for it on the connect thread.

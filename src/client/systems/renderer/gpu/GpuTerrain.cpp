@@ -1,3 +1,4 @@
+#include "world/level/chunk/ViewDistance.hpp"
 #include "client/systems/renderer/gpu/GpuTerrain.hpp"
 
 #include "util/Env.hpp"
@@ -953,8 +954,7 @@ namespace perlin::gpu {
             if (r.bucket == ~0u)
                 continue;
             if (!(r.flags & kFlagLod) && in.cullRadius > 0) {
-                const int dx = r.chunkX - camX, dz = r.chunkZ - camZ, reach = in.cullRadius + 1;
-                if (std::abs(dx) > in.cullRadius || std::abs(dz) > in.cullRadius || dx * dx + dz * dz > reach * reach)
+                if (!InJavaViewDistance(camX, camZ, r.chunkX, r.chunkZ, in.cullRadius))
                     continue;
             }
             if (in.caveCulling && r.caveSlot < bySlot.size() && r.caveBit < 32 && !(bySlot[r.caveSlot] & (1u << r.caveBit)))

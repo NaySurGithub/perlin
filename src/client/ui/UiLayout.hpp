@@ -3,6 +3,7 @@
 #include "client/ui/JsonUi.hpp"
 #include "client/ui/UiTextureMeta.hpp"
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <memory>
@@ -39,7 +40,8 @@ namespace perlin::ui {
             uint64_t seen = 0;
             bool finished = false;
             std::string destroyName, transitionEvent;
-            double lastTick = 0, stepElapsed = 0, activation = 0;
+            double lastTick = 0, stepElapsed = 0, activation = 0, transitionUntil = 0;
+            std::string ownerKey;
             size_t step = 0;
             bool started = false;
             uint64_t playSerial = 0, resetSerial = 0;
@@ -61,11 +63,21 @@ namespace perlin::ui {
         std::string rootKey;
         std::unordered_set<std::string> destroyed;
         std::unordered_set<std::string> destroyedSeen;
-        bool TransitionActive(const std::string& event) const {
+        double TransitionRemaining(const std::string& event) const {
+            const auto serial = eventSerials.find(event);
+            if (serial == eventSerials.end()) return 0;
+            if (event == "screen.exit_pop") {
+                const auto end = eventSerials.find("screen.exit_end");
+                if (end != eventSerials.end() && end->second > serial->second) return 0;
+            }
+            double remaining = 0;
             for (const auto& [key, rec] : recs)
-                if (rec.transitionEvent == event && rec.started && !rec.finished && rec.seen == epoch) return true;
-            return false;
+                if (rec.transitionEvent == event && rec.playSerial == serial->second &&
+                    rec.started && !rec.finished && rec.seen == epoch)
+                    remaining = std::max(remaining, rec.transitionUntil - now);
+            return remaining;
         }
+        bool TransitionActive(const std::string& event) const { return TransitionRemaining(event) > 0; }
         void Fire(const std::string& name) {
             if (name.empty()) return;
             events[name] = now;
@@ -102,6 +114,7 @@ namespace perlin::ui {
         float scrollTrackTop = 0, scrollTrackHeight = 0, scrollMax = 0;
         int layer = 0;
         float alpha = 1.0f;
+        float descendantAlpha = 1.0f;
         std::string collection;
         int index = -1;
         int rawChatIndex = -1;

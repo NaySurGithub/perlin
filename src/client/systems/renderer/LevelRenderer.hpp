@@ -9,6 +9,7 @@
 #include "client/systems/blocks/BlockLibrary.hpp"
 #include "util/ThreadPool.hpp"
 #include "world/level/Level.hpp"
+#include "world/level/chunk/ViewDistance.hpp"
 
 #include <cmath>
 #include <atomic>
@@ -86,9 +87,7 @@ namespace perlin {
 
         void SetServerRadius(int chunks) { serverRadius = chunks; }
         int EffectiveDistance() const {
-            int base = options.renderDistance;
-            if (serverRadius > 0)
-                base = std::min(base, std::max(2, serverRadius));
+            const int base = EffectiveViewDistance(options.renderDistance, serverRadius);
             if (base <= 8)
                 return base;
             return std::max(8, static_cast<int>(std::lround(static_cast<double>(base) * distanceScale)));
@@ -207,7 +206,7 @@ namespace perlin {
         std::vector<Pending> queue;
         size_t queueHead = 0;
         std::chrono::steady_clock::time_point queueBuilt{};
-        int queueCamX = 0x7fffffff, queueCamZ = 0;
+        int queueCamX = 0x7fffffff, queueCamZ = 0, queueRadius = -1;
         int serverRadius = 0;
         uint64_t remapSeen = 0;
         bool cullLeavesApplied = false;

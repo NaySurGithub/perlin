@@ -466,8 +466,8 @@ namespace perlin::worldview {
                 if (!pick.tile)
                     return false;
                 const bool untinted = !pick.tintable || pHas("cherry_leaves") || pHas("azalea") ||
-                                      pHas("pale_oak_leaves") || pHas("leaf_litter");
-                const bool foliageLike = !untinted && (pHas("leaves") || pHas("vine"));
+                                      pHas("pale_oak_leaves");
+                const bool foliageLike = !untinted && (pHas("leaves") || pHas("vine") || pHas("leaf_litter"));
                 const bool grassLike = !untinted && (pHas("grass") || pHas("fern") || pHas("sugar_cane"));
                 out.tile = pick.tile;
                 out.tint =
@@ -482,17 +482,17 @@ namespace perlin::worldview {
                     const BiomeTints& tints = levelRenderer->Tints();
                     const std::string name = blockPalette.Name(id);
                     const auto has = [&](const char* part) { return name.contains(part); };
-                    if (has("birch_leaves")) {
-                        const auto c = tints.MapAverage("birch");
+                    const auto kind = JavaFoliageKind(name);
+                    if (kind == FoliageTintKind::Birch || kind == FoliageTintKind::Evergreen ||
+                        kind == FoliageTintKind::Untinted) {
+                        const auto c = tints.FoliageFor(kind, "minecraft:plains");
                         out.tint = {c[0], c[1], c[2]};
-                    } else if (has("spruce_leaves")) {
-                        const auto c = tints.MapAverage("evergreen");
-                        out.tint = {c[0], c[1], c[2]};
-                    } else if (has("leaves") || has("vine")) {
+                    } else if (kind == FoliageTintKind::Biome || kind == FoliageTintKind::Dry ||
+                               (kind == FoliageTintKind::Other && (has("leaves") || has("vine")))) {
                         glm::vec3 sum(0.0f);
                         for (int dz = -2; dz <= 2; dz++)
                             for (int dx = -2; dx <= 2; dx++) {
-                                const auto c = tints.Foliage(
+                                const auto c = tints.FoliageFor(kind == FoliageTintKind::Dry ? kind : FoliageTintKind::Biome,
                                     tints.NameForId(particleLevel->GetBiome(bx + dx, by, bz + dz)));
                                 sum += glm::vec3(c[0], c[1], c[2]);
                             }

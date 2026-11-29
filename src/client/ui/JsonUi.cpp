@@ -674,7 +674,9 @@ namespace perlin::ui {
                             else
                                 MergeChildren(childList, member.second, layer.ns);
                         } else if (k == "bindings") {
-
+                            // Like controls, bindings is a whole-property override.
+                            // An explicit empty list removes inherited bindings.
+                            bindingList.clear();
                             const json::Value* list = &member.second;
                             if (list->IsString() && !list->string.empty() && list->string[0] == '$')
                                 list = &substitutedLists.emplace_back(

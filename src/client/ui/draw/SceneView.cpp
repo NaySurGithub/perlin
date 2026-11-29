@@ -107,7 +107,7 @@ namespace perlin::ui::draw {
             Atomize(runs, s, atoms);
             std::vector<Line> lines(1);
             const auto push = [&](Line& line, const std::string& text, const SceneRun* run, bool block, float boxW, float measured = -1.0f) {
-                float w = measured >= 0 ? measured : static_cast<float>(StringWidth(RunFace(s, run), text));
+                float w = measured >= 0 ? measured : ExactStringWidth(RunFace(s, run), text);
                 if (block && boxW >= 0)
                     w = boxW;
                 Frag f;
@@ -137,7 +137,7 @@ namespace perlin::ui::draw {
                     push(line, a.text, a.run, false, -1);
                     continue;
                 }
-                const float w = static_cast<float>(StringWidth(RunFace(s, a.run), a.text));
+                const float w = ExactStringWidth(RunFace(s, a.run), a.text);
                 if (wrap && !line.frags.empty() && line.width + w > width + 1.5f) {
                     while (!line.frags.empty() && line.frags.back().text == " " && !s.pre) {
                         line.width -= line.frags.back().w;
@@ -527,13 +527,22 @@ namespace perlin::ui::draw {
                     for (const Line& l : lines)
                         blockW = std::max(blockW, l.width);
                 float top = c.ay + offY;
+                // JSON UI labels are measured as a text block. Respect their fixed
+                // height, and count line padding only between successive lines.
+                // Otherwise a 10px box containing a 9px line sits visibly high.
+                const bool explicitLabel = c.n->kind == SceneNode::Text;
+                const float baselineLine = explicitLabel ? m.line : s.line;
+                if (explicitLabel && !lines.empty()) {
+                    const float blockH = m.line + s.line * static_cast<float>(lines.size() - 1);
+                    top += std::max(0.0f, (c.h - blockH) * .5f);
+                }
                 for (const Line& line : lines) {
                     float x = c.ax + offX;
                     if (s.align == 1)
                         x += (blockW - line.width) * 0.5f;
                     else if (s.align == 2)
                         x += blockW - line.width;
-                    const float baseline = top + (s.line - (m.ascent + m.descent)) * 0.5f + m.ascent;
+                    const float baseline = top + (baselineLine - (m.ascent + m.descent)) * 0.5f + m.ascent;
                     for (const Frag& f : line.frags) {
                         const SceneRun* run = f.run;
                         const Face face = RunFace(s, run);

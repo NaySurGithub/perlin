@@ -76,6 +76,35 @@ int main() {
     constraints->children.push_back(std::move(constraint));
     auto sized = EvaluateTree(*constraints,data,svc,320,180);
     CHECK(eq(sized->kids[0]->w,80) && eq(sized->kids[0]->h,20));
+    auto dependent = Make("dependent", "screen", "{}");
+    dependent->children.push_back(Make("square", "panel", R"({"size":["100%","100%x"],"max_size":[100,0]})"));
+    dependent->children.push_back(Make("inverse", "panel", R"({"size":["200%y",80],"max_size":[0,30]})"));
+    auto dependentTree = EvaluateTree(*dependent,data,svc,320,180);
+    CHECK(eq(dependentTree->kids[0]->w,100) && eq(dependentTree->kids[0]->h,100));
+    CHECK(eq(dependentTree->kids[1]->w,60) && eq(dependentTree->kids[1]->h,30));
+    auto remaining = Make("remaining", "screen", "{}");
+    auto siblings = Make("siblings", "stack_panel", R"({"size":[100,100],"orientation":"vertical"})");
+    siblings->children.push_back(Make("fixed", "panel", R"({"size":[20,20]})"));
+    siblings->children.push_back(Make("same", "panel", R"({"size":[20,"100%sm"]})"));
+    siblings->children.push_back(Make("fill", "panel", R"({"size":[20,"fill"]})"));
+    remaining->children.push_back(std::move(siblings));
+    auto priority = Make("priority", "stack_panel", R"({"size":[100,40],"use_priority":true})");
+    priority->children.push_back(Make("first", "panel", R"({"size":[20,30],"priority":1})"));
+    priority->children.push_back(Make("second", "panel", R"({"size":[20,30],"priority":2})"));
+    remaining->children.push_back(std::move(priority));
+    auto rem = EvaluateTree(*remaining,data,svc,320,180);
+    CHECK(eq(rem->kids[0]->kids[1]->h,20) && eq(rem->kids[0]->kids[2]->h,60));
+    CHECK(rem->kids[1]->kids[0]->visible && !rem->kids[1]->kids[1]->visible);
+    auto ignored = Make("ignored", "panel", "{}");
+    json::Value ignoredBinding; std::string ignoredError;
+    CHECK(json::Value::Parse(R"UI({"ignored":"(not #shown)","binding_name":"#live","binding_name_override":"#number"})UI", ignoredBinding, ignoredError));
+    ignored->bindings.push_back(ignoredBinding);
+    auto ignoredTree = EvaluateTree(*ignored,data,svc,320,180);
+    CHECK(ignoredTree->bag.Find("#number") && ignoredTree->bag.Find("#number")->NumberOr(0)==10);
+    data.shown=false;
+    ignoredTree = EvaluateTree(*ignored,data,svc,320,180);
+    CHECK(!ignoredTree->bag.Find("#number"));
+    data.shown=true;
     // A single lazy factory wrapper contains explicitly indexed children. All
     // three must read different rows, with source-control names scoped to each card.
     auto lazy = Make("lazy", "panel", R"({"factory":{"name":"rows","max_children_size":1}})");
@@ -190,6 +219,39 @@ int main() {
     host.Fire("screen.exit_pop"); result=EvaluateTree(*transition,data,svc,320,180); CHECK(host.TransitionActive("screen.exit_pop"));
     host.now=.4; result=EvaluateTree(*transition,data,svc,320,180); CHECK(eq(result->alpha,.5));
     host.now=.6; result=EvaluateTree(*transition,data,svc,320,180); CHECK(eq(result->alpha,0) && !host.TransitionActive("screen.exit_pop"));
+    // A propagated window fade survives intermediate layout-only panels.
+    auto fadeRoot=Make("fade","screen",R"({"alpha":0.5,"propagate_alpha":true})");
+    auto branch=Make("branch","panel",R"({"alpha":0.4})");
+    auto branchChild=Make("child","panel",R"({"alpha":0.5,"propagate_alpha":true})");
+    branchChild->children.push_back(Make("ink","label",R"({"text":"test"})"));
+    branch->children.push_back(std::move(branchChild));
+    fadeRoot->children.push_back(std::move(branch));
+    host=AnimHost{}; result=EvaluateTree(*fadeRoot,data,svc,320,180);
+    CHECK(eq(result->kids[0]->alpha,.2f));
+    CHECK(eq(result->kids[0]->kids[0]->alpha,.25f));
+    CHECK(eq(result->kids[0]->kids[0]->kids[0]->alpha,.25f));
+    // Match the authored hold (180ms) + tail (50ms), not a two-second timeout.
+    auto hold=Make("hold","screen",R"({"anims":[{"anim_type":"alpha","from":1,"to":1,"duration":0.18,"play_event":"screen.exit_pop","next":{"anim_type":"alpha","from":1,"to":0,"duration":0.05,"end_event":"screen.exit_end"}}],"propagate_alpha":true})");
+    auto content=Make("content","panel",R"({"anims":[{"anim_type":"alpha","from":1,"to":0,"duration":0.18,"play_event":"screen.exit_pop"}],"propagate_alpha":true})");
+    auto nesting=Make("nested","panel","{}");
+    nesting->children.push_back(Make("card","image",R"({"texture":"card"})"));
+    content->children.push_back(std::move(nesting)); hold->children.push_back(std::move(content));
+    host=AnimHost{}; result=EvaluateTree(*hold,data,svc,320,180);
+    host.now=1; host.Fire("screen.exit_pop"); result=EvaluateTree(*hold,data,svc,320,180);
+    CHECK(eq(host.TransitionRemaining("screen.exit_pop"),.23));
+    host.now=1.09; result=EvaluateTree(*hold,data,svc,320,180);
+    CHECK(eq(result->kids[0]->kids[0]->kids[0]->alpha,.5));
+    host.now=1.181; result=EvaluateTree(*hold,data,svc,320,180);
+    CHECK(eq(result->kids[0]->kids[0]->kids[0]->alpha,0));
+    CHECK(host.TransitionActive("screen.exit_pop"));
+    host.now=1.231; result=EvaluateTree(*hold,data,svc,320,180);
+    CHECK(!host.TransitionActive("screen.exit_pop") && host.events.contains("screen.exit_end"));
+    // Unanimated and invisible forms cannot create a ghost layer.
+    auto quiet=Make("quiet","screen","{}");
+    quiet->children.push_back(Make("invisible","panel",R"({"visible":false,"anims":[{"anim_type":"alpha","from":1,"to":0,"duration":10,"play_event":"screen.exit_pop"}]})"));
+    host=AnimHost{}; result=EvaluateTree(*quiet,data,svc,320,180);
+    host.Fire("screen.exit_pop"); result=EvaluateTree(*quiet,data,svc,320,180);
+    CHECK(!host.TransitionActive("screen.exit_pop"));
     std::vector<json::Value> chatRules;
     CHECK(json::Value::Parse(R"json({"binding_type":"view","source_property_name":"(('%.6s' * #text) = 'swhud.')","target_property_name":"#is_card"})json",binding,error)); chatRules.push_back(binding);
     CHECK(json::Value::Parse(R"json({"binding_type":"view","source_property_name":"(not #is_card)","target_property_name":"#visible"})json",binding,error)); chatRules.push_back(binding);

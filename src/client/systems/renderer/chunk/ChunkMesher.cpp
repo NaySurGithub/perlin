@@ -1092,6 +1092,15 @@ namespace perlin {
                     return {c[0], c[1], c[2], 1};
                 }
             }
+            if (app && (TexHas(tex, "leaf") || TexHas(tex, "leaves") || TexHas(tex, "vine") ||
+                        TexHas(app->texTop, "leaves") || TexHas(app->texTop, "leaf"))) {
+                const auto kind = JavaFoliageKind(BlockPalette::Instance().Name(blk.id));
+                if (kind != FoliageTintKind::Other) {
+                    const auto c = haveTints ? tints->FoliageFor(kind, biomeName) :
+                        JavaFoliageFallback(kind, biomeName);
+                    return {c[0], c[1], c[2], 1};
+                }
+            }
             if (!haveTints || !app)
                 return {app ? app->tintR : 1, app ? app->tintG : 1, app ? app->tintB : 1, 0};
             if (IsWaterTex(tex)) {
@@ -1113,15 +1122,9 @@ namespace perlin {
             }
             if (TexHas(tex, "leaves") || TexHas(tex, "leaf")) {
                 if (TexHas(tex, "birch"))
-                    return {tints->MapAverage("birch")[0], tints->MapAverage("birch")[1],
-                            tints->MapAverage("birch")[2], 1};
+                    { const auto c = TintRgb(kJavaBirch); return {c[0], c[1], c[2], 1}; }
                 if (TexHas(tex, "spruce") || TexHas(tex, "evergreen"))
-                    return {tints->MapAverage("evergreen")[0], tints->MapAverage("evergreen")[1],
-                            tints->MapAverage("evergreen")[2], 1};
-                if (TexHas(tex, "mangrove"))
-                    return {tints->MapAverage("mangrove_swamp_foliage")[0],
-                            tints->MapAverage("mangrove_swamp_foliage")[1],
-                            tints->MapAverage("mangrove_swamp_foliage")[2], 1};
+                    { const auto c = TintRgb(kJavaEvergreen); return {c[0], c[1], c[2], 1}; }
                 auto c = tints->Foliage(biomeName);
                 return {c[0], c[1], c[2], 1};
             }

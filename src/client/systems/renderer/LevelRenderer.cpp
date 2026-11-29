@@ -1,3 +1,4 @@
+#include "world/level/chunk/ViewDistance.hpp"
 #include <cstdio>
 #include "util/Env.hpp"
 #include "util/ThreadPool.hpp"
@@ -571,14 +572,15 @@ namespace perlin {
         const uint64_t now = Level::NowMs();
         queue.clear();
         queueHead = 0;
-        const int meshRadius = std::max(2, EffectiveDistance()) + 1;
+        const int meshRadius = EffectiveDistance();
+        queueRadius = meshRadius;
         const int camChunkX = static_cast<int>(std::floor(camX / 16.0f)),
                   camChunkZ = static_cast<int>(std::floor(camZ / 16.0f));
         queueCamX = camChunkX;
         queueCamZ = camChunkZ;
         for (const auto& [pos, key] : wantKey) {
-            const int ax = std::abs(pos.x - camChunkX), az = std::abs(pos.z - camChunkZ);
-            if (std::max(ax, az) > meshRadius)
+            // Keep the same one-column prefetch ring Java uses for tracking.
+            if (!InJavaViewDistance(camChunkX, camChunkZ, pos.x, pos.z, meshRadius, 2))
                 continue;
             if (inFlight.contains(pos))
                 continue;
@@ -639,7 +641,7 @@ namespace perlin {
                   camChunkZ = static_cast<int>(std::floor(camZ / 16.0f));
         const bool moved = camChunkX != queueCamX || camChunkZ != queueCamZ;
         const bool small = wantKey.size() < 4096;
-        if (queueForce && (small || sinceBuild > 40.0) || (drained && sinceBuild > (small ? 0.0 : 25.0)) ||
+        if (queueRadius != EffectiveDistance() || (queueForce && (small || sinceBuild > 40.0)) || (drained && sinceBuild > (small ? 0.0 : 25.0)) ||
             (moved && sinceBuild > (small ? 0.0 : 120.0)) || sinceBuild > (small ? 60.0 : 250.0))
             RebuildQueue(camX, camZ, frustum);
         if (queueHead >= queue.size())
@@ -750,7 +752,7 @@ namespace perlin {
         int total = 0, visible = 0, settled = 0;
         for (int dz = -radius; dz <= radius; dz++)
             for (int dx = -radius; dx <= radius; dx++) {
-                if (dx * dx + dz * dz > radius * radius)
+                if (!InJavaViewDistance(0, 0, dx, dz, radius))
                     continue;
                 const ChunkPos p{ccx + dx, ccz + dz};
                 total++;
@@ -790,7 +792,7 @@ namespace perlin {
             for (int dz = -radius; dz <= radius; dz++)
                 for (int dx = -radius; dx <= radius; dx++) {
                     const ChunkPos p{ccx + dx, ccz + dz};
-                    if (dx * dx + dz * dz > radius * radius || shown.contains(p) || inFlight.contains(p))
+                    if (!InJavaViewDistance(0, 0, dx, dz, radius) || shown.contains(p) || inFlight.contains(p))
                         continue;
                     const auto self = info.find(p);
                     if (self == info.end()) {
@@ -905,7 +907,7 @@ namespace perlin {
     }
 
     void LevelRenderer::Render(const Frustum& frustum, float camX, float camZ) {
-        context.SetChunkCullRadius(std::max(2, EffectiveDistance()));
+        context.SetChunkCullRadius(EffectiveDistance());
         context.DrawChunkMeshes(frustum, camX, camZ);
     }
 

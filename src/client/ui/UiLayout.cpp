@@ -350,8 +350,8 @@ namespace perlin::ui {
 
             std::unique_ptr<LNode> Instantiate(const Node& node,
                                                const std::vector<Collection>& outerCollections,
-                                               const Vars* factoryVars, int parentLayer, float parentAlpha,
-                                               bool propagateAlpha, bool parentEnabled = true, bool parentVisible = true,
+                                               const Vars* factoryVars, int parentLayer, float inheritedAlpha,
+                                               bool parentEnabled = true, bool parentVisible = true,
                                                const char* runtimeName = nullptr) {
                 auto n = std::make_unique<LNode>();
                 n->src = &node;
@@ -482,10 +482,12 @@ namespace perlin::ui {
                 }
                 if (const json::Value* a = n->bag.Find("#alpha"); a && a->IsNumber())
                     alpha = static_cast<float>(a->number);
-                n->alpha = propagateAlpha ? alpha * parentAlpha : alpha;
+                alpha = std::clamp(alpha, 0.0f, 1.0f);
+                n->alpha = inheritedAlpha * alpha;
                 const bool propagate =
                     n->Bool("propagate_alpha", false) ||
                     (n->bag.Find("#propagateAlpha") && Truthy(*n->bag.Find("#propagateAlpha")));
+                n->descendantAlpha = inheritedAlpha * (propagate ? alpha : 1.0f);
 
                 if (n->type == "label") {
                     n->text = ResolveText(*n, vars);
@@ -507,7 +509,7 @@ namespace perlin::ui {
                 });
                 if (!ordered) {
                     for (const auto& child : node.children)
-                        addKid(Instantiate(*child, collections, factoryVars, n->layer, n->alpha, propagate,
+                        addKid(Instantiate(*child, collections, factoryVars, n->layer, n->descendantAlpha,
                                            n->enabled, parentVisible && n->visible));
                 } else {
                 std::vector<std::unique_ptr<LNode>> built(childCount);
@@ -524,8 +526,7 @@ namespace perlin::ui {
                         if (found != childNames.end() && found->second != i && !marks[found->second])
                             self(self, found->second);
                     }
-                    built[i] = Instantiate(*node.children[i], collections, factoryVars, n->layer, n->alpha,
-                                           propagate, n->enabled, parentVisible && n->visible);
+                    built[i] = Instantiate(*node.children[i], collections, factoryVars, n->layer, n->descendantAlpha, n->enabled, parentVisible && n->visible);
                     marks[i] = 2;
                 };
                 for (size_t i = 0; i < childCount; ++i) buildChild(buildChild, i);
@@ -577,8 +578,7 @@ namespace perlin::ui {
                         std::vector<Collection> inner = collections;
                         if (!collection.empty())
                             inner.push_back({collection, i});
-                        addKid(Instantiate(*node.gridTemplate, inner, factoryVars, n->layer, n->alpha,
-                                           propagate, n->enabled, parentVisible && n->visible));
+                        addKid(Instantiate(*node.gridTemplate, inner, factoryVars, n->layer, n->descendantAlpha, n->enabled, parentVisible && n->visible));
                     }
                 }
                 if (!node.factoryControls.empty()) {
@@ -615,7 +615,7 @@ namespace perlin::ui {
                             auto tmpl = compile(node.factoryControls.front());
                             if (!tmpl) break;
                             auto kid = Instantiate(*tmpl, inner, factoryVars,
-                                                   n->layer, n->alpha, propagate, n->enabled, parentVisible && n->visible);
+                                                   n->layer, n->descendantAlpha, n->enabled, parentVisible && n->visible);
                             if (kid) {
                                 kid->fromFactory = true;
                                 ++generated;
@@ -637,7 +637,7 @@ namespace perlin::ui {
                                         auto tmpl = compile(entry);
                                         if (!tmpl) break;
                                         auto kid = Instantiate(*tmpl, inner, factoryVars, n->layer,
-                                                               n->alpha, propagate, n->enabled, parentVisible && n->visible);
+                                                               n->descendantAlpha, n->enabled, parentVisible && n->visible);
                                         if (kid) {
                                             kid->fromFactory = true;
                                             ++generated;
@@ -661,8 +661,7 @@ namespace perlin::ui {
                                         combined.insert_or_assign(key, val);
                                     auto tmpl = compile(entry);
                                     if (!tmpl) break;
-                                    auto kid = Instantiate(*tmpl, inner, &combined, n->layer, n->alpha,
-                                                           propagate, n->enabled, parentVisible && n->visible,
+                                    auto kid = Instantiate(*tmpl, inner, &combined, n->layer, n->descendantAlpha, n->enabled, parentVisible && n->visible,
                                                            name == "chat_item_factory" ? "chat_grid_item" : nullptr);
                                     if (kid) {
                                         kid->fromFactory = true;
@@ -716,9 +715,11 @@ namespace perlin::ui {
                     ch.defaultValue = ph;
                     for (int pass = 0; pass < 2; ++pass) {
                         cw.parentX = w; cw.parentY = h;
-                        if (!Known(w)) EvalDim(wd, cw, w);
+                        if (!Known(w) && EvalDim(wd, cw, w) && !viewport)
+                            ClampSize(n, pw, ph, w, h, 0);
                         ch.parentX = w; ch.parentY = h;
-                        if (!Known(h)) EvalDim(hd, ch, h);
+                        if (!Known(h) && EvalDim(hd, ch, h) && !viewport)
+                            ClampSize(n, pw, ph, w, h, 1);
                     }
                 };
                 resolve();
@@ -800,12 +801,18 @@ namespace perlin::ui {
                         cw.parentX = w; cw.parentY = h;
                         if (!Known(w) || needsChildrenW) {
                             float t = kUnknown;
-                            if (EvalDim(wd, cw, t)) w = t;
+                            if (EvalDim(wd, cw, t)) {
+                                w = t;
+                                if (!viewport) ClampSize(n, pw, ph, w, h, 0);
+                            }
                         }
                         ch.parentX = w; ch.parentY = h;
                         if (!Known(h) || needsChildrenH) {
                             float t = kUnknown;
-                            if (EvalDim(hd, ch, t)) h = t;
+                            if (EvalDim(hd, ch, t)) {
+                                h = t;
+                                if (!viewport) ClampSize(n, pw, ph, w, h, 1);
+                            }
                         }
                     }
                 }
@@ -817,7 +824,25 @@ namespace perlin::ui {
                     w = std::max(w, sibW);
                 if (inheritH && Known(sibH))
                     h = std::max(h, sibH);
-                if (!viewport) ClampSize(n, pw, ph, w, h);
+                if (!viewport) {
+                    ClampSize(n, pw, ph, w, h);
+                    // If an independently resolved dimension was constrained after
+                    // measuring its content or siblings, recompute its dependent
+                    // own-axis rule from the final size rather than the old size.
+                    if (UsesKind(hd, Term::PctX) && !UsesKind(wd, Term::PctY) && !needsChildrenH) {
+                        DimContext c;
+                        c.parent = ph; c.parentX = w; c.parentY = h; c.fill = fillH;
+                        c.sibling = sibH; c.intrinsic = intrinsicH; c.defaultValue = ph;
+                        float t = kUnknown;
+                        if (EvalDim(hd, c, t)) { h = t; ClampSize(n, pw, ph, w, h, 1); }
+                    } else if (UsesKind(wd, Term::PctY) && !UsesKind(hd, Term::PctX) && !needsChildrenW) {
+                        DimContext c;
+                        c.parent = pw; c.parentX = w; c.parentY = h; c.fill = fillW;
+                        c.sibling = sibW; c.intrinsic = intrinsicW; c.defaultValue = pw;
+                        float t = kUnknown;
+                        if (EvalDim(wd, c, t)) { w = t; ClampSize(n, pw, ph, w, h, 0); }
+                    }
+                }
                 n.w = std::isfinite(w) ? std::max(0.0f, w) : 0.0f;
                 n.h = std::isfinite(h) ? std::max(0.0f, h) : 0.0f;
 
@@ -843,7 +868,29 @@ namespace perlin::ui {
                         live.push_back(k.get());
                 if (n.type == "stack_panel") {
                     const bool vertical = StackVertical(n);
-
+                    if (n.Bool("use_priority", false)) {
+                        const float available = vertical ? n.h : n.w;
+                        float required = 0;
+                        for (const LNode* k : live)
+                            if (k->Str("priority_rule") != "show_when_controls_are_hidden")
+                                required += vertical ? k->h : k->w;
+                        if (required <= available) {
+                            for (LNode* k : live)
+                                if (k->Str("priority_rule") == "show_when_controls_are_hidden") k->visible = false;
+                        } else if (available > 0) {
+                            auto ordered = live;
+                            std::stable_sort(ordered.begin(), ordered.end(), [](const LNode* a, const LNode* b) {
+                                return a->Num("priority", 0) < b->Num("priority", 0);
+                            });
+                            float remaining = available;
+                            for (LNode* k : ordered) {
+                                const float extent = vertical ? k->h : k->w;
+                                if (k->Num("priority", 0) <= 0 || extent <= remaining) remaining -= extent;
+                                else k->visible = false;
+                            }
+                        }
+                        std::erase_if(live, [](const LNode* k) { return !k->visible; });
+                    }
                     const bool childAnchors = n.Bool("use_child_anchors", false);
                     float cursor = 0;
                     for (LNode* k : live) {
@@ -1065,7 +1112,13 @@ namespace perlin::ui {
                 for (int pass = 0; pass == 0 || (pass == 1 && hasGated); ++pass) {
                 for (size_t bi = 0; bi < n.src->bindings.size(); ++bi) {
                     const auto& b = n.src->bindings[bi];
-                    if (!b.IsObject() || (b.Find("ignored") && Truthy(*b.Find("ignored")))) continue;
+                    if (!b.IsObject()) continue;
+                    // An authored expression is not itself a true boolean. Resolve it
+                    // against this instance before deciding whether to skip the binding.
+                    if (const auto* ignored = b.Find("ignored")) {
+                        const auto flag = ResolveValue(n, *ignored, vars);
+                        if ((flag.IsBool() || flag.IsNumber()) && Truthy(flag)) continue;
+                    }
                     const std::string condition = b.Find("binding_condition") ? b.Find("binding_condition")->StringOr("always") : "always";
                     if (condition == "none") continue;
                     const bool gated = condition == "visible" || condition == "always_when_visible" || condition == "visibility_changed";
@@ -1236,7 +1289,7 @@ namespace perlin::ui {
             void ResolveProps(LNode& n, const Vars* vars, bool dynamicOnly = false) {
                 if (!dynamicOnly) n.p.object.reserve(n.src->props.object.size());
                 for (const auto& [key, v] : n.src->props.object) {
-                    if (key == "controls" || key == "bindings" || key == "anims") continue;
+                    if (key == "controls" || key == "bindings") continue;
                     // On the second dependency pass only dynamic properties need refreshing.
                     const bool dynamic = Dynamic(v);
                     if (dynamicOnly && !dynamic) continue;
@@ -1342,6 +1395,7 @@ namespace perlin::ui {
                     rec.start = rec.lastTick = rec.activation = host->now - (n ? std::max(0.0, n->initialAnimationAge) : 0.0);
                 }
                 rec.seen = host->epoch;
+                if (n) rec.ownerKey = n->instanceKey;
                 double delta = std::max(0.0, host->now - rec.lastTick);
                 rec.lastTick = host->now;
                 auto eventSerial = [&](const std::string& name) -> uint64_t {
@@ -1397,7 +1451,17 @@ namespace perlin::ui {
                             // first evaluation; later chain links cannot use stale events.
                             if (rec.step != 0 && eventTime < rec.activation) break;
                             rec.playSerial = serial;
-                            if (gate.starts_with("screen.")) rec.transitionEvent = gate;
+                            if (gate.starts_with("screen.")) {
+                                rec.transitionEvent = gate;
+                                // A screen event owns one finite traversal of its chain, not
+                                // unrelated decorative loops or a later event-gated step.
+                                double duration = 0;
+                                for (size_t i = rec.step; i < chain.size(); ++i) {
+                                    if (i != rec.step && !str(chain[i].def, "play_event").empty()) break;
+                                    duration += chain[i].duration;
+                                }
+                                rec.transitionUntil = eventTime + duration;
+                            }
                             delta = std::min(delta, std::max(0.0, host->now - eventTime));
                         }
                         rec.started = true;
@@ -1489,7 +1553,7 @@ namespace perlin::ui {
                         out.insert_or_assign(prop, std::move(value));
                     }
                 };
-                if (const auto* list=n.src->props.Find("anims"); list && list->IsArray())
+                if (const auto* list=n.Get("anims"); list && list->IsArray())
                     for (size_t i=0;i<list->array.size();++i) run(list->array[i],"anims:"+std::to_string(i));
                 for (const char* key : {"alpha","offset","size","uv","color","clip_ratio"})
                     if (const auto* v=n.Get(key)) run(*v,key);
@@ -1708,12 +1772,14 @@ namespace perlin::ui {
                     width = std::max(width, measure(l));
             }
 
-            void ClampSize(const LNode& n, float pw, float ph, float& w, float& h) const {
+            void ClampSize(const LNode& n, float pw, float ph, float& w, float& h, int onlyAxis = -1) const {
                 auto limit = [&](const char* key, bool isMax) {
                     const json::Value* v = n.Get(key);
                     if (!v || !v->IsArray() || v->array.size() < 2)
                         return;
                     for (int axis = 0; axis < 2; axis++) {
+                        if (onlyAxis >= 0 && axis != onlyAxis) continue;
+                        if (!Known(axis == 0 ? w : h)) continue;
                         const json::Value& e = v->array[static_cast<size_t>(axis)];
                         if (e.IsString() && e.string == "default")
                             continue;
@@ -1747,55 +1813,44 @@ namespace perlin::ui {
 
             void MeasureChildren(LNode& n, std::vector<LNode*>& live, float w, float h, bool isStack,
                                  bool vertical, bool isGrid) {
-                float fillW = kUnknown, fillH = kUnknown;
-                if (isStack) {
-                    size_t fillCount = 0;
-                    float used = 0;
-                    std::vector<LNode*> fillKids;
-                    for (LNode* k : live) {
+                std::vector<LNode*> fixed, fills;
+                fixed.reserve(live.size());
+                for (LNode* k : live) {
+                    if (isStack) {
                         Dim kw, kh;
                         SizeSpecs(*k, kw, kh);
-                        const Dim& main = vertical ? kh : kw;
-                        if (UsesKind(main, Term::Fill)) {
-                            fillCount++;
-                            fillKids.push_back(k);
+                        if (UsesKind(vertical ? kh : kw, Term::Fill)) {
+                            fills.push_back(k);
                             continue;
                         }
-                        Measure(*k, w, h, kUnknown, kUnknown, kUnknown, kUnknown);
-                        used += vertical ? k->h : k->w;
                     }
-                    if (fillCount > 0) {
-                        const float total = vertical ? h : w;
-                        const float each = Known(total)
-                                               ? std::max(0.0f, total - used) / static_cast<float>(fillCount)
-                                               : 0.0f;
-                        if (vertical) fillH = each; else fillW = each;
-                        for (LNode* k : fillKids)
-                            Measure(*k, w, h, vertical ? kUnknown : each, vertical ? each : kUnknown,
-                                    kUnknown, kUnknown);
-                    }
-                } else {
-                    for (LNode* k : live)
-                        Measure(*k, w, h, kUnknown, kUnknown, kUnknown, kUnknown);
+                    Measure(*k, w, h, kUnknown, kUnknown, kUnknown, kUnknown);
+                    fixed.push_back(k);
                 }
-                (void)isGrid;
+                float maxW = 0, maxH = 0;
                 bool anySibling = false;
-                for (LNode* k : live)
-                    if (k->needSibW || k->needSibH)
-                        anySibling = true;
+                for (LNode* k : fixed) {
+                    if (!k->needSibW) maxW = std::max(maxW, k->w);
+                    if (!k->needSibH) maxH = std::max(maxH, k->h);
+                    anySibling |= k->needSibW || k->needSibH;
+                }
                 if (anySibling) {
-                    float maxW = 0, maxH = 0;
-                    for (LNode* k : live) {
-                        if (!k->needSibW)
-                            maxW = std::max(maxW, k->w);
-                        if (!k->needSibH)
-                            maxH = std::max(maxH, k->h);
-                    }
-                    for (LNode* k : live)
+                    for (LNode* k : fixed)
                         if (k->needSibW || k->needSibH)
-                            Measure(*k, w, h, fillW, fillH, k->needSibW ? maxW : kUnknown,
+                            Measure(*k, w, h, kUnknown, kUnknown, k->needSibW ? maxW : kUnknown,
                                     k->needSibH ? maxH : kUnknown);
                 }
+                if (!fills.empty()) {
+                    float used = 0;
+                    for (LNode* k : fixed) used += vertical ? k->h : k->w;
+                    const float total = vertical ? h : w;
+                    const float share = Known(total) ? std::max(0.0f, total - used) / static_cast<float>(fills.size()) : 0.0f;
+                    for (LNode* k : fills)
+                        Measure(*k, w, h, vertical ? kUnknown : share, vertical ? share : kUnknown,
+                                maxW, maxH);
+                }
+                (void)n;
+                (void)isGrid;
             }
 
             bool KnownAtFirst(const Dim& d, float parent, float fill, float sib, float intrinsic) const {
@@ -1988,7 +2043,7 @@ namespace perlin::ui {
                 if (rec.second.finished && !rec.second.destroyName.empty())
                     host->destroyed.insert(rec.second.destroyName);
         }
-        auto tree = evaluator.Instantiate(root, {}, nullptr, 0, 1.0f, false);
+        auto tree = evaluator.Instantiate(root, {}, nullptr, 0, 1.0f);
         if (AnimHost* host = services.anim)
             for (auto it = host->recs.begin(); it != host->recs.end();)
                 it = (it->second.seen != host->epoch &&
@@ -1999,6 +2054,18 @@ namespace perlin::ui {
             std::erase_if(host->bindingRecs, [&](const auto& entry) { return host->epoch - entry.second.seen > 600; });
         if (!tree)
             return nullptr;
+        if (AnimHost* host = services.anim; host && host->events.contains("screen.exit_pop")) {
+            std::unordered_set<std::string> visible;
+            const auto visit = [&](const auto& self, const LNode& node) -> void {
+                if (!node.visible) return;
+                visible.insert(node.instanceKey);
+                for (const auto& child : node.kids) self(self, *child);
+            };
+            visit(visit, *tree);
+            for (auto& [key, rec] : host->recs)
+                if (rec.transitionEvent == "screen.exit_pop" && !visible.contains(rec.ownerKey))
+                    rec.transitionUntil = host->now;
+        }
         evaluator.Measure(*tree, guiW, guiH, kUnknown, kUnknown, kUnknown, kUnknown, true);
         tree->w = guiW;
         tree->h = guiH;

@@ -238,6 +238,7 @@ namespace perlin::gpu {
         ringGroups.assign(settings.framesInFlight, {});
         ringCursor.assign(settings.framesInFlight, 0);
 
+        surfaceResize = {};
         targetWidth = std::max(1u, s.width);
         targetHeight = std::max(1u, s.height);
         if (s.offscreen) {
@@ -261,8 +262,9 @@ namespace perlin::gpu {
             swapchain = device->create_swapchain(sc);
             if (!swapchain)
                 return fail("could not create the swapchain");
-            targetFormat = swapchain->get_format();
+            RefreshSurfaceExtent();
         }
+        surfaceResize.Complete({std::max(1u, s.width), std::max(1u, s.height)}, true);
         return true;
     }
 
@@ -580,25 +582,61 @@ namespace perlin::gpu {
         frameOpen = true;
     }
 
+    void Gpu::EndFrame() {
+        // A skipped surface frame must not leave uploads pointing into a frame ring that will
+        // be recycled on a subsequent begin_frame. Keep those uploads in ordinary CPU staging.
+        if (!bufferWrites.empty()) {
+            auto& chunks = rings[FrameSlot()];
+            for (BufferWrite& write : bufferWrites) {
+                if (!write.staged)
+                    continue;
+                const auto ring = std::find_if(chunks.begin(), chunks.end(), [&](const RingChunk& r) {
+                    return r.buffer == write.staged;
+                });
+                if (ring == chunks.end() || !ring->data || write.source > ring->used ||
+                    write.bytes > ring->used - write.source) {
+                    Log("gpu", "invalid staging allocation in skipped frame");
+                    write.bytes = 0;
+                    continue;
+                }
+                const uint64_t at = AlignUp(pendingBytes.size(), 16);
+                pendingBytes.resize(at + write.bytes);
+                std::memcpy(&pendingBytes[at], ring->data + write.source, write.bytes);
+                write.source = at;
+                write.staged = {};
+            }
+            std::erase_if(bufferWrites, [](const BufferWrite& w) { return w.bytes == 0; });
+        }
+        frameOpen = false;
+        device->end_frame();
+    }
+
+    void Gpu::RefreshSurfaceExtent() {
+        if (!swapchain)
+            return;
+        targetFormat = swapchain->get_format();
+        if (swapchain->width() && swapchain->height()) {
+            targetWidth = swapchain->width();
+            targetHeight = swapchain->height();
+        }
+    }
+
     bool Gpu::AcquireImage(swapchain::image& out) {
         if (offscreen) {
             out.texture = offscreen;
             out.index = 0;
             return true;
         }
-        if (!swapchain) {
-            acquireFailures++;
+        const bool ok = swapchain && swapchain->acquire(out) && out.texture;
+        surfaceResize.Acquired(ok, settings.api == api::vulkan);
+        if (!ok)
             return false;
-        }
-        if (!swapchain->acquire(out)) {
-            acquireFailures++;
-            return false;
-        }
-        acquireFailures = 0;
-
-        if (swapchain->width() && swapchain->height()) {
-            targetWidth = swapchain->width();
-            targetHeight = swapchain->height();
+        RefreshSurfaceExtent();
+        // Some backends recreate inside acquire(). The acquired image is the final authority.
+        if (const texture_desc* td = device->get_desc(out.texture); td && td->width && td->height) {
+            targetWidth = td->width;
+            targetHeight = td->height;
+            targetFormat = td->format;
         }
         return true;
     }
@@ -608,33 +646,52 @@ namespace perlin::gpu {
             swapchain->present();
     }
 
-    bool Gpu::Resize(uint32_t w, uint32_t h) {
-        if (w == 0 || h == 0)
-            return false;
-        if (w == targetWidth && h == targetHeight)
-            return false;
-        targetWidth = w;
-        targetHeight = h;
+    bool Gpu::PrepareSurface(uint32_t w, uint32_t h, bool drawable, bool nativeChanged) {
+        const SurfaceExtent desired{w, h};
         if (offscreen) {
+            if (!desired.Valid())
+                return false;
+            if (w == targetWidth && h == targetHeight)
+                return true;
             device->wait_idle();
-            device->destroy(offscreen);
             texture_desc td;
             td.format = targetFormat;
             td.width = w;
             td.height = h;
             td.usage = texture_usage::color_target | texture_usage::copy_src | texture_usage::sampled;
             td.name = "offscreen target";
-            offscreen = device->create_texture(td);
-            textureStates.erase(offscreen.value);
+            const texture_handle next = device->create_texture(td);
+            if (!next)
+                return false;
+            DestroyTexture(offscreen);
+            offscreen = next;
+            targetWidth = w;
+            targetHeight = h;
             return true;
         }
-        if (!swapchain)
+        const bool vulkan = settings.api == api::vulkan;
+        const auto action = surfaceResize.Plan(desired, drawable, static_cast<bool>(swapchain),
+                                               nativeChanged, vulkan);
+        switch (action) {
+        case SurfaceResizeState::Action::Suspend:
             return false;
-        const bool ok = swapchain->resize(w, h);
-        if (swapchain->width() && swapchain->height()) {
-            targetWidth = swapchain->width();
-            targetHeight = swapchain->height();
+        case SurfaceResizeState::Action::Keep:
+            RefreshSurfaceExtent();
+            return true;
+        case SurfaceResizeState::Action::Recreate:
+            return RecreateSurface(w, h);
+        case SurfaceResizeState::Action::Resize:
+            break;
         }
+        // Do not resize an in-flight Vulkan swapchain. This runs before begin_frame().
+        if (vulkan)
+            device->wait_idle();
+        const bool ok = swapchain->resize(w, h) && swapchain->width() && swapchain->height();
+        surfaceResize.Complete(desired, ok);
+        if (ok)
+            RefreshSurfaceExtent();
+        else
+            Log("render", "swapchain resize to {}x{} failed; retrying before the next frame", w, h);
         return ok;
     }
 
@@ -642,9 +699,9 @@ namespace perlin::gpu {
         if (offscreen || w == 0 || h == 0)
             return false;
         device->wait_idle();
+        // Keep the native HWND alive while retiring the old swapchain. In particular, do not
+        // destroy a Win32 child surface while the Vulkan presentation engine is using it.
         swapchain.reset();
-        targetWidth = w;
-        targetHeight = h;
         swapchain_desc sc;
         sc.window = settings.window;
         sc.width = w;
@@ -654,15 +711,24 @@ namespace perlin::gpu {
         sc.hdr = settings.hdr;
         sc.allow_sampling = true;
         swapchain = device->create_swapchain(sc);
-        if (swapchain)
-            targetFormat = swapchain->get_format();
-        return static_cast<bool>(swapchain);
+        const bool ok = swapchain && swapchain->width() && swapchain->height();
+        surfaceResize.Complete({w, h}, ok);
+        if (ok)
+            RefreshSurfaceExtent();
+        Log("render", "swapchain recreation {}x{}: {}", w, h, ok ? "ok" : "failed");
+        return ok;
     }
 
     void Gpu::SetPresentMode(present_mode mode) {
+        if (settings.present == mode)
+            return;
         settings.present = mode;
-        if (swapchain)
+        if (settings.api == api::vulkan) {
+            // A present-mode change is another swapchain change. Defer it to PrepareSurface.
+            surfaceResize.RequireRecreate();
+        } else if (swapchain) {
             swapchain->set_present_mode(mode);
+        }
     }
 
     bind_group_handle Gpu::TextureGroup(const TextureSet& set) {
@@ -690,6 +756,11 @@ namespace perlin::gpu {
         const bind_group_handle group = device->create_bind_group(gd);
         textureGroups.emplace(set, group);
         return group;
+    }
+
+    void Gpu::ForgetBuffer(buffer_handle buffer) {
+        bufferStates.erase(buffer.value);
+        std::erase_if(bufferWrites, [&](const BufferWrite& w) { return w.buffer == buffer; });
     }
 
     void Gpu::ForgetTexture(texture_handle texture) {

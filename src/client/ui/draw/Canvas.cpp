@@ -102,7 +102,7 @@ namespace perlin::ui::draw {
     float Canvas::Text(const Face& face, const std::string& text, float x, float baseline, Color color) {
         if (color.a == 0)
             return 0;
-        return EmitText(face, text, Snap(x), Snap(baseline), color, *this);
+        return EmitText(face, text, x, baseline, color, *this);
     }
 
     void Canvas::Item(const std::string& key, float x, float y, float w, float h, float alpha, bool glint) {

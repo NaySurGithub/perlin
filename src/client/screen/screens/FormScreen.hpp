@@ -80,6 +80,10 @@ namespace perlin::ui {
             return true;
         }
         bool ExitAnimating() const { return anim.TransitionActive("screen.exit_pop"); }
+        std::chrono::steady_clock::time_point ExitDeadline() const {
+            const double duration = anim.now + anim.TransitionRemaining("screen.exit_pop");
+            return animStart + std::chrono::duration_cast<std::chrono::steady_clock::duration>(std::chrono::duration<double>(duration));
+        }
         const SceneEmitter::ScrollThumb& Thumb() const { return emitter.Thumb(); }
         void BeginForm() {
             anim = AnimHost{};

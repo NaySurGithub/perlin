@@ -61,16 +61,12 @@ namespace perlin {
             if (tints.Ready())
                 tint = tints.Water(biomeName);
             c[0] = c[1] = c[2] = 1.0f;
+        } else if (const auto kind = JavaFoliageKind(name); kind != FoliageTintKind::Other) {
+            tint = tints.Ready() ? tints.FoliageFor(kind, biomeName) : JavaFoliageFallback(kind, "plains");
         } else if (tints.Ready() && (Has(name, "leaves") || (Has(name, "vine") && !Has(name, "cave_vines") &&
                                                                !Has(name, "twisting") && !Has(name, "weeping")))) {
-            const float hi = std::max({c[0], c[1], c[2]}), lo = std::min({c[0], c[1], c[2]});
-            const bool coloured = (tile > 0 && blocks.SaturationOf(tile) > 0.25f) || (hi > 0.0f && (hi - lo) / hi > 0.18f) ||
-                                  Has(name, "cherry") || Has(name, "azalea") || Has(name, "pale_oak");
-            if (!coloured)
-                tint = Has(name, "birch")      ? tints.MapAverage("birch")
-                       : Has(name, "spruce")   ? tints.MapAverage("evergreen")
-                       : Has(name, "mangrove") ? tints.MapAverage("mangrove_swamp_foliage")
-                                               : tints.Foliage(biomeName);
+            if (tile > 0 && blocks.SaturationOf(tile) <= 0.25f)
+                tint = tints.Foliage(biomeName);
         } else if (tints.Ready() && (name == "minecraft:grass_block" || name == "minecraft:short_grass" ||
                                      name == "minecraft:tall_grass" || name == "minecraft:fern" ||
                                      name == "minecraft:large_fern" || name == "minecraft:sugar_cane" ||

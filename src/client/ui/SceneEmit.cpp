@@ -378,7 +378,14 @@ namespace perlin::ui {
         st.a = a * n.alpha * static_cast<float>(!n.enabled ? n.Num("locked_alpha", 1) : 1);
         st.shadow = n.Bool("shadow", false);
         st.outline = n.Bool("perlin_text_outline", false);
-        st.align = n.Str("text_alignment", "left");
+        st.align = n.Str("text_alignment");
+        if (st.align.empty()) {
+            // The omitted alignment follows the label's own anchor. Explicit
+            // alignment always wins (including intentionally padded server text).
+            const auto anchor = n.Str("anchor_to", "center");
+            st.align = anchor.find("left") != std::string::npos ? "left" :
+                       anchor.find("right") != std::string::npos ? "right" : "center";
+        }
         st.linePadding = static_cast<float>(n.Num("line_padding", 0));
         if (IsTenFontType(n.Str("font_type"))) {
             TenFont::Instance().EnsureLoaded();
@@ -695,7 +702,7 @@ namespace perlin::ui {
     }
 
     void SceneEmitter::Visit(const LNode& n, SceneWriter& out) {
-        if (!n.visible)
+        if (!n.visible || (n.alpha <= 0 && n.descendantAlpha <= 0))
             return;
         if (slotNamer && !inSlot && n.enabled) {
             if (const std::string slot = slotNamer(n); !slot.empty()) {

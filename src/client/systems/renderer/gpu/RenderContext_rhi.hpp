@@ -654,6 +654,8 @@ namespace perlin {
         int ProgramIndex(Program program) const;
         void SetFrameUniforms(const FrameParams& params);
         void ExecuteFrame();
+        void PresentClearImage(conduit::command_list& list, const conduit::swapchain::image& image);
+        void InvalidatePresentedHistory();
         void Replay(conduit::command_list& list, const std::vector<DrawCall>& draws);
         void FinishReadbacks();
         void ResolveCapture(conduit::command_list& list, const Target& target);
@@ -725,6 +727,10 @@ namespace perlin {
         bool caveCulling = true;
         int chunkCullRadius = 0;
         bool frameOpen = false;
+        bool frameSurfaceReady = false, frameAcquireEarly = false, frameImageReady = false;
+        bool frameTargetsReady = false;
+        conduit::swapchain::image frameImage{};
+        conduit::format frameTargetFormat = conduit::format::unknown;
         bool packActive = false;
         bool shaderReloadPending = false;
         bool javaActive = false;

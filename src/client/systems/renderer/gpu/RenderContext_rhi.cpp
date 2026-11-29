@@ -159,6 +159,7 @@ namespace perlin {
         offscreen = gpu.OffscreenTexture().value != 0 || settings.offscreen;
 
         initialized = true;
+        presentApplied = -1;
         nativeWindow = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.window));
         nativeDisplay = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.display));
         adapterName = gpu.Caps().adapter.name;
@@ -595,7 +596,7 @@ namespace perlin {
 
     void RenderContext_rhi::SetVsync(bool enabled) {
         vsync = enabled;
-        ApplyPresentMode(false);
+        // Apply only at the next frame boundary, before any swapchain image is acquired.
     }
 
     void RenderContext_rhi::ApplyPresentMode(bool generating) {
@@ -1229,7 +1230,6 @@ namespace perlin {
             }
         }
         jpackShadowQuality = paramsIn.shadowQuality;
-        ApplyPresentMode(paramsIn.frameGen > 1 && CanGenerateFrames());
 
         FrameParams packParams;
         const FrameParams* chosen = &paramsIn;
@@ -1280,19 +1280,28 @@ namespace perlin {
             w = forcedW;
             h = forcedH;
         }
-        if (!offscreen && surface->TakeSurfaceChanged() && w > 0 && h > 0) {
+        const bool drawable = offscreen || (w > 0 && h > 0 && !surface->WindowMinimized());
+        const bool nativeChanged = !offscreen && drawable && surface->TakeSurfaceChanged();
+        if (nativeChanged) {
             const NativeWindowInfo native = surface->GetNativeWindowInfo();
             gpu.SetWindow({native.window, native.display, native.wayland});
-            gpu.RecreateSurface(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
+            nativeWindow = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.window));
+            nativeDisplay = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.display));
         }
-        if (w > 0 && h > 0 && (w != width || h != height)) {
-            width = w;
-            height = h;
-            gpu.Resize(static_cast<uint32_t>(w), static_cast<uint32_t>(h));
-        }
-        CreateScreenTargets();
-
+        if (drawable)
+            ApplyPresentMode(paramsIn.frameGen > 1 && CanGenerateFrames());
+        frameSurfaceReady = gpu.PrepareSurface(static_cast<uint32_t>(std::max(0, w)),
+                                               static_cast<uint32_t>(std::max(0, h)), drawable, nativeChanged);
         gpu.BeginFrame();
+        // Vulkan can recreate a chain during acquire(). Acquire before sizing attachments and
+        // planning passes; never combine an old depth target with a new swapchain image.
+        frameAcquireEarly = !offscreen && gpu.Api() == conduit::api::vulkan;
+        frameImage = {};
+        frameImageReady = frameSurfaceReady && (!frameAcquireEarly || gpu.AcquireImage(frameImage));
+        width = static_cast<int>(gpu.TargetWidth());
+        height = static_cast<int>(gpu.TargetHeight());
+        frameTargetFormat = gpu.TargetFormat();
+        frameTargetsReady = CreateScreenTargets();
         FinishReadbacks();
         ReleaseFrameMeshes();
         BeginSkinFrame();
@@ -1381,10 +1390,16 @@ namespace perlin {
     void RenderContext_rhi::EndFrame() {
         if (!initialized || !frameOpen)
             return;
-        RecordPost();
+        if (frameImageReady && frameTargetsReady)
+            RecordPost();
         frameOpen = false;
         ExecuteFrame();
-        gpu.Dev().end_frame();
+        gpu.EndFrame();
+        if (jpack && jpackGathered)
+            jpack->DropQueued();
+        jpackGathered = false;
+        frameImage = {};
+        frameImageReady = false;
         for (ViewData& v : views)
             v.draws.clear();
     }
@@ -1395,38 +1410,67 @@ namespace perlin {
         return kViewNames[static_cast<size_t>(v)];
     }
 
-    void RenderContext_rhi::ExecuteFrame() {
-        conduit::swapchain::image image;
-        if (!offscreen && surface && surface->WindowMinimized()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            return;
-        }
-        if (!gpu.AcquireImage(image)) {
-            if (!offscreen && surface) {
-                const uint32_t failures = gpu.AcquireFailures();
-                int fw = 0, fh = 0;
-                surface->GetFramebufferSize(fw, fh);
-                if (failures == 20 || failures == 600 || failures % 6000 == 0)
-                    Log("render", "{} has had no image to draw to for {} frames (window {}x{})", rendererName,
-                        failures, fw, fh);
+    void RenderContext_rhi::InvalidatePresentedHistory() {
+        fgen.valid = false;
+        post.histValid = false;
+        cam.haveCur = cam.havePrev = cam.havePrev2 = false;
+        gpuCullFrame = false;
+    }
 
-                if (fw > 0 && fh > 0 && (failures == 45 || failures == 360 || failures == 3000)) {
-                    surface->RenewRenderSurface();
-                    const NativeWindowInfo native = surface->GetNativeWindowInfo();
-                    gpu.SetWindow({native.window, native.display, native.wayland});
-                    nativeWindow = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.window));
-                    nativeDisplay = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.display));
-                    const bool healed =
-                        gpu.RecreateSurface(static_cast<uint32_t>(fw), static_cast<uint32_t>(fh));
-                    Log("render", "rebuilding the window surface: {}", (healed ? "ok" : "failed"));
-                }
-            }
+    void RenderContext_rhi::PresentClearImage(conduit::command_list& list, const conduit::swapchain::image& image) {
+        // An acquired image must be consumed/presented even if its size changed after pass planning.
+        // A clear-only pass uses no old depth attachments, pipelines, viewports or post targets.
+        gpu.SetState(image.texture, conduit::state::undefined);
+        gpu.Flush(list);
+        gpu.Transition(list, image.texture, conduit::state::color_target);
+        conduit::rendering_desc rd{};
+        rd.color_count = 1;
+        rd.colors[0].texture = image.texture;
+        rd.colors[0].load = conduit::load_op::clear;
+        rd.colors[0].store = conduit::store_op::store;
+        rd.colors[0].clear = {0.0f, 0.0f, 0.0f, 1.0f};
+        rd.name = "surface resize fallback";
+        list.begin_rendering(rd);
+        list.end_rendering();
+        gpu.Transition(list, image.texture, offscreen ? conduit::state::copy_src : conduit::state::present);
+        gpu.FlushRings();
+        gpu.Dev().submit(conduit::queue_type::graphics, &list);
+        gpu.PresentImage();
+        InvalidatePresentedHistory();
+    }
+
+    void RenderContext_rhi::ExecuteFrame() {
+        conduit::swapchain::image image{};
+        bool acquired = frameImageReady;
+        if (acquired && frameAcquireEarly)
+            image = frameImage;
+        else if (acquired) {
+            // Do not abandon an already acquired image on a late minimize event.
+            acquired = !(!offscreen && surface && surface->WindowMinimized()) && gpu.AcquireImage(image);
+        }
+        if (!acquired) {
+            InvalidatePresentedHistory();
+            const uint32_t failures = gpu.AcquireFailures();
+            if (!offscreen && surface && frameSurfaceReady &&
+                (failures == 1 || failures == 20 || failures == 600 || (failures && failures % 6000 == 0)))
+                Log("render", "{} has no swapchain image ({} consecutive failures)", rendererName, failures);
             return;
         }
         conduit::device& dev = gpu.Dev();
         conduit::command_list* list = dev.acquire_command_list(conduit::queue_type::graphics);
-        if (!list)
+        if (!list) {
+            gpu.InvalidateSurface();
+            InvalidatePresentedHistory();
             return;
+        }
+        if (!gpu::SurfaceFrameMatches({static_cast<uint32_t>(width), static_cast<uint32_t>(height)},
+                                      {gpu.TargetWidth(), gpu.TargetHeight()},
+                                      frameTargetsReady && screenDepthW == gpu.TargetWidth() &&
+                                          screenDepthH == gpu.TargetHeight(),
+                                      frameTargetFormat == gpu.TargetFormat())) {
+            PresentClearImage(*list, image);
+            return;
+        }
         features.GpuBegin(dev, *list, gpu.FrameSlot(), gpu.Frames());
         gpu.SetState(image.texture, conduit::state::undefined);
         if (!modGpu)
@@ -1944,6 +1988,7 @@ namespace perlin {
                 return false;
             }
             initialized = true;
+            presentApplied = -1;
             features.Init(gpu.Caps().adapter, gpu.Caps().features, paths::DataDir());
             meshes.Init(gpu);
             if (!CreateStaticResources()) {

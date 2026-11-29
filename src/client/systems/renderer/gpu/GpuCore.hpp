@@ -3,6 +3,7 @@
 #include <conduit/device.hpp>
 #include <conduit/shader_library.hpp>
 #include "client/systems/renderer/RangeAllocator.hpp"
+#include "client/systems/renderer/gpu/SurfaceResizeState.hpp"
 
 #include <array>
 #include <cstring>
@@ -180,20 +181,20 @@ namespace perlin::gpu {
         void ClearPipelines();
 
         void BeginFrame();
+        void EndFrame();
 
         bool AcquireImage(conduit::swapchain::image& out);
         void PresentImage();
 
-        bool Resize(uint32_t width, uint32_t height);
-
-        bool RecreateSurface(uint32_t width, uint32_t height);
+        bool PrepareSurface(uint32_t width, uint32_t height, bool drawable, bool nativeChanged);
+        bool SurfaceReadyFor(uint32_t w, uint32_t h) const { return surfaceResize.ReadyFor({w, h}); }
+        void InvalidateSurface() { surfaceResize.RequireRecreate(); }
         void SetWindow(const conduit::native_window& window) { settings.window = window; }
         void SetPresentMode(conduit::present_mode mode);
         conduit::format TargetFormat() const { return targetFormat; }
         uint32_t TargetWidth() const { return targetWidth; }
 
-        uint32_t AcquireFailures() const { return acquireFailures; }
-        void ClearAcquireFailures() { acquireFailures = 0; }
+        uint32_t AcquireFailures() const { return surfaceResize.Failures(); }
         uint32_t TargetHeight() const { return targetHeight; }
         conduit::texture_handle OffscreenTexture() const { return offscreen; }
 
@@ -228,7 +229,7 @@ namespace perlin::gpu {
             return StageBuffer(arena.Buffer(), arena.BarrierState(), byteOffset, bytes);
         }
 
-        void ForgetBuffer(conduit::buffer_handle buffer) { bufferStates.erase(buffer.value); }
+        void ForgetBuffer(conduit::buffer_handle buffer);
         conduit::buffer_handle CreateStatic(const void* data, uint64_t bytes, conduit::buffer_usage usage,
                                             const char* name);
         struct ImageWrite {
@@ -279,6 +280,8 @@ namespace perlin::gpu {
             conduit::buffer_handle staged{};
         };
 
+        bool RecreateSurface(uint32_t width, uint32_t height);
+        void RefreshSurfaceExtent();
         bool CreateRing(uint32_t slot, uint64_t minimum);
         void ReleaseRings();
         void BuildSamplers();
@@ -323,7 +326,7 @@ namespace perlin::gpu {
         conduit::texture_handle offscreen;
         conduit::format targetFormat = conduit::format::bgra8_unorm;
         uint32_t targetWidth = 0, targetHeight = 0;
-        uint32_t acquireFailures = 0;
+        SurfaceResizeState surfaceResize;
     };
 
     uint32_t FormatBytes(conduit::format format);

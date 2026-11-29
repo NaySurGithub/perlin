@@ -42,11 +42,11 @@ namespace perlin::ui::draw {
         return m;
     }
 
-    int StringWidth(const Face& face, const std::string& text) {
+    float ExactStringWidth(const Face& face, const std::string& text) {
         if (face.ten) {
             TenFont& ten = TenFont::Instance();
             ten.EnsureLoaded();
-            return static_cast<int>(std::lround(ten.Width(text, face.size / TenFont::kEm)));
+            return ten.Width(text, face.size / TenFont::kEm);
         }
         const float s = face.size / 8.0f;
         const McFont& font = McFont::Instance();
@@ -55,7 +55,11 @@ namespace perlin::ui::draw {
         uint32_t cp;
         while (McFont::Next(text, i, cp))
             width += static_cast<float>(font.Get(cp).advance + (face.bold ? 1 : 0));
-        return static_cast<int>(std::lround(width * s));
+        return width * s;
+    }
+
+    int StringWidth(const Face& face, const std::string& text) {
+        return static_cast<int>(std::lround(ExactStringWidth(face, text)));
     }
 
     namespace {
@@ -83,7 +87,9 @@ namespace perlin::ui::draw {
                 font.Get(gc);
             const uint32_t texture = sink.Texture("mcfont:atlas#" + std::to_string(font.Version()));
             const float device = static_cast<float>(std::max(1, sink.Device()));
-            const float kGeo = std::max(1.0f, std::round(s * device)) / device;
+            // The layout and every colored run share the same fractional GUI scale.
+            // Rounding the scale itself expands or shrinks an entire word at once.
+            const float kGeo = s;
             const auto snap = [&](float v) { return std::round(v * device) / device; };
             const auto quads = [&](float ox, float oy, uint32_t c) {
                 float pen = 0;
@@ -92,20 +98,22 @@ namespace perlin::ui::draw {
                 while (McFont::Next(text, i, cp)) {
                     const McFont::Glyph& g = font.Get(cp);
                     if (g.width > 0) {
-                        const float gx = g.colored ? snap(x + pen + ox + g.left * kGeo) : x + pen + ox + g.left * kGeo;
-                        const float gy = (g.colored ? snap(baseline - 7.0f * kGeo + oy) : baseline - 7.0f * kGeo + oy) +
-                                         g.top * kGeo;
+                        const float gx = x + pen + ox + g.left * kGeo;
+                        const float gy = baseline - 7.0f * kGeo + oy + g.top * kGeo;
                         const float w = g.width * kGeo, h = g.height * kGeo;
                         const uint32_t ink = Ink(c, g.colored);
                         for (int pass = 0; pass < (f.bold ? 2 : 1); pass++) {
                             const float bx = gx + pass * kGeo;
                             if (!f.italic) {
-                                sink.Quad(texture, bx, gy, w, h, g.u0, g.v0, g.u1, g.v1, ink);
+                                const float x0 = snap(bx), y0 = snap(gy);
+                                const float x1 = snap(bx + w), y1 = snap(gy + h);
+                                if (x1 > x0 && y1 > y0)
+                                    sink.Quad(texture, x0, y0, x1 - x0, y1 - y0, g.u0, g.v0, g.u1, g.v1, ink);
                                 continue;
                             }
                             const float top = (1.0f - 0.25f * g.top) * kGeo;
                             const float bottom = (1.0f - 0.25f * (g.top + g.height)) * kGeo;
-                            const float xy[8] = {bx + top, gy, bx + w + top, gy, bx + w + bottom, gy + h, bx + bottom, gy + h};
+                            const float xy[8] = {snap(bx + top), snap(gy), snap(bx + w + top), snap(gy), snap(bx + w + bottom), snap(gy + h), snap(bx + bottom), snap(gy + h)};
                             const float uv[8] = {g.u0, g.v0, g.u1, g.v0, g.u1, g.v1, g.u0, g.v1};
                             sink.Skewed(texture, xy, uv, ink);
                         }
@@ -146,8 +154,8 @@ namespace perlin::ui::draw {
             const uint32_t fallback = sink.Texture("mcfont:atlas#" + std::to_string(McFont::Instance().Version()));
             const auto snap = [&](float v) { return std::round(v * device) / device; };
             const auto quads = [&](float ox, float oy, uint32_t c) {
-                const float baseX = snap(x + ox);
-                const float baseY = snap(baseline + oy);
+                const float baseX = x + ox;
+                const float baseY = baseline + oy;
                 float pen = 0;
                 size_t i = 0;
                 uint32_t cp;
@@ -156,8 +164,8 @@ namespace perlin::ui::draw {
                     if (it != page->glyphs.end()) {
                         const TenFont::Glyph& g = it->second;
                         if (g.w > 0 && g.h > 0)
-                            sink.Quad(texture, baseX + pen + static_cast<float>(g.x) * k,
-                                      baseY + static_cast<float>(g.y) * k, static_cast<float>(g.w) * k,
+                            sink.Quad(texture, snap(baseX + pen + static_cast<float>(g.x) * k),
+                                      snap(baseY + static_cast<float>(g.y) * k), static_cast<float>(g.w) * k,
                                       static_cast<float>(g.h) * k, g.u0, g.v0, g.u1, g.v1, c);
                         pen += ten.Advance(cp, s);
                         continue;
@@ -165,7 +173,7 @@ namespace perlin::ui::draw {
                     const McFont::Glyph& mg = McFont::Instance().Get(cp);
                     if (mg.width > 0) {
                         const float ks = s * (TenFont::kEm / 8.0f);
-                        sink.Quad(fallback, baseX + pen + mg.left * ks, baseY - 7.0f * ks + mg.top * ks,
+                        sink.Quad(fallback, snap(baseX + pen + mg.left * ks), snap(baseY - 7.0f * ks + mg.top * ks),
                                   static_cast<float>(mg.width) * ks, static_cast<float>(mg.height) * ks, mg.u0,
                                   mg.v0, mg.u1, mg.v1, Ink(c, mg.colored));
                         pen += static_cast<float>(mg.advance) * ks;

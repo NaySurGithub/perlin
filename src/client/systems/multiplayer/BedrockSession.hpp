@@ -97,6 +97,7 @@ namespace perlin {
         }
         static void PrewarmLogin(std::shared_ptr<xbox::Account> account, const std::string& loginKey);
         void SetChunkRadius(int r) { chunkRadius = r; }
+        int RequestedRadius() const { return chunkRadius; }
         void SetProtocolOverride(int protocol, std::string version) {
             protocolOverride = protocol;
             versionOverride = std::move(version);

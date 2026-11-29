@@ -18,6 +18,7 @@ namespace perlin::ui {
         std::string serverBrand;
         int tx = 0, rx = 0;
         int chunksRendered = 0, chunksLoaded = 0, renderDistance = 8;
+        int effectiveRenderDistance = 8, serverRenderDistance = 0;
         int pendingChunks = 0, pendingUploads = 0, availableBuffers = 0;
         int entitiesShown = 0, entitiesTotal = 0, entitiesCulled = 0, simulationDistance = 0;
         int particles = 0;
