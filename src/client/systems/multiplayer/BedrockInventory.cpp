@@ -1113,21 +1113,13 @@ namespace perlin {
 
     BedrockSession::FurnaceProgress BedrockSession::Furnace() const {
         FurnaceProgress out;
-        int window = -1, kind = -1;
-        {
-            std::lock_guard lock(statusMutex);
-            window = chestWindow;
-            kind = inventory.furnaceKind;
-        }
-        if (kind < 0 || window < 0)
-            return out;
-        std::lock_guard<std::mutex> lk(worldExtraMutex);
-        const auto it = windowData.find(window);
-        if (it == windowData.end())
+        std::lock_guard lock(statusMutex);
+        const int kind = inventory.furnaceKind;
+        if (!inventoryOpen || kind < 0 || chestWindow != inventoryWindow)
             return out;
         const auto get = [&](int k) {
-            const auto v = it->second.find(k);
-            return v == it->second.end() ? 0 : v->second;
+            const auto value = windowData.find(k);
+            return value == windowData.end() ? 0 : value->second;
         };
         const float total = kind == 0 ? 200.0f : 100.0f;
         out.cook = std::clamp(static_cast<float>(get(0)) / total, 0.0f, 1.0f);
