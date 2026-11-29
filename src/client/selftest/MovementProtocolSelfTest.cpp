@@ -87,6 +87,19 @@ namespace {
 namespace perlin::selftest {
     int MovementProtocol() {
         Checker t("movement_protocol_test");
+        {
+            Rig rig;
+            int replies = 0;
+            rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            proto::ServerPostMovePacket post;
+            post.position = {128, 80, -256};
+            Inject(rig.session, post);
+            const auto pose = rig.session.GetPose();
+            BedrockSession::ServerMotion motion;
+            t.Check(pose.x == 0 && pose.y == 64 && pose.z == 0 &&
+                        !rig.session.TakeServerMotion(motion) && replies == 0,
+                    "server post-move position does not correct the local player or cause a reply");
+        }
         for (int protocol : {944, 2193, kBedrockProtocol}) {
             Rig rig(protocol);
             rig.session.NetLevel().EnsureChunk(0, 0);
