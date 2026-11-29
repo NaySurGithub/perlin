@@ -949,6 +949,7 @@ namespace perlin {
         bool SendUseItemInAir(const float eye[3], bool held);
         void TickItemCooldowns();
         int32_t ItemCooldownTicks(std::string_view itemName) const;
+        float ItemCooldownFraction(std::string_view itemName) const;
         bool ItemUseOnCooldown(std::string_view itemName) const;
         bool HeldItemUseOnCooldown() const;
         bool HeldItemIsChargedCrossbow() const;

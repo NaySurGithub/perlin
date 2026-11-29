@@ -254,8 +254,10 @@ namespace perlin::screen {
     void HudScreen::FillHudInventory(ui::HudState& s, BedrockSession& live) {
         const auto inv = live.GetInventory();
         s.selectedSlot = std::clamp(inv.selected, 0, 8);
-        for (int i = 0; i < 9; i++)
+        for (int i = 0; i < 9; i++) {
             s.hotbar[i] = ToHudItem(inv.hotbar[i]);
+            s.hotbarCooldown[i] = s.hotbar[i].Empty() ? 0.0f : live.ItemCooldownFraction(inv.hotbar[i].name);
+        }
         s.offhand = options.hand.showOffhand || OffhandExperiment() ? ToHudItem(inv.offhand) : ui::HudItem{};
         s.offhandRight = options.hand.leftHanded;
         int armor = 0;
@@ -421,6 +423,8 @@ namespace perlin::screen {
             s.chatOpen = false;
         }
         FillHudSidebar(s, live, preview);
+        if (!live || preview)
+            std::ranges::fill(s.hotbarCooldown, 0.0f);
         if (preview) {
             FillPreviewHud(s);
             return;
