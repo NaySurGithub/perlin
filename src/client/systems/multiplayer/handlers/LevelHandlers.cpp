@@ -164,6 +164,8 @@ namespace perlin {
         });
 
         On<SetCommandsEnabledPacket>([this](const SetCommandsEnabledPacket& p) {
+            if (!gotSpawn)
+                return;
             std::lock_guard<std::mutex> lk(worldMutex);
             world.commandsEnabled = p.enabled;
         });
