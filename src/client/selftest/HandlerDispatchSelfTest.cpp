@@ -5,6 +5,7 @@
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/ItemFixtures.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
+#include "util/VarInt.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -49,6 +50,69 @@ namespace {
         }
     }
 
+    void NetworkSettingsCompression() {
+        using namespace perlin;
+        struct CaptureTransport : Transport {
+            std::vector<std::vector<uint8_t>> sent;
+            NetherNetServerInfo info;
+            void Disconnect() override {}
+            bool SendReliable(const std::vector<uint8_t>& data) override {
+                sent.push_back(data);
+                return true;
+            }
+            bool SendUnreliable(const std::vector<uint8_t>&) override { return false; }
+            bool TryReceive(std::vector<uint8_t>&) override { return false; }
+            bool IsConnected() const override { return true; }
+            std::string LastError() const override { return {}; }
+            const NetherNetServerInfo& Info() const override { return info; }
+        };
+        struct Negotiation {
+            int protocol;
+            uint16_t algorithm;
+            bool compressionHeader;
+        };
+        const std::array cases{
+            Negotiation{2193, 2, false}, Negotiation{2193, 0, true},
+            Negotiation{2225, 65535, false}, Negotiation{2225, 0, true},
+        };
+        for (auto [protocol, algorithm, compressionHeader] : cases) {
+            BedrockSession session;
+            session.BeginReplayMode("network-settings-compression", 0, protocol);
+            auto capture = std::make_unique<CaptureTransport>();
+            auto& transport = *capture;
+            MovementProtocolTestAccess::NetworkSettingsTransport(session, std::move(capture));
+
+            const uint8_t threshold = compressionHeader ? 0 : 1;
+            MovementProtocolTestAccess::HandleBatch(session, {
+                12, 0x8f, 1, // Frame length and NetworkSettings packet ID.
+                threshold, 0, static_cast<uint8_t>(algorithm), static_cast<uint8_t>(algorithm >> 8),
+                0, 0, 0, 0, 0, 0,
+            });
+            Check(session.GetState() == BedrockSession::State::WaitingPlayStatus && transport.sent.size() == 1,
+                  "network settings: a valid negotiation immediately sends one login");
+            if (transport.sent.size() == 1) {
+                const auto& batch = transport.sent.front();
+                const size_t envelope = compressionHeader ? 1 : 0;
+                if (batch.size() > envelope) {
+                    wire::Reader frame(batch.data() + envelope, batch.size() - envelope);
+                    uint32_t payloadSize = 0, packetId = 0;
+                    Check((!compressionHeader || batch[0] == 0xff) && frame.ReadVarUint32(payloadSize) &&
+                              payloadSize == frame.Remaining() && frame.ReadVarUint32(packetId) &&
+                              packetId == proto::LoginPacket::kId,
+                          "network settings: login uses the negotiated batch framing");
+                } else {
+                    Check(false, "network settings: login has a framed payload");
+                }
+            }
+            std::vector<uint8_t> difficulty{2, 60, 3};
+            if (compressionHeader)
+                difficulty.insert(difficulty.begin(), 0xff);
+            MovementProtocolTestAccess::HandleBatch(session, difficulty);
+            Check(session.World().difficulty == 3,
+                  "network settings: subsequent packets decode with the negotiated batch framing");
+        }
+    }
+
     void MotionPredictionHints() {
         using namespace perlin;
         BedrockSession session;
@@ -72,6 +136,31 @@ namespace {
               "motion prediction hints: the packet does not create a directional hurt effect");
         Check(!session.TakeServerMotion(motion) && replies == 0,
               "motion prediction hints: no local impulse or network acknowledgement");
+        session.SetSentTap({});
+    }
+
+    void OnScreenTextureAnimation() {
+        using namespace perlin;
+        BedrockSession session;
+        constexpr auto id = proto::OnScreenTextureAnimationPacket::kId;
+        session.BeginReplayMode("screen-texture-animation", 0, 2225);
+        session.InjectIncoming(id, {31, 0, 0, 0});
+        Check(!session.CurrentScreenTextureAnimation(), "screen texture animation needs a local player");
+
+        session.BeginReplayMode("screen-texture-animation", 7, 2225);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(id, {31, 0, 0, 0});
+        session.InjectIncoming(id, {11, 0, 0, 0});
+        const auto first = session.CurrentScreenTextureAnimation();
+        Check(first && first->effect == 31, "screen texture animation keeps the first received effect");
+        for (int i = 0; i < 40; ++i)
+            session.TickScreenTextureAnimations();
+        const auto second = session.CurrentScreenTextureAnimation();
+        Check(second && second->effect == 11 && second->progress == 0.0f && replies == 0,
+              "screen texture animation starts the next effect after 40 ticks without a reply");
+        session.BeginReplayMode("screen-texture-animation", 7, 2225);
+        Check(!session.CurrentScreenTextureAnimation(), "reconnection clears prior screen texture animations");
         session.SetSentTap({});
     }
 
@@ -409,7 +498,9 @@ namespace {
 namespace perlin::selftest {
 int HandlerDispatch() {
     NetworkStackLatency();
+    NetworkSettingsCompression();
     MotionPredictionHints();
+    OnScreenTextureAnimation();
     AbilityLayers();
     {
         BedrockSession session;
@@ -432,7 +523,102 @@ int HandlerDispatch() {
               "SetPlayerGameType restores survival capabilities");
         Check(sent == 0, "SetPlayerGameType sends no immediate packet reply");
     }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("commands-enabled", 0, kBedrockProtocol);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(proto::SetCommandsEnabledPacket::kId, {0});
+        Check(!session.World().known && session.World().commandsEnabled && replies == 0,
+              "command availability updates require a world");
+
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.enableCommands = true;
+        Inject(session, start);
+        replies = 0;
+        session.InjectIncoming(proto::SetCommandsEnabledPacket::kId, {0});
+        Check(session.World().known && !session.World().commandsEnabled && replies == 0,
+              "disabling commands updates world settings without a reply");
+        session.InjectIncoming(proto::SetCommandsEnabledPacket::kId, {1});
+        Check(session.World().commandsEnabled && replies == 0,
+              "enabling commands replaces the previous world setting without a reply");
+    }
+    for (const int protocol : {2193, kBedrockProtocol}) {
+        BedrockSession session;
+        session.BeginReplayMode("resource-pack-chunks", 0, protocol);
+        std::vector<proto::ResourcePackChunkRequestPacket> requests;
+        bool decoded = true;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::ResourcePackChunkRequestPacket::kId) {
+                net::ReadStream stream(body.data(), body.size());
+                proto::ResourcePackChunkRequestPacket request;
+                decoded &= proto::Read(stream, request) && stream.remaining() == 0;
+                requests.push_back(std::move(request));
+            }
+        });
+
+        proto::ResourcePacksInfoPacket offered;
+        proto::TexturePackInfosEntry pack;
+        pack.uuid.bytes[0] = 25;
+        pack.version = "9.1.4";
+        pack.size = 102;
+        offered.texturePacks.push_back(pack);
+        Inject(session, offered);
+        proto::ResourcePackDataInfoPacket info;
+        info.packId = PackDownloader::UuidString(pack.uuid) + "_" + pack.version;
+        info.maxChunkSize = 1;
+        info.chunkCount = 102;
+        info.size = pack.size;
+        Inject(session, info);
+
+        constexpr size_t window = 100;
+        bool sequential = requests.size() == window;
+        for (size_t i = 0; i < requests.size(); ++i)
+            sequential &= requests[i].packId == info.packId && requests[i].chunkIndex == i;
+        Check(decoded && sequential, "the initial resource pack requests address chunks zero through 99");
+
+        proto::ResourcePackChunkDataPacket first;
+        first.packId = info.packId;
+        first.payload = {0x2a};
+        Inject(session, first);
+        Check(decoded && requests.size() == window + 1 && requests.back().chunkIndex == window,
+              "receiving a pack chunk refills the window with the next index");
+    }
     PlayerAttributeLifecycle();
+    {
+        BedrockSession session;
+        session.BeginReplayMode("add-painting", 0, kBedrockProtocol);
+        proto::AddPaintingPacket painting;
+        painting.entityIdSelf = 100;
+        painting.runtimeEntityId = 21;
+        painting.coordinates = {2.5f, 64.5f, -3.5f};
+        painting.direction = 0;
+        painting.title = "kebab";
+        entity::Entity actor;
+        Inject(session, painting);
+        Check(!session.Entities().Find(21, actor), "AddPainting requires a local player");
+
+        session.BeginReplayMode("add-painting", 7, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        Inject(session, painting);
+        Check(session.Entities().Find(21, actor) && actor.uniqueId == 100 && actor.type == "minecraft:painting" &&
+                  actor.pos == glm::dvec3(2.5, 64.5, -3.5) && actor.yaw == 180 && actor.headYaw == 180 &&
+                  actor.propText["painting_motive"] == "kebab",
+              "AddPainting installs the motive, position and native south-facing orientation");
+
+        painting.runtimeEntityId = 22;
+        painting.direction = 2;
+        painting.title = "aztec";
+        Inject(session, painting);
+        Check(!session.Entities().Find(21, actor) && session.Entities().FindUnique(100, actor) &&
+                  actor.runtimeId == 22 && actor.yaw == 0 && actor.headYaw == 0 &&
+                  actor.propText["painting_motive"] == "aztec",
+              "AddPainting replaces the old unique actor and applies the north-facing orientation");
+        Check(replies == 0, "AddPainting sends no packet reply");
+    }
+
     {
         const std::array<std::pair<uint8_t, int>, 6> failures{
             {{4, 47}, {5, 132}, {6, 131}, {7, 25}, {8, 133}, {9, 134}}
@@ -461,6 +647,23 @@ int HandlerDispatch() {
         Check(session.SendPickBlock(-4, -16, 20) && session.SendPickBlock(-4, -16, 20, true) &&
                   requests == std::vector<std::vector<uint8_t>>{{7, 31, 40, 0, 9}, {7, 31, 40, 1, 9}},
               "block pick writes signed block coordinates, data flag and nine max slots");
+    }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("granted-chunk-radius", 0, kBedrockProtocol);
+        session.SetChunkRadius(16);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(proto::ChunkRadiusUpdatePacket::kId, {14});
+        Check(session.GrantedRadius() == 0 && replies == 0,
+              "granted chunk radius needs a local player");
+        session.BeginReplayMode("granted-chunk-radius", 7, kBedrockProtocol);
+        session.InjectIncoming(proto::ChunkRadiusUpdatePacket::kId, {14});
+        Check(session.GrantedRadius() == 7 && session.RequestedRadius() == 16 && replies == 0,
+              "a server radius updates the granted limit without changing the request or replying");
+        session.InjectIncoming(proto::ChunkRadiusUpdatePacket::kId, {24});
+        Check(session.GrantedRadius() == 12 && replies == 0,
+              "a subsequent granted radius replaces the previous one");
     }
     {
         BedrockSession session;
@@ -504,46 +707,62 @@ int HandlerDispatch() {
                   session.TakeSounds().empty() && replies == 0,
               "standalone experience-orb packet has no actor, particle, sound or reply");
     }
-    for (const int protocol : {2193, kBedrockProtocol}) {
+    {
         BedrockSession session;
-        session.BeginReplayMode("resource-pack-chunks", 0, protocol);
-        std::vector<proto::ResourcePackChunkRequestPacket> requests;
-        bool decoded = true;
-        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
-            if (id == proto::ResourcePackChunkRequestPacket::kId) {
-                net::ReadStream stream(body.data(), body.size());
-                proto::ResourcePackChunkRequestPacket request;
-                decoded &= proto::Read(stream, request) && stream.remaining() == 0;
-                requests.push_back(std::move(request));
-            }
-        });
+        session.BeginReplayMode("difficulty", 0, kBedrockProtocol);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        Check(!session.World().known && session.World().difficulty == 2 && replies == 0,
+              "difficulty updates require a world");
 
-        proto::ResourcePacksInfoPacket offered;
-        proto::TexturePackInfosEntry pack;
-        pack.uuid.bytes[0] = 25;
-        pack.version = "9.1.4";
-        pack.size = 102;
-        offered.texturePacks.push_back(pack);
-        Inject(session, offered);
-        proto::ResourcePackDataInfoPacket info;
-        info.packId = PackDownloader::UuidString(pack.uuid) + "_" + pack.version;
-        info.maxChunkSize = 1;
-        info.chunkCount = 102;
-        info.size = pack.size;
-        Inject(session, info);
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.difficulty = 1;
+        Inject(session, start);
+        Check(session.World().known && session.World().difficulty == 1,
+              "difficulty starts with the StartGame value");
+        replies = 0;
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        Check(session.World().difficulty == 3 && replies == 0,
+              "difficulty changes are applied without an acknowledgment and repeats are idempotent");
+    }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("spawn-position", 0, kBedrockProtocol);
+        proto::SetSpawnPositionPacket spawn;
+        spawn.spawnType = proto::SetSpawnPositionPacketSpawnType::World;
+        spawn.playerPosition = {-12, -32, 42};
+        spawn.worldPosition = {0, 80, 0};
+        Inject(session, spawn);
+        Check(!session.HaveWorldSpawn(), "world spawn requires a local player");
 
-        constexpr size_t window = 100;
-        bool sequential = requests.size() == window;
-        for (size_t i = 0; i < requests.size(); ++i)
-            sequential &= requests[i].packId == info.packId && requests[i].chunkIndex == i;
-        Check(decoded && sequential, "the initial resource pack requests address chunks zero through 99");
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.spawnPosition = {4, 70, 6};
+        Inject(session, start);
+        int target[3];
+        session.GetWorldSpawn(target);
+        Check(session.HaveWorldSpawn() && target[0] == 4 && target[1] == 70 && target[2] == 6,
+              "the compass starts with the world's initial spawn");
 
-        proto::ResourcePackChunkDataPacket first;
-        first.packId = info.packId;
-        first.payload = {0x2a};
-        Inject(session, first);
-        Check(decoded && requests.size() == window + 1 && requests.back().chunkIndex == window,
-              "receiving a pack chunk refills the window with the next index");
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        Inject(session, spawn);
+        session.GetWorldSpawn(target);
+        Check(session.HaveWorldSpawn() && target[0] == -12 && target[1] == -32 && target[2] == 42,
+              "world spawn uses the first block position, including its signed height");
+
+        spawn.spawnType = proto::SetSpawnPositionPacketSpawnType::Player;
+        spawn.playerPosition = {300, 64, 400};
+        Inject(session, spawn);
+        session.GetWorldSpawn(target);
+        Check(target[0] == -12 && target[1] == -32 && target[2] == 42 && replies == 0,
+              "personal respawn does not change the compass target or cause a reply");
+
+        session.BeginReplayMode("new-spawn-position", 7, kBedrockProtocol);
+        Check(!session.HaveWorldSpawn(), "a new world clears its previous compass target");
     }
     for (int protocol : {944, 2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
@@ -604,13 +823,19 @@ int HandlerDispatch() {
         Check(noPlayer.GetInventory().selected == 0,
               "equipment: no local player means no local selection mutation");
 
+        size_t hotbarReplies = 0;
+        rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++hotbarReplies; });
         proto::PlayerHotbarPacket hotbar;
         hotbar.selectedSlot = 6;
         hotbar.windowId = static_cast<proto::WindowID>(119);
         hotbar.selectSlot = true;
         Inject(rig.session, hotbar);
+        Check(rig.session.GetInventory().selected == 2,
+              "hotbar: a non-inventory window cannot change the selected slot");
+        hotbar.windowId = proto::WindowID::Inventory;
+        Inject(rig.session, hotbar);
         Check(rig.session.GetInventory().selected == 6,
-              "hotbar: selection accepts the packet's nonzero container identifier");
+              "hotbar: the inventory window can change the selected slot");
         for (uint32_t slot : {9u, 255u, 0xffffffffu}) {
             hotbar.selectedSlot = slot;
             Inject(rig.session, hotbar);
@@ -626,6 +851,7 @@ int HandlerDispatch() {
         Inject(noPlayer, hotbar);
         Check(noPlayer.GetInventory().selected == 0,
               "hotbar: no local player means no selection mutation");
+        Check(hotbarReplies == 0, "PlayerHotbar sends no immediate reply");
     }
     {
         perlin::proto::MetadataDictionaryEntry e;
@@ -658,6 +884,10 @@ int HandlerDispatch() {
     {
         perlin::BedrockSession session;
         Check(session.World().difficulty == 2, "difficulty default");
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.difficulty = 2;
+        Inject(session, start);
         perlin::proto::SetDifficultyPacket diff;
         diff.difficulty = 3;
         Inject(session, diff);
@@ -850,6 +1080,26 @@ int HandlerDispatch() {
         rig.RespondToPending(C::Hotbar, BedrockSession::kInvOffhand, 0, 0);
         Check(rig.session.GetInventory().offhand.count == 3,
               "out-of-range armor and hotbar responses cannot clear the offhand slot");
+    }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("chunk-radius-request", 7, kBedrockProtocol);
+        std::vector<std::vector<uint8_t>> requests;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::RequestChunkRadiusPacket::kId)
+                requests.push_back(body);
+        });
+        session.SetChunkRadius(8);
+        session.SetMaxViewDistance(3);
+        session.RequestChunkRadiusNow();
+        session.SetChunkRadius(4);
+        session.SetMaxViewDistance(12);
+        session.RequestChunkRadiusNow();
+        session.SetChunkRadius(40);
+        session.SetMaxViewDistance(100);
+        session.RequestChunkRadiusNow();
+        Check(requests == std::vector<std::vector<uint8_t>>{{16, 5}, {8, 12}, {80, 28}},
+              "chunk radius request clamps the hardware capability independently of requested radius");
     }
     for (const auto type : {proto::WindowType::Furnace, proto::WindowType::BlastFurnace,
                             proto::WindowType::Smoker}) {
@@ -1068,6 +1318,24 @@ int HandlerDispatch() {
         Check(session.ItemCooldownTicks("test:first") == 5,
               "an ignored empty registry does not discard cooldown definitions");
         session.SetSentTap({});
+    }
+    for (bool hidden : {false, true}) {
+        BedrockSession session;
+        session.BeginReplayMode("disconnect-message", 7, kBedrockProtocol);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::DisconnectPacket disconnect;
+        disconnect.reason = proto::DisconnectFailReason::Kicked;
+        disconnect.hideDisconnectReason = hidden;
+        disconnect.message = "Server is restarting";
+        disconnect.filteredMessage = "Filtered restart message";
+        Inject(session, disconnect);
+
+        const auto info = session.GetDisconnectInfo();
+        Check(session.GetState() == BedrockSession::State::Failed && info.happened &&
+                  info.reason == static_cast<int>(disconnect.reason) && !info.connectionLost &&
+                  info.message == (hidden ? "" : disconnect.message) && replies == 0,
+              "server disconnect preserves its reason and the message allowed by the packet");
     }
     if (failures == 0)
         std::puts("handler_dispatch_test: ok");
