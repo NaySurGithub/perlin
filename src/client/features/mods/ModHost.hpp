@@ -289,7 +289,9 @@ namespace perlin {
             uint32_t micRate = 16000, micFrame = 320;
             std::vector<int16_t> micPending;
             std::string pendingJoin;
-            TimePoint rateAt, sweepAt;
+            std::atomic<float> pingMs{-1.0f};
+            std::atomic<bool> pinging{false};
+            TimePoint nextPing, rateAt, sweepAt;
             uint64_t rateIn = 0, rateOut = 0, rateBytesIn = 0, rateBytesOut = 0;
             float perSecond[4] = {0, 0, 0, 0};
         } modExtra;

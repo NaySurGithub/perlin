@@ -1,0 +1,42 @@
+{
+  "bindings": {
+    "#title_text": "§2Select Settings to Modify",
+    "#form_text": "",
+    "#form_button_contents": 5,
+    "#form_button_length": 5,
+    "#is_using_gamepad": false,
+    "#close_button_visible": true
+  },
+  "collections": {
+    "form_buttons": [
+      {
+        "#form_button_text": "§aDefault Settings",
+        "#form_button_texture": "textures/items/book_normal",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "§bScrim Settings",
+        "#form_button_texture": "textures/items/bed_red",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "§6My Replays",
+        "#form_button_texture": "textures/items/clock_item",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "§aOG Name Reservations",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "§eSubscription & Benefits",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      }
+    ]
+  },
+  "variables": {
+    "$touch": false
+  }
+}

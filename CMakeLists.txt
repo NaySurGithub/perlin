@@ -764,6 +764,14 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(format_codes_selftest PRIVATE src "${stb_SOURCE_DIR}")
     target_compile_features(format_codes_selftest PRIVATE cxx_std_23)
     add_test(NAME format_codes_selftest COMMAND format_codes_selftest)
+    add_executable(form_entrance_selftest tests/form_entrance_selftest.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp
+        src/client/ui/JsonUi.cpp src/client/ui/UiLayout.cpp src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp
+        src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp src/client/ui/HudData.cpp src/client/systems/model/EffectData.cpp
+        src/client/systems/i18n/Lang.cpp src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/i18n/BuiltinEnglish.cpp
+        src/util/Resources.cpp src/util/Paths.cpp)
+    target_include_directories(form_entrance_selftest PRIVATE src "${stb_SOURCE_DIR}")
+    target_compile_features(form_entrance_selftest PRIVATE cxx_std_23)
+    add_test(NAME form_entrance_selftest COMMAND form_entrance_selftest)
     add_executable(block_box_definition_selftest tests/block_box_definition_selftest.cpp
         src/client/systems/resources/BlockBoxDefinition.cpp src/util/JsonValue.cpp)
     target_include_directories(block_box_definition_selftest PRIVATE src "${glm_SOURCE_DIR}")

@@ -182,7 +182,7 @@ namespace perlin {
         }
         {
             frame::ProfileScope p(frame::Profiler::Tick);
-            gameTick.TickGame(f, interaction.usingItem);
+            gameTick.TickGame(f);
         }
         if (args.benchmarkSeconds > 0 && !benchmarkCliStarted) {
             benchmarkCliStarted = true;

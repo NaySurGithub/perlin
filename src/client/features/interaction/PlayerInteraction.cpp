@@ -782,8 +782,7 @@ namespace perlin::interaction {
         // game, stop the use without a release and let the held button start
         // the next one. A clear taken in the frame of a fresh press predates it.
         if (serverUsing == false && usingItem && !earlyItemUse) {
-            // Keep the held stack and slot for ReconcileHeldItemUse on the next frame.
-            usingItem = false;
+            StopHeldItemUse();
             useConsumed = true;
         }
         {

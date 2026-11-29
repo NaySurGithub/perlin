@@ -223,6 +223,11 @@ int main(int argc,char** argv) try {
     count(count,*layout);
     std::cout<<"build_ms="<<elapsed(start,built)<<" eval_ms="<<elapsed(built,evaluated)<<" evaluated_nodes="<<evaluatedNodes<<" visible_nodes="<<visibleNodes<<"\n";
     SceneEmitter emitter;if(const char* scroll=std::getenv("PERLIN_UI_VISUAL_SCROLL"))emitter.SetScroll(std::max(0.0,std::atof(scroll)));auto doc=emitter.Emit(*layout,gw,gh,EmitLayout::Screen);Rendered rendered;RenderScene(doc.scene,{},textures,gw,gh,rendered);std::cout<<"scroll_content="<<emitter.ContentHeight()<<" scroll_viewport="<<emitter.ViewportHeight()<<"\n";
+    if (data.CollectionSize("form_buttons") > 0) {
+        const auto state = CheckFormButtons(*layout, doc, anim);
+        std::cout << "form_button_validation=" << (state == FormContentState::Present ? "present" :
+                                                     state == FormContentState::Pending ? "pending" : "missing") << "\n";
+    }
     // Warm evaluation/emit benchmark: same data, no image decoding or GL readback in the timing.
     if (const char* repeats = std::getenv("PERLIN_UI_VISUAL_BENCH")) {
         const int frames = std::clamp(std::atoi(repeats), 1, 1000);

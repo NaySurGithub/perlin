@@ -1027,6 +1027,8 @@ namespace perlin::ui {
         modalTree.reset();
         library = UiLibrary{};
         anim = AnimHost{};
+        buttonValidation = {};
+        textValidation = {};
         animCache.clear();
         problem.clear();
         animStart = std::chrono::steady_clock::now();
@@ -1047,6 +1049,8 @@ namespace perlin::ui {
             worker.join();
         key = wanted;
         state = 1;
+        buttonValidation = {};
+        textValidation = {};
         animCache.clear();
         std::vector<std::string> roots;
         for (size_t i = packDirs.size(); i-- > 0;)
@@ -1111,6 +1115,7 @@ namespace perlin::ui {
                        float& contentHeight, float& viewHeight) {
         if (state.load() != 2 || !tree)
             return false;
+        problem.clear();
         FormData data(form);
         const auto started = std::chrono::steady_clock::now();
         anim.now = std::chrono::duration<double>(started - animStart).count();
@@ -1145,7 +1150,7 @@ namespace perlin::ui {
                 form.elements[i].trackW = track->second.second;
             }
 
-        if (!ServerStyled() && !anim.events.contains("screen.exit_pop")) {
+        if (!ServerStyled() && !textValidation.validated && !anim.events.contains("screen.exit_pop")) {
             std::vector<std::string> samples;
             if (form.type == FormModel::Type::Modal) {
                 samples.push_back(form.button1);
@@ -1177,16 +1182,20 @@ namespace perlin::ui {
                 if (!word.empty())
                     break;
             }
-            if (!word.empty() && !SceneHasText(doc, word)) {
+            if (!textValidation.Accept(CheckFormText(*root, doc, anim, word))) {
                 problem = "the ui files drew none of the form's text";
                 return false;
             }
         }
+        // Labels, headers and dividers are not expected to produce a button action.
         const size_t buttons = form.type == FormModel::Type::Modal    ? 2
                                : form.type == FormModel::Type::Custom ? 0
-                                                                      : form.buttons.size();
+                               : std::ranges::count_if(form.buttons, [](const FormButton& b) {
+                                     return b.kind.empty() || b.kind == "button";
+                                 });
 
-        if (buttons > 0 && !anim.events.contains("screen.exit_pop") && !SceneHasId(doc, "fb:", true)) {
+        if (buttons > 0 && !buttonValidation.validated && !anim.events.contains("screen.exit_pop") &&
+            !buttonValidation.Accept(CheckFormButtons(*root, doc, anim))) {
             problem = "form buttons were not produced by the ui files";
             Log("form", "no buttons in the scene for '{}' (modal={} hasModalTree={})", form.title, wantModal,
                 (modalTree != nullptr));

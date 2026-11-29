@@ -38,3 +38,7 @@ No resizing, image registration, masking, fuzzy threshold, or tolerance is used.
 ### Real SwimGG pack fixture
 
 Run `tools/ui_visual/verify_swim.sh OUTPUT_DIR PACK1 PACK2 PACK3 [VANILLA_PACK]` with your extracted pack roots (highest priority first). The fixture JSON files contain representative values, not a captured server packet. Without a vanilla pack, a test-only common-control shim is used and missing vanilla resources are reported. `PERLIN_UI_VISUAL_TIME` samples actual animations after an initial evaluation at zero; `PERLIN_UI_VISUAL_HOVER=x,y` selects a GUI-coordinate hover target. See `docs/rendering/SWIM_UI_COMPATIBILITY.md` for results and limitations.
+
+### First-frame form validation regression
+
+`tools/ui_visual/verify_form_entrance.sh OUTPUT_DIR PACK1 PACK2 PACK3 [VANILLA_PACK]` checks 19 representative fixtures against the real SwimGG form routes at zero and 800 ms. It uses the same `CheckFormButtons` validator as `FormUi::Build`. The initial frame may be `pending`, with no emitted action IDs, but it must not be `missing`; all tested fixtures must have visible button actions after the entrance. The five-choice Settings fixture is reconstructed from the reported screenshot, not the actual network packet. The supplied pack's `Modify` route intentionally defines only two card positions. Missing vanilla icons remain visible in the diagnostics if no vanilla pack is supplied.

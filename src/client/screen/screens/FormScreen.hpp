@@ -87,6 +87,8 @@ namespace perlin::ui {
         const SceneEmitter::ScrollThumb& Thumb() const { return emitter.Thumb(); }
         void BeginForm() {
             anim = AnimHost{};
+            buttonValidation = {};
+            textValidation = {};
             animStart = std::chrono::steady_clock::now();
         }
 
@@ -94,6 +96,7 @@ namespace perlin::ui {
         UiLibrary library;
         std::unique_ptr<Node> tree, modalTree;
         SceneEmitter emitter;
+        FormContentGate buttonValidation, textValidation;
         UiServices services;
         AnimHost anim;
         std::unordered_map<std::string, json::Value> animCache;

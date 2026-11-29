@@ -465,6 +465,37 @@ namespace perlin::ui {
     }
 
     namespace {
+        template <class Predicate>
+        bool PendingFormControl(const LNode& n, bool pending, const Predicate& matches) {
+            if (!n.visible) return false;
+            pending = pending || n.layoutAnimationPending;
+            if (pending && matches(n)) return true;
+            for (const auto& child : n.kids)
+                if (PendingFormControl(*child, pending, matches)) return true;
+            return false;
+        }
+    }
+
+    FormContentState CheckFormButtons(const LNode& root, const SceneDoc& scene, const AnimHost& anim) {
+        if (SceneHasId(scene, "fb:", true)) return FormContentState::Present;
+        if (anim.TransitionActive("screen.entrance_push") ||
+            PendingFormControl(root, false, [](const LNode& n) {
+                return n.enabled && n.type == "button" && ButtonCommand(n).starts_with("fb:");
+            })) return FormContentState::Pending;
+        return FormContentState::Missing;
+    }
+
+    FormContentState CheckFormText(const LNode& root, const SceneDoc& scene, const AnimHost& anim,
+                                   const std::string& needle) {
+        if (needle.empty() || SceneHasText(scene, needle)) return FormContentState::Present;
+        if (anim.TransitionActive("screen.entrance_push") ||
+            PendingFormControl(root, false, [&](const LNode& n) {
+                return n.type == "label" && StripFormatCodes(n.text).find(needle) != std::string::npos;
+            })) return FormContentState::Pending;
+        return FormContentState::Missing;
+    }
+
+    namespace {
         int TopLayer(const LNode& n) {
             int z = n.layer;
             for (const auto& kid : n.kids)

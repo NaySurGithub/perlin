@@ -112,7 +112,6 @@ namespace perlin::entity {
         int variant = 0, markVariant = 0, color = 0;
         float health = -1.0f;
         uint32_t moveSerial = 0;
-        int lightningTicks = 0;
         uint32_t hurtSerial = 0;
         bool dying = false;
         uint32_t swingSerial = 0;
