@@ -1258,7 +1258,7 @@ namespace perlin {
                    UpdateEquipmentPacket, ClientboundTextureShiftPacket,
                    SetMovementAuthorityPacket,
                    GraphicsOverrideParameterPacket, PrimitiveShapesPacket, ServerScriptDebugDrawerPacket,
-                   ClientboundAttributeLayerSyncPacket, CameraAimAssistPacket,
-                   CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
+                   ClientboundAttributeLayerSyncPacket, ClientboundPlayAudioContentPacket,
+                   CameraAimAssistPacket, CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
     }
 }
