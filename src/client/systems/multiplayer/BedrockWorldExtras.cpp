@@ -223,20 +223,6 @@ namespace perlin {
         On<SyncEntityPropertyPacket>(
             [this](const SyncEntityPropertyPacket& p) { ParsePropertySchema(p.nbt.bytes); });
 
-        On<ChangeMobPropertyPacket>([this](const ChangeMobPropertyPacket& p) {
-            entity::Entity e;
-            if (p.property.empty() || !entities.FindUnique(p.entityUniqueId, e))
-                return;
-            if (!p.stringValue.empty()) {
-                entities.SetPropertyText(e.runtimeId, p.property, p.stringValue);
-                return;
-            }
-            entities.SetProperty(e.runtimeId, p.property,
-                                 p.floatValue != 0.0f ? p.floatValue
-                                 : p.boolValue        ? 1.0f
-                                                      : static_cast<float>(p.intValue));
-        });
-
         On<BlockEntityDataPacket>([this](const BlockEntityDataPacket& p) {
             json::Value json;
             if (!NetworkNbtToJson(p.nbt.bytes, json) || !json.IsObject())
