@@ -17,9 +17,9 @@ namespace perlin {
             case Status::FailedInvalidTenant:
                 return LoginFailure{Reason::InvalidTenant, "The server rejected this game configuration."};
             case Status::FailedVanillaEdu:
-                return LoginFailure{Reason::EditionMismatchVanillaToEdu, "The server requires Minecraft Education."};
-            case Status::FailedEduVanilla:
                 return LoginFailure{Reason::EditionMismatchEduToVanilla, "The server requires Minecraft Bedrock."};
+            case Status::FailedEduVanilla:
+                return LoginFailure{Reason::EditionMismatchVanillaToEdu, "The server requires Minecraft Education."};
             case Status::FailedServerFull:
                 return LoginFailure{Reason::ServerFull, "The server is full."};
             case Status::FailedEditorVanillaMismatch:
