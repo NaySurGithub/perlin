@@ -551,6 +551,38 @@ int HandlerDispatch() {
         session.SetSentTap({});
     }
     NetworkStackLatency();
+    {
+        BedrockSession session;
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::SpawnParticleEffectPacket particle;
+        particle.entityId = -1;
+        particle.particleName = "minecraft:basic_flame_particle";
+        particle.position = {1, 64, 3};
+        particle.molangVariables = "{\"variable.alpha\":1}";
+        Inject(session, particle);
+        Check(session.TakeParticles().empty(), "particle effects require an active world");
+
+        session.BeginReplayMode("particle-effect", 7, kBedrockProtocol);
+        particle.dimension = 1;
+        Inject(session, particle);
+        Check(session.TakeParticles().empty(), "particle effects in a different dimension do not render");
+        particle.dimension = 0;
+        particle.entityId = 9;
+        Inject(session, particle);
+        Check(session.TakeParticles().empty(), "actor effects require the named actor's unique ID");
+
+        session.Entities().AddEntity(99, 9, "minecraft:pig", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        Inject(session, particle);
+        particle.entityId = -1;
+        Inject(session, particle);
+        const auto accepted = session.TakeParticles();
+        Check(accepted.size() == 2 && accepted.front().name == particle.particleName &&
+                  accepted.front().molang == *particle.molangVariables && accepted.back().x == 1 &&
+                  accepted.back().y == 64 && accepted.back().z == 3 && replies == 0,
+              "a valid actor or unattached effect is queued with its payload and no reply");
+    }
+
     NetworkSettingsCompression();
     MotionPredictionHints();
     OnScreenTextureAnimation();
