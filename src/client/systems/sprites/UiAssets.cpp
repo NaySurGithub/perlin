@@ -201,7 +201,9 @@ namespace perlin::ui {
                 lowered.clear();
         }
         const auto tryBase = [&](const std::string& name) -> bool {
-            for (const std::string& dir : ServerPacks::Instance().Directories()) {
+            const auto dirs = ServerPacks::Instance().Directories();
+            for (auto it = dirs.rbegin(); it != dirs.rend(); ++it) {
+                const auto& dir = *it;
                 if (hasExt && LoadTexture(dir + "/" + name, out))
                     return true;
                 if (!hasExt)
@@ -246,6 +248,12 @@ namespace perlin::ui {
 
     bool UiAssets::ImageSize(const std::string& rel, int& w, int& h) {
         std::lock_guard lock(mutex);
+        const uint64_t generation = (static_cast<uint64_t>(ServerPacks::Instance().Generation()) << 32) ^
+                                    TexturePack::Instance().Generation();
+        if (generation != sizeGeneration) {
+            sizeCache.clear();
+            sizeGeneration = generation;
+        }
         if (const auto it = sizeCache.find(rel); it != sizeCache.end()) {
             w = it->second.first;
             h = it->second.second;
@@ -267,8 +275,11 @@ namespace perlin::ui {
             }
         }
         Texture t;
-        if (!FindImage(rel, t))
+        if (!FindImage(rel, t)) {
+            w = h = 0;
+            sizeCache[rel] = {0, 0};
             return false;
+        }
         w = t.width;
         h = t.height;
         sizeCache[rel] = {w, h};
@@ -293,8 +304,9 @@ namespace perlin::ui {
             base.resize(base.size() - 4);
         std::string text;
         bool found = false;
-        for (const std::string& dir : ServerPacks::Instance().Directories())
-            if (Slurp(dir + "/" + base + ".json", text)) {
+        const auto dirs = ServerPacks::Instance().Directories();
+        for (auto it = dirs.rbegin(); it != dirs.rend(); ++it)
+            if (Slurp(*it + "/" + base + ".json", text)) {
                 found = true;
                 break;
             }

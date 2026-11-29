@@ -137,6 +137,8 @@ namespace perlin::ui {
                 for (const auto& [name, value] : attributes)
                     if (!value->empty())
                         out += std::string(" ") + name + "=" + *value;
+                if (n.bilinear) out += " bilinear=1";
+                if (n.grayscale) out += " grayscale=1";
                 if (n.kind == SceneNode::Text)
                     out += " font=" + n.family + " size=" + SceneNumber(n.size) + " line=" + SceneNumber(n.lineHeight) +
                            " align=" + n.align + " color=" + n.color;

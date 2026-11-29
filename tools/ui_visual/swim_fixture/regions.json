@@ -1,0 +1,32 @@
+{
+  "bindings": {
+    "#title_text": "World Regions",
+    "#form_text": "",
+    "#form_button_contents": 3,
+    "#form_button_length": 3,
+    "#is_using_gamepad": false,
+    "#close_button_visible": true
+  },
+  "collections": {
+    "form_buttons": [
+      {
+        "#form_button_text": "§fDiamond Chestplate",
+        "#form_button_texture": "textures/swim/ui/sil_diamond_sword",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "§fEmerald",
+        "#form_button_texture": "textures/swim/ui/sil_carrot",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "§fFishing Rod Uncast",
+        "#form_button_texture": "textures/swim/ui/player",
+        "#form_button_texture_file_system": "InUserPackage"
+      }
+    ]
+  },
+  "variables": {
+    "$touch": false
+  }
+}

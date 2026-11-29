@@ -158,46 +158,41 @@ namespace perlin::ui {
         }
     }
 
-    bool FormImageBytes(const std::string& url, std::string& out) {
-        uint64_t epoch;
-        {
-            std::lock_guard lock(gImageMutex);
-            const auto it = gImages.find(url);
-            if (it != gImages.end()) {
-                if (it->second.empty())
-                    return false;
-                out = it->second;
-                return true;
-            }
-            if (!gImagePending.insert(url).second)
-                return false;
-            epoch = gImageEpoch;
-        }
-        if (!url.starts_with("http")) {
-            std::lock_guard lock(gImageMutex);
-            if (epoch == gImageEpoch)
-                gImages[url] = {};
-            return false;
-        }
-        ProcessTasks().Run([url, epoch]() {
-            std::string body;
-            try {
-                const http::Response r = http::GetUrl(url, {}, 20);
-                if (r.status >= 200 && r.status < 300 && r.body.size() < (8u << 20))
-                    body = r.body;
-            } catch (const std::exception& e) {
-                Log("form", "image fetch failed for {}: {}", url, e.what());
-            }
+    namespace {
+        enum class ImageState { Pending, Ready, Failed };
+        ImageState EnsureFormImage(const std::string& url, std::string* out = nullptr) {
+            uint64_t epoch;
             {
                 std::lock_guard lock(gImageMutex);
-
-                if (epoch != gImageEpoch)
-                    return;
+                if (const auto it = gImages.find(url); it != gImages.end()) {
+                    if (it->second.empty()) return ImageState::Failed;
+                    if (out) *out = it->second;
+                    return ImageState::Ready;
+                }
+                if (!url.starts_with("http://") && !url.starts_with("https://")) return ImageState::Failed;
+                if (!gImagePending.insert(url).second) return ImageState::Pending;
+                epoch = gImageEpoch;
+            }
+            ProcessTasks().Run([url, epoch]() {
+                std::string body;
+                try {
+                    const http::Response response = http::GetUrl(url, {}, 20);
+                    if (response.status >= 200 && response.status < 300 && response.body.size() < (8u << 20))
+                        body = response.body;
+                } catch (const std::exception& e) {
+                    Log("form", "image fetch failed for {}: {}", url, e.what());
+                }
+                std::lock_guard lock(gImageMutex);
+                if (epoch != gImageEpoch) return;
+                gImagePending.erase(url);
                 gImages[url] = std::move(body);
                 gImageVersion++;
-            }
-        });
-        return false;
+            });
+            return ImageState::Pending;
+        }
+    }
+    bool FormImageBytes(const std::string& url, std::string& out) {
+        return EnsureFormImage(url, &out) == ImageState::Ready;
     }
 
     uint32_t FormImageVersion() {
@@ -372,6 +367,7 @@ namespace perlin::ui {
                 e.text = DduiText(row.Find("label"));
                 if (e.text.empty()) e.text = DduiText(row.Find("text"));
                 e.visible = Flag(row.Find("visible"), true);
+                e.description = DduiText(row.Find("description"));
                 e.wirePath = FieldPath(root, base, "onClick");
                 const auto* click = DduiState::At(root, e.wirePath);
                 e.disabled = Flag(row.Find("disabled")) || e.wirePath.empty() || !click || !click->IsBool();
@@ -394,6 +390,7 @@ namespace perlin::ui {
                     if (e.text.empty()) e.text = DduiText(row->Find("text"));
                     e.visible = Flag(row->Find("visible"), true);
                     e.disabled = Flag(row->Find("disabled"));
+                    e.description = DduiText(row->Find("description"));
                     const char* field = nullptr;
                     if (Flag(row->Find("toggle_visible"))) {
                         e.kind = FormElement::Kind::Toggle; field = "toggled"; e.flag = Flag(row->Find(field));
@@ -409,14 +406,15 @@ namespace perlin::ui {
                     } else if (Flag(row->Find("dropdown_visible"))) {
                         e.kind = FormElement::Kind::Dropdown; field = "value";
                         if (const auto* items = row->Find("items")) {
-                            for (const auto& item : items->array) e.options.push_back(DduiText(&item));
-                            for (size_t j = 0; j < items->object.size(); ++j) {
-                                const auto* item = items->Find(std::to_string(j));
-                                e.options.push_back(DduiText(item ? item : &items->object[j].second));
+                            for (const auto& option : ReadDduiOptions(*items)) {
+                                e.options.push_back(DduiText(&option.label));
+                                e.optionValues.push_back(option.value);
                             }
                         }
-                        if (e.options.empty()) { e.options.push_back(""); e.disabled = true; }
-                        e.index = static_cast<int>(std::clamp(Number(row->Find(field), 0), 0.0, static_cast<double>(e.options.size() - 1)));
+                        if (e.options.empty()) { e.options.push_back(""); e.optionValues.push_back(0); e.disabled = true; }
+                        e.number = Number(row->Find(field), e.optionValues.front());
+                        e.index = DduiOptionIndex(e.optionValues, e.number);
+                        if (e.index < 0) { e.index = 0; e.disabled = true; }
                     } else if (Flag(row->Find("header_visible"))) e.kind = FormElement::Kind::Header;
                     else if (Flag(row->Find("divider_visible"))) e.kind = FormElement::Kind::Divider;
                     else if (Flag(row->Find("spacer_visible"))) e.kind = FormElement::Kind::Spacer;
@@ -451,7 +449,9 @@ namespace perlin::ui {
                 case FormElement::Kind::Input: return json::Value(e.value);
                 case FormElement::Kind::Toggle: return json::Value(e.flag);
                 case FormElement::Kind::Slider: return json::Value(e.number);
-                case FormElement::Kind::Dropdown: return json::Value(e.index);
+                case FormElement::Kind::Dropdown:
+                    return json::Value(e.index >= 0 && static_cast<size_t>(e.index) < e.optionValues.size() && !e.disabled
+                        ? e.optionValues[e.index] : e.number);
                 default: return {};
             }
         }
@@ -581,6 +581,7 @@ namespace perlin::ui {
                     break;
                 }
                 }
+                if (form.ddui && !e.description.empty()) text(e.description, false);
             }
             if (!form.ddui) {
                 Button(b, "submit", form.submit.empty() ? "Submit" : form.submit, 10, y, inner, 20);
@@ -916,8 +917,17 @@ namespace perlin::ui {
                         return false;
                     return true;
                 }
-                if (collection != "form_buttons" || index < 0 || static_cast<size_t>(index) >= items.size())
+                if (collection != "form_buttons") return false;
+                if (index < 0 || static_cast<size_t>(index) >= items.size()) {
+                    // Explicit placeholder slots are common in resource-pack grids.
+                    // Their empty string is not a null value in Bedrock view expressions.
+                    if (binding == "#form_button_text" || binding == "#form_button_texture" ||
+                        binding == "#form_button_texture_file_system") {
+                        out = json::Value(std::string());
+                        return true;
+                    }
                     return false;
+                }
                 const FormButton& b = items[static_cast<size_t>(index)];
                 if (binding == "#form_button_text") {
                     out = json::Value(b.text);
@@ -926,10 +936,9 @@ namespace perlin::ui {
                 if (binding == "#form_button_texture") {
 
                     if (b.imageType == "url") {
-                        std::string bytes;
-                        out = json::Value(FormImageBytes(b.imageData, bytes)
-                                       ? (bytes.empty() ? std::string() : "mcurl:" + b.imageData)
-                                       : std::string("loading"));
+                        const auto state = EnsureFormImage(b.imageData);
+                        out = json::Value(state == ImageState::Ready ? "mcurl:" + b.imageData :
+                                          state == ImageState::Pending ? std::string("loading") : std::string());
                     } else {
                         out = json::Value(b.imageType == "path" ? b.imageData : std::string());
                     }
@@ -1294,8 +1303,11 @@ namespace perlin::screen {
                 if (const std::string name = FormDumpName(model.title); !name.empty())
                     DumpGenerated("forms/" + name + ".json", sf.json);
                 ui.Warm(host.serverPackDirectories());
-                ui.WaitReady(150);
+                // Warm is asynchronous; never block the game thread on pack compilation.
             }
+            ui.BeginForm();
+            animDelay = std::chrono::milliseconds(33);
+            lastAnim = now;
             engineFailed = false;
             engine = !ddui && ui.Ready();
             host.screens.Open(*this);
@@ -1348,9 +1360,6 @@ namespace perlin::screen {
             return respondAndClose(nullptr);
         flush();
 
-        if (!ddui && !engine && ui.Building() && now - openedAt < std::chrono::seconds(3))
-            return;
-
         const ui::GuiViewport gui = ui::OverlayViewport(hud, fbW, fbH);
         scroll = std::clamp(scroll, 0.0f, std::max(0.0f, contentH - viewH));
         const std::string signature =
@@ -1358,7 +1367,7 @@ namespace perlin::screen {
                      ui::FormCustomResponse(model), ui::FormImageVersion(), str::Cat(gui.w, "x", gui.h),
                      static_cast<int>(scroll), engine ? "e" : "b");
 
-        if (engine && ui.Animating() && now - lastAnim >= std::chrono::milliseconds(80)) {
+        if (engine && ui.Animating() && now - lastAnim >= animDelay) {
             this->signature.clear();
             lastAnim = now;
         }
@@ -1367,17 +1376,27 @@ namespace perlin::screen {
             ui::SceneDoc doc;
             std::string error;
             float contentH = 0.0f, viewH = 0.0f;
+            const auto buildStart = std::chrono::steady_clock::now();
             if (engine && !ui.Build(model, gui.w, gui.h, scroll, doc, contentH, viewH)) {
                 Log("form", "json ui build failed: {}, using the built-in layout", ui.Problem());
                 engine = false;
                 engineFailed = true;
+            }
+            if (engine) {
+                const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
+                    std::chrono::steady_clock::now() - buildStart).count();
+                // Aim for 30 Hz for inexpensive animated forms without letting
+                // a costly layout monopolize the game/render thread.
+                animDelay = std::chrono::milliseconds(std::clamp<int64_t>(elapsed * 3, 33, 120));
+                lastAnim = now;
             }
             if (!engine)
                 doc = ui::BuildFormScene(model, gui.w, gui.h, scroll, contentH, viewH);
             this->contentH = contentH;
             this->viewH = viewH;
 
-            DumpGenerated("last_form.txt", ui::DumpScene(doc));
+            if (PERLIN_ENV("PERLIN_UI_DUMP") || PERLIN_ENV("PERLIN_PREVIEW_FORM"))
+                DumpGenerated("last_form.txt", ui::DumpScene(doc));
             if (!hud.Overlay().SetOverlay(doc, error)) {
                 Log("form", "{}", error);
                 if (!engine)

@@ -67,15 +67,21 @@ struct PackTextures : TextureSource {
         if (!path.empty()) { json::Value v;std::string error;if(json::Value::Parse(file::Read(path),v,error))result=ParseTextureSidecar(v); }
         metadata[key]=result; return result;
     }
-    TexInfo Get(const std::string& key) override {
-        if (const auto it=cache.find(key);it!=cache.end()) return it->second;
+    TexInfo Get(const std::string& key) override { return GetImage(key,false,false); }
+    TexInfo GetImage(const std::string& key,bool linear,bool grayscale) override {
+        const std::string variant = std::string(linear?"l":"p")+(grayscale?"g:":"c:")+key;
+        if (const auto it=cache.find(variant);it!=cache.end()) return it->second;
         auto& image=Image(key);if(!image.w)return {};
-        auto rgba=image.rgba; for(size_t i=0;i<rgba.size();i+=4)for(int c=0;c<3;++c)rgba[i+c]=(rgba[i+c]*rgba[i+3]+127)/255;
+        auto rgba=image.rgba;
+        for(size_t i=0;i<rgba.size();i+=4) {
+            if(grayscale) rgba[i]=rgba[i+1]=rgba[i+2]=(54u*rgba[i]+183u*rgba[i+1]+19u*rgba[i+2]+128u)/256u;
+            for(int c=0;c<3;++c)rgba[i+c]=(rgba[i+c]*rgba[i+3]+127)/255;
+        }
         GLuint id=0;glGenTextures(1,&id);glBindTexture(GL_TEXTURE_2D,id);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,linear?GL_LINEAR:GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,linear?GL_LINEAR:GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
         glPixelStorei(GL_UNPACK_ALIGNMENT,1);glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,image.w,image.h,0,GL_RGBA,GL_UNSIGNED_BYTE,rgba.data());
-        return cache.emplace(key,TexInfo{id,image.w,image.h}).first->second;
+        return cache.emplace(variant,TexInfo{id,image.w,image.h}).first->second;
     }
 };
 struct Data : UiData {
@@ -83,8 +89,17 @@ struct Data : UiData {
     bool Global(const std::string& key,json::Value& out) const override {if(auto* v=bindings.Find(key)){out=*v;return true;}return false;}
     int CollectionSize(const std::string& key) const override {auto* v=collections.Find(key);return v&&v->IsArray()?static_cast<int>(v->array.size()):0;}
     bool CollectionValue(const std::string& key,int index,const std::string& binding,json::Value& out) const override {
-        auto* v=collections.Find(key);if(!v||!v->IsArray()||index<0||static_cast<size_t>(index)>=v->array.size())return false;
+        auto* v=collections.Find(key);if(!v||!v->IsArray()||index<0||static_cast<size_t>(index)>=v->array.size()) {
+            if(key=="form_buttons" && (binding=="#form_button_text" || binding=="#form_button_texture" || binding=="#form_button_texture_file_system")) { out=json::Value(std::string()); return true; } return false;
+        }
         if(auto* p=v->array[index].Find(binding)){out=*p;return true;}return false;
+    }
+    std::vector<FactoryItem> Factory(const std::string& name) const override {
+        std::vector<FactoryItem> result;
+        if (name=="server_form_factory") { result.push_back({"long_form",{}, {},-1}); return result; }
+        if (name=="buttons") for (int i=0;i<CollectionSize("form_buttons");++i)
+            result.push_back({"button",{},"form_buttons",i});
+        return result;
     }
 };
 struct DisplayWindow {
@@ -125,12 +140,40 @@ int main(int argc,char** argv) try {
     std::cout<<"bitmap_font="<<(McFont::Instance().Builtin()?"Perlin_builtin_fallback":"pack_sheet")<<"\n";
     UiLibrary lib;lib.SetRoots(uiRoots);if(!lib.Scan())throw std::runtime_error("No pack UI definitions");BuildReport report;auto vars=EngineRootVariables();Data data;
     if(const char* path=std::getenv("PERLIN_UI_VISUAL_DATA")){json::Value state;std::string error;if(!json::Value::Parse(file::Read(path),state,error))throw std::runtime_error("Invalid data JSON: "+error);if(auto* v=state.Find("bindings"))data.bindings=*v;if(auto* v=state.Find("collections"))data.collections=*v;if(auto* v=state.Find("variables");v&&v->IsObject())for(const auto& [k,val]:v->object)vars[k]=val;}
+    const auto start=std::chrono::steady_clock::now();
     auto tree=BuildTree(lib,argv[1],vars,report);if(!tree)throw std::runtime_error("Screen not found");
     UiServices svc;svc.textureSize=[&](const std::string& k,int& w,int& h){auto& t=textures.Image(k);w=t.w;h=t.h;return w>0&&h>0;};
+    svc.textureAnimation=[&](const std::string& k){return textures.Sidecar(k).animation;};
     svc.textureBaseSize=[&](const std::string& k,int& w,int& h){auto meta=textures.Sidecar(k);w=meta.baseW;h=meta.baseH;return w>0&&h>0;};
     svc.textWidth=[](const std::string& str,float s,bool){return McFont::Instance().Width(str,s);};svc.lineHeight=[](float s,bool){return 9*s;};svc.localize=[](const std::string& s){return s;};
+    const auto built=std::chrono::steady_clock::now();
+    AnimHost anim;
+    std::unordered_map<std::string,json::Value> animDefs;
+    if(std::getenv("PERLIN_UI_VISUAL_TIME")) {
+        svc.anim=&anim;
+        svc.animDef=[&](const std::string& ref,const std::string& ns) {
+            std::string full=ref; if(full.starts_with("@")) full.erase(0,1);
+            if(!full.contains('.')) full=ns+"."+full;
+            if(auto it=animDefs.find(full);it!=animDefs.end())return it->second;
+            BuildReport ignored;auto n=BuildTree(lib,full,vars,ignored);
+            return animDefs.emplace(full,n?n->props:json::Value::MakeObject()).first->second;
+        };
+    }
     auto layout=EvaluateTree(*tree,data,svc,gw,gh);if(!layout)throw std::runtime_error("Layout failed");
-    SceneEmitter emitter;auto doc=emitter.Emit(*layout,gw,gh,EmitLayout::Screen);Rendered rendered;RenderScene(doc.scene,{},textures,gw,gh,rendered);Draw(rendered,gw,gh,scale);XSync(display.d,False);
+    if(const char* time=std::getenv("PERLIN_UI_VISUAL_TIME")) {
+        anim.now=std::max(0.0,std::atof(time)); layout=EvaluateTree(*tree,data,svc,gw,gh);
+    }
+    const auto evaluated=std::chrono::steady_clock::now();
+    const auto elapsed=[](auto a,auto b){return std::chrono::duration<double,std::milli>(b-a).count();};
+    size_t evaluatedNodes=0, visibleNodes=0;
+    const auto count=[&](const auto& self,const LNode& n)->void { ++evaluatedNodes; if(n.visible) ++visibleNodes; for(const auto& k:n.kids)self(self,*k); };
+    count(count,*layout);
+    std::cout<<"build_ms="<<elapsed(start,built)<<" eval_ms="<<elapsed(built,evaluated)<<" evaluated_nodes="<<evaluatedNodes<<" visible_nodes="<<visibleNodes<<"\n";
+    SceneEmitter emitter;auto doc=emitter.Emit(*layout,gw,gh,EmitLayout::Screen);Rendered rendered;RenderScene(doc.scene,{},textures,gw,gh,rendered);
+    if(const char* hover=std::getenv("PERLIN_UI_VISUAL_HOVER")) {
+        float x=0,y=0;if(std::sscanf(hover,"%f,%f",&x,&y)==2){const int hit=HitTest(rendered,x,y);HoverSet h;if(hit>=0)HoverChain(rendered,hit,h);RenderScene(doc.scene,h,textures,gw,gh,rendered);}
+    }
+    Draw(rendered,gw,gh,scale);XSync(display.d,False);
     const int w=gw*scale,h=gh*scale;std::vector<uint8_t> rgb(static_cast<size_t>(w)*h*3);
     glPixelStorei(GL_PACK_ALIGNMENT,1);glReadPixels(0,0,w,h,GL_RGB,GL_UNSIGNED_BYTE,rgb.data());
     for(int y=0;y<h/2;++y)std::swap_ranges(rgb.begin()+static_cast<size_t>(y)*w*3,rgb.begin()+static_cast<size_t>(y+1)*w*3,rgb.begin()+static_cast<size_t>(h-1-y)*w*3);

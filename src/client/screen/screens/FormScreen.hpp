@@ -29,12 +29,13 @@ namespace perlin::ui {
     struct FormElement {
         enum class Kind { Label, Header, Divider, Input, Toggle, Slider, StepSlider, Dropdown, Button, Spacer };
         Kind kind = Kind::Label;
-        std::string text, placeholder, value, wirePath;
+        std::string text, placeholder, value, wirePath, description;
         bool visible = true, disabled = false;
         bool flag = false;
         double number = 0, min = 0, max = 1, step = 1;
         int index = 0;
         std::vector<std::string> options;
+        std::vector<double> optionValues;
         mutable float trackX = 0, trackW = 0;
     };
 
@@ -72,6 +73,10 @@ namespace perlin::ui {
         }
 
         bool Animating() const { return anim.animating; }
+        void BeginForm() {
+            anim = AnimHost{};
+            animStart = std::chrono::steady_clock::now();
+        }
 
     private:
         UiLibrary library;
@@ -112,6 +117,7 @@ namespace perlin::screen {
         float scroll = 0.0f, contentH = 0.0f, viewH = 0.0f;
         int dragSlider = -1;
         std::chrono::steady_clock::time_point lastWarm, lastAnim;
+        std::chrono::milliseconds animDelay{33};
         bool previewOpened = false;
         std::optional<ui::DduiScreen> ddui;
         uint64_t dduiRevision = UINT64_MAX;

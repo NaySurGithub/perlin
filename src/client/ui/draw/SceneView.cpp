@@ -509,6 +509,8 @@ namespace perlin::ui::draw {
                 spec.alpha = n.alpha.empty() ? 1.0f : std::strtof(n.alpha.c_str(), nullptr);
                 spec.keep = !n.keep.empty() && std::atoi(n.keep.c_str()) != 0;
                 spec.cover = n.keep == "cover";
+                spec.bilinear = n.bilinear;
+                spec.grayscale = n.grayscale;
                 canvas.Image(spec);
             }
 

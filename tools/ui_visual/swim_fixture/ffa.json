@@ -1,0 +1,62 @@
+{
+  "bindings": {
+    "#title_text": "§2Select FFA Arena",
+    "#form_text": "",
+    "#form_button_contents": 9,
+    "#form_button_length": 9,
+    "#is_using_gamepad": false,
+    "#close_button_visible": true
+  },
+  "collections": {
+    "form_buttons": [
+      {
+        "#form_button_text": "Diamond Chestplate [4]",
+        "#form_button_texture": "textures/items/diamond_chestplate",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "Emerald [4]",
+        "#form_button_texture": "textures/items/emerald",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "Fishing Rod Uncast [4]",
+        "#form_button_texture": "textures/items/fishing_rod_uncast",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "Potion Bottle Splash Heal [4]",
+        "#form_button_texture": "textures/items/potion_bottle_splash_heal",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "Pumpkin Face Off [4]",
+        "#form_button_texture": "textures/items/pumpkin_face_off",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "Pumpkin Face On [4]",
+        "#form_button_texture": "textures/items/pumpkin_face_on",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "Snowball [4]",
+        "#form_button_texture": "textures/items/snowball",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "Stick [4]",
+        "#form_button_texture": "textures/items/stick",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "Web [4]",
+        "#form_button_texture": "textures/items/web",
+        "#form_button_texture_file_system": "InUserPackage"
+      }
+    ]
+  },
+  "variables": {
+    "$touch": false
+  }
+}
