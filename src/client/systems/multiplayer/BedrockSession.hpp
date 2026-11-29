@@ -388,6 +388,7 @@ namespace perlin {
         }
         bool SendPredictionSync();
         bool Initialized() const { return initializedSent; }
+        bool WaitingForTickingAreas() const { return waitingForTickingAreas.load(); }
         void NoteBrokenSupport(int x, int y, int z, std::vector<std::pair<int, uint16_t>> above) {
             std::lock_guard lock(supportMutex);
             brokenSupports.push_back({x, y, z, std::move(above), std::chrono::steady_clock::now()});
@@ -618,6 +619,7 @@ namespace perlin {
             ResetPlayerAbilities();
             ResetPlayerAttributes();
             chargedItemUseReset = false;
+            waitingForTickingAreas = false;
             serverUsingItem = -1;
             {
                 std::lock_guard lock(statusMutex);
@@ -1461,6 +1463,7 @@ namespace perlin {
         bool initializedSent = false;
         bool startGameSeen = false;
         bool spawnSeen = false;
+        std::atomic<bool> waitingForTickingAreas{false};
         std::chrono::steady_clock::time_point spawnAt;
         std::chrono::steady_clock::time_point startGameAt;
         std::atomic<int> viewCenterChunk[2] = {0, 0};
