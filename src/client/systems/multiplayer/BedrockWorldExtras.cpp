@@ -280,7 +280,7 @@ namespace perlin {
             const uint32_t id = 0xF0000000u + signFormSerial++;
             std::lock_guard<std::mutex> lk(serverUiMutex);
             signForms[id] = {p.position.x, p.position.y, p.position.z, p.isFront};
-            pendingForms.push_back({id, form.Dump()});
+            pendingForms.push_back({.id = id, .signEditor = true, .json = form.Dump()});
             if (pendingForms.size() > 16)
                 pendingForms.pop_front();
         });
