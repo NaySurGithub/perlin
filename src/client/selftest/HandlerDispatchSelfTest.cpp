@@ -400,6 +400,22 @@ int HandlerDispatch() {
     AbilityLayers();
     PlayerAttributeLifecycle();
     {
+        const std::array<std::pair<uint8_t, int>, 6> failures{
+            {{4, 47}, {5, 132}, {6, 131}, {7, 25}, {8, 133}, {9, 134}}
+        };
+        for (const auto& [status, reason] : failures) {
+            BedrockSession session;
+            int replies = 0;
+            session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            session.InjectIncoming(proto::PlayStatusPacket::kId, {0, 0, 0, status});
+            const auto disconnect = session.GetDisconnectInfo();
+            Check(session.GetState() == BedrockSession::State::Failed && disconnect.happened &&
+                      disconnect.reason == reason && !disconnect.message.empty() &&
+                      !disconnect.connectionLost && replies == 0,
+                  "an explicit PlayStatus failure presents its corresponding reason without a reply");
+        }
+    }
+    {
         BedrockSession session;
         session.BeginReplayMode("block-pick", 7, kBedrockProtocol);
         session.SelectHotbarSlot(3);
