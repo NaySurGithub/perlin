@@ -713,8 +713,9 @@ namespace perlin {
         const float strafe = asleep ? 0.0f : input.Axis(Action::Right, Action::Left);
         const bool jump = !asleep && input.IsDown(Action::Jump);
         const bool sneakHeldKey = input.IsDown(Action::Sneak);
-        const bool sneakKey = sneakToggle ? sneakLatch : sneakHeldKey;
-        if (rideLock && sneakKey && !sneakHeld && !(session.InputLocks() & 256u))
+        const uint32_t locks = session.InputLocks();
+        const bool sneakKey = (sneakToggle ? sneakLatch : sneakHeldKey) && !(locks & inputlock::Sneak);
+        if (rideLock && sneakKey && !sneakHeld && !(locks & inputlock::Dismount))
             session.SendLeaveVehicle();
         const bool sprintHeldKey = input.IsDown(Action::Sprint);
         const bool sprintKey = sprintToggle ? sprintLatch : sprintHeldKey;

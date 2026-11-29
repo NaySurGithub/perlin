@@ -71,8 +71,12 @@ namespace perlin {
             ApplyGameTypeAbilities(worldGameType);
         });
         On<SetDefaultGameTypePacket>([this](const SetDefaultGameTypePacket& p) {
+            if (runtimeId == 0)
+                return;
             std::lock_guard<std::mutex> lk(worldMutex);
             world.worldGameMode = static_cast<int>(p.gamemode);
+            if (gameType == static_cast<int>(GameMode::Fallback))
+                ApplyGameTypeAbilities(world.worldGameMode);
         });
 
         On<UpdateAdventureSettingsPacket>([this](const UpdateAdventureSettingsPacket& p) {
@@ -94,6 +98,8 @@ namespace perlin {
         });
 
         On<SetPlayerGameTypePacket>([this](const SetPlayerGameTypePacket& p) {
+            if (runtimeId == 0)
+                return;
             gameType = static_cast<int>(p.gamemode);
             int worldGameType;
             {
@@ -104,13 +110,9 @@ namespace perlin {
         });
 
         On<NetworkStackLatencyPacket>([this](const NetworkStackLatencyPacket& p) {
-            if (serverProtocol == 2225) {
-                // Bedrock 26.60 returns the server's original payload.
-                if (p.needsResponse == 1)
-                    Send(p);
-            } else if (p.needsResponse) {
-                SendLatencyReply(p.timestamp);
-            }
+            // Echo the server's original payload, including the direction byte.
+            if (p.needsResponse == 1)
+                Send(p);
         });
 
         On<CommandOutputPacket>([this](const CommandOutputPacket& p) {
