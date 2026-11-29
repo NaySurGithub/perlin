@@ -171,6 +171,7 @@ namespace perlin {
 
         struct ServerForm {
             uint32_t id = 0;
+            bool signEditor = false;
             std::string json;
         };
         struct BossBar {
@@ -202,6 +203,7 @@ namespace perlin {
         bool CloseDduiScreen(uint32_t id, const std::string& reason);
         bool TakeFormClosed() { return formClosed.exchange(false); }
         bool SendFormResponse(uint32_t id, const std::string* data, bool busy);
+        bool SendSignFormResponse(uint32_t id, const std::string* data);
         bool SendServerSettingsRequest();
         std::vector<BossBar> BossBars() const;
         ScoreboardView Scoreboard() const;
