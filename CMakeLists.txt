@@ -1199,6 +1199,17 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(nethernet_signal_selftest PRIVATE src)
     target_compile_features(nethernet_signal_selftest PRIVATE cxx_std_23)
     add_test(NAME nethernet_signal_selftest COMMAND nethernet_signal_selftest)
+
+    add_executable(nethernet_framing_selftest tests/nethernet_framing_selftest.cpp)
+    target_include_directories(nethernet_framing_selftest PRIVATE src)
+    target_compile_features(nethernet_framing_selftest PRIVATE cxx_std_23)
+    add_test(NAME nethernet_framing_selftest COMMAND nethernet_framing_selftest)
+
+    find_program(PERLIN_NODE_EXECUTABLE NAMES node nodejs)
+    if(PERLIN_NODE_EXECUTABLE)
+        add_test(NAME nethernet_web_selftest COMMAND "${PERLIN_NODE_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/nethernet_web_selftest.cjs")
+    endif()
     add_executable(url_handler_selftest
         tests/url_handler_selftest.cpp
         src/util/UrlHandlerRegistration.cpp)
