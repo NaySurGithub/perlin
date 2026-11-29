@@ -99,12 +99,11 @@ namespace perlin {
     }
 
     int BedrockSession::WindowProperty(int window, int property, int fallback) const {
-        std::lock_guard<std::mutex> lk(worldExtraMutex);
-        auto w = windowData.find(window);
-        if (w == windowData.end())
+        std::lock_guard lock(statusMutex);
+        if (!inventoryOpen || window != inventoryWindow)
             return fallback;
-        auto v = w->second.find(property);
-        return v == w->second.end() ? fallback : v->second;
+        const auto value = windowData.find(property);
+        return value == windowData.end() ? fallback : value->second;
     }
 
     bool BedrockSession::TakeNpcDialogue(NpcDialogueView& out) {
@@ -296,8 +295,11 @@ namespace perlin {
         });
 
         On<ContainerSetDataPacket>([this](const ContainerSetDataPacket& p) {
-            std::lock_guard<std::mutex> lk(worldExtraMutex);
-            windowData[static_cast<int>(p.windowId)][p.property] = p.value;
+            if (runtimeId == 0)
+                return;
+            std::lock_guard lock(statusMutex);
+            if (inventoryOpen && static_cast<int>(p.windowId) == inventoryWindow)
+                windowData[p.property] = p.value;
         });
 
         On<ClientboundMapItemDataPacket>([this](const ClientboundMapItemDataPacket& p) {

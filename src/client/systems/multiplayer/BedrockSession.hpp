@@ -1080,7 +1080,6 @@ namespace perlin {
         std::deque<SignEditRequest> signRequests;
         std::map<uint32_t, SignEditRequest> signForms;
         uint32_t signFormSerial = 0;
-        std::map<int, std::map<int, int>> windowData;
         std::map<int64_t, MapView> maps;
         std::deque<NpcDialogueView> npcDialogues;
         std::optional<TradeView> pendingTrade;
@@ -1651,6 +1650,7 @@ namespace perlin {
              workbenchJustOpened = false;
         bool horseJustOpened = false;
         int inventoryWindow = 0;
+        std::map<int, int> windowData;
         proto::WindowType inventoryWindowType = proto::WindowType::Inventory;
         proto::WindowType serverCloseWindowType = proto::WindowType::None;
         std::atomic<int64_t> ownInventoryAskedAt{0};

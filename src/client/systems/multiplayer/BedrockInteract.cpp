@@ -710,6 +710,7 @@ namespace perlin {
         chestJustOpened = false;
         invCloseWanted = false;
         inventoryWindow = 0;
+        windowData.clear();
         inventoryWindowType = WindowType::Inventory;
         serverCloseWindowType = WindowType::None;
         inventory.horseOpen = false;
