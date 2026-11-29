@@ -458,6 +458,27 @@ int HandlerDispatch() {
               "SetPlayerGameType restores survival capabilities");
         Check(sent == 0, "SetPlayerGameType sends no immediate packet reply");
     }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("commands-enabled", 0, kBedrockProtocol);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(proto::SetCommandsEnabledPacket::kId, {0});
+        Check(!session.World().known && session.World().commandsEnabled && replies == 0,
+              "command availability updates require a world");
+
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.enableCommands = true;
+        Inject(session, start);
+        replies = 0;
+        session.InjectIncoming(proto::SetCommandsEnabledPacket::kId, {0});
+        Check(session.World().known && !session.World().commandsEnabled && replies == 0,
+              "disabling commands updates world settings without a reply");
+        session.InjectIncoming(proto::SetCommandsEnabledPacket::kId, {1});
+        Check(session.World().commandsEnabled && replies == 0,
+              "enabling commands replaces the previous world setting without a reply");
+    }
     PlayerAttributeLifecycle();
     {
         const std::array<std::pair<uint8_t, int>, 6> failures{
