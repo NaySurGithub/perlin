@@ -1499,7 +1499,8 @@ namespace perlin {
                 LastAuthTick(), elapsed, settled, current.x, current.y, current.z);
         }
         SendPlayerAction(static_cast<uint32_t>(proto::Action::DimensionChangeAck), 0, 0, 0, 0);
-        SendLoadingScreen(false, dimLoadingId);
+        if (dimLoadingId)
+            SendLoadingScreen(false, dimLoadingId);
     }
 
     bool BedrockSession::SendPlayerAuthInput() {

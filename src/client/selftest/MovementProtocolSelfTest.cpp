@@ -506,6 +506,39 @@ namespace perlin::selftest {
         }
         {
             Rig rig;
+            std::vector<proto::ServerboundLoadingScreenPacket> screens;
+            int acknowledgements = 0;
+            rig.session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+                net::ReadStream stream(bytes.data(), bytes.size());
+                if (id == proto::ServerboundLoadingScreenPacket::kId) {
+                    proto::ServerboundLoadingScreenPacket packet;
+                    if (proto::Read(stream, packet) && stream.remaining() == 0)
+                        screens.push_back(packet);
+                } else if (id == proto::PlayerActionPacket::kId) {
+                    proto::PlayerActionPacket packet;
+                    if (proto::Read(stream, packet) && stream.remaining() == 0 &&
+                        packet.action == proto::Action::DimensionChangeAck)
+                        ++acknowledgements;
+                }
+            });
+            proto::ChangeDimensionPacket dimension;
+            dimension.dimension = 1;
+            Inject(rig.session, dimension);
+            MovementProtocolTestAccess::FinishDimensionChange(rig.session);
+            t.Check(screens.empty() && acknowledgements == 1,
+                    "ChangeDimension without a loading screen still acknowledges the dimension change");
+
+            dimension.dimension = 2;
+            dimension.loadingScreenId = 0;
+            Inject(rig.session, dimension);
+            MovementProtocolTestAccess::FinishDimensionChange(rig.session);
+            t.Check(screens.size() == 2 && screens[0].type == 1 && screens[1].type == 2 &&
+                        screens[0].loadingScreenId == 0 && screens[1].loadingScreenId == 0 &&
+                        acknowledgements == 2,
+                    "ChangeDimension reports both loading screen events with the supplied ID, even zero");
+        }
+        {
+            Rig rig;
             proto::CorrectPlayerMovePredictionPacket correction;
             correction.predictionType = proto::CorrectPlayerMovePredictionPacketPredictionType::Player;
             correction.position = {150000, 20000, -150000};
