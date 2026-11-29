@@ -451,8 +451,10 @@ namespace perlin {
                 toasts.pop_front();
         });
 
-        On<UpdateClientInputLocksPacket>(
-            [this](const UpdateClientInputLocksPacket& p) { inputLocks = p.locks; });
+        On<UpdateClientInputLocksPacket>([this](const UpdateClientInputLocksPacket& p) {
+            if (GetRuntimeId() != 0)
+                inputLocks = inputlock::FromServer(p.locks);
+        });
 
         On<SetHealthPacket>([this](const SetHealthPacket& p) {
             std::lock_guard<std::mutex> lk(attrMutex);

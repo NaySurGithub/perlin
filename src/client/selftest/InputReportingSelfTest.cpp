@@ -102,6 +102,50 @@ namespace perlin::selftest {
                     "analog movement follows the configured direction binding");
         }
         {
+            Input input;
+            Options options;
+            InputManager manager(input, options);
+            BedrockSession session;
+            const auto locks = proto::UpdateClientInputLocksPacket::kId;
+            session.InjectIncoming(locks, {0x04});
+            t.Equal(session.InputLocks(), 0u, "input locks require a local player");
+
+            session.BeginReplayMode("input-lock-packet", 7, kBedrockProtocol);
+            size_t replies = 0;
+            session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            for (Action action : {Action::Forward, Action::Back, Action::Left, Action::Right, Action::Sneak, Action::Jump})
+                input.OnKeyDown(options.GetKey(action).code);
+
+            session.InjectIncoming(locks, {0x10});
+            manager.SetServerLocks(session.InputLocks());
+            t.Check(!manager.IsDown(Action::Forward) && !manager.IsDown(Action::Back) &&
+                        !manager.IsDown(Action::Left) && !manager.IsDown(Action::Right) &&
+                        manager.IsDown(Action::Sneak) && manager.IsDown(Action::Jump),
+                    "lateral lock filters all four movement directions while preserving sneak and jump");
+            input.OnKeyUp(options.GetKey(Action::Back).code);
+            t.Equal(manager.AxisBeforeServerLocks(Action::Forward, Action::Back), 1.0f,
+                    "the server's lateral lock leaves raw movement available for reporting");
+
+            session.InjectIncoming(locks, {0x04});
+            manager.SetServerLocks(session.InputLocks());
+            t.Check(!manager.IsDown(Action::Sneak) && !manager.IsDown(Action::Jump) &&
+                        (session.InputLocks() & (inputlock::Mount | inputlock::Dismount)) ==
+                            (inputlock::Mount | inputlock::Dismount),
+                    "the movement permission includes sneak, jump, mount and dismount");
+
+            session.InjectIncoming(locks, {0x80, 0x04});
+            manager.SetServerLocks(session.InputLocks());
+            t.Check(!manager.IsDown(Action::Forward) && manager.IsDown(Action::Right) &&
+                        manager.IsDown(Action::Sneak) && manager.IsDown(Action::Jump) &&
+                        (session.InputLocks() & (inputlock::Mount | inputlock::Dismount)) == 0,
+                    "a directional lock replaces the whole previous permission mask");
+
+            session.InjectIncoming(locks, {0x88, 0x80, 0x04});
+            t.Check(session.InputLocks() == 0 && replies == 0,
+                    "high bits and the client-owned bit cannot become effective permissions");
+            session.SetSentTap({});
+        }
+        {
             struct Air final : physics::World {
                 physics::BlockShape Query(int, int, int) const override { return {}; }
             } world;

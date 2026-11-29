@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/input/InputLocks.hpp"
 #include "client/systems/multiplayer/TitleTextState.hpp"
 #include "network/FriendWorld.hpp"
 #include "client/systems/model/CommandInfo.hpp"
@@ -226,7 +227,9 @@ namespace perlin {
         };
         InventoryUiOptions GetInventoryUiOptions() const;
         FurnaceUiOptions GetFurnaceUiOptions(int type) const;
-        uint32_t InputLocks() const { return inputLocks.load() | (immobile.load() ? 4u | 64u : 0u); }
+        uint32_t InputLocks() const {
+            return inputLocks.load() | (immobile.load() ? inputlock::Movement | inputlock::Jump : 0u);
+        }
         uint32_t HiddenHud() const { return hiddenHud.load(); }
         std::atomic<bool> serverAuthBreaking{true};
         mutable std::mutex brandMutex;
