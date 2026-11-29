@@ -839,7 +839,7 @@ namespace perlin {
             quad(0, 0, w, eh, dark, dark, clear, clear);
             quad(0, h - eh, w, h, clear, clear, dark, dark);
         }
-        const uint32_t mesh = deps.renderer->UiCreateMesh(v.data(), static_cast<uint32_t>(v.size()), idx.data(),
+        const uint32_t mesh = deps.renderer->UiCreateFrameMesh(v.data(), static_cast<uint32_t>(v.size()), idx.data(),
                                                      static_cast<uint32_t>(idx.size()));
         if (!mesh)
             return;
@@ -848,7 +848,6 @@ namespace perlin {
         draw.premultiplied = false;
         draw.blend = 1;
         deps.renderer->UiSubmit(UiLayer::Gui, draw);
-        deps.renderer->UiDestroyMesh(mesh);
     }
 
     void ModHost::PumpModHooks(BedrockSession* live) {

@@ -24,6 +24,7 @@ namespace perlin::ui {
         float clipRatio = 1.0f;
         float r = 1, g = 1, b = 1, alpha = 1;
         bool keepRatio = false, cover = false, clipPixelPerfect = false;
+        bool bilinear = false, grayscale = false;
         float baseW = 0, baseH = 0;
         std::string id;
     };

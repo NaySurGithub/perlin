@@ -23,8 +23,8 @@ namespace perlin::ui {
                     if (end == std::string_view::npos) end = path.size();
                     key = path.substr(0, end);
                     // Prefer the longest existing literal segment at this level.
-                    for (size_t k = end; k < path.size(); ++k) {
-                        if (path[k] == '.' && node->Find(path.substr(0, k))) {
+                    for (size_t k = path.size(); k-- > end;) {
+                        if ((path[k] == '.' || path[k] == '[') && node->Find(path.substr(0, k))) {
                             key = path.substr(0, k); end = k; break;
                         }
                     }
@@ -44,6 +44,27 @@ namespace perlin::ui {
         bool Scalar(const json::Value& v) {
             return v.IsBool() || v.IsString() || (v.IsNumber() && std::isfinite(v.number));
         }
+    }
+    std::vector<DduiOption> ReadDduiOptions(const json::Value& items) {
+        std::vector<DduiOption> out;
+        auto add = [&](const json::Value& item) {
+            const auto* label = item.Find("label");
+            const auto* value = item.Find("value");
+            const auto number = value && value->IsNumber() && std::isfinite(value->number)
+                ? value->number : static_cast<double>(out.size());
+            if (out.size() < 16384) out.push_back({label ? *label : item, number});
+        };
+        for (const auto& item : items.array) add(item);
+        for (size_t i=0; i<items.object.size(); ++i) {
+            const auto* item = items.Find(std::to_string(i));
+            add(item ? *item : items.object[i].second);
+        }
+        return out;
+    }
+    int DduiOptionIndex(const std::vector<double>& values, double selected) {
+        for (size_t i=0; i<values.size(); ++i)
+            if (values[i] == selected) return static_cast<int>(i);
+        return -1;
     }
     std::string DduiScreen::StoreName() const {
         const auto id = dataInstanceId.value_or(formId);

@@ -49,6 +49,7 @@ namespace perlin::ui {
         std::string alpha;
         std::string keep;
         std::string baseSize;
+        bool bilinear = false, grayscale = false;
         std::string glint;
         std::string key;
         std::string layer;

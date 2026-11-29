@@ -5,8 +5,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace perlin::ui {
+    // DDUI dropdowns use server-assigned values, not row indices.
+    struct DduiOption { json::Value label; double value = 0; };
+    std::vector<DduiOption> ReadDduiOptions(const json::Value& items);
+    int DduiOptionIndex(const std::vector<double>& values, double selected);
     struct DduiScreen {
         std::string screenId;
         uint32_t formId = 0;

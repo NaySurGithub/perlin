@@ -74,7 +74,7 @@ namespace perlin::ui {
         std::vector<json::Value> bindings;
         std::vector<std::unique_ptr<Node>> children;
         std::unique_ptr<Node> gridTemplate;
-        std::vector<std::pair<std::string, std::unique_ptr<Node>>> factoryControls;
+        std::vector<std::pair<std::string, std::shared_ptr<Node>>> factoryControls;
         std::string type;
         std::string ns;
     };

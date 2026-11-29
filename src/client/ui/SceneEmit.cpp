@@ -60,6 +60,8 @@ namespace perlin::ui {
         n.h = h;
         n.z = std::to_string(z);
         n.src = texture;
+        n.bilinear = st.bilinear;
+        n.grayscale = st.grayscale;
         if (st.u != 0 || st.v != 0 || st.uw >= 0 || st.vh >= 0)
             n.uv = Num(st.u) + " " + Num(st.v) + " " + Num(st.uw) + " " + Num(st.vh);
         if (st.hasNine)
@@ -309,7 +311,7 @@ namespace perlin::ui {
         std::string texture = n.Str("texture");
         if (const json::Value* t = n.bag.Find("#texture"); t && t->IsString())
             texture = t->string;
-        if (texture.empty() || texture[0] == '$' || texture[0] == '#')
+        if (texture.empty() || texture == "loading" || texture[0] == '$' || texture[0] == '#')
             return;
         ImageStyle st;
         if (const json::Value* uv = n.Get("uv"); uv && uv->IsArray() && uv->array.size() >= 2) {
@@ -351,6 +353,8 @@ namespace perlin::ui {
         st.alpha = colorAlpha * n.alpha;
         st.cover = n.Bool("fill", false);
         st.keepRatio = n.Bool("keep_ratio", true);
+        st.bilinear = n.Bool("bilinear", false);
+        st.grayscale = n.Bool("grayscale", false);
         if (st.alpha <= 0.0f)
             return;
         out.Image(n.ax, n.ay, n.w, n.h, n.layer, texture, st);
@@ -370,8 +374,8 @@ namespace perlin::ui {
             scale *= 4.0f;
         st.scale = scale;
         float a = 1.0f;
-        ReadColor(n.Get("color"), st.r, st.g, st.b, &a);
-        st.a = a * n.alpha;
+        ReadColor(!n.enabled && n.Get("locked_color") ? n.Get("locked_color") : n.Get("color"), st.r, st.g, st.b, &a);
+        st.a = a * n.alpha * static_cast<float>(!n.enabled ? n.Num("locked_alpha", 1) : 1);
         st.shadow = n.Bool("shadow", false);
         st.outline = n.Bool("perlin_text_outline", false);
         st.align = n.Str("text_alignment", "left");
@@ -389,7 +393,7 @@ namespace perlin::ui {
             if (!maps || !maps->IsArray())
                 return {};
             for (const json::Value& m : maps->array) {
-                if (!m.IsObject())
+                if (!m.IsObject() || (m.Find("ignored") && m.Find("ignored")->BoolOr(false)))
                     continue;
                 const json::Value* to = m.Find("to_button_id");
                 if (!to || !to->IsString())
@@ -478,17 +482,22 @@ namespace perlin::ui {
     }
 
     void SceneEmitter::VisitButton(const LNode& n, SceneWriter& out) {
-        const std::string command = ButtonCommand(n);
+        const bool enabled = n.enabled;
+        const std::string command = enabled ? ButtonCommand(n) : std::string();
         const std::string defName = n.Str("default_control"), hoverName = n.Str("hover_control"),
                           pressedName = n.Str("pressed_control"), lockedName = n.Str("locked_control");
-        const bool hasHover = FindKid(n, hoverName) != nullptr && (!command.empty() || inSlot);
+        const bool hasLocked = !enabled && !lockedName.empty() && FindKid(n, lockedName) != nullptr;
+        const bool hasHover = enabled && FindKid(n, hoverName) != nullptr && (!command.empty() || inSlot);
         const BoxSound sound = SoundOf(n);
         out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, command.empty() && !inSlot ? "" : "bt", command,
                      false, 0.0f, command.empty() && !inSlot ? BoxSound() : sound);
         for (const auto& kid : n.kids) {
             if (!kid->visible)
                 continue;
-            if (kid->id == defName) {
+            if (kid->id == lockedName && hasLocked) {
+                Visit(*kid, out);
+            } else if (kid->id == defName) {
+                if (hasLocked) continue;
                 out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, hasHover ? "df" : "", "", false);
                 Visit(*kid, out);
                 out.EndBox();
@@ -509,7 +518,7 @@ namespace perlin::ui {
 
     namespace {
         std::string WidgetCommand(const LNode& n) {
-            if (n.index < 0)
+            if (n.index < 0 || !n.enabled)
                 return {};
             const std::string row = std::to_string(n.index);
             if (n.type == "toggle")
@@ -535,7 +544,11 @@ namespace perlin::ui {
         bool on = n.Bool("toggle_default_state", false);
         if (const json::Value* st = n.bag.Find("#toggle_state"); st && st->IsBool())
             on = st->boolean;
-        const std::string rest = n.Str(on ? "checked_control" : "unchecked_control");
+        std::string rest = n.Str(on ? "checked_control" : "unchecked_control");
+        if (!n.enabled) {
+            const auto locked = n.Str(on ? "checked_locked_control" : "unchecked_locked_control");
+            if (!locked.empty() && FindKid(n, locked)) rest = locked;
+        }
         const std::string hover = n.Str(on ? "checked_hover_control" : "unchecked_hover_control");
         std::vector<std::string> states;
         for (const char* key :
@@ -619,6 +632,7 @@ namespace perlin::ui {
         bool focused = false;
         if (editText)
             editText(n, text, placeholder, focused);
+        focused = focused && n.enabled;
         editTextName = n.Str("text_control", "display_text");
         editShown = focused               ? text + "_"
                     : !text.empty()       ? text
@@ -633,8 +647,10 @@ namespace perlin::ui {
         const bool hasHover = FindKid(n, hover) != nullptr && !command.empty();
         out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, command.empty() ? "" : "bt", command, false);
         for (const auto& kid : n.kids) {
-            if (!kid->visible || kid->id == locked)
-                continue;
+            if (!kid->visible) continue;
+            const bool useLocked = !n.enabled && FindKid(n, locked);
+            if (kid->id == locked) { if (useLocked) Visit(*kid, out); continue; }
+            if (useLocked && (kid->id == rest || kid->id == hover || kid->id == pressed)) continue;
             const bool shownRest = focused ? kid->id == pressed : kid->id == rest;
             if (shownRest) {
                 out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, hasHover && !focused ? "df" : "", "",
@@ -673,7 +689,7 @@ namespace perlin::ui {
     void SceneEmitter::Visit(const LNode& n, SceneWriter& out) {
         if (!n.visible)
             return;
-        if (slotNamer && !inSlot) {
+        if (slotNamer && !inSlot && n.enabled) {
             if (const std::string slot = slotNamer(n); !slot.empty()) {
                 out.BeginBox(n.ax, n.ay, n.w, n.h, TopLayer(n), "slot", slot, false);
                 inSlot = true;

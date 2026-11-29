@@ -34,3 +34,7 @@ python3 tools/ui_visual/diff.py bedrock.png perlin.png --diff difference.png --r
 ```
 
 No resizing, image registration, masking, fuzzy threshold, or tolerance is used. Run the comparison on full-client screenshots to establish true native parity; synthetic oracles and the GLX harness alone cannot establish that result. The `capture` tool can help isolate mismatches in UI code before testing full-client shader, font, and input integration.
+
+### Real SwimGG pack fixture
+
+Run `tools/ui_visual/verify_swim.sh OUTPUT_DIR PACK1 PACK2 PACK3 [VANILLA_PACK]` with your extracted pack roots (highest priority first). The fixture JSON files contain representative values, not a captured server packet. Without a vanilla pack, a test-only common-control shim is used and missing vanilla resources are reported. `PERLIN_UI_VISUAL_TIME` samples actual animations after an initial evaluation at zero; `PERLIN_UI_VISUAL_HOVER=x,y` selects a GUI-coordinate hover target. See `docs/rendering/SWIM_UI_COMPATIBILITY.md` for results and limitations.

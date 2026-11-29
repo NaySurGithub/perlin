@@ -170,7 +170,7 @@ namespace perlin::ui::draw {
     void Canvas::Image(const ImageSpec& e) {
         if (e.src.empty() || e.w <= 0 || e.h <= 0)
             return;
-        const TexInfo t = tex.Get(e.src);
+        const TexInfo t = tex.GetImage(e.src, e.bilinear, e.grayscale);
         if (!t.handle || t.w <= 0 || t.h <= 0)
             return;
         const float tw = static_cast<float>(t.w), th = static_cast<float>(t.h);

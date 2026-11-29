@@ -17,6 +17,14 @@ namespace perlin::ui {
         services.textureSize = [](const std::string& tex, int& w, int& h) {
             return UiAssets::Instance().ImageSize(tex, w, h);
         };
+        services.textureAnimation = [](const std::string& texture) {
+            return UiAssets::Instance().Sidecar(texture).animation;
+        };
+        services.textureBaseSize = [](const std::string& tex, int& w, int& h) {
+            const auto sidecar = UiAssets::Instance().Sidecar(tex);
+            w = sidecar.baseW; h = sidecar.baseH;
+            return w > 0 && h > 0;
+        };
         services.localize = [](const std::string& key) { return UiAssets::Instance().Localize(key); };
     }
 
