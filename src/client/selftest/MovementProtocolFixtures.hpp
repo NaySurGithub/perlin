@@ -10,6 +10,7 @@ namespace perlin {
         static void NetworkSettingsTransport(BedrockSession& session, std::unique_ptr<Transport> transport) {
             session.replayMode = false;
             session.identity = std::make_unique<ClientIdentity>();
+            session.identity->BuildMultiplayerToken(session.playerName, RandomUuid());
             session.net = std::move(transport);
             session.state = BedrockSession::State::WaitingNetworkSettings;
         }
