@@ -642,6 +642,36 @@ int HandlerDispatch() {
     PlayerAttributeLifecycle();
     {
         BedrockSession session;
+        session.BeginReplayMode("pack-data-info", 0, kBedrockProtocol);
+        std::vector<std::vector<uint8_t>> requests;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::ResourcePackChunkRequestPacket::kId)
+                requests.push_back(body);
+        });
+        proto::TexturePackInfosEntry pack;
+        pack.uuid.bytes[0] = 28;
+        pack.version = "2.3.1";
+        pack.size = 5;
+        proto::ResourcePacksInfoPacket offered;
+        offered.texturePacks = {pack};
+        Inject(session, offered);
+        proto::ResourcePackDataInfoPacket info;
+        info.packId = PackDownloader::UuidString(pack.uuid) + "_" + pack.version;
+        info.maxChunkSize = 2;
+        info.chunkCount = 1;
+        info.size = pack.size;
+        Inject(session, info);
+        Check(requests == std::vector{
+                              net::Encode(proto::ResourcePackChunkRequestPacket{.packId = info.packId, .chunkIndex = 0}),
+                              net::Encode(proto::ResourcePackChunkRequestPacket{.packId = info.packId, .chunkIndex = 1}),
+                              net::Encode(proto::ResourcePackChunkRequestPacket{.packId = info.packId, .chunkIndex = 2})},
+              "ResourcePackDataInfo uses total bytes and maximum chunk size for the request range");
+        Inject(session, info);
+        Check(requests.size() == 3, "duplicate pack data-info does not restart a running download");
+    }
+
+    {
+        BedrockSession session;
         session.BeginReplayMode("add-painting", 0, kBedrockProtocol);
         proto::AddPaintingPacket painting;
         painting.entityIdSelf = 100;
