@@ -417,12 +417,19 @@ namespace perlin {
             const std::vector<TabPlayer> players = PlayerList();
             std::lock_guard<std::mutex> lk(serverUiMutex);
             for (const auto& e : p.entries) {
-                const std::string objective = e.objectiveName ? *e.objectiveName : e.objectiveName2;
-                ScoreKey key{objective, e.scoreboardId};
                 if (e.entryType == SetScorePacketEntriesEntryEntryType::Remove) {
-                    scoreValues.erase(key);
+                    if (e.objectiveName) {
+                        scoreValues.erase(ScoreKey{*e.objectiveName, e.scoreboardId});
+                    } else {
+                        std::erase_if(scoreValues, [&](const auto& value) {
+                            return value.first.id == e.scoreboardId;
+                        });
+                    }
                     continue;
                 }
+                const std::string& objective = e.objectiveName ? *e.objectiveName : e.objectiveName2;
+                if (!objectives.contains(objective))
+                    continue;
                 ScoreValue v;
                 v.score = e.score;
                 v.entity = e.entityUniqueId;
@@ -440,7 +447,7 @@ namespace perlin {
                     if (v.name.empty())
                         v.name = e.customName;
                 }
-                scoreValues[key] = std::move(v);
+                scoreValues[ScoreKey{objective, e.scoreboardId}] = std::move(v);
             }
         });
 
