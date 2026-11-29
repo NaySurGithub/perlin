@@ -158,6 +158,31 @@ namespace perlin::selftest {
         {
             Rig rig;
             rig.Equip();
+            rig.session.InjectIncoming(proto::PlayerArmorDamagePacket::kId, {
+                3,            // Three entries.
+                0, 0x2c, 1,   // Helmet damage becomes 300.
+                0, 0xfe, 0xff, // A second helmet entry replaces that damage with -2.
+                2, 0, 0,      // Chestplate damage becomes zero.
+            });
+            Check(rig.sends == 0 && rig.session.GetInventory().armor[1].damage == 0 &&
+                      rig.session.GetInventory().armor[2].damage == 9,
+                  "armor damage: a batch repairs the targeted slot without replying or touching a third slot");
+            rig.session.InvClick(BedrockSession::kInvArmor0, false);
+            rig.session.InvClick(0, false);
+            const float eye[]{0, 65, 0};
+            Check(rig.session.SendUseItemInAir(eye, false) && rig.uses.size() == 1,
+                  "armor damage: transfer the updated helmet and read its next held-item descriptor");
+            if (rig.uses.size() == 1) {
+                const auto& held = rig.uses[0].heldItem;
+                const auto* extra = std::get_if<proto::ItemExtraDataWithoutBlockingTick>(&held.extra);
+                Check(held.stackId == 101 && extra && extra->nbt &&
+                          ParseItemNbt(extra->nbt->nbt.bytes).damage == -2,
+                      "armor damage: last signed value wins while the raw network stack keeps its ID");
+            }
+        }
+        {
+            Rig rig;
+            rig.Equip();
             rig.Damage(0, 0);
             Check(rig.session.GetInventory().armor[0].damage == 0 &&
                       rig.session.GetInventory().armor[0].count == 1,
