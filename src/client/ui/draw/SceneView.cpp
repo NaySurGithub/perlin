@@ -421,9 +421,15 @@ namespace perlin::ui::draw {
                                 !n.glint.empty());
                     break;
                 case SceneNode::Text:
-                case SceneNode::Label:
-                    PaintText(c, TextStyle(c), 0, 0, c.w, n.runs);
+                case SceneNode::Label: {
+                    // A label's own content must respect its clip rectangle,
+                    // not only its descendants. This also bounds long words.
+                    const bool clip = c.style.clip && c.w > 0 && c.h > 0;
+                    if (clip) PushPaintClip(c.ax, c.ay, c.ax + c.w, c.ay + c.h);
+                    if (!clip || !canvas.ClipEmpty()) PaintText(c, TextStyle(c), 0, 0, c.w, n.runs);
+                    if (clip) PopPaintClip();
                     break;
+                }
                 case SceneNode::Rect:
                     canvas.Solid(c.ax, c.ay, c.w, c.h, ParseOr(n.color, Rgb(0xffffff)));
                     break;
@@ -519,7 +525,47 @@ namespace perlin::ui::draw {
                            const std::vector<SceneRun>& runs) {
                 if (runs.empty())
                     return;
-                const std::vector<Line> lines = Flow(runs, s, width > 0 ? width : -1);
+                std::vector<Line> lines = Flow(runs, s, width > 0 ? width : -1);
+                if (HasClass(*c.n, "ellipsis") && width > 0 && !lines.empty()) {
+                    const bool extra = lines.size() > 1;
+                    lines.resize(1);
+                    Line& line = lines.front();
+                    if (extra || line.width > width) {
+                        const float dots = ExactStringWidth(RunFace(s, nullptr), "...");
+                        const float available = std::max(0.0f, width - dots);
+                        while (!line.frags.empty() && line.width > available) {
+                            Frag& tail = line.frags.back();
+                            if (tail.x >= available || tail.text.empty()) {
+                                line.width = tail.x;
+                                line.frags.pop_back();
+                                continue;
+                            }
+                            // Search whole UTF-8 codepoint boundaries. Width is
+                            // monotonic for this bitmap font, so even huge mod names
+                            // do not repeatedly measure every shorter prefix.
+                            std::vector<size_t> boundaries{0};
+                            for (size_t at = 1; at < tail.text.size(); ++at)
+                                if ((static_cast<unsigned char>(tail.text[at]) & 0xc0) != 0x80)
+                                    boundaries.push_back(at);
+                            boundaries.push_back(tail.text.size());
+                            size_t lo = 0, hi = boundaries.size() - 1;
+                            while (lo < hi) {
+                                const size_t mid = (lo + hi + 1) / 2;
+                                const float measured = ExactStringWidth(RunFace(s, tail.run), tail.text.substr(0, boundaries[mid]));
+                                if (tail.x + measured <= available) lo = mid;
+                                else hi = mid - 1;
+                            }
+                            tail.text.resize(boundaries[lo]);
+                            tail.w = ExactStringWidth(RunFace(s, tail.run), tail.text);
+                            line.width = tail.x + tail.w;
+                            if (tail.text.empty()) line.frags.pop_back();
+                        }
+                        if (dots <= width) {
+                            line.frags.push_back({"...", line.width, nullptr, dots, -1});
+                            line.width += dots;
+                        }
+                    }
+                }
                 const Face base = RunFace(s, nullptr);
                 const FontMetrics m = MetricsFor(base);
                 float blockW = width;
@@ -630,7 +676,11 @@ namespace perlin::ui::draw {
                 }
                 Ctx lc = c;
                 lc.ay = y + 6;
-                PaintText(lc, label, 0, 0, w, n.runs);
+                if (w > 4 && h > 4) {
+                    PushPaintClip(x + 2, y + 2, x + w - 2, y + h - 2);
+                    PaintText(lc, label, 2, 0, w - 4, n.runs);
+                    PopPaintClip();
+                }
                 if (slider && !useSprites) {
                     const float kx = x + n.knob;
                     canvas.Solid(kx, y, 8, 20, Rgb(0x000000));
@@ -639,6 +689,12 @@ namespace perlin::ui::draw {
                 }
             }
         };
+    }
+
+    float MeasureWrappedTextHeight(const std::vector<SceneRun>& runs, float width) {
+        Style style;
+        style.nowrap = false;
+        return static_cast<float>(Flow(runs, style, std::max(1.0f, width)).size()) * style.line;
     }
 
     void RenderScene(const Scene& scene, const HoverSet& hover, TextureSource& textures, int guiW, int guiH,

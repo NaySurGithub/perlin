@@ -72,7 +72,7 @@ namespace perlin::screen {
             lastError = session->LastError();
         }
 
-        const bool olderServer = !preview && info.outdated == 2 && info.serverProtocol > 0 &&
+        const bool olderServer = !preview && info.outdated == 2 && info.serverProtocol >= kOldestBedrockProtocol &&
                                  info.serverProtocol < kBedrockProtocol && !ports.InSingleplayer();
         const bool overrideTried =
             ports.Override().protocol == info.serverProtocol && ports.Override().server == options.server;
@@ -111,9 +111,15 @@ namespace perlin::screen {
             const std::string theirs = !info.serverVersion.empty() ? info.serverVersion
                                        : info.serverProtocol > 0
                                            ? "protocol " + std::to_string(info.serverProtocol)
-                                           : "?";
-            t.reason +=
-                "\n\n" + i18n::Tr("perlin.disconnect.versions", {theirs, std::string(kBedrockVersion)});
+                                           : i18n::TrOr("perlin.disconnect.version_unknown", "Unknown");
+            const std::string attempted = info.clientVersion.empty() ? kBedrockVersion : info.clientVersion;
+            if (!preview && (info.serverProtocol == 0 ||
+                             (clientOld && info.clientProtocol > 0 && info.clientProtocol < kBedrockProtocol))) {
+                t.title = i18n::TrOr("perlin.disconnect.protocol_rejected", "Minecraft version rejected");
+                t.reason = i18n::TrOr("perlin.disconnect.protocol_rejected_reason",
+                    "The server rejected the Minecraft protocol used for this connection. Its required version may differ from its advertised version.");
+            }
+            t.reason += "\n\n" + i18n::Tr("perlin.disconnect.versions", {theirs, attempted});
             if (!message.empty())
                 t.reason += "\n" + message;
             if (olderServer && !overrideTried) {

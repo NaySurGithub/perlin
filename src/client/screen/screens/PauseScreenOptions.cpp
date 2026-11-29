@@ -572,6 +572,7 @@ namespace perlin::screen {
         m.Nav(i18n::TrOr("resourcePack.title", "Resource Packs..."), 7);
         m.Nav(i18n::TrOr("perlin.shaderPacks", "Shader Packs..."), 8);
         m.Nav(i18n::TrOr("perlin.options.perlin", "Perlin Settings..."), 4);
+        m.Nav(i18n::TrOr("perlin.options.storage", "Storage..."), 13);
     }
 
     void PauseScreen::BuildChatOptions(OptionsModel& m, PauseFrame&) {

@@ -2,6 +2,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
 
 namespace perlin::session {
 
@@ -10,14 +11,18 @@ namespace perlin::session {
     BatchCompression SelectBatchCompression(uint16_t algorithm, uint16_t threshold, size_t size);
 
     struct LoginProtocolSelection {
-        enum class Source { Transport, Override, Advertisement, Transfer };
+        enum class Source { Transport, Override, Advertisement, Transfer, CurrentRetry };
         int protocol = 0;
         Source source = Source::Transport;
     };
 
     LoginProtocolSelection SelectLoginProtocol(int transportProtocol, int advertisedProtocol,
                                                 int previousProtocol, bool transfer,
-                                                int overrideProtocol = 0);
+                                                int overrideProtocol = 0, bool retryCurrent = false);
+
+    bool IsInformativeAdvertisement(int protocol, std::string_view version);
+    bool ShouldRetryTransferProtocol(int attemptedProtocol, int overrideProtocol,
+                                     bool raknet, bool explicitClientRejection);
 
     enum class PlayStatusKind { LoginSuccess, FailedClient, FailedSpawn, PlayerSpawn, Other };
 

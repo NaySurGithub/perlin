@@ -105,30 +105,49 @@
     });
   }
 
-  var saving = false;
+  // Keep deleted cache files and the cleanup journal deleted in IndexedDB too.
+  // Never propagate unrelated filesystem absences (worlds, accounts, mods, etc.).
+  function cleanupManaged(rel) {
+    return rel === 'storage-cleanup.pending' || /^(server_packs|server_packs_extracted|cache|featured)\//.test(rel);
+  }
+  function missingFile(rel) {
+    try { Module.FS.stat(DATA_DIR + '/' + rel); return false; }
+    catch (e) { return e && e.errno === 44; } // Emscripten ENOENT, not permission/IO errors
+  }
+  var saving = false, saveAgain = false;
   async function saveState() {
-    if (!runtimeReady || saving) return;
+    if (!runtimeReady) return;
+    if (saving) { saveAgain = true; return; }
     saving = true;
+    var db;
     try {
       var files = [];
       walk(DATA_DIR, '', files);
       var changed = files.filter(function (f) { return lastSaved[f.rel] !== f.stamp; });
-      if (!changed.length) return;
-      var db = await openDb();
+      var deleted = Object.keys(lastSaved).filter(function (rel) { return cleanupManaged(rel) && missingFile(rel); });
+      if (!changed.length && !deleted.length) return;
+      db = await openDb();
       var tx = db.transaction(STATE_STORE, 'readwrite');
       var store = tx.objectStore(STATE_STORE);
+      var written = [];
       changed.forEach(function (f) {
         try {
           var bytes = Module.FS.readFile(f.full);
           store.put({ bytes: bytes.slice().buffer, stamp: f.stamp }, f.rel);
-          lastSaved[f.rel] = f.stamp;
+          written.push(f);
         } catch (e) {}
       });
+      deleted.forEach(function (rel) { store.delete(rel); });
       await transactionDone(tx);
-      db.close();
+      // Update tracking only after the transaction commits.
+      written.forEach(function (f) { lastSaved[f.rel] = f.stamp; });
+      deleted.forEach(function (rel) { delete lastSaved[rel]; });
     } catch (e) {
+      console.warn('Perlin state save failed: ' + e);
     } finally {
+      if (db) db.close();
       saving = false;
+      if (saveAgain) { saveAgain = false; saveState(); }
     }
   }
 
@@ -376,6 +395,7 @@
 
   window.Module = {
     canvas: el('canvas'),
+    perlinSaveState: saveState,
     noInitialRun: true,
     print: function (text) { console.log(text); },
     printErr: function (text) { console.warn(text); },

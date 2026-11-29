@@ -599,16 +599,21 @@ namespace perlin {
 
     void BedrockSession::SetOutdated(int who) {
         const int theirs = net ? net->Info().advertisedProtocol : 0;
+        const std::string version = net ? net->Info().advertisedVersion : std::string();
+        const int attempted = serverProtocol.load(std::memory_order_relaxed);
+        const bool informative = session::IsInformativeAdvertisement(theirs, version);
 
-        if (who == 0 && theirs > 0 && theirs != kBedrockProtocol)
-            who = theirs > kBedrockProtocol ? 1 : 2;
+        if (who == 0 && informative && theirs != attempted)
+            who = theirs > attempted ? 1 : 2;
         if (who == 0)
             return;
         std::lock_guard<std::mutex> lk(disconnectMutex);
         disconnectInfo.happened = true;
         disconnectInfo.outdated = who;
-        disconnectInfo.serverProtocol = theirs;
-        disconnectInfo.serverVersion = net ? net->Info().advertisedVersion : std::string();
+        disconnectInfo.serverProtocol = informative ? theirs : 0;
+        disconnectInfo.serverVersion = informative ? version : std::string();
+        disconnectInfo.clientProtocol = attempted;
+        disconnectInfo.clientVersion = gameVersion;
     }
 
     bool BedrockSession::RequestReconnect() {
@@ -624,7 +629,8 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::ConnectImpl(const std::string& host, uint16_t port, bool transfer) {
+    bool BedrockSession::ConnectImpl(const std::string& host, uint16_t port, bool transfer, bool retryCurrent) {
+        loginRejectedAsOutdated = false;
         const int previousProtocol = serverProtocol.load(std::memory_order_relaxed);
         const std::string previousVersion = gameVersion;
         lastHost = host;
@@ -816,7 +822,7 @@ namespace perlin {
             gameVersion = "1.26.60";
         const auto protocolSelection = session::SelectLoginProtocol(
             serverProtocol.load(std::memory_order_relaxed), net->Info().advertisedProtocol,
-            previousProtocol, transfer, protocolOverride);
+            previousProtocol, transfer, protocolOverride, retryCurrent);
         using ProtocolSource = session::LoginProtocolSelection::Source;
         if (protocolSelection.source == ProtocolSource::Override) {
             Log("bedrock", "announcing protocol {} ({}) instead of {}", protocolOverride,
@@ -824,6 +830,11 @@ namespace perlin {
             serverProtocol = protocolOverride;
             if (!versionOverride.empty())
                 gameVersion = versionOverride;
+        } else if (protocolSelection.source == ProtocolSource::CurrentRetry) {
+            serverProtocol = protocolSelection.protocol;
+            gameVersion = kBedrockVersion;
+            Log("bedrock", "retrying the destination with current protocol {} ({})",
+                serverProtocol.load(), gameVersion);
         } else if (protocolSelection.source == ProtocolSource::Advertisement) {
             const int theirs = protocolSelection.protocol;
             Log("bedrock", "speaking the server's protocol {} ({})", theirs, net->Info().advertisedVersion);
@@ -1354,7 +1365,19 @@ namespace perlin {
             transferThreadId = std::this_thread::get_id();
             Log("bedrock", "transferring to {}:{}", host, port);
             ResetForTransfer();
-            if (!ConnectImpl(host, port, true))
+            bool connected = ConnectImpl(host, port, true);
+            if (!connected && !friendLease &&
+                session::ShouldRetryTransferProtocol(serverProtocol.load(), protocolOverride,
+                                                     usedRak, loginRejectedAsOutdated)) {
+                Log("bedrock", "destination rejected protocol {} as outdated; reconnecting once with {}",
+                    serverProtocol.load(), kBedrockProtocol);
+                // Use a fresh transport, compressor and cipher. Keep the existing
+                // authenticated identity; the selected codec and both login version
+                // fields are set together before RequestNetworkSettings is sent.
+                ResetForTransfer();
+                connected = ConnectImpl(host, port, true, true);
+            }
+            if (!connected)
                 Log("bedrock", "transfer failed: {}", lastError);
             else
                 Log("bedrock", "transfer complete");

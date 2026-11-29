@@ -174,7 +174,9 @@ namespace perlin::screen {
             return UpdateKeybindPage(f);
         if (this->view == 5)
             return UpdateWardrobe(f);
-        if ((this->view == 1 && (optionsUi.page == 6 || optionsUi.page == 7 || optionsUi.page == 8)) ||
+        if (this->view != 1 || optionsUi.page != 13)
+            storageUi.initialized = false;
+        if ((this->view == 1 && (optionsUi.page == 6 || optionsUi.page == 7 || optionsUi.page == 8 || optionsUi.page == 13)) ||
             this->view == 4)
             return UpdatePackMenu(f);
         if (this->view == 1 || this->view == 3 || this->view == 4)

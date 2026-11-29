@@ -68,6 +68,8 @@ namespace perlin {
             using Action = session::PlayStatusDecision::Action;
             switch (decision.action) {
             case Action::Fail:
+                loginRejectedAsOutdated = decision.outdated == session::OutdatedSide::Client &&
+                    !cacheStatusSent && (state == State::WaitingNetworkSettings || state == State::WaitingPlayStatus);
                 lastError = decision.error;
                 if (decision.outdated != session::OutdatedSide::None)
                     SetOutdated(decision.outdated == session::OutdatedSide::Client ? 1 : 2);
@@ -91,6 +93,8 @@ namespace perlin {
         });
 
         On<DisconnectPacket>([this](const DisconnectPacket& p) {
+            loginRejectedAsOutdated = p.reason == DisconnectFailReason::OutdatedClient &&
+                !cacheStatusSent && (state == State::WaitingNetworkSettings || state == State::WaitingPlayStatus);
             lastError = session::DescribeDisconnect(static_cast<int>(p.reason), p.message);
             Log("bedrock", "{}", lastError);
             SetDisconnectInfo(static_cast<int>(p.reason), p.message, false);

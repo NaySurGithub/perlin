@@ -11,10 +11,12 @@ namespace perlin::session {
 
     LoginProtocolSelection SelectLoginProtocol(int transportProtocol, int advertisedProtocol,
                                                 int previousProtocol, bool transfer,
-                                                int overrideProtocol) {
+                                                int overrideProtocol, bool retryCurrent) {
         using Source = LoginProtocolSelection::Source;
         if (overrideProtocol > 0)
             return {overrideProtocol, Source::Override};
+        if (retryCurrent)
+            return {kBedrockProtocol, Source::CurrentRetry};
         if (advertisedProtocol >= kOldestBedrockProtocol && advertisedProtocol < kBedrockProtocol)
             return {advertisedProtocol, Source::Advertisement};
         const bool advertisedSupported = advertisedProtocol >= kOldestBedrockProtocol &&
@@ -26,6 +28,22 @@ namespace perlin::session {
         if (transfer && !advertisedSupported && previousSupported)
             return {previousProtocol, Source::Transfer};
         return {transportProtocol, Source::Transport};
+    }
+
+    bool IsInformativeAdvertisement(int protocol, std::string_view version) {
+        // A proxy may return a generic RakNet discovery response rather than
+        // the game protocol accepted by its login listener (e.g. 121 / 1.0).
+        return protocol > 0 && !(protocol < kOldestBedrockProtocol &&
+                                 (version.empty() || version == "1.0" || version == "1.0.0"));
+    }
+
+    bool ShouldRetryTransferProtocol(int attemptedProtocol, int overrideProtocol,
+                                     bool raknet, bool explicitClientRejection) {
+        // Only a genuine pre-login version rejection permits a fresh handshake
+        // using the client's current implemented protocol. Never retry bans,
+        // auth errors, unknown disconnects or explicitly selected protocols.
+        return raknet && explicitClientRejection && overrideProtocol == 0 &&
+               attemptedProtocol >= kOldestBedrockProtocol && attemptedProtocol < kBedrockProtocol;
     }
 
     PlayStatusDecision DecidePlayStatus(PlayStatusKind status, int statusCode, Phase phase,

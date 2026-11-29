@@ -716,6 +716,8 @@ namespace perlin {
             int outdated = 0;
             std::string serverVersion;
             int serverProtocol = 0;
+            std::string clientVersion;
+            int clientProtocol = 0;
         };
         DisconnectInfo GetDisconnectInfo() const {
             std::lock_guard<std::mutex> lk(disconnectMutex);
@@ -1207,7 +1209,8 @@ namespace perlin {
         uint32_t chunkBarrierWaiters = 0;
         std::thread::id chunkWorkerId;
 
-        bool ConnectImpl(const std::string& host, uint16_t port, bool transfer);
+        bool ConnectImpl(const std::string& host, uint16_t port, bool transfer, bool retryCurrent = false);
+        bool loginRejectedAsOutdated = false;
         void BeginTransfer();
         void ResetForTransfer();
         PackDownloader packs;
