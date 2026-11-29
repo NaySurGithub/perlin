@@ -268,7 +268,7 @@ namespace perlin {
 
     namespace {
         std::unordered_map<std::string, Texture>& PrefetchCache() {
-            static std::unordered_map<std::string, Texture> cache;
+            static thread_local std::unordered_map<std::string, Texture> cache;
             return cache;
         }
 
@@ -301,47 +301,7 @@ namespace perlin {
             cache.reserve(paths.size());
             for (size_t i = 0; i < paths.size(); i++)
                 if (ok[i])
-                    cache.emplace(std::move(paths[i]), std::move(decoded[i]));
-        }
-
-        std::unordered_map<std::string, Texture>& ServerPrefetchCache() {
-            static std::unordered_map<std::string, Texture> cache;
-            return cache;
-        }
-
-        void PrefetchServerTextures(const std::vector<std::string>& dirs) {
-            namespace fs = std::filesystem;
-            std::vector<std::string> paths;
-            std::error_code ec;
-            for (const std::string& dir : dirs) {
-                const fs::path root = fs::path(dir) / "textures";
-                if (!fs::is_directory(root, ec))
-                    continue;
-                for (fs::recursive_directory_iterator it(root, fs::directory_options::skip_permission_denied, ec), end;
-                     !ec && it != end; it.increment(ec)) {
-                    const std::string name = it->path().filename().string();
-                    if (it->is_directory(ec)) {
-                        if (name == "entity" || name == "items" || name == "item" || name == "ui" || name == "gui" ||
-                            name == "particle" || name == "environment" || name == "painting" || name == "map")
-                            it.disable_recursion_pending();
-                        continue;
-                    }
-                    const std::string ext = it->path().extension().string();
-                    if ((ext == ".png" || ext == ".tga") && it->file_size(ec) < (4u << 20))
-                        paths.push_back(it->path().generic_string());
-                }
-            }
-            std::vector<Texture> decoded(paths.size());
-            std::vector<char> ok(paths.size(), 0);
-            ThreadPool pool(BackgroundThreads(), true);
-            pool.ParallelFor(paths.size(),
-                             [&](size_t i) { ok[i] = LoadTexture(paths[i], decoded[i]) ? 1 : 0; });
-            auto& cache = ServerPrefetchCache();
-            cache.clear();
-            cache.reserve(paths.size());
-            for (size_t i = 0; i < paths.size(); i++)
-                if (ok[i])
-                    cache.emplace(std::move(paths[i]), std::move(decoded[i]));
+                    cache.emplace(BlockTextureReadCache::Key(paths[i]), std::move(decoded[i]));
         }
 
         struct PrefetchGuard {
@@ -360,9 +320,9 @@ namespace perlin {
             return 0;
         }
         const int kTilePx = tilePx;
-        std::string full;
         int w = 0, h = 0;
-        Texture tex;
+        Texture scratch, tex;
+        const Texture* source = nullptr;
         std::vector<std::string> tries;
 
         std::string stem = pngRelPath;
@@ -382,65 +342,42 @@ namespace perlin {
             tries.push_back(base + ".png");
         }
         int tile = 0;
-        bool ok = false;
         TexturePack& pack = TexturePack::Instance();
         for (const std::string& dir : ServerPacks::Instance().Directories()) {
             for (auto& t : tries) {
-                const std::string path = dir + "/" + t;
-                const auto warm = ServerPrefetchCache().find(path);
-                if (warm != ServerPrefetchCache().end())
-                    tex = warm->second;
-                if ((warm != ServerPrefetchCache().end() || LoadTexture(path, tex)) && tex.width > 0 &&
-                    tex.height > 0) {
-                    w = tex.width;
-                    h = tex.height;
-                    ok = true;
-                    break;
-                }
+                source = serverTextureReads.Read(dir + "/" + t, scratch, LoadTexture);
+                if (source) break;
             }
-            if (ok)
-                break;
+            if (source) break;
         }
-        if (!ok && pack.Active())
-            for (auto& t : tries)
-                if (pack.Load(t, tex)) {
-                    w = tex.width;
-                    h = tex.height;
-                    ok = true;
-                    break;
-                }
-        if (!ok)
+        if (!source && pack.Active())
             for (auto& t : tries) {
-                full = vanillaRpRoot + "/" + t;
-                const auto cached = PrefetchCache().find(full);
-                if (cached != PrefetchCache().end())
-                    tex = cached->second;
-                if ((cached != PrefetchCache().end() || LoadTexture(full, tex)) && tex.width > 0 &&
-                    tex.height > 0) {
-                    w = tex.width;
-                    h = tex.height;
-                    ok = true;
-                    break;
-                }
+                source = localTextureReads.Read("pack/" + t, scratch,
+                    [&](const std::string&, Texture& dst) { return pack.Load(t, dst); });
+                if (source) break;
             }
-        if (!ok) {
+        if (!source)
+            for (auto& t : tries) {
+                const std::string full = vanillaRpRoot + "/" + t;
+                const auto cached = PrefetchCache().find(BlockTextureReadCache::Key(full));
+                source = cached != PrefetchCache().end() ? &cached->second :
+                    localTextureReads.Read(full, scratch, LoadTexture);
+                if (source) break;
+            }
+        if (!source) {
             fetchFails++;
             return 0;
         }
         if (cropped) {
-            const int x0 = std::clamp(static_cast<int>(std::lround(crop[0] * w)), 0, w - 1);
-            const int y0 = std::clamp(static_cast<int>(std::lround(crop[1] * h)), 0, h - 1);
-            const int x1 = std::clamp(static_cast<int>(std::lround(crop[2] * w)), x0 + 1, w);
-            const int y1 = std::clamp(static_cast<int>(std::lround(crop[3] * h)), y0 + 1, h);
-            std::vector<unsigned char> cell(static_cast<size_t>(x1 - x0) * (y1 - y0) * 4);
-            for (int y = y0; y < y1; y++)
-                std::copy_n(tex.pixels.data() + (static_cast<size_t>(y) * w + x0) * 4, (x1 - x0) * 4,
-                            cell.data() + static_cast<size_t>(y - y0) * (x1 - x0) * 4);
-            tex.pixels = std::move(cell);
-            tex.width = w = x1 - x0;
-            tex.height = h = y1 - y0;
+            tex = CropBlockTexture(*source, crop);
+            source = &tex;
         }
+        w = source->width;
+        h = source->height;
+        if (w <= 0 || h <= 0) { ++fetchFails; return 0; }
         if (stem.contains("water_") && !stem.contains("lava")) {
+            if (source != &tex) tex = *source;
+            source = &tex;
             double luma = 0;
             size_t count = 0;
             for (size_t i = 0; i < tex.pixels.size(); i += 4) {
@@ -456,7 +393,7 @@ namespace perlin {
                 tex.pixels[i + 3] = 178;
             }
         }
-        const unsigned char* data = tex.pixels.data();
+        const unsigned char* data = source->pixels.data();
         const bool strip = !fetchingGeometry && h > w && h % w == 0;
         const int fw = w, fh = strip ? w : h;
         const int frames = strip ? h / w : 1;
@@ -689,6 +626,9 @@ namespace perlin {
         animByTile.clear();
         baseTints.clear();
         geometry.Clear();
+        serverTextureReads.Clear();
+        localTextureReads.Clear();
+        customCtx = CustomContext{};
         geometryTried = false;
         ClearAlpha();
         overlayMaskTiles.clear();
@@ -1326,6 +1266,11 @@ namespace perlin {
             return true;
         fetchFails = 0;
         PrefetchGuard prefetchGuard;
+        // Do not retain pack misses or source pixels across a completed load.
+        struct ClearReads {
+            BlockTextureReadCache& a; BlockTextureReadCache& b;
+            ~ClearReads() { a.Clear(); b.Clear(); }
+        } clearReads{serverTextureReads, localTextureReads};
 
         VanillaDefinitions vanilla;
         if (!vanilla.Load(vanillaRpRoot, HardwareThreads() >= 4, [&](const std::string& terrainText) {
@@ -1519,8 +1464,12 @@ namespace perlin {
     void BlockLibrary::BuildCustomContext(const std::string& vanillaRpRoot, const std::vector<std::string>& serverDirs,
                                           const std::string& ctxKey) {
         customCtx = CustomContext{};
+        localTextureReads.Clear();
         customCtx.key = ctxKey;
-        PrefetchServerTextures(serverDirs);
+        // Decode server images only when a block actually references them. A
+        // large server pack may include hundreds of unrelated cosmetics and
+        // decorative sheets; scanning them all eagerly delays the first frame.
+        serverTextureReads.Clear();
         ReadServerTexturePaths(serverDirs, customCtx.pathByKey);
         ReadVanillaTexturePaths(vanillaRpRoot, customCtx.vanillaPathByKey);
         ReadLegacyFaces(serverDirs, customCtx.legacyFaces);
@@ -1622,7 +1571,8 @@ namespace perlin {
     bool BlockLibrary::ApplyCustom(const std::string& vanillaRpRoot, double budgetMs) {
         if (!ServerBlocks::Instance().Pending()) {
 
-            ServerPrefetchCache().clear();
+            serverTextureReads.Clear();
+            localTextureReads.Clear();
             return false;
         }
         ServerBlocks& serverBlocks = ServerBlocks::Instance();
@@ -1684,11 +1634,14 @@ namespace perlin {
             ServerBlocks::Instance().MarkBuilt(def.name);
         customBuildTotal.store(0);
         customBuildDone.store(0);
-        if (!ServerBlocks::Instance().Pending())
-            std::unordered_map<std::string, Texture>().swap(ServerPrefetchCache());
-
         if (any)
             geometry.CutCustomSheets(vanillaRpRoot, fetchGeometry);
+        // Final sheet extraction still needs the decoded sources. Release them
+        // only after cutting, and retain them across budgeted build slices.
+        if (!ServerBlocks::Instance().Pending()) {
+            serverTextureReads.Clear();
+            localTextureReads.Clear();
+        }
         Log("blocks", "custom blocks built: {} definitions, {} atlas tiles in total, {} ms", defs.size(),
             TilesLoaded(),
             static_cast<int>(

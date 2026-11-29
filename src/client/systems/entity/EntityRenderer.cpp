@@ -1584,6 +1584,22 @@ namespace perlin::entity {
 
         double gEntityProf[3] = {};
         int gEntityProfFrames = 0;
+        bool EntityProfileEnabled() {
+            static const bool enabled = PERLIN_ENV("PERLIN_PROFILE") != nullptr;
+            return enabled;
+        }
+        struct EntityProfileScope {
+            explicit EntityProfileScope(int index) : index(index), enabled(EntityProfileEnabled()) {
+                if (enabled) start = std::chrono::steady_clock::now();
+            }
+            ~EntityProfileScope() {
+                if (enabled) gEntityProf[index] += std::chrono::duration<double, std::milli>(
+                    std::chrono::steady_clock::now() - start).count();
+            }
+            int index;
+            bool enabled;
+            std::chrono::steady_clock::time_point start;
+        };
     }
 
     void EntityRenderer::Draw(const Entity& e, const View& v, const std::vector<Layer>& layers, float scale,
@@ -1663,16 +1679,20 @@ namespace perlin::entity {
         }
         const float hurt = v.hurtTimer > 0.0f ? std::min(1.0f, v.hurtTimer / 0.5f) : 0.0f;
 
+        // The common one-layer and already sorted models need no temporary
+        // allocation or sort. Preserve the old stable blend order otherwise.
+        const auto blendLess = [](const Layer& a, const Layer& b) {
+            return static_cast<int>(a.material.blend) < static_cast<int>(b.material.blend);
+        };
         std::vector<const Layer*> ordered;
-        ordered.reserve(layers.size());
-        for (const Layer& l : layers)
-            ordered.push_back(&l);
-        std::ranges::stable_sort(ordered, [](const Layer* a, const Layer* b) {
-            return static_cast<int>(a->material.blend) < static_cast<int>(b->material.blend);
-        });
+        if (!std::ranges::is_sorted(layers, blendLess)) {
+            ordered.reserve(layers.size());
+            for (const Layer& l : layers) ordered.push_back(&l);
+            std::ranges::stable_sort(ordered, [&](const Layer* a, const Layer* b) { return blendLess(*a, *b); });
+        }
         const bool hideBody = e.Has(flag::Invisible) && !v.fp && !dollModel;
-        for (const Layer* layerPtr : ordered) {
-            const Layer& layer = *layerPtr;
+        for (size_t layerIndex = 0; layerIndex < layers.size(); ++layerIndex) {
+            const Layer& layer = ordered.empty() ? layers[layerIndex] : *ordered[layerIndex];
             if (hideBody && layer.body && layer.material.emissive != 3)
                 continue;
             const bool packSplit = packLit && (layer.material.emissive == 1 || layer.material.emissive == 3);
@@ -2803,6 +2823,7 @@ namespace perlin::entity {
 
     void EntityRenderer::DrawStyledLayers(const Entity& e, const View& v, const std::vector<Layer>& layers,
                                           float scale, const FrameIn::ModStyle* style, const FrameIn& in) {
+        EntityProfileScope profile(1);
         if (!style) {
             Draw(e, v, layers, scale, in);
             return;
@@ -2836,9 +2857,18 @@ namespace perlin::entity {
             drawn++;
             return;
         }
-        std::vector<Layer> layers;
+        // Keep the per-entity vector capacity between pose evaluations.
+        auto& layers = v.cachedLayers;
+        layers.clear();
         float scale = 1.0f;
-        if (!Build(e, v, in, layers, scale)) {
+        bool built;
+        {
+            EntityProfileScope profile(0);
+            built = Build(e, v, in, layers, scale);
+        }
+        if (!built) {
+            layers.clear();
+            v.cacheTime = 0;
             unrenderable++;
             if (!warned["build:" + e.type]) {
                 warned["build:" + e.type] = true;
@@ -2848,15 +2878,13 @@ namespace perlin::entity {
             return;
         }
         DrawStyledLayers(e, v, layers, scale, style, in);
-        if (reuseFor > 0.0) {
-            v.cachedLayers = std::move(layers);
-            v.cachedScale = scale;
-            v.cacheTime = in.time;
-        }
+        v.cachedScale = scale;
+        v.cacheTime = in.time;
         drawn++;
     }
 
     void EntityRenderer::RenderEntity(const Entity& e, const FrameIn& in) {
+        EntityProfileScope profile(2);
         const bool shadowOnlySelf = e.isSelf && in.firstPerson;
         const bool hiddenSelf = shadowOnlySelf && !in.selfShadow;
         if (!hiddenSelf) {
@@ -2915,10 +2943,11 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::ReportProfile() {
-        if (!PERLIN_ENV("PERLIN_PROFILE") || ++gEntityProfFrames < 120)
+        if (!EntityProfileEnabled() || ++gEntityProfFrames < 120)
             return;
-        Log("profile", "entity build={} draw={} shadow+rest={}", gEntityProf[0] / gEntityProfFrames,
-            gEntityProf[1] / gEntityProfFrames, gEntityProf[2] / gEntityProfFrames);
+        Log("profile", "entity avg ms: build={} draw={} tracking+cull+other={}", gEntityProf[0] / gEntityProfFrames,
+            gEntityProf[1] / gEntityProfFrames,
+            std::max(0.0, gEntityProf[2] - gEntityProf[0] - gEntityProf[1]) / gEntityProfFrames);
         gEntityProf[0] = gEntityProf[1] = gEntityProf[2] = 0;
         gEntityProfFrames = 0;
     }

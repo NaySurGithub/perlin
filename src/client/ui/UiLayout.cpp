@@ -1010,6 +1010,10 @@ namespace perlin::ui {
                         out = *value;
                         return true;
                     }
+                    // A view expression on a collection item can read its model row even
+                    // if an explicit binding uses the native "none" update condition.
+                    if (n.index >= 0 && !n.collection.empty() &&
+                        data.CollectionValue(n.collection, n.index, name, out)) return true;
                     return data.Global(name, out);
                 }
                 if (name[0] == '$' && vars) {
@@ -1602,7 +1606,7 @@ namespace perlin::ui {
                         Dim md = ParseDim(m->array[0]);
                         DimContext mc;
                         mc.parent = pw;
-                        if (!md.empty() && !UsesKind(md, Term::Default) && EvalDim(md, mc, t))
+                        if (!md.empty() && !UsesKind(md, Term::Default) && EvalDim(md, mc, t) && t > 0)
                             maxW = t;
                     }
                     if (!Known(wrap) && Known(maxW))
@@ -1712,6 +1716,11 @@ namespace perlin::ui {
                     for (int axis = 0; axis < 2; axis++) {
                         const json::Value& e = v->array[static_cast<size_t>(axis)];
                         if (e.IsString() && e.string == "default")
+                            continue;
+                        // Numeric zero is the unset maximum sentinel used by pack
+                        // templates. Preserve explicit zero-valued sizing expressions.
+                        if (isMax && ((e.IsNumber() && e.number == 0) ||
+                                      (e.IsString() && (e.string == "0" || e.string == "0px"))))
                             continue;
                         const Dim d = ParseDim(e);
                         if (d.empty())

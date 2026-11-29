@@ -540,8 +540,17 @@ namespace perlin::ui {
                   const std::vector<std::pair<std::string, const json::Value*>>* pending = nullptr) {
                 if (depth > 64)
                     return nullptr;
+                // A control key may be a variable containing both the instance
+                // name and its inheritance reference (e.g. $button_control_name).
+                // Resolve it before splitting; renaming an empty panel later
+                // loses the entire referenced control and its input bindings.
+                std::string resolvedKey = key;
+                if (key.contains('$')) {
+                    const auto value = Sub(json::Value(key), parentVars, &report.unresolvedVariables);
+                    if (value.IsString() && !value.string.empty()) resolvedKey = value.string;
+                }
                 std::string ref;
-                std::string name = SplitName(key, &ref);
+                std::string name = SplitName(resolvedKey, &ref);
                 if (!ref.empty() && ref.contains('$')) {
                     const json::Value resolved = Sub(json::Value(ref), parentVars, &report.unresolvedVariables);
                     ref = resolved.StringOr("");

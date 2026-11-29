@@ -1,4 +1,5 @@
 #include "client/ui/UiBackend.hpp"
+#include "client/ui/OverlayTransition.hpp"
 
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/resources/AssetJobs.hpp"
@@ -38,7 +39,7 @@ namespace perlin::ui {
             }
         }
 
-        constexpr int kSlotDocument = 0, kSlotServer = 1, kSlotPlugin = 2, kSlotOverlay = 3;
+
     }
 
     struct UiBackend::Impl : draw::TextureSource {
@@ -60,7 +61,8 @@ namespace perlin::ui {
             std::vector<std::unique_ptr<Doc>> cache;
             Doc* current = nullptr;
         };
-        Slot slots[4];
+        Slot slots[5];
+        ExitVisualLifetime exitLifetime;
         std::unordered_map<std::string, draw::TexInfo> textures;
         std::unordered_map<std::string, std::pair<float, float>> moves;
         float mx = 0, my = 0;
@@ -341,8 +343,16 @@ namespace perlin::ui {
         static uint32_t FontStampNow() { return Font().Version(); }
 
         void UpdateAll() {
+            if (slots[kSlotExit].current) {
+                if (!exitLifetime.Active(std::chrono::steady_clock::now()))
+                    Clear(kSlotExit);
+                else {
+                    bool ignored = false;
+                    Refresh(*slots[kSlotExit].current, false, ignored);
+                }
+            }
             bool claimed = false;
-            for (const int s : {kSlotOverlay, kSlotPlugin, kSlotServer, kSlotDocument}) {
+            for (const int s : kUiInputSlots) {
                 Doc* d = slots[s].current;
                 if (!d)
                     continue;
@@ -480,7 +490,9 @@ namespace perlin::ui {
         return impl && impl->Load(kSlotDocument, scene, error);
     }
     bool UiBackend::SetOverlay(const Scene& scene, std::string& error) {
-        return impl && impl->Load(kSlotOverlay, scene, error);
+        if (!impl) return false;
+        ClearExitOverlay();
+        return impl->Load(kSlotOverlay, scene, error);
     }
     bool UiBackend::SetPluginLayer(const Scene& scene, std::string& error) {
         return impl && impl->Load(kSlotPlugin, scene, error);
@@ -492,6 +504,23 @@ namespace perlin::ui {
     void UiBackend::ClearOverlay() {
         if (impl)
             impl->Clear(kSlotOverlay);
+    }
+    bool UiBackend::DetachOverlay(std::chrono::steady_clock::time_point deadline) {
+        if (!HasOverlay()) return false;
+        ClearExitOverlay();
+        if (!DetachOverlaySlot(impl->slots[kSlotOverlay], impl->slots[kSlotExit])) return false;
+        impl->exitLifetime.deadline = deadline;
+        return true;
+    }
+    bool UiBackend::SetExitOverlay(const SceneDoc& doc, std::string& error) {
+        return HasExitOverlay() && impl->Load(kSlotExit, doc.scene, error);
+    }
+    void UiBackend::ClearExitOverlay() {
+        if (impl) impl->Clear(kSlotExit);
+    }
+    bool UiBackend::HasExitOverlay() const {
+        return impl && impl->slots[kSlotExit].current &&
+            impl->exitLifetime.Active(std::chrono::steady_clock::now());
     }
     void UiBackend::ClearPluginLayer() {
         if (impl)
@@ -575,7 +604,7 @@ namespace perlin::ui {
         if (!impl)
             return {};
         impl->UpdateAll();
-        for (const int s : {kSlotOverlay, kSlotPlugin, kSlotServer, kSlotDocument}) {
+        for (const int s : kUiInputSlots) {
             Impl::Doc* d = impl->slots[s].current;
             if (!d || !impl->mouse)
                 continue;
@@ -626,7 +655,7 @@ namespace perlin::ui {
             }
         }
         impl->UpdateAll();
-        for (const int s : {kSlotDocument, kSlotServer, kSlotPlugin, kSlotOverlay})
+        for (const int s : kUiDrawSlots)
             if (impl->slots[s].current)
                 impl->Submit(*impl->slots[s].current);
     }

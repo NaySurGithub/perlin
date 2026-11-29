@@ -1,4 +1,5 @@
 #include "client/systems/renderer/FrameGenPacer.hpp"
+#include "util/GamePerformance.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -16,6 +17,8 @@ namespace perlin {
     }
 
     void FrameGenPacer::SleepUntil(Clock::time_point due) {
+        if (performance::TryWaitUntil(due))
+            return;
         if (due - Clock::now() > std::chrono::microseconds(1500))
             std::this_thread::sleep_until(due - std::chrono::milliseconds(1));
         while (Clock::now() < due)

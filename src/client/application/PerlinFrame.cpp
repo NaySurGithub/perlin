@@ -2,6 +2,7 @@
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
 #include "client/application/PerlinFrame.hpp"
 #include "util/Log.hpp"
+#include "util/GamePerformance.hpp"
 #include <filesystem>
 #include <algorithm>
 #include <cmath>
@@ -23,6 +24,9 @@ namespace perlin {
 
     void Perlin::RenderThreadMain() {
         NameThisThread("perlin-render");
+#ifndef __EMSCRIPTEN__
+        performance::CriticalThreadScope performanceScope;
+#endif
         if (!renderer->Initialize(*platform, options)) {
             Log("render", "renderer initialisation failed");
             platform->isRunning = false;
@@ -137,6 +141,9 @@ namespace perlin {
     }
 
     void Perlin::FrameStep() {
+#ifndef __EMSCRIPTEN__
+        performance::SyncCriticalThread();
+#endif
         FrameContext f;
         BeginFrame(f);
         ImportDroppedFiles();
@@ -223,15 +230,7 @@ namespace perlin {
             double cpuStart = 0;
         };
         static Stats st;
-        const auto threadCpuMs = [] {
-#if defined(__linux__) || defined(__APPLE__)
-            timespec ts{};
-            clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts);
-            return static_cast<double>(ts.tv_sec) * 1000.0 + static_cast<double>(ts.tv_nsec) / 1e6;
-#else
-            return 0.0;
-#endif
-        };
+        const auto threadCpuMs = performance::CurrentThreadCpuMilliseconds;
         const auto now = std::chrono::steady_clock::now();
         if (st.last.time_since_epoch().count() != 0)
             st.frameMs.push_back(std::chrono::duration<double, std::milli>(now - st.last).count());

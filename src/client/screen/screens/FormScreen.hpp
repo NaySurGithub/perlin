@@ -129,7 +129,7 @@ namespace perlin::screen {
         std::chrono::steady_clock::time_point lastWarm, lastAnim;
         std::chrono::milliseconds animDelay{33};
         bool previewOpened = false, closing = false;
-        std::chrono::steady_clock::time_point closingAt;
+        
         std::optional<ui::DduiScreen> ddui;
         uint64_t dduiRevision = UINT64_MAX;
 

@@ -71,6 +71,11 @@ int main() {
     CHECK(eq(g.w,30) && eq(g.h,40) && eq(g.kids[0]->x,20) && eq(g.kids[0]->y,20));
     const auto& v=*n->kids[5];
     CHECK(eq(v.kids[1]->x,0) && eq(v.kids[1]->y,20) && eq(v.kids[2]->x,10) && eq(v.kids[2]->y,0));
+    auto constraint = Make("constraint", "panel", R"({"size":[80,50],"max_size":[0,20]})");
+    auto constraints = Make("constraints", "screen", "{}");
+    constraints->children.push_back(std::move(constraint));
+    auto sized = EvaluateTree(*constraints,data,svc,320,180);
+    CHECK(eq(sized->kids[0]->w,80) && eq(sized->kids[0]->h,20));
     // A single lazy factory wrapper contains explicitly indexed children. All
     // three must read different rows, with source-control names scoped to each card.
     auto lazy = Make("lazy", "panel", R"({"factory":{"name":"rows","max_children_size":1}})");
