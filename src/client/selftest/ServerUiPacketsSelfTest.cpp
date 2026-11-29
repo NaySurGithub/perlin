@@ -157,6 +157,66 @@ namespace perlin::selftest {
                     "GameTestResults does not affect chat, command output, toasts or outgoing traffic");
         }
 
+        {
+            BedrockSession scoreboard;
+            scoreboard.BeginReplayMode("display-objective", 7, kBedrockProtocol);
+            int replies = 0;
+            scoreboard.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            proto::SetDisplayObjectivePacket display;
+            display.displaySlot = "sidebar";
+            display.objectiveName = "points";
+            display.displayName = "Points";
+            const auto updateDisplay = [&] {
+                scoreboard.InjectIncoming(display.kId, net::Encode(display));
+            };
+            updateDisplay();
+            t.Check(!scoreboard.Scoreboard().visible, "unregistered criteria cannot create a displayed objective");
+            display.criteriaName = "dummy";
+            updateDisplay();
+            t.Check(scoreboard.Scoreboard().visible && scoreboard.Scoreboard().title == "Points",
+                    "valid criteria create the visible objective");
+
+            proto::SetScorePacket score;
+            auto& entry = score.entries.emplace_back();
+            entry.entryType = proto::SetScorePacketEntriesEntryEntryType::FakePlayer;
+            entry.entryTypeName = "ChangeFakePlayer";
+            entry.scoreboardId = 7;
+            entry.objectiveName2 = "points";
+            entry.score = 8;
+            entry.customName = "row";
+            scoreboard.InjectIncoming(score.kId, net::Encode(score));
+
+            display.displaySlot = "list";
+            display.displayName = "Replacement title";
+            display.sortOrder = 1;
+            updateDisplay();
+            t.Check(!scoreboard.Scoreboard().descending, "sort order belongs to the selected display slot");
+            display.displaySlot = "sidebar";
+            updateDisplay();
+            const auto existing = scoreboard.Scoreboard();
+            t.Check(existing.title == "Points" && existing.descending && existing.rows.size() == 1,
+                    "setting an existing objective updates sort order and preserves its title and scores");
+
+            display.objectiveName.clear();
+            updateDisplay();
+            t.Check(!scoreboard.Scoreboard().visible, "an empty objective clears the requested display slot");
+            display.objectiveName = "points";
+            updateDisplay();
+            t.Check(scoreboard.Scoreboard().rows.size() == 1, "another display slot retains the scores");
+            display.objectiveName.clear();
+            updateDisplay();
+            display.displaySlot = "list";
+            updateDisplay();
+            display.displaySlot = "sidebar";
+            display.objectiveName = "points";
+            updateDisplay();
+            t.Check(scoreboard.Scoreboard().title == "Replacement title" && scoreboard.Scoreboard().rows.empty(),
+                    "clearing the last display deletes the previous objective and scores");
+            scoreboard.ResetServerGui();
+            t.Check(!scoreboard.Scoreboard().visible && replies == 0,
+                    "session reset clears displayed objectives and the packet sends no reply");
+        }
+
         proto::GuiDataPickItemPacket pick;
         pick.itemName = "first item";
         pick.itemEffects = "first effect";
