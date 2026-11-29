@@ -16,6 +16,29 @@ namespace perlin::selftest {
         };
 
         {
+            BedrockSession credits;
+            credits.BeginReplayMode("credits", 0, kBedrockProtocol);
+            std::vector<std::vector<uint8_t>> replies;
+            credits.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id == proto::ShowCreditsPacket::kId)
+                    replies.push_back(body);
+            });
+            credits.InjectIncoming(proto::ShowCreditsPacket::kId, {7, 0});
+            credits.InjectIncoming(proto::ShowCreditsPacket::kId, {0, 0});
+            t.Check(!credits.TakeCreditsRequest() && !credits.SendCreditsFinished() && replies.empty(),
+                    "credits require a local player");
+            credits.BeginReplayMode("credits", 7, kBedrockProtocol);
+            credits.InjectIncoming(proto::ShowCreditsPacket::kId, {8, 0});
+            credits.InjectIncoming(proto::ShowCreditsPacket::kId, {7, 2});
+            t.Check(!credits.TakeCreditsRequest(), "credits ignore another actor and incoming completion");
+            credits.InjectIncoming(proto::ShowCreditsPacket::kId, {7, 0});
+            t.Check(credits.TakeCreditsRequest() && !credits.TakeCreditsRequest() && replies.empty(),
+                    "local credits open once and wait for the completion callback");
+            t.Check(credits.SendCreditsFinished() && replies == std::vector<std::vector<uint8_t>>{{7, 2}},
+                    "credits completion sends the local runtime ID and status one");
+        }
+
+        {
             BedrockSession forms;
             forms.BeginReplayMode("high-form-id", 7, 2225);
             std::vector<std::vector<uint8_t>> responses;
@@ -129,6 +152,18 @@ namespace perlin::selftest {
         location.entityUniqueId = 99;
         inject(location);
         t.Check(!session.GetTrackedPlayerLocations().at(99), "hide replaces an existing coordinate");
+        const std::vector<uint8_t> coordinates{0x05, 0x00, 0x12, 0x00, 0x00, 0x80, 0x3f,
+                                               0x00, 0x00, 0x00, 0xc0, 0xff, 0xff, 0x7f, 0x7f};
+        const std::vector<uint8_t> hide{0x05, 0x01, 0x12};
+        session.InjectIncoming(proto::PlayerLocationPacket::kId, coordinates);
+        const auto literal = session.GetTrackedPlayerLocations().at(-3);
+        t.Check(literal && literal->x == 1 && literal->y == -2 &&
+                    literal->z == std::numeric_limits<float>::max(),
+                "2225 locator bytes preserve the negative actor ID and all finite coordinates");
+        session.InjectIncoming(proto::PlayerLocationPacket::kId, hide);
+        t.Check(!session.GetTrackedPlayerLocations().at(-3),
+                "2225 hide packet makes the locator entry unavailable without position bytes");
+
         entity::Entity actor;
         t.Check(!session.Entities().FindUnique(99, actor), "locations do not spawn or transform an actor");
         t.Equal(replies, size_t{0}, "these clientbound UI packets generate no protocol reply");
@@ -140,6 +175,10 @@ namespace perlin::selftest {
                 "reconnection reset removes previous server UI state");
 
         BedrockSession beforePlayer;
+        beforePlayer.InjectIncoming(proto::PlayerLocationPacket::kId, coordinates);
+        beforePlayer.InjectIncoming(proto::PlayerLocationPacket::kId, hide);
+        t.Check(beforePlayer.GetTrackedPlayerLocations().empty(),
+                "locator updates wait until the local world is initialized");
         beforePlayer.InjectIncoming(options.kId, net::Encode(options));
         furnace.furnaceType = proto::SetPlayerFurnaceOptionsPacketFurnaceType::Furnace;
         beforePlayer.InjectIncoming(furnace.kId, net::Encode(furnace));

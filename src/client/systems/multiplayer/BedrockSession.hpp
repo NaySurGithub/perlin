@@ -55,6 +55,7 @@ namespace perlin {
     class BedrockSession {
         friend struct MovementProtocolTestAccess;
         friend struct ChunkPipelineTestAccess;
+        friend struct SessionCodecContextTestAccess;
 
     public:
         enum class State {
@@ -389,6 +390,7 @@ namespace perlin {
         }
         bool SendPredictionSync();
         bool Initialized() const { return initializedSent; }
+        bool WaitingForTickingAreas() const { return waitingForTickingAreas.load(); }
         void NoteBrokenSupport(int x, int y, int z, std::vector<std::pair<int, uint16_t>> above) {
             std::lock_guard lock(supportMutex);
             brokenSupports.push_back({x, y, z, std::move(above), std::chrono::steady_clock::now()});
@@ -439,7 +441,7 @@ namespace perlin {
             float volume = 1, pitch = 1;
             int32_t extra = 0;
             std::string entityType;
-            bool baby = false, global = false, stopAll = false;
+            bool baby = false, global = false, stopAll = false, stopMusic = false;
             std::optional<uint64_t> handle;
             uint32_t loopCount = 0;
             bool bypassListenerRangeCheck = false;
@@ -614,10 +616,12 @@ namespace perlin {
             sentTapActive.store(static_cast<bool>(sentTap), std::memory_order_release);
         }
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
+            ResetWorldTime();
             cameraEffects.Reset();
             ResetPlayerAbilities();
             ResetPlayerAttributes();
             chargedItemUseReset = false;
+            waitingForTickingAreas = false;
             serverUsingItem = -1;
             {
                 std::lock_guard lock(statusMutex);
@@ -1461,6 +1465,7 @@ namespace perlin {
         bool initializedSent = false;
         bool startGameSeen = false;
         bool spawnSeen = false;
+        std::atomic<bool> waitingForTickingAreas{false};
         std::chrono::steady_clock::time_point spawnAt;
         std::chrono::steady_clock::time_point startGameAt;
         std::atomic<int> viewCenterChunk[2] = {0, 0};
@@ -1503,7 +1508,12 @@ namespace perlin {
         int worldSpawn[3] = {0, 0, 0};
         bool haveWorldSpawn = false;
 
+        void ResetWorldTime();
+        void StartWorldTime(int64_t fallback);
+        void UpdateWorldTimeLocked(int64_t time);
         mutable std::mutex timeMutex;
+        bool timeReady = false;
+        std::optional<int64_t> pendingWorldTime;
         int64_t timeTotal = -1;
         bool clockPaused = false;
         uint64_t overworldClockId = 0x63d7ede73c38f916ULL;

@@ -94,6 +94,8 @@ namespace perlin::audio {
                 break;
             }
             case BedrockSession::SoundRequest::Kind::Stop:
+                if (r.stopMusic)
+                    deps.engine.StopCategory(Category::Music);
                 if (r.stopAll)
                     deps.engine.StopAll();
                 else

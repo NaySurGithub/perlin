@@ -9,6 +9,19 @@
 #include <future>
 #include <thread>
 
+namespace perlin {
+    struct SessionCodecContextTestAccess {
+        static void SetTransport(BedrockSession& session, std::unique_ptr<Transport> transport) {
+            session.serverProtocol = kBedrockProtocol;
+            session.net = std::move(transport);
+        }
+
+        static bool SendInitialSettingsRequest(BedrockSession& session) {
+            return session.SendRequestNetworkSettings();
+        }
+    };
+}
+
 namespace {
     using namespace perlin;
 
@@ -40,6 +53,28 @@ namespace {
         return packet;
     }
 
+    class SettingsTransport final : public Transport {
+    public:
+        void Disconnect() override { connected = false; }
+        bool SendReliable(const std::vector<uint8_t>& data) override {
+            reliable.push_back(data);
+            return true;
+        }
+        bool SendUnreliable(const std::vector<uint8_t>&) override {
+            ++unreliable;
+            return true;
+        }
+        bool TryReceive(std::vector<uint8_t>&) override { return false; }
+        bool IsConnected() const override { return connected; }
+        std::string LastError() const override { return {}; }
+        const NetherNetServerInfo& Info() const override { return info; }
+
+        bool connected = true;
+        std::vector<std::vector<uint8_t>> reliable;
+        size_t unreliable = 0;
+        NetherNetServerInfo info;
+    };
+
     struct ResetWhileWriting {
         proto::PlaySoundPacket packet;
         std::function<void()> reset;
@@ -64,6 +99,19 @@ namespace perlin::selftest {
                 net::context::SetShieldItemID(shield);
             }
         } defaults;
+        {
+            BedrockSession handshake;
+            auto transport = std::make_unique<SettingsTransport>();
+            auto& outgoing = *transport;
+            SessionCodecContextTestAccess::SetTransport(handshake, std::move(transport));
+            net::context::SetProtocol(944);
+            t.Check(SessionCodecContextTestAccess::SendInitialSettingsRequest(handshake),
+                    "the initial settings request reaches the connected transport");
+            t.Check(outgoing.reliable == std::vector<std::vector<uint8_t>>{
+                                              {0x06, 0xc1, 0x01, 0x00, 0x00, 0x08, 0xb1}} &&
+                        outgoing.unreliable == 0,
+                    "the first reliable batch contains only packet 193 and big-endian protocol 2225");
+        }
         constexpr int oldProtocol = 944;
         BedrockSession older, current;
         older.BeginReplayMode("older", 7, oldProtocol);

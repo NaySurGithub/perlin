@@ -283,6 +283,8 @@ namespace perlin {
             } else if (p.type != PlayerLocationPacketType::TypeHide) {
                 return;
             }
+            if (GetRuntimeId() == 0)
+                return;
             std::lock_guard lock(locatorMutex);
             trackedPlayerLocations[p.entityUniqueId] = position;
         });

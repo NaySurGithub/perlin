@@ -251,10 +251,13 @@ namespace perlin {
         });
 
         On<OpenSignPacket>([this](const OpenSignPacket& p) {
+            if (GetRuntimeId() == 0 || !netLevel.HasChunk(p.position.x >> 4, p.position.z >> 4))
+                return;
             BlockEntity existing;
-            std::string text;
-            if (blockEntities.Get(p.position.x, p.position.y, p.position.z, existing))
-                text = p.isFront ? existing.front.text : existing.back.text;
+            if (!blockEntities.Get(p.position.x, p.position.y, p.position.z, existing) ||
+                (existing.id != "Sign" && existing.id != "HangingSign"))
+                return;
+            const std::string& text = p.isFront ? existing.front.text : existing.back.text;
             std::vector<std::string> lines(4);
             size_t from = 0;
             for (size_t i = 0; i < 4 && from <= text.size(); i++) {
@@ -1255,7 +1258,7 @@ namespace perlin {
                    UpdateEquipmentPacket, ClientboundTextureShiftPacket,
                    SetMovementAuthorityPacket,
                    GraphicsOverrideParameterPacket, PrimitiveShapesPacket, ServerScriptDebugDrawerPacket,
-                   ClientboundAttributeLayerSyncPacket, CameraAimAssistPacket,
-                   CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
+                   ClientboundAttributeLayerSyncPacket, ClientboundPlayAudioContentPacket,
+                   CameraAimAssistPacket, CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
     }
 }
