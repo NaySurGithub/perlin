@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -36,6 +37,7 @@ namespace perlin::nethernet {
 
         void Receive(const std::string& from, const std::string& text);
         std::optional<Signal> Next(std::chrono::milliseconds wait);
+        void DispatchTo(std::function<void(const Signal&)> handler);
 
     private:
         const std::string host;
@@ -43,6 +45,7 @@ namespace perlin::nethernet {
         std::mutex m;
         std::condition_variable cv;
         std::deque<Signal> items;
+        std::function<void(const Signal&)> dispatch;
     };
 
 }
