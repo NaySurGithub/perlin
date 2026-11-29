@@ -342,12 +342,7 @@ namespace perlin {
         p.y = by;
         p.z = bz;
         p.addUserData = withData;
-        if (serverProtocol >= kBedrockProtocol) {
-            p.selectedSlot = 9;
-        } else {
-            std::lock_guard lock(statusMutex);
-            p.selectedSlot = static_cast<uint8_t>(std::clamp(inventory.selected, 0, 8));
-        }
+        p.selectedSlot = 9;
         return Send(p);
     }
 
