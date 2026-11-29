@@ -429,7 +429,10 @@ namespace perlin {
         });
 
         On<CameraSplinePacket>([this](const CameraSplinePacket& p) {
+            if (GetRuntimeId() == 0)
+                return;
             std::vector<CameraSpline> list;
+            list.reserve(p.splines.size());
             for (const auto& d : p.splines)
                 list.push_back(SplineFrom(d.name, d.totalTime, d.splineType.value_or("catmullrom"),
                                           d.controlPoints, d.progressKeyFrames, d.rotationKeyFrames));
