@@ -278,20 +278,8 @@ namespace perlin {
             }
         });
 
-        On<PacketViolationWarningPacket>([this](const PacketViolationWarningPacket& p) {
-            {
-                std::lock_guard<std::mutex> lk(disconnectMutex);
-                lastViolation = std::string("it could not read our ") +
-                                PacketName(static_cast<uint32_t>(p.packetId)) + " packet (" +
-                                p.reason.substr(0, 120) + ")";
-            }
-            if (static_cast<int>(p.severity) >= 2)
-                SetDisconnectInfo(-1,
-                                  std::string("The server disconnected you: it rejected a packet from Perlin "
-                                              "as invalid.\nPacket: ") +
-                                      PacketName(static_cast<uint32_t>(p.packetId)) + "\n" +
-                                      p.reason.substr(0, 200),
-                                  true);
+        On<PacketViolationWarningPacket>([](const PacketViolationWarningPacket& p) {
+            // A warning is diagnostic. Disconnect state comes from the connection itself.
             Log("bedrock", "VIOLATION type={} severity={} packet={} ({}) reason='{}'",
                 static_cast<int>(p.violationType), static_cast<int>(p.severity), p.packetId,
                 PacketName(static_cast<uint32_t>(p.packetId)), p.reason.substr(0, 200));
