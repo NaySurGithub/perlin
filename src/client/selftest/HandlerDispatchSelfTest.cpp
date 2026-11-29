@@ -576,6 +576,23 @@ int HandlerDispatch() {
     }
     {
         BedrockSession session;
+        session.BeginReplayMode("granted-chunk-radius", 0, kBedrockProtocol);
+        session.SetChunkRadius(16);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(proto::ChunkRadiusUpdatePacket::kId, {14});
+        Check(session.GrantedRadius() == 0 && replies == 0,
+              "granted chunk radius needs a local player");
+        session.BeginReplayMode("granted-chunk-radius", 7, kBedrockProtocol);
+        session.InjectIncoming(proto::ChunkRadiusUpdatePacket::kId, {14});
+        Check(session.GrantedRadius() == 7 && session.RequestedRadius() == 16 && replies == 0,
+              "a server radius updates the granted limit without changing the request or replying");
+        session.InjectIncoming(proto::ChunkRadiusUpdatePacket::kId, {24});
+        Check(session.GrantedRadius() == 12 && replies == 0,
+              "a subsequent granted radius replaces the previous one");
+    }
+    {
+        BedrockSession session;
         session.BeginReplayMode("set-time", 7, kBedrockProtocol);
         SimClock::EnterVirtual();
         proto::SetTimePacket time;
