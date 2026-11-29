@@ -948,7 +948,7 @@ namespace perlin {
         bool SendLeaveVehicle();
         int64_t RidingUid() const { return ridingUid.load(); }
         int64_t SelfUid() const { return uniqueId; }
-        bool SendPickBlock(int bx, int by, int bz);
+        bool SendPickBlock(int bx, int by, int bz, bool withData = false);
         bool SendPickEntity(uint64_t runtimeId);
         bool SendDropSelected(int count);
         bool OpenInventory();
