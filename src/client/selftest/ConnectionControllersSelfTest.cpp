@@ -1,6 +1,7 @@
 #include "client/screen/screens/DisconnectController.hpp"
 #include "client/screen/screens/LoadingController.hpp"
 #include "client/selftest/Check.hpp"
+#include "client/selftest/MovementProtocolFixtures.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/TestEnvironment.hpp"
@@ -20,10 +21,11 @@ namespace {
         std::string hint;
         bool modHides = false;
         bool ready = false;
+        BedrockSession* session = nullptr;
 
         int Count(const std::string& s) const { return static_cast<int>(std::count(calls.begin(), calls.end(), s)); }
 
-        BedrockSession* Session() override { return nullptr; }
+        BedrockSession* Session() override { return session; }
         LevelRenderer* Level() override { return nullptr; }
         bool SessionReady() override { return ready; }
         void SetSessionReady(bool value) override {
@@ -112,6 +114,45 @@ namespace perlin::selftest {
                 r.ports.modHides = false;
                 r.loadingController.Update(r.hud, 800, 600);
                 t.Check(!r.loading.modHidden && !r.loading.signature.empty(), "loading returns when the mod stops hiding it");
+            }
+            {
+                BedrockSession session;
+                session.BeginReplayMode("ticking-areas-load-status", 7, kBedrockProtocol);
+                Rig r;
+                r.titleScreen.active = false;
+                r.ports.session = &session;
+                r.ports.ready = true;
+                const uint32_t tickingAreas = proto::TickingAreasLoadStatusPacket::kId;
+                session.InjectIncoming(tickingAreas, {1});
+                t.Check(!session.WaitingForTickingAreas(), "preload does not start before world loading");
+                proto::StartGamePacket start;
+                start.runtimeEntityId = 7;
+                start.playerPosition = {0, 64, 0};
+                session.InjectIncoming(start.kId, net::Encode(start));
+                proto::PlayStatusPacket spawn;
+                spawn.status = proto::PlayStatusPacketStatus::PlayerSpawn;
+                session.InjectIncoming(spawn.kId, net::Encode(spawn));
+                for (int x = -1; x <= 1; ++x)
+                    for (int z = -1; z <= 1; ++z)
+                        MovementProtocolTestAccess::SettleColumn(session, x, z);
+                unsigned replies = 0;
+                session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+                session.InjectIncoming(tickingAreas, {1});
+                session.InjectIncoming(tickingAreas, {1});
+                session.Update();
+                r.loadingController.Update(r.hud, 800, 600);
+                t.Check(session.WaitingForTickingAreas() && !session.Initialized() &&
+                            r.loading.signature.contains("Waiting for ticking areas") && replies == 0,
+                        "preload delays world entry and shows the ticking-areas loading message");
+
+                session.InjectIncoming(tickingAreas, {0});
+                t.Check(!session.WaitingForTickingAreas() && replies == 0,
+                        "clearing preload resumes terrain loading without an immediate packet reply");
+                session.Update();
+                t.Check(session.Initialized(), "the ready world may initialize after preload clears");
+                session.InjectIncoming(tickingAreas, {1});
+                t.Check(!session.WaitingForTickingAreas(), "a completed loading stage is not re-entered");
+                session.SetSentTap({});
             }
             {
                 Rig r;
