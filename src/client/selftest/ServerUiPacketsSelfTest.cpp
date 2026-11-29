@@ -532,6 +532,50 @@ namespace perlin::selftest {
             camera.SetSentTap({});
             net::context::SetProtocol(previousProtocol);
         }
+        {
+            BedrockSession scoreboard;
+            scoreboard.BeginReplayMode("remove-objective", 7, kBedrockProtocol);
+            int replies = 0;
+            scoreboard.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            const auto display = [&](const std::string& name) {
+                proto::SetDisplayObjectivePacket objective;
+                objective.displaySlot = "sidebar";
+                objective.objectiveName = name;
+                objective.displayName = name;
+                objective.criteriaName = "dummy";
+                scoreboard.InjectIncoming(objective.kId, net::Encode(objective));
+            };
+            const auto populate = [&](const std::string& objective, int64_t id) {
+                proto::SetScorePacket packet;
+                auto& entry = packet.entries.emplace_back();
+                entry.entryType = proto::SetScorePacketEntriesEntryEntryType::FakePlayer;
+                entry.entryTypeName = "ChangeFakePlayer";
+                entry.scoreboardId = id;
+                entry.objectiveName2 = objective;
+                entry.score = 4;
+                entry.customName = "entry";
+                scoreboard.InjectIncoming(packet.kId, net::Encode(packet));
+            };
+            display("b");
+            populate("b", 8);
+            display("a");
+            populate("a", 7);
+            constexpr auto remove = proto::RemoveObjectivePacket::kId;
+            scoreboard.InjectIncoming(remove, {1, 'x'});
+            scoreboard.InjectIncoming(remove, {1});
+            t.Check(scoreboard.Scoreboard().visible && scoreboard.Scoreboard().rows.size() == 1,
+                    "missing or incomplete objective removal leaves the sidebar intact");
+            scoreboard.InjectIncoming(remove, {1, 'a'});
+            t.Check(!scoreboard.Scoreboard().visible, "removing the active objective clears the sidebar");
+            display("b");
+            const auto unrelated = scoreboard.Scoreboard();
+            t.Check(unrelated.rows.size() == 1 && unrelated.rows[0].order == 8,
+                    "objective removal preserves other objectives and their scores");
+            display("a");
+            t.Check(scoreboard.Scoreboard().visible && scoreboard.Scoreboard().rows.empty() && replies == 0,
+                    "recreating a removed objective starts empty and sends no acknowledgement");
+        }
+
         return t.Finish();
     }
 }
