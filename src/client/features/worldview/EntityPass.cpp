@@ -129,8 +129,10 @@ namespace perlin::worldview {
         if (live && live->Invisible())
             self.flags |= entity::flag::Invisible;
         self.name = live ? live->PlayerName() : std::string("Perlin");
-        if (live)
+        if (live) {
+            self.uniqueId = live->SelfUid();
             self.nameTag = live->OwnNameTag();
+        }
         glm::vec3 selfEye(camera.x, camera.y, camera.z);
         float selfYaw = camera.yaw, selfPitch = camera.pitch;
         modHost.DetachedPlayerView(selfEye, selfYaw, selfPitch);
