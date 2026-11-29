@@ -1109,12 +1109,13 @@ namespace perlin {
         std::set<uint32_t> openDdui;
         std::atomic<bool> formClosed{false};
         std::vector<BossBar> bossBars;
-        struct Objective {
-            std::string name, display;
+        struct DisplayObjective {
+            std::string name;
             int sortOrder = 0;
         };
-        std::map<std::string, Objective> objectives;
-        std::string sidebarObjective;
+        void EraseScoreboardObjective(const std::string& name);
+        std::map<std::string, std::string> objectives;
+        std::map<std::string, DisplayObjective> displayObjectives;
         struct ScoreKey {
             std::string objective;
             int64_t id = 0;
