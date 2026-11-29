@@ -19,6 +19,7 @@
 #include "client/systems/multiplayer/ItemCooldowns.hpp"
 #include "client/systems/multiplayer/RecipeUnlocks.hpp"
 #include "client/systems/multiplayer/GuiDataState.hpp"
+#include "client/systems/multiplayer/ScreenTextureAnimations.hpp"
 #include "client/ui/DduiState.hpp"
 
 using EC_KEY = struct ec_key_st;
@@ -535,6 +536,14 @@ namespace perlin {
             std::lock_guard<std::mutex> lk(worldMutex);
             return std::exchange(screenAnimation, ScreenAnimation{});
         }
+        std::optional<ScreenTextureAnimations::Frame> CurrentScreenTextureAnimation() const {
+            std::lock_guard lock(worldMutex);
+            return screenTextureAnimations.Current();
+        }
+        void TickScreenTextureAnimations() {
+            std::lock_guard lock(worldMutex);
+            screenTextureAnimations.Tick();
+        }
         bool TakeCreditsRequest() { return creditsRequested.exchange(false); }
         bool SendCreditsFinished();
         AdventureSettings Adventure() const {
@@ -621,6 +630,7 @@ namespace perlin {
             ResetWorldTime();
             haveWorldSpawn = false;
             cameraEffects.Reset();
+            ResetScreenTextureAnimations();
             ResetPlayerAbilities();
             ResetPlayerAttributes();
             chargedItemUseReset = false;
@@ -1294,6 +1304,11 @@ namespace perlin {
         WorldSettings world;
         AdventureSettings adventure;
         ScreenAnimation screenAnimation;
+        ScreenTextureAnimations screenTextureAnimations;
+        void ResetScreenTextureAnimations() {
+            std::lock_guard lock(worldMutex);
+            screenTextureAnimations = {};
+        }
         std::atomic<bool> creditsRequested{false};
         mutable std::mutex commandMutex;
         std::vector<ui::CommandInfo> commands;

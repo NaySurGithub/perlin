@@ -75,6 +75,31 @@ namespace {
         session.SetSentTap({});
     }
 
+    void OnScreenTextureAnimation() {
+        using namespace perlin;
+        BedrockSession session;
+        constexpr auto id = proto::OnScreenTextureAnimationPacket::kId;
+        session.BeginReplayMode("screen-texture-animation", 0, 2225);
+        session.InjectIncoming(id, {31, 0, 0, 0});
+        Check(!session.CurrentScreenTextureAnimation(), "screen texture animation needs a local player");
+
+        session.BeginReplayMode("screen-texture-animation", 7, 2225);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(id, {31, 0, 0, 0});
+        session.InjectIncoming(id, {11, 0, 0, 0});
+        const auto first = session.CurrentScreenTextureAnimation();
+        Check(first && first->effect == 31, "screen texture animation keeps the first received effect");
+        for (int i = 0; i < 40; ++i)
+            session.TickScreenTextureAnimations();
+        const auto second = session.CurrentScreenTextureAnimation();
+        Check(second && second->effect == 11 && second->progress == 0.0f && replies == 0,
+              "screen texture animation starts the next effect after 40 ticks without a reply");
+        session.BeginReplayMode("screen-texture-animation", 7, 2225);
+        Check(!session.CurrentScreenTextureAnimation(), "reconnection clears prior screen texture animations");
+        session.SetSentTap({});
+    }
+
     void AbilityLayers() {
         using namespace perlin;
         using namespace perlin::proto;
@@ -410,6 +435,7 @@ namespace perlin::selftest {
 int HandlerDispatch() {
     NetworkStackLatency();
     MotionPredictionHints();
+    OnScreenTextureAnimation();
     AbilityLayers();
     {
         BedrockSession session;
@@ -503,6 +529,27 @@ int HandlerDispatch() {
         Check(session.Entities().Snapshot().empty() && session.TakeParticles().empty() &&
                   session.TakeSounds().empty() && replies == 0,
               "standalone experience-orb packet has no actor, particle, sound or reply");
+    }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("difficulty", 0, kBedrockProtocol);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        Check(!session.World().known && session.World().difficulty == 2 && replies == 0,
+              "difficulty updates require a world");
+
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.difficulty = 1;
+        Inject(session, start);
+        Check(session.World().known && session.World().difficulty == 1,
+              "difficulty starts with the StartGame value");
+        replies = 0;
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        Check(session.World().difficulty == 3 && replies == 0,
+              "difficulty changes are applied without an acknowledgment and repeats are idempotent");
     }
     {
         BedrockSession session;
@@ -653,6 +700,10 @@ int HandlerDispatch() {
     {
         perlin::BedrockSession session;
         Check(session.World().difficulty == 2, "difficulty default");
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.difficulty = 2;
+        Inject(session, start);
         perlin::proto::SetDifficultyPacket diff;
         diff.difficulty = 3;
         Inject(session, diff);

@@ -168,6 +168,8 @@ namespace perlin {
             world.commandsEnabled = p.enabled;
         });
         On<SetDifficultyPacket>([this](const SetDifficultyPacket& p) {
+            if (!gotSpawn)
+                return;
             std::lock_guard<std::mutex> lk(worldMutex);
             world.difficulty = static_cast<int>(p.difficulty);
         });

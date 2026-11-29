@@ -645,6 +645,7 @@ namespace perlin {
         ResetServerGui();
         ResetWorldTime();
         cameraEffects.Reset();
+        ResetScreenTextureAnimations();
         ResetPlayerAbilities();
         ResetPlayerAttributes();
         chargedItemUseReset = false;
