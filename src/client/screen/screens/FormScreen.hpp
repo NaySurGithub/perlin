@@ -142,7 +142,7 @@ namespace perlin::screen {
 
     private:
         void UpdateForm(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
-        std::optional<uint64_t> serverFormRevision;
+        std::optional<uint32_t> serverFormRevision;
         const Host& host;
     };
 }
