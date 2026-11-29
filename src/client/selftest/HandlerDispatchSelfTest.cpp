@@ -1156,6 +1156,24 @@ int HandlerDispatch() {
               "an ignored empty registry does not discard cooldown definitions");
         session.SetSentTap({});
     }
+    for (bool hidden : {false, true}) {
+        BedrockSession session;
+        session.BeginReplayMode("disconnect-message", 7, kBedrockProtocol);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::DisconnectPacket disconnect;
+        disconnect.reason = proto::DisconnectFailReason::Kicked;
+        disconnect.hideDisconnectReason = hidden;
+        disconnect.message = "Server is restarting";
+        disconnect.filteredMessage = "Filtered restart message";
+        Inject(session, disconnect);
+
+        const auto info = session.GetDisconnectInfo();
+        Check(session.GetState() == BedrockSession::State::Failed && info.happened &&
+                  info.reason == static_cast<int>(disconnect.reason) && !info.connectionLost &&
+                  info.message == (hidden ? "" : disconnect.message) && replies == 0,
+              "server disconnect preserves its reason and the message allowed by the packet");
+    }
     if (failures == 0)
         std::puts("handler_dispatch_test: ok");
     return failures == 0 ? 0 : 1;
