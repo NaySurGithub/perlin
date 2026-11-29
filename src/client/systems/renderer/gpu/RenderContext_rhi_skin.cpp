@@ -156,7 +156,7 @@ namespace perlin {
         const uint64_t bonesBytes = static_cast<uint64_t>(std::max(1u, draw.boneCount)) * 64;
         const gpu::RingSlice bones = gpu.Ring(bonesBytes, align);
         const uint32_t indexCount = count / 4 * 6;
-        const gpu::RingSlice indices = gpu.Ring(static_cast<uint64_t>(indexCount) * sizeof(uint32_t), 4);
+        const gpu::RingSlice indices = gpu.IndexRing(static_cast<uint64_t>(indexCount) * sizeof(uint32_t), 4);
         if (!bones.data || !indices.data)
             return 0;
         std::memcpy(bones.data, draw.bones, static_cast<size_t>(draw.boneCount) * 64);

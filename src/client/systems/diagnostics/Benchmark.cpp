@@ -27,6 +27,11 @@ namespace perlin::bench {
                 fps += sortedMs[i] > 0 ? 1000.0 / sortedMs[i] : 0.0;
             return fps / static_cast<double>(n);
         }
+        double SlowestFps(const std::vector<double>& sortedMs, double fraction) {
+            const size_t n = std::max<size_t>(1, static_cast<size_t>(std::ceil(sortedMs.size() * fraction)));
+            const double total = std::accumulate(sortedMs.end() - n, sortedMs.end(), 0.0);
+            return total > 0 ? 1000.0 * n / total : 0.0;
+        }
         std::string Num(double v, int digits = 2) {
             char buf[64];
             std::snprintf(buf, sizeof(buf), "%.*f", digits, std::isfinite(v) ? v : 0.0);
@@ -43,7 +48,7 @@ namespace perlin::bench {
         const double total = std::accumulate(frameMs.begin(), frameMs.end(), 0.0);
         s.seconds = total / 1000.0;
         s.averageFps = total > 0 ? 1000.0 * static_cast<double>(frameMs.size()) / total : 0.0;
-        std::vector<double> sorted = frameMs;
+        auto& sorted = frameMs;
         std::ranges::sort(sorted);
         s.bestMs = sorted.front();
         s.worstMs = sorted.back();
@@ -52,10 +57,13 @@ namespace perlin::bench {
         s.p99Ms = Percentile(sorted, 0.99);
         s.low1Fps = LowFps(sorted, 0.01);
         s.low01Fps = LowFps(sorted, 0.001);
+        s.slowest1Fps = SlowestFps(sorted, 0.01);
+        s.slowest01Fps = SlowestFps(sorted, 0.001);
         for (double ms : frameMs)
             if (ms > 2.0 * s.medianMs && ms > 33.3)
                 s.hitches++;
         s.generatedFrames = generatedFrames;
+        std::erase_if(shownIntervals, [](double v) { return !(v > 0.0) || !std::isfinite(v); });
         if (!shownIntervals.empty()) {
             std::sort(shownIntervals.begin(), shownIntervals.end());
             s.shownIntervalMedianMs = Percentile(shownIntervals, 0.5);
@@ -92,7 +100,7 @@ namespace perlin::bench {
         elapsed = 0;
     }
 
-    void Run::Shown(const std::vector<double>& intervalsMs) {
+    void Run::Shown(std::span<const double> intervalsMs) {
         if (phase == Phase::Recording)
             shownIntervals.insert(shownIntervals.end(), intervalsMs.begin(), intervalsMs.end());
     }
@@ -101,14 +109,20 @@ namespace perlin::bench {
         Pose pose;
         if (!spawned || phase == Phase::Done)
             return pose;
-        elapsed += frameSeconds;
-        if (phase == Phase::Warmup && elapsed >= settings.warmupSeconds)
-            phase = Phase::Recording;
-        if (phase == Phase::Recording) {
-            frameMs.push_back(frameSeconds * 1000.0);
-            generated += static_cast<size_t>(std::max(0, generatedNow));
-            if (elapsed >= settings.warmupSeconds + settings.seconds)
-                phase = Phase::Done;
+        if (std::isfinite(frameSeconds) && frameSeconds > 0.0) {
+            elapsed += frameSeconds;
+            // An interval crossing the warmup boundary belongs to warmup. Begin
+            // recording at the next full frame and measure a full recorded span.
+            if (phase == Phase::Warmup) {
+                if (elapsed >= settings.warmupSeconds)
+                    phase = Phase::Recording;
+            } else if (phase == Phase::Recording) {
+                frameMs.push_back(frameSeconds * 1000.0);
+                recorded += frameSeconds;
+                generated += static_cast<size_t>(std::max(0, generatedNow));
+                if (recorded >= settings.seconds)
+                    phase = Phase::Done;
+            }
         }
         pose = PathAt(settings.moving ? elapsed : 0.0);
         if (!settings.moving)
@@ -120,8 +134,11 @@ namespace perlin::bench {
     }
 
     float Run::Progress() const {
+        if (phase == Phase::Idle || phase == Phase::Joining)
+            return 0.0f;
         const double total = settings.warmupSeconds + settings.seconds;
-        return total > 0 ? static_cast<float>(std::clamp(elapsed / total, 0.0, 1.0)) : 1.0f;
+        const double progress = phase == Phase::Warmup ? elapsed : settings.warmupSeconds + recorded;
+        return total > 0 ? static_cast<float>(std::clamp(progress / total, 0.0, 1.0)) : 1.0f;
     }
 
     std::string Summary(const Stats& s) {
@@ -138,10 +155,32 @@ namespace perlin::bench {
         return out;
     }
 
+    void Telemetry::Observe(int width, int height, float scale, int effective, int granted, size_t meshed,
+                            size_t pending, bool focused, bool shaderReady) {
+        if (!samples) {
+            firstWidth = width;
+            firstHeight = height;
+            minScale = maxScale = scale;
+            minEffectiveDistance = effective;
+            minGrantedDistance = granted;
+            meshedAtStart = meshed;
+        }
+        ++samples;
+        unfocusedFrames += !focused;
+        resolutionChanges += width != firstWidth || height != firstHeight;
+        shaderNotReadyFrames += !shaderReady;
+        minScale = std::min(minScale, scale);
+        maxScale = std::max(maxScale, scale);
+        minEffectiveDistance = std::min(minEffectiveDistance, effective);
+        minGrantedDistance = std::min(minGrantedDistance, granted);
+        meshedAtEnd = meshed;
+        peakPending = std::max(peakPending, pending);
+    }
+
     std::string ToJson(const Report& r) {
         const Stats& s = r.stats;
         std::string j = "{\n";
-        j += "  \"version\": 1,\n";
+        j += "  \"version\": 2,\n";
         j += "  \"build\": \"" + json::Escape(r.build) + "\",\n";
         j += "  \"platform\": \"" + json::Escape(r.platform) + "\",\n";
         j += "  \"renderer\": \"" + json::Escape(r.renderer) + "\",\n";
@@ -156,7 +195,6 @@ namespace perlin::bench {
         j += "  \"seed\": " + std::to_string(r.settings.seed) + ",\n";
         j += "  \"path\": \"" + std::string(r.settings.moving ? "flight" : "still") + "\",\n";
         j += "  \"warmup_seconds\": " + Num(r.settings.warmupSeconds) + ",\n";
-        j += "  \"warmup_seconds\": " + Num(r.settings.warmupSeconds, 1) + ",\n";
         j += "  \"frames\": " + std::to_string(s.frames) + ",\n";
         j += "  \"seconds\": " + Num(s.seconds, 3) + ",\n";
         j += "  \"average_fps\": " + Num(s.averageFps) + ",\n";
@@ -169,7 +207,26 @@ namespace perlin::bench {
         j += "  \"frame_ms\": {\"best\": " + Num(s.bestMs, 3) + ", \"median\": " + Num(s.medianMs, 3) +
              ", \"p95\": " + Num(s.p95Ms, 3) + ", \"p99\": " + Num(s.p99Ms, 3) +
              ", \"worst\": " + Num(s.worstMs, 3) + "},\n";
-        j += "  \"hitches\": " + std::to_string(s.hitches) + "\n";
+        j += "  \"hitches\": " + std::to_string(s.hitches) + ",\n";
+        j += "  \"slowest_1_percent_fps\": " + Num(s.slowest1Fps) + ",\n";
+        j += "  \"slowest_0_1_percent_fps\": " + Num(s.slowest01Fps) + ",\n";
+        const auto& t = r.telemetry;
+        j += "  \"telemetry\": {\"samples\": " + std::to_string(t.samples) +
+             ", \"unfocused_frames\": " + std::to_string(t.unfocusedFrames) +
+             ", \"resolution_changes\": " + std::to_string(t.resolutionChanges) +
+             ", \"shader_not_ready_frames\": " + std::to_string(t.shaderNotReadyFrames) +
+             ", \"min_effective_distance\": " + std::to_string(t.minEffectiveDistance) +
+             ", \"min_granted_distance\": " + std::to_string(t.minGrantedDistance) +
+             ", \"min_scale\": " + Num(t.minScale, 4) + ", \"max_scale\": " + Num(t.maxScale, 4) +
+             ", \"meshed_at_start\": " + std::to_string(t.meshedAtStart) +
+             ", \"meshed_at_end\": " + std::to_string(t.meshedAtEnd) +
+             ", \"peak_pending\": " + std::to_string(t.peakPending) + "},\n";
+        j += "  \"frame_times_ms\": [";
+        for (size_t i = 0; i < r.frameTimesMs.size(); ++i) {
+            if (i) j += ",";
+            j += Num(r.frameTimesMs[i], 4);
+        }
+        j += "]\n";
         j += "}\n";
         return j;
     }

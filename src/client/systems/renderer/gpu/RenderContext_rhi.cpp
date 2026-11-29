@@ -9,6 +9,7 @@
 #include "client/systems/gfx/Tessellator.hpp"
 #include <conduit/render_profile.hpp>
 #include "util/Env.hpp"
+#include "util/RenderWorkerBudget.hpp"
 #include "util/Paths.hpp"
 #include "util/Resources.hpp"
 
@@ -181,21 +182,18 @@ namespace perlin {
         user.api = forced == "auto" || forced.empty() ? conduit::api::none : conduit::api_from_id(forced);
         if (forced == "opengl" || forced == "gl")
             user.api = conduit::api::none;
-#if defined(__ANDROID__)
-        if (user.api == conduit::api::none) {
-            const auto apis = conduit::compiled_apis();
-            if (std::find(apis.begin(), apis.end(), conduit::api::gles) != apis.end()) {
-                user.api = conduit::api::gles;
-                Log("gpu", "auto renderer on Android: trying OpenGL ES first");
-            }
-        }
-#endif
+        // The API choice is a workload decision, not an OS-specific hard override.
+        // In particular Android can have faster Vulkan or GLES drivers.
+        user.workload = conduit::workload::draw_heavy;
+        user.output_width = static_cast<uint32_t>(std::max(1, width));
+        user.output_height = static_cast<uint32_t>(std::max(1, height));
+        const conduit::system_info system = conduit::query_system();
 #if defined(_WIN32)
-        constexpr bool kWindows = true, kApple = false;
+        constexpr bool kWindows = true;
 #elif defined(__APPLE__)
-        constexpr bool kWindows = false, kApple = true;
+        constexpr bool kWindows = false;
 #else
-        constexpr bool kWindows = false, kApple = false;
+        constexpr bool kWindows = false;
 #endif
         const char* debugger = gfxdebug::Attached();
         const bool chosenByUser = user.api != conduit::api::none;
@@ -234,15 +232,20 @@ namespace perlin {
                 std::filesystem::remove(early, ec);
             }
         }
-        const conduit::render_profile profile = conduit::choose_profile(probe, user, failures, kWindows, kApple);
+        const conduit::render_profile profile = conduit::choose_profile(probe, user, failures, system);
+        if (PERLIN_ENV("PERLIN_PROFILE"))
+            Log("gpu", "renderer profile:\n{}", profile.explain());
         for (const std::string& reason : profile.reasons)
             Log("gpu", "{}", reason);
 
         std::vector<std::pair<conduit::api, uint32_t>> order;
         if (profile.api != conduit::api::none)
             order.emplace_back(profile.api, profile.adapter_index);
-        for (const conduit::candidate& c : profile.fallbacks)
-            order.emplace_back(c.adapter.api, c.adapter.index);
+        for (const conduit::candidate& c : profile.fallbacks) {
+            const auto entry = std::pair{c.adapter.api, c.adapter.index};
+            if (std::find(order.begin(), order.end(), entry) == order.end())
+                order.push_back(entry);
+        }
         if (strict)
             order.erase(std::remove_if(order.begin(), order.end(),
                                        [&](const auto& o) { return o.first != user.api; }),
@@ -251,6 +254,14 @@ namespace perlin {
             order.emplace_back(conduit::api::vulkan, 0);
 
         for (const auto& [api, adapter] : order) {
+            // Each fallback gets its own settings rather than inheriting the
+            // frame queue, memory and pipeline policy of the failed adapter.
+            conduit::probe candidateProbe;
+            for (const auto& c : probe.candidates)
+                if (c.adapter.api == api && c.adapter.index == adapter)
+                    candidateProbe.candidates.push_back(c);
+            const auto selected = candidateProbe.candidates.empty() ? profile :
+                conduit::choose_profile(candidateProbe, user, failures, system);
             gpu::GpuSettings s;
             s.api = api;
             s.adapterIndex = adapter;
@@ -261,9 +272,16 @@ namespace perlin {
             s.width = static_cast<uint32_t>(std::max(1, width));
             s.height = static_cast<uint32_t>(std::max(1, height));
             s.present = vsync ? conduit::present_mode::fifo
-                              : (profile.tearing ? conduit::present_mode::immediate : conduit::present_mode::mailbox);
-            s.framesInFlight = std::max(1u, profile.frames_in_flight);
-            s.hdr = profile.hdr;
+                              : (selected.tearing ? conduit::present_mode::immediate : conduit::present_mode::mailbox);
+            s.framesInFlight = std::max(1u, selected.frames_in_flight);
+            s.hdr = selected.hdr;
+            s.asyncPipelines = selected.async_pipelines;
+            s.pipelineThreads = selected.pipeline_threads;
+            s.allowAsyncCompute = selected.async_compute;
+            s.ringChunkBytes = std::clamp<uint64_t>(selected.upload_ring_bytes / s.framesInFlight,
+                                                   1ull << 20, 8ull << 20);
+            s.terrainPageBytes = TerrainPageBytes(system.memory_bytes, system.logical_cores,
+                                                   system.mobile() || system.browser());
             std::string error;
             pipelineBlobPath = paths::DataDir() + "/cache/pipelines_" + std::string(conduit::api_name(api)) + "_" +
                                std::to_string(adapter) + ".bin";
@@ -285,11 +303,10 @@ namespace perlin {
                     session << conduit::api_id(used.api) << ' ' << used.vendor_id << ' ' << used.device_id << ' '
                             << used.driver_version << '\n';
                 }
-                deviceTier = profile.tier;
-                if (api != profile.api || adapter != profile.adapter_index)
-                    for (const conduit::candidate& c : probe.candidates)
-                        if (c.adapter.api == api && c.adapter.index == adapter)
-                            deviceTier = std::min(profile.tier, conduit::tier_for(c));
+                deviceTier = selected.tier;
+                Log("gpu", "host {} cores ({} performance), frames in flight {}, ring chunk {} MiB, async pipelines {}",
+                    system.logical_cores, system.performance_cores, s.framesInFlight, s.ringChunkBytes >> 20,
+                    s.asyncPipelines);
                 break;
             }
             Log("render", "{} could not start: {}", conduit::api_name(api), error);
@@ -1848,11 +1865,11 @@ namespace perlin {
 
     conduit::api RenderContext_rhi::AutoApi() {
 #if defined(_WIN32)
-        constexpr bool kWindows = true, kApple = false;
+        constexpr bool kWindows = true;
 #elif defined(__APPLE__)
-        constexpr bool kWindows = false, kApple = true;
+        constexpr bool kWindows = false;
 #else
-        constexpr bool kWindows = false, kApple = false;
+        constexpr bool kWindows = false;
 #endif
         const bool debugger = gfxdebug::Attached() != nullptr;
         conduit::probe_options probeOptions;
@@ -1860,10 +1877,13 @@ namespace perlin {
         if (debugger && kWindows)
             probeOptions.apis = {conduit::api::d3d12, conduit::api::d3d11};
         const conduit::probe probe = conduit::probe_system(probeOptions);
-        return conduit::choose_profile(probe, conduit::user_choice{},
-                                       debugger ? std::vector<conduit::known_failure>{} : ReadFailures(), kWindows,
-                                       kApple)
-            .api;
+        conduit::user_choice user;
+        user.workload = conduit::workload::draw_heavy;
+        user.output_width = static_cast<uint32_t>(std::max(1, width));
+        user.output_height = static_cast<uint32_t>(std::max(1, height));
+        return conduit::choose_profile(probe, user,
+                                       debugger ? std::vector<conduit::known_failure>{} : ReadFailures(),
+                                       conduit::query_system()).api;
     }
 
     void RenderContext_rhi::ApplySwitchTo(const std::string& id) {

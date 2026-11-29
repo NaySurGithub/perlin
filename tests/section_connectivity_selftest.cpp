@@ -241,6 +241,21 @@ int main(int argc, char** argv) {
                 cell = random() % 100 < static_cast<unsigned>(density) ? static_cast<uint8_t>(1 + random() % 255) : 0;
             Compare(mask, "seeded random occupancy matches independent reference");
         }
+    for (int n = 0; n < 256; ++n) {
+        mask.fill(0);
+        for (int i = 0; i < 15; ++i)
+            mask[random() % 4096] = 1;
+        Compare(mask, "fewer than sixteen blocked cells cannot disconnect faces");
+    }
+    for (int axis = 0; axis < 3; ++axis) {
+        mask.fill(0);
+        for (int y = 0; y < 16; ++y)
+            for (int z = 0; z < 16; ++z)
+                for (int x = 0; x < 16; ++x)
+                    if ((axis == 0 ? x : axis == 1 ? z : y) == 7)
+                        mask[x + 16 * z + 256 * y] = 1;
+        Compare(mask, "sparse full plane blocks opposite faces despite open volume");
+    }
     for (int base : {-64, -33, -16, -5, 0, 13, 40})
         for (int rows : {0, 1, 15, 16, 17, 33}) {
             std::vector<uint8_t> padded(static_cast<size_t>(rows) * 324);

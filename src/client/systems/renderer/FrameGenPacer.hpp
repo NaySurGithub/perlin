@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <chrono>
 #include <utility>
+#include <span>
 #include <functional>
 #include <vector>
 
@@ -33,8 +34,12 @@ namespace perlin {
 
         // Milliseconds between consecutive frames reaching the screen, real or generated, since the last take:
         // the pacing a player sees. Kept only once asked for (the benchmark), at most a few thousand.
-        void TrackPacing(bool on) { tracking = on; }
-        std::vector<double> TakeShownIntervals() { return std::exchange(shownIntervals, {}); }
+        void TrackPacing(bool on) {
+            if (tracking != on) shownIntervals.clear();
+            tracking = on;
+        }
+        std::span<const double> ShownIntervals() const { return shownIntervals; }
+        void ClearShownIntervals() { shownIntervals.clear(); }
         // How far into a generated frame's interval the pre-render wait may run, as a fraction of it (0 = present
         // as soon as possible, 1 = wait the whole interval). Waiting spaces frames evenly but delays the next real
         // frame by as much. Default 0.5; PERLIN_FG_WAIT overrides it.

@@ -156,7 +156,7 @@ namespace perlin {
         if (!StartControl())
             return false;
 
-        workers = std::make_unique<ThreadPool>(4, false, "perlin-work");
+        workers = std::make_unique<ThreadPool>(DefaultRenderWorkers().general, false, "perlin-work");
         if (args.server.empty() && !PERLIN_ENV("PERLIN_PREVIEW")) {
             Accounts().BackfillGamertags(Clock::now());
             serverBrowser.RefreshFeatured(false);
@@ -579,19 +579,9 @@ namespace perlin {
                     std::ofstream(path, std::ios::binary) << bytes;
             }
 
-#ifdef __EMSCRIPTEN__
-            const std::string threads = "\"max_threads\":2";
-#else
-            const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
-#ifdef PERLIN_MOBILE
-            const unsigned genThreads = 2u;
-#else
-            // Half the cores generate the world; the rest are left to the chunk meshers and the frame, so
-            // meshing is not starved while the world loads.
-            const unsigned genThreads = std::max(2u, cores / 2);
-#endif
+            const unsigned genThreads = WorkerOverride(std::getenv("PERLIN_GENERATION_THREADS"),
+                                                        DefaultRenderWorkers().generation, 1, 64);
             const std::string threads = "\"max_threads\":" + std::to_string(genThreads);
-#endif
             std::string extra;
             if (seed)
                 extra += ",\"seed\":" + std::to_string(static_cast<int64_t>(seed & 0x7FFFFFFFFFFFFFFFull));

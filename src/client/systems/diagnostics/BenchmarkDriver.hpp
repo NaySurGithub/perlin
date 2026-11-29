@@ -45,7 +45,7 @@ namespace perlin::bench {
             : run(std::move(settings)), environment(std::move(environment)) {}
 
         const Run& Current() const { return run; }
-        void Shown(const std::vector<double>& intervalsMs) { run.Shown(intervalsMs); }
+        void Shown(std::span<const double> intervalsMs) { run.Shown(intervalsMs); }
         bool Active() const { return run.Current() != Phase::Done; }
 
         Action Step(const Observation& observation);

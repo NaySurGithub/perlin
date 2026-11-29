@@ -5,7 +5,10 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <deque>
 #include <queue>
+#include "util/RenderWorkerBudget.hpp"
+#include "util/Platform.hpp"
 #include <thread>
 #include <vector>
 
@@ -101,14 +104,33 @@ namespace perlin {
     inline unsigned HardwareThreads() {
 #ifdef __EMSCRIPTEN__
         return std::clamp(std::thread::hardware_concurrency(), 1u, 4u);
+#elif defined(__linux__) || defined(__ANDROID__)
+        cpu_set_t allowed;
+        CPU_ZERO(&allowed);
+        if (sched_getaffinity(0, sizeof(allowed), &allowed) == 0) {
+            const unsigned count = static_cast<unsigned>(CPU_COUNT(&allowed));
+            if (count) return count;
+        }
+        return std::max(1u, std::thread::hardware_concurrency());
 #else
         return std::max(1u, std::thread::hardware_concurrency());
 #endif
     }
 
-    inline unsigned BackgroundThreads() {
-        return std::max(1u, HardwareThreads() > 2 ? HardwareThreads() - 2 : 1u);
+    inline RenderWorkerBudget DefaultRenderWorkers() {
+#if defined(PERLIN_MOBILE) || defined(__ANDROID__)
+        constexpr bool mobile = true;
+#else
+        constexpr bool mobile = false;
+#endif
+#ifdef __EMSCRIPTEN__
+        constexpr bool browser = true;
+#else
+        constexpr bool browser = false;
+#endif
+        return ChooseRenderWorkers(HardwareThreads(), mobile, browser);
     }
+    inline unsigned BackgroundThreads() { return DefaultRenderWorkers().assets; }
 
     class ThreadPool {
     public:
@@ -121,10 +143,10 @@ namespace perlin {
 
         ~ThreadPool() { Stop(); }
 
-        void Submit(std::function<void()> job) {
+        void Submit(std::function<void()> job, bool urgent = false) {
             {
                 std::lock_guard<std::mutex> lock(mutex);
-                jobs.push(std::move(job));
+                (urgent ? urgentJobs : jobs).push_back(std::move(job));
             }
             cv.notify_one();
         }
@@ -134,7 +156,9 @@ namespace perlin {
         void ParallelFor(size_t count, const std::function<void(size_t)>& body) {
             if (count == 0)
                 return;
-            if (count == 1 || workers.empty()) {
+            // A job on this very pool must not wait for queued helpers while
+            // every worker could be occupied by the same nested operation.
+            if (count == 1 || workers.empty() || currentPool == this) {
                 for (size_t i = 0; i < count; i++)
                     body(i);
                 return;
@@ -184,22 +208,29 @@ namespace perlin {
             if (performanceCores)
                 PreferPerformanceCores();
             NameThisThread(name);
+            currentPool = this;
+            unsigned urgentBurst = 0;
             for (;;) {
                 std::function<void()> job;
                 {
                     std::unique_lock<std::mutex> lock(mutex);
-                    cv.wait(lock, [&] { return stopping || !jobs.empty(); });
-                    if (stopping && jobs.empty())
+                    cv.wait(lock, [&] { return stopping || !urgentJobs.empty() || !jobs.empty(); });
+                    if (stopping && jobs.empty() && urgentJobs.empty())
                         return;
-                    job = std::move(jobs.front());
-                    jobs.pop();
+                    // Prefer near/edited chunks but don't starve ordinary work.
+                    const bool urgent = !urgentJobs.empty() && (jobs.empty() || urgentBurst < 4);
+                    auto& queue = urgent ? urgentJobs : jobs;
+                    job = std::move(queue.front());
+                    queue.pop_front();
+                    urgentBurst = urgent ? urgentBurst + 1 : 0;
                 }
                 job();
             }
         }
 
         std::vector<std::thread> workers;
-        std::queue<std::function<void()>> jobs;
+        inline static thread_local ThreadPool* currentPool = nullptr;
+        std::deque<std::function<void()>> jobs, urgentJobs;
         std::mutex mutex;
         std::condition_variable cv;
         bool stopping = false;

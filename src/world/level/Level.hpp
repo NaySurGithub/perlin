@@ -16,8 +16,13 @@ namespace perlin {
     };
 
     struct ChunkPosHash {
-        size_t operator()(const ChunkPos& p) const {
-            return std::hash<int64_t>()((static_cast<int64_t>(p.x) << 32) | static_cast<uint32_t>(p.z));
+        size_t operator()(const ChunkPos& p) const noexcept {
+            // Power-of-two bucket tables must see both coordinates in their low bits.
+            // Use unsigned packing (negative X previously shifted a signed value).
+            uint64_t v = (static_cast<uint64_t>(static_cast<uint32_t>(p.x)) << 32) | static_cast<uint32_t>(p.z);
+            v = (v ^ (v >> 30)) * 0xbf58476d1ce4e5b9ull;
+            v = (v ^ (v >> 27)) * 0x94d049bb133111ebull;
+            return static_cast<size_t>(v ^ (v >> 31));
         }
     };
 

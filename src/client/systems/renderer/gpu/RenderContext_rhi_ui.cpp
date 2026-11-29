@@ -356,7 +356,7 @@ namespace perlin {
             mesh.lazyRing = true;
         } else {
             mesh.tv = gpu.Ring(static_cast<uint64_t>(vertexCount) * sizeof(UiVertex), 48);
-            mesh.ti = gpu.Ring(static_cast<uint64_t>(indexCount) * sizeof(uint32_t), 4);
+            mesh.ti = gpu.IndexRing(static_cast<uint64_t>(indexCount) * sizeof(uint32_t), 4);
             if (!mesh.tv.data || !mesh.ti.data)
                 return 0;
             std::memcpy(mesh.tv.data, vertices, static_cast<size_t>(vertexCount) * sizeof(UiVertex));
@@ -509,7 +509,7 @@ namespace perlin {
             if (!mesh.cpuVertices || !mesh.cpuIndices || mesh.cpuVertices->empty() || mesh.cpuIndices->empty())
                 return;
             mesh.tv = gpu.Ring(static_cast<uint64_t>(mesh.cpuVertices->size()) * sizeof(UiVertex), 48);
-            mesh.ti = gpu.Ring(static_cast<uint64_t>(mesh.cpuIndices->size()) * sizeof(uint32_t), 4);
+            mesh.ti = gpu.IndexRing(static_cast<uint64_t>(mesh.cpuIndices->size()) * sizeof(uint32_t), 4);
             if (!mesh.tv.data || !mesh.ti.data) {
                 mesh.tv = mesh.ti = {};
                 return;

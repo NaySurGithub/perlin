@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include <span>
 #include <vector>
 
 namespace perlin::bench {
@@ -24,6 +25,7 @@ namespace perlin::bench {
         double averageFps = 0;
         double low1Fps = 0;
         double low01Fps = 0;
+        double slowest1Fps = 0, slowest01Fps = 0;
         double medianMs = 0, p95Ms = 0, p99Ms = 0, worstMs = 0, bestMs = 0;
         size_t hitches = 0;
         // frames produced by frame generation in the recorded span, and every frame that reached the screen
@@ -41,6 +43,15 @@ namespace perlin::bench {
     };
     Pose PathAt(double t);
 
+    struct Telemetry {
+        size_t samples = 0, unfocusedFrames = 0, resolutionChanges = 0, shaderNotReadyFrames = 0;
+        int firstWidth = 0, firstHeight = 0, minEffectiveDistance = 0, minGrantedDistance = 0;
+        float minScale = 1.0f, maxScale = 1.0f;
+        size_t meshedAtStart = 0, meshedAtEnd = 0, peakPending = 0;
+        void Observe(int width, int height, float scale, int effective, int granted, size_t meshed,
+                     size_t pending, bool focused, bool shaderReady);
+    };
+
     struct Report {
         Settings settings;
         Stats stats;
@@ -50,6 +61,8 @@ namespace perlin::bench {
         bool vsync = false;
         int maxFps = 0;
         int frameGen = 1;
+        Telemetry telemetry;
+        std::vector<double> frameTimesMs;
     };
     std::string ToJson(const Report& report);
     std::string Summary(const Stats& stats);
@@ -69,7 +82,7 @@ namespace perlin::bench {
         size_t GeneratedFrames() const { return generated; }
         const std::vector<double>& FrameTimes() const { return frameMs; }
         // intervals between frames shown, kept while recording
-        void Shown(const std::vector<double>& intervalsMs);
+        void Shown(std::span<const double> intervalsMs);
         const std::vector<double>& ShownIntervals() const { return shownIntervals; }
         double Elapsed() const { return elapsed; }
 
@@ -80,7 +93,7 @@ namespace perlin::bench {
         Phase phase = Phase::Joining;
         bool spawned = false;
         double sx = 0, sy = 0, sz = 0;
-        double elapsed = 0;
+        double elapsed = 0, recorded = 0;
         std::vector<double> frameMs;
         size_t generated = 0;
         std::vector<double> shownIntervals;
