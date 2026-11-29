@@ -5,6 +5,7 @@
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/ItemFixtures.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
+#include "util/VarInt.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -46,6 +47,69 @@ namespace {
             Check(replies.size() == 1 && replies.front() == echo,
                   "latency: one immediate reply preserves timestamp and keeps the server flag");
             session.SetSentTap({});
+        }
+    }
+
+    void NetworkSettingsCompression() {
+        using namespace perlin;
+        struct CaptureTransport : Transport {
+            std::vector<std::vector<uint8_t>> sent;
+            NetherNetServerInfo info;
+            void Disconnect() override {}
+            bool SendReliable(const std::vector<uint8_t>& data) override {
+                sent.push_back(data);
+                return true;
+            }
+            bool SendUnreliable(const std::vector<uint8_t>&) override { return false; }
+            bool TryReceive(std::vector<uint8_t>&) override { return false; }
+            bool IsConnected() const override { return true; }
+            std::string LastError() const override { return {}; }
+            const NetherNetServerInfo& Info() const override { return info; }
+        };
+        struct Negotiation {
+            int protocol;
+            uint16_t algorithm;
+            bool compressionHeader;
+        };
+        const std::array cases{
+            Negotiation{2193, 2, false}, Negotiation{2193, 0, true},
+            Negotiation{2225, 65535, false}, Negotiation{2225, 0, true},
+        };
+        for (auto [protocol, algorithm, compressionHeader] : cases) {
+            BedrockSession session;
+            session.BeginReplayMode("network-settings-compression", 0, protocol);
+            auto capture = std::make_unique<CaptureTransport>();
+            auto& transport = *capture;
+            MovementProtocolTestAccess::NetworkSettingsTransport(session, std::move(capture));
+
+            const uint8_t threshold = compressionHeader ? 0 : 1;
+            MovementProtocolTestAccess::HandleBatch(session, {
+                12, 0x8f, 1, // Frame length and NetworkSettings packet ID.
+                threshold, 0, static_cast<uint8_t>(algorithm), static_cast<uint8_t>(algorithm >> 8),
+                0, 0, 0, 0, 0, 0,
+            });
+            Check(session.GetState() == BedrockSession::State::WaitingPlayStatus && transport.sent.size() == 1,
+                  "network settings: a valid negotiation immediately sends one login");
+            if (transport.sent.size() == 1) {
+                const auto& batch = transport.sent.front();
+                const size_t envelope = compressionHeader ? 1 : 0;
+                if (batch.size() > envelope) {
+                    wire::Reader frame(batch.data() + envelope, batch.size() - envelope);
+                    uint32_t payloadSize = 0, packetId = 0;
+                    Check((!compressionHeader || batch[0] == 0xff) && frame.ReadVarUint32(payloadSize) &&
+                              payloadSize == frame.Remaining() && frame.ReadVarUint32(packetId) &&
+                              packetId == proto::LoginPacket::kId,
+                          "network settings: login uses the negotiated batch framing");
+                } else {
+                    Check(false, "network settings: login has a framed payload");
+                }
+            }
+            std::vector<uint8_t> difficulty{2, 60, 3};
+            if (compressionHeader)
+                difficulty.insert(difficulty.begin(), 0xff);
+            MovementProtocolTestAccess::HandleBatch(session, difficulty);
+            Check(session.World().difficulty == 3,
+                  "network settings: subsequent packets decode with the negotiated batch framing");
         }
     }
 
@@ -434,6 +498,7 @@ namespace {
 namespace perlin::selftest {
 int HandlerDispatch() {
     NetworkStackLatency();
+    NetworkSettingsCompression();
     MotionPredictionHints();
     OnScreenTextureAnimation();
     AbilityLayers();
