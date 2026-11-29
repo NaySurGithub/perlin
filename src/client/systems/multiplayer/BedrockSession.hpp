@@ -918,19 +918,17 @@ namespace perlin {
 
         struct LocatorWaypoint {
             std::array<uint8_t, 16> id{};
-            bool visible = true;
+            bool visible = false;
             bool hasPosition = false;
             double x = 0, y = 0, z = 0;
-            int32_t dimension = 0;
-            bool hasColor = false;
-            int32_t color = 0;
-            bool hasActor = false;
-            int64_t actorId = 0;
+            int32_t dimension = -1;
+            std::optional<int32_t> color;
+            std::optional<std::string> texture;
+            glm::vec2 iconSize{1.0f};
+            bool clientPositionAuthority = false;
+            std::optional<int64_t> actorId;
         };
-        std::vector<LocatorWaypoint> GetLocatorWaypoints() const {
-            std::lock_guard lock(locatorMutex);
-            return locatorWaypoints;
-        }
+        std::vector<LocatorWaypoint> UpdateLocatorWaypoints();
         std::map<int64_t, std::optional<glm::vec3>> GetTrackedPlayerLocations() const {
             std::lock_guard lock(locatorMutex);
             return trackedPlayerLocations;

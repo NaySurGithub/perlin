@@ -1406,44 +1406,86 @@ namespace perlin {
         });
     }
 
+    std::vector<BedrockSession::LocatorWaypoint> BedrockSession::UpdateLocatorWaypoints() {
+        std::lock_guard lock(locatorMutex);
+        for (LocatorWaypoint& waypoint : locatorWaypoints) {
+            if (!waypoint.visible || !waypoint.clientPositionAuthority || !waypoint.actorId)
+                continue;
+            entity::Entity actor;
+            if (!entities.FindUnique(*waypoint.actorId, actor))
+                continue;
+            waypoint.hasPosition = true;
+            waypoint.x = actor.pos.x;
+            waypoint.y = actor.pos.y;
+            waypoint.z = actor.pos.z;
+            waypoint.dimension = DimensionId();
+        }
+        return locatorWaypoints;
+    }
+
     void BedrockSession::RegisterHudHandlers() {
         On<LocatorBarPacket>([this](const LocatorBarPacket& p) {
+            if (runtimeId == 0)
+                return;
+            constexpr uint32_t position = 1 << 0;
+            constexpr uint32_t visibility = 1 << 1;
+            constexpr uint32_t texture = 1 << 2;
+            constexpr uint32_t size = 1 << 3;
+            constexpr uint32_t color = 1 << 4;
+            constexpr uint32_t authority = 1 << 5;
+            constexpr uint32_t all = position | visibility | texture | size | color | authority;
             std::lock_guard lock(locatorMutex);
             for (const LocatorBarWaypoint& entry : p.waypoints) {
+                using Action = LocatorBarWaypointAction;
+                if (entry.action == Action::None)
+                    continue;
                 const auto it = std::ranges::find_if(locatorWaypoints, [&](const LocatorWaypoint& w) {
                     return w.id == entry.groupHandle.bytes;
                 });
-                if (entry.action == LocatorBarWaypointAction::Remove) {
+                if (entry.action == Action::Remove) {
                     if (it != locatorWaypoints.end())
                         locatorWaypoints.erase(it);
                     continue;
                 }
                 LocatorWaypoint* target = nullptr;
-                if (it != locatorWaypoints.end()) {
-                    target = &*it;
-                } else {
+                const Waypoint& w = entry.waypoint;
+                if (entry.action == Action::Add) {
+                    if (it != locatorWaypoints.end() || w.updateFlags != all)
+                        continue;
                     locatorWaypoints.push_back({});
                     target = &locatorWaypoints.back();
                     target->id = entry.groupHandle.bytes;
+                    target->actorId = w.actorUniqueId;
+                } else if (it != locatorWaypoints.end()) {
+                    target = &*it;
                 }
-                const Waypoint& w = entry.waypoint;
-                if (w.visible)
-                    target->visible = *w.visible;
-                if (w.worldPosition) {
+                if (!target)
+                    continue;
+                if (w.updateFlags & position) {
+                    if (!w.worldPosition)
+                        continue;
                     target->hasPosition = true;
                     target->x = w.worldPosition->position.x;
                     target->y = w.worldPosition->position.y;
                     target->z = w.worldPosition->position.z;
                     target->dimension = w.worldPosition->dimensionId;
                 }
-                if (w.color) {
-                    target->hasColor = true;
-                    target->color = *w.color;
+                if (w.updateFlags & color)
+                    target->color = w.color;
+                if (w.updateFlags & visibility) {
+                    if (!w.visible)
+                        continue;
+                    target->visible = *w.visible;
                 }
-                if (w.actorUniqueId) {
-                    target->hasActor = true;
-                    target->actorId = *w.actorUniqueId;
+                if (w.updateFlags & texture)
+                    target->texture = w.texturePath;
+                if (w.updateFlags & size) {
+                    if (!w.iconSize)
+                        continue;
+                    target->iconSize = {w.iconSize->x, w.iconSize->z};
                 }
+                if ((w.updateFlags & authority) && w.clientPositionAuthority)
+                    target->clientPositionAuthority = *w.clientPositionAuthority;
             }
         });
 

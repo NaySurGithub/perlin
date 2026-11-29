@@ -16,6 +16,78 @@ namespace perlin::selftest {
         };
 
         {
+            BedrockSession locator;
+            locator.BeginReplayMode("locator-waypoints", 0, kBedrockProtocol);
+            unsigned replies = 0;
+            locator.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            using Action = proto::LocatorBarWaypointAction;
+            proto::LocatorBarWaypoint entry;
+            entry.groupHandle.bytes.front() = 9;
+            entry.waypoint.updateFlags = 63;
+            entry.waypoint.visible = true;
+            entry.waypoint.worldPosition = proto::WaypointWorldPosition{{10, 20, 30}, 1};
+            entry.waypoint.color = 0x56789a;
+            entry.waypoint.texturePath = "textures/ui/custom_waypoint";
+            entry.waypoint.iconSize = proto::Vec2F{2.0f, 3.0f};
+            entry.waypoint.clientPositionAuthority = false;
+            entry.waypoint.actorUniqueId = 42;
+            const auto sendWaypoint = [&](Action action) {
+                entry.action = action;
+                const proto::LocatorBarPacket packet{{entry}};
+                locator.InjectIncoming(packet.kId, net::Encode(packet));
+            };
+
+            sendWaypoint(Action::Add);
+            t.Check(locator.UpdateLocatorWaypoints().empty(), "waypoints require a local player");
+            locator.BeginReplayMode("locator-waypoints", 7, kBedrockProtocol);
+            sendWaypoint(Action::None);
+            sendWaypoint(Action::Update);
+            t.Check(locator.UpdateLocatorWaypoints().empty(), "none and update do not create waypoints");
+            entry.waypoint.updateFlags = 62;
+            sendWaypoint(Action::Add);
+            t.Check(locator.UpdateLocatorWaypoints().empty(), "add requires all six waypoint flags");
+            entry.waypoint.updateFlags = 63;
+            sendWaypoint(Action::Add);
+            auto points = locator.UpdateLocatorWaypoints();
+            t.Check(points.size() == 1 && points[0].visible && points[0].hasPosition && points[0].x == 10 &&
+                        points[0].dimension == 1 && points[0].actorId == 42 && points[0].color == 0x56789a &&
+                        points[0].texture == "textures/ui/custom_waypoint" &&
+                        points[0].iconSize == glm::vec2(2.0f, 3.0f) && !points[0].clientPositionAuthority,
+                    "add keeps all marker display fields and its actor binding");
+
+            entry.waypoint.visible = false;
+            entry.waypoint.actorUniqueId = 43;
+            sendWaypoint(Action::Add);
+            points = locator.UpdateLocatorWaypoints();
+            t.Check(points.size() == 1 && points[0].visible && points[0].actorId == 42,
+                    "a duplicate add leaves the original waypoint alone");
+            entry.waypoint.updateFlags = 4 | 32;
+            entry.waypoint.texturePath.reset();
+            entry.waypoint.clientPositionAuthority = true;
+            sendWaypoint(Action::Update);
+            points = locator.UpdateLocatorWaypoints();
+            t.Check(points.size() == 1 && points[0].visible && points[0].actorId == 42 &&
+                        !points[0].texture && points[0].clientPositionAuthority && points[0].x == 10,
+                    "update changes only flagged fields and preserves the actor selected by add");
+
+            proto::AddEntityPacket actor;
+            actor.runtimeId = 8;
+            actor.uniqueId = 42;
+            actor.entityType = "minecraft:pig";
+            actor.position = {40, 64, 60};
+            locator.InjectIncoming(actor.kId, net::Encode(actor));
+            points = locator.UpdateLocatorWaypoints();
+            t.Check(points.size() == 1 && points[0].x == 40 && points[0].y == 64 && points[0].z == 60 &&
+                        points[0].dimension == locator.DimensionId(),
+                    "client position authority follows a loaded actor in the active dimension");
+            sendWaypoint(Action::Remove);
+            sendWaypoint(Action::Update);
+            t.Check(locator.UpdateLocatorWaypoints().empty() && replies == 0,
+                    "remove erases the marker and packet 341 sends no reply");
+            locator.SetSentTap({});
+        }
+
+        {
             const auto before = session.GetState();
             // The retail client has no Code Builder recipient for these Education operations.
             session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {1, 1, 0});
