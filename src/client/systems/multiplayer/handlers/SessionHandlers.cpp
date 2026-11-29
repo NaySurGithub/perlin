@@ -275,6 +275,7 @@ namespace perlin {
             const float x = p.playerPosition.x, y = p.playerPosition.y, z = p.playerPosition.z;
             runtimeId = p.runtimeEntityId;
             uniqueId = p.entityId;
+            NoteWorldSpawn(p.spawnPosition);
             gameType = static_cast<int>(p.playerGamemode);
             {
                 std::lock_guard<std::mutex> lk(worldMutex);

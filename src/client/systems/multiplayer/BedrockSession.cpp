@@ -1410,6 +1410,7 @@ namespace perlin {
         pose = PlayerPose{};
         haveLastAuthPos = false;
         haveStartPos = false;
+        haveWorldSpawn = false;
         ResetMovementProtocolState();
         dimAckPending = false;
         diagLostLogged = false;

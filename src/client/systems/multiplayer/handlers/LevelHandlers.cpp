@@ -190,17 +190,10 @@ namespace perlin {
         });
 
         On<SetSpawnPositionPacket>([this](const SetSpawnPositionPacket& p) {
-            const BlockCoordinates& world = p.worldPosition;
-            const int32_t worldY = static_cast<int32_t>(world.y);
-            Log("bedrock", "SetSpawnPosition type={} pos=({},{},{}) dim={} spawn=({},{},{})",
-                static_cast<int>(p.spawnType), p.playerPosition.x, static_cast<int32_t>(p.playerPosition.y),
-                p.playerPosition.z, p.dimension, world.x, worldY, world.z);
-            if (worldY < 1000) {
-                worldSpawn[0] = world.x;
-                worldSpawn[1] = worldY;
-                worldSpawn[2] = world.z;
-                haveWorldSpawn = true;
-            }
+            if (runtimeId == 0 || p.spawnType != SetSpawnPositionPacketSpawnType::World)
+                return;
+            // WorldSpawn uses the first position. The second belongs to the player's respawn state.
+            NoteWorldSpawn(p.playerPosition);
         });
 
         On<UpdateBlockPacket>([this](const UpdateBlockPacket& p) {

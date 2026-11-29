@@ -346,6 +346,42 @@ namespace perlin::selftest {
 int HandlerDispatch() {
     AbilityLayers();
     PlayerAttributeLifecycle();
+    {
+        BedrockSession session;
+        session.BeginReplayMode("spawn-position", 0, kBedrockProtocol);
+        proto::SetSpawnPositionPacket spawn;
+        spawn.spawnType = proto::SetSpawnPositionPacketSpawnType::World;
+        spawn.playerPosition = {-12, -32, 42};
+        spawn.worldPosition = {0, 80, 0};
+        Inject(session, spawn);
+        Check(!session.HaveWorldSpawn(), "world spawn requires a local player");
+
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.spawnPosition = {4, 70, 6};
+        Inject(session, start);
+        int target[3];
+        session.GetWorldSpawn(target);
+        Check(session.HaveWorldSpawn() && target[0] == 4 && target[1] == 70 && target[2] == 6,
+              "the compass starts with the world's initial spawn");
+
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        Inject(session, spawn);
+        session.GetWorldSpawn(target);
+        Check(session.HaveWorldSpawn() && target[0] == -12 && target[1] == -32 && target[2] == 42,
+              "world spawn uses the first block position, including its signed height");
+
+        spawn.spawnType = proto::SetSpawnPositionPacketSpawnType::Player;
+        spawn.playerPosition = {300, 64, 400};
+        Inject(session, spawn);
+        session.GetWorldSpawn(target);
+        Check(target[0] == -12 && target[1] == -32 && target[2] == 42 && replies == 0,
+              "personal respawn does not change the compass target or cause a reply");
+
+        session.BeginReplayMode("new-spawn-position", 7, kBedrockProtocol);
+        Check(!session.HaveWorldSpawn(), "a new world clears its previous compass target");
+    }
     for (int protocol : {944, 2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
         InventoryRig rig(protocol);

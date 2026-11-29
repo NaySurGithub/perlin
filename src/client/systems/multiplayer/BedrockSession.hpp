@@ -612,6 +612,7 @@ namespace perlin {
             sentTapActive.store(static_cast<bool>(sentTap), std::memory_order_release);
         }
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
+            haveWorldSpawn = false;
             cameraEffects.Reset();
             ResetPlayerAbilities();
             ResetPlayerAttributes();
@@ -1500,6 +1501,12 @@ namespace perlin {
 
         int worldSpawn[3] = {0, 0, 0};
         bool haveWorldSpawn = false;
+        void NoteWorldSpawn(const proto::BlockCoordinates& position) {
+            worldSpawn[0] = position.x;
+            worldSpawn[1] = position.y;
+            worldSpawn[2] = position.z;
+            haveWorldSpawn = true;
+        }
 
         mutable std::mutex timeMutex;
         int64_t timeTotal = -1;
