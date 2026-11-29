@@ -401,6 +401,19 @@ int HandlerDispatch() {
     PlayerAttributeLifecycle();
     {
         BedrockSession session;
+        session.BeginReplayMode("block-pick", 7, kBedrockProtocol);
+        session.SelectHotbarSlot(3);
+        std::vector<std::vector<uint8_t>> requests;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::BlockPickRequestPacket::kId)
+                requests.push_back(body);
+        });
+        Check(session.SendPickBlock(-4, -16, 20) && session.SendPickBlock(-4, -16, 20, true) &&
+                  requests == std::vector<std::vector<uint8_t>>{{7, 31, 40, 0, 9}, {7, 31, 40, 1, 9}},
+              "block pick writes signed block coordinates, data flag and nine max slots");
+    }
+    {
+        BedrockSession session;
         session.BeginReplayMode("set-time", 7, kBedrockProtocol);
         SimClock::EnterVirtual();
         proto::SetTimePacket time;
