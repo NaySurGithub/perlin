@@ -221,6 +221,14 @@ namespace perlin::selftest {
         pick.itemName = "first item";
         pick.itemEffects = "first effect";
         pick.hotbarSlot = 8;
+        {
+            BedrockSession noPlayer;
+            noPlayer.BeginReplayMode("pick-without-player", 0, kBedrockProtocol);
+            noPlayer.InjectIncoming(pick.kId, net::Encode(pick));
+            GuiDataState::Notice pending;
+            t.Check(!noPlayer.TakePickItemNotice(pending) && noPlayer.PickItemFlash().slot == -1,
+                    "pick-item cannot flash or show a popup before the local player exists");
+        }
         inject(pick);
         pick.itemName = "replacement item";
         pick.itemEffects = "replacement effect";

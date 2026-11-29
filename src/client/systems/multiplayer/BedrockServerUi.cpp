@@ -310,6 +310,8 @@ namespace perlin {
         });
 
         On<GuiDataPickItemPacket>([this](const GuiDataPickItemPacket& p) {
+            if (runtimeId == 0)
+                return;
             const std::string name = i18n::Tr(p.itemName);
             std::lock_guard lock(serverUiMutex);
             guiData.Pick(name, p.itemEffects, p.hotbarSlot);
