@@ -13130,7 +13130,8 @@
               "type": "lu16",
               "mappings": {
                 "0": "deflate",
-                "1": "snappy"
+                "1": "snappy",
+                "2": "none"
               }
             }
           ]

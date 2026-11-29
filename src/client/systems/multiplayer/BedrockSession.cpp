@@ -645,6 +645,7 @@ namespace perlin {
         ResetServerGui();
         ResetWorldTime();
         cameraEffects.Reset();
+        ResetScreenTextureAnimations();
         ResetPlayerAbilities();
         ResetPlayerAttributes();
         chargedItemUseReset = false;
@@ -1332,7 +1333,7 @@ namespace perlin {
     bool BedrockSession::SendRequestChunkRadius() {
         proto::RequestChunkRadiusPacket p;
         p.chunkRadius = chunkRadius;
-        p.maxRadius = std::max(chunkRadius, maxViewDistance);
+        p.maxRadius = std::clamp(maxViewDistance, 5, 28);
         Log("bedrock", "RequestChunkRadius {}", chunkRadius);
         return Send(p);
     }
@@ -1413,6 +1414,7 @@ namespace perlin {
         pose = PlayerPose{};
         haveLastAuthPos = false;
         haveStartPos = false;
+        haveWorldSpawn = false;
         ResetMovementProtocolState();
         dimAckPending = false;
         diagLostLogged = false;

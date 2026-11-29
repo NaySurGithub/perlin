@@ -270,6 +270,14 @@ int main() {
         CHECK((net::Encode(p) == std::vector<uint8_t>{0, 0, 0x08, 0xB1}));
         NetworkSettingsPacket ns;
         CHECK(Decode({1, 0, 0, 0, 0, 0, 0, 0, 0, 0}, ns) && ns.compressionThreshold == 1);
+        for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+            const net::context::ScopedSettings settings({protocol, -1});
+            const uint16_t value = protocol == 2225 ? 65535 : 2;
+            const std::vector<uint8_t> bytes{
+                1, 0, static_cast<uint8_t>(value), static_cast<uint8_t>(value >> 8), 0, 0, 0, 0, 0, 0};
+            CHECK(Decode(bytes, ns) && ns.compressionAlgorithm == NetworkSettingsPacketCompressionAlgorithm::None);
+            CHECK(net::Encode(ns) == bytes);
+        }
     }
     {
         net::PacketDispatcher dispatcher;

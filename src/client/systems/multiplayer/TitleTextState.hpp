@@ -52,9 +52,16 @@ struct TitleTextState {
         if (in >= 0) fadeIn = std::min(in, max);
         if (hold >= 0) stay = std::min(hold, max);
         if (out >= 0) fadeOut = std::min(out, max);
-        if (titleActive) { titleAt = now; Expire(now); }
+        Expire(now);
     }
-    void Reset(Time now) { Clear(now); fadeIn = 10; stay = 70; fadeOut = 20; }
+    void Reset(Time now) {
+        Clear(now);
+        actionBar.clear();
+        actionActive = false;
+        fadeIn = 10;
+        stay = 70;
+        fadeOut = 20;
+    }
     TitleTextState Snapshot(Time now) const { auto copy = *this; copy.Expire(now); return copy; }
 };
 }

@@ -34,8 +34,12 @@ namespace perlin {
         });
 
         On<AddPaintingPacket>([this](const AddPaintingPacket& p) {
+            if (runtimeId == 0)
+                return;
+            entities.Remove(p.entityIdSelf);
+            const float yaw = p.direction == 0 ? 180.0f : p.direction == 2 ? 0.0f : 90.0f * p.direction;
             entities.AddEntity(p.runtimeEntityId, p.entityIdSelf, "minecraft:painting",
-                               {p.coordinates.x, p.coordinates.y, p.coordinates.z}, 0.0f, 0.0f, 0.0f, 0, 1.0f,
+                               {p.coordinates.x, p.coordinates.y, p.coordinates.z}, 0.0f, yaw, yaw, 0, 1.0f,
                                0, 0, 0);
             entities.SetPropertyText(p.runtimeEntityId, "painting_motive", p.title);
             entities.SetProperty(p.runtimeEntityId, "painting_direction", static_cast<float>(p.direction));
