@@ -15,6 +15,35 @@ namespace perlin::selftest {
             session.InjectIncoming(P::kId, net::Encode(packet));
         };
 
+        {
+            proto::SetTitlePacket title;
+            title.type = proto::SetTitlePacketType::SetTitle;
+            title.text = "Main";
+            inject(title);
+            const auto began = session.GetTitleText().titleAt;
+            title.type = proto::SetTitlePacketType::SetDurations;
+            title.fadeInTime = -1;
+            title.stayTime = 100;
+            title.fadeOutTime = 30;
+            inject(title);
+            const auto timings = session.GetTitleText();
+            t.Check(timings.title == "Main" && timings.titleAt == began && timings.fadeIn == 10 &&
+                        timings.stay == 100 && timings.fadeOut == 30,
+                    "duration packets change the configured phases without restarting the title");
+
+            title.type = proto::SetTitlePacketType::ActionBarMessage;
+            title.text = "Bar";
+            inject(title);
+            title.type = proto::SetTitlePacketType::Clear;
+            inject(title);
+            t.Check(session.GetTitleText().title.empty() && session.GetTitleText().actionBar == "Bar",
+                    "Clear removes the title but retains the action bar");
+            title.type = proto::SetTitlePacketType::Reset;
+            inject(title);
+            t.Check(session.GetTitleText().actionBar.empty() && session.GetTitleText().Total() == 100,
+                    "Reset clears the action bar and restores default durations");
+        }
+
         proto::GuiDataPickItemPacket pick;
         pick.itemName = "first item";
         pick.itemEffects = "first effect";
