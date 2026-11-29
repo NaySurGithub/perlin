@@ -864,6 +864,8 @@ namespace perlin {
         });
 
         On<ItemStackResponsePacket>([this](const ItemStackResponsePacket& p) {
+            const bool trackedResponses = serverProtocol == 2225;
+            bool matchedResponse = false;
             std::vector<std::array<int, 3>> retries;
             {
                 std::lock_guard lock(statusMutex);
@@ -875,6 +877,12 @@ namespace perlin {
                     // or release a pending ordinary request.
                     if (r.requestId >= 0 || (static_cast<uint32_t>(r.requestId) & 1u) == 0)
                         continue;
+                    if (trackedResponses && !invSnapshots.contains(r.requestId) &&
+                        !pendingDrops.contains(r.requestId) && !invInFlight.contains(r.requestId))
+                        continue;
+                    matchedResponse = true;
+                    if (r.requestId == invPendingRequest)
+                        invPendingRequest = 0;
                     if (const auto pending = pendingDrops.find(r.requestId); pending != pendingDrops.end()) {
                         if (r.status == ItemStackResponsesEntryStatus::Ok) {
                             dropForm = pending->second.attempt;
@@ -921,6 +929,8 @@ namespace perlin {
                     for (const auto& c : *r.containers) {
                         const ContainerSlotType type = c.slotType.containerId;
                         for (const auto& s : c.slots) {
+                            if (trackedResponses && ((s.count != 0) != (s.itemStackId.value_or(0) > 0)))
+                                continue;
                             const int slot = inventory::ResponseAddress(
                                 type, s.slot, {inventory.chestOpen, inventory.horseOpen, inventory.furnaceKind});
                             if (slot < 0)
@@ -958,14 +968,10 @@ namespace perlin {
                     InvRecomputeOutputLocked();
                 }
             }
+            if (trackedResponses && !matchedResponse)
+                return;
             for (const auto& r : retries)
                 SendDropRequest(r[0], r[1], r[2]);
-            {
-                std::lock_guard lock(statusMutex);
-                for (const ItemStackResponsesEntry& r : p.responses)
-                    if (r.requestId == invPendingRequest)
-                        invPendingRequest = 0;
-            }
             InvPump();
         });
 
