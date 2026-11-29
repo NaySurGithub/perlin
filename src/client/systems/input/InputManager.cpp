@@ -184,30 +184,30 @@ namespace perlin {
         if (input.TextMode())
             return false;
         if (applyServerLocks && locks) {
-            const bool all = (locks & 4u) != 0;
+            const bool lateral = (locks & (inputlock::Movement | inputlock::Lateral)) != 0;
             switch (action) {
             case Action::Forward:
-                if (all || (locks & 512u))
+                if (lateral || (locks & inputlock::Forward))
                     return false;
                 break;
             case Action::Back:
-                if (all || (locks & 1024u))
+                if (lateral || (locks & inputlock::Backward))
                     return false;
                 break;
             case Action::Left:
-                if (all || (locks & 2048u) || (locks & 16u))
+                if (lateral || (locks & inputlock::Left))
                     return false;
                 break;
             case Action::Right:
-                if (all || (locks & 4096u) || (locks & 16u))
+                if (lateral || (locks & inputlock::Right))
                     return false;
                 break;
             case Action::Jump:
-                if (all || (locks & 64u))
+                if (locks & (inputlock::Movement | inputlock::Jump))
                     return false;
                 break;
             case Action::Sneak:
-                if (locks & 32u)
+                if (locks & inputlock::Sneak)
                     return false;
                 break;
             default:
