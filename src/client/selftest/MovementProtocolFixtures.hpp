@@ -5,6 +5,7 @@
 namespace perlin {
     struct MovementProtocolTestAccess {
         static void Initialize(BedrockSession& session) { session.initializedSent = true; }
+        static void FinishDimensionChange(BedrockSession& session) { session.FinishDimensionChange(); }
         static void SetUniqueId(BedrockSession& session, int64_t id) { session.uniqueId = id; }
         static void ResetPlayerState(BedrockSession& session) { session.ResetPlayerState(); }
         static void SetAuthTick(BedrockSession& session, uint64_t tick) { session.authTick = tick; }

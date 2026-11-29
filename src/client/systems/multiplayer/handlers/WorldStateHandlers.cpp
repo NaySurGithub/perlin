@@ -126,7 +126,8 @@ namespace perlin {
             dimLoadingId = p.loadingScreenId;
             dimAckSince = std::chrono::steady_clock::now();
             dimAckPending = true;
-            SendLoadingScreen(true, p.loadingScreenId);
+            if (p.loadingScreenId)
+                SendLoadingScreen(true, p.loadingScreenId);
         });
 
         On<PlaySoundPacket>([this](const PlaySoundPacket& p) {
