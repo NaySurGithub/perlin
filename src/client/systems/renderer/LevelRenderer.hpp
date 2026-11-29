@@ -8,6 +8,7 @@
 #include "client/systems/blocks/BiomeTints.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
 #include "util/ThreadPool.hpp"
+#include "util/ReusableObjectPool.hpp"
 #include "world/level/Level.hpp"
 #include "world/level/chunk/ViewDistance.hpp"
 
@@ -15,6 +16,7 @@
 #include <atomic>
 #include <chrono>
 #include <functional>
+#include <deque>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -80,6 +82,8 @@ namespace perlin {
         size_t MeshesInFlight() const { return inFlight.size(); }
         size_t MaxMeshesInFlight() const { return maxInFlight; }
         size_t MeshedChunks() const { return meshKey.size(); }
+        size_t UploadedChunks() const { return shown.size(); }
+        size_t PendingChunkColumns() const { return wantKey.size() + inFlight.size(); }
         void BenchmarkMeshing(Level& level, int rounds);
         void PrintLoadProfile() const;
         bool TexturesLoaded() const { return atlasUploaded; }
@@ -183,16 +187,21 @@ namespace perlin {
         bool AssetsCurrent() const;
 
         std::unique_ptr<ThreadPool> meshPool;
+        std::unique_ptr<ReusableObjectPool<Tessellator>> meshObjects;
         size_t maxInFlight = 8;
+        uint64_t uploadBytes = 8ull << 20;
         std::atomic<bool> stopping{false};
         std::atomic<uint32_t> generation{0};
 
         std::mutex doneMutex;
-        std::vector<MeshResult> done;
+        std::vector<MeshResult> done, drainedDone;
+        std::deque<MeshResult> pendingUploads;
 
-        static constexpr size_t kReuseColumns = 16;
+        size_t reuseColumns = 16;
+        size_t reuseBytes = 0, reuseBudget = 16ull << 20;
         std::mutex reuseMutex;
         std::vector<std::pair<ChunkPos, std::shared_ptr<MeshReuse>>> reuseCache;
+        static size_t ReuseBytes(const MeshReuse& reuse);
         std::shared_ptr<MeshReuse> TakeReuse(const ChunkPos& pos);
         void KeepReuse(const ChunkPos& pos, std::shared_ptr<MeshReuse> reuse);
         void DropReuse(const ChunkPos* pos);
@@ -203,6 +212,7 @@ namespace perlin {
         PosMap<std::vector<SpecialBlock>> specials;
         PosMap<uint64_t> wantKey;
         std::vector<DirtyChunk> drained;
+        std::vector<ChunkPos> touchedPositions, farPositions;
         std::vector<Pending> queue;
         size_t queueHead = 0;
         std::chrono::steady_clock::time_point queueBuilt{};

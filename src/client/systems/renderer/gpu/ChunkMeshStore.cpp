@@ -35,27 +35,29 @@ namespace perlin::gpu {
     bool ChunkMeshStore::EnsurePattern(uint32_t quads) {
         if (quads <= patternQuads && pattern.Buffer())
             return true;
+        if (quads > UINT32_MAX - 4095u) return false;
         const uint32_t want = std::max<uint32_t>((quads + 4095u) & ~4095u, 4096u);
         conduit::device& dev = gpu->Dev();
+        // Build directly into upload staging, keeping the previous index pattern
+        // valid until the replacement is successfully allocated.
+        Arena next;
+        const auto usage = gpu->SeparateIndexBuffers() ? conduit::buffer_usage::index
+            : conduit::buffer_usage::index | conduit::buffer_usage::storage;
+        if (want > UINT32_MAX / 6 || !next.Create(dev, want * 6, sizeof(uint32_t), usage, "terrain quad indices"))
+            return false;
+        auto* data = static_cast<uint8_t*>(gpu->StageBuffer(next, 0, static_cast<uint64_t>(want) * 6 * sizeof(uint32_t)));
+        if (!data) {
+            next.Destroy(dev);
+            return false;
+        }
+        for (uint32_t q = 0; q < want; q++) {
+            const uint32_t b = q * 4;
+            const uint32_t indices[6] = {b, b + 1, b + 2, b, b + 2, b + 3};
+            std::memcpy(data + static_cast<size_t>(q) * sizeof(indices), indices, sizeof(indices));
+        }
         if (pattern.Buffer())
             retiredPatterns.push_back({std::move(pattern), 0});
-        pattern = Arena{};
-        patternQuads = 0;
-        if (!pattern.Create(dev, want * 6, sizeof(uint32_t),
-                            conduit::buffer_usage::index | conduit::buffer_usage::storage, "terrain quad indices"))
-            return false;
-        std::vector<uint32_t> data(static_cast<size_t>(want) * 6);
-        for (uint32_t q = 0; q < want; q++) {
-            uint32_t* o = &data[static_cast<size_t>(q) * 6];
-            const uint32_t b = q * 4;
-            o[0] = b;
-            o[1] = b + 1;
-            o[2] = b + 2;
-            o[3] = b;
-            o[4] = b + 2;
-            o[5] = b + 3;
-        }
-        gpu->WriteBuffer(pattern, 0, data.data(), data.size() * sizeof(uint32_t));
+        pattern = std::move(next);
         patternQuads = want;
         meshEpoch++;
         return true;
@@ -206,7 +208,7 @@ namespace perlin::gpu {
     }
 
     int ChunkMeshStore::CreatePage(uint32_t minVerts) {
-        uint64_t block = kBlockBytes;
+        uint64_t block = std::clamp(gpu->Settings().terrainPageBytes, kMinBlockBytes, kBlockBytes);
         {
             conduit::device& dev = gpu->Dev();
             const conduit::adapter_info& adapter = gpu->Caps().adapter;
@@ -248,12 +250,12 @@ namespace perlin::gpu {
 
     bool ChunkMeshStore::Alloc(uint32_t v, Chunk& out) {
         const auto tryPage = [&](Page& pg, int index) {
-            if (!pg.live)
+            if (!pg.live || pg.vb.LargestFree() < v)
                 return false;
-            pg.emptyFrames = 0;
             uint32_t vo = 0;
             if (!pg.vb.Alloc(v, vo))
                 return false;
+            pg.emptyFrames = 0;
             out.page = index;
             out.vOff = vo;
             return true;
@@ -863,7 +865,8 @@ namespace perlin::gpu {
         records.clear();
         buckets.clear();
         const size_t slot = static_cast<size_t>(layer);
-        std::vector<std::pair<uint64_t, CullRecord>> keyed;
+        static thread_local std::vector<std::pair<uint64_t, CullRecord>> keyed;
+        keyed.clear();
         const auto add = [&](const Chunk& g, bool lod) {
             if (g.page < 0 || !g.layerCount[slot])
                 return;

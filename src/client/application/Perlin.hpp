@@ -407,6 +407,7 @@ namespace perlin {
 #endif
         std::unique_ptr<bench::Driver> benchmark;
         bool benchmarkCliStarted = false;
+        bench::Telemetry benchmarkTelemetry;
         screen::ConnectionPorts::VersionOverride versionOverride;
         std::unique_ptr<Transport> pendingSingleplayer;
         bool inSingleplayer = false;

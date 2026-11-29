@@ -152,7 +152,7 @@ namespace perlin {
             chunkStop = false;
         }
         if (!decodePool)
-            decodePool = std::make_unique<ThreadPool>(std::max(1u, HardwareThreads() / 2), true, "perlin-decode");
+            decodePool = std::make_unique<ThreadPool>(WorkerOverride(std::getenv("PERLIN_DECODE_THREADS"), DefaultRenderWorkers().decode, 0, 32), true, "perlin-decode");
         chunkThread = std::thread([this] {
             NameThisThread("perlin-chunknet");
             ChunkWorkerMain();

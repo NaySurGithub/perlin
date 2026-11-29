@@ -116,6 +116,7 @@ namespace perlin::gpu {
         void Reset() { ranges.Reset(ranges.Capacity()); }
         uint32_t Capacity() const { return ranges.Capacity(); }
         uint32_t FreeTotal() const { return ranges.FreeTotal(); }
+        uint32_t LargestFree() const { return ranges.LargestFree(); }
         conduit::buffer_handle Buffer() const { return buffer; }
         uint32_t ElementBytes() const { return elementBytes; }
         conduit::state BarrierState() const { return state; }
@@ -143,6 +144,11 @@ namespace perlin::gpu {
         conduit::present_mode present = conduit::present_mode::fifo;
         uint32_t framesInFlight = 2;
         bool hdr = false;
+        bool asyncPipelines = true;
+        uint32_t pipelineThreads = 0;
+        bool allowAsyncCompute = true;
+        uint64_t ringChunkBytes = 4ull << 20;
+        uint64_t terrainPageBytes = 256ull << 20;
 
         bool offscreen = false;
         conduit::vendor_hooks hooks;
@@ -201,6 +207,14 @@ namespace perlin::gpu {
         uint32_t FrameSlot() const { return device->frame_slot(); }
 
         RingSlice Ring(uint64_t bytes, uint64_t align);
+        RingSlice IndexRing(uint64_t bytes, uint64_t align);
+        bool SeparateIndexBuffers() const {
+#ifdef __EMSCRIPTEN__
+            return settings.api == conduit::api::gles;
+#else
+            return false;
+#endif
+        }
         conduit::bind_group_handle UniformGroup(uint32_t chunk) const {
             return ringGroups[FrameSlot()][chunk];
         }
@@ -272,6 +286,7 @@ namespace perlin::gpu {
             uint64_t size = 0;
             uint64_t used = 0;
             uint32_t idle = 0;
+            bool indexOnly = false;
         };
         struct BufferWrite {
             conduit::buffer_handle buffer;
@@ -282,7 +297,8 @@ namespace perlin::gpu {
 
         bool RecreateSurface(uint32_t width, uint32_t height);
         void RefreshSurfaceExtent();
-        bool CreateRing(uint32_t slot, uint64_t minimum);
+        bool CreateRing(uint32_t slot, uint64_t minimum, bool indexOnly);
+        RingSlice RingImpl(uint64_t bytes, uint64_t align, bool indexOnly);
         void ReleaseRings();
         void BuildSamplers();
         bool BuildLayouts();
@@ -309,7 +325,7 @@ namespace perlin::gpu {
 
         std::vector<std::vector<RingChunk>> rings;
         std::vector<std::vector<conduit::bind_group_handle>> ringGroups;
-        std::vector<uint32_t> ringCursor;
+        std::vector<uint32_t> ringCursor, indexRingCursor;
 
         struct RawByte {
             uint8_t v;

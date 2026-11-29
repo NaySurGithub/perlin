@@ -53,10 +53,31 @@ namespace perlin::sectionvis {
         // section faces, so only boundary cells need to start a flood fill.
         inline uint16_t Consume(Mask& seen) {
             const auto open = std::count(seen.begin(), seen.end(), uint8_t{0});
-            if (open == kCells)
+            // Adjacent faces share 16 edge cells; opposite faces have 256 disjoint
+            // straight columns. Fewer than 16 blocked cells cannot disconnect any pair.
+            if (open > kCells - kSide)
                 return kAllConnections;
             if (!open)
                 return 0;
+
+            // A clear cross through one voxel joins all six faces. This is an exact
+            // certificate, not a density-based approximation: use the original flood
+            // fill if none of these inexpensive probes succeeds.
+            if (open >= kCells * 3 / 4) {
+                constexpr int centers[][3] = {{8, 8, 8}, {3, 3, 3}, {12, 12, 12}, {3, 12, 8}};
+                for (const auto& c : centers) {
+                    const int x = c[0], z = c[1], y = c[2];
+                    bool clear = true;
+                    for (int i = 0; i < kSide; ++i)
+                        if (seen[i + 16 * z + 256 * y] || seen[x + 16 * i + 256 * y] ||
+                            seen[x + 16 * z + 256 * i]) {
+                            clear = false;
+                            break;
+                        }
+                    if (clear)
+                        return kAllConnections;
+                }
+            }
 
             const auto& tables = Tables();
             std::array<uint16_t, kCells> stack;

@@ -92,7 +92,8 @@ namespace perlin {
         const std::vector<QuadInfo>& Quads() const { return quads; }
 
         void Begin();
-        void End();
+        void End(bool retainBuffers = false);
+        size_t RetainedBytes() const noexcept;
         void Reserve(size_t quads);
 
         void SetLayer(RenderLayer value) { layer = value; }

@@ -1,3 +1,4 @@
+#include "util/ThreadPool.hpp"
 #include "client/systems/renderer/gpu/JavaPack.hpp"
 #include "client/systems/javashaders/Biomes.hpp"
 #include "util/Log.hpp"
@@ -1054,8 +1055,8 @@ namespace perlin::gpu {
         }
 
         int WorkerCount() {
-            const unsigned cores = std::max(1u, std::thread::hardware_concurrency());
-            return static_cast<int>(cores > 4 ? std::min(6u, cores - 2) : std::max(1u, cores / 2));
+            return static_cast<int>(WorkerOverride(std::getenv("PERLIN_SHADER_THREADS"),
+                                                   DefaultRenderWorkers().assets, 1, 16));
         }
 
         class LoadTimer {

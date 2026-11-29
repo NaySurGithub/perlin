@@ -13,6 +13,8 @@
 namespace perlin {
     void Tessellator::Begin() {
         vertices.clear();
+        packVertices.clear();
+        packStamp = 0;
         boundsKnown = false;
         for (auto& list : indices)
             list.clear();
@@ -330,7 +332,8 @@ namespace perlin {
             return;
         const size_t quadCount = vertices.size() / 4;
         dead.resize(quadCount, 0);
-        std::vector<uint32_t> remap(quadCount);
+        static thread_local std::vector<uint32_t> remap;
+        remap.resize(quadCount);
         uint32_t live = 0;
         for (size_t qi = 0; qi < quadCount; qi++) {
             remap[qi] = live;
@@ -531,7 +534,7 @@ namespace perlin {
         sections.push_back(section);
     }
 
-    void Tessellator::End() {
+    void Tessellator::End(bool retainBuffers) {
         if (!building)
             return;
         FlushFaces();
@@ -548,6 +551,10 @@ namespace perlin {
         std::erase_if(sections, [](const MeshSection& s) {
             return !s.count[0] && !s.count[1] && !s.count[2] && !s.count[3] && !s.count[4];
         });
+        // Pooled chunk builders keep their capacity instead of copying and freeing
+        // arrays at the end of every job. The pool enforces its byte budget.
+        if (retainBuffers)
+            return;
         // Give back only a large surplus: a shrink copies the whole array, and the reserve above is close.
         const auto trim = [](auto& list) {
             if (list.capacity() > list.size() + list.size() / 4 + 1024)
@@ -566,6 +573,16 @@ namespace perlin {
         dead.shrink_to_fit();
         pinned.clear();
         pinned.shrink_to_fit();
+    }
+
+    size_t Tessellator::RetainedBytes() const noexcept {
+        const auto bytes = [](const auto& v) { return v.capacity() * sizeof(v[0]); };
+        size_t total = sizeof(*this) + bytes(vertices) + bytes(packVertices) + bytes(sections) +
+                       bytes(visibility) + bytes(specials) + bytes(quads) + bytes(dead) + bytes(pinned);
+        for (const auto& list : indices) total += bytes(list);
+        for (const auto& layer : pending)
+            for (const auto& group : layer) total += bytes(group);
+        return total;
     }
 
     void Tessellator::AppendSection(const Tessellator& from, int sy) {

@@ -213,6 +213,13 @@ namespace perlin {
         UpdateHudAndScreens(f);
         UpdateTouch(f);
         EndFrame(f);
+        if (benchmark && benchmark->Current().Current() == bench::Phase::Recording && levelRenderer) {
+            benchmarkTelemetry.Observe(f.width, f.height, f.params.renderScale, levelRenderer->EffectiveDistance(),
+                                       session && session.get() == f.live ? session->GrantedRadius() : 0, levelRenderer->UploadedChunks(),
+                                       levelRenderer->PendingChunkColumns(),
+                                       platform->WindowFocused() && !platform->WindowMinimized(),
+                                       options.shaderPack.empty() || renderer->JavaPackDrawing());
+        }
         RecordFrameStats();
         PaceFrame(f);
     }

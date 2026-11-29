@@ -1,5 +1,6 @@
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "util/GraphicsDebugger.hpp"
+#include "util/FrameIdSet.hpp"
 
 #include "util/Log.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
@@ -12,8 +13,12 @@ namespace perlin::gpu {
     using namespace conduit;
 
     namespace {
-        constexpr uint64_t kRingChunk = 4ull << 20;
-
+        template<class Options> void ApplyPipelineWorkers(Options& options, uint32_t count) {
+            // Newer Conduit versions accept an explicit worker budget; retain
+            // compatibility with older separate checkouts.
+            if constexpr (requires { options.pipeline_threads = count; })
+                options.pipeline_threads = count;
+        }
         uint64_t AlignUp(uint64_t v, uint64_t a) {
             return a ? (v + a - 1) / a * a : v;
         }
@@ -147,6 +152,7 @@ namespace perlin::gpu {
             return false;
         };
         settings = s;
+        ringStorage = !SeparateIndexBuffers();
         instance_options io;
         io.app_name = "Perlin";
         io.validation = s.validation;
@@ -163,7 +169,10 @@ namespace perlin::gpu {
         dop.frames_in_flight = std::max(1u, s.framesInFlight);
         dop.hooks = s.hooks;
         dop.pipeline_cache_data = s.pipelineCache;
-        dop.async_pipelines = !s.offscreen && !gfxdebug::Attached();
+        dop.async_pipelines = s.asyncPipelines && !s.offscreen && !gfxdebug::Attached();
+        dop.allow_async_compute = s.allowAsyncCompute;
+        ApplyPipelineWorkers(dop, s.pipelineThreads);
+        settings.ringChunkBytes = std::clamp<uint64_t>(s.ringChunkBytes, 1ull << 20, 16ull << 20);
         device = instance->create_device(dop);
         if (!device)
             return fail("could not create a " + std::string(api_name(s.api)) + " device");
@@ -237,6 +246,7 @@ namespace perlin::gpu {
         rings.assign(settings.framesInFlight, {});
         ringGroups.assign(settings.framesInFlight, {});
         ringCursor.assign(settings.framesInFlight, 0);
+        indexRingCursor.assign(settings.framesInFlight, 0);
 
         surfaceResize = {};
         targetWidth = std::max(1u, s.width);
@@ -468,41 +478,65 @@ namespace perlin::gpu {
         pipelines.clear();
     }
 
-    bool Gpu::CreateRing(uint32_t slot, uint64_t minimum) {
+    bool Gpu::CreateRing(uint32_t slot, uint64_t minimum, bool indexOnly) {
         buffer_desc bd;
-        bd.size = std::max(kRingChunk, AlignUp(minimum, 65536)) + uniformRangeBytes;
-        buffer_usage plain = buffer_usage::vertex | buffer_usage::index | buffer_usage::uniform | buffer_usage::copy_src;
+        const uint64_t base = indexOnly ? std::min<uint64_t>(settings.ringChunkBytes, 512ull << 10)
+                                        : settings.ringChunkBytes;
+        const uint64_t extra = indexOnly ? 0 : uniformRangeBytes;
+        bd.size = std::max(base, AlignUp(minimum, 65536)) + extra;
+        buffer_usage plain = buffer_usage::vertex | buffer_usage::uniform | buffer_usage::copy_src;
+        if (!SeparateIndexBuffers())
+            plain = plain | buffer_usage::index;
         if (Caps().features.multi_draw_indirect)
             plain = plain | buffer_usage::indirect;
-        bd.usage = plain | buffer_usage::storage;
         bd.memory = memory_class::upload;
-        bd.name = "frame ring";
+        bd.name = indexOnly ? "frame index ring" : "frame ring";
         RingChunk ring;
-        if (ringStorage) {
+        ring.indexOnly = indexOnly;
+        if (indexOnly) {
+            bd.usage = buffer_usage::index | buffer_usage::copy_src;
             ring.buffer = device->create_buffer(bd);
-            if (!ring.buffer) {
-                ringStorage = false;
-                Log("gpu", "the frame ring cannot be shader storage here: gpu culling of entities is off");
+        } else {
+            if (ringStorage) {
+                bd.usage = plain | buffer_usage::storage;
+                ring.buffer = device->create_buffer(bd);
+                if (!ring.buffer) {
+                    ringStorage = false;
+                    Log("gpu", "the frame ring cannot be shader storage here: gpu culling of entities is off");
+                }
             }
-        }
-        if (!ring.buffer) {
-            bd.usage = plain;
-            ring.buffer = device->create_buffer(bd);
+            if (!ring.buffer) {
+                bd.usage = plain;
+                ring.buffer = device->create_buffer(bd);
+            }
         }
         if (!ring.buffer)
             return false;
         ring.data = device->map(ring.buffer);
-        ring.size = bd.size - uniformRangeBytes;
-        bind_group_entry entry;
-        entry.binding = 0;
-        entry.buffer = {ring.buffer, 0, uniformRangeBytes};
-        bind_group_desc gd;
-        gd.layout = uniformLayout;
-        gd.entries = std::span<const bind_group_entry>(&entry, 1);
-        gd.name = "uniform ring";
+        if (!ring.data) {
+            device->destroy(ring.buffer);
+            return false;
+        }
+        ring.size = bd.size - extra;
+        bind_group_handle group{};
+        if (!indexOnly) {
+            bind_group_entry entry;
+            entry.binding = 0;
+            entry.buffer = {ring.buffer, 0, uniformRangeBytes};
+            bind_group_desc gd;
+            gd.layout = uniformLayout;
+            gd.entries = std::span<const bind_group_entry>(&entry, 1);
+            gd.name = "uniform ring";
+            group = device->create_bind_group(gd);
+            if (!group) {
+                device->destroy(ring.buffer);
+                return false;
+            }
+        }
         rings[slot].push_back(ring);
-        ringGroups[slot].push_back(device->create_bind_group(gd));
-        return ring.data != nullptr;
+        // Keep chunk numbers identical in both arrays. Index chunks have no uniform binding.
+        ringGroups[slot].push_back(group);
+        return true;
     }
 
     void Gpu::ReleaseRings() {
@@ -510,31 +544,44 @@ namespace perlin::gpu {
             for (RingChunk& r : rings[s])
                 device->destroy(r.buffer);
             for (bind_group_handle g : ringGroups[s])
-                device->destroy(g);
+                if (g) device->destroy(g);
         }
         rings.clear();
         ringGroups.clear();
+        ringCursor.clear();
+        indexRingCursor.clear();
         frameOpen = false;
     }
 
     RingSlice Gpu::Ring(uint64_t bytes, uint64_t align) {
+        return RingImpl(bytes, align, false);
+    }
+
+    RingSlice Gpu::IndexRing(uint64_t bytes, uint64_t align) {
+        return RingImpl(bytes, align, SeparateIndexBuffers());
+    }
+
+    RingSlice Gpu::RingImpl(uint64_t bytes, uint64_t align, bool indexOnly) {
         const uint32_t slot = FrameSlot();
         auto& chunks = rings[slot];
-        for (uint32_t i = ringCursor[slot]; i < chunks.size(); i++) {
+        auto& cursor = indexOnly ? indexRingCursor[slot] : ringCursor[slot];
+        for (uint32_t i = cursor; i < chunks.size(); i++) {
             RingChunk& r = chunks[i];
+            if (r.indexOnly != indexOnly)
+                continue;
             const uint64_t at = AlignUp(r.used, align);
-            if (at + bytes <= r.size) {
+            if (at <= r.size && bytes <= r.size - at) {
                 r.used = at + bytes;
-                ringCursor[slot] = i;
+                cursor = i;
                 return {r.buffer, i, at, r.data + at};
             }
         }
-        if (!CreateRing(slot, bytes + align))
+        if (!CreateRing(slot, bytes + align, indexOnly))
             return {};
         RingChunk& r = chunks.back();
         r.used = bytes;
-        ringCursor[slot] = static_cast<uint32_t>(chunks.size() - 1);
-        return {r.buffer, ringCursor[slot], 0, r.data};
+        cursor = static_cast<uint32_t>(chunks.size() - 1);
+        return {r.buffer, cursor, 0, r.data};
     }
 
     void Gpu::FlushRings() {
@@ -565,13 +612,15 @@ namespace perlin::gpu {
         constexpr uint32_t kIdleCycles = 240;
         for (size_t i = chunks.size(); i-- > 0;) {
             RingChunk& r = chunks[i];
-            const bool oversized = r.size > 2 * kRingChunk;
-            r.idle = r.used && !(i == 0 && oversized) ? 0 : r.idle + 1;
+            const bool oversized = r.size > 2 * settings.ringChunkBytes;
+            // A large but actively used buffer is not idle. Retiring it every
+            // 240 cycles caused repeated GPU allocations under sustained load.
+            r.idle = r.used ? 0 : r.idle + 1;
             if (r.idle < kIdleCycles || (i == 0 && !oversized))
                 continue;
             device->destroy(r.buffer);
             if (i < groups.size()) {
-                device->destroy(groups[i]);
+                if (groups[i]) device->destroy(groups[i]);
                 groups.erase(groups.begin() + static_cast<std::ptrdiff_t>(i));
             }
             chunks.erase(chunks.begin() + static_cast<std::ptrdiff_t>(i));
@@ -579,6 +628,7 @@ namespace perlin::gpu {
         for (RingChunk& r : chunks)
             r.used = 0;
         ringCursor[slot] = 0;
+        indexRingCursor[slot] = 0;
         frameOpen = true;
     }
 
@@ -885,16 +935,19 @@ namespace perlin::gpu {
             uint64_t begin, end;
             RingSlice slice;
         };
-        std::vector<Batch> batches;
+        static thread_local std::vector<Batch> batches;
+        batches.clear();
         {
-            std::vector<std::pair<uint64_t, uint64_t>> ranges;
+            static thread_local std::vector<std::pair<uint64_t, uint64_t>> ranges;
+            ranges.clear();
             ranges.reserve(bufferWrites.size() + imageWrites.size());
             for (const BufferWrite& w : bufferWrites)
                 if (!w.staged)
                     ranges.emplace_back(w.source, w.source + w.bytes);
             for (const ImageWrite& w : imageWrites)
                 ranges.emplace_back(w.source, w.source + static_cast<uint64_t>(w.rowBytes) * w.height);
-            std::ranges::sort(ranges);
+            if (!std::ranges::is_sorted(ranges))
+                std::ranges::sort(ranges);
             for (const auto& [from, to] : ranges) {
                 if (batches.empty() || to - batches.back().begin > kBatchBytes) {
                     batches.push_back({from / align * align, to, {}});
@@ -942,8 +995,9 @@ namespace perlin::gpu {
                               imageWrites.end());
         }
 
-        std::vector<buffer_barrier> toCopy, toUse;
-        std::vector<texture_barrier> texToCopy, texToUse;
+        static thread_local std::vector<buffer_barrier> toCopy, toUse;
+        static thread_local std::vector<texture_barrier> texToCopy, texToUse;
+        toCopy.clear(); toUse.clear(); texToCopy.clear(); texToUse.clear();
         bufferWrites.erase(
             std::remove_if(bufferWrites.begin(), bufferWrites.end(),
                            [&](const BufferWrite& w) { return device->get_desc(w.buffer) == nullptr; }),
@@ -952,11 +1006,11 @@ namespace perlin::gpu {
             std::remove_if(imageWrites.begin(), imageWrites.end(),
                            [&](const ImageWrite& w) { return device->get_desc(w.texture) == nullptr; }),
             imageWrites.end());
-        std::unordered_set<uint32_t> seenBuffers;
-        seenBuffers.reserve(16);
+        static thread_local FrameIdSet seenBuffers;
+        seenBuffers.Clear();
         for (const BufferWrite& w : bufferWrites) {
 
-            if (!seenBuffers.insert(w.buffer.value).second)
+            if (!seenBuffers.Insert(w.buffer.value))
                 continue;
             const auto known = bufferStates.find(w.buffer.value);
             toCopy.push_back(
@@ -964,10 +1018,12 @@ namespace perlin::gpu {
             toUse.push_back({w.buffer, state::copy_dst, w.state});
             bufferStates[w.buffer.value] = w.state;
         }
-        std::vector<texture_handle> touched;
-        std::unordered_set<uint32_t> seenTextures;
+        static thread_local std::vector<texture_handle> touched;
+        touched.clear();
+        static thread_local FrameIdSet seenTextures;
+        seenTextures.Clear();
         for (const ImageWrite& w : imageWrites) {
-            if (!seenTextures.insert(w.texture.value).second)
+            if (!seenTextures.Insert(w.texture.value))
                 continue;
             touched.push_back(w.texture);
             const state from = StateOf(w.texture);
@@ -1018,7 +1074,8 @@ namespace perlin::gpu {
         imageWrites.clear();
         pendingBytes.clear();
 
-        if (pendingBytes.capacity() > (48ull << 20))
+        const uint64_t retain = std::clamp<uint64_t>(settings.ringChunkBytes * 4, 48ull << 20, 256ull << 20);
+        if (pendingBytes.capacity() > retain)
             decltype(pendingBytes)().swap(pendingBytes);
     }
 }

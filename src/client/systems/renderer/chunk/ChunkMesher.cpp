@@ -705,17 +705,27 @@ namespace perlin {
         void Classify(BlockLibrary* library) {
             IdMemo& m = Memo();
             const size_t n = cells.size();
+            // Terrain runs are often the same block ID for hundreds of cells.
+            // Only look up the memo and its epoch on a change of ID.
+            uint16_t lastId = 0;
+            uint8_t lastSolid = 0;
             for (size_t ci = 0; ci < n; ci++) {
-                uint16_t id = cells[ci];
-                if (id == 0)
-                    continue;
-                m.Touch(id);
-                int8_t sv = m.solid[id];
-                if (sv < 0) {
-                    sv = ComputeSolid(library, id) ? 1 : 0;
-                    m.solid[id] = sv;
+                const uint16_t id = cells[ci];
+                if (id != lastId) {
+                    lastId = id;
+                    if (id == 0) {
+                        lastSolid = 0;
+                    } else {
+                        m.Touch(id);
+                        int8_t sv = m.solid[id];
+                        if (sv < 0) {
+                            sv = ComputeSolid(library, id) ? 1 : 0;
+                            m.solid[id] = sv;
+                        }
+                        lastSolid = static_cast<uint8_t>(sv);
+                    }
                 }
-                solid[ci] = static_cast<uint8_t>(sv);
+                solid[ci] = lastSolid;
             }
         }
 
@@ -2871,7 +2881,6 @@ namespace perlin {
                 return std::memcmp(&a[static_cast<size_t>(row) * kRow], &b[static_cast<size_t>(row) * kRow],
                                    kRow * sizeof(a[0])) != 0;
             };
-            std::vector<int> changed;
             for (int row = 0; row < cache.yRows; row++)
                 if (rowDiffers(cache.cells, reuse->cells, row) ||
                     rowDiffers(cache.liquid, reuse->liquid, row) ||
