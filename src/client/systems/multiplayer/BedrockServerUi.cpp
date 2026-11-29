@@ -84,7 +84,15 @@ namespace perlin {
             return false;
         out = std::move(pendingForms.front());
         pendingForms.pop_front();
+        if (out.serverRevision && !ServerFormClosed(*out.serverRevision))
+            activeServerForm = true;
         return true;
+    }
+
+    void BedrockSession::FinishServerForm(uint32_t revision) {
+        std::lock_guard lock(serverUiMutex);
+        if (!ServerFormClosed(revision))
+            activeServerForm = false;
     }
 
     bool BedrockSession::SendSignFormResponse(uint32_t id, const std::string* data) {
@@ -318,22 +326,23 @@ namespace perlin {
 
         On<ModalFormRequestPacket>([this](const ModalFormRequestPacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            pendingForms.push_back({.id = p.formId, .json = p.data});
+            pendingForms.push_back({.id = p.formId, .json = p.data, .serverRevision = serverFormRevision.load()});
             if (pendingForms.size() > 16)
                 pendingForms.pop_front();
         });
 
         On<ClientboundCloseFormPacket>([this](const ClientboundCloseFormPacket&) {
-            {
-                std::lock_guard<std::mutex> lk(serverUiMutex);
-                pendingForms.clear();
-            }
-            formClosed = true;
+            std::lock_guard lock(serverUiMutex);
+            if (!activeServerForm)
+                return;
+            std::erase_if(pendingForms, [](const ServerForm& form) { return form.serverRevision.has_value(); });
+            activeServerForm = false;
+            ++serverFormRevision;
         });
 
         On<ServerSettingsResponsePacket>([this](const ServerSettingsResponsePacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            pendingForms.push_back({.id = p.formId, .json = p.data});
+            pendingForms.push_back({.id = p.formId, .json = p.data, .serverRevision = serverFormRevision.load()});
         });
 
         On<BossEventPacket>([this](const BossEventPacket& p) {
