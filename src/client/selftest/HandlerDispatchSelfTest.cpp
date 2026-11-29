@@ -749,13 +749,19 @@ int HandlerDispatch() {
         Check(noPlayer.GetInventory().selected == 0,
               "equipment: no local player means no local selection mutation");
 
+        size_t hotbarReplies = 0;
+        rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++hotbarReplies; });
         proto::PlayerHotbarPacket hotbar;
         hotbar.selectedSlot = 6;
         hotbar.windowId = static_cast<proto::WindowID>(119);
         hotbar.selectSlot = true;
         Inject(rig.session, hotbar);
+        Check(rig.session.GetInventory().selected == 2,
+              "hotbar: a non-inventory window cannot change the selected slot");
+        hotbar.windowId = proto::WindowID::Inventory;
+        Inject(rig.session, hotbar);
         Check(rig.session.GetInventory().selected == 6,
-              "hotbar: selection accepts the packet's nonzero container identifier");
+              "hotbar: the inventory window can change the selected slot");
         for (uint32_t slot : {9u, 255u, 0xffffffffu}) {
             hotbar.selectedSlot = slot;
             Inject(rig.session, hotbar);
@@ -771,6 +777,7 @@ int HandlerDispatch() {
         Inject(noPlayer, hotbar);
         Check(noPlayer.GetInventory().selected == 0,
               "hotbar: no local player means no selection mutation");
+        Check(hotbarReplies == 0, "PlayerHotbar sends no immediate reply");
     }
     {
         perlin::proto::MetadataDictionaryEntry e;
