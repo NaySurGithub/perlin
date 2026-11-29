@@ -55,6 +55,7 @@ namespace perlin {
     class BedrockSession {
         friend struct MovementProtocolTestAccess;
         friend struct ChunkPipelineTestAccess;
+        friend struct SessionCodecContextTestAccess;
 
     public:
         enum class State {
