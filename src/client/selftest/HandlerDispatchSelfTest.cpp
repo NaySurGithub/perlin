@@ -481,6 +481,39 @@ int HandlerDispatch() {
     }
     PlayerAttributeLifecycle();
     {
+        BedrockSession session;
+        session.BeginReplayMode("add-painting", 0, kBedrockProtocol);
+        proto::AddPaintingPacket painting;
+        painting.entityIdSelf = 100;
+        painting.runtimeEntityId = 21;
+        painting.coordinates = {2.5f, 64.5f, -3.5f};
+        painting.direction = 0;
+        painting.title = "kebab";
+        entity::Entity actor;
+        Inject(session, painting);
+        Check(!session.Entities().Find(21, actor), "AddPainting requires a local player");
+
+        session.BeginReplayMode("add-painting", 7, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        Inject(session, painting);
+        Check(session.Entities().Find(21, actor) && actor.uniqueId == 100 && actor.type == "minecraft:painting" &&
+                  actor.pos == glm::dvec3(2.5, 64.5, -3.5) && actor.yaw == 180 && actor.headYaw == 180 &&
+                  actor.propText["painting_motive"] == "kebab",
+              "AddPainting installs the motive, position and native south-facing orientation");
+
+        painting.runtimeEntityId = 22;
+        painting.direction = 2;
+        painting.title = "aztec";
+        Inject(session, painting);
+        Check(!session.Entities().Find(21, actor) && session.Entities().FindUnique(100, actor) &&
+                  actor.runtimeId == 22 && actor.yaw == 0 && actor.headYaw == 0 &&
+                  actor.propText["painting_motive"] == "aztec",
+              "AddPainting replaces the old unique actor and applies the north-facing orientation");
+        Check(replies == 0, "AddPainting sends no packet reply");
+    }
+
+    {
         const std::array<std::pair<uint8_t, int>, 6> failures{
             {{4, 47}, {5, 132}, {6, 131}, {7, 25}, {8, 133}, {9, 134}}
         };
