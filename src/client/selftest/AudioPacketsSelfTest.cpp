@@ -69,6 +69,7 @@ namespace perlin::selftest {
         play.volume = play.pitch = 1;
         play.handle = 0; // Zero is a valid server handle, not an absent handle.
         play.loopCount = UINT32_MAX;
+        size_t decodedContent = 0;
         if (protocol == kBedrockProtocol) {
             proto::ClientboundPlayAudioContentPacket content;
             content.sharedMetadata = "{}";
@@ -78,13 +79,12 @@ namespace perlin::selftest {
             content.sound.volume = play.volume;
             content.sound.pitch = play.pitch;
             content.sound.handle = play.handle;
-            size_t decoded = 0;
             session.On<proto::ClientboundPlayAudioContentPacket>([&](const auto& packet) {
                 if (packet.sound.name == play.name && packet.sound.handle == play.handle)
-                    ++decoded;
+                    ++decodedContent;
             });
             inject(content);
-            t.Check(decoded == 1 && engine.Active() == 0 && sample() == 0 && replies == 0,
+            t.Check(decodedContent == 1 && engine.Active() == 0 && sample() == 0 && replies == 0,
                     "packet 359 is consumed without playing its nested sound or sending a response");
         }
         inject(play);
