@@ -179,6 +179,10 @@ namespace perlin {
         dduiState.Clear();
         inventoryUiOptions = {};
         furnaceUiOptions = {};
+        displayObjectives.clear();
+        objectives.clear();
+        scoreValues.clear();
+        scoreIdentities.clear();
     }
 
     BedrockSession::InventoryUiOptions BedrockSession::GetInventoryUiOptions() const {
@@ -195,16 +199,17 @@ namespace perlin {
     BedrockSession::ScoreboardView BedrockSession::Scoreboard() const {
         ScoreboardView view;
         std::lock_guard<std::mutex> lk(serverUiMutex);
-        if (sidebarObjective.empty())
+        const auto sidebar = displayObjectives.find("sidebar");
+        if (sidebar == displayObjectives.end())
             return view;
-        const auto obj = objectives.find(sidebarObjective);
+        const auto obj = objectives.find(sidebar->second.name);
         if (obj == objectives.end())
             return view;
         view.visible = true;
-        view.title = obj->second.display;
-        view.descending = obj->second.sortOrder == 1;
+        view.title = obj->second;
+        view.descending = sidebar->second.sortOrder == 1;
         for (const auto& [key, value] : scoreValues) {
-            if (key.objective != sidebarObjective)
+            if (key.objective != obj->first)
                 continue;
             ScoreRow row;
             row.name = value.name;
@@ -220,6 +225,13 @@ namespace perlin {
         if (view.rows.size() > 15)
             view.rows.resize(15);
         return view;
+    }
+
+    void BedrockSession::EraseScoreboardObjective(const std::string& name) {
+        objectives.erase(name);
+        std::erase_if(scoreValues, [&](const auto& score) {
+            return score.first.objective == name;
+        });
     }
 
     void BedrockSession::RegisterServerUiHandlers() {
@@ -395,21 +407,31 @@ namespace perlin {
 
         On<SetDisplayObjectivePacket>([this](const SetDisplayObjectivePacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            Objective& o = objectives[p.objectiveName];
-            o.name = p.objectiveName;
-            o.display = p.displayName;
-            o.sortOrder = p.sortOrder;
-            if (p.displaySlot == "sidebar")
-                sidebarObjective = p.objectiveName;
+            if (!p.objectiveName.empty()) {
+                if (!objectives.contains(p.objectiveName) && p.criteriaName != "dummy")
+                    return;
+                objectives.try_emplace(p.objectiveName, p.displayName);
+                displayObjectives.insert_or_assign(p.displaySlot, DisplayObjective{p.objectiveName, p.sortOrder});
+                return;
+            }
+            const auto display = displayObjectives.find(p.displaySlot);
+            if (display == displayObjectives.end())
+                return;
+            const std::string name = std::move(display->second.name);
+            displayObjectives.erase(display);
+            if (std::ranges::none_of(displayObjectives, [&](const auto& slot) {
+                    return slot.second.name == name;
+                })) {
+                EraseScoreboardObjective(name);
+            }
         });
 
         On<RemoveObjectivePacket>([this](const RemoveObjectivePacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            objectives.erase(p.objectiveName);
-            if (sidebarObjective == p.objectiveName)
-                sidebarObjective.clear();
-            for (auto it = scoreValues.begin(); it != scoreValues.end();)
-                it = it->first.objective == p.objectiveName ? scoreValues.erase(it) : std::next(it);
+            std::erase_if(displayObjectives, [&](const auto& slot) {
+                return slot.second.name == p.objectiveName;
+            });
+            EraseScoreboardObjective(p.objectiveName);
         });
 
         On<SetScoreboardIdentityPacket>([this](const SetScoreboardIdentityPacket& p) {
