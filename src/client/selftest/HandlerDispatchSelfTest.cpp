@@ -43,8 +43,8 @@ namespace {
             session.InjectIncoming(packetId, nonServer);
             Check(replies.empty(), "latency: non-server packet sends no reply");
             session.InjectIncoming(packetId, echo);
-            Check(replies.size() == 1 && replies.front() == (protocol == kBedrockProtocol ? echo : nonServer),
-                  "latency: one immediate reply preserves timestamp and uses the profile's server flag");
+            Check(replies.size() == 1 && replies.front() == echo,
+                  "latency: one immediate reply preserves timestamp and keeps the server flag");
             session.SetSentTap({});
         }
     }
@@ -369,8 +369,21 @@ namespace {
             Inject(session, packet);
         }
 
+        void RespondToPending(perlin::proto::ContainerSlotType type, int slot, int count, int stackId) {
+            Store(0, perlin::proto::ContainerSlotType::HotbarAndInventory, 8, 1, 90);
+            const size_t before = requests.size();
+            session.InvHotbarKey(8, 7);
+            if (requests.size() != before + 1) {
+                Check(false, "inventory response fixture creates a pending request");
+                return;
+            }
+            const auto requestId = requests.back().requestId;
+            requests.pop_back();
+            Respond(type, slot, count, stackId, requestId);
+        }
+
         void Respond(perlin::proto::ContainerSlotType type, int slot, int count, int stackId,
-                     int32_t requestId = -1) {
+                     int32_t requestId) {
             using namespace perlin::proto;
             ItemStackResponsePacket packet;
             ItemStackResponsesEntry response;
@@ -792,8 +805,8 @@ int HandlerDispatch() {
         using C = proto::ContainerSlotType;
         InventoryRig rig(2193);
         rig.Store(119, C::Offhand, 0, 3, 91);
-        rig.Respond(C::Armor, 4, 0, 0);
-        rig.Respond(C::Hotbar, BedrockSession::kInvOffhand, 0, 0);
+        rig.RespondToPending(C::Armor, 4, 0, 0);
+        rig.RespondToPending(C::Hotbar, BedrockSession::kInvOffhand, 0, 0);
         Check(rig.session.GetInventory().offhand.count == 3,
               "out-of-range armor and hotbar responses cannot clear the offhand slot");
     }
@@ -807,9 +820,9 @@ int HandlerDispatch() {
         const C ingredient = type == proto::WindowType::BlastFurnace ? C::BlastFurnaceIngredient
                              : type == proto::WindowType::Smoker    ? C::SmokerIngredient
                                                                    : C::FurnaceIngredient;
-        rig.Respond(ingredient, 0, 1, 100);
-        rig.Respond(C::FurnaceFuel, 1, 2, 101);
-        rig.Respond(C::FurnaceOutput, 2, 3, 102);
+        rig.RespondToPending(ingredient, 0, 1, 100);
+        rig.RespondToPending(C::FurnaceFuel, 1, 2, 101);
+        rig.RespondToPending(C::FurnaceOutput, 2, 3, 102);
         const auto view = rig.session.GetInventory();
         Check(view.chest[0].count == 1 && view.chest[1].count == 2 && view.chest[2].count == 3,
               "furnace ingredient, fuel and output responses update their own slots");
@@ -825,8 +838,8 @@ int HandlerDispatch() {
         rig.Open(proto::WindowType::Horse);
         rig.Store(1, C::HorseEquip, 0, 1, 31);
         rig.Store(1, C::Container, 0, 4, 32);
-        rig.Respond(C::HorseEquip, 0, 1, 71);
-        rig.Respond(C::Container, 0, 3, 72);
+        rig.RespondToPending(C::HorseEquip, 0, 1, 71);
+        rig.RespondToPending(C::Container, 0, 3, 72);
         const auto view = rig.session.GetInventory();
         Check(view.horse[0].count == 1 && view.horse[2].count == 3,
               "horse equipment and horse chest responses reach separate local slots");
@@ -835,9 +848,9 @@ int HandlerDispatch() {
                   rig.requests[0].actions[0].source.stackId == 71,
               "the next horse action uses the server-confirmed stack ID");
     }
-    {
+    for (const int protocol : {2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
-        InventoryRig rig(2225);
+        InventoryRig rig(protocol);
         rig.Store(0, C::HotbarAndInventory, 0, 8, 13);
         rig.Respond(C::HotbarAndInventory, 0, 1, 99, -3);
         Check(rig.session.GetInventory().hotbar[0].count == 8,
