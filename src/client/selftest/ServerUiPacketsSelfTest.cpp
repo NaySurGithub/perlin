@@ -221,6 +221,26 @@ namespace perlin::selftest {
         t.Equal(session.GetInventoryUiOptions().serial, uint64_t{2},
                 "truncated option packet leaves the previous snapshot intact");
 
+        {
+            BedrockSession health;
+            health.BeginReplayMode("set-health", 0, kBedrockProtocol);
+            size_t healthReplies = 0;
+            health.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++healthReplies; });
+            health.InjectIncoming(proto::SetHealthPacket::kId, {28});
+            t.Check(health.GetVitals().health == 20 && !health.GetVitals().known,
+                    "SetHealth leaves vitals unchanged without a local player");
+
+            health.BeginReplayMode("set-health", 7, kBedrockProtocol);
+            health.InjectIncoming(proto::SetHealthPacket::kId, {28});
+            t.Check(health.GetVitals().health == 14 && health.GetVitals().known,
+                    "SetHealth changes the local player's visible health");
+            health.InjectIncoming(proto::SetHealthPacket::kId, {0});
+            t.Equal(health.GetVitals().health, 0.0f, "SetHealth applies a depleted health value");
+            health.InjectIncoming(proto::SetHealthPacket::kId, {40});
+            t.Equal(health.GetVitals().health, 20.0f, "SetHealth restores health on respawn");
+            t.Equal(healthReplies, size_t{0}, "SetHealth sends no immediate reply");
+        }
+
         proto::SetPlayerFurnaceOptionsPacket furnace;
         for (int type = 1; type <= 3; ++type) {
             furnace.furnaceType = static_cast<decltype(furnace.furnaceType)>(type);

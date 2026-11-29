@@ -466,8 +466,13 @@ namespace perlin {
         });
 
         On<SetHealthPacket>([this](const SetHealthPacket& p) {
-            std::lock_guard<std::mutex> lk(attrMutex);
-            ownAttributes["minecraft:health"] = static_cast<float>(p.health);
+            if (runtimeId == 0)
+                return;
+            std::scoped_lock lock(attrMutex, statusMutex);
+            const float health = std::clamp(static_cast<float>(p.health), 0.0f, vitals.maxHealth);
+            ownAttributes["minecraft:health"] = health;
+            vitals.health = health;
+            vitals.known = true;
         });
 
         On<SetHudPacket>([this](const SetHudPacket& p) {
