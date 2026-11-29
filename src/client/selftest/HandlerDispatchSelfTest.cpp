@@ -628,7 +628,7 @@ int HandlerDispatch() {
     }
     {
         using C = proto::ContainerSlotType;
-        InventoryRig rig;
+        InventoryRig rig(2193);
         rig.Store(119, C::Offhand, 0, 3, 91);
         rig.Respond(C::Armor, 4, 0, 0);
         rig.Respond(C::Hotbar, BedrockSession::kInvOffhand, 0, 0);
@@ -638,7 +638,7 @@ int HandlerDispatch() {
     for (const auto type : {proto::WindowType::Furnace, proto::WindowType::BlastFurnace,
                             proto::WindowType::Smoker}) {
         using C = proto::ContainerSlotType;
-        InventoryRig rig;
+        InventoryRig rig(2193);
         rig.Open(type);
         for (int slot = 0; slot < 3; ++slot)
             rig.Store(1, C::Container, slot, 4, 10 + slot);
@@ -659,7 +659,7 @@ int HandlerDispatch() {
     }
     {
         using C = proto::ContainerSlotType;
-        InventoryRig rig;
+        InventoryRig rig(2193);
         rig.Open(proto::WindowType::Horse);
         rig.Store(1, C::HorseEquip, 0, 1, 31);
         rig.Store(1, C::Container, 0, 4, 32);
@@ -672,6 +672,38 @@ int HandlerDispatch() {
         Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                   rig.requests[0].actions[0].source.stackId == 71,
               "the next horse action uses the server-confirmed stack ID");
+    }
+    {
+        using C = proto::ContainerSlotType;
+        InventoryRig rig(2225);
+        rig.Store(0, C::HotbarAndInventory, 0, 8, 13);
+        rig.Respond(C::HotbarAndInventory, 0, 1, 99, -3);
+        Check(rig.session.GetInventory().hotbar[0].count == 8,
+              "inventory response: a valid-shaped request ID cannot change a slot before being sent");
+
+        rig.session.InvClick(0, true);
+        Check(rig.requests.size() == 1 && rig.session.GetInventory().hotbar[0].count == 4,
+              "inventory response: splitting a stack creates a pending request");
+        if (!rig.requests.empty()) {
+            const auto id = rig.requests.front().requestId;
+            rig.Respond(C::HotbarAndInventory, 0, 3, 71, id);
+            Check(rig.session.GetInventory().hotbar[0].count == 3,
+                  "inventory response: a matching request applies its slot update");
+            rig.Respond(C::HotbarAndInventory, 0, 1, 72, id);
+            Check(rig.session.GetInventory().hotbar[0].count == 3,
+                  "inventory response: a duplicate response cannot apply an already retired request");
+        }
+
+        rig.session.InvClick(0, true);
+        if (rig.requests.size() == 2) {
+            const auto id = rig.requests.back().requestId;
+            const auto predicted = rig.session.GetInventory().hotbar[0].count;
+            rig.Respond(C::HotbarAndInventory, 0, 1, -1, id);
+            Check(rig.session.GetInventory().hotbar[0].count == predicted,
+                  "inventory response: a nonempty slot requires a positive server stack ID");
+        } else {
+            Check(false, "inventory response: a second pending request can be sent");
+        }
     }
     {
         using C = proto::ContainerSlotType;
