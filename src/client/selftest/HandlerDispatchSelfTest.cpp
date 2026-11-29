@@ -918,6 +918,26 @@ int HandlerDispatch() {
         Check(rig.session.GetInventory().offhand.count == 3,
               "out-of-range armor and hotbar responses cannot clear the offhand slot");
     }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("chunk-radius-request", 7, kBedrockProtocol);
+        std::vector<std::vector<uint8_t>> requests;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::RequestChunkRadiusPacket::kId)
+                requests.push_back(body);
+        });
+        session.SetChunkRadius(8);
+        session.SetMaxViewDistance(3);
+        session.RequestChunkRadiusNow();
+        session.SetChunkRadius(4);
+        session.SetMaxViewDistance(12);
+        session.RequestChunkRadiusNow();
+        session.SetChunkRadius(40);
+        session.SetMaxViewDistance(100);
+        session.RequestChunkRadiusNow();
+        Check(requests == std::vector<std::vector<uint8_t>>{{16, 5}, {8, 12}, {80, 28}},
+              "chunk radius request clamps the hardware capability independently of requested radius");
+    }
     for (const auto type : {proto::WindowType::Furnace, proto::WindowType::BlastFurnace,
                             proto::WindowType::Smoker}) {
         using C = proto::ContainerSlotType;
