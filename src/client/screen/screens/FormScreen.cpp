@@ -1257,6 +1257,8 @@ namespace perlin::screen {
         };
         const auto beginClose = [&] {
             if (closing) return;
+            if (live && serverFormRevision)
+                live->FinishServerForm(*serverFormRevision);
             // Evaluate the actual exit event before moving the document. Never keep
             // a stale, fully opaque modal alive on a fallback timeout.
             model.focus = -1;
@@ -1359,6 +1361,8 @@ namespace perlin::screen {
                 Log("form", "cannot parse form {}", sf.id);
                 if (live && (!sf.serverRevision || !live->ServerFormClosed(*sf.serverRevision)))
                     live->SendFormResponse(sf.id, nullptr, false);
+                if (live && sf.serverRevision)
+                    live->FinishServerForm(*sf.serverRevision);
                 return;
             }
 

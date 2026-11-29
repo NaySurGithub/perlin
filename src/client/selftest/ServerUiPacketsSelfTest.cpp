@@ -50,10 +50,11 @@ namespace perlin::selftest {
             modal.formId = 1;
             modal.data = R"({"type":"form","title":"Old","content":"","buttons":[]})";
             deliver(modal);
+            forms.InjectIncoming(proto::ClientboundCloseFormPacket::kId, {});
             BedrockSession::ServerForm active;
             t.Check(forms.TakeServerForm(active) && active.serverRevision &&
                         !forms.ServerFormClosed(*active.serverRevision),
-                    "a delivered modal remains active before the server close");
+                    "a close before a modal is on the UI stack leaves the pending request available");
             modal.formId = 2;
             deliver(modal);
 
@@ -77,6 +78,13 @@ namespace perlin::selftest {
             t.Check(forms.TakeServerForm(next) && next.id == 3 && next.serverRevision &&
                         !forms.ServerFormClosed(*next.serverRevision) && replies == 0,
                     "a later modal remains open and the server close never emits a response");
+            if (next.serverRevision)
+                forms.FinishServerForm(*next.serverRevision);
+            modal.formId = 4;
+            deliver(modal);
+            forms.InjectIncoming(proto::ClientboundCloseFormPacket::kId, {});
+            t.Check(forms.TakeServerForm(next) && next.id == 4,
+                    "a user-dismissed modal no longer lets an empty stack consume a queued request");
             forms.SetSentTap({});
         }
 

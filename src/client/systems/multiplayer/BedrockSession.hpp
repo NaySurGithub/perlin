@@ -203,6 +203,7 @@ namespace perlin {
         bool CloseDduiScreen(uint32_t id, const std::string& reason);
         bool TakeFormClosed() { return formClosed.exchange(false); }
         bool ServerFormClosed(uint32_t revision) const { return revision != serverFormRevision.load(); }
+        void FinishServerForm(uint32_t revision);
         bool SendFormResponse(uint32_t id, const std::string* data, bool busy);
         bool SendServerSettingsRequest();
         std::vector<BossBar> BossBars() const;
@@ -1095,6 +1096,7 @@ namespace perlin {
         std::deque<ui::DduiScreen> pendingDdui;
         std::set<uint32_t> openDdui;
         std::atomic<bool> formClosed{false};
+        bool activeServerForm = false;
         std::atomic<uint32_t> serverFormRevision{0};
         std::vector<BossBar> bossBars;
         struct Objective {

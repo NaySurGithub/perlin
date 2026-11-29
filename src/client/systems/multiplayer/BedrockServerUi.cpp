@@ -84,7 +84,15 @@ namespace perlin {
             return false;
         out = std::move(pendingForms.front());
         pendingForms.pop_front();
+        if (out.serverRevision && !ServerFormClosed(*out.serverRevision))
+            activeServerForm = true;
         return true;
+    }
+
+    void BedrockSession::FinishServerForm(uint32_t revision) {
+        std::lock_guard lock(serverUiMutex);
+        if (!ServerFormClosed(revision))
+            activeServerForm = false;
     }
 
     bool BedrockSession::SendFormResponse(uint32_t id, const std::string* data, bool busy) {
@@ -326,7 +334,10 @@ namespace perlin {
 
         On<ClientboundCloseFormPacket>([this](const ClientboundCloseFormPacket&) {
             std::lock_guard lock(serverUiMutex);
+            if (!activeServerForm)
+                return;
             std::erase_if(pendingForms, [](const ServerForm& form) { return form.serverRevision.has_value(); });
+            activeServerForm = false;
             ++serverFormRevision;
         });
 

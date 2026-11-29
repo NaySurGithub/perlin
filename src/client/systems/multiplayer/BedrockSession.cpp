@@ -1424,6 +1424,7 @@ namespace perlin {
         {
             std::lock_guard<std::mutex> lk(serverUiMutex);
             pendingForms.clear();
+            activeServerForm = false;
             ++serverFormRevision;
             pendingDdui.clear();
             openDdui.clear();
