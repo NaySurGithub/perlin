@@ -282,7 +282,7 @@ namespace perlin {
             const uint32_t id = 0xF0000000u + signFormSerial++;
             std::lock_guard<std::mutex> lk(serverUiMutex);
             signForms[id] = {p.position.x, p.position.y, p.position.z, p.isFront};
-            pendingForms.push_back({id, form.Dump()});
+            pendingForms.push_back({.id = id, .signEditor = true, .json = form.Dump()});
             if (pendingForms.size() > 16)
                 pendingForms.pop_front();
         });
@@ -431,7 +431,10 @@ namespace perlin {
         });
 
         On<CameraSplinePacket>([this](const CameraSplinePacket& p) {
+            if (GetRuntimeId() == 0)
+                return;
             std::vector<CameraSpline> list;
+            list.reserve(p.splines.size());
             for (const auto& d : p.splines)
                 list.push_back(SplineFrom(d.name, d.totalTime, d.splineType.value_or("catmullrom"),
                                           d.controlPoints, d.progressKeyFrames, d.rotationKeyFrames));
@@ -1234,12 +1237,8 @@ namespace perlin {
             if (p.type == BlockEventPacketType::ChangeState)
                 blockEntities.SetLidOpen(p.position.x, p.position.y, p.position.z, p.data > 0);
         });
-        On<MotionPredictionHintsPacket>([this](const MotionPredictionHintsPacket& p) {
-            if (runtimeId == 0 || p.entityRuntimeId != runtimeId)
-                return;
-
-            NoteKnockback(p.velocity.x, p.velocity.z);
-        });
+        // The client acknowledges a recognized actor locally without applying motion.
+        On<MotionPredictionHintsPacket>([](const MotionPredictionHintsPacket&) {});
     }
 
     void BedrockSession::RegisterIgnoredHandlers() {
