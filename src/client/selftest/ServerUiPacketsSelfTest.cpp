@@ -16,6 +16,20 @@ namespace perlin::selftest {
         };
 
         {
+            const auto before = session.GetState();
+            // The retail client has no Code Builder recipient for these Education operations.
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {1, 1, 0});
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {2, 1, 5});
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {3, 2, 0});
+            BedrockSession::ServerForm form;
+            BedrockSession::ServerToast toast;
+            t.Check(session.GetState() == before && session.GetRuntimeId() == 7 && replies == 0,
+                    "Education Code Builder operations leave the retail session active without replies");
+            t.Check(!session.TakeServerForm(form) && !session.TakeToast(toast) && session.TakeChat().empty(),
+                    "Education Code Builder operations do not put content on the retail UI");
+        }
+
+        {
             BedrockSession credits;
             credits.BeginReplayMode("credits", 0, kBedrockProtocol);
             std::vector<std::vector<uint8_t>> replies;
@@ -37,6 +51,85 @@ namespace perlin::selftest {
             t.Check(credits.SendCreditsFinished() && replies == std::vector<std::vector<uint8_t>>{{7, 2}},
                     "credits completion sends the local runtime ID and status one");
         }
+
+        {
+            BedrockSession forms;
+            forms.BeginReplayMode("high-form-id", 7, 2225);
+            std::vector<std::vector<uint8_t>> responses;
+            forms.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+                t.Equal(id, proto::ModalFormResponsePacket::kId, "server form emits only a modal form response");
+                responses.push_back(bytes);
+            });
+            proto::ModalFormRequestPacket request;
+            request.formId = std::numeric_limits<uint32_t>::max();
+            request.data = R"({"type":"form","title":"Example","content":"","buttons":[]})";
+            forms.InjectIncoming(request.kId, net::Encode(request));
+            BedrockSession::ServerForm form;
+            t.Check(forms.TakeServerForm(form) && !form.signEditor && form.id == request.formId,
+                    "server form IDs remain server-owned through the unsigned limit");
+            const std::string answer = "0";
+            t.Check(forms.SendFormResponse(form.id, &answer, false), "submit a high-ID server form");
+            t.Check(forms.SendFormResponse(form.id, nullptr, false), "close a high-ID server form");
+            t.Check(forms.SendFormResponse(form.id, nullptr, true), "decline a high-ID server form while busy");
+            t.Check(responses == std::vector<std::vector<uint8_t>>{
+                                     {0xff, 0xff, 0xff, 0xff, 0x0f, 1, 1, '0', 0},
+                                     {0xff, 0xff, 0xff, 0xff, 0x0f, 0, 1, 0},
+                                     {0xff, 0xff, 0xff, 0xff, 0x0f, 0, 1, 1}},
+                    "submission, close and busy replies preserve the form ID and optional fields");
+            t.Check(!forms.SendSignFormResponse(form.id, &answer),
+                    "locally generated sign replies require an actual sign editor");
+            forms.SetSentTap({});
+        }
+
+        {
+            proto::SetTitlePacket title;
+            title.type = proto::SetTitlePacketType::SetTitle;
+            title.text = "Main";
+            inject(title);
+            const auto began = session.GetTitleText().titleAt;
+            title.type = proto::SetTitlePacketType::SetDurations;
+            title.fadeInTime = -1;
+            title.stayTime = 100;
+            title.fadeOutTime = 30;
+            inject(title);
+            const auto timings = session.GetTitleText();
+            t.Check(timings.title == "Main" && timings.titleAt == began && timings.fadeIn == 10 &&
+                        timings.stay == 100 && timings.fadeOut == 30,
+                    "duration packets change the configured phases without restarting the title");
+
+            title.type = proto::SetTitlePacketType::ActionBarMessage;
+            title.text = "Bar";
+            inject(title);
+            title.type = proto::SetTitlePacketType::Clear;
+            inject(title);
+            t.Check(session.GetTitleText().title.empty() && session.GetTitleText().actionBar == "Bar",
+                    "Clear removes the title but retains the action bar");
+            title.type = proto::SetTitlePacketType::Reset;
+            inject(title);
+            t.Check(session.GetTitleText().actionBar.empty() && session.GetTitleText().Total() == 100,
+                    "Reset clears the action bar and restores default durations");
+        }
+
+        proto::GuiDataPickItemPacket pick;
+        pick.itemName = "first item";
+        pick.itemEffects = "first effect";
+        pick.hotbarSlot = 8;
+        inject(pick);
+        pick.itemName = "replacement item";
+        pick.itemEffects = "replacement effect";
+        pick.hotbarSlot = 1;
+        inject(pick);
+        GuiDataState::Notice notice;
+        t.Check(session.TakePickItemNotice(notice) && notice.name == pick.itemName &&
+                    notice.effects == pick.itemEffects,
+                "pick-item updates the latest localized popup and its effect text");
+        t.Check(!session.TakePickItemNotice(notice), "pick-item popup is not queued or replayed");
+        t.Equal(session.PickItemFlash().slot, 1, "pick-item records the requested flash slot");
+        t.Equal(session.GetInventory().selected, 3, "pick-item leaves hotbar selection alone");
+        auto bytes = net::Encode(pick);
+        bytes.pop_back();
+        session.InjectIncoming(pick.kId, bytes);
+        t.Check(!session.TakePickItemNotice(notice), "truncated pick-item cannot partially update the UI");
 
         {
             BedrockSession forms;
@@ -87,27 +180,6 @@ namespace perlin::selftest {
                     "a user-dismissed modal no longer lets an empty stack consume a queued request");
             forms.SetSentTap({});
         }
-
-        proto::GuiDataPickItemPacket pick;
-        pick.itemName = "first item";
-        pick.itemEffects = "first effect";
-        pick.hotbarSlot = 8;
-        inject(pick);
-        pick.itemName = "replacement item";
-        pick.itemEffects = "replacement effect";
-        pick.hotbarSlot = 1;
-        inject(pick);
-        GuiDataState::Notice notice;
-        t.Check(session.TakePickItemNotice(notice) && notice.name == pick.itemName &&
-                    notice.effects == pick.itemEffects,
-                "pick-item updates the latest localized popup and its effect text");
-        t.Check(!session.TakePickItemNotice(notice), "pick-item popup is not queued or replayed");
-        t.Equal(session.PickItemFlash().slot, 1, "pick-item records the requested flash slot");
-        t.Equal(session.GetInventory().selected, 3, "pick-item leaves hotbar selection alone");
-        auto bytes = net::Encode(pick);
-        bytes.pop_back();
-        session.InjectIncoming(pick.kId, bytes);
-        t.Check(!session.TakePickItemNotice(notice), "truncated pick-item cannot partially update the UI");
 
         proto::SetPlayerInventoryOptionsPacket options;
         options.leftTab = static_cast<decltype(options.leftTab)>(5);

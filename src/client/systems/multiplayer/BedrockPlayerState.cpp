@@ -177,6 +177,7 @@ namespace perlin {
         shieldItemId = -1;
         ResetServerGui();
         cameraEffects.Reset();
+        ResetScreenTextureAnimations();
         {
             std::lock_guard locatorLock(locatorMutex);
             locatorWaypoints.clear();
@@ -864,7 +865,6 @@ namespace perlin {
         });
 
         On<ItemStackResponsePacket>([this](const ItemStackResponsePacket& p) {
-            const bool trackedResponses = serverProtocol == 2225;
             bool matchedResponse = false;
             std::vector<std::array<int, 3>> retries;
             {
@@ -877,7 +877,7 @@ namespace perlin {
                     // or release a pending ordinary request.
                     if (r.requestId >= 0 || (static_cast<uint32_t>(r.requestId) & 1u) == 0)
                         continue;
-                    if (trackedResponses && !invSnapshots.contains(r.requestId) &&
+                    if (!invSnapshots.contains(r.requestId) &&
                         !pendingDrops.contains(r.requestId) && !invInFlight.contains(r.requestId))
                         continue;
                     matchedResponse = true;
@@ -929,7 +929,7 @@ namespace perlin {
                     for (const auto& c : *r.containers) {
                         const ContainerSlotType type = c.slotType.containerId;
                         for (const auto& s : c.slots) {
-                            if (trackedResponses && ((s.count != 0) != (s.itemStackId.value_or(0) > 0)))
+                            if ((s.count != 0) != (s.itemStackId.value_or(0) > 0))
                                 continue;
                             const int slot = inventory::ResponseAddress(
                                 type, s.slot, {inventory.chestOpen, inventory.horseOpen, inventory.furnaceKind});
@@ -968,7 +968,7 @@ namespace perlin {
                     InvRecomputeOutputLocked();
                 }
             }
-            if (trackedResponses && !matchedResponse)
+            if (!matchedResponse)
                 return;
             for (const auto& r : retries)
                 SendDropRequest(r[0], r[1], r[2]);
@@ -1256,7 +1256,7 @@ namespace perlin {
         });
 
         On<PlayerHotbarPacket>([this](const PlayerHotbarPacket& p) {
-            if (runtimeId == 0 || !p.selectSlot || p.selectedSlot > 8)
+            if (runtimeId == 0 || !p.selectSlot || p.windowId != WindowID::Inventory || p.selectedSlot > 8)
                 return;
             std::lock_guard lock(statusMutex);
             inventory.selected = static_cast<int>(p.selectedSlot);

@@ -129,6 +129,7 @@ namespace perlin::screen {
         ui::FormModel model;
         ui::FormUi ui;
         bool engine = false, engineFailed = false;
+        bool signEditor = false;
         float scroll = 0.0f, contentH = 0.0f, viewH = 0.0f;
         int dragSlider = -1;
         bool dragScroll = false;

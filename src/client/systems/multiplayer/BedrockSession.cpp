@@ -645,6 +645,7 @@ namespace perlin {
         ResetServerGui();
         ResetWorldTime();
         cameraEffects.Reset();
+        ResetScreenTextureAnimations();
         ResetPlayerAbilities();
         ResetPlayerAttributes();
         chargedItemUseReset = false;
@@ -1332,7 +1333,7 @@ namespace perlin {
     bool BedrockSession::SendRequestChunkRadius() {
         proto::RequestChunkRadiusPacket p;
         p.chunkRadius = chunkRadius;
-        p.maxRadius = std::max(chunkRadius, maxViewDistance);
+        p.maxRadius = std::clamp(maxViewDistance, 5, 28);
         Log("bedrock", "RequestChunkRadius {}", chunkRadius);
         return Send(p);
     }
@@ -1413,6 +1414,7 @@ namespace perlin {
         pose = PlayerPose{};
         haveLastAuthPos = false;
         haveStartPos = false;
+        haveWorldSpawn = false;
         ResetMovementProtocolState();
         dimAckPending = false;
         diagLostLogged = false;
@@ -1865,16 +1867,6 @@ namespace perlin {
         p.sourceName = playerName;
         p.message = message;
         Log("bedrock", "chat> {}", message);
-        return Send(p);
-    }
-
-    // The answer to a server's latency ping: the same timestamp back, marked as not from the server.
-    // Servers match the echoed value exactly (inventory menus wait for it before they treat a chest
-    // window as open), so it must not be scaled or flagged as a new ping.
-    bool BedrockSession::SendLatencyReply(uint64_t timestamp) {
-        proto::NetworkStackLatencyPacket p;
-        p.timestamp = timestamp;
-        p.needsResponse = 0;
         return Send(p);
     }
 

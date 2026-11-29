@@ -1248,6 +1248,8 @@ namespace perlin::screen {
             if (live && ddui) {
                 live->CloseDduiScreen(ddui->formId, "ClientCanceled");
                 ddui.reset();
+            } else if (live && signEditor) {
+                live->SendSignFormResponse(model.id, response);
             } else if (live) {
                 if (!serverFormRevision || !live->ServerFormClosed(*serverFormRevision))
                     live->SendFormResponse(model.id, response, false);
@@ -1359,12 +1361,15 @@ namespace perlin::screen {
                 return;
             if (!ddui && !ui::ParseForm(sf.id, sf.json, model)) {
                 Log("form", "cannot parse form {}", sf.id);
-                if (live && (!sf.serverRevision || !live->ServerFormClosed(*sf.serverRevision)))
+                if (live && sf.signEditor)
+                    live->SendSignFormResponse(sf.id, nullptr);
+                else if (live && (!sf.serverRevision || !live->ServerFormClosed(*sf.serverRevision)))
                     live->SendFormResponse(sf.id, nullptr, false);
                 if (live && sf.serverRevision)
                     live->FinishServerForm(*sf.serverRevision);
                 return;
             }
+            signEditor = sf.signEditor;
 
             serverFormRevision = sf.serverRevision;
             // A replacement form never waits for the old form's exit animation.
