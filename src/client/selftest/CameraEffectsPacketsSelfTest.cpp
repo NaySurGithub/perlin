@@ -394,6 +394,28 @@ namespace perlin::selftest {
             t.Equal(beforePlayer.Camera().ControlScheme(), -1,
                     "control-scheme packets require a local player before changing input behavior");
         }
+        {
+            Rig rig(t, kBedrockProtocol);
+            proto::CameraSplinePacket definitions;
+            auto& spline = definitions.splines.emplace_back();
+            spline.name = "test:spline";
+            spline.totalTime = 2;
+            spline.controlPoints = {{1, 2, 3}, {2, 3, 4}};
+            const auto bytes = rig.Body(definitions);
+
+            BedrockSession beforePlayer;
+            beforePlayer.InjectIncoming(definitions.kId, bytes);
+            t.Check(!beforePlayer.Camera().FindSpline(spline.name),
+                    "a spline list without an active world does not install definitions");
+
+            rig.session.InjectIncoming(definitions.kId, bytes);
+            const auto stored = rig.session.Camera().FindSpline(spline.name);
+            t.Check(stored && stored->totalTime == 2 && stored->curve.size() == 2,
+                    "world camera registry receives the ordered spline definition");
+            rig.session.InjectIncoming(definitions.kId, {0});
+            t.Check(!rig.session.Camera().FindSpline(spline.name) && rig.replies == 0,
+                    "an empty spline list replaces the registry and sends no reply");
+        }
         net::context::SetProtocol(previousProtocol);
         return t.Finish();
     }
