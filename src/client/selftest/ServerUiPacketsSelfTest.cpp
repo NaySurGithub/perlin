@@ -30,6 +30,36 @@ namespace perlin::selftest {
         }
 
         {
+            BedrockSession player;
+            player.BeginReplayMode("death-info", 0, kBedrockProtocol);
+            unsigned replies = 0;
+            player.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            const std::vector<uint8_t> cause{4, 'F', 'e', 'l', 'l', 0};
+            player.InjectIncoming(proto::DeathInfoPacket::kId, cause);
+            t.Check(player.DeathCause().empty() && !player.DeathPending(),
+                    "death info requires a local player");
+
+            player.BeginReplayMode("death-info", 7, kBedrockProtocol);
+            player.InjectIncoming(proto::DeathInfoPacket::kId, cause);
+            t.Check(player.DeathCause() == "Fell" && !player.DeathPending(),
+                    "death info stores a cause without opening the death screen");
+
+            proto::UpdateAttributesPacket health;
+            health.runtimeEntityId = 7;
+            proto::PlayerAttributesEntry attribute;
+            attribute.name = "minecraft:health";
+            attribute.max = 20.0f;
+            health.attributes.push_back(attribute);
+            player.InjectIncoming(health.kId, net::Encode(health));
+            t.Check(player.DeathPending() && player.DeathCause() == "Fell",
+                    "confirmed death can present the previously stored cause");
+            player.InjectIncoming(proto::DeathInfoPacket::kId, {4, 'B', 'u', 'r', 'n', 0});
+            t.Check(player.DeathPending() && player.DeathCause() == "Burn" && replies == 0,
+                    "death info replaces the cause for an existing death without a network reply");
+            player.SetSentTap({});
+        }
+
+        {
             BedrockSession credits;
             credits.BeginReplayMode("credits", 0, kBedrockProtocol);
             std::vector<std::vector<uint8_t>> replies;
@@ -108,6 +138,23 @@ namespace perlin::selftest {
             inject(title);
             t.Check(session.GetTitleText().actionBar.empty() && session.GetTitleText().Total() == 100,
                     "Reset clears the action bar and restores default durations");
+        }
+
+        {
+            const std::vector<uint8_t> failed{0, 4, 'f', 'a', 'i', 'l', 4, 'c', 'a', 's', 'e'};
+            const std::vector<uint8_t> passed{1, 0, 4, 'c', 'a', 's', 'e'};
+            net::ReadStream stream(failed.data(), failed.size());
+            proto::GameTestResultsPacket result;
+            t.Check(proto::Read(stream, result) && stream.remaining() == 0 &&
+                        !result.succeeded && result.error == "fail" && result.name == "case",
+                    "packet 195 decodes the success flag, error and test name");
+            const auto commandResult = session.LastCommandResult();
+            session.InjectIncoming(result.kId, failed);
+            session.InjectIncoming(result.kId, passed);
+            BedrockSession::ServerToast toast;
+            t.Check(session.TakeChat().empty() && !session.TakeToast(toast) &&
+                        session.LastCommandResult().received == commandResult.received && replies == 0,
+                    "GameTestResults does not affect chat, command output, toasts or outgoing traffic");
         }
 
         {
@@ -191,6 +238,56 @@ namespace perlin::selftest {
         session.InjectIncoming(pick.kId, bytes);
         t.Check(!session.TakePickItemNotice(notice), "truncated pick-item cannot partially update the UI");
 
+        {
+            BedrockSession forms;
+            forms.BeginReplayMode("close-server-form", 7, kBedrockProtocol);
+            const auto deliver = [&]<class P>(const P& packet) {
+                forms.InjectIncoming(P::kId, net::Encode(packet));
+            };
+            unsigned replies = 0;
+            forms.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            proto::ModalFormRequestPacket modal;
+            modal.formId = 1;
+            modal.data = R"({"type":"form","title":"Old","content":"","buttons":[]})";
+            deliver(modal);
+            forms.InjectIncoming(proto::ClientboundCloseFormPacket::kId, {});
+            BedrockSession::ServerForm active;
+            t.Check(forms.TakeServerForm(active) && active.serverRevision &&
+                        !forms.ServerFormClosed(*active.serverRevision),
+                    "a close before a modal is on the UI stack leaves the pending request available");
+            modal.formId = 2;
+            deliver(modal);
+
+            forms.NetLevel().EnsureChunk(0, 0);
+            auto signData = json::Value::MakeObject();
+            signData.Set("id", json::Value("Sign"));
+            forms.BlockEntities().Set(1, 2, 3, signData);
+            proto::OpenSignPacket sign;
+            sign.position = {1, 2, 3};
+            deliver(sign);
+
+            forms.InjectIncoming(proto::ClientboundCloseFormPacket::kId, {});
+            t.Check(active.serverRevision && forms.ServerFormClosed(*active.serverRevision),
+                    "packet 310 invalidates the active modal without a response");
+            BedrockSession::ServerForm next;
+            t.Check(forms.TakeServerForm(next) && !next.serverRevision && next.json.contains("Edit Sign") &&
+                        !forms.TakeServerForm(next),
+                    "packet 310 removes queued modals and preserves the sign editor");
+            modal.formId = 3;
+            deliver(modal);
+            t.Check(forms.TakeServerForm(next) && next.id == 3 && next.serverRevision &&
+                        !forms.ServerFormClosed(*next.serverRevision) && replies == 0,
+                    "a later modal remains open and the server close never emits a response");
+            if (next.serverRevision)
+                forms.FinishServerForm(*next.serverRevision);
+            modal.formId = 4;
+            deliver(modal);
+            forms.InjectIncoming(proto::ClientboundCloseFormPacket::kId, {});
+            t.Check(forms.TakeServerForm(next) && next.id == 4,
+                    "a user-dismissed modal no longer lets an empty stack consume a queued request");
+            forms.SetSentTap({});
+        }
+
         proto::SetPlayerInventoryOptionsPacket options;
         options.leftTab = static_cast<decltype(options.leftTab)>(5);
         options.rightTab = static_cast<decltype(options.rightTab)>(3);
@@ -214,6 +311,26 @@ namespace perlin::selftest {
         t.Equal(session.GetInventoryUiOptions().serial, uint64_t{2},
                 "truncated option packet leaves the previous snapshot intact");
 
+        {
+            BedrockSession health;
+            health.BeginReplayMode("set-health", 0, kBedrockProtocol);
+            size_t healthReplies = 0;
+            health.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++healthReplies; });
+            health.InjectIncoming(proto::SetHealthPacket::kId, {28});
+            t.Check(health.GetVitals().health == 20 && !health.GetVitals().known,
+                    "SetHealth leaves vitals unchanged without a local player");
+
+            health.BeginReplayMode("set-health", 7, kBedrockProtocol);
+            health.InjectIncoming(proto::SetHealthPacket::kId, {28});
+            t.Check(health.GetVitals().health == 14 && health.GetVitals().known,
+                    "SetHealth changes the local player's visible health");
+            health.InjectIncoming(proto::SetHealthPacket::kId, {0});
+            t.Equal(health.GetVitals().health, 0.0f, "SetHealth applies a depleted health value");
+            health.InjectIncoming(proto::SetHealthPacket::kId, {40});
+            t.Equal(health.GetVitals().health, 20.0f, "SetHealth restores health on respawn");
+            t.Equal(healthReplies, size_t{0}, "SetHealth sends no immediate reply");
+        }
+
         proto::SetPlayerFurnaceOptionsPacket furnace;
         for (int type = 1; type <= 3; ++type) {
             furnace.furnaceType = static_cast<decltype(furnace.furnaceType)>(type);
@@ -233,6 +350,54 @@ namespace perlin::selftest {
         t.Equal(session.GetFurnaceUiOptions(1).serial, uint64_t{1},
                 "out-of-range furnace kinds cannot overwrite a valid kind");
         t.Equal(session.GetFurnaceUiOptions(0).serial, uint64_t{0}, "invalid lookup is empty");
+        {
+            using EntryType = proto::SetScorePacketEntriesEntryEntryType;
+            const auto display = [&](const std::string& name) {
+                proto::SetDisplayObjectivePacket objective;
+                objective.displaySlot = "sidebar";
+                objective.objectiveName = name;
+                objective.displayName = name;
+                objective.criteriaName = "dummy";
+                inject(objective);
+            };
+            const auto setScore = [&](const std::string& objective, int64_t id) {
+                proto::SetScorePacket score;
+                auto& entry = score.entries.emplace_back();
+                entry.entryType = EntryType::FakePlayer;
+                entry.entryTypeName = "ChangeFakePlayer";
+                entry.scoreboardId = id;
+                entry.objectiveName2 = objective;
+                entry.score = 8;
+                entry.customName = "row";
+                inject(score);
+            };
+
+            setScore("a", 5);
+            display("a");
+            t.Check(session.Scoreboard().rows.empty(), "score changes require an existing objective");
+            setScore("a", 5);
+            setScore("a", 6);
+            display("b");
+            setScore("b", 5);
+
+            // One removal, scoreboard ID 5, with an objective present (a).
+            session.InjectIncoming(proto::SetScorePacket::kId, {1, 0, 6, 'R', 'e', 'm', 'o', 'v', 'e', 10, 1, 1, 'a'});
+            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 5,
+                    "named score removal leaves the same entry in a different objective");
+            display("a");
+            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 6,
+                    "named score removal clears only the selected entry");
+            setScore("a", 5);
+
+            // One removal, scoreboard ID 5, without an objective.
+            session.InjectIncoming(proto::SetScorePacket::kId, {1, 0, 6, 'R', 'e', 'm', 'o', 'v', 'e', 10, 0});
+            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 6,
+                    "global score removal preserves unrelated scoreboard IDs");
+            display("b");
+            t.Check(session.Scoreboard().rows.empty() && replies == 0,
+                    "global score removal reaches other objectives with no reply");
+        }
+
         proto::PlayerLocationPacket location;
         location.entityUniqueId = 99;
         location.type = proto::PlayerLocationPacketType::Coordinates;
@@ -457,6 +622,50 @@ namespace perlin::selftest {
             camera.SetSentTap({});
             net::context::SetProtocol(previousProtocol);
         }
+        {
+            BedrockSession scoreboard;
+            scoreboard.BeginReplayMode("remove-objective", 7, kBedrockProtocol);
+            int replies = 0;
+            scoreboard.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            const auto display = [&](const std::string& name) {
+                proto::SetDisplayObjectivePacket objective;
+                objective.displaySlot = "sidebar";
+                objective.objectiveName = name;
+                objective.displayName = name;
+                objective.criteriaName = "dummy";
+                scoreboard.InjectIncoming(objective.kId, net::Encode(objective));
+            };
+            const auto populate = [&](const std::string& objective, int64_t id) {
+                proto::SetScorePacket packet;
+                auto& entry = packet.entries.emplace_back();
+                entry.entryType = proto::SetScorePacketEntriesEntryEntryType::FakePlayer;
+                entry.entryTypeName = "ChangeFakePlayer";
+                entry.scoreboardId = id;
+                entry.objectiveName2 = objective;
+                entry.score = 4;
+                entry.customName = "entry";
+                scoreboard.InjectIncoming(packet.kId, net::Encode(packet));
+            };
+            display("b");
+            populate("b", 8);
+            display("a");
+            populate("a", 7);
+            constexpr auto remove = proto::RemoveObjectivePacket::kId;
+            scoreboard.InjectIncoming(remove, {1, 'x'});
+            scoreboard.InjectIncoming(remove, {1});
+            t.Check(scoreboard.Scoreboard().visible && scoreboard.Scoreboard().rows.size() == 1,
+                    "missing or incomplete objective removal leaves the sidebar intact");
+            scoreboard.InjectIncoming(remove, {1, 'a'});
+            t.Check(!scoreboard.Scoreboard().visible, "removing the active objective clears the sidebar");
+            display("b");
+            const auto unrelated = scoreboard.Scoreboard();
+            t.Check(unrelated.rows.size() == 1 && unrelated.rows[0].order == 8,
+                    "objective removal preserves other objectives and their scores");
+            display("a");
+            t.Check(scoreboard.Scoreboard().visible && scoreboard.Scoreboard().rows.empty() && replies == 0,
+                    "recreating a removed objective starts empty and sends no acknowledgement");
+        }
+
         return t.Finish();
     }
 }

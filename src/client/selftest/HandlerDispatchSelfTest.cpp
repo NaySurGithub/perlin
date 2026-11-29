@@ -164,6 +164,31 @@ namespace {
         session.SetSentTap({});
     }
 
+    void PacketViolationWarning() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("packet-violation-warning", 7, 2225);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::PacketViolationWarningPacket warning;
+        warning.severity = proto::PacketViolationWarningPacketSeverity::Terminating;
+        warning.packetId = proto::PlayerAuthInputPacket::kId;
+        warning.reason = "warning context";
+        Inject(session, warning);
+        Check(session.GetState() == BedrockSession::State::InGame &&
+                  !session.GetDisconnectInfo().happened && replies == 0,
+              "packet violation warning: a warning alone does not create a disconnect or reply");
+
+        proto::DisconnectPacket disconnect;
+        disconnect.message = "actual server disconnect";
+        Inject(session, disconnect);
+        const auto info = session.GetDisconnectInfo();
+        Check(session.GetState() == BedrockSession::State::Failed && info.happened &&
+                  info.message == disconnect.message && !info.connectionLost,
+              "packet violation warning: the actual disconnect supplies the displayed reason");
+        session.SetSentTap({});
+    }
+
     void AbilityLayers() {
         using namespace perlin;
         using namespace perlin::proto;
@@ -501,6 +526,7 @@ int HandlerDispatch() {
     NetworkSettingsCompression();
     MotionPredictionHints();
     OnScreenTextureAnimation();
+    PacketViolationWarning();
     AbilityLayers();
     {
         BedrockSession session;
@@ -543,6 +569,47 @@ int HandlerDispatch() {
         session.InjectIncoming(proto::SetCommandsEnabledPacket::kId, {1});
         Check(session.World().commandsEnabled && replies == 0,
               "enabling commands replaces the previous world setting without a reply");
+    }
+    for (const int protocol : {2193, kBedrockProtocol}) {
+        BedrockSession session;
+        session.BeginReplayMode("resource-pack-chunks", 0, protocol);
+        std::vector<proto::ResourcePackChunkRequestPacket> requests;
+        bool decoded = true;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::ResourcePackChunkRequestPacket::kId) {
+                net::ReadStream stream(body.data(), body.size());
+                proto::ResourcePackChunkRequestPacket request;
+                decoded &= proto::Read(stream, request) && stream.remaining() == 0;
+                requests.push_back(std::move(request));
+            }
+        });
+
+        proto::ResourcePacksInfoPacket offered;
+        proto::TexturePackInfosEntry pack;
+        pack.uuid.bytes[0] = 25;
+        pack.version = "9.1.4";
+        pack.size = 102;
+        offered.texturePacks.push_back(pack);
+        Inject(session, offered);
+        proto::ResourcePackDataInfoPacket info;
+        info.packId = PackDownloader::UuidString(pack.uuid) + "_" + pack.version;
+        info.maxChunkSize = 1;
+        info.chunkCount = 102;
+        info.size = pack.size;
+        Inject(session, info);
+
+        constexpr size_t window = 100;
+        bool sequential = requests.size() == window;
+        for (size_t i = 0; i < requests.size(); ++i)
+            sequential &= requests[i].packId == info.packId && requests[i].chunkIndex == i;
+        Check(decoded && sequential, "the initial resource pack requests address chunks zero through 99");
+
+        proto::ResourcePackChunkDataPacket first;
+        first.packId = info.packId;
+        first.payload = {0x2a};
+        Inject(session, first);
+        Check(decoded && requests.size() == window + 1 && requests.back().chunkIndex == window,
+              "receiving a pack chunk refills the window with the next index");
     }
     PlayerAttributeLifecycle();
     {
@@ -723,6 +790,24 @@ int HandlerDispatch() {
         session.BeginReplayMode("new-spawn-position", 7, kBedrockProtocol);
         Check(!session.HaveWorldSpawn(), "a new world clears its previous compass target");
     }
+        session.BeginReplayMode("actor-pick", 7, kBedrockProtocol);
+        session.SelectHotbarSlot(3);
+        std::vector<std::vector<uint8_t>> requests;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::EntityPickRequestPacket::kId)
+                requests.push_back(body);
+        });
+        entity::Entity target;
+        target.runtimeId = 5;
+        target.uniqueId = 0x13579bdf2468ace0;
+        Check(session.SendPickEntity(target) && session.SendPickEntity(target, true) &&
+                  requests == std::vector<std::vector<uint8_t>>{
+                      {0xe0, 0xac, 0x68, 0x24, 0xdf, 0x9b, 0x57, 0x13, 9, 0},
+                      {0xe0, 0xac, 0x68, 0x24, 0xdf, 0x9b, 0x57, 0x13, 9, 1}},
+              "actor pick writes the unique ID, nine max slots and the requested data flag");
+    }
+    {
+        BedrockSession session;
     for (int protocol : {944, 2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
         InventoryRig rig(protocol);
@@ -1059,6 +1144,43 @@ int HandlerDispatch() {
         session.RequestChunkRadiusNow();
         Check(requests == std::vector<std::vector<uint8_t>>{{16, 5}, {8, 12}, {80, 28}},
               "chunk radius request clamps the hardware capability independently of requested radius");
+    }
+    {
+        InventoryRig rig;
+        int replies = 0;
+        rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::ContainerSetDataPacket data;
+        data.windowId = static_cast<proto::WindowID>(1);
+        data.property = 0;
+        data.value = 100;
+        Inject(rig.session, data);
+        Check(rig.session.WindowProperty(1, 0, -1) == -1,
+              "ContainerSetData discards updates received before the window opens");
+
+        rig.Open(proto::WindowType::Furnace);
+        Check(rig.session.Furnace().cook == 0, "opening a furnace starts with fresh progress");
+        data.windowId = static_cast<proto::WindowID>(2);
+        Inject(rig.session, data);
+        Check(rig.session.Furnace().cook == 0 && rig.session.WindowProperty(2, 0, -1) == -1,
+              "ContainerSetData discards updates for another window");
+
+        data.windowId = static_cast<proto::WindowID>(1);
+        Inject(rig.session, data);
+        data.property = 1;
+        data.value = 20;
+        Inject(rig.session, data);
+        data.property = 2;
+        data.value = 80;
+        Inject(rig.session, data);
+        Check(rig.session.Furnace().cook == .5f && rig.session.Furnace().burn == .25f,
+              "the open furnace displays packet-driven cook and burn progress");
+        Check(replies == 0, "ContainerSetData emits no packet reply");
+
+        rig.session.CloseInventory();
+        Check(rig.session.WindowProperty(1, 0, -1) == -1, "window data is cleared on close");
+        rig.Open(proto::WindowType::Furnace);
+        Check(rig.session.Furnace().cook == 0 && rig.session.Furnace().burn == 0,
+              "reusing a window ID does not reuse the old furnace progress");
     }
     for (const auto type : {proto::WindowType::Furnace, proto::WindowType::BlastFurnace,
                             proto::WindowType::Smoker}) {

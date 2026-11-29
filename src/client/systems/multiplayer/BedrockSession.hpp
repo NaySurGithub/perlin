@@ -175,6 +175,7 @@ namespace perlin {
             uint32_t id = 0;
             bool signEditor = false;
             std::string json;
+            std::optional<uint32_t> serverRevision;
         };
         struct BossBar {
             int64_t id = 0;
@@ -204,6 +205,8 @@ namespace perlin {
         bool SendDduiUpdate(const ui::DduiScreen& screen, const std::string& path, const json::Value& value);
         bool CloseDduiScreen(uint32_t id, const std::string& reason);
         bool TakeFormClosed() { return formClosed.exchange(false); }
+        bool ServerFormClosed(uint32_t revision) const { return revision != serverFormRevision.load(); }
+        void FinishServerForm(uint32_t revision);
         bool SendFormResponse(uint32_t id, const std::string* data, bool busy);
         bool SendSignFormResponse(uint32_t id, const std::string* data);
         bool SendServerSettingsRequest();
@@ -962,7 +965,7 @@ namespace perlin {
         int64_t RidingUid() const { return ridingUid.load(); }
         int64_t SelfUid() const { return uniqueId; }
         bool SendPickBlock(int bx, int by, int bz, bool withData = false);
-        bool SendPickEntity(uint64_t runtimeId);
+        bool SendPickEntity(const entity::Entity& target, bool withData = false);
         bool SendDropSelected(int count);
         bool OpenInventory();
         bool OpenMountInventory();
@@ -1095,7 +1098,6 @@ namespace perlin {
         std::deque<SignEditRequest> signRequests;
         std::map<uint32_t, SignEditRequest> signForms;
         uint32_t signFormSerial = 0;
-        std::map<int, std::map<int, int>> windowData;
         std::map<int64_t, MapView> maps;
         std::deque<NpcDialogueView> npcDialogues;
         std::optional<TradeView> pendingTrade;
@@ -1108,6 +1110,8 @@ namespace perlin {
         std::deque<ui::DduiScreen> pendingDdui;
         std::set<uint32_t> openDdui;
         std::atomic<bool> formClosed{false};
+        bool activeServerForm = false;
+        std::atomic<uint32_t> serverFormRevision{0};
         std::vector<BossBar> bossBars;
         struct DisplayObjective {
             std::string name;
@@ -1563,7 +1567,6 @@ namespace perlin {
         std::atomic<bool> dayCycleRunning{true};
         std::atomic<uint64_t> diagPackets{0};
         std::atomic<int64_t> lastPacketMs{0};
-        std::string lastViolation;
         std::atomic<uint64_t> txPackets{0};
         std::atomic<uint64_t> txBytes{0};
         std::atomic<uint64_t> rxBytes{0};
@@ -1678,6 +1681,7 @@ namespace perlin {
              workbenchJustOpened = false;
         bool horseJustOpened = false;
         int inventoryWindow = 0;
+        std::map<int, int> windowData;
         proto::WindowType inventoryWindowType = proto::WindowType::Inventory;
         proto::WindowType serverCloseWindowType = proto::WindowType::None;
         std::atomic<int64_t> ownInventoryAskedAt{0};
