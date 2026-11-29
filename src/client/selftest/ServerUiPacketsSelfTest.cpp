@@ -16,6 +16,20 @@ namespace perlin::selftest {
         };
 
         {
+            const auto before = session.GetState();
+            // The retail client has no Code Builder recipient for these Education operations.
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {1, 1, 0});
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {2, 1, 5});
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {3, 2, 0});
+            BedrockSession::ServerForm form;
+            BedrockSession::ServerToast toast;
+            t.Check(session.GetState() == before && session.GetRuntimeId() == 7 && replies == 0,
+                    "Education Code Builder operations leave the retail session active without replies");
+            t.Check(!session.TakeServerForm(form) && !session.TakeToast(toast) && session.TakeChat().empty(),
+                    "Education Code Builder operations do not put content on the retail UI");
+        }
+
+        {
             BedrockSession credits;
             credits.BeginReplayMode("credits", 0, kBedrockProtocol);
             std::vector<std::vector<uint8_t>> replies;
@@ -68,51 +82,32 @@ namespace perlin::selftest {
         }
 
         {
-            using EntryType = proto::SetScorePacketEntriesEntryEntryType;
-            const auto display = [&](const std::string& name) {
-                proto::SetDisplayObjectivePacket objective;
-                objective.displaySlot = "sidebar";
-                objective.objectiveName = name;
-                objective.displayName = name;
-                objective.criteriaName = "dummy";
-                inject(objective);
-            };
-            const auto setScore = [&](const std::string& objective, int64_t id) {
-                proto::SetScorePacket score;
-                auto& entry = score.entries.emplace_back();
-                entry.entryType = EntryType::FakePlayer;
-                entry.entryTypeName = "ChangeFakePlayer";
-                entry.scoreboardId = id;
-                entry.objectiveName2 = objective;
-                entry.score = 8;
-                entry.customName = "row";
-                inject(score);
-            };
+            proto::SetTitlePacket title;
+            title.type = proto::SetTitlePacketType::SetTitle;
+            title.text = "Main";
+            inject(title);
+            const auto began = session.GetTitleText().titleAt;
+            title.type = proto::SetTitlePacketType::SetDurations;
+            title.fadeInTime = -1;
+            title.stayTime = 100;
+            title.fadeOutTime = 30;
+            inject(title);
+            const auto timings = session.GetTitleText();
+            t.Check(timings.title == "Main" && timings.titleAt == began && timings.fadeIn == 10 &&
+                        timings.stay == 100 && timings.fadeOut == 30,
+                    "duration packets change the configured phases without restarting the title");
 
-            setScore("a", 5);
-            display("a");
-            t.Check(session.Scoreboard().rows.empty(), "score changes require an existing objective");
-            setScore("a", 5);
-            setScore("a", 6);
-            display("b");
-            setScore("b", 5);
-
-            // One removal, scoreboard ID 5, with an objective present (a).
-            session.InjectIncoming(proto::SetScorePacket::kId, {1, 0, 6, 'R', 'e', 'm', 'o', 'v', 'e', 10, 1, 1, 'a'});
-            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 5,
-                    "named score removal leaves the same entry in a different objective");
-            display("a");
-            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 6,
-                    "named score removal clears only the selected entry");
-            setScore("a", 5);
-
-            // One removal, scoreboard ID 5, without an objective.
-            session.InjectIncoming(proto::SetScorePacket::kId, {1, 0, 6, 'R', 'e', 'm', 'o', 'v', 'e', 10, 0});
-            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 6,
-                    "global score removal preserves unrelated scoreboard IDs");
-            display("b");
-            t.Check(session.Scoreboard().rows.empty() && replies == 0,
-                    "global score removal reaches other objectives with no reply");
+            title.type = proto::SetTitlePacketType::ActionBarMessage;
+            title.text = "Bar";
+            inject(title);
+            title.type = proto::SetTitlePacketType::Clear;
+            inject(title);
+            t.Check(session.GetTitleText().title.empty() && session.GetTitleText().actionBar == "Bar",
+                    "Clear removes the title but retains the action bar");
+            title.type = proto::SetTitlePacketType::Reset;
+            inject(title);
+            t.Check(session.GetTitleText().actionBar.empty() && session.GetTitleText().Total() == 100,
+                    "Reset clears the action bar and restores default durations");
         }
 
         proto::GuiDataPickItemPacket pick;
@@ -178,6 +173,54 @@ namespace perlin::selftest {
         t.Equal(session.GetFurnaceUiOptions(1).serial, uint64_t{1},
                 "out-of-range furnace kinds cannot overwrite a valid kind");
         t.Equal(session.GetFurnaceUiOptions(0).serial, uint64_t{0}, "invalid lookup is empty");
+        {
+            using EntryType = proto::SetScorePacketEntriesEntryEntryType;
+            const auto display = [&](const std::string& name) {
+                proto::SetDisplayObjectivePacket objective;
+                objective.displaySlot = "sidebar";
+                objective.objectiveName = name;
+                objective.displayName = name;
+                objective.criteriaName = "dummy";
+                inject(objective);
+            };
+            const auto setScore = [&](const std::string& objective, int64_t id) {
+                proto::SetScorePacket score;
+                auto& entry = score.entries.emplace_back();
+                entry.entryType = EntryType::FakePlayer;
+                entry.entryTypeName = "ChangeFakePlayer";
+                entry.scoreboardId = id;
+                entry.objectiveName2 = objective;
+                entry.score = 8;
+                entry.customName = "row";
+                inject(score);
+            };
+
+            setScore("a", 5);
+            display("a");
+            t.Check(session.Scoreboard().rows.empty(), "score changes require an existing objective");
+            setScore("a", 5);
+            setScore("a", 6);
+            display("b");
+            setScore("b", 5);
+
+            // One removal, scoreboard ID 5, with an objective present (a).
+            session.InjectIncoming(proto::SetScorePacket::kId, {1, 0, 6, 'R', 'e', 'm', 'o', 'v', 'e', 10, 1, 1, 'a'});
+            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 5,
+                    "named score removal leaves the same entry in a different objective");
+            display("a");
+            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 6,
+                    "named score removal clears only the selected entry");
+            setScore("a", 5);
+
+            // One removal, scoreboard ID 5, without an objective.
+            session.InjectIncoming(proto::SetScorePacket::kId, {1, 0, 6, 'R', 'e', 'm', 'o', 'v', 'e', 10, 0});
+            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 6,
+                    "global score removal preserves unrelated scoreboard IDs");
+            display("b");
+            t.Check(session.Scoreboard().rows.empty() && replies == 0,
+                    "global score removal reaches other objectives with no reply");
+        }
+
         proto::PlayerLocationPacket location;
         location.entityUniqueId = 99;
         location.type = proto::PlayerLocationPacketType::Coordinates;
