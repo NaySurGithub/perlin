@@ -1,4 +1,5 @@
 #include "client/screen/Frame.hpp"
+#include "client/ui/OverlayTransition.hpp"
 #include "client/screen/ScreenManager.hpp"
 
 #include <array>
@@ -61,6 +62,27 @@ int main() {
         CHECK(kUpdateOrder == expected);
         for (std::size_t i = 0; i < kUpdateOrder.size(); i++)
             CHECK(static_cast<std::size_t>(kUpdateOrder[i]) == i);
+    }
+    {
+        using namespace perlin::ui;
+        Manager m;
+        std::vector<int> events;
+        auto& form = m.Emplace<TestScreen>(Id::Form, Traits{true}, Claim::None, events);
+        auto& chat = m.Emplace<TestScreen>(Id::Chat, Traits{false}, Claim::None, events);
+        struct Slot { int* current = nullptr; } active, exit;
+        int visual = 7;
+        active.current = &visual;
+        CHECK(m.Open(form) && m.AnyCoveringOpen());
+        CHECK(DetachOverlaySlot(active, exit));
+        CHECK(m.Close(form));
+        CHECK(!active.current && exit.current == &visual && !m.AnyCoveringOpen());
+        CHECK(m.Open(chat) && !m.AnyCoveringOpen());
+        CHECK(std::find(kUiInputSlots.begin(), kUiInputSlots.end(), kSlotExit) == kUiInputSlots.end());
+        CHECK(std::find(kUiDrawSlots.begin(), kUiDrawSlots.end(), kSlotExit) != kUiDrawSlots.end());
+        ExitVisualLifetime timer;
+        auto start=ExitVisualLifetime::Clock::now(); timer.deadline=start+std::chrono::seconds(2);
+        CHECK(timer.Active(start)); CHECK(!timer.Active(timer.deadline));
+        CHECK(!DetachOverlaySlot(active, exit));
     }
     std::vector<int> journal;
     perlin::ui::Hud hud;

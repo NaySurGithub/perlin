@@ -14,6 +14,7 @@
 #include <unordered_set>
 #include <vector>
 #include "client/systems/blocks/BlockGeometry.hpp"
+#include "client/systems/blocks/BlockTextureReadCache.hpp"
 #include "client/systems/blocks/BlockModels.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
 
@@ -176,6 +177,8 @@ namespace perlin {
         const BlockAppearance* FindVanillaBaseFor(const std::string& blockName) const;
         void StoreAppearance(const std::string& blockName, BlockAppearance appearance);
         void AddCustomAppearance(const CustomBlockDef& def, const std::string& vanillaRpRoot);
+        BlockTextureReadCache serverTextureReads;
+        BlockTextureReadCache localTextureReads;
         struct CustomContext {
             std::string key;
             std::unordered_map<std::string, std::string> pathByKey, vanillaPathByKey, stems;

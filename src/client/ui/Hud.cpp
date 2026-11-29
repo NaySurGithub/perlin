@@ -404,7 +404,7 @@ namespace perlin::ui {
     }
 
     void Hud::Render() {
-        if (!backend.Ready() || (!tree && !backend.HasOverlay()))
+        if (!backend.Ready() || (!tree && !backend.HasOverlay() && !backend.HasExitOverlay()))
             return;
         backend.Render();
     }

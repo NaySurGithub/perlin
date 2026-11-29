@@ -57,9 +57,18 @@ int main() {
     const bool imageOk=images==std::vector<std::string>{"textures/ui/icon.png","textures/ui/icon.tga","textures/ui/icon.jpg","textures/ui/icon.jpeg"} &&
         UiImageCandidates("textures/ui/Icon.JPG")==std::vector<std::string>{"textures/ui/Icon.JPG","textures/ui/icon.jpg"} &&
         UiImageCandidates("../outside").empty();
+    std::ofstream(dir / "pack/dynamic.json") << R"({"namespace":"dynamic","screen":{"type":"panel","$control":"button@dynamic.template","controls":[{"$control":{"size":[21,22]}}]},"template":{"type":"button","marker":"inherited","controls":[{"label":{"type":"label","text":"Play"}}]}})";
+    UiLibrary lib3; lib3.SetRoots({(dir / "pack").string()}); lib3.Scan();
+    BuildReport dynamicReport;
+    auto dynamic = BuildTree(lib3, "dynamic.screen", {}, dynamicReport, true);
+    const bool dynamicOk = dynamic && dynamic->children.size()==1 &&
+        dynamic->children[0]->name=="button" && dynamic->children[0]->type=="button" &&
+        dynamic->children[0]->props.Find("marker") && dynamic->children[0]->props.Find("marker")->StringOr("")=="inherited" &&
+        dynamic->children[0]->children.size()==1 && dynamicReport.missingControls.empty();
+    if (!dynamicOk) std::cerr << "dynamic control inheritance regression\n";
     fs::remove_all(dir);
     if (!deferredOk || !stackOk || !imageOk) std::cerr << "deferred factory / overlay stack / image candidate regression: " << deferredOk << " " << stackOk << " " << imageOk << "\n";
     if (!ok)
         std::cerr << "namespace overlay/late namespace regression\n";
-    return ok && deferredOk && stackOk && imageOk ? 0 : 1;
+    return ok && deferredOk && stackOk && imageOk && dynamicOk ? 0 : 1;
 }

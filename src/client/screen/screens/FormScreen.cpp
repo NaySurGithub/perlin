@@ -1145,7 +1145,7 @@ namespace perlin::ui {
                 form.elements[i].trackW = track->second.second;
             }
 
-        if (!ServerStyled()) {
+        if (!ServerStyled() && !anim.events.contains("screen.exit_pop")) {
             std::vector<std::string> samples;
             if (form.type == FormModel::Type::Modal) {
                 samples.push_back(form.button1);
@@ -1186,7 +1186,7 @@ namespace perlin::ui {
                                : form.type == FormModel::Type::Custom ? 0
                                                                       : form.buttons.size();
 
-        if (buttons > 0 && !SceneHasId(doc, "fb:", true)) {
+        if (buttons > 0 && !anim.events.contains("screen.exit_pop") && !SceneHasId(doc, "fb:", true)) {
             problem = "form buttons were not produced by the ui files";
             Log("form", "no buttons in the scene for '{}' (modal={} hasModalTree={})", form.title, wantModal,
                 (modalTree != nullptr));
@@ -1231,6 +1231,7 @@ namespace perlin::screen {
             if (IsOpen())
                 CloseOverlay(host, hud, *this);
             ddui.reset();
+            hud.Overlay().ClearExitOverlay();
             closing = false;
             return;
         }
@@ -1246,10 +1247,14 @@ namespace perlin::screen {
         const auto beginClose = [&] {
             if (closing) return;
             if (engine && ui.Ready() && ui.BeginExit()) {
-                closing = true;
-                closingAt = now;
-                signature.clear();
-            } else CloseOverlay(host, hud, *this);
+                closing = hud.Overlay().DetachOverlay(now + std::chrono::seconds(2));
+                lastAnim = now - animDelay;
+            }
+            // Input ownership ends at dismissal, not at the end of a visual effect.
+            model.focus = -1;
+            dragSlider = -1;
+            dragScroll = false;
+            CloseOverlay(host, hud, *this);
         };
         const auto respondAndClose = [&](const std::string* response) {
             respond(response);
@@ -1261,22 +1266,25 @@ namespace perlin::screen {
         }
         if (live && live->TakeFormClosed() && IsOpen() && !ddui)
             beginClose();
-        if (closing && !IsOpen()) closing = false;
         if (closing) {
-            // The response was sent immediately. Only the visual overlay is
-            // retained; never accept input or send another response during exit.
-            if (!engine || !ui.Ready() || now - closingAt > std::chrono::seconds(2)) {
-                closing = false; CloseOverlay(host, hud, *this); return;
+            // No modal registration, hit tests, or input handling for an outgoing form.
+            // A newer overlay may supersede it; the backend also expires it if updates stop.
+            if (!engine || !ui.Ready() || !hud.Overlay().HasExitOverlay()) {
+                closing = false;
+                hud.Overlay().ClearExitOverlay();
+            } else if (now - lastAnim >= animDelay) {
+                const auto gui = ui::OverlayViewport(hud, fbW, fbH);
+                ui::SceneDoc doc; std::string error;
+                float ch = 0, vh = 0;
+                lastAnim = now;
+                if (!ui.Build(model, gui.w, gui.h, scroll, doc, ch, vh) || !ui.ExitAnimating() ||
+                    !hud.Overlay().SetExitOverlay(doc, error)) {
+                    closing = false;
+                    hud.Overlay().ClearExitOverlay();
+                } else {
+                    hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
+                }
             }
-            const auto gui = ui::OverlayViewport(hud, fbW, fbH);
-            ui::SceneDoc doc; std::string error;
-            float ch = 0, vh = 0;
-            if (!ui.Build(model, gui.w, gui.h, scroll, doc, ch, vh) || !ui.ExitAnimating() ||
-                !hud.Overlay().SetOverlay(doc, error)) {
-                closing = false; CloseOverlay(host, hud, *this); return;
-            }
-            hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
-            return;
         }
         if (live && ddui && !live->DduiScreenIsOpen(ddui->formId)) {
             if (IsOpen()) CloseOverlay(host, hud, *this);
@@ -1327,6 +1335,9 @@ namespace perlin::screen {
                 return;
             }
 
+            // A replacement form never waits for the old form's exit animation.
+            closing = false;
+            hud.Overlay().ClearExitOverlay();
             if (!live)
                 if (const char* clicks = PERLIN_ENV("PERLIN_PREVIEW_FORM_CLICKS")) {
                     std::stringstream list(clicks);

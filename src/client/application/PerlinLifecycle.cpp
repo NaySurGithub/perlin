@@ -23,6 +23,8 @@ namespace perlin {
         serverBrowser.ReleaseFriendLease();
         particleLevel = nullptr;
         hud.Overlay().ClearOverlay();
+        hud.Overlay().ClearExitOverlay();
+        form.closing = false;
         screens.Close(disconnect);
         disconnect.textMode = disconnect.leftDown = false;
         disconnect.signature.clear();

@@ -22,6 +22,7 @@
 #include <cmath>
 #include <cstdio>
 #include "util/Env.hpp"
+#include "util/GamePerformance.hpp"
 #include <filesystem>
 #include "util/Paths.hpp"
 #include "util/Resources.hpp"
@@ -675,6 +676,7 @@ bool AppPlatform_SDL::Initialize() {
     if (const char* t = std::getenv("PERLIN_TOUCH"))
         touchMode = touchMode || std::atoi(t) != 0;
     SDL_SetAppMetadata("Perlin", nullptr, "io.perlin.client");
+    SDL_SetAppMetadataProperty(SDL_PROP_APP_METADATA_TYPE_STRING, "game");
     if (!SDL_Init(SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_GAMEPAD)) {
         perlin::Log("sdl", "SDL_Init failed: {}", SDL_GetError());
         return false;
@@ -1320,6 +1322,7 @@ void AppPlatform_SDL::PumpFrame() {
     while (backgrounded && isRunning && SDL_WaitEvent(&e))
         HandleEvent(e);
 #endif
+    perlin::performance::SetForeground(!args.hidden && WindowFocused() && !WindowMinimized());
     PumpGamepad();
 
 #if !defined(PERLIN_MOBILE) && !defined(__EMSCRIPTEN__)

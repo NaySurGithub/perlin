@@ -1,6 +1,7 @@
 #pragma once
 #include "client/ui/Scene.hpp"
 
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <string>
@@ -28,6 +29,11 @@ namespace perlin::ui {
         bool SetOverlay(const Scene& scene, std::string& error);
         bool SetOverlay(const SceneDoc& doc, std::string& error) { return SetOverlay(doc.scene, error); }
         void ClearOverlay();
+        // Detached outgoing forms render without participating in hover or input.
+        bool DetachOverlay(std::chrono::steady_clock::time_point deadline);
+        bool SetExitOverlay(const SceneDoc& doc, std::string& error);
+        void ClearExitOverlay();
+        bool HasExitOverlay() const;
         bool SetPluginLayer(const Scene& scene, std::string& error);
         bool SetPluginLayer(const SceneDoc& doc, std::string& error) { return SetPluginLayer(doc.scene, error); }
         void ClearPluginLayer();

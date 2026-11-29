@@ -11,6 +11,7 @@
 #include "client/services/discord/DiscordRpc.hpp"
 #include "client/platform/sdl/AppPlatform_SDL.hpp"
 #include "util/GraphicsDebugger.hpp"
+#include "util/GamePerformance.hpp"
 #include "util/Paths.hpp"
 
 #include <SDL3/SDL_log.h>
@@ -40,6 +41,12 @@
 #endif
 #include <Windows.h>
 #include <DbgHelp.h>
+
+// Driver-level hybrid-GPU preferences; the OS/user adapter choice still wins.
+extern "C" {
+    __declspec(dllexport) DWORD NvOptimusEnablement = 1;
+    __declspec(dllexport) DWORD AmdPowerXpressRequestHighPerformance = 1;
+}
 #endif
 
 #ifdef _WIN32
@@ -825,7 +832,9 @@ int main(int argc, char** argv) {
         return 1;
     return 0;
 #else
-    AppPlatform_SDL platform(ParseArgs(argc, argv), MakeApplication);
+    auto launchArgs = ParseArgs(argc, argv);
+    perlin::performance::Session performanceSession(!launchArgs.hidden);
+    AppPlatform_SDL platform(std::move(launchArgs), MakeApplication);
     std::printf("[boot] starting the window and renderer\n");
     BootMark("starting the window and renderer");
     if (!platform.Initialize()) {
