@@ -15,6 +15,23 @@ namespace perlin::selftest {
             session.InjectIncoming(P::kId, net::Encode(packet));
         };
 
+        {
+            const std::vector<uint8_t> failed{0, 4, 'f', 'a', 'i', 'l', 4, 'c', 'a', 's', 'e'};
+            const std::vector<uint8_t> passed{1, 0, 4, 'c', 'a', 's', 'e'};
+            net::ReadStream stream(failed.data(), failed.size());
+            proto::GameTestResultsPacket result;
+            t.Check(proto::Read(stream, result) && stream.remaining() == 0 &&
+                        !result.succeeded && result.error == "fail" && result.name == "case",
+                    "packet 195 decodes the success flag, error and test name");
+            const auto commandResult = session.LastCommandResult();
+            session.InjectIncoming(result.kId, failed);
+            session.InjectIncoming(result.kId, passed);
+            BedrockSession::ServerToast toast;
+            t.Check(session.TakeChat().empty() && !session.TakeToast(toast) &&
+                        session.LastCommandResult().received == commandResult.received && replies == 0,
+                    "GameTestResults does not affect chat, command output, toasts or outgoing traffic");
+        }
+
         proto::GuiDataPickItemPacket pick;
         pick.itemName = "first item";
         pick.itemEffects = "first effect";
