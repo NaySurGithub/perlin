@@ -1536,7 +1536,6 @@ namespace perlin {
         std::atomic<bool> dayCycleRunning{true};
         std::atomic<uint64_t> diagPackets{0};
         std::atomic<int64_t> lastPacketMs{0};
-        std::string lastViolation;
         std::atomic<uint64_t> txPackets{0};
         std::atomic<uint64_t> txBytes{0};
         std::atomic<uint64_t> rxBytes{0};

@@ -1036,12 +1036,7 @@ namespace perlin {
 
             if (nowMs - lastPacketMs.load() > 120000) {
                 diagLostLogged = true;
-                std::string why = "The server stopped responding (no data for 2 minutes).";
-                {
-                    std::lock_guard<std::mutex> lk(disconnectMutex);
-                    if (!lastViolation.empty())
-                        why += "\nThe server had just reported: " + lastViolation;
-                }
+                const std::string why = "The server stopped responding (no data for 2 minutes).";
                 SetDisconnectInfo(-1, why, true);
                 lastError = "connection lost";
                 state = State::Failed;
