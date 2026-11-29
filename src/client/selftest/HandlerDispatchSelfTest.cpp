@@ -537,6 +537,34 @@ int HandlerDispatch() {
         Check(session.World().difficulty == 0, "later packet supersedes earlier state");
     }
     {
+        BedrockSession session;
+        session.BeginReplayMode("default-game-type-prejoin", 0, 2225);
+        const proto::SetDefaultGameTypePacket creative{proto::GameMode::Creative};
+        const proto::SetDefaultGameTypePacket survival{proto::GameMode::Survival};
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        Inject(session, creative);
+        Check(session.World().worldGameMode == 0 && !session.MayFly(),
+              "default game type: no update before a local player is available");
+
+        session.BeginReplayMode("default-game-type", 7, 2225);
+        Inject(session, proto::SetPlayerGameTypePacket{proto::GameMode::Fallback});
+        Inject(session, creative);
+        Check(session.GameType() == 5 && session.World().worldGameMode == 1 &&
+                  session.MayFly() && session.Instabuild(),
+              "default game type: creative immediately updates the fallback player's abilities");
+        Inject(session, survival);
+        Check(!session.MayFly() && !session.Instabuild(),
+              "default game type: returning the fallback player to survival clears creative abilities");
+
+        Inject(session, proto::SetPlayerGameTypePacket{proto::GameMode::Creative});
+        Inject(session, survival);
+        Check(session.GameType() == 1 && session.World().worldGameMode == 0 &&
+                  session.MayFly() && session.Instabuild() && replies == 0,
+              "default game type: preserves a player's explicit mode and sends no reply");
+        session.SetSentTap({});
+    }
+    {
         perlin::BedrockSession session;
         session.Entities().AddItem(7, 70, {1, 2, 3}, "minecraft:stone", 1, 0, 0, false);
         perlin::proto::TakeItemEntityPacket take;

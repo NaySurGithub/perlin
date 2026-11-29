@@ -71,8 +71,13 @@ namespace perlin {
             ApplyGameTypeAbilities(worldGameType);
         });
         On<SetDefaultGameTypePacket>([this](const SetDefaultGameTypePacket& p) {
+            const bool currentProfile = serverProtocol == 2225;
+            if (currentProfile && runtimeId == 0)
+                return;
             std::lock_guard<std::mutex> lk(worldMutex);
             world.worldGameMode = static_cast<int>(p.gamemode);
+            if (currentProfile && gameType == static_cast<int>(GameMode::Fallback))
+                ApplyGameTypeAbilities(world.worldGameMode);
         });
 
         On<UpdateAdventureSettingsPacket>([this](const UpdateAdventureSettingsPacket& p) {
