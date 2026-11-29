@@ -1329,7 +1329,9 @@ namespace perlin {
     bool BedrockSession::SendRequestChunkRadius() {
         proto::RequestChunkRadiusPacket p;
         p.chunkRadius = chunkRadius;
-        p.maxRadius = std::max(chunkRadius, maxViewDistance);
+        p.maxRadius = serverProtocol >= kBedrockProtocol
+            ? std::clamp(maxViewDistance, 5, 28)
+            : std::max(chunkRadius, maxViewDistance);
         Log("bedrock", "RequestChunkRadius {}", chunkRadius);
         return Send(p);
     }
