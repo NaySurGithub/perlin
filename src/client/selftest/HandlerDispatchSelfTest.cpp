@@ -401,6 +401,19 @@ int HandlerDispatch() {
         Check(!session.GetWorldTicks(ticks), "a new world does not reuse the previous clock");
         SimClock::ExitVirtual();
     }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("experience-orb", 7, kBedrockProtocol);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::SpawnExperienceOrbPacket orb;
+        orb.position = {1, 64, 3};
+        orb.count = 5;
+        Inject(session, orb);
+        Check(session.Entities().Snapshot().empty() && session.TakeParticles().empty() &&
+                  session.TakeSounds().empty() && replies == 0,
+              "standalone experience-orb packet has no actor, particle, sound or reply");
+    }
     for (int protocol : {944, 2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
         InventoryRig rig(protocol);
