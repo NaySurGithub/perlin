@@ -133,6 +133,8 @@ namespace perlin {
         });
 
         On<PlaySoundPacket>([this](const PlaySoundPacket& p) {
+            if (runtimeId == 0)
+                return;
             SoundRequest r;
             r.kind = SoundRequest::Kind::Named;
             r.name = p.name;
