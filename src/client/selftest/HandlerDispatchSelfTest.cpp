@@ -1145,6 +1145,43 @@ int HandlerDispatch() {
         Check(requests == std::vector<std::vector<uint8_t>>{{16, 5}, {8, 12}, {80, 28}},
               "chunk radius request clamps the hardware capability independently of requested radius");
     }
+    {
+        InventoryRig rig;
+        int replies = 0;
+        rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::ContainerSetDataPacket data;
+        data.windowId = static_cast<proto::WindowID>(1);
+        data.property = 0;
+        data.value = 100;
+        Inject(rig.session, data);
+        Check(rig.session.WindowProperty(1, 0, -1) == -1,
+              "ContainerSetData discards updates received before the window opens");
+
+        rig.Open(proto::WindowType::Furnace);
+        Check(rig.session.Furnace().cook == 0, "opening a furnace starts with fresh progress");
+        data.windowId = static_cast<proto::WindowID>(2);
+        Inject(rig.session, data);
+        Check(rig.session.Furnace().cook == 0 && rig.session.WindowProperty(2, 0, -1) == -1,
+              "ContainerSetData discards updates for another window");
+
+        data.windowId = static_cast<proto::WindowID>(1);
+        Inject(rig.session, data);
+        data.property = 1;
+        data.value = 20;
+        Inject(rig.session, data);
+        data.property = 2;
+        data.value = 80;
+        Inject(rig.session, data);
+        Check(rig.session.Furnace().cook == .5f && rig.session.Furnace().burn == .25f,
+              "the open furnace displays packet-driven cook and burn progress");
+        Check(replies == 0, "ContainerSetData emits no packet reply");
+
+        rig.session.CloseInventory();
+        Check(rig.session.WindowProperty(1, 0, -1) == -1, "window data is cleared on close");
+        rig.Open(proto::WindowType::Furnace);
+        Check(rig.session.Furnace().cook == 0 && rig.session.Furnace().burn == 0,
+              "reusing a window ID does not reuse the old furnace progress");
+    }
     for (const auto type : {proto::WindowType::Furnace, proto::WindowType::BlastFurnace,
                             proto::WindowType::Smoker}) {
         using C = proto::ContainerSlotType;

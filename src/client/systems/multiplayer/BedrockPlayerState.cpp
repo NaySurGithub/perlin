@@ -1102,6 +1102,7 @@ namespace perlin {
                 static_cast<int>(p.windowType));
             std::lock_guard lock(statusMutex);
             inventoryWindow = static_cast<int>(p.windowId);
+            windowData.clear();
             inventoryWindowType = p.windowType;
             serverClosedInventory = false;
             serverCloseWindowType = WindowType::None;
@@ -1136,8 +1137,6 @@ namespace perlin {
                     inventory.chest[c] = ItemStackInfo{};
                     chestRaw[c] = ItemV4{};
                 }
-                std::lock_guard<std::mutex> lk(worldExtraMutex);
-                windowData.erase(chestWindow);
             }
 
             const auto wt = p.windowType;
