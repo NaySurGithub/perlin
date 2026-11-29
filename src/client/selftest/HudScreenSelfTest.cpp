@@ -3,6 +3,7 @@
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/ui/ChatLog.hpp"
+#include "client/ui/HudRenderers.hpp"
 
 #include <cstdlib>
 
@@ -240,6 +241,21 @@ namespace perlin::selftest {
             r.session->TickItemCooldowns();
             r.Fill();
             t.Equal(r.hudState.hotbarCooldown[3], 0.5f, "replacement uses its own starting duration");
+            ui::LNode control;
+            control.type = "custom";
+            control.p.Set("renderer", json::Value("hotbar_cooldown_renderer"));
+            control.ax = 3.0f;
+            control.ay = 10.0f;
+            control.w = 20.0f;
+            control.h = 22.0f;
+            control.index = 3;
+            ui::SceneEmitter emitter;
+            ui::RegisterHudRenderers(emitter, r.hudState, {});
+            const auto scene = emitter.Emit(control, 200, 100).scene;
+            t.Check(scene.nodes.size() == 1 && scene.nodes[0].src == "mc:white" &&
+                        scene.nodes[0].x == 5.0f && scene.nodes[0].y == 22.0f &&
+                        scene.nodes[0].w == 16.0f && scene.nodes[0].h == 8.0f,
+                    "the native cooldown control emits a bottom-aligned, truncated rectangle");
             r.session->TickItemCooldowns();
             r.Fill();
             t.Check(r.hudState.hotbarCooldown[3] == 0.0f && replies == 0,
