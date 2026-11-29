@@ -374,6 +374,24 @@ int HandlerDispatch() {
     PlayerAttributeLifecycle();
     {
         BedrockSession session;
+        session.BeginReplayMode("actor-pick", 7, kBedrockProtocol);
+        session.SelectHotbarSlot(3);
+        std::vector<std::vector<uint8_t>> requests;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::EntityPickRequestPacket::kId)
+                requests.push_back(body);
+        });
+        entity::Entity target;
+        target.runtimeId = 5;
+        target.uniqueId = 0x13579bdf2468ace0;
+        Check(session.SendPickEntity(target) && session.SendPickEntity(target, true) &&
+                  requests == std::vector<std::vector<uint8_t>>{
+                      {0xe0, 0xac, 0x68, 0x24, 0xdf, 0x9b, 0x57, 0x13, 9, 0},
+                      {0xe0, 0xac, 0x68, 0x24, 0xdf, 0x9b, 0x57, 0x13, 9, 1}},
+              "actor pick writes the unique ID, nine max slots and the requested data flag");
+    }
+    {
+        BedrockSession session;
         session.BeginReplayMode("set-time", 7, kBedrockProtocol);
         SimClock::EnterVirtual();
         proto::SetTimePacket time;

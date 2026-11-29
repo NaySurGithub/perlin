@@ -359,11 +359,14 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendPickEntity(uint64_t runtimeId) {
+    bool BedrockSession::SendPickEntity(const entity::Entity& target, bool withData) {
         EntityPickRequestPacket p;
-        p.runtimeEntityId = runtimeId;
-        p.withData = false;
-        {
+        p.withData = withData;
+        if (serverProtocol >= kBedrockProtocol) {
+            p.runtimeEntityId = static_cast<uint64_t>(target.uniqueId);
+            p.selectedSlot = 9;
+        } else {
+            p.runtimeEntityId = target.runtimeId;
             std::lock_guard lock(statusMutex);
             p.selectedSlot = static_cast<uint8_t>(std::clamp(inventory.selected, 0, 8));
         }
