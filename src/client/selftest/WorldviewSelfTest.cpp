@@ -158,6 +158,22 @@ namespace perlin::selftest {
             c.Check(r.rainLevel == 0.0f, "weather is frozen without a live session");
         }
 
+        {
+            Rig r;
+            r.hudState.hotbar[0].name = "minecraft:bow";
+            r.hudState.hotbar[0].count = 1;
+            r.input.SetCaptured(true);
+            r.input.OnMouseDown(Mouse::Right);
+            r.inputManager.Poll();
+            FrameContext f = r.Frame(0.05f, true);
+            r.tick.TickGame(f, false);
+            c.Check(!r.handRenderer.Rig(0.0f).using_, "holding use without an active draw leaves the bow lowered");
+            r.tick.TickGame(f, true);
+            c.Check(r.handRenderer.Rig(0.0f).using_, "an active draw raises the bow");
+            r.tick.TickGame(f, false);
+            c.Check(!r.handRenderer.Rig(0.0f).using_, "ending a draw lowers the bow even with the mouse held");
+        }
+
         return c.Finish();
     }
 }
