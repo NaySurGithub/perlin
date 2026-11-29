@@ -60,6 +60,16 @@ namespace perlin::selftest {
             play.volume = 0.5f;
             play.pitch = 1.5f;
             play.bypassListenerRangeCheck = true;
+            play.handle = 0;
+            play.loopCount = 3;
+            play.playbackPositionSeconds = 0.25f;
+            Inject(session, play);
+            r.director.Update(&session, 1.9, 0.016f);
+            t.Check(r.noted.empty(), "PlaySound is discarded before the game world exists");
+
+            session.BeginReplayMode("play-sound", 7, kBedrockProtocol);
+            size_t replies = 0;
+            session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
             Inject(session, play);
 
             proto::LevelSoundEventPacket level;
@@ -87,6 +97,9 @@ namespace perlin::selftest {
                         "named sound coordinates are converted from eighths");
                 t.Check(named.volume == 0.5f && named.pitch == 1.5f && named.bypassListenerRangeCheck && !named.global,
                         "range bypass is preserved independently of spatial playback");
+                t.Check(named.handle == 0 && named.loopCount == 3 && named.playbackPositionSeconds == 0.25f &&
+                            named.serverInitiated,
+                        "PlaySound keeps the zero handle, loop count and playback offset");
                 const auto& lvl = r.noted[1];
                 t.Check(lvl.kind == BedrockSession::SoundRequest::Kind::Level && lvl.name == "break" &&
                             lvl.extra == 7 && lvl.entityType == "minecraft:cow" && lvl.baby,
@@ -99,6 +112,7 @@ namespace perlin::selftest {
             }
             r.director.Update(&session, 2.1, 0.016f);
             t.Equal(r.noted.size(), size_t{4}, "dispatched requests are not replayed");
+            t.Equal(replies, size_t{0}, "PlaySound makes no outgoing reply");
         }
         {
             Rig r;
