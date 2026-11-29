@@ -24,6 +24,30 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void NetworkStackLatency() {
+        using namespace perlin;
+        constexpr uint32_t packetId = proto::NetworkStackLatencyPacket::kId;
+        const std::vector<uint8_t> echo{0x34, 0x12, 0x78, 0x56, 0xbc, 0x9a, 0xf0, 0xde, 1};
+        auto nonServer = echo;
+        nonServer.back() = 0;
+        for (int protocol : {2193, kBedrockProtocol}) {
+            BedrockSession session;
+            session.BeginReplayMode("network-stack-latency", 7, protocol);
+            std::vector<std::vector<uint8_t>> replies;
+            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+                Check(id == packetId, "latency: sends only a latency reply");
+                replies.push_back(bytes);
+            });
+
+            session.InjectIncoming(packetId, nonServer);
+            Check(replies.empty(), "latency: non-server packet sends no reply");
+            session.InjectIncoming(packetId, echo);
+            Check(replies.size() == 1 && replies.front() == (protocol == kBedrockProtocol ? echo : nonServer),
+                  "latency: one immediate reply preserves timestamp and uses the profile's server flag");
+            session.SetSentTap({});
+        }
+    }
+
     void AbilityLayers() {
         using namespace perlin;
         using namespace perlin::proto;
@@ -344,6 +368,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    NetworkStackLatency();
     AbilityLayers();
     PlayerAttributeLifecycle();
     for (int protocol : {944, 2193, kBedrockProtocol}) {
