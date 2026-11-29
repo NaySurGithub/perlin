@@ -18,11 +18,14 @@ namespace perlin::ui {
         bool hasNine = false;
         float nine[4] = {0, 0, 0, 0};
         int tiled = 0;
-        float tileScale = 1.0f;
+        float tileScale = 1.0f, tileScaleY = 1.0f;
+        bool separateTileScale = false;
         std::string clipDirection;
         float clipRatio = 1.0f;
         float r = 1, g = 1, b = 1, alpha = 1;
-        bool keepRatio = false;
+        bool keepRatio = false, cover = false, clipPixelPerfect = false;
+        bool bilinear = false, grayscale = false;
+        float baseW = 0, baseH = 0;
         std::string id;
     };
 
@@ -59,7 +62,7 @@ namespace perlin::ui {
 
         static constexpr int kAutoZ = INT32_MIN;
         void BeginBox(float ax, float ay, float w, float h, int z, const std::string& cls,
-                      const std::string& id, bool clip, float scroll = 0.0f, const BoxSound& sound = {});
+                      const std::string& id, bool clip, float scroll = 0.0f, const BoxSound& sound = {}, bool inheritedClip = false);
         void EndBox();
         // A zero-size box at the origin whose subtree draws to the named UI layer ("debug"); close with EndBox.
         void BeginLayer(int z, const std::string& layer);
@@ -100,6 +103,8 @@ namespace perlin::ui {
         void SetScroll(float value) { scroll = value; }
         float ContentHeight() const { return contentHeight; }
         float ViewportHeight() const { return viewportHeight; }
+        struct ScrollThumb { float top=0, height=0, trackTop=0, trackHeight=0, range=0; };
+        const ScrollThumb& Thumb() const { return thumb; }
 
         void SetEditText(
             std::function<bool(const LNode&, std::string& text, std::string& placeholder, bool& focused)>
@@ -128,6 +133,7 @@ namespace perlin::ui {
         std::string editTextName, editShown;
         float scroll = 0, contentHeight = 0, viewportHeight = 0;
         std::string viewportName, contentName;
+        ScrollThumb thumb;
         std::function<std::string(const LNode&)> slotNamer;
         bool inSlot = false;
         std::unordered_map<std::string, std::string> elements;

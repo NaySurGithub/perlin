@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/multiplayer/TitleTextState.hpp"
 #include "network/FriendWorld.hpp"
 #include "client/systems/model/CommandInfo.hpp"
 #include "world/level/Level.hpp"
@@ -17,6 +18,7 @@
 #include "client/systems/multiplayer/ItemCooldowns.hpp"
 #include "client/systems/multiplayer/RecipeUnlocks.hpp"
 #include "client/systems/multiplayer/GuiDataState.hpp"
+#include "client/ui/DduiState.hpp"
 
 using EC_KEY = struct ec_key_st;
 #include "client/systems/multiplayer/PackDownloader.hpp"
@@ -39,6 +41,7 @@ using EC_KEY = struct ec_key_st;
 #include <mutex>
 #include <queue>
 #include <set>
+#include <span>
 #include <string>
 #include <thread>
 #include <tuple>
@@ -190,6 +193,11 @@ namespace perlin {
             std::string title, message;
         };
         bool TakeServerForm(ServerForm& out);
+        bool TakeDduiScreen(ui::DduiScreen& out);
+        bool ReadDduiScreen(const ui::DduiScreen& screen, json::Value& out, uint64_t& revision) const;
+        bool DduiScreenIsOpen(uint32_t id) const;
+        bool SendDduiUpdate(const ui::DduiScreen& screen, const std::string& path, const json::Value& value);
+        bool CloseDduiScreen(uint32_t id, const std::string& reason);
         bool TakeFormClosed() { return formClosed.exchange(false); }
         bool SendFormResponse(uint32_t id, const std::string* data, bool busy);
         bool SendServerSettingsRequest();
@@ -276,10 +284,19 @@ namespace perlin {
             const auto it = ownAttributes.find("minecraft:movement");
             return it == ownAttributes.end() ? 0.1f : it->second;
         }
-        float PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength = std::nullopt);
+        struct EffectState {
+            int id = 0;
+            int amplifier = 0;
+            int ticks = 0;
+            bool ambient = false;
+            bool particles = true;
+        };
+        float PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength = std::nullopt,
+                                     std::span<const EffectState> effects = {});
         struct MovementAttributeState {
             bool known = false;
             std::vector<proto::PlayerAttributesEntryModifiersEntry> modifiers;
+            std::array<bool, 2> effectModifiers{};
             std::array<float, 3> base{};
             std::array<float, 2> limits{};
             float value = 0.1f;
@@ -298,9 +315,11 @@ namespace perlin {
         static void ApplyMovementAttribute(MovementAttributeState& state,
                                            const proto::PlayerAttributesEntry& entry);
         static float PredictedMovementSpeed(MovementAttributeState& state, bool sprinting,
-                                            std::optional<float> freezeStrength = std::nullopt);
+                                            std::optional<float> freezeStrength = std::nullopt,
+                                            std::span<const EffectState> effects = {});
         float PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength,
-                                     MovementAttributeState& snapshot);
+                                     MovementAttributeState& snapshot,
+                                     std::span<const EffectState> effects = {});
         static bool IsMovementAttribute(std::string_view name) {
             return name == "minecraft:movement" || name == "minecraft:underwater_movement" ||
                    name == "minecraft:lava_movement" || name == "minecraft:air_drag_modifier";
@@ -596,6 +615,7 @@ namespace perlin {
             ResetPlayerAbilities();
             ResetPlayerAttributes();
             chargedItemUseReset = false;
+            serverUsingItem = -1;
             {
                 std::lock_guard lock(statusMutex);
                 ++itemStateRevision;
@@ -706,6 +726,11 @@ namespace perlin {
         bool Instabuild() const { return instabuild; }
         bool MayMine() const { return mayMine; }
         bool TakeChargedItemUseReset() { return chargedItemUseReset.exchange(false); }
+        // The latest UsingItem flag the server wrote on the local player since the last call.
+        std::optional<bool> TakeServerUsingItem() {
+            const int8_t flag = serverUsingItem.exchange(-1);
+            return flag < 0 ? std::nullopt : std::optional<bool>(flag != 0);
+        }
         bool IsFlying() const { return isFlying; }
         uint32_t AbilitiesSeq() const { return abilitiesSeq; }
         void ApplyGameTypeAbilities(int worldGameType) {
@@ -863,12 +888,7 @@ namespace perlin {
         void InvReturnCursor();
         void InvPump();
         bool InvBusy() const;
-        struct TitleText {
-            std::string title, subtitle, actionBar;
-            std::chrono::steady_clock::time_point titleAt, actionAt;
-            int fadeIn = 10, stay = 70, fadeOut = 20;
-            uint32_t serial = 0;
-        };
+        using TitleText = TitleTextState;
         Vitals GetVitals() const;
 
         struct LocatorWaypoint {
@@ -927,13 +947,6 @@ namespace perlin {
         bool CloseInventory();
         bool SwapInventorySlots(int a, int b);
         bool DropInventorySlot(int slot, bool whole);
-        struct EffectState {
-            int id = 0;
-            int amplifier = 0;
-            int ticks = 0;
-            bool ambient = false;
-            bool particles = true;
-        };
         std::vector<EffectState> GetEffects() const;
         struct EffectUpdate {
             uint64_t tick = 0;
@@ -1069,6 +1082,9 @@ namespace perlin {
         std::atomic<int> controlsScheme{0};
         mutable std::mutex serverUiMutex;
         std::deque<ServerForm> pendingForms;
+        ui::DduiState dduiState;
+        std::deque<ui::DduiScreen> pendingDdui;
+        std::set<uint32_t> openDdui;
         std::atomic<bool> formClosed{false};
         std::vector<BossBar> bossBars;
         struct Objective {
@@ -1470,6 +1486,7 @@ namespace perlin {
         bool instabuild = false;
         bool mayMine = true;
         std::atomic<bool> chargedItemUseReset{false};
+        std::atomic<int8_t> serverUsingItem{-1};
         int gameType = 0;
         bool isFlying = false;
         uint32_t abilitiesSeq = 0;

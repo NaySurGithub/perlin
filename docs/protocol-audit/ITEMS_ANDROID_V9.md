@@ -177,3 +177,62 @@ same native-first path.
 - **Leather armour.** Undyed leather icons were left grey: they now take Java's default #A06540. Worn
   leather armour is coloured with the dye (`customColor`, read from MobArmorEquipment for other players
   and from the inventory for the local player) or the default brown, through the colour-mask bake.
+
+## Round 5: plants and leather follow-up
+
+- **Saplings, flowers, grass, rails, panes, ...** are flat items in Java (their block texture as a
+  sprite). With no Bedrock item texture they fell through to the placed-block render (a 3D cross); the
+  GUI and the hand now use the block's flat sprite (tinted like the plant) for every Java flat item.
+- **Leather item icons** follow Bedrock's change-colour convention, as worn armour does: opaque pixels
+  are dyed (default #A06540), nearly transparent pixels are the undyed overlay shown as is. The previous
+  rule had it backwards, leaving most of the helmet, leggings, boots and horse armour white. Leather horse
+  armour is dyed too.
+
+## Round 6: whole-catalogue audit (`tools/audit_items.py`)
+
+`python3 tools/audit_items.py --jar <client.jar> --sheets <dir>` checks every item and renders every
+block item's icon with the client's icon maths and the jar's textures (192 per sheet). Results for 26.3:
+
+- **Paths.** 1658 Java items: 819 block (inventory mesh), 761 flat, 78 special. Block items without a
+  mesh: big_dripleaf, small_dripleaf, heavy_core (old path). Special without a builder: decorated_pot.
+- **Names.** All 2029 Bedrock ids were checked against JavaItemName. The 351 without a Java item are
+  non-items (double slabs, wall signs, fluids, portals, candle cakes) or Bedrock/Education-only items
+  (elements, hard glass, chemistry tables, border/allow/deny, colored torches); they keep Bedrock icons.
+- **Geometry.** The 815 rendered block icons match Java's layout (stairs, fences, gates, walls,
+  shelves, trapdoors, buttons, plates, carpets, anvils, lecterns, grindstones, ...).
+- **Textures.** Two pixel-matcher mistakes were fixed in block_models.bin and recorded in texalias.json:
+  loom top (was lectern top) and the sandstone / red sandstone sides (were the bottom texture; Bedrock's
+  side is `*_sandstone_normal`), for icons and placed blocks. Still fuzzy, needing the Bedrock pack to
+  regenerate: dried_ghast body faces and the dried kelp block's bottom.
+
+## Round 7: checked against the vanilla Bedrock resource pack
+
+With the vanilla Bedrock packs (min engine 1.26.60) the remaining checks were run against the real
+textures.
+
+- **Texture matcher (`tools/modelgen/texmap.py`).** Two bugs: it dropped every Bedrock texture ending in
+  `_normal` as a PBR normal map (so `sandstone_normal`, `red_sandstone_normal`, `piston_top_normal`,
+  `rail_normal` could never match — sandstone sides took the bottom, rails the activator rail, pistons the
+  sticky top), and it compared whole 16x16 images when models sample only part of them (the dried
+  ghast's 10x10 faces matched poplar logs). It now skips `_normal` only when the colour texture exists
+  beside it, and rematches poor results on the texels the Java models actually use. New exact matches:
+  every stained glass pane edge (were lever / torch textures), dried ghast (all four hydration states),
+  rail, piston top, sandstone, note block, melon stem. texalias.json: loom top, dried kelp bottom,
+  pumpkin stem, note block.
+- **block_models.bin regenerated** with `modelgen.py`, then `retexture_world.py` (new) copied the
+  texture fixes into the shipped world meshes only where the geometry is identical quad for quad (the
+  shipped multi-face / mushroom meshes are kept), and `merge_inventory_models.py` added the new item
+  meshes. 702 world quads retextured, 20,328 state records unchanged.
+- **Flat items.** Simulated the icon lookup for all 761 Java flat items against item_texture.json /
+  terrain_texture.json / blocks.json. Fixed: spawn eggs of two-word mobs (`spawn_egg_<mob>`), milk bucket
+  (showed an empty bucket), tropical fish bucket, bone meal, ink sac, lapis lazuli, cocoa beans (showed the
+  cocoa pod block), slime ball, minecart, glistering melon slice, firework star, redstone (showed the dust
+  line), dark oak sign, iron chain. Remaining misses are Java-only items (debug stick, knowledge book,
+  spectral arrow, explorer maps).
+- **Plant tints.** Java item tints from items/*.json: foliage #48B518, birch #80A755, spruce #619961,
+  mangrove #92C648 (was default), lily pad #71C35C (was foliage), grass-family #7CBD6B (GrassColor at
+  0.5/1.0; was plains #79C05A), bush added, pale oak leaves untinted. Non-cube plant sprites were
+  tinted twice; Java-tinted ones now use the grey texture times the Java colour once, others Bedrock's
+  carried texture untouched. Held leaves and grass blocks now use their 3D Java mesh with the tint baked in.
+- **Leather.** Confirmed from the pack: item and armour textures have opaque grey dyeable pixels and
+  alpha 1-3 brown overlay pixels, which is the convention the round 5 fix uses.

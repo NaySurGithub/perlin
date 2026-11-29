@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <bit>
+#include <initializer_list>
 #include <unordered_map>
 
 namespace perlin::ui {
@@ -34,9 +36,30 @@ namespace perlin::ui {
             double value = 0;
             int sign = 1;
         };
-        using Dim = std::vector<Term>;
+        // Nearly every authored dimension has one or two terms. Keep those inline;
+        // longer expressions still retain their complete sequence of terms.
+        class Dim {
+        public:
+            Dim() = default;
+            Dim(std::initializer_list<Term> terms) { for (const Term& t : terms) push_back(t); }
+            void push_back(Term t) {
+                if (count < local.size()) local[count] = t;
+                else {
+                    if (count == local.size()) overflow.assign(local.begin(), local.end());
+                    overflow.push_back(t);
+                }
+                ++count;
+            }
+            bool empty() const { return count == 0; }
+            const Term* begin() const { return count <= local.size() ? local.data() : overflow.data(); }
+            const Term* end() const { return begin() + count; }
+        private:
+            std::array<Term, 4> local{};
+            std::vector<Term> overflow;
+            size_t count = 0;
+        };
 
-        Dim ParseDim(const json::Value& v) {
+        Dim ParseDimUncached(const json::Value& v) {
             Dim dim;
             if (v.IsNumber()) {
                 dim.push_back({Term::Px, v.number, 1});
@@ -55,12 +78,10 @@ namespace perlin::ui {
                 skip();
                 if (i >= s.size())
                     break;
-                if (s[i] == '-' && (dim.empty() || sign != 1 || true)) {
-                    if (dim.empty()) {
-                        sign = -1;
-                        i++;
-                        skip();
-                    }
+                if (s[i] == '-' && dim.empty()) {
+                    sign = -1;
+                    i++;
+                    skip();
                 } else if (s[i] == '+' && dim.empty()) {
                     i++;
                     skip();
@@ -113,6 +134,18 @@ namespace perlin::ui {
                     sign = 1;
                 }
             }
+            return dim;
+        }
+
+        Dim ParseDim(const json::Value& v) {
+            if (!v.IsString() || v.string.size() > 256) return ParseDimUncached(v);
+            // Only immutable parsed syntax is shared across screens. The evaluated
+            // parent/child sizes remain per node, per frame. Bound memory usage.
+            thread_local std::unordered_map<std::string, Dim> parsed;
+            if (const auto it = parsed.find(v.string); it != parsed.end()) return it->second;
+            Dim dim = ParseDimUncached(v);
+            if (parsed.size() >= 4096) parsed.clear();
+            parsed.emplace(v.string, dim);
             return dim;
         }
 
@@ -270,23 +303,6 @@ namespace perlin::ui {
             return t;
         }
 
-        bool AnimNumber(const json::Value& j, double& v, bool& pct) {
-            pct = false;
-            if (j.IsNumber()) {
-                v = j.number;
-                return true;
-            }
-            if (j.IsString() && !j.string.empty()) {
-                char* end = nullptr;
-                v = std::strtod(j.string.c_str(), &end);
-                if (end == j.string.c_str())
-                    return false;
-                pct = j.string.contains('%');
-                return true;
-            }
-            return false;
-        }
-
         json::Value LerpJson(const json::Value& a, const json::Value& b, double t) {
             if (a.IsArray() && b.IsArray()) {
                 json::Value out = json::Value::MakeArray();
@@ -294,23 +310,38 @@ namespace perlin::ui {
                     out.Push(LerpJson(a.array[i], b.array[i], t));
                 return out;
             }
-            double av, bv;
-            bool ap, bp;
-            if (AnimNumber(a, av, ap) && AnimNumber(b, bv, bp)) {
-                const double v = av + (bv - av) * t;
-                if (ap || bp) {
-                    char buf[48];
-                    std::snprintf(buf, sizeof(buf), "%g%%", v);
-                    return json::Value(std::string(buf));
-                }
-                return json::Value(v);
+            if (a.IsNumber() && b.IsNumber()) return json::Value(a.number + (b.number - a.number) * t);
+            // Interpolate dimensions without dropping the units. In particular,
+            // 100%c -> 0 folds a notification using its own child extent rather
+            // than the viewport; mixed px/percent transitions retain both terms.
+            const Dim ad = ParseDim(a), bd = ParseDim(b);
+            if (ad.empty() || bd.empty()) return t < 1 ? a : b;
+            std::array<double, Term::Fill> terms{};
+            for (const Term& term : ad) {
+                if (term.kind >= Term::Fill) return t < 1 ? a : b;
+                terms[term.kind] += term.value * term.sign * (1-t);
             }
-            return t < 1.0 ? a : b;
+            for (const Term& term : bd) {
+                if (term.kind >= Term::Fill) return t < 1 ? a : b;
+                terms[term.kind] += term.value * term.sign * t;
+            }
+            constexpr const char* units[] = {"px", "%", "%c", "%cm", "%sm", "%x", "%y"};
+            std::string value;
+            for (size_t i=0;i<terms.size();++i) {
+                if (std::abs(terms[i]) < 0.000001) continue;
+                if (!value.empty()) value += terms[i] < 0 ? " - " : " + ";
+                else if (terms[i] < 0) value += '-';
+                char buf[64]; std::snprintf(buf, sizeof(buf), "%.6f", std::abs(terms[i]));
+                value += buf; value += units[i];
+            }
+            return value.empty() ? json::Value(0.0) : json::Value(std::move(value));
         }
 
         struct Collection {
             std::string name;
             int index;
+            std::string identity;
+            double age = 0;
         };
 
         class Evaluator {
@@ -320,29 +351,80 @@ namespace perlin::ui {
             std::unique_ptr<LNode> Instantiate(const Node& node,
                                                const std::vector<Collection>& outerCollections,
                                                const Vars* factoryVars, int parentLayer, float parentAlpha,
-                                               bool propagateAlpha) {
+                                               bool propagateAlpha, bool parentEnabled = true, bool parentVisible = true,
+                                               const char* runtimeName = nullptr) {
                 auto n = std::make_unique<LNode>();
                 n->src = &node;
                 n->type = node.type;
-                n->id = node.name;
-
-                std::vector<Collection> scoped;
-                if (const json::Value* ci = node.props.Find("collection_index"); ci && ci->IsNumber()) {
-                    scoped = outerCollections;
-                    for (size_t i = scoped.size(); i-- > 0;)
-                        if (scoped[i].index < 0) {
-                            scoped[i].index = static_cast<int>(ci->number);
-                            break;
+                n->id = runtimeName ? runtimeName : node.name;
+                NameScope scope{activeScope, n.get()};
+                ScopeGuard guard{activeScope, scope};
+                scope.names[n->id] = n.get();
+                scope.names[node.name] = n.get();
+                const auto finish = [&]() -> std::unique_ptr<LNode> {
+                    if (scope.parent) {
+                        // Do not export pointers to children pruned by a deferred visibility binding.
+                        if (n->visible) {
+                            for (const auto& [name, ptr] : scope.names)
+                                scope.parent->names.insert_or_assign(name, ptr);
                         }
-                } else if (const json::Value* cn = node.props.Find("collection_name");
-                           cn && cn->IsString() && !cn->string.empty() && node.type != "grid") {
-                    scoped = outerCollections;
-                    scoped.push_back({cn->string, -1});
+                        scope.parent->names.insert_or_assign(n->id, n.get());
+                        scope.parent->direct.insert_or_assign(n->id, n.get());
+                    }
+                    return std::move(n);
+                };
+
+                // A factory may be limited to one wrapper even when its descendants bind
+                // arbitrary explicit rows. Never let the wrapper's row zero mask these rows.
+                std::vector<Collection> scoped = outerCollections;
+                if (const json::Value* cn = node.props.Find("collection_name");
+                    cn && cn->IsString() && !cn->string.empty() && node.type != "grid") {
+                    if (scoped.empty() || scoped.back().name != cn->string)
+                        scoped.push_back({cn->string, -1});
                 }
-                const std::vector<Collection>& collections = scoped.empty() ? outerCollections : scoped;
+                if (const json::Value* ci = node.props.Find("collection_index"); ci && ci->IsNumber()) {
+                    std::string collection;
+                    if (const auto* cn = node.props.Find("collection_name"); cn && cn->IsString())
+                        collection = cn->string;
+                    if (collection.empty())
+                        for (const auto& binding : node.bindings) {
+                            const auto* type = binding.Find("binding_type");
+                            const auto* name = binding.Find("binding_collection_name");
+                            if (type && (type->StringOr("") == "collection_details" ||
+                                         (scoped.empty() && type->StringOr("") == "collection")) && name && name->IsString()) {
+                                collection = name->string;
+                                break;
+                            }
+                        }
+                    const int index = static_cast<int>(std::clamp(ci->number, -1.0, 1048576.0));
+                    auto found = std::find_if(scoped.rbegin(), scoped.rend(), [&](const Collection& c) {
+                        return collection.empty() || c.name == collection;
+                    });
+                    if (found != scoped.rend()) {
+                        const std::string name = found->name;
+                        scoped.push_back({name, index});
+                    } else if (!collection.empty()) {
+                        scoped.push_back({collection, index});
+                    }
+                }
+                const std::vector<Collection>& collections = scoped;
                 if (!collections.empty()) {
                     n->collection = collections.back().name;
                     n->index = collections.back().index;
+                }
+                // Include the full collection ancestry, not only the innermost row.
+                // Nested factories otherwise share animation/once-binding state.
+                n->instanceKey = node.path.empty() ? node.name : node.path;
+                for (const auto& c : collections) {
+                    n->instanceKey += "|" + c.name + ":" + (c.identity.empty() ? std::to_string(c.index) : c.identity);
+                    if (!c.identity.empty()) n->initialAnimationAge = c.age;
+                }
+                // Chat factory callbacks inject the original unwrapped line as
+                // #text for descendants, including packs without a collection binding.
+                for (auto it = collections.rbegin(); it != collections.rend(); ++it) {
+                    if (it->name != "chat_text_grid") continue;
+                    n->rawChatIndex = it->index;
+                    break;
                 }
                 const Vars* vars = factoryVars;
                 bool deferredView = false;
@@ -354,8 +436,10 @@ namespace perlin::ui {
                     if (sc && sc->IsString() && !sc->string.empty() && sc->string != node.name)
                         deferredView = true;
                 }
-                ApplyBindings(*n, collections);
+                ApplyBindings(*n, collections, vars, parentVisible);
                 ResolveProps(*n, vars);
+                n->enabled = parentEnabled && n->Bool("enabled", true);
+
                 if (const json::Value* ignored = n->p.Find("ignored"); ignored && Truthy(*ignored))
                     return nullptr;
 
@@ -366,12 +450,12 @@ namespace perlin::ui {
                 if (const json::Value* v = n->bag.Find("#visible"))
                     visible = Truthy(*v);
                 n->visible = visible;
-                if (services.anim && services.anim->destroyed.contains(n->id)) {
-                    services.anim->destroyedSeen.insert(n->id);
+                if (services.anim && services.anim->destroyed.contains(n->instanceKey)) {
+                    services.anim->destroyedSeen.insert(n->instanceKey);
                     return nullptr;
                 }
                 if (visible)
-                    ApplyAnimations(*n, AnimKey(*n));
+                    ApplyAnimations(*n, AnimKey(*n), vars);
 
                 n->layer = parentLayer + static_cast<int>(n->Num("layer", 0));
                 float alpha = 1.0f;
@@ -385,8 +469,8 @@ namespace perlin::ui {
                                            a->string.contains("chat");
                         if (!known && services.anim && services.animDef) {
                             std::unordered_map<std::string, json::Value> out;
-                            RunAnimation(a->string, n->src->ns, AnimKey(*n) + "|alpha" + a->string, n.get(),
-                                         out);
+                            RunAnimation(a->string, n->src->ns, AnimKey(*n) + "|" + a->string, n.get(),
+                                         out, vars);
                             const auto it = out.find("alpha");
                             alpha = it != out.end() && it->second.IsNumber()
                                         ? static_cast<float>(it->second.number)
@@ -406,17 +490,51 @@ namespace perlin::ui {
                 if (n->type == "label") {
                     n->text = ResolveText(*n, vars);
                 }
-                if (!n->visible)
-                    return n;
+                // A parent can depend on one of its descendants. Do not discard
+                // that subtree before the deferred source has had a chance to bind.
+                if (!n->visible && !deferredView)
+                    return finish();
 
                 auto addKid = [&](std::unique_ptr<LNode> kid) {
                     if (kid)
                         n->kids.push_back(std::move(kid));
                 };
-                for (const auto& child : node.children)
-                    addKid(Instantiate(*child, collections, factoryVars, n->layer, n->alpha, propagate));
+                // Evaluate source siblings first while preserving authored paint/layout order.
+                // Cyclic references are bounded and never recursively instantiate forever.
+                const size_t childCount = node.children.size();
+                const bool ordered = childCount > 1 && std::ranges::any_of(node.children, [](const auto& child) {
+                    return std::ranges::any_of(child->bindings, [](const auto& b) { return b.Find("source_control_name") != nullptr; });
+                });
+                if (!ordered) {
+                    for (const auto& child : node.children)
+                        addKid(Instantiate(*child, collections, factoryVars, n->layer, n->alpha, propagate,
+                                           n->enabled, parentVisible && n->visible));
+                } else {
+                std::vector<std::unique_ptr<LNode>> built(childCount);
+                std::vector<uint8_t> marks(childCount, 0);
+                std::unordered_map<std::string, size_t> childNames;
+                for (size_t i = 0; i < childCount; ++i) childNames.try_emplace(node.children[i]->name, i);
+                auto buildChild = [&](auto&& self, size_t i) -> void {
+                    if (marks[i]) return;
+                    marks[i] = 1;
+                    for (const auto& binding : node.children[i]->bindings) {
+                        const auto* source = binding.Find("source_control_name");
+                        if (!source || !source->IsString()) continue;
+                        const auto found = childNames.find(ControlName(source->string));
+                        if (found != childNames.end() && found->second != i && !marks[found->second])
+                            self(self, found->second);
+                    }
+                    built[i] = Instantiate(*node.children[i], collections, factoryVars, n->layer, n->alpha,
+                                           propagate, n->enabled, parentVisible && n->visible);
+                    marks[i] = 2;
+                };
+                for (size_t i = 0; i < childCount; ++i) buildChild(buildChild, i);
+                for (auto& child : built) addKid(std::move(child));
+                }
                 if (deferredView) {
-                    ApplyBindings(*n, collections);
+                    ApplyBindings(*n, collections, vars, parentVisible);
+                    ResolveProps(*n, vars, true);
+                    n->enabled = parentEnabled && n->Bool("enabled", true);
 
                     if (n->type == "label")
                         n->text = ResolveText(*n, vars);
@@ -425,10 +543,11 @@ namespace perlin::ui {
                         nowVisible = Truthy(*v) || (v->IsString() && v->string.empty());
                     if (const json::Value* v = n->bag.Find("#visible"))
                         nowVisible = Truthy(*v);
+                    n->visible = nowVisible;
                     if (!nowVisible) {
                         n->visible = false;
                         n->kids.clear();
-                        return n;
+                        return finish();
                     }
                 }
 
@@ -444,34 +563,48 @@ namespace perlin::ui {
                         rescale == "horizontal" || rescale == "vertical") {
                         int maxItems = -1;
                         if (const json::Value* m = n->bag.Find("#maximum_grid_items"); m && m->IsNumber())
-                            maxItems = static_cast<int>(m->number);
+                            maxItems = static_cast<int>(std::clamp(m->NumberOr(0), -1.0, 16384.0));
                         else if (const json::Value* m = n->p.Find("maximum_grid_items"); m && m->IsNumber())
-                            maxItems = static_cast<int>(m->number);
+                            maxItems = static_cast<int>(std::clamp(m->NumberOr(0), -1.0, 16384.0));
                         if (collection.empty())
                             count = std::max(0, maxItems);
                         else
                             count = maxItems >= 0 ? std::min(maxItems, data.CollectionSize(collection))
                                                   : data.CollectionSize(collection);
                     }
+                    count = std::clamp(count, 0, 16384);
                     for (int i = 0; i < count; i++) {
                         std::vector<Collection> inner = collections;
                         if (!collection.empty())
                             inner.push_back({collection, i});
                         addKid(Instantiate(*node.gridTemplate, inner, factoryVars, n->layer, n->alpha,
-                                           propagate));
+                                           propagate, n->enabled, parentVisible && n->visible));
                     }
                 }
                 if (!node.factoryControls.empty()) {
                     std::string name = node.name;
-                    if (const json::Value* f = n->p.Find("factory"); f && f->IsObject())
+                    int limit = 16384;
+                    const json::Value* f = n->p.Find("factory");
+                    if (f && f->IsObject()) {
                         if (const json::Value* fn = f->Find("name"); fn && fn->IsString())
                             name = fn->string;
-
+                        if (const auto* max = f->Find("max_children_size"); max && max->IsNumber())
+                            limit = static_cast<int>(std::clamp(max->number, 0.0, 16384.0));
+                    }
+                    if (const auto* max = n->p.Find("max_children_size"); max && max->IsNumber())
+                        limit = std::min(limit, static_cast<int>(std::clamp(max->number, 0.0, 16384.0)));
+                    const auto compile = [&](const FactoryControl& entry) -> std::shared_ptr<Node> {
+                        if (entry.second) return entry.second;
+                        if (entry.deferred && services.factoryTemplate)
+                            return services.factoryTemplate(*entry.deferred);
+                        return {};
+                    };
+                    int generated = 0;
                     bool expanded = false;
                     if (const json::Value* count = n->bag.Find("#collection_length");
                         count && count->IsNumber() && node.factoryControls.size() == 1) {
                         const std::string c = n->Str("collection_name");
-                        const int total = std::clamp(static_cast<int>(count->number), 0, 1000);
+                        const int total = static_cast<int>(std::clamp(count->number, 0.0, static_cast<double>(limit)));
                         expanded = true;
                         for (int i = 0; i < total; i++) {
                             std::vector<Collection> inner = collections;
@@ -479,10 +612,14 @@ namespace perlin::ui {
                                 inner.back().index = i;
                             else if (!c.empty())
                                 inner.push_back({c, i});
-                            auto kid = Instantiate(*node.factoryControls.front().second, inner, factoryVars,
-                                                   n->layer, n->alpha, propagate);
-                            if (kid)
+                            auto tmpl = compile(node.factoryControls.front());
+                            if (!tmpl) break;
+                            auto kid = Instantiate(*tmpl, inner, factoryVars,
+                                                   n->layer, n->alpha, propagate, n->enabled, parentVisible && n->visible);
+                            if (kid) {
                                 kid->fromFactory = true;
+                                ++generated;
+                            }
                             addKid(std::move(kid));
                         }
                     }
@@ -490,47 +627,73 @@ namespace perlin::ui {
                         expanded = true;
                         int index = 0;
                         for (const json::Value& id : ids->array) {
+                            if (generated >= limit) break;
                             if (id.IsString())
                                 for (const auto& entry : node.factoryControls)
                                     if (entry.first == id.string) {
                                         std::vector<Collection> inner = collections;
                                         if (const std::string c = n->Str("collection_name"); !c.empty())
                                             inner.push_back({c, index});
-                                        auto kid = Instantiate(*entry.second, inner, factoryVars, n->layer,
-                                                               n->alpha, propagate);
-                                        if (kid)
+                                        auto tmpl = compile(entry);
+                                        if (!tmpl) break;
+                                        auto kid = Instantiate(*tmpl, inner, factoryVars, n->layer,
+                                                               n->alpha, propagate, n->enabled, parentVisible && n->visible);
+                                        if (kid) {
                                             kid->fromFactory = true;
+                                            ++generated;
+                                        }
                                         addKid(std::move(kid));
+                                        break;
                                     }
                             index++;
                         }
                     }
                     if (!expanded)
-                    for (const FactoryItem& item : data.Factory(name))
-                        for (const auto& entry : node.factoryControls)
-                            if (entry.first == item.id) {
-                                std::vector<Collection> inner = collections;
-                                if (!item.collection.empty())
-                                    inner.push_back({item.collection, item.index});
-                                auto kid = Instantiate(*entry.second, inner, &item.vars, n->layer, n->alpha,
-                                                       propagate);
-                                if (kid)
-                                    kid->fromFactory = true;
-                                addKid(std::move(kid));
-                            }
+                        for (const FactoryItem& item : data.Factory(name)) {
+                            if (generated >= limit) break;
+                            for (const auto& entry : node.factoryControls)
+                                if (entry.first == item.id) {
+                                    std::vector<Collection> inner = collections;
+                                    if (!item.collection.empty())
+                                        inner.push_back({item.collection, item.index, item.identity, item.age});
+                                    Vars combined = vars ? *vars : Vars{};
+                                    for (const auto& [key, val] : item.vars)
+                                        combined.insert_or_assign(key, val);
+                                    auto tmpl = compile(entry);
+                                    if (!tmpl) break;
+                                    auto kid = Instantiate(*tmpl, inner, &combined, n->layer, n->alpha,
+                                                           propagate, n->enabled, parentVisible && n->visible,
+                                                           name == "chat_item_factory" ? "chat_grid_item" : nullptr);
+                                    if (kid) {
+                                        kid->fromFactory = true;
+                                        ++generated;
+                                    }
+                                    addKid(std::move(kid));
+                                    break;
+                                }
+                        }
                 }
-                return n;
+                return finish();
             }
 
-            void Measure(LNode& n, float pw, float ph, float fillW, float fillH, float sibW, float sibH) {
+            void Measure(LNode& n, float pw, float ph, float fillW, float fillH, float sibW, float sibH, bool viewport = false) {
+                const std::array<float, 7> inputs{pw, ph, fillW, fillH, sibW, sibH, viewport ? 1.0f : 0.0f};
+                if (n.measured && std::equal(inputs.begin(), inputs.end(), n.measureInputs.begin(),
+                    [](float a, float b) { return a == b || (std::isnan(a) && std::isnan(b)); })) return;
+                n.measured = true;
+                n.measureInputs = inputs;
                 n.dependsW = n.dependsH = false;
                 const bool isStack = n.type == "stack_panel";
                 const bool isGrid = n.type == "grid";
 
                 Dim wd, hd;
                 SizeSpecs(n, wd, hd);
-                n.dependsW = UsesParent(wd);
-                n.dependsH = UsesParent(hd);
+                if (viewport) {
+                    wd = {{Term::Px, pw, 1}};
+                    hd = {{Term::Px, ph, 1}};
+                }
+                n.dependsW = UsesParent(wd) || UsesKind(wd, Term::Default);
+                n.dependsH = UsesParent(hd) || UsesKind(hd, Term::Default);
 
                 float intrinsicW = kUnknown, intrinsicH = kUnknown;
                 Intrinsic(n, pw, wd, intrinsicW, intrinsicH);
@@ -541,26 +704,26 @@ namespace perlin::ui {
                     cw.parent = pw;
                     ch.parent = ph;
 
-                    cw.parentX = ch.parentX = pw;
-                    cw.parentY = ch.parentY = ph;
+                    cw.parentX = ch.parentX = w;
+                    cw.parentY = ch.parentY = h;
                     cw.fill = fillW;
                     ch.fill = fillH;
                     cw.sibling = sibW;
                     ch.sibling = sibH;
                     cw.intrinsic = intrinsicW;
                     ch.intrinsic = intrinsicH;
-                    if (!Known(w))
-                        EvalDim(wd, cw, w);
-                    if (!Known(h))
-                        EvalDim(hd, ch, h);
-                    if (!Known(w))
-                        EvalDim(wd, cw, w);
-                    if (!Known(h))
-                        EvalDim(hd, ch, h);
+                    cw.defaultValue = pw;
+                    ch.defaultValue = ph;
+                    for (int pass = 0; pass < 2; ++pass) {
+                        cw.parentX = w; cw.parentY = h;
+                        if (!Known(w)) EvalDim(wd, cw, w);
+                        ch.parentX = w; ch.parentY = h;
+                        if (!Known(h)) EvalDim(hd, ch, h);
+                    }
                 };
                 resolve();
 
-                ClampSize(n, pw, ph, w, h);
+                if (!viewport) ClampSize(n, pw, ph, w, h);
                 const bool wKnown0 = Known(w), hKnown0 = Known(h);
                 const float w0 = w, h0 = h;
 
@@ -618,38 +781,32 @@ namespace perlin::ui {
                     DimContext cw, ch;
                     cw.parent = pw;
                     ch.parent = ph;
-                    cw.parentX = ch.parentX = pw;
-                    cw.parentY = ch.parentY = ph;
+                    cw.parentX = ch.parentX = w;
+                    cw.parentY = ch.parentY = h;
                     cw.fill = fillW;
                     ch.fill = fillH;
                     cw.sibling = sibW;
                     ch.sibling = sibH;
                     cw.intrinsic = intrinsicW;
                     ch.intrinsic = intrinsicH;
+                    cw.defaultValue = pw;
+                    ch.defaultValue = ph;
                     cw.childrenMax = maxW;
                     ch.childrenMax = maxH;
 
                     cw.children = sumW;
                     ch.children = sumH;
-                    if (!Known(w) || needsChildrenW) {
-                        float t = kUnknown;
-                        if (EvalDim(wd, cw, t))
-                            w = t;
-                    }
-                    if (!Known(h) || needsChildrenH) {
-                        float t = kUnknown;
-                        if (EvalDim(hd, ch, t))
-                            h = t;
-                    }
-                    if (!Known(w)) {
-                        float t = kUnknown;
-                        if (EvalDim(wd, cw, t))
-                            w = t;
-                    }
-                    if (!Known(h)) {
-                        float t = kUnknown;
-                        if (EvalDim(hd, ch, t))
-                            h = t;
+                    for (int pass = 0; pass < 2; ++pass) {
+                        cw.parentX = w; cw.parentY = h;
+                        if (!Known(w) || needsChildrenW) {
+                            float t = kUnknown;
+                            if (EvalDim(wd, cw, t)) w = t;
+                        }
+                        ch.parentX = w; ch.parentY = h;
+                        if (!Known(h) || needsChildrenH) {
+                            float t = kUnknown;
+                            if (EvalDim(hd, ch, t)) h = t;
+                        }
                     }
                 }
                 if (!Known(w))
@@ -660,9 +817,9 @@ namespace perlin::ui {
                     w = std::max(w, sibW);
                 if (inheritH && Known(sibH))
                     h = std::max(h, sibH);
-                ClampSize(n, pw, ph, w, h);
-                n.w = w;
-                n.h = h;
+                if (!viewport) ClampSize(n, pw, ph, w, h);
+                n.w = std::isfinite(w) ? std::max(0.0f, w) : 0.0f;
+                n.h = std::isfinite(h) ? std::max(0.0f, h) : 0.0f;
 
                 {
                     bool redo = false;
@@ -691,6 +848,7 @@ namespace perlin::ui {
                     float cursor = 0;
                     for (LNode* k : live) {
                         float ox = 0, oy = 0;
+                        Offset(*k, n.w, n.h, ox, oy);
                         if (vertical) {
                             float cx = 0, cy = 0;
                             if (childAnchors)
@@ -723,10 +881,88 @@ namespace perlin::ui {
                 }
             }
 
+            void FitScrollbars(LNode& n) {
+                if (!n.visible) return;
+                if (n.type == "scroll_view") {
+                    const std::string vpName = n.Str("scroll_view_port", n.Str("scrolling_view_port", "scrolling_view_port"));
+                    const std::string contentName = n.Str("scroll_content", n.Str("scrolling_content", "scrolling_content"));
+                    const std::string trackName = n.Str("scrollbar_track", "scrollbar_track");
+                    const std::string boxName = n.Str("scrollbar_box", "scrollbar_box");
+                    LNode *viewport = nullptr, *track = nullptr, *thumb = nullptr;
+                    const auto find = [&](const auto& self, LNode& parent) -> void {
+                        for (auto& child : parent.kids) {
+                            if (!child->visible || child->type == "scroll_view") continue;
+                            if (!viewport && child->id == vpName) viewport = child.get();
+                            if (!track && (child->id == trackName || child->type == "scroll_track")) track = child.get();
+                            if (!thumb && (child->id == boxName || child->type == "scrollbar_box")) thumb = child.get();
+                            self(self, *child);
+                        }
+                    };
+                    find(find, n);
+                    if (viewport && track && thumb && viewport->h > 0 && track->h > 0 && thumb->w > 0) {
+                        float content = 0;
+                        bool named = false;
+                        for (const auto& child : viewport->kids) {
+                            if (!child->visible) continue;
+                            if (child->id == contentName) { if (!named) content = 0; named = true; }
+                            else if (named) continue;
+                            content = std::max(content, child->ay + child->h - viewport->ay);
+                        }
+                        const float range = std::max(0.0f, content - viewport->h);
+                        const float fraction = content > viewport->h ? viewport->h / content : 1.0f;
+                        const float height = std::clamp(track->h * fraction, std::min(8.0f, track->h), track->h);
+                        const float travel = std::max(0.0f, track->h - height);
+                        const float offset = range > 0 ? std::clamp(services.scrollOffset / range, 0.0f, 1.0f) * travel : 0.0f;
+                        const float width = thumb->w, x = thumb->ax;
+                        Measure(*thumb, width, height, kUnknown, kUnknown, kUnknown, kUnknown, true);
+                        Place(*thumb, x, track->ay + offset);
+                        thumb->scrollTrackTop = track->ay;
+                        thumb->scrollTrackHeight = track->h;
+                        thumb->scrollMax = range;
+                    }
+                }
+                for (auto& child : n.kids) FitScrollbars(*child);
+            }
+
         private:
             const UiData& data;
             const UiServices& services;
-            std::unordered_map<std::string, LNode*> byName;
+            std::unordered_map<std::string, std::pair<int,int>> imageSizes;
+            struct NameScope {
+                NameScope* parent = nullptr;
+                const LNode* owner = nullptr;
+                std::unordered_map<std::string, const LNode*> names, direct;
+            };
+            struct ScopeGuard {
+                NameScope*& current;
+                NameScope* previous;
+                ScopeGuard(NameScope*& current, NameScope& next) : current(current), previous(current) { current = &next; }
+                ~ScopeGuard() { current = previous; }
+            };
+            NameScope* activeScope = nullptr;
+
+            static std::string ControlName(std::string control) {
+                const auto first = control.find_first_not_of(" ('\"\t");
+                if (first == std::string::npos) return {};
+                const auto last = control.find_last_not_of(" )'\"\t");
+                return control.substr(first, last - first + 1);
+            }
+            const LNode* FindControl(const std::string& name, bool siblingOnly) const {
+                if (siblingOnly) {
+                    const auto* scope = activeScope ? activeScope->parent : nullptr;
+                    if (!scope) return nullptr;
+                    if (scope->owner && scope->owner->id == name) return scope->owner;
+                    if (const auto it = scope->direct.find(name); it != scope->direct.end()) return it->second;
+                    // Sibling scope includes descendants of the neighboring controls,
+                    // but must not escape to an unrelated factory row or ancestor.
+                    if (const auto it = scope->names.find(name); it != scope->names.end()) return it->second;
+                    return nullptr;
+                }
+                for (const NameScope* scope = activeScope; scope; scope = scope->parent)
+                    if (auto it = scope->names.find(name); it != scope->names.end())
+                        return it->second;
+                return nullptr;
+            }
 
             void WrapFinal(LNode& n) {
                 const float scale = FontScale(n);
@@ -756,6 +992,22 @@ namespace perlin::ui {
                 if (name[0] == '#') {
                     if (const json::Value* v = n.bag.Find(name)) {
                         out = *v;
+                        return true;
+                    }
+                    if (n.rawChatIndex >= 0 && (name == "#text" || name == "#chat_text") &&
+                        data.CollectionValue("chat_text_grid", n.rawChatIndex, "#chat_text", out)) return true;
+                    // View bindings can read native properties, not only explicitly bound values.
+                    if (name == "#index" && n.index >= 0) { out = json::Value(n.index); return true; }
+                    if (name == "#collection_name" && !n.collection.empty()) { out = json::Value(n.collection); return true; }
+                    if (name == "#visible") { out = json::Value(n.visible); return true; }
+                    if (name == "#enabled") { out = json::Value(n.enabled); return true; }
+                    if (const auto* value = n.p.Find(name.substr(1)); value && !value->IsNull()) {
+                        out = *value;
+                        return true;
+                    }
+                    if (const auto* value = n.src->props.Find(name.substr(1)); value && !value->IsNull() &&
+                        !(value->IsString() && !value->string.empty() && value->string[0] == '#')) {
+                        out = *value;
                         return true;
                     }
                     return data.Global(name, out);
@@ -798,58 +1050,111 @@ namespace perlin::ui {
                 return v;
             }
 
-            void ApplyBindings(LNode& n, const std::vector<Collection>& collections) {
-                byName[n.id] = &n;
-
+            void ApplyBindings(LNode& n, const std::vector<Collection>& collections, const Vars* vars, bool parentVisible) {
                 if (const json::Value* bag = n.src->props.Find("property_bag"); bag && bag->IsObject())
                     for (const auto& member : bag->object)
                         if (!n.bag.Find(member.first))
-                            n.bag.Set(member.first, member.second);
-                for (const json::Value& b : n.src->bindings) {
-                    if (!b.IsObject())
-                        continue;
+                            n.bag.Set(member.first, ResolveValue(n, member.second, vars));
+                // Visibility-driving and unconditional bindings are evaluated first.
+                // This makes conditional reads independent of their declaration order.
+                bool hasGated = false;
+                for (int pass = 0; pass == 0 || (pass == 1 && hasGated); ++pass) {
+                for (size_t bi = 0; bi < n.src->bindings.size(); ++bi) {
+                    const auto& b = n.src->bindings[bi];
+                    if (!b.IsObject() || (b.Find("ignored") && Truthy(*b.Find("ignored")))) continue;
+                    const std::string condition = b.Find("binding_condition") ? b.Find("binding_condition")->StringOr("always") : "always";
+                    if (condition == "none") continue;
+                    const bool gated = condition == "visible" || condition == "always_when_visible" || condition == "visibility_changed";
+                    if (gated) hasGated = true;
+                    if (gated != (pass == 1)) continue;
+                    bool visible = parentVisible;
+                    if (gated || condition == "once") {
+                        if (const auto* v = n.bag.Find("#visible")) visible = visible && Truthy(*v);
+                        else if (const auto* v = n.src->props.Find("visible")) {
+                            const auto resolved = Resolve(n, *v, vars);
+                            visible = visible && (resolved.IsNull() || Truthy(resolved) || (resolved.IsString() && resolved.string.empty()));
+                        }
+                    }
+                    AnimHost::BindingRec* rec = nullptr;
+                    if ((gated || condition == "once") && services.anim) {
+                        auto& state = services.anim->bindingRecs;
+                        const std::string key = n.instanceKey + "|binding:" + std::to_string(bi);
+                        if (state.size() < 131072 || state.contains(key)) {
+                            rec = &state[key];
+                            if (rec->seen != services.anim->epoch) {
+                                rec->previousVisible = rec->seen + 1 == services.anim->epoch && rec->visible;
+                                rec->seen = services.anim->epoch;
+                            }
+                            rec->visible = visible;
+                        }
+                    }
+                    const auto apply = [&](const std::string& target, json::Value value) {
+                        if (rec) { rec->value = value; rec->hasValue = true; rec->updated = services.anim->epoch; }
+                        n.bag.Set(target, std::move(value));
+                    };
+                    const auto skip = [&](const std::string& target) {
+                        bool blocked = condition == "always_when_visible" && !visible;
+                        if (rec) {
+                            if (condition == "once") blocked = rec->hasValue;
+                            else if (condition == "visible") blocked = !visible || (rec->previousVisible && rec->hasValue);
+                            else if (condition == "visibility_changed") blocked = visible == rec->previousVisible && rec->hasValue;
+                            if (blocked && rec->hasValue) n.bag.Set(target, rec->value);
+                        } else if (condition == "visible") blocked = !visible;
+                        return blocked;
+                    };
                     const std::string type =
                         b.Find("binding_type") ? b.Find("binding_type")->StringOr("global") : "global";
 
-                    if (type == "collection_details" || type == "none")
+                    if (type == "none") continue;
+                    if (type == "collection_details") {
+                        const auto* name = b.Find("binding_collection_name");
+                        const std::string wanted = name ? name->StringOr(n.collection) : n.collection;
+                        for (auto it = collections.rbegin(); it != collections.rend(); ++it) {
+                            if (it->name != wanted) continue;
+                            const auto* prefix = b.Find("binding_collection_prefix");
+                            n.bag.Set("#collection_name", json::Value(it->name));
+                            n.bag.Set("#index", json::Value(it->index));
+                            n.bag.Set("#collection_prefix", prefix ? *prefix : json::Value(""));
+                            break;
+                        }
                         continue;
+                    }
                     if (type == "view") {
                         const json::Value* expr = b.Find("source_property_name");
                         const json::Value* target = b.Find("target_property_name");
                         if (!expr || !expr->IsString() || !target || !target->IsString())
                             continue;
+                        if (skip(target->string)) continue;
                         const LNode* source = &n;
                         if (const json::Value* sc = b.Find("source_control_name");
                             sc && sc->IsString() && !sc->string.empty()) {
 
-                            std::string control = sc->string;
-                            while (!control.empty() && (control.front() == '(' || control.front() == '\'' ||
-                                                        control.front() == ' '))
-                                control.erase(0, 1);
-                            while (!control.empty() &&
-                                   (control.back() == ')' || control.back() == '\'' || control.back() == ' '))
-                                control.pop_back();
-                            auto it = byName.find(control);
-                            if (it != byName.end())
-                                source = it->second;
+                            const std::string control = ControlName(sc->string);
+                            if (control != n.id) {
+                                source = FindControl(control, b.Find("resolve_sibling_scope") && Truthy(*b.Find("resolve_sibling_scope")));
+                                if (!source) continue;
+                            }
                         }
                         json::Value result;
                         std::string text = expr->string;
                         if (!IsExpression(text) && !text.empty() && text[0] == '#') {
-                            Lookup(*source, text, nullptr, result);
+                            if (!Lookup(*source, text, vars, result)) continue;
+                        } else if (!IsExpression(text) && !text.empty() && text[0] == '$') {
+                            if (!Lookup(*source, text, vars, result)) continue;
                         } else {
                             ExprEnv env;
                             env.binding = [&](const std::string& name, json::Value& out) {
-                                return Lookup(*source, name, nullptr, out);
+                                return Lookup(*source, name, vars, out);
                             };
-                            EvalExpression(text, env, result);
+                            env.variable = [&](const std::string& name, json::Value& out) { return Lookup(*source, name, vars, out); };
+                            if (!EvalExpression(text, env, result)) continue;
                         }
 
                         if (result.IsString() && result.string.size() > 1 && result.string[0] == '#' &&
                             result.string != target->string)
                             if (const json::Value* named = n.bag.Find(result.string))
                                 result = *named;
-                        n.bag.Set(target->string, result);
+                        apply(target->string, std::move(result));
                         continue;
                     }
                     const json::Value* nameJson = b.Find("binding_name");
@@ -859,6 +1164,7 @@ namespace perlin::ui {
                     std::string target = name;
                     if (const json::Value* o = b.Find("binding_name_override"); o && o->IsString())
                         target = o->string;
+                    if (skip(target)) continue;
                     json::Value value;
                     bool have = false;
 
@@ -879,8 +1185,9 @@ namespace perlin::ui {
                         env.binding = [&](const std::string& nm, json::Value& out) {
                             if (row >= 0 && data.CollectionValue(rowCollection, row, nm, out))
                                 return true;
-                            return Lookup(n, nm, nullptr, out);
+                            return Lookup(n, nm, vars, out);
                         };
+                        env.variable = [&](const std::string& nm, json::Value& out) { return Lookup(n, nm, vars, out); };
                         have = EvalExpression(name, env, value);
 
                         if (have && value.IsString() && value.string.size() > 1 && value.string[0] == '#') {
@@ -900,23 +1207,58 @@ namespace perlin::ui {
                         have = data.Global(name, value);
                     }
                     if (have)
-                        n.bag.Set(target, std::move(value));
+                        apply(target, std::move(value));
                     else if (target == "#visible")
                         n.bag.Set(target, json::Value(false));
                 }
+                }
             }
 
-            void ResolveProps(LNode& n, const Vars* vars) {
-                for (const auto& member : n.src->props.object) {
-                    const std::string& key = member.first;
-                    if (key == "controls" || key == "bindings" || key == "anims")
-                        continue;
-                    const json::Value& v = member.second;
-                    if (v.IsString() && !v.string.empty() &&
-                        (v.string[0] == '#' || v.string[0] == '$' || IsExpression(v.string)))
-                        n.p.Set(key, Resolve(n, v, vars));
-                    else
-                        n.p.Set(key, v);
+            json::Value ResolveValue(const LNode& n, const json::Value& v, const Vars* vars) const {
+                if (v.IsArray()) {
+                    auto out = json::Value::MakeArray();
+                    out.array.reserve(v.array.size());
+                    for (const auto& element : v.array) out.array.push_back(ResolveValue(n, element, vars));
+                    return out;
+                }
+                return Resolve(n, v, vars);
+            }
+            static bool Dynamic(const json::Value& v) {
+                if (v.IsString()) return !v.string.empty() &&
+                    (v.string[0] == '#' || v.string[0] == '$' || IsExpression(v.string));
+                if (v.IsArray()) return std::ranges::any_of(v.array, [](const auto& e) { return Dynamic(e); });
+                return false;
+            }
+            void ResolveProps(LNode& n, const Vars* vars, bool dynamicOnly = false) {
+                if (!dynamicOnly) n.p.object.reserve(n.src->props.object.size());
+                for (const auto& [key, v] : n.src->props.object) {
+                    if (key == "controls" || key == "bindings" || key == "anims") continue;
+                    // On the second dependency pass only dynamic properties need refreshing.
+                    const bool dynamic = Dynamic(v);
+                    if (dynamicOnly && !dynamic) continue;
+                    auto resolved = dynamic ? ResolveValue(n, v, vars) : v;
+                    if (dynamicOnly) n.p.Set(key, std::move(resolved));
+                    else n.p.object.emplace_back(key, std::move(resolved));
+                }
+                // A view/collection binding may supply a property absent from the original JSON.
+                for (const auto& [key, value] : n.bag.object) {
+                    if (key.size() < 2 || key[0] != '#' || value.IsNull()) continue;
+                    const std::string prop = key.substr(1);
+                    // #text is also used as a scratch binding by chat cards. Do not
+                    // overwrite an explicitly different bound text expression.
+                    if (prop == "text") {
+                        const auto* declared = n.src->props.Find("text");
+                        if (declared && declared->IsString() && declared->string != "#text" && Dynamic(*declared)) continue;
+                    }
+                    if (prop == "texture" || prop == "texture_file_system" || prop == "uv" || prop == "uv_size" ||
+                        prop == "color" || prop == "size" || prop == "max_size" || prop == "min_size" ||
+                        prop == "enabled" || prop == "keep_ratio" || prop == "fill" || prop == "grayscale" ||
+                        prop == "bilinear" || prop == "allow_debug_missing_texture" || prop == "text" ||
+                        prop == "layer" || prop == "visible" ||
+                        prop == "anchor_from" || prop == "anchor_to" || prop == "clip_ratio" ||
+                        prop == "font_scale_factor" || prop == "font_size" || prop == "text_alignment" ||
+                        prop == "shadow" || prop == "line_padding" || prop == "locked_color" || prop == "locked_alpha")
+                        n.p.Set(prop, value);
                 }
             }
 
@@ -927,7 +1269,7 @@ namespace perlin::ui {
                     text = t->string;
                 else if (t && t->IsNumber())
                     text = t->Dump();
-                if (t && t->IsNull()) {
+                if (!t || t->IsNull()) {
                     json::Value b;
 
                     if (Lookup(n, "#text", vars, b))
@@ -940,195 +1282,221 @@ namespace perlin::ui {
             }
 
             void RunAnimation(const std::string& ref, const std::string& ns, const std::string& key, LNode* n,
-                              std::unordered_map<std::string, json::Value>& out) {
+                              std::unordered_map<std::string, json::Value>& out, const Vars* vars = nullptr,
+                              const json::Value* inlineHead = nullptr) {
                 AnimHost* host = services.anim;
-                if (!host || !services.animDef || ref.empty())
-                    return;
+                if (!host || (!inlineHead && (!services.animDef || ref.empty()))) return;
                 struct Step {
                     json::Value def;
                     double duration = 0;
+                    std::shared_ptr<const AsepriteAnimation> sprite;
                 };
                 std::vector<Step> chain;
                 std::unordered_map<std::string, size_t> visited;
                 size_t loopStart = SIZE_MAX;
-                std::string cur = ref;
-                while (!cur.empty() && chain.size() < 64) {
-                    const auto hit = visited.find(cur);
-                    if (hit != visited.end()) {
-                        loopStart = hit->second;
-                        break;
+                std::string cur = ref, currentNs = ns;
+                json::Value inlineDef = inlineHead ? *inlineHead : json::Value();
+                while ((!cur.empty() || inlineDef.IsObject()) && chain.size() < 64) {
+                    if (!cur.empty()) {
+                        const auto hit = visited.find(cur);
+                        if (hit != visited.end()) { loopStart = hit->second; break; }
+                        visited[cur] = chain.size();
                     }
-                    json::Value def = services.animDef(cur, ns);
-                    if (!def.IsObject())
-                        break;
-                    visited[cur] = chain.size();
+                    json::Value def = inlineDef.IsObject() ? std::move(inlineDef) :
+                        services.animDef ? services.animDef(cur, currentNs) : json::Value();
+                    inlineDef = {};
+                    if (vars) def = Substitute(def, *vars);
+                    if (!def.IsObject()) break;
                     Step s;
-                    s.duration =
-                        std::max(0.0, def.Find("duration") ? def.Find("duration")->NumberOr(0) : 0.0);
-                    const json::Value* next = def.Find("next");
+                    const std::string type = def.Find("anim_type") ? def.Find("anim_type")->StringOr("") : "";
+                    if (type.empty()) break;
+                    s.duration = std::clamp(def.Find("duration") ? def.Find("duration")->NumberOr(0) : 0.0, 0.0, 86400.0);
+                    if (type == "aseprite_flip_book" && n && services.textureAnimation) {
+                        s.sprite = services.textureAnimation(n->Str("texture"));
+                        if (s.sprite) s.duration = s.sprite->duration;
+                    } else if (type == "flip_book" && s.duration <= 0) {
+                        const double fps = std::clamp(def.Find("fps") ? def.Find("fps")->NumberOr(1) : 1.0, 0.01, 1000.0);
+                        const double frames = std::clamp(def.Find("frame_count") ? def.Find("frame_count")->NumberOr(1) : 1.0, 1.0, 16384.0);
+                        s.duration = frames / fps;
+                    }
+                    if ((type == "flip_book" || type == "aseprite_flip_book") && def.Find("reversible") && Truthy(*def.Find("reversible"))) s.duration *= 2;
+                    if (const auto dot = cur.find('.'); dot != std::string::npos)
+                        currentNs = cur.substr(cur.starts_with('@') ? 1 : 0, dot - (cur.starts_with('@') ? 1 : 0));
+                    const auto* next = def.Find("next");
+                    cur = next && next->IsString() ? next->string : std::string();
+                    if (next && next->IsObject()) inlineDef = *next;
+                    const bool loop = (type == "aseprite_flip_book" || type == "flip_book") &&
+                                      (!def.Find("looping") || Truthy(*def.Find("looping")));
+                    if (cur.empty() && !inlineDef.IsObject() && loop && s.duration > 0) loopStart = chain.size();
                     s.def = std::move(def);
                     chain.push_back(std::move(s));
-                    cur = next && next->IsString() ? next->string : std::string();
                 }
-                if (chain.empty())
-                    return;
-
+                if (chain.empty()) return;
                 auto& rec = host->recs[key];
-                if (rec.seen == 0 && !rec.finished)
-                    rec.start = host->now;
+                if (rec.seen == 0 || rec.step >= chain.size()) {
+                    rec = AnimHost::Rec{};
+                    rec.start = rec.lastTick = rec.activation = host->now - (n ? std::max(0.0, n->initialAnimationAge) : 0.0);
+                }
                 rec.seen = host->epoch;
-
-                double start = rec.start;
-                const json::Value& first = chain.front().def;
-                if (const json::Value* pe = first.Find("play_event"); pe && pe->IsString() && !pe->string.empty()) {
-                    const auto ev = host->events.find(pe->string);
-                    if (ev == host->events.end())
-                        return;
-                    start = std::max(start, ev->second);
-                }
-                if (const json::Value* rn = first.Find("animation_reset_name");
-                    rn && rn->IsString() && !rn->string.empty()) {
-                    const auto ev = host->events.find(rn->string);
-                    if (ev != host->events.end() && ev->second > start)
-                        start = ev->second;
-                }
-                double elapsed = std::max(0.0, host->now - start);
-                if (loopStart != SIZE_MAX) {
-                    double pre = 0, loop = 0;
-                    for (size_t i = 0; i < chain.size(); i++)
-                        (i < loopStart ? pre : loop) += chain[i].duration;
-                    if (loop > 1e-4 && elapsed > pre)
-                        elapsed = pre + std::fmod(elapsed - pre, loop);
-                    else if (loop <= 1e-4)
-                        elapsed = pre;
-                }
-
-                auto currentOf = [&](const std::string& type) -> json::Value {
-                    if (n) {
-                        if (type == "alpha")
-                            return json::Value(1.0);
-                        if (type == "offset" || type == "size" || type == "uv") {
-                            if (const json::Value* v = n->p.Find(type); v && v->IsArray())
-                                return *v;
-                        }
-                    }
-                    json::Value z = json::Value::MakeArray();
-                    z.Push(json::Value(0.0));
-                    z.Push(json::Value(0.0));
-                    return type == "alpha" || type == "clip" ? json::Value(0.0) : z;
+                double delta = std::max(0.0, host->now - rec.lastTick);
+                rec.lastTick = host->now;
+                auto eventSerial = [&](const std::string& name) -> uint64_t {
+                    const auto it = host->eventSerials.find(name);
+                    return it == host->eventSerials.end() ? 0 : it->second;
                 };
-                bool active = false, finished = true;
-                for (size_t i = 0; i < chain.size(); i++) {
-                    const json::Value& def = chain[i].def;
-                    const std::string type =
-                        def.Find("anim_type") ? def.Find("anim_type")->StringOr("") : std::string();
-                    const double d = chain[i].duration;
-                    const bool current = elapsed < d || (d <= 0 && i + 1 == chain.size() && false);
-                    double t = d > 0 ? std::min(1.0, elapsed / d) : 1.0;
-                    if (type == "flip_book") {
-                        const double fps = def.Find("fps") ? def.Find("fps")->NumberOr(1) : 1.0;
-                        const int frames = std::max(
-                            1, static_cast<int>(def.Find("frame_count") ? def.Find("frame_count")->NumberOr(1)
-                                                                        : 1));
-                        int frame =
-                            static_cast<int>(std::floor(std::min(elapsed, d > 0 ? d : elapsed) * fps));
-                        frame = std::clamp(frame, 0, frames - 1);
-                        json::Value uv = json::Value::MakeArray();
-                        double ix = 0, iy = 0, sx = 0, sy = 0;
-                        if (const json::Value* iu = def.Find("initial_uv");
-                            iu && iu->IsArray() && iu->array.size() >= 2) {
-                            ix = iu->array[0].NumberOr(0);
-                            iy = iu->array[1].NumberOr(0);
+                auto str = [](const json::Value& v, const char* field) {
+                    const auto* x = v.Find(field); return x ? x->StringOr("") : std::string();
+                };
+                const auto& head = chain.front().def;
+                const auto& activeDef = chain[rec.step].def;
+                const std::string resetName = n ? n->Str("animation_reset_name") : std::string();
+                const auto reset = std::max(eventSerial(resetName), std::max(eventSerial(str(head,"animation_reset_name")), eventSerial(str(activeDef,"reset_event"))));
+                if (reset > rec.resetSerial && (!head.Find("resettable") || Truthy(*head.Find("resettable")))) {
+                    rec.resetSerial = reset;
+                    rec.step = 0; rec.stepElapsed = 0; rec.started = rec.finished = false;
+                    rec.written.clear(); rec.initial.clear(); rec.destroyName.clear();
+                    rec.activation = host->now; delta = 0;
+                }
+                // Repeated play events can restart a completed head. An event with the
+                // same timestamp still has its own serial (e.g. two button presses).
+                const std::string headPlay = str(head, "play_event");
+                const auto play = eventSerial(headPlay);
+                if (rec.started && play > rec.playSerial && (!head.Find("resettable") || Truthy(*head.Find("resettable")))) {
+                    rec.step = 0; rec.stepElapsed = 0; rec.started = rec.finished = false;
+                    rec.written.clear(); rec.initial.clear(); rec.activation = host->now; delta = 0;
+                    rec.transitionEvent.clear();
+                }
+                auto currentOf = [&](const std::string& type) -> json::Value {
+                    if (const auto it = rec.written.find(type); it != rec.written.end()) return it->second;
+                    if (n) {
+                        const auto* v = n->Get(type == "clip" ? "clip_ratio" : type.c_str());
+                        if (v && (v->IsArray() || v->IsNumber())) return *v;
+                    }
+                    if (type == "alpha") return json::Value(1.0);
+                    if (type == "clip") return json::Value(0.0);
+                    auto z = json::Value::MakeArray();
+                    const size_t count = type == "color" ? 4 : 2;
+                    for (size_t i=0;i<count;++i) z.Push(json::Value(type == "color" ? 1.0 : 0.0));
+                    return z;
+                };
+                for (int transitions = 0; !rec.finished && transitions < 64; ++transitions) {
+                    const auto& step = chain[rec.step];
+                    const auto& def = step.def;
+                    const std::string type = str(def, "anim_type");
+                    const std::string gate = str(def, "play_event");
+                    if (!rec.started) {
+                        if (!gate.empty()) {
+                            const uint64_t serial = eventSerial(gate);
+                            if (serial <= rec.playSerial) break;
+                            const double eventTime = host->events.at(gate);
+                            // Initial screen entry may have been dispatched before the
+                            // first evaluation; later chain links cannot use stale events.
+                            if (rec.step != 0 && eventTime < rec.activation) break;
+                            rec.playSerial = serial;
+                            if (gate.starts_with("screen.")) rec.transitionEvent = gate;
+                            delta = std::min(delta, std::max(0.0, host->now - eventTime));
                         }
-                        if (const json::Value* fs = def.Find("frame_step");
-                            fs && fs->IsArray() && fs->array.size() >= 2) {
-                            sx = fs->array[0].NumberOr(0);
-                            sy = fs->array[1].NumberOr(0);
-                        } else if (const json::Value* fs1 = def.Find("frame_step"); fs1 && fs1->IsNumber()) {
-                            sx = fs1->number;
+                        rec.started = true;
+                        rec.initial.clear();
+                        rec.initial[type] = currentOf(type);
+                        const auto startEvent = str(def, "start_event");
+                        if (!startEvent.empty()) host->Fire(startEvent);
+                    }
+                    const double d = step.duration;
+                    const double elapsed = std::min(d, rec.stepElapsed + delta);
+                    double sample = elapsed;
+                    if ((type == "flip_book" || type == "aseprite_flip_book") && def.Find("reversible") && Truthy(*def.Find("reversible")) && d > 0)
+                        sample = elapsed <= d/2 ? elapsed : d-elapsed;
+                    if (type == "aseprite_flip_book" && step.sprite) {
+                        if (const auto* frame = step.sprite->Sample(sample, false)) {
+                            auto uv = json::Value::MakeArray(); uv.Push(json::Value(frame->x)); uv.Push(json::Value(frame->y));
+                            rec.written["uv"] = std::move(uv);
+                            if (n && !n->Get("uv_size")) { auto size = json::Value::MakeArray(); size.Push(json::Value(frame->w)); size.Push(json::Value(frame->h)); rec.written["uv_size"] = std::move(size); }
                         }
-                        uv.Push(json::Value(ix + sx * frame));
-                        uv.Push(json::Value(iy + sy * frame));
-                        out["uv"] = uv;
-                    } else if (type == "alpha" || type == "offset" || type == "size" || type == "uv" ||
-                               type == "color" || type == "clip") {
-                        const json::Value* from = def.Find("from");
-                        const json::Value* to = def.Find("to");
-                        const json::Value fromJson = from ? *from : currentOf(type);
-                        const json::Value toJson = to ? *to : fromJson;
-                        const std::string easing =
-                            def.Find("easing") ? def.Find("easing")->StringOr("linear") : "linear";
-                        out[type] = elapsed >= d ? toJson : LerpJson(fromJson, toJson, Ease(easing, t));
+                    } else if (type == "flip_book") {
+                        const double fps = std::clamp(def.Find("fps") ? def.Find("fps")->NumberOr(1) : 1.0, 0.01, 1000.0);
+                        const int frames = static_cast<int>(std::clamp(def.Find("frame_count") ? def.Find("frame_count")->NumberOr(1) : 1.0, 1.0, 16384.0));
+                        const int frame = static_cast<int>(std::clamp(std::floor(sample * fps), 0.0, static_cast<double>(frames-1)));
+                        double ix=0,iy=0,sx=0,sy=0;
+                        if (const auto* uv=def.Find("initial_uv"); uv && uv->IsArray() && uv->array.size() >= 2) { ix=uv->array[0].NumberOr(0); iy=uv->array[1].NumberOr(0); }
+                        if (const auto* fs=def.Find("frame_step"); fs && fs->IsArray() && fs->array.size() >= 2) { sx=fs->array[0].NumberOr(0); sy=fs->array[1].NumberOr(0); }
+                        else if (const auto* fs=def.Find("frame_step"); fs && fs->IsNumber()) { if (str(def,"orientation")=="vertical") sy=fs->number; else sx=fs->number; }
+                        else if (n) { const auto* uv=n->Get("uv_size"); if (uv && uv->IsArray() && uv->array.size()>=2) { if (str(def,"orientation")=="vertical") sy=uv->array[1].NumberOr(0); else sx=uv->array[0].NumberOr(0); } }
+                        auto uv=json::Value::MakeArray(); uv.Push(json::Value(ix+sx*frame)); uv.Push(json::Value(iy+sy*frame)); rec.written["uv"]=std::move(uv);
+                    } else if (type == "alpha" || type == "offset" || type == "size" || type == "uv" || type == "color" || type == "clip") {
+                        const auto* from=def.Find("from"), *to=def.Find("to");
+                        const auto a=from ? *from : rec.initial[type]; const auto b=to ? *to : a;
+                        auto value = elapsed >= d ? b : LerpJson(a,b,Ease(str(def,"easing"),d>0 ? elapsed/d : 1));
+                        if (type=="alpha" && value.IsNumber() && def.Find("scale_from_starting_alpha") && Truthy(*def.Find("scale_from_starting_alpha"))) value.number *= n ? n->Num("alpha",1) : 1;
+                        rec.written[type] = std::move(value);
                     }
-                    if (elapsed < d) {
-                        active = true;
-                        finished = false;
-                        (void)current;
-                        break;
+                    if (elapsed < d) { rec.stepElapsed = elapsed; host->animating = true; break; }
+                    delta = std::max(0.0, delta - (d - rec.stepElapsed));
+                    const auto end = str(def, "end_event");
+                    if (!end.empty()) host->Fire(end);
+                    const auto* destroy = def.Find("destroy_at_end");
+                    if (destroy && n) {
+                        const std::string name = destroy->IsBool() && destroy->boolean ? n->id : destroy->StringOr("");
+                        // Native destroy_at_end identifies an ancestor, not all rows
+                        // that happen to use the same template name.
+                        for (const auto* scope=activeScope; !name.empty() && scope; scope=scope->parent) {
+                            if (scope->owner && scope->owner->id==name) { rec.destroyName=scope->owner->instanceKey; break; }
+                        }
+                        if (!rec.destroyName.empty()) { host->destroyed.insert(rec.destroyName); rec.finished=true; host->animating=true; break; }
                     }
-                    elapsed -= d;
-                }
-                if (loopStart != SIZE_MAX) {
-                    finished = false;
-                    active = true;
-                }
-                if (active)
-                    host->animating = true;
-                if (finished && !rec.finished) {
-                    rec.finished = true;
-                    const json::Value& last = chain.back().def;
-                    if (const json::Value* de = last.Find("destroy_at_end");
-                        de && de->IsString() && !de->string.empty()) {
-                        rec.destroyName = de->string;
-                        host->destroyed.insert(de->string);
-                    } else if (const json::Value* de2 = last.Find("destroy_at_end");
-                               de2 && de2->IsBool() && de2->boolean && n) {
-                        rec.destroyName = n->id;
-                        host->destroyed.insert(n->id);
+                    if (rec.step+1 < chain.size()) ++rec.step;
+                    else if (loopStart != SIZE_MAX) {
+                        if (loopStart == rec.step && d > 0) {
+                            delta = std::fmod(delta, d);
+                            rec.stepElapsed = 0;
+                            rec.activation = host->now - delta;
+                            continue; // A running loop does not require a new play event.
+                        }
+                        rec.step = loopStart;
                     }
-                    host->animating = true;
+                    else { rec.finished=true; if (def.Find("reset_on_end") && Truthy(*def.Find("reset_on_end"))) rec.written.clear(); break; }
+                    rec.stepElapsed=0; rec.started=false; rec.activation=host->now-delta;
+                    if (transitions==63) host->animating=true;
                 }
-                if (finished) {
-                    const json::Value* roe = chain.back().def.Find("reset_on_end");
-                    if (roe && Truthy(*roe))
-                        out.clear();
-                }
+                for (const auto& [prop,value] : rec.written) out.insert_or_assign(prop,value);
             }
 
-            void ApplyAnimations(LNode& n, const std::string& instanceKey) {
-                if (!services.anim || !services.animDef || !n.src)
-                    return;
-                std::vector<std::string> refs;
-                if (const json::Value* list = n.src->props.Find("anims"); list && list->IsArray())
-                    for (const json::Value& entry : list->array)
-                        if (entry.IsString())
-                            refs.push_back(entry.string);
-
-                for (const auto& member : n.src->props.object) {
-                    if (!member.second.IsString() || member.second.string.empty() ||
-                        member.second.string[0] != '@')
-                        continue;
-                    if (services.animDef(member.second.string, n.src->ns).Find("anim_type"))
-                        refs.push_back(member.second.string);
-                }
+            void ApplyAnimations(LNode& n, const std::string& instanceKey, const Vars* vars) {
+                if (!services.anim || !n.src) return;
+                std::unordered_set<std::string> seen;
                 std::unordered_map<std::string, json::Value> out;
-                for (const std::string& ref : refs)
-                    RunAnimation(ref, n.src->ns, instanceKey + "|" + ref, &n, out);
-                for (auto& [type, value] : out) {
-                    if (type == "clip") {
-                        if (value.IsNumber())
-                            n.bag.Set("#clip_ratio", value);
-                    } else {
-                        n.p.Set(type, value);
+                std::unordered_map<std::string, uint64_t> priorities;
+                auto run = [&](const json::Value& v, const std::string& slot) {
+                    std::string key;
+                    std::unordered_map<std::string, json::Value> changes;
+                    if (v.IsString() && v.string.starts_with('@') && seen.insert(v.string).second) {
+                        key = instanceKey+"|"+v.string;
+                        RunAnimation(v.string,n.src->ns,key,&n,changes,vars);
+                    } else if (v.IsObject() && v.Find("anim_type")) {
+                        key = instanceKey+"|inline:"+slot;
+                        RunAnimation("",n.src->ns,key,&n,changes,vars,&v);
                     }
+                    if (key.empty()) return;
+                    const auto rec = services.anim->recs.find(key);
+                    const auto serial = rec == services.anim->recs.end() ? 0 : rec->second.playSerial;
+                    for (auto& [prop, value] : changes) {
+                        if (serial < priorities[prop]) continue;
+                        priorities[prop] = serial;
+                        out.insert_or_assign(prop, std::move(value));
+                    }
+                };
+                if (const auto* list=n.src->props.Find("anims"); list && list->IsArray())
+                    for (size_t i=0;i<list->array.size();++i) run(list->array[i],"anims:"+std::to_string(i));
+                for (const char* key : {"alpha","offset","size","uv","color","clip_ratio"})
+                    if (const auto* v=n.Get(key)) run(*v,key);
+                for (auto& [type,value]:out) {
+                    if (type=="clip") { if(value.IsNumber()) n.bag.Set("#clip_ratio",value); }
+                    else n.p.Set(type,value);
                 }
             }
 
             std::string AnimKey(const LNode& n) const {
-                std::string key = n.src ? n.src->path : n.id;
-                if (n.index >= 0)
-                    key += "#" + std::to_string(n.index);
-                return key;
+                return n.instanceKey.empty() ? n.id : n.instanceKey;
             }
 
             float AnimatedAlpha(const std::string& reference) const {
@@ -1150,9 +1518,13 @@ namespace perlin::ui {
 
             void GridDimensions(const LNode& n, int& cols, int& rows) const {
                 cols = rows = 1;
+                const auto dimension = [](const json::Value& v) {
+                    const double n = v.NumberOr(1);
+                    return std::isfinite(n) ? static_cast<int>(std::clamp(n, 1.0, 16384.0)) : 1;
+                };
                 if (const json::Value* d = n.Get("grid_dimensions"); d && d->IsArray() && d->array.size() >= 2) {
-                    cols = static_cast<int>(d->array[0].NumberOr(1));
-                    rows = static_cast<int>(d->array[1].NumberOr(1));
+                    cols = dimension(d->array[0]);
+                    rows = dimension(d->array[1]);
                 }
                 if (const json::Value* b = n.Get("grid_dimension_binding"); b) {
                     json::Value v;
@@ -1161,8 +1533,8 @@ namespace perlin::ui {
                     else if (b->IsString())
                         data.Global(b->string, v);
                     if (v.IsArray() && v.array.size() >= 2) {
-                        cols = static_cast<int>(v.array[0].NumberOr(1));
-                        rows = static_cast<int>(v.array[1].NumberOr(1));
+                        cols = dimension(v.array[0]);
+                        rows = dimension(v.array[1]);
                     }
                 }
                 if (cols < 1)
@@ -1252,13 +1624,21 @@ namespace perlin::ui {
                 if (n.type == "image") {
                     int tw = 0, th = 0;
                     const std::string tex = n.Str("texture");
-                    if (!tex.empty() && services.textureSize && services.textureSize(tex, tw, th)) {
-                        iw = static_cast<float>(tw);
-                        ih = static_cast<float>(th);
-                        if (const json::Value* uv = n.Get("uv_size"); uv && uv->IsArray() && uv->array.size() >= 2) {
-                            iw = static_cast<float>(uv->array[0].NumberOr(iw));
-                            ih = static_cast<float>(uv->array[1].NumberOr(ih));
+                    if (!tex.empty()) {
+                        const auto it = imageSizes.find(tex);
+                        if (it != imageSizes.end()) {
+                            tw = it->second.first; th = it->second.second;
+                        } else {
+                            if (!((services.textureBaseSize && services.textureBaseSize(tex, tw, th)) ||
+                                  (services.textureSize && services.textureSize(tex, tw, th)))) tw = th = 0;
+                            if (imageSizes.size() < 4096) imageSizes.emplace(tex, std::pair{tw, th});
                         }
+                        if (tw > 0 && th > 0) { iw = static_cast<float>(tw); ih = static_cast<float>(th); }
+                    }
+                    if (const auto* base = n.Get("base_size"); base && base->IsArray() && base->array.size() == 2) {
+                        const float bw = static_cast<float>(base->array[0].NumberOr(0));
+                        const float bh = static_cast<float>(base->array[1].NumberOr(0));
+                        if (bw > 0 && bh > 0 && std::isfinite(bw) && std::isfinite(bh)) { iw = bw; ih = bh; }
                     }
                 }
             }
@@ -1282,10 +1662,26 @@ namespace perlin::ui {
                 return TenFont::Instance().Available();
             }
 
+            struct WidthKey {
+                std::string text;
+                uint32_t scale;
+                bool ten;
+                bool operator==(const WidthKey&) const = default;
+            };
+            struct WidthHash {
+                size_t operator()(const WidthKey& key) const {
+                    return std::hash<std::string>{}(key.text) ^ (static_cast<size_t>(key.scale) * 0x9e3779b9u) ^ key.ten;
+                }
+            };
+            mutable std::unordered_map<WidthKey, float, WidthHash> widths;
             float Measure(const std::string& text, float scale, bool ten) const {
-                if (services.textWidth)
-                    return services.textWidth(text, scale, ten);
-                return 6.0f * static_cast<float>(text.size()) * scale;
+                if (!services.textWidth) return 6.0f * static_cast<float>(text.size()) * scale;
+                if (text.size() > 256 || widths.size() >= 4096) return services.textWidth(text, scale, ten);
+                WidthKey key{text, std::bit_cast<uint32_t>(scale), ten};
+                if (const auto it = widths.find(key); it != widths.end()) return it->second;
+                const float result = services.textWidth(text, scale, ten);
+                widths.emplace(std::move(key), result);
+                return result;
             }
 
             float LineHeight(float scale, bool ten) const {
@@ -1322,15 +1718,16 @@ namespace perlin::ui {
                             continue;
                         DimContext c;
                         c.parent = axis == 0 ? pw : ph;
-                        c.parentX = pw;
-                        c.parentY = ph;
+                        c.parentX = w;
+                        c.parentY = h;
                         c.children = c.childrenMax = c.sibling = kUnknown;
                         float value = 0;
                         if (!EvalDim(d, c, value))
                             continue;
 
-                        if (isMax && value <= 0.0f)
+                        if (!std::isfinite(value))
                             continue;
+                        value = std::max(0.0f, value);
                         float& target = axis == 0 ? w : h;
                         target = isMax ? std::min(target, value) : std::max(target, value);
                     }
@@ -1363,6 +1760,7 @@ namespace perlin::ui {
                         const float each = Known(total)
                                                ? std::max(0.0f, total - used) / static_cast<float>(fillCount)
                                                : 0.0f;
+                        if (vertical) fillH = each; else fillW = each;
                         for (LNode* k : fillKids)
                             Measure(*k, w, h, vertical ? kUnknown : each, vertical ? each : kUnknown,
                                     kUnknown, kUnknown);
@@ -1386,7 +1784,7 @@ namespace perlin::ui {
                     }
                     for (LNode* k : live)
                         if (k->needSibW || k->needSibH)
-                            Measure(*k, w, h, kUnknown, kUnknown, k->needSibW ? maxW : kUnknown,
+                            Measure(*k, w, h, fillW, fillH, k->needSibW ? maxW : kUnknown,
                                     k->needSibH ? maxH : kUnknown);
                 }
             }
@@ -1415,61 +1813,82 @@ namespace perlin::ui {
                 const int items = static_cast<int>(live.size());
                 if (rescale == "horizontal") {
                     if (itemW > 0 && Known(width) && width > 0)
-                        cols = std::max(1, static_cast<int>(std::floor((width + 0.01f) / itemW)));
+                        cols = std::max(1, static_cast<int>(std::clamp(std::floor((width + 0.01f) / itemW), 1.0f, 16384.0f)));
                     rows = (items + cols - 1) / cols;
                 } else {
                     if (itemH > 0 && Known(height) && height > 0)
-                        rows = std::max(1, static_cast<int>(std::floor((height + 0.01f) / itemH)));
+                        rows = std::max(1, static_cast<int>(std::clamp(std::floor((height + 0.01f) / itemH), 1.0f, 16384.0f)));
                     cols = (items + rows - 1) / rows;
                 }
                 cols = std::max(cols, 1);
                 rows = std::max(rows, 1);
             }
 
-            void GridExtent(LNode& n, std::vector<LNode*>& live, float availW, float availH, float& w,
-                            float& h) const {
+            static bool GridCell(const LNode& grid, const LNode& child, size_t index,
+                                 int cols, int rows, size_t& col, size_t& row) {
+                if (const auto* p = child.Get("grid_position"); p && p->IsArray() && p->array.size() >= 2) {
+                    const double r = p->array[0].NumberOr(-1), c = p->array[1].NumberOr(-1);
+                    if (r < 0 || c < 0 || r >= rows || c >= cols || !std::isfinite(r) || !std::isfinite(c))
+                        return false;
+                    row = static_cast<size_t>(r); col = static_cast<size_t>(c);
+                } else if (grid.Str("grid_fill_direction") == "vertical") {
+                    row = index % static_cast<size_t>(rows); col = index / static_cast<size_t>(rows);
+                } else {
+                    col = index % static_cast<size_t>(cols); row = index / static_cast<size_t>(cols);
+                }
+                return col < static_cast<size_t>(cols) && row < static_cast<size_t>(rows);
+            }
+
+            void GridMetrics(LNode& n, const std::vector<LNode*>& live, float availW, float availH,
+                             std::vector<float>& colWidth, std::vector<float>& rowHeight) const {
                 int cols = 1, rows = 1;
                 GridShape(n, live, availW, availH, cols, rows);
-                std::vector<float> colWidth(static_cast<size_t>(cols), 0.0f),
-                    rowHeight(static_cast<size_t>(rows), 0.0f);
-                for (size_t i = 0; i < live.size(); i++) {
-                    const size_t c = i % static_cast<size_t>(cols), r = i / static_cast<size_t>(cols);
-                    if (r >= rowHeight.size())
-                        break;
+                colWidth.assign(static_cast<size_t>(cols), 0);
+                rowHeight.assign(static_cast<size_t>(rows), 0);
+                float cellW = 0, cellH = 0;
+                bool hasPositioned = false;
+                for (size_t i = 0; i < live.size(); ++i) {
+                    size_t c, r;
+                    if (!GridCell(n, *live[i], i, cols, rows, c, r)) continue;
+                    cellW = std::max(cellW, live[i]->w); cellH = std::max(cellH, live[i]->h);
                     colWidth[c] = std::max(colWidth[c], live[i]->w);
                     rowHeight[r] = std::max(rowHeight[r], live[i]->h);
+                    hasPositioned |= live[i]->Get("grid_position") != nullptr;
                 }
-                w = 0;
-                h = 0;
-                for (float v : colWidth)
-                    w += v;
-                for (float v : rowHeight)
-                    h += v;
+                // Preserve empty cells before explicitly positioned controls in a sparse grid.
+                if (hasPositioned) {
+                    for (float& w : colWidth) if (w == 0) w = cellW;
+                    for (float& h : rowHeight) if (h == 0) h = cellH;
+                }
+            }
+
+            void GridExtent(LNode& n, std::vector<LNode*>& live, float availW, float availH, float& w,
+                            float& h) const {
+                std::vector<float> colWidth, rowHeight;
+                GridMetrics(n, live, availW, availH, colWidth, rowHeight);
+                w = h = 0;
+                for (float v : colWidth) w += v;
+                for (float v : rowHeight) h += v;
             }
 
             void PlaceGrid(LNode& n, std::vector<LNode*>& live, float ax, float ay) {
-                int cols = 1, rows = 1;
-                GridShape(n, live, n.w, n.h, cols, rows);
-                std::vector<float> colWidth(static_cast<size_t>(cols), 0.0f),
-                    rowHeight(static_cast<size_t>(rows), 0.0f);
-                for (size_t i = 0; i < live.size(); i++) {
-                    const size_t c = i % static_cast<size_t>(cols), r = i / static_cast<size_t>(cols);
-                    if (r >= rowHeight.size())
-                        break;
-                    colWidth[c] = std::max(colWidth[c], live[i]->w);
-                    rowHeight[r] = std::max(rowHeight[r], live[i]->h);
-                }
-                for (size_t i = 0; i < live.size(); i++) {
-                    const size_t c = i % static_cast<size_t>(cols), r = i / static_cast<size_t>(cols);
-                    float x = 0, y = 0;
-                    for (size_t k = 0; k < c; k++)
-                        x += colWidth[k];
-                    for (size_t k = 0; k < r && k < rowHeight.size(); k++)
-                        y += rowHeight[k];
+                std::vector<float> colWidth, rowHeight;
+                GridMetrics(n, live, n.w, n.h, colWidth, rowHeight);
+                // Prefix sums make large grids linear in the number of controls.
+                std::vector<float> x(colWidth.size() + 1, 0), y(rowHeight.size() + 1, 0);
+                for (size_t c = 0; c < colWidth.size(); ++c) x[c + 1] = x[c] + colWidth[c];
+                for (size_t r = 0; r < rowHeight.size(); ++r) y[r + 1] = y[r] + rowHeight[r];
+                for (size_t i = 0; i < live.size(); ++i) {
+                    size_t c, r;
+                    if (!GridCell(n, *live[i], i, static_cast<int>(colWidth.size()), static_cast<int>(rowHeight.size()), c, r)) {
+                        live[i]->visible = false; continue;
+                    }
                     float ox = 0, oy = 0;
                     Offset(*live[i], n.w, n.h, ox, oy);
-                    live[i]->x = x + ox;
-                    live[i]->y = y + oy;
+                    float cx = 0, cy = 0;
+                    if (n.Bool("use_child_anchors", false)) AnchorPosition(*live[i], colWidth[c], rowHeight[r], cx, cy);
+                    live[i]->x = x[c] + cx + ox;
+                    live[i]->y = y[r] + cy + oy;
                     Place(*live[i], ax + live[i]->x, ay + live[i]->y);
                 }
             }
@@ -1521,6 +1940,8 @@ namespace perlin::ui {
                         const Dim d = ParseDim(o->array[static_cast<size_t>(axis)]);
                         DimContext c;
                         c.parent = axis == 0 ? pw : ph;
+                        c.parentX = k.w;
+                        c.parentY = k.h;
                         float v = 0;
                         if (EvalDim(d, c, v))
                             (axis == 0 ? x : y) = v;
@@ -1545,6 +1966,13 @@ namespace perlin::ui {
         if (AnimHost* host = services.anim) {
             host->epoch++;
             host->animating = false;
+            const std::string key = root.ns + "." + (root.path.empty() ? root.name : root.path);
+            if (host->rootKey != key) {
+                const bool switching = !host->rootKey.empty();
+                host->rootKey = key;
+                if (switching) { host->recs.clear(); host->bindingRecs.clear(); host->events.clear(); host->eventSerials.clear(); }
+                host->Fire("screen.entrance_push");
+            }
             host->destroyed.clear();
             host->destroyedSeen.clear();
             for (const auto& rec : host->recs)
@@ -1558,12 +1986,15 @@ namespace perlin::ui {
                       (it->second.destroyName.empty() || !host->destroyedSeen.contains(it->second.destroyName)))
                          ? host->recs.erase(it)
                          : std::next(it);
+        if (AnimHost* host = services.anim)
+            std::erase_if(host->bindingRecs, [&](const auto& entry) { return host->epoch - entry.second.seen > 600; });
         if (!tree)
             return nullptr;
-        evaluator.Measure(*tree, guiW, guiH, kUnknown, kUnknown, kUnknown, kUnknown);
+        evaluator.Measure(*tree, guiW, guiH, kUnknown, kUnknown, kUnknown, kUnknown, true);
         tree->w = guiW;
         tree->h = guiH;
         evaluator.Place(*tree, 0, 0);
+        evaluator.FitScrollbars(*tree);
         return tree;
     }
 }

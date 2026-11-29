@@ -956,9 +956,8 @@ namespace perlin {
         {
             ViewData& early = views[static_cast<size_t>(View::World)];
             ViewData& lateView = views[static_cast<size_t>(View::WorldLate)];
-            std::vector<DrawCall> keep = std::move(lateView.draws);
-            lateView = early;
-            lateView.draws = std::move(keep);
+            // The late pass needs the same camera and attachments, not the early draw commands.
+            lateView.CopyStateFrom(early);
             lateView.draws.clear();
         }
         RenderShadows(frame.cameraPosition[0], frame.cameraPosition[1], frame.cameraPosition[2]);

@@ -15,6 +15,7 @@
 
 #include "client/systems/input/InputManager.hpp"
 #include "client/ui/JsonUi.hpp"
+#include "client/ui/DduiState.hpp"
 #include "client/ui/Scene.hpp"
 #include "client/ui/SceneEmit.hpp"
 #include "client/ui/UiLayout.hpp"
@@ -26,13 +27,15 @@ namespace perlin::ui {
     };
 
     struct FormElement {
-        enum class Kind { Label, Header, Divider, Input, Toggle, Slider, StepSlider, Dropdown };
+        enum class Kind { Label, Header, Divider, Input, Toggle, Slider, StepSlider, Dropdown, Button, Spacer };
         Kind kind = Kind::Label;
-        std::string text, placeholder, value;
+        std::string text, placeholder, value, wirePath, description;
+        bool visible = true, disabled = false;
         bool flag = false;
         double number = 0, min = 0, max = 1, step = 1;
         int index = 0;
         std::vector<std::string> options;
+        std::vector<double> optionValues;
         mutable float trackX = 0, trackW = 0;
     };
 
@@ -43,6 +46,7 @@ namespace perlin::ui {
         std::string title, content, button1, button2, submit;
         std::vector<FormButton> buttons;
         std::vector<FormElement> elements;
+        bool ddui = false, showClose = true;
         int focus = -1;
         int openDropdown = -1;
     };
@@ -69,6 +73,18 @@ namespace perlin::ui {
         }
 
         bool Animating() const { return anim.animating; }
+        bool BeginExit() {
+            if (anim.rootKey.empty()) return false;
+            anim.now = std::chrono::duration<double>(std::chrono::steady_clock::now() - animStart).count();
+            anim.Fire("screen.exit_pop");
+            return true;
+        }
+        bool ExitAnimating() const { return anim.TransitionActive("screen.exit_pop"); }
+        const SceneEmitter::ScrollThumb& Thumb() const { return emitter.Thumb(); }
+        void BeginForm() {
+            anim = AnimHost{};
+            animStart = std::chrono::steady_clock::now();
+        }
 
     private:
         UiLibrary library;
@@ -108,8 +124,14 @@ namespace perlin::screen {
         bool engine = false, engineFailed = false;
         float scroll = 0.0f, contentH = 0.0f, viewH = 0.0f;
         int dragSlider = -1;
+        bool dragScroll = false;
+        float dragScrollOffset = 0;
         std::chrono::steady_clock::time_point lastWarm, lastAnim;
-        bool previewOpened = false;
+        std::chrono::milliseconds animDelay{33};
+        bool previewOpened = false, closing = false;
+        std::chrono::steady_clock::time_point closingAt;
+        std::optional<ui::DduiScreen> ddui;
+        uint64_t dduiRevision = UINT64_MAX;
 
     private:
         void UpdateForm(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);

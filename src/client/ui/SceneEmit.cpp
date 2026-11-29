@@ -5,6 +5,7 @@
 #include "client/systems/text/McFont.hpp"
 #include "client/ui/TenFont.hpp"
 #include "client/ui/SceneKit.hpp"
+#include "client/ui/UiTextureMeta.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -14,16 +15,12 @@
 
 namespace perlin::ui {
     namespace {
-        int Px(float v) {
-            return static_cast<int>(std::ceil(v - 0.5f));
-        }
-
         std::string Num(float v) {
             char buffer[32];
             if (std::fabs(v - std::round(v)) < 0.0005f)
                 std::snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(std::lround(v)));
             else
-                std::snprintf(buffer, sizeof(buffer), "%.3f", v);
+                std::snprintf(buffer, sizeof(buffer), "%.9g", static_cast<double>(v));
             return buffer;
         }
 
@@ -57,27 +54,35 @@ namespace perlin::ui {
         count++;
         SceneNode n;
         n.kind = SceneNode::Image;
-        n.x = static_cast<float>(Px(ax));
-        n.y = static_cast<float>(Px(ay));
+        n.x = ax;
+        n.y = ay;
         n.w = w;
         n.h = h;
         n.z = std::to_string(z);
         n.src = texture;
+        n.bilinear = st.bilinear;
+        n.grayscale = st.grayscale;
         if (st.u != 0 || st.v != 0 || st.uw >= 0 || st.vh >= 0)
             n.uv = Num(st.u) + " " + Num(st.v) + " " + Num(st.uw) + " " + Num(st.vh);
         if (st.hasNine)
             n.nine = Num(st.nine[0]) + " " + Num(st.nine[1]) + " " + Num(st.nine[2]) + " " + Num(st.nine[3]);
         if (st.tiled)
             n.tiled = std::to_string(st.tiled);
-        if (st.tileScale != 1.0f)
+        if (st.separateTileScale)
+            n.tileScale = Num(st.tileScale) + " " + Num(st.tileScaleY);
+        else if (st.tileScale != 1.0f)
             n.tileScale = Num(st.tileScale);
         if (!st.clipDirection.empty() && st.clipRatio < 1.0f)
-            n.clipDirection = st.clipDirection + " " + Num(st.clipRatio);
+            n.clipDirection = st.clipDirection + " " + Num(st.clipRatio) + (st.clipPixelPerfect ? " pixelperfect" : "");
+        if (st.baseW > 0 && st.baseH > 0)
+            n.baseSize = Num(st.baseW) + " " + Num(st.baseH);
         if (st.r != 1.0f || st.g != 1.0f || st.b != 1.0f)
             n.tint = Num(st.r) + " " + Num(st.g) + " " + Num(st.b);
         if (st.alpha != 1.0f)
             n.alpha = Num(st.alpha);
-        if (st.keepRatio)
+        if (st.cover)
+            n.keep = "cover";
+        else if (st.keepRatio)
             n.keep = "1";
         n.id = st.id;
         Builder().Add(std::move(n));
@@ -126,11 +131,12 @@ namespace perlin::ui {
     }
 
     void SceneWriter::BeginBox(float ax, float ay, float w, float h, int z, const std::string& cls,
-                               const std::string& id, bool clip, float scroll, const BoxSound& sound) {
+                               const std::string& id, bool clip, float scroll, const BoxSound& sound, bool inheritedClip) {
         count++;
         SceneNode n;
         n.kind = SceneNode::Box;
         n.cls = cls;
+        n.inheritedClip = inheritedClip;
         if (clip)
             n.cls += n.cls.empty() ? "clip" : " clip";
         n.id = id;
@@ -200,8 +206,8 @@ namespace perlin::ui {
         count++;
         SceneNode n;
         n.kind = SceneNode::Item;
-        n.x = static_cast<float>(Px(ax));
-        n.y = static_cast<float>(Px(ay));
+        n.x = ax;
+        n.y = ay;
         n.w = w;
         n.h = h;
         n.z = std::to_string(z);
@@ -236,8 +242,8 @@ namespace perlin::ui {
         else if (st.shadow)
             n.family += "-shadow";
         n.family += "-size-" + Num(size);
-        n.x = static_cast<float>(Px(ax));
-        n.y = static_cast<float>(Px(ay));
+        n.x = ax;
+        n.y = ay;
         n.w = std::max(w, 1.0f);
         n.h = h;
         n.z = std::to_string(z);
@@ -305,7 +311,7 @@ namespace perlin::ui {
         std::string texture = n.Str("texture");
         if (const json::Value* t = n.bag.Find("#texture"); t && t->IsString())
             texture = t->string;
-        if (texture.empty() || texture[0] == '$' || texture[0] == '#')
+        if (texture.empty() || texture == "loading" || texture[0] == '$' || texture[0] == '#')
             return;
         ImageStyle st;
         if (const json::Value* uv = n.Get("uv"); uv && uv->IsArray() && uv->array.size() >= 2) {
@@ -316,38 +322,39 @@ namespace perlin::ui {
             st.uw = static_cast<float>(uv->array[0].NumberOr(-1));
             st.vh = static_cast<float>(uv->array[1].NumberOr(-1));
         }
-        if (const json::Value* ns = n.Get("nineslice_size")) {
-            if (ns->IsNumber()) {
-                st.hasNine = true;
-                for (float& v : st.nine)
-                    v = static_cast<float>(ns->number);
-            } else if (ns->IsArray() && ns->array.size() >= 4) {
-                st.hasNine = true;
-                for (int i = 0; i < 4; i++)
-                    st.nine[i] = static_cast<float>(ns->array[static_cast<size_t>(i)].NumberOr(0));
-            } else if (ns->IsArray() && ns->array.size() == 2) {
-                st.hasNine = true;
-                st.nine[0] = st.nine[2] = static_cast<float>(ns->array[0].NumberOr(0));
-                st.nine[1] = st.nine[3] = static_cast<float>(ns->array[1].NumberOr(0));
-            }
+        if (st.uw == 0 && st.vh == 0) st.uw = st.vh = -1;
+        st.hasNine = ReadNineSlice(n.Get("nineslice_size"), st.nine);
+        if (const auto* base = n.Get("base_size"); base && base->IsArray() && base->array.size() == 2) {
+            st.baseW = static_cast<float>(base->array[0].NumberOr(0));
+            st.baseH = static_cast<float>(base->array[1].NumberOr(0));
         }
         if (const json::Value* t = n.Get("tiled")) {
             if (t->IsBool() && t->boolean)
                 st.tiled = 1;
             else if (t->IsString())
-                st.tiled = t->string == "x" ? 2 : t->string == "y" ? 3 : (t->string == "true" ? 1 : 0);
+                st.tiled = t->string == "x" ? 2 : t->string == "y" ? 3 : (t->string == "true" || t->string == "xy" || t->string == "yx" ? 1 : 0);
         }
         st.tileScale = static_cast<float>(n.Num("tiled_scale", 1.0));
-        st.clipDirection = n.Str("clip_direction", "left");
-        float ratio = 1.0f;
-        if (const json::Value* c = n.bag.Find("#clip_ratio"); c && c->IsNumber())
-            ratio = static_cast<float>(c->number);
-        else if (const json::Value* c2 = n.Get("clip_ratio"); c2 && c2->IsNumber())
-            ratio = static_cast<float>(c2->number);
-        st.clipRatio = std::clamp(ratio, 0.0f, 1.0f);
-        ReadColor(n.Get("color"), st.r, st.g, st.b);
-        st.alpha = n.alpha;
-        st.keepRatio = n.Bool("keep_ratio", true) && !st.hasNine && !st.tiled;
+        if (const auto* tile = n.Get("tiled_scale"); tile && tile->IsArray() && tile->array.size() == 2) {
+            st.tileScale = static_cast<float>(tile->array[0].NumberOr(1));
+            st.tileScaleY = static_cast<float>(tile->array[1].NumberOr(1));
+            st.separateTileScale = true;
+        }
+        st.clipDirection = n.Str("clip_direction", "none");
+        float removed = 0.0f;
+        const json::Value* clip = n.bag.Find("#clip-ratio");
+        if (!clip) clip = n.bag.Find("#clip_ratio");
+        if (!clip) clip = n.Get("clip_ratio");
+        if (clip && clip->IsNumber()) removed = static_cast<float>(clip->number);
+        st.clipRatio = 1.0f - std::clamp(removed, 0.0f, 1.0f);
+        st.clipPixelPerfect = n.Bool("clip_pixelperfect", true);
+        float colorAlpha = 1.0f;
+        ReadColor(n.Get("color"), st.r, st.g, st.b, &colorAlpha);
+        st.alpha = colorAlpha * n.alpha;
+        st.cover = n.Bool("fill", false);
+        st.keepRatio = n.Bool("keep_ratio", true);
+        st.bilinear = n.Bool("bilinear", false);
+        st.grayscale = n.Bool("grayscale", false);
         if (st.alpha <= 0.0f)
             return;
         out.Image(n.ax, n.ay, n.w, n.h, n.layer, texture, st);
@@ -367,8 +374,8 @@ namespace perlin::ui {
             scale *= 4.0f;
         st.scale = scale;
         float a = 1.0f;
-        ReadColor(n.Get("color"), st.r, st.g, st.b, &a);
-        st.a = a * n.alpha;
+        ReadColor(!n.enabled && n.Get("locked_color") ? n.Get("locked_color") : n.Get("color"), st.r, st.g, st.b, &a);
+        st.a = a * n.alpha * static_cast<float>(!n.enabled ? n.Num("locked_alpha", 1) : 1);
         st.shadow = n.Bool("shadow", false);
         st.outline = n.Bool("perlin_text_outline", false);
         st.align = n.Str("text_alignment", "left");
@@ -386,7 +393,7 @@ namespace perlin::ui {
             if (!maps || !maps->IsArray())
                 return {};
             for (const json::Value& m : maps->array) {
-                if (!m.IsObject())
+                if (!m.IsObject() || (m.Find("ignored") && m.Find("ignored")->BoolOr(false)))
                     continue;
                 const json::Value* to = m.Find("to_button_id");
                 if (!to || !to->IsString())
@@ -475,17 +482,22 @@ namespace perlin::ui {
     }
 
     void SceneEmitter::VisitButton(const LNode& n, SceneWriter& out) {
-        const std::string command = ButtonCommand(n);
+        const bool enabled = n.enabled;
+        const std::string command = enabled ? ButtonCommand(n) : std::string();
         const std::string defName = n.Str("default_control"), hoverName = n.Str("hover_control"),
                           pressedName = n.Str("pressed_control"), lockedName = n.Str("locked_control");
-        const bool hasHover = FindKid(n, hoverName) != nullptr && (!command.empty() || inSlot);
+        const bool hasLocked = !enabled && !lockedName.empty() && FindKid(n, lockedName) != nullptr;
+        const bool hasHover = enabled && FindKid(n, hoverName) != nullptr && (!command.empty() || inSlot);
         const BoxSound sound = SoundOf(n);
         out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, command.empty() && !inSlot ? "" : "bt", command,
                      false, 0.0f, command.empty() && !inSlot ? BoxSound() : sound);
         for (const auto& kid : n.kids) {
             if (!kid->visible)
                 continue;
-            if (kid->id == defName) {
+            if (kid->id == lockedName && hasLocked) {
+                Visit(*kid, out);
+            } else if (kid->id == defName) {
+                if (hasLocked) continue;
                 out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, hasHover ? "df" : "", "", false);
                 Visit(*kid, out);
                 out.EndBox();
@@ -506,7 +518,7 @@ namespace perlin::ui {
 
     namespace {
         std::string WidgetCommand(const LNode& n) {
-            if (n.index < 0)
+            if (n.index < 0 || !n.enabled)
                 return {};
             const std::string row = std::to_string(n.index);
             if (n.type == "toggle")
@@ -532,7 +544,11 @@ namespace perlin::ui {
         bool on = n.Bool("toggle_default_state", false);
         if (const json::Value* st = n.bag.Find("#toggle_state"); st && st->IsBool())
             on = st->boolean;
-        const std::string rest = n.Str(on ? "checked_control" : "unchecked_control");
+        std::string rest = n.Str(on ? "checked_control" : "unchecked_control");
+        if (!n.enabled) {
+            const auto locked = n.Str(on ? "checked_locked_control" : "unchecked_locked_control");
+            if (!locked.empty() && FindKid(n, locked)) rest = locked;
+        }
         const std::string hover = n.Str(on ? "checked_hover_control" : "unchecked_hover_control");
         std::vector<std::string> states;
         for (const char* key :
@@ -616,6 +632,7 @@ namespace perlin::ui {
         bool focused = false;
         if (editText)
             editText(n, text, placeholder, focused);
+        focused = focused && n.enabled;
         editTextName = n.Str("text_control", "display_text");
         editShown = focused               ? text + "_"
                     : !text.empty()       ? text
@@ -630,8 +647,10 @@ namespace perlin::ui {
         const bool hasHover = FindKid(n, hover) != nullptr && !command.empty();
         out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, command.empty() ? "" : "bt", command, false);
         for (const auto& kid : n.kids) {
-            if (!kid->visible || kid->id == locked)
-                continue;
+            if (!kid->visible) continue;
+            const bool useLocked = !n.enabled && FindKid(n, locked);
+            if (kid->id == locked) { if (useLocked) Visit(*kid, out); continue; }
+            if (useLocked && (kid->id == rest || kid->id == hover || kid->id == pressed)) continue;
             const bool shownRest = focused ? kid->id == pressed : kid->id == rest;
             if (shownRest) {
                 out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, hasHover && !focused ? "df" : "", "",
@@ -654,11 +673,19 @@ namespace perlin::ui {
 
     void SceneEmitter::VisitScroll(const LNode& n, SceneWriter& out) {
         float content = 0;
-        for (const auto& kid : n.kids)
-            if (kid->id == contentName || content == 0)
-                content = std::max(content, kid->h);
-        contentHeight = content;
-        viewportHeight = n.h;
+        bool named = false;
+        for (const auto& kid : n.kids) {
+            if (!kid->visible) continue;
+            if (kid->id == contentName) {
+                if (!named) content = 0;
+                named = true;
+            } else if (named) continue;
+            content = std::max(content, kid->ay + kid->h - n.ay);
+        }
+        if (content - n.h >= contentHeight - viewportHeight) {
+            contentHeight = content;
+            viewportHeight = n.h;
+        }
         const float maxScroll = std::max(0.0f, content - n.h);
         const float s = std::clamp(scroll, 0.0f, maxScroll);
         out.BeginBox(n.ax, n.ay, n.w, n.h, TopLayer(n), "", "", true, s);
@@ -670,7 +697,7 @@ namespace perlin::ui {
     void SceneEmitter::Visit(const LNode& n, SceneWriter& out) {
         if (!n.visible)
             return;
-        if (slotNamer && !inSlot) {
+        if (slotNamer && !inSlot && n.enabled) {
             if (const std::string slot = slotNamer(n); !slot.empty()) {
                 out.BeginBox(n.ax, n.ay, n.w, n.h, TopLayer(n), "slot", slot, false);
                 inSlot = true;
@@ -702,6 +729,13 @@ namespace perlin::ui {
                 out.EndBox();
                 return;
             }
+        }
+        if (n.type == "scrollbar_box" && n.scrollTrackHeight > 0 && n.scrollMax > 0 && n.enabled) {
+            if (n.scrollMax >= thumb.range) thumb = {n.ay, n.h, n.scrollTrackTop, n.scrollTrackHeight, n.scrollMax};
+            out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, "bt", "scrollbar", false);
+            for (const auto& kid : n.kids) Visit(*kid, out);
+            out.EndBox();
+            return;
         }
         if (n.type == "button") {
             VisitButton(n, out);
@@ -741,8 +775,16 @@ namespace perlin::ui {
             return;
         }
         if (n.type == "scroll_view") {
-            viewportName = n.Str("scrolling_view_port", "scrolling_view_port");
-            contentName = n.Str("scrolling_content", "scrolling_content");
+            // The native names are scroll_view_port and scroll_content. Retain
+            // legacy spellings as fallbacks and confine names to this subtree.
+            const auto oldViewport = std::move(viewportName);
+            const auto oldContent = std::move(contentName);
+            viewportName = n.Str("scroll_view_port", n.Str("scrolling_view_port", "scrolling_view_port"));
+            contentName = n.Str("scroll_content", n.Str("scrolling_content", "scrolling_content"));
+            for (const auto& kid : n.kids) Visit(*kid, out);
+            viewportName = oldViewport;
+            contentName = oldContent;
+            return;
         } else if (!viewportName.empty() && n.id == viewportName) {
             VisitScroll(n, out);
             return;
@@ -773,7 +815,7 @@ namespace perlin::ui {
             return;
         const bool clips = clipFlag;
         if (clips)
-            out.BeginBox(n.ax, n.ay, n.w, n.h, TopLayer(n), "", "", true);
+            out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, "", "", true, 0.0f, {}, true);
         for (const auto& kid : n.kids)
             Visit(*kid, out);
         if (clips)
@@ -787,6 +829,7 @@ namespace perlin::ui {
         viewportName.clear();
         contentName.clear();
         contentHeight = viewportHeight = 0;
+        thumb = {};
         Visit(root, writer);
 
         SceneDoc result;

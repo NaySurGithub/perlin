@@ -959,6 +959,19 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(ui_library_selftest PRIVATE src)
     target_compile_features(ui_library_selftest PRIVATE cxx_std_23)
     add_test(NAME ui_library_selftest COMMAND ui_library_selftest)
+    add_executable(ui_layout_selftest tests/ui_layout_selftest.cpp src/client/ui/UiLayout.cpp
+        src/client/ui/UiExpr.cpp src/client/ui/JsonUi.cpp src/util/JsonValue.cpp)
+    target_include_directories(ui_layout_selftest PRIVATE src)
+    target_compile_features(ui_layout_selftest PRIVATE cxx_std_23)
+    add_test(NAME ui_layout_selftest COMMAND ui_layout_selftest)
+    add_executable(ui_mesh_lifetime_selftest tests/ui_mesh_lifetime_selftest.cpp)
+    target_include_directories(ui_mesh_lifetime_selftest PRIVATE src)
+    target_compile_features(ui_mesh_lifetime_selftest PRIVATE cxx_std_23)
+    add_test(NAME ui_mesh_lifetime_selftest COMMAND ui_mesh_lifetime_selftest)
+    add_executable(ddui_state_selftest tests/ddui_state_selftest.cpp src/client/ui/DduiState.cpp src/util/JsonValue.cpp)
+    target_include_directories(ddui_state_selftest PRIVATE src)
+    target_compile_features(ddui_state_selftest PRIVATE cxx_std_23)
+    add_test(NAME ddui_state_selftest COMMAND ddui_state_selftest)
     add_executable(ui_conformance tests/ui_conformance.cpp src/util/JsonValue.cpp src/client/ui/UiExpr.cpp src/client/ui/JsonUi.cpp
         src/client/ui/UiLayout.cpp src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp src/client/ui/TenFont.cpp src/client/ui/SceneEmit.cpp src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp
         src/client/ui/HudData.cpp src/client/systems/text/FormatCodes.cpp src/client/systems/i18n/Lang.cpp
@@ -1310,6 +1323,10 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_executable(chunk_wire_selftest tests/chunk_wire_selftest.cpp)
     target_link_libraries(chunk_wire_selftest PRIVATE perlin_protocol)
     add_test(NAME chunk_wire_selftest COMMAND chunk_wire_selftest)
+    add_executable(title_text_state_selftest tests/title_text_state_selftest.cpp)
+    target_include_directories(title_text_state_selftest PRIVATE src)
+    target_compile_features(title_text_state_selftest PRIVATE cxx_std_23)
+    add_test(NAME title_text_state_selftest COMMAND title_text_state_selftest)
     add_executable(gui_data_selftest tests/gui_data_selftest.cpp)
     target_include_directories(gui_data_selftest PRIVATE src)
     target_compile_features(gui_data_selftest PRIVATE cxx_std_23)
@@ -1318,6 +1335,11 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(status_effect_selftest PRIVATE src)
     target_compile_features(status_effect_selftest PRIVATE cxx_std_23)
     add_test(NAME status_effect_selftest COMMAND status_effect_selftest)
+    add_executable(movement_speed_effect_selftest tests/movement_speed_effect_selftest.cpp
+        src/world/movement/PlayerPhysics.cpp)
+    target_include_directories(movement_speed_effect_selftest PRIVATE src)
+    target_link_libraries(movement_speed_effect_selftest PRIVATE perlin_protocol)
+    add_test(NAME movement_speed_effect_selftest COMMAND movement_speed_effect_selftest)
     add_executable(armor_damage_selftest tests/armor_damage_selftest.cpp
         src/client/systems/multiplayer/ItemNbtInfo.cpp)
     target_link_libraries(armor_damage_selftest PRIVATE perlin_protocol)
@@ -1384,6 +1406,20 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         src/client/systems/gfx/SkyGeometry.cpp)
     target_include_directories(input_selftest PRIVATE src "${glm_SOURCE_DIR}")
     add_test(NAME input_selftest COMMAND input_selftest)
+    add_executable(input_press_selftest
+        tests/input_press_selftest.cpp
+        src/client/systems/input/Input.cpp
+        src/client/systems/input/InputManager.cpp
+        src/client/systems/bindings/Keys.cpp
+        src/client/systems/bindings/KeyMapping.cpp
+        src/client/systems/config/Options.cpp
+        src/util/Json.cpp
+        src/util/Resources.cpp
+        src/util/Paths.cpp)
+    target_include_directories(input_press_selftest PRIVATE src "${concurrentqueue_SOURCE_DIR}")
+    target_link_libraries(input_press_selftest PRIVATE glaze::glaze Threads::Threads SDL3::SDL3)
+    target_compile_features(input_press_selftest PRIVATE cxx_std_23)
+    add_test(NAME input_press_selftest COMMAND input_press_selftest)
 
     add_executable(physics_selftest
         tests/physics_selftest.cpp

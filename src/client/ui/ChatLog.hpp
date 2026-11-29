@@ -27,6 +27,7 @@ namespace perlin::ui {
             float backgroundAlpha = 0.5f;
         };
         void SetLayout(const Layout& next);
+        void SetVisibilityExpressions(const std::vector<std::string>& expressions);
 
         void AddMessage(const std::string& text, uint64_t tick);
         void Clear() {
@@ -81,6 +82,7 @@ namespace perlin::ui {
         int WrapWidth() const { return std::max(1, static_cast<int>(layout.width / layout.scale)); }
         int PageLines() const { return std::max(1, layout.focusedLines); }
         void AppendWrapped(const std::string& text, uint64_t tick);
+        void Rewrap();
         void Insert(uint32_t codepoint);
         void Erase(bool forward, bool word);
         void MoveCaret(int delta, bool word);
@@ -98,9 +100,11 @@ namespace perlin::ui {
 
         Layout layout;
         struct Message {
-            std::string text;
-            uint64_t added;
+            std::string text, raw;
+            uint64_t added, id;
         };
+        uint64_t messageId = 0;
+        std::vector<std::string> visibilityExpressions;
         std::deque<Message> messages;
         std::deque<Line> lines;
         std::vector<std::string> history;

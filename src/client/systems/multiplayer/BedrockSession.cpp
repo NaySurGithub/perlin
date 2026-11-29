@@ -641,6 +641,7 @@ namespace perlin {
         ResetPlayerAbilities();
         ResetPlayerAttributes();
         chargedItemUseReset = false;
+        serverUsingItem = -1;
         ChunkCodec::ResetDimensions();
         lastError.clear();
         state = State::Connecting;
@@ -1395,6 +1396,9 @@ namespace perlin {
         {
             std::lock_guard<std::mutex> lk(serverUiMutex);
             pendingForms.clear();
+            pendingDdui.clear();
+            openDdui.clear();
+            dduiState.Clear();
         }
         formClosed = true;
     }

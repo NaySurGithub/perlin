@@ -531,8 +531,8 @@ namespace perlin::ui {
 
         class Builder {
         public:
-            Builder(UiLibrary& library, BuildReport& report, const Vars& globals)
-                : library(library), report(report), globals(globals) {}
+            Builder(UiLibrary& library, BuildReport& report, const Vars& globals, bool deferFactories = false)
+                : library(library), report(report), globals(globals), deferFactories(deferFactories) {}
 
             std::unique_ptr<Node>
             Build(const std::string& key, const json::Value& overrides, const std::string& ns,
@@ -758,78 +758,65 @@ namespace perlin::ui {
                             Build(simple + "@" + base, json::Value::MakeObject(), ns, vars, node->path, depth + 1);
                     }
                 }
-                if (node->type == "factory") {
-                    if (const json::Value* ids = node->props.Find("control_ids"); ids && ids->IsObject()) {
-                        for (const auto& member : ids->object) {
-                            if (!member.second.IsString())
-                                continue;
-                            std::string r;
-                            std::string n = SplitName(member.second.string, &r);
-                            if (r.empty() && !n.empty()) {
-                                r = n;
-                                const size_t dotAt = n.find('.');
-                                if (dotAt != std::string::npos)
-                                    n = n.substr(dotAt + 1);
+                // Many packs give several factory ids to the exact same template.
+                // Compile it once per factory/variable scope; evaluated instances stay independent.
+                std::unordered_map<std::string, std::shared_ptr<Node>> templates;
+                std::unordered_map<std::string, std::shared_ptr<DeferredFactory>> deferredTemplates;
+                std::shared_ptr<const Vars> deferredScope;
+                const auto addTemplate = [&](const std::string& id, const std::string& key) {
+                    if (deferFactories) {
+                        auto& descriptor = deferredTemplates[key];
+                        if (!descriptor) {
+                            descriptor = std::make_shared<DeferredFactory>();
+                            descriptor->key = key;
+                            descriptor->ns = ns;
+                            descriptor->parentPath = node->path;
+                            if (!deferredScope) deferredScope = std::make_shared<const Vars>(vars);
+                            descriptor->vars = deferredScope;
+                            descriptor->depth = depth + 1;
+                        }
+                        node->factoryControls.push_back({id, {}, descriptor});
+                        return;
+                    }
+                    auto it = templates.find(key);
+                    if (it == templates.end()) {
+                        std::shared_ptr<Node> value = Build(key, json::Value::MakeObject(), ns, vars,
+                                                            node->path, depth + 1);
+                        it = templates.emplace(key, std::move(value)).first;
+                    }
+                    if (it->second) node->factoryControls.emplace_back(id, it->second);
+                };
+                const auto parseFactory = [&](const json::Value& factory) {
+                    if (const auto* ids = factory.Find("control_ids"); ids && ids->IsObject()) {
+                        for (const auto& [id, value] : ids->object) {
+                            if (!value.IsString() || value.string.empty()) continue;
+                            std::string ref;
+                            std::string name = SplitName(value.string, &ref);
+                            if (ref.empty() && !name.empty()) {
+                                ref = name;
+                                if (const auto dot = name.find('.'); dot != std::string::npos)
+                                    name = name.substr(dot + 1);
                             }
-                            if (n.empty())
-                                n = member.first;
-                            auto template2 =
-                                Build(n + "@" + r, json::Value::MakeObject(), ns, vars, node->path, depth + 1);
-                            if (template2)
-                                node->factoryControls.emplace_back(member.first, std::move(template2));
+                            if (name.empty()) name = id;
+                            addTemplate(id, name + "@" + ref);
                         }
                     }
-                    if (const json::Value* name2 = node->props.Find("control_name"); name2 && name2->IsString()) {
-                        std::string refName = name2->string;
-                        if (!refName.empty() && refName[0] == '@')
-                            refName.erase(0, 1);
-                        const size_t dot = refName.find('.');
-                        const std::string simple =
-                            dot == std::string::npos ? refName : refName.substr(dot + 1);
-                        auto template2 = Build(simple + "@" + refName, json::Value::MakeObject(), ns, vars,
-                                               node->path, depth + 1);
-                        if (template2)
-                            node->factoryControls.emplace_back(simple, std::move(template2));
+                    if (const auto* n = factory.Find("control_name"); n && n->IsString() && !n->string.empty()) {
+                        std::string ref = n->string;
+                        if (ref[0] == '@') ref.erase(0, 1);
+                        const auto dot = ref.find('.');
+                        const auto name = dot == std::string::npos ? ref : ref.substr(dot + 1);
+                        addTemplate(name, name + "@" + ref);
                     }
-                }
-                if (const json::Value* factory = node->props.Find("factory"); factory && factory->IsObject()) {
+                };
+                if (node->type == "factory") parseFactory(node->props);
+                if (const auto* factory = node->props.Find("factory"); factory && factory->IsObject())
+                    parseFactory(*factory);
 
-                    if (const json::Value* name2 = factory->Find("control_name");
-                        name2 && name2->IsString() && !name2->string.empty()) {
-                        std::string refName = name2->string;
-                        if (refName[0] == '@')
-                            refName.erase(0, 1);
-                        const size_t dot = refName.find('.');
-                        const std::string simple =
-                            dot == std::string::npos ? refName : refName.substr(dot + 1);
-                        if (auto template2 = Build(simple + "@" + refName, json::Value::MakeObject(), ns, vars,
-                                                   node->path, depth + 1))
-                            node->factoryControls.emplace_back(simple, std::move(template2));
-                    }
-                    if (const json::Value* ids = factory->Find("control_ids"); ids && ids->IsObject()) {
-                        for (const auto& member : ids->object) {
-                            if (!member.second.IsString())
-                                continue;
-                            std::string value = member.second.string;
-                            std::string r;
-                            std::string n = SplitName(value, &r);
-                            if (r.empty() && !n.empty()) {
-                                r = n;
-                                const size_t dotAt = n.find('.');
-                                if (dotAt != std::string::npos)
-                                    n = n.substr(dotAt + 1);
-                            }
-                            if (n.empty())
-                                n = member.first;
-                            auto template2 =
-                                Build(n + "@" + r, json::Value::MakeObject(), ns, vars, node->path, depth + 1);
-                            if (template2)
-                                node->factoryControls.emplace_back(member.first, std::move(template2));
-                        }
-                    }
-                }
-
+                // Preserve custom chat factories (kill feeds, cards and toasts).
+                // Only the canonical vanilla HUD chat panel is a native renderer.
                 for (const auto& child : node->children) {
+                    if (node->ns != "hud" || node->name != "chat_panel") break;
                     const json::Value* factory = child->props.Find("factory");
                     const json::Value* name = factory && factory->IsObject() ? factory->Find("name") : nullptr;
                     if (!name || !name->IsString() || name->string != "chat_item_factory")
@@ -851,6 +838,7 @@ namespace perlin::ui {
             UiLibrary& library;
             BuildReport& report;
             const Vars& globals;
+            bool deferFactories;
 
             json::Value Sub(const json::Value& value, const Vars& vars, std::unordered_set<std::string>* unresolved) const {
                 return SubstituteImpl(value, VarScope{vars, &globals}, unresolved, 0);
@@ -934,12 +922,23 @@ namespace perlin::ui {
     }
 
     std::unique_ptr<Node> BuildTree(UiLibrary& library, const std::string& reference, const Vars& rootVars,
-                                    BuildReport& report) {
-        Builder builder(library, report, library.GlobalVariables());
+                                    BuildReport& report, bool deferFactories) {
+        Builder builder(library, report, library.GlobalVariables(), deferFactories);
         const size_t dot = reference.find('.');
         const std::string ns = dot == std::string::npos ? "" : reference.substr(0, dot);
         const std::string name = dot == std::string::npos ? reference : reference.substr(dot + 1);
         Vars vars = rootVars;
         return builder.Build(name + "@" + reference, json::Value::MakeObject(), ns, vars, {}, 0);
+    }
+
+    std::shared_ptr<Node> CompileFactory(UiLibrary& library, DeferredFactory& factory, BuildReport& report) {
+        if (!factory.attempted) {
+            factory.attempted = true;
+            Builder builder(library, report, library.GlobalVariables(), true);
+            factory.compiled = builder.Build(factory.key, json::Value::MakeObject(), factory.ns,
+                                             factory.vars ? *factory.vars : Vars{}, factory.parentPath, factory.depth);
+            factory.vars.reset();
+        }
+        return factory.compiled;
     }
 }

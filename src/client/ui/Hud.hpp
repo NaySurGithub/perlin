@@ -58,6 +58,7 @@ namespace perlin::ui {
         size_t Rebuilds() const { return rebuilds; }
         void Reload() { reloadRequested = true; }
         void SetJavaStyle(bool java);
+        const std::vector<std::string>& ChatVisibilityExpressions() const { return chatVisibilityExpressions; }
         bool Overrides(const std::string& ns) const {
             return tree && library.RootCount() > 3 && library.DefinedBefore(ns, library.RootCount() - 3);
         }
@@ -68,6 +69,7 @@ namespace perlin::ui {
 
         UiBackend backend;
         UiLibrary library;
+        std::vector<std::string> chatVisibilityExpressions;
         std::vector<std::string> builtPackDirs;
         bool builtPackDirsKnown = false;
         std::unique_ptr<Node> tree;

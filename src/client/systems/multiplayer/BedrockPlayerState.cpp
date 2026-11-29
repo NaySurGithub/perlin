@@ -1,3 +1,4 @@
+#include "client/systems/text/ChatFormat.hpp"
 #include <set>
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "client/systems/multiplayer/ItemDamage.hpp"
@@ -172,6 +173,7 @@ namespace perlin {
         ResetPlayerAbilities();
         ResetPlayerAttributes();
         chargedItemUseReset = false;
+        serverUsingItem = -1;
         shieldItemId = -1;
         ResetServerGui();
         cameraEffects.Reset();
@@ -423,15 +425,17 @@ namespace perlin {
         }
     }
 
-    float BedrockSession::PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength) {
+    float BedrockSession::PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength,
+                                                 std::span<const EffectState> effects) {
         std::lock_guard lock(attrMutex);
-        return PredictedMovementSpeed(movementState, sprinting, freezeStrength);
+        return PredictedMovementSpeed(movementState, sprinting, freezeStrength, effects);
     }
 
     float BedrockSession::PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength,
-                                                 MovementAttributeState& snapshot) {
+                                                 MovementAttributeState& snapshot,
+                                                 std::span<const EffectState> effects) {
         std::lock_guard lock(attrMutex);
-        const float result = PredictedMovementSpeed(movementState, sprinting, freezeStrength);
+        const float result = PredictedMovementSpeed(movementState, sprinting, freezeStrength, effects);
         snapshot = movementState;
         return result;
     }
@@ -440,6 +444,7 @@ namespace perlin {
                                                 const PlayerAttributesEntry& entry) {
         state.known = true;
         state.modifiers = entry.modifiers;
+        state.effectModifiers = {};
         const float baseMin = std::fmin(entry.defaultMax, entry.defaultMin);
         state.base = {baseMin, entry.defaultMax,
                         entry.defaultMax < entry.default_ ? entry.defaultMax
@@ -450,14 +455,22 @@ namespace perlin {
     }
 
     float BedrockSession::PredictedMovementSpeed(MovementAttributeState& state, bool sprinting,
-                                                 std::optional<float> freezeStrength) {
+                                                 std::optional<float> freezeStrength,
+                                                 std::span<const EffectState> effects) {
 
         std::optional<float> freeze;
         if (freezeStrength && std::fabs(*freezeStrength) > 0.00000011920929f)
             freeze = *freezeStrength * -0.05f;
+        const auto effectLevel = [&](const physics::bds::EffectSpeedModifier& modifier) {
+            const auto effect = std::ranges::find(effects, modifier.effectId, &EffectState::id);
+            return effect == effects.end() ? 0 : effect->amplifier + 1;
+        };
         if (!state.known) {
             const float factor = 0.3f + 1.0f;
-            const float value = freeze ? *freeze + 0.1f : 0.1f;
+            float value = freeze ? *freeze + 0.1f : 0.1f;
+            for (const auto& modifier : physics::bds::kEffectSpeedModifiers)
+                if (const int level = effectLevel(modifier))
+                    value *= modifier.amountPerLevel * static_cast<float>(level) + 1.0f;
             return sprinting ? factor * value : value;
         }
 
@@ -481,10 +494,16 @@ namespace perlin {
             std::array<float, 2> limits = state.limits;
             return physics::RecalculateAttribute(state.base, values, value, limits);
         };
+        bool effectsChanged = false;
+        for (size_t i = 0; i < physics::bds::kEffectSpeedModifiers.size(); ++i) {
+            const auto& modifier = physics::bds::kEffectSpeedModifiers[i];
+            effectsChanged |= physics::bds::SyncEffectSpeedModifier(state.modifiers, state.effectModifiers[i],
+                                                                    modifier, effectLevel(modifier));
+        }
         const bool present = std::ranges::any_of(state.modifiers, IsSprintModifier);
-        if (sprinting == present)
+        if (sprinting == present && !effectsChanged)
             return withFreeze(state.value);
-        if (sprinting) {
+        if (sprinting && !present) {
             PlayerAttributesEntryModifiersEntry boost;
             boost.id = "d208fc00-42aa-4aad-9276-d5446530de43";
             boost.name = "Sprinting speed boost";
@@ -493,7 +512,7 @@ namespace perlin {
             boost.operand = 2;
             boost.serializable = false;
             state.modifiers.push_back(boost);
-        } else {
+        } else if (!sprinting) {
             std::erase_if(state.modifiers, IsSprintModifier);
         }
         state.value = physics::RecalculateAttribute(state.base, ModifierValues(state.modifiers),
@@ -503,7 +522,7 @@ namespace perlin {
 
     BedrockSession::TitleText BedrockSession::GetTitleText() const {
         std::lock_guard lock(statusMutex);
-        return titleText;
+        return titleText.Snapshot(TitleText::Clock::now());
     }
 
     bool BedrockSession::SelectHotbarSlot(int slot) {
@@ -1371,6 +1390,8 @@ namespace perlin {
                 if (e.key == MetadataDictionaryEntryKey::Flags && IntegerOf(e, value)) {
                     vitals.onFire = (value & 1) != 0;
                     immobile = (value & (1 << 16)) != 0;
+                    if (runtimeId != 0)
+                        serverUsingItem = (value & (1 << 4)) != 0 ? 1 : 0;
                 } else if (e.key == MetadataDictionaryEntryKey::Air && IntegerOf(e, value))
                     vitals.air = value;
                 else if (e.key == MetadataDictionaryEntryKey::MaxAirdataMaxAir && IntegerOf(e, value) &&
@@ -1425,43 +1446,16 @@ namespace perlin {
             std::lock_guard lock(statusMutex);
             const auto now = std::chrono::steady_clock::now();
             switch (p.type) {
-
-            case SetTitlePacketType::Clear:
-            case SetTitlePacketType::Reset:
-                titleText.title.clear();
-                titleText.subtitle.clear();
-                if (p.type == SetTitlePacketType::Reset) {
-                    titleText.fadeIn = 10;
-                    titleText.stay = 70;
-                    titleText.fadeOut = 20;
-                }
-                titleText.serial++;
-                break;
-            case SetTitlePacketType::SetTitle:
-            case SetTitlePacketType::SetTitleJson:
-                titleText.title = p.text;
-                titleText.titleAt = now;
-                titleText.serial++;
-                break;
-            case SetTitlePacketType::SetSubtitle:
-            case SetTitlePacketType::SetSubtitleJson:
-                titleText.subtitle = p.text;
-                titleText.titleAt = now;
-                titleText.serial++;
-                break;
-            case SetTitlePacketType::ActionBarMessage:
-            case SetTitlePacketType::ActionBarMessageJson:
-                titleText.actionBar = p.text;
-                titleText.actionAt = now;
-                titleText.serial++;
-                break;
-            case SetTitlePacketType::SetDurations:
-                titleText.fadeIn = p.fadeInTime;
-                titleText.stay = p.stayTime;
-                titleText.fadeOut = p.fadeOutTime;
-                break;
-            default:
-                break;
+            case SetTitlePacketType::Clear: titleText.Clear(now); break;
+            case SetTitlePacketType::Reset: titleText.Reset(now); break;
+            case SetTitlePacketType::SetTitle: titleText.SetTitle(p.text, now); break;
+            case SetTitlePacketType::SetTitleJson: titleText.SetTitle(ui::FormatRawText(p.text), now); break;
+            case SetTitlePacketType::SetSubtitle: titleText.SetSubtitle(p.text, now); break;
+            case SetTitlePacketType::SetSubtitleJson: titleText.SetSubtitle(ui::FormatRawText(p.text), now); break;
+            case SetTitlePacketType::ActionBarMessage: titleText.SetAction(p.text, now); break;
+            case SetTitlePacketType::ActionBarMessageJson: titleText.SetAction(ui::FormatRawText(p.text), now); break;
+            case SetTitlePacketType::SetDurations: titleText.Durations(p.fadeInTime, p.stayTime, p.fadeOutTime, now); break;
+            default: break;
             }
         });
 
@@ -1469,9 +1463,7 @@ namespace perlin {
             if (t.type == TextPacketType::Popup || t.type == TextPacketType::Tip ||
                 t.type == TextPacketType::JukeboxPopup) {
                 std::lock_guard lock(statusMutex);
-                titleText.actionBar = t.message;
-                titleText.actionAt = std::chrono::steady_clock::now();
-                titleText.serial++;
+                titleText.SetAction(t.message, TitleText::Clock::now());
             }
         });
     }

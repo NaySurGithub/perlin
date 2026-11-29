@@ -67,6 +67,21 @@ namespace perlin::ui {
         std::vector<std::pair<std::string, uint64_t>> stamps;
     };
 
+    struct Node;
+    // Deferred templates own their lexical scope, not references into the builder.
+    // The owning UI library supplies the compiler only on the evaluation thread.
+    struct DeferredFactory {
+        std::string key, ns, parentPath;
+        std::shared_ptr<const Vars> vars;
+        int depth = 0;
+        bool attempted = false;
+        std::shared_ptr<Node> compiled;
+    };
+    struct FactoryControl {
+        std::string first;
+        std::shared_ptr<Node> second;
+        std::shared_ptr<DeferredFactory> deferred;
+    };
     struct Node {
         std::string name;
         std::string path;
@@ -74,7 +89,7 @@ namespace perlin::ui {
         std::vector<json::Value> bindings;
         std::vector<std::unique_ptr<Node>> children;
         std::unique_ptr<Node> gridTemplate;
-        std::vector<std::pair<std::string, std::unique_ptr<Node>>> factoryControls;
+        std::vector<FactoryControl> factoryControls;
         std::string type;
         std::string ns;
     };
@@ -86,7 +101,8 @@ namespace perlin::ui {
     };
 
     std::unique_ptr<Node> BuildTree(UiLibrary& library, const std::string& reference, const Vars& rootVars,
-                                    BuildReport& report);
+                                    BuildReport& report, bool deferFactories = false);
+    std::shared_ptr<Node> CompileFactory(UiLibrary& library, DeferredFactory& factory, BuildReport& report);
 
     json::Value Substitute(const json::Value& value, const Vars& vars,
                     std::unordered_set<std::string>* unresolved = nullptr);

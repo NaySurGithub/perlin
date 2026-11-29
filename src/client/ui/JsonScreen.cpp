@@ -127,7 +127,21 @@ namespace perlin::ui {
         services.textureSize = [](const std::string& tex, int& w, int& h) {
             return UiAssets::Instance().ImageSize(tex, w, h);
         };
+        services.textureAnimation = [](const std::string& texture) {
+            return UiAssets::Instance().Sidecar(texture).animation;
+        };
+        services.textureBaseSize = [](const std::string& tex, int& w, int& h) {
+            const auto meta = UiAssets::Instance().Sidecar(tex);
+            w = meta.baseW; h = meta.baseH;
+            return w > 0 && h > 0;
+        };
         services.localize = [](const std::string& k) { return UiAssets::Instance().Localize(k); };
+        services.factoryTemplate = [this](DeferredFactory& factory) {
+            BuildReport report;
+            auto compiled = CompileFactory(library, factory, report);
+            for (const auto& missing : report.missingControls) Log("ui", "missing control {}", missing);
+            return compiled;
+        };
         services.anim = &anim;
         services.animDef = [this](const std::string& ref, const std::string& ns) -> json::Value {
             std::string full = ref;
@@ -288,7 +302,7 @@ namespace perlin::ui {
         if (trees.size() > 64)
             trees.clear();
         BuildReport report;
-        auto built = BuildTree(library, reference, vars, report);
+        auto built = BuildTree(library, reference, vars, report, true);
         if (!built) {
             Log("screens", "{} could not be built", reference);
             failed.insert(key);

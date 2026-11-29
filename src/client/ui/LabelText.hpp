@@ -12,6 +12,8 @@ namespace perlin::ui {
     // single space a wrap breaks on is dropped. `measure` returns the width of a string in GUI px.
     inline std::vector<std::string> WrapLabelParagraph(const std::string& paragraph, float wrapWidth,
                                                        const std::function<float(const std::string&)>& measure) {
+        if (wrapWidth <= 0 || paragraph.find(' ') == std::string::npos || measure(paragraph) <= wrapWidth)
+            return {paragraph};
         std::vector<std::string> out;
         std::string line;
         bool started = false; // whether the line has any word yet; an empty first word is a leading space

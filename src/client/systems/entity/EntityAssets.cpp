@@ -4,6 +4,7 @@
 
 #include "util/JsonValue.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
+#include "client/systems/resources/OverlayStack.hpp"
 #include "util/Paths.hpp"
 #include "util/ThreadPool.hpp"
 #include "util/FileIo.hpp"
@@ -210,10 +211,12 @@ namespace perlin::entity {
         }
         root = newRoot;
         loaded = false;
-        overlaysLoaded = 0;
+        overlayDirs.clear();
         overlayGeneration = 0;
         entities.clear();
         controllers.clear();
+        collisionBoxes.clear();
+        seats.clear();
         animations = attachable::AnimationLibrary();
         geometries = attachable::GeometryLibrary();
         if (root.empty())
@@ -251,7 +254,7 @@ namespace perlin::entity {
             return false;
         stagedJob.get();
         root = newRoot;
-        overlaysLoaded = 0;
+        overlayDirs.clear();
         overlayGeneration = 0;
         entities = std::move(staged->entities);
         controllers = std::move(staged->controllers);
@@ -271,7 +274,7 @@ namespace perlin::entity {
         if (gen == overlayGeneration || ServerPacks::Instance().Mounting())
             return;
         const std::vector<std::string> dirs = ServerPacks::Instance().Directories();
-        if (dirs.size() < overlaysLoaded) {
+        if (!CanAppendOverlayStack(overlayDirs, dirs)) {
             const std::string keep = root;
             loaded = false;
             root.clear();
@@ -279,11 +282,11 @@ namespace perlin::entity {
             return;
         }
         overlayGeneration = gen;
-        for (size_t i = overlaysLoaded; i < dirs.size(); i++) {
+        for (size_t i = overlayDirs.size(); i < dirs.size(); i++) {
             materialLibrary.AddDirectory(dirs[i]);
             LoadDirectory(dirs[i], true);
         }
-        overlaysLoaded = dirs.size();
+        overlayDirs = dirs;
     }
 
     namespace {

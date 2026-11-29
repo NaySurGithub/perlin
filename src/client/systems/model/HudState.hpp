@@ -139,6 +139,8 @@ namespace perlin::ui {
         };
         std::vector<SubtitleLine> subtitles;
         std::vector<ChatLine> chatLines;
+        struct RawChatMessage { std::string text; uint64_t id = 0; double age = 0; };
+        std::vector<RawChatMessage> rawChat;
         struct TabEntry {
             std::string name;
             std::string headKey;

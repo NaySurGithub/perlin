@@ -5,6 +5,7 @@
 #include <cctype>
 #include <cmath>
 #include <cstdlib>
+#include <unordered_map>
 
 namespace perlin::ui {
     namespace {
@@ -340,22 +341,82 @@ namespace perlin::ui {
 
     bool EvalExpression(std::string_view text, const ExprEnv& env, json::Value& out) {
 
-        std::string balanced;
-        balanced.reserve(text.size());
-        int depth = 0;
-        bool quoted = false;
-        for (const char c : text) {
-            if (c == '\'')
-                quoted = !quoted;
-            else if (!quoted && c == '(')
-                depth++;
-            else if (!quoted && c == ')' && depth-- == 0) {
-                depth = 0;
-                continue;
+        const auto normalize = [](std::string_view source) {
+            std::string balanced;
+            balanced.reserve(source.size());
+            int depth = 0;
+            bool quoted = false;
+            for (const char c : source) {
+                if (c == '\'') quoted = !quoted;
+                else if (!quoted && c == '(') depth++;
+                else if (!quoted && c == ')' && depth-- == 0) { depth = 0; continue; }
+                balanced += c;
             }
-            balanced += c;
+            return balanced;
+        };
+        // Cache normalization, never dynamic results. Large or unique expressions
+        // cannot grow the per-thread cache without bound.
+        if (text.size() > 1024) {
+            const std::string balanced = normalize(text);
+            return Evaluator(balanced, env).Run(out);
         }
-        Evaluator evaluator(balanced, env);
-        return evaluator.Run(out);
+        thread_local std::unordered_map<std::string, std::string> syntax;
+        std::string key(text);
+        auto found = syntax.find(key);
+        if (found == syntax.end()) {
+            if (syntax.size() >= 4096) syntax.clear();
+            found = syntax.emplace(std::move(key), normalize(text)).first;
+        }
+        // Evaluation may call a user-supplied lookup. Preserve source ownership
+        // even if that callback recursively evaluates an expression.
+        const std::string balanced = found->second;
+        return Evaluator(balanced, env).Run(out);
     }
+
+    std::vector<std::string> ChatVisibilityRules(const std::vector<json::Value>& bindings) {
+        std::unordered_map<std::string, std::string> locals;
+        std::vector<std::string> rules;
+        for (const auto& b : bindings) {
+            const auto* target = b.Find("target_property_name");
+            const auto* expr = b.Find("source_property_name");
+            if (!target || !target->IsString() || !expr || !expr->IsString() || b.Find("source_control_name")) continue;
+            std::string expanded;
+            char quote = 0;
+            for (size_t i=0; i<expr->string.size();) {
+                const char c = expr->string[i];
+                if (quote) { expanded += c; if (c == quote) quote = 0; ++i; continue; }
+                if (c == '\'' || c == '"') { quote = c; expanded += c; ++i; continue; }
+                if (c == '#') {
+                    size_t end=i+1;
+                    while (end<expr->string.size() && (std::isalnum(static_cast<unsigned char>(expr->string[end])) || expr->string[end]=='_')) ++end;
+                    const std::string key=expr->string.substr(i,end-i);
+                    const auto it=locals.find(key);
+                    expanded += it == locals.end() ? key : "(" + it->second + ")";
+                    i=end; continue;
+                }
+                expanded += c; ++i;
+            }
+            if (expanded.size()>8192) continue;
+            if (target->string == "#visible") {
+                if (expanded.contains("#text") || expanded.contains("#chat_text")) rules.push_back(std::move(expanded));
+            } else locals.insert_or_assign(target->string,std::move(expanded));
+        }
+        return rules;
+    }
+
+    bool ChatMessageVisible(const std::vector<std::string>& expressions, const std::string& message) {
+        for (const auto& expression : expressions) {
+            bool unknown = false;
+            ExprEnv env;
+            env.binding = [&](const std::string& name, json::Value& out) {
+                if (name == "#text" || name == "#chat_text") { out = json::Value(message); return true; }
+                if (name == "#chat_visible" || name == "#visible") { out = json::Value(true); return true; }
+                unknown = true; return false;
+            };
+            json::Value out;
+            if (EvalExpression(expression, env, out) && !unknown && !Truthy(out)) return false;
+        }
+        return true;
+    }
+
 }
