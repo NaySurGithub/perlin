@@ -87,34 +87,33 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::SendFormResponse(uint32_t id, const std::string* data, bool busy) {
-        if (id >= 0xF0000000u) {
-            SignEditRequest request;
-            bool known = false;
-            {
-                std::lock_guard<std::mutex> lk(serverUiMutex);
-                const auto it = signForms.find(id);
-                if (it != signForms.end()) {
-                    request = it->second;
-                    signForms.erase(it);
-                    known = true;
-                }
-            }
-            if (!known || !data)
-                return known;
-            json::Value answers;
-            std::string error;
-            if (!json::Value::Parse(*data, answers, error) || !answers.IsArray())
+    bool BedrockSession::SendSignFormResponse(uint32_t id, const std::string* data) {
+        SignEditRequest request;
+        {
+            std::lock_guard<std::mutex> lk(serverUiMutex);
+            const auto it = signForms.find(id);
+            if (it == signForms.end())
                 return false;
-            std::string text;
-            for (size_t i = 0; i < 4; i++) {
-                if (i > 0)
-                    text += '\n';
-                if (i < answers.array.size() && answers.array[i].IsString())
-                    text += answers.array[i].string;
-            }
-            return SendSignText(request.x, request.y, request.z, request.front, text);
+            request = it->second;
+            signForms.erase(it);
         }
+        if (!data)
+            return true;
+        json::Value answers;
+        std::string error;
+        if (!json::Value::Parse(*data, answers, error) || !answers.IsArray())
+            return false;
+        std::string text;
+        for (size_t i = 0; i < 4; i++) {
+            if (i > 0)
+                text += '\n';
+            if (i < answers.array.size() && answers.array[i].IsString())
+                text += answers.array[i].string;
+        }
+        return SendSignText(request.x, request.y, request.z, request.front, text);
+    }
+
+    bool BedrockSession::SendFormResponse(uint32_t id, const std::string* data, bool busy) {
         ModalFormResponsePacket p;
         p.formId = id;
         if (data) {
@@ -319,7 +318,7 @@ namespace perlin {
 
         On<ModalFormRequestPacket>([this](const ModalFormRequestPacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            pendingForms.push_back({p.formId, p.data});
+            pendingForms.push_back({.id = p.formId, .json = p.data});
             if (pendingForms.size() > 16)
                 pendingForms.pop_front();
         });
@@ -334,7 +333,7 @@ namespace perlin {
 
         On<ServerSettingsResponsePacket>([this](const ServerSettingsResponsePacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            pendingForms.push_back({p.formId, p.data});
+            pendingForms.push_back({.id = p.formId, .json = p.data});
         });
 
         On<BossEventPacket>([this](const BossEventPacket& p) {

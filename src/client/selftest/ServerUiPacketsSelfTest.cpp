@@ -38,6 +38,35 @@ namespace perlin::selftest {
                     "credits completion sends the local runtime ID and status one");
         }
 
+        {
+            BedrockSession forms;
+            forms.BeginReplayMode("high-form-id", 7, 2225);
+            std::vector<std::vector<uint8_t>> responses;
+            forms.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+                t.Equal(id, proto::ModalFormResponsePacket::kId, "server form emits only a modal form response");
+                responses.push_back(bytes);
+            });
+            proto::ModalFormRequestPacket request;
+            request.formId = std::numeric_limits<uint32_t>::max();
+            request.data = R"({"type":"form","title":"Example","content":"","buttons":[]})";
+            forms.InjectIncoming(request.kId, net::Encode(request));
+            BedrockSession::ServerForm form;
+            t.Check(forms.TakeServerForm(form) && !form.signEditor && form.id == request.formId,
+                    "server form IDs remain server-owned through the unsigned limit");
+            const std::string answer = "0";
+            t.Check(forms.SendFormResponse(form.id, &answer, false), "submit a high-ID server form");
+            t.Check(forms.SendFormResponse(form.id, nullptr, false), "close a high-ID server form");
+            t.Check(forms.SendFormResponse(form.id, nullptr, true), "decline a high-ID server form while busy");
+            t.Check(responses == std::vector<std::vector<uint8_t>>{
+                                     {0xff, 0xff, 0xff, 0xff, 0x0f, 1, 1, '0', 0},
+                                     {0xff, 0xff, 0xff, 0xff, 0x0f, 0, 1, 0},
+                                     {0xff, 0xff, 0xff, 0xff, 0x0f, 0, 1, 1}},
+                    "submission, close and busy replies preserve the form ID and optional fields");
+            t.Check(!forms.SendSignFormResponse(form.id, &answer),
+                    "locally generated sign replies require an actual sign editor");
+            forms.SetSentTap({});
+        }
+
         proto::GuiDataPickItemPacket pick;
         pick.itemName = "first item";
         pick.itemEffects = "first effect";
