@@ -16,6 +16,20 @@ namespace perlin::selftest {
         };
 
         {
+            const auto before = session.GetState();
+            // The retail client has no Code Builder recipient for these Education operations.
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {1, 1, 0});
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {2, 1, 5});
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {3, 2, 0});
+            BedrockSession::ServerForm form;
+            BedrockSession::ServerToast toast;
+            t.Check(session.GetState() == before && session.GetRuntimeId() == 7 && replies == 0,
+                    "Education Code Builder operations leave the retail session active without replies");
+            t.Check(!session.TakeServerForm(form) && !session.TakeToast(toast) && session.TakeChat().empty(),
+                    "Education Code Builder operations do not put content on the retail UI");
+        }
+
+        {
             BedrockSession credits;
             credits.BeginReplayMode("credits", 0, kBedrockProtocol);
             std::vector<std::vector<uint8_t>> replies;
@@ -68,47 +82,32 @@ namespace perlin::selftest {
         }
 
         {
-            BedrockSession scoreboard;
-            scoreboard.BeginReplayMode("remove-objective", 7, kBedrockProtocol);
-            int replies = 0;
-            scoreboard.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
-            const auto display = [&](const std::string& name) {
-                proto::SetDisplayObjectivePacket objective;
-                objective.displaySlot = "sidebar";
-                objective.objectiveName = name;
-                objective.displayName = name;
-                objective.criteriaName = "dummy";
-                scoreboard.InjectIncoming(objective.kId, net::Encode(objective));
-            };
-            const auto populate = [&](const std::string& objective, int64_t id) {
-                proto::SetScorePacket packet;
-                auto& entry = packet.entries.emplace_back();
-                entry.entryType = proto::SetScorePacketEntriesEntryEntryType::FakePlayer;
-                entry.entryTypeName = "ChangeFakePlayer";
-                entry.scoreboardId = id;
-                entry.objectiveName2 = objective;
-                entry.score = 4;
-                entry.customName = "entry";
-                scoreboard.InjectIncoming(packet.kId, net::Encode(packet));
-            };
-            display("b");
-            populate("b", 8);
-            display("a");
-            populate("a", 7);
-            constexpr auto remove = proto::RemoveObjectivePacket::kId;
-            scoreboard.InjectIncoming(remove, {1, 'x'});
-            scoreboard.InjectIncoming(remove, {1});
-            t.Check(scoreboard.Scoreboard().visible && scoreboard.Scoreboard().rows.size() == 1,
-                    "missing or incomplete objective removal leaves the sidebar intact");
-            scoreboard.InjectIncoming(remove, {1, 'a'});
-            t.Check(!scoreboard.Scoreboard().visible, "removing the active objective clears the sidebar");
-            display("b");
-            const auto unrelated = scoreboard.Scoreboard();
-            t.Check(unrelated.rows.size() == 1 && unrelated.rows[0].order == 8,
-                    "objective removal preserves other objectives and their scores");
-            display("a");
-            t.Check(scoreboard.Scoreboard().visible && scoreboard.Scoreboard().rows.empty() && replies == 0,
-                    "recreating a removed objective starts empty and sends no acknowledgement");
+            proto::SetTitlePacket title;
+            title.type = proto::SetTitlePacketType::SetTitle;
+            title.text = "Main";
+            inject(title);
+            const auto began = session.GetTitleText().titleAt;
+            title.type = proto::SetTitlePacketType::SetDurations;
+            title.fadeInTime = -1;
+            title.stayTime = 100;
+            title.fadeOutTime = 30;
+            inject(title);
+            const auto timings = session.GetTitleText();
+            t.Check(timings.title == "Main" && timings.titleAt == began && timings.fadeIn == 10 &&
+                        timings.stay == 100 && timings.fadeOut == 30,
+                    "duration packets change the configured phases without restarting the title");
+
+            title.type = proto::SetTitlePacketType::ActionBarMessage;
+            title.text = "Bar";
+            inject(title);
+            title.type = proto::SetTitlePacketType::Clear;
+            inject(title);
+            t.Check(session.GetTitleText().title.empty() && session.GetTitleText().actionBar == "Bar",
+                    "Clear removes the title but retains the action bar");
+            title.type = proto::SetTitlePacketType::Reset;
+            inject(title);
+            t.Check(session.GetTitleText().actionBar.empty() && session.GetTitleText().Total() == 100,
+                    "Reset clears the action bar and restores default durations");
         }
 
         proto::GuiDataPickItemPacket pick;
@@ -398,6 +397,50 @@ namespace perlin::selftest {
             camera.SetSentTap({});
             net::context::SetProtocol(previousProtocol);
         }
+        {
+            BedrockSession scoreboard;
+            scoreboard.BeginReplayMode("remove-objective", 7, kBedrockProtocol);
+            int replies = 0;
+            scoreboard.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            const auto display = [&](const std::string& name) {
+                proto::SetDisplayObjectivePacket objective;
+                objective.displaySlot = "sidebar";
+                objective.objectiveName = name;
+                objective.displayName = name;
+                objective.criteriaName = "dummy";
+                scoreboard.InjectIncoming(objective.kId, net::Encode(objective));
+            };
+            const auto populate = [&](const std::string& objective, int64_t id) {
+                proto::SetScorePacket packet;
+                auto& entry = packet.entries.emplace_back();
+                entry.entryType = proto::SetScorePacketEntriesEntryEntryType::FakePlayer;
+                entry.entryTypeName = "ChangeFakePlayer";
+                entry.scoreboardId = id;
+                entry.objectiveName2 = objective;
+                entry.score = 4;
+                entry.customName = "entry";
+                scoreboard.InjectIncoming(packet.kId, net::Encode(packet));
+            };
+            display("b");
+            populate("b", 8);
+            display("a");
+            populate("a", 7);
+            constexpr auto remove = proto::RemoveObjectivePacket::kId;
+            scoreboard.InjectIncoming(remove, {1, 'x'});
+            scoreboard.InjectIncoming(remove, {1});
+            t.Check(scoreboard.Scoreboard().visible && scoreboard.Scoreboard().rows.size() == 1,
+                    "missing or incomplete objective removal leaves the sidebar intact");
+            scoreboard.InjectIncoming(remove, {1, 'a'});
+            t.Check(!scoreboard.Scoreboard().visible, "removing the active objective clears the sidebar");
+            display("b");
+            const auto unrelated = scoreboard.Scoreboard();
+            t.Check(unrelated.rows.size() == 1 && unrelated.rows[0].order == 8,
+                    "objective removal preserves other objectives and their scores");
+            display("a");
+            t.Check(scoreboard.Scoreboard().visible && scoreboard.Scoreboard().rows.empty() && replies == 0,
+                    "recreating a removed objective starts empty and sends no acknowledgement");
+        }
+
         return t.Finish();
     }
 }

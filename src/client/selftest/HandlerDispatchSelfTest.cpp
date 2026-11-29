@@ -5,6 +5,7 @@
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/ItemFixtures.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
+#include "util/VarInt.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -46,6 +47,69 @@ namespace {
             Check(replies.size() == 1 && replies.front() == echo,
                   "latency: one immediate reply preserves timestamp and keeps the server flag");
             session.SetSentTap({});
+        }
+    }
+
+    void NetworkSettingsCompression() {
+        using namespace perlin;
+        struct CaptureTransport : Transport {
+            std::vector<std::vector<uint8_t>> sent;
+            NetherNetServerInfo info;
+            void Disconnect() override {}
+            bool SendReliable(const std::vector<uint8_t>& data) override {
+                sent.push_back(data);
+                return true;
+            }
+            bool SendUnreliable(const std::vector<uint8_t>&) override { return false; }
+            bool TryReceive(std::vector<uint8_t>&) override { return false; }
+            bool IsConnected() const override { return true; }
+            std::string LastError() const override { return {}; }
+            const NetherNetServerInfo& Info() const override { return info; }
+        };
+        struct Negotiation {
+            int protocol;
+            uint16_t algorithm;
+            bool compressionHeader;
+        };
+        const std::array cases{
+            Negotiation{2193, 2, false}, Negotiation{2193, 0, true},
+            Negotiation{2225, 65535, false}, Negotiation{2225, 0, true},
+        };
+        for (auto [protocol, algorithm, compressionHeader] : cases) {
+            BedrockSession session;
+            session.BeginReplayMode("network-settings-compression", 0, protocol);
+            auto capture = std::make_unique<CaptureTransport>();
+            auto& transport = *capture;
+            MovementProtocolTestAccess::NetworkSettingsTransport(session, std::move(capture));
+
+            const uint8_t threshold = compressionHeader ? 0 : 1;
+            MovementProtocolTestAccess::HandleBatch(session, {
+                12, 0x8f, 1, // Frame length and NetworkSettings packet ID.
+                threshold, 0, static_cast<uint8_t>(algorithm), static_cast<uint8_t>(algorithm >> 8),
+                0, 0, 0, 0, 0, 0,
+            });
+            Check(session.GetState() == BedrockSession::State::WaitingPlayStatus && transport.sent.size() == 1,
+                  "network settings: a valid negotiation immediately sends one login");
+            if (transport.sent.size() == 1) {
+                const auto& batch = transport.sent.front();
+                const size_t envelope = compressionHeader ? 1 : 0;
+                if (batch.size() > envelope) {
+                    wire::Reader frame(batch.data() + envelope, batch.size() - envelope);
+                    uint32_t payloadSize = 0, packetId = 0;
+                    Check((!compressionHeader || batch[0] == 0xff) && frame.ReadVarUint32(payloadSize) &&
+                              payloadSize == frame.Remaining() && frame.ReadVarUint32(packetId) &&
+                              packetId == proto::LoginPacket::kId,
+                          "network settings: login uses the negotiated batch framing");
+                } else {
+                    Check(false, "network settings: login has a framed payload");
+                }
+            }
+            std::vector<uint8_t> difficulty{2, 60, 3};
+            if (compressionHeader)
+                difficulty.insert(difficulty.begin(), 0xff);
+            MovementProtocolTestAccess::HandleBatch(session, difficulty);
+            Check(session.World().difficulty == 3,
+                  "network settings: subsequent packets decode with the negotiated batch framing");
         }
     }
 
@@ -434,6 +498,7 @@ namespace {
 namespace perlin::selftest {
 int HandlerDispatch() {
     NetworkStackLatency();
+    NetworkSettingsCompression();
     MotionPredictionHints();
     OnScreenTextureAnimation();
     AbilityLayers();
@@ -481,6 +546,39 @@ int HandlerDispatch() {
     }
     PlayerAttributeLifecycle();
     {
+        BedrockSession session;
+        session.BeginReplayMode("add-painting", 0, kBedrockProtocol);
+        proto::AddPaintingPacket painting;
+        painting.entityIdSelf = 100;
+        painting.runtimeEntityId = 21;
+        painting.coordinates = {2.5f, 64.5f, -3.5f};
+        painting.direction = 0;
+        painting.title = "kebab";
+        entity::Entity actor;
+        Inject(session, painting);
+        Check(!session.Entities().Find(21, actor), "AddPainting requires a local player");
+
+        session.BeginReplayMode("add-painting", 7, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        Inject(session, painting);
+        Check(session.Entities().Find(21, actor) && actor.uniqueId == 100 && actor.type == "minecraft:painting" &&
+                  actor.pos == glm::dvec3(2.5, 64.5, -3.5) && actor.yaw == 180 && actor.headYaw == 180 &&
+                  actor.propText["painting_motive"] == "kebab",
+              "AddPainting installs the motive, position and native south-facing orientation");
+
+        painting.runtimeEntityId = 22;
+        painting.direction = 2;
+        painting.title = "aztec";
+        Inject(session, painting);
+        Check(!session.Entities().Find(21, actor) && session.Entities().FindUnique(100, actor) &&
+                  actor.runtimeId == 22 && actor.yaw == 0 && actor.headYaw == 0 &&
+                  actor.propText["painting_motive"] == "aztec",
+              "AddPainting replaces the old unique actor and applies the north-facing orientation");
+        Check(replies == 0, "AddPainting sends no packet reply");
+    }
+
+    {
         const std::array<std::pair<uint8_t, int>, 6> failures{
             {{4, 47}, {5, 132}, {6, 131}, {7, 25}, {8, 133}, {9, 134}}
         };
@@ -508,6 +606,23 @@ int HandlerDispatch() {
         Check(session.SendPickBlock(-4, -16, 20) && session.SendPickBlock(-4, -16, 20, true) &&
                   requests == std::vector<std::vector<uint8_t>>{{7, 31, 40, 0, 9}, {7, 31, 40, 1, 9}},
               "block pick writes signed block coordinates, data flag and nine max slots");
+    }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("granted-chunk-radius", 0, kBedrockProtocol);
+        session.SetChunkRadius(16);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(proto::ChunkRadiusUpdatePacket::kId, {14});
+        Check(session.GrantedRadius() == 0 && replies == 0,
+              "granted chunk radius needs a local player");
+        session.BeginReplayMode("granted-chunk-radius", 7, kBedrockProtocol);
+        session.InjectIncoming(proto::ChunkRadiusUpdatePacket::kId, {14});
+        Check(session.GrantedRadius() == 7 && session.RequestedRadius() == 16 && replies == 0,
+              "a server radius updates the granted limit without changing the request or replying");
+        session.InjectIncoming(proto::ChunkRadiusUpdatePacket::kId, {24});
+        Check(session.GrantedRadius() == 12 && replies == 0,
+              "a subsequent granted radius replaces the previous one");
     }
     {
         BedrockSession session;
@@ -667,13 +782,19 @@ int HandlerDispatch() {
         Check(noPlayer.GetInventory().selected == 0,
               "equipment: no local player means no local selection mutation");
 
+        size_t hotbarReplies = 0;
+        rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++hotbarReplies; });
         proto::PlayerHotbarPacket hotbar;
         hotbar.selectedSlot = 6;
         hotbar.windowId = static_cast<proto::WindowID>(119);
         hotbar.selectSlot = true;
         Inject(rig.session, hotbar);
+        Check(rig.session.GetInventory().selected == 2,
+              "hotbar: a non-inventory window cannot change the selected slot");
+        hotbar.windowId = proto::WindowID::Inventory;
+        Inject(rig.session, hotbar);
         Check(rig.session.GetInventory().selected == 6,
-              "hotbar: selection accepts the packet's nonzero container identifier");
+              "hotbar: the inventory window can change the selected slot");
         for (uint32_t slot : {9u, 255u, 0xffffffffu}) {
             hotbar.selectedSlot = slot;
             Inject(rig.session, hotbar);
@@ -689,6 +810,7 @@ int HandlerDispatch() {
         Inject(noPlayer, hotbar);
         Check(noPlayer.GetInventory().selected == 0,
               "hotbar: no local player means no selection mutation");
+        Check(hotbarReplies == 0, "PlayerHotbar sends no immediate reply");
     }
     {
         perlin::proto::MetadataDictionaryEntry e;
