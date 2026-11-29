@@ -66,18 +66,27 @@ namespace {
             std::string LastError() const override { return {}; }
             const NetherNetServerInfo& Info() const override { return info; }
         };
-        for (bool compressionHeader : {false, true}) {
+        struct Negotiation {
+            int protocol;
+            uint16_t algorithm;
+            bool compressionHeader;
+        };
+        const std::array cases{
+            Negotiation{2193, 2, false}, Negotiation{2193, 0, true},
+            Negotiation{2225, 65535, false}, Negotiation{2225, 0, true},
+        };
+        for (auto [protocol, algorithm, compressionHeader] : cases) {
             BedrockSession session;
-            session.BeginReplayMode("network-settings-compression", 0, 2225);
+            session.BeginReplayMode("network-settings-compression", 0, protocol);
             auto capture = std::make_unique<CaptureTransport>();
             auto& transport = *capture;
             MovementProtocolTestAccess::NetworkSettingsTransport(session, std::move(capture));
 
-            const uint8_t algorithm = compressionHeader ? 0 : 0xff;
             const uint8_t threshold = compressionHeader ? 0 : 1;
             MovementProtocolTestAccess::HandleBatch(session, {
                 12, 0x8f, 1, // Frame length and NetworkSettings packet ID.
-                threshold, 0, algorithm, algorithm, 0, 0, 0, 0, 0, 0,
+                threshold, 0, static_cast<uint8_t>(algorithm), static_cast<uint8_t>(algorithm >> 8),
+                0, 0, 0, 0, 0, 0,
             });
             Check(session.GetState() == BedrockSession::State::WaitingPlayStatus && transport.sent.size() == 1,
                   "network settings: a valid negotiation immediately sends one login");

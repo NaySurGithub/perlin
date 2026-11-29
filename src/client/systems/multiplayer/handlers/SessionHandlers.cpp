@@ -41,8 +41,7 @@ namespace perlin {
         On<NetworkSettingsPacket>([this](const NetworkSettingsPacket& p) {
             compressThreshold = p.compressionThreshold;
             compressAlgorithm = static_cast<uint16_t>(p.compressionAlgorithm);
-            // Bedrock 26.60 bypasses the compression header for algorithm None.
-            compressEnabled = serverProtocol != 2225 || compressAlgorithm != UINT16_MAX;
+            compressEnabled = p.compressionAlgorithm != NetworkSettingsPacketCompressionAlgorithm::None;
             Log("bedrock", "NetworkSettings threshold={} algorithm={}", p.compressionThreshold,
                 compressAlgorithm);
             if (!SendLogin()) {
