@@ -29,6 +29,8 @@ namespace perlin {
         });
 
         On<ChunkRadiusUpdatePacket>([this](const ChunkRadiusUpdatePacket& p) {
+            if (runtimeId == 0)
+                return;
             grantedRadius = p.chunkRadius;
             Log("chunk", "server granted chunk radius {} (asked {})", p.chunkRadius, chunkRadius);
             if (p.chunkRadius < chunkRadius)
