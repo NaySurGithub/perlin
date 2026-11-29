@@ -148,6 +148,56 @@ namespace perlin::selftest {
         session.InjectIncoming(pick.kId, bytes);
         t.Check(!session.TakePickItemNotice(notice), "truncated pick-item cannot partially update the UI");
 
+        {
+            BedrockSession forms;
+            forms.BeginReplayMode("close-server-form", 7, kBedrockProtocol);
+            const auto deliver = [&]<class P>(const P& packet) {
+                forms.InjectIncoming(P::kId, net::Encode(packet));
+            };
+            unsigned replies = 0;
+            forms.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            proto::ModalFormRequestPacket modal;
+            modal.formId = 1;
+            modal.data = R"({"type":"form","title":"Old","content":"","buttons":[]})";
+            deliver(modal);
+            forms.InjectIncoming(proto::ClientboundCloseFormPacket::kId, {});
+            BedrockSession::ServerForm active;
+            t.Check(forms.TakeServerForm(active) && active.serverRevision &&
+                        !forms.ServerFormClosed(*active.serverRevision),
+                    "a close before a modal is on the UI stack leaves the pending request available");
+            modal.formId = 2;
+            deliver(modal);
+
+            forms.NetLevel().EnsureChunk(0, 0);
+            auto signData = json::Value::MakeObject();
+            signData.Set("id", json::Value("Sign"));
+            forms.BlockEntities().Set(1, 2, 3, signData);
+            proto::OpenSignPacket sign;
+            sign.position = {1, 2, 3};
+            deliver(sign);
+
+            forms.InjectIncoming(proto::ClientboundCloseFormPacket::kId, {});
+            t.Check(active.serverRevision && forms.ServerFormClosed(*active.serverRevision),
+                    "packet 310 invalidates the active modal without a response");
+            BedrockSession::ServerForm next;
+            t.Check(forms.TakeServerForm(next) && !next.serverRevision && next.json.contains("Edit Sign") &&
+                        !forms.TakeServerForm(next),
+                    "packet 310 removes queued modals and preserves the sign editor");
+            modal.formId = 3;
+            deliver(modal);
+            t.Check(forms.TakeServerForm(next) && next.id == 3 && next.serverRevision &&
+                        !forms.ServerFormClosed(*next.serverRevision) && replies == 0,
+                    "a later modal remains open and the server close never emits a response");
+            if (next.serverRevision)
+                forms.FinishServerForm(*next.serverRevision);
+            modal.formId = 4;
+            deliver(modal);
+            forms.InjectIncoming(proto::ClientboundCloseFormPacket::kId, {});
+            t.Check(forms.TakeServerForm(next) && next.id == 4,
+                    "a user-dismissed modal no longer lets an empty stack consume a queued request");
+            forms.SetSentTap({});
+        }
+
         proto::SetPlayerInventoryOptionsPacket options;
         options.leftTab = static_cast<decltype(options.leftTab)>(5);
         options.rightTab = static_cast<decltype(options.rightTab)>(3);
