@@ -127,7 +127,7 @@ namespace perlin::ui::draw {
             if (c.Has("wrap")) {
                 c.Text(c.Has("open") ? 0xe0e0e0 : 0xa0a0a0);
                 c.s.nowrap = false;
-                c.s.clip = !c.Has("open");
+                c.s.clip = c.Has("clip") || !c.Has("open");
             }
             if (c.Has("srow")) {
                 c.s.hoverDependent = true;

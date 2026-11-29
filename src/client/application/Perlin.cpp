@@ -3,6 +3,7 @@
 #include <stb_image_write.h>
 #include "client/application/PerlinInternal.hpp"
 #include "client/application/LaunchOverrides.hpp"
+#include "client/systems/storage/CacheStorage.hpp"
 #include "client/services/update/Updater.hpp"
 #include "network/Http.hpp"
 #include "util/Log.hpp"
@@ -136,6 +137,14 @@ namespace perlin {
     bool Perlin::Initialize(AppPlatform* p) {
         platform = p;
         BindClipboard();
+        const auto cleanup = storage::ApplyPending(paths::DataDir());
+        if (cleanup.removed || cleanup.failed || !cleanup.journalSaved)
+            Log("storage", "startup cleanup: {} removed, {} failed, journal saved={}",
+                cleanup.removed, cleanup.failed, cleanup.journalSaved);
+#ifdef __EMSCRIPTEN__
+        if (cleanup.removed || cleanup.failed)
+            EM_ASM({ if (Module.perlinSaveState) Module.perlinSaveState(); });
+#endif
         LoadConfiguration();
         StartMods();
         LoadAccounts();

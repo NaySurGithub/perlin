@@ -29,6 +29,7 @@ namespace perlin::ui::draw {
         uint32_t fontStamp = 0;
     };
 
+    float MeasureWrappedTextHeight(const std::vector<SceneRun>& runs, float width);
     void RenderScene(const Scene& scene, const HoverSet& hover, TextureSource& textures, int guiW, int guiH,
                      Rendered& out);
     int HitTest(const Rendered& r, float x, float y);

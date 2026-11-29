@@ -9,6 +9,12 @@
 #include <cstdio>
 #include <cstdlib>
 
+#if defined(__EMSCRIPTEN__) && defined(CONDUIT_HAS_GLES)
+#if !defined(CONDUIT_WEBGL_INDEX_BUFFER_ABI) || CONDUIT_WEBGL_INDEX_BUFFER_ABI < 2
+#error "WebGL needs the corrected Conduit index-buffer backend. Set PERLIN_CONDUIT_DIR to the updated Conduit checkout."
+#endif
+#endif
+
 namespace perlin::gpu {
     using namespace conduit;
 
@@ -153,6 +159,9 @@ namespace perlin::gpu {
         };
         settings = s;
         ringStorage = !SeparateIndexBuffers();
+#ifdef __EMSCRIPTEN__
+        if (SeparateIndexBuffers()) Log("gpu", "WebGL index-buffer contract v2: dedicated transient index ring");
+#endif
         instance_options io;
         io.app_name = "Perlin";
         io.validation = s.validation;

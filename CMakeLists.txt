@@ -1259,6 +1259,14 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(asset_data_test PRIVATE cxx_std_23)
     add_test(NAME asset_data_test COMMAND asset_data_test "${CMAKE_CURRENT_SOURCE_DIR}/resources"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/legacy")
+    add_executable(cache_storage_selftest tests/cache_storage_selftest.cpp src/client/systems/storage/CacheStorage.cpp)
+    target_include_directories(cache_storage_selftest PRIVATE src)
+    target_compile_features(cache_storage_selftest PRIVATE cxx_std_23)
+    add_test(NAME cache_storage_selftest COMMAND cache_storage_selftest)
+    add_executable(mod_card_layout_selftest tests/mod_card_layout_selftest.cpp)
+    target_include_directories(mod_card_layout_selftest PRIVATE src)
+    target_compile_features(mod_card_layout_selftest PRIVATE cxx_std_23)
+    add_test(NAME mod_card_layout_selftest COMMAND mod_card_layout_selftest)
     add_executable(session_policy_selftest
         tests/session_policy_selftest.cpp
         src/client/systems/multiplayer/SessionPolicy.cpp)

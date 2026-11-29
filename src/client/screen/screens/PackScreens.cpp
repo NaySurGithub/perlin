@@ -22,7 +22,9 @@ namespace perlin::ui {
 
         SceneNode& Btn(SceneBuilder& b, const std::string& id, float x, float y, float w, const std::string& label,
                        bool off) {
-            return kit::Button(b, id, x, y, w, kit::Plain(label), off);
+            auto& n = kit::Button(b, id, x, y, w, kit::Plain(label), off);
+            n.cls += " ellipsis";
+            return n;
         }
 
         SceneNode& Text(SceneBuilder& b, float x, float y, float w, const std::string& text, const char* cls,
@@ -52,36 +54,6 @@ namespace perlin::ui {
             kit::Box(b, x, ty, 6, th, "thumb");
         }
 
-        const char* BadgeColor(int c) {
-            return c == 1 ? "#ff5555" : c == 2 ? "#55ff55" : c == 3 ? "#aaaaaa" : "#5555ff";
-        }
-
-        float BadgeWidth(const std::string& text) {
-            return static_cast<float>(text.size()) * 6.0f + 6.0f;
-        }
-
-        void Badge(SceneBuilder& b, float x, float y, const std::string& text, int color) {
-            const float w = BadgeWidth(text);
-            kit::Box(b, x, y - 1, w, 11, "badge", {}, "4");
-            Text(b, x + 3, y, w, text, "", BadgeColor(color));
-        }
-
-        float EstimateWrapHeight(const std::string& text, float width) {
-            const int perLine = std::max(1, static_cast<int>(width / 6.0f));
-            int lines = 0;
-            size_t start = 0;
-            while (start <= text.size()) {
-                size_t end = text.find('\n', start);
-                if (end == std::string::npos)
-                    end = text.size();
-                const int len = static_cast<int>(end - start);
-                lines += std::max(1, (len + perLine - 1) / perLine);
-                if (end == text.size())
-                    break;
-                start = end + 1;
-            }
-            return static_cast<float>(lines) * 9.0f;
-        }
     }
 
     PackScreenLayout ComputePackScreenLayout(int available, int selected, int guiW, int guiH) {
@@ -262,104 +234,6 @@ namespace perlin::ui {
                 kit::Box(b, px + 12, py + 26, bw * std::clamp(progress, 0.0f, 1.0f), 6, "progressfill");
             }
         }
-        return doc;
-    }
-
-    ModScreenLayout ComputeModScreenLayout(int rows, const ModDetail& detail, int guiW, int guiH) {
-        ModScreenLayout l;
-        const float w = static_cast<float>(guiW);
-        l.leftW = std::floor((w - 24.0f) / 2.0f);
-        l.rightX = l.leftX + l.leftW + 8.0f;
-        l.rightW = w - l.rightX - 8.0f;
-        l.listBottom = static_cast<float>(guiH) - 32.0f;
-        l.btnY = static_cast<float>(guiH) - 26.0f;
-        l.btnW = std::min(200.0f, w / 2.0f - 8.0f);
-        l.openX = w / 2.0f - 4.0f - l.btnW;
-        l.doneX = w / 2.0f + 4.0f;
-        l.detailBtnY = 58.0f;
-        if (detail.valid && detail.hasSettings) {
-            l.toggleW = std::floor((l.rightW - 8.0f) / 3.0f);
-            l.toggleX = l.rightX;
-            l.reloadX = l.rightX + l.toggleW + 4.0f;
-            l.reloadW = l.toggleW;
-            l.settingsX = l.reloadX + l.reloadW + 4.0f;
-            l.settingsW = l.rightX + l.rightW - l.settingsX;
-        } else {
-            l.toggleW = std::floor((l.rightW - 4.0f) / 2.0f);
-            l.toggleX = l.rightX;
-            l.reloadX = l.rightX + l.toggleW + 4.0f;
-            l.reloadW = l.rightW - l.toggleW - 4.0f;
-        }
-        l.detailTextTop = 82.0f;
-        l.detailTextBottom = l.listBottom;
-        l.maxScroll = std::max(0.0f, static_cast<float>(rows) * l.rowH + 4.0f - (l.listBottom - l.listTop));
-        if (detail.valid)
-            l.maxDetailScroll = std::max(0.0f, EstimateWrapHeight(detail.body, l.rightW - 20.0f) + 8.0f -
-                                                   (l.detailTextBottom - l.detailTextTop));
-        return l;
-    }
-
-    SceneDoc BuildModScreen(const std::vector<ModEntry>& rows, int selected, const ModDetail& detail,
-                            const std::string& title, const std::string& search, bool caret,
-                            const std::string& showing, const std::string& hint, const std::string& open,
-                            const std::string& done, float scroll, float detailScroll, int guiW, int guiH) {
-        const ModScreenLayout l = ComputeModScreenLayout(static_cast<int>(rows.size()), detail, guiW, guiH);
-        const float listH = l.listBottom - l.listTop;
-        SceneDoc doc = MenuDoc("dim140", guiW, guiH);
-        SceneBuilder b(doc.scene.nodes);
-        Text(b, l.leftX, 6, l.leftW, title, "", nullptr, true);
-        kit::Box(b, l.leftX, l.searchY, l.leftW, l.searchH, "searchedge", {}, "3");
-        kit::Box(b, l.leftX + 1, l.searchY + 1, l.leftW - 2, l.searchH - 2, "searchfill", {}, "3");
-        kit::Label(b, l.leftX + 5, l.searchY + 5, l.leftW - 10, "t clip", search.empty() ? kit::Plain(hint, "#808080")
-                                                                                        : TextFieldRuns(search, caret),
-                   "4");
-        Text(b, l.leftX, l.searchY + l.searchH + 6, l.leftW, showing, "");
-        kit::Begin(b, l.leftX, l.listTop, l.leftW, listH, "panel");
-        for (int i = 0; i < static_cast<int>(rows.size()); i++) {
-            const float y = l.RowY(i, scroll) - l.listTop;
-            if (y + l.rowH < 0.0f || y > listH)
-                continue;
-            const ModEntry& e = rows[static_cast<size_t>(i)];
-            const float rowW = l.leftW - 2.0f - (l.maxScroll > 0 ? 8.0f : 0.0f);
-            if (i == selected) {
-                kit::Box(b, 1, y, rowW, 34, "modframe");
-                kit::Box(b, 2, y + 1, rowW - 2, 32, "sel");
-            }
-            kit::Box(b, 1, y, rowW, 34, "prow", "md" + std::to_string(i));
-            Img(b, e.icon, 4, y + 1, 32);
-            FormattedText(b, 40, y + 2, rowW - 40.0f - (e.badge.empty() ? 0.0f : BadgeWidth(e.badge) + 6.0f), e.name);
-            if (!e.badge.empty())
-                Badge(b, 40.0f + std::min(static_cast<float>(e.name.size()) * 6.0f + 6.0f, rowW - 40.0f - BadgeWidth(e.badge)),
-                      y + 2, e.badge, e.badgeColor);
-            SceneNode& wrap = kit::Label(b, 40, y + 13, rowW - 44.0f, "wrap", kit::Formatted(e.desc), "2");
-            wrap.h = 18;
-        }
-        Bar(b, l.leftW - 6.0f, 0, listH, static_cast<float>(rows.size()) * l.rowH + 4.0f, scroll, l.maxScroll);
-        b.End();
-        if (detail.valid) {
-            Img(b, detail.icon, l.rightX, 18, 32);
-            Text(b, l.rightX + 36, 20, l.rightW - 36, detail.name, "");
-            if (!detail.badge.empty())
-                Badge(b, l.rightX + 36 + std::min(static_cast<float>(detail.name.size()) * 6.0f + 6.0f,
-                                                   l.rightW - 36.0f - BadgeWidth(detail.badge)),
-                      20, detail.badge, detail.badgeColor);
-            Text(b, l.rightX + 36, 31, l.rightW - 36, detail.version, "g");
-            Text(b, l.rightX + 36, 42, l.rightW - 36, detail.author, "g");
-            Btn(b, "mdtoggle", l.toggleX, l.detailBtnY - 1, l.toggleW, detail.toggleLabel, false);
-            Btn(b, "mdreload", l.reloadX, l.detailBtnY - 1, l.reloadW, detail.reloadLabel, !detail.toggleEnabled);
-            if (detail.hasSettings)
-                Btn(b, "mdsettings", l.settingsX, l.detailBtnY - 1, l.settingsW, detail.settingsLabel, false);
-            const float th = l.detailTextBottom - l.detailTextTop;
-            kit::Begin(b, l.rightX, l.detailTextTop, l.rightW, th, "panel");
-            SceneNode& body = kit::Label(b, 6, 4.0f - detailScroll, l.rightW - 20.0f, "wrap open",
-                                         ParseFormatLines(detail.body, ""));
-            body.h = std::round(EstimateWrapHeight(detail.body, l.rightW - 20.0f) + 9.0f);
-            Bar(b, l.rightW - 6.0f, 0, th, EstimateWrapHeight(detail.body, l.rightW - 20.0f) + 8.0f, detailScroll,
-                l.maxDetailScroll);
-            b.End();
-        }
-        Btn(b, "mdopen", l.openX, l.btnY, l.btnW, open, false);
-        Btn(b, "mddone", l.doneX, l.btnY, l.btnW, done, false);
         return doc;
     }
 
