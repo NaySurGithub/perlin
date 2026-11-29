@@ -124,7 +124,8 @@ namespace perlin::selftest {
             std::vector<Payload> received;
             rig.session.On<LayerSync>([&](const LayerSync& packet) { received.push_back(packet.payloadType); });
             rig.session.InjectIncoming(LayerSync::kId, {0, 0});
-            rig.session.InjectIncoming(LayerSync::kId, {1, 1, 'x', 0, 2, 0, 0, 0, 0x80, 0x3f, 1, 0});
+            rig.session.InjectIncoming(LayerSync::kId,
+                                       {1, 1, 'x', 0, 1, 0, 0, 0, 0, 0, 0, 0x80, 0x3f, 1, 0});
             rig.session.InjectIncoming(LayerSync::kId, {2, 1, 'x', 0, 0});
             rig.session.InjectIncoming(LayerSync::kId, {3, 1, 'x', 0, 1, 1, 'z'});
             const auto after = rig.session.CaptureMovementAttribute();
