@@ -244,7 +244,7 @@ namespace perlin {
             }
         });
 
-        On<PacketViolationWarningPacket>([this](const PacketViolationWarningPacket& p) {
+        On<PacketViolationWarningPacket>([](const PacketViolationWarningPacket& p) {
             // A warning is diagnostic. Disconnect state comes from the connection itself.
             Log("bedrock", "VIOLATION type={} severity={} packet={} ({}) reason='{}'",
                 static_cast<int>(p.violationType), static_cast<int>(p.severity), p.packetId,
