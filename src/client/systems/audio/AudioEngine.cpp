@@ -171,6 +171,13 @@ namespace perlin::audio {
                 v.stopping = true;
     }
 
+    void AudioEngine::StopCategory(Category category) {
+        std::lock_guard lock(mutex);
+        for (Voice& voice : voices)
+            if (voice.category == category)
+                voice.stopping = true;
+    }
+
     void AudioEngine::StopAll() {
         std::lock_guard lock(mutex);
         for (Voice& v : voices)
