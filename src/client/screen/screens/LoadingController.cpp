@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 
 namespace perlin::screen {
@@ -103,11 +104,25 @@ namespace perlin::screen {
 
         if (levelRenderer)
             levelRenderer->SetFastBuild(true);
+        if (session->WaitingForTickingAreas()) {
+            t.message = tr("progressScreen.message.waitingForTickingAreas", "Waiting for ticking areas");
+            return true;
+        }
         const bool assets =
             levelRenderer && levelRenderer->Blocks().Complete() && levelRenderer->TexturesLoaded() &&
             !levelRenderer->AssetsBusy() &&
             (levelRenderer->ServerBlocksSettled() || now - loading.startAt > std::chrono::seconds(90));
         const bool placed = session->Initialized();
+        // Let distant columns continue meshing after the local spawn is visible.
+        if (ports.InSingleplayer() && assets && placed && freshChunks > 0) {
+            const auto pose = session->GetPose();
+            const int cx = static_cast<int>(std::floor(pose.x / 16.0f));
+            const int cz = static_cast<int>(std::floor(pose.z / 16.0f));
+            if (pose.known && levelRenderer->ChunkUploaded(cx, cz)) {
+                loading.done = true;
+                return false;
+            }
+        }
         const size_t meshed =
             levelRenderer ? levelRenderer->MeshedChunks() -
                                 std::min(levelRenderer->MeshedChunks(), levelRenderer->MeshesInFlight())

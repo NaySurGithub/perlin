@@ -643,6 +643,7 @@ namespace perlin {
             Disconnect();
         shieldItemId = -1;
         ResetServerGui();
+        ResetWorldTime();
         cameraEffects.Reset();
         ResetPlayerAbilities();
         ResetPlayerAttributes();
@@ -1303,6 +1304,8 @@ namespace perlin {
     }
 
     void BedrockSession::FinishLoadingIfReady() {
+        if (WaitingForTickingAreas())
+            return;
         const auto now = std::chrono::steady_clock::now();
         bool ready = false;
         if (spawnSeen) {
@@ -1501,7 +1504,8 @@ namespace perlin {
                 LastAuthTick(), elapsed, settled, current.x, current.y, current.z);
         }
         SendPlayerAction(static_cast<uint32_t>(proto::Action::DimensionChangeAck), 0, 0, 0, 0);
-        SendLoadingScreen(false, dimLoadingId);
+        if (dimLoadingId)
+            SendLoadingScreen(false, dimLoadingId);
     }
 
     bool BedrockSession::SendPlayerAuthInput() {
@@ -1517,6 +1521,7 @@ namespace perlin {
         pendingTeleportAck = false;
         pendingTeleportSerial = 0;
         initializedSent = false;
+        waitingForTickingAreas = false;
         authTick = 0;
         haveLastAuthPos = false;
         movePacketsSent = 0;
@@ -2873,9 +2878,35 @@ namespace perlin {
         return colPending.find({cx, cz}) == colPending.end();
     }
 
-    void BedrockSession::NoteTime(int64_t v) {
-        std::lock_guard<std::mutex> lk(timeMutex);
-        timeTotal = v >= 0 ? v : ((v % 24000) + 24000) % 24000;
+    void BedrockSession::ResetWorldTime() {
+        std::lock_guard lock(timeMutex);
+        timeReady = false;
+        pendingWorldTime.reset();
+        timeTotal = -1;
+        clockPaused = false;
+        dayCycleRunning = true;
+        timeAt = {};
+    }
+
+    void BedrockSession::StartWorldTime(int64_t fallback) {
+        std::lock_guard lock(timeMutex);
+        timeReady = true;
+        if (const auto pending = std::exchange(pendingWorldTime, std::nullopt))
+            UpdateWorldTimeLocked(*pending);
+        else if (timeTotal < 0 && fallback > 0)
+            UpdateWorldTimeLocked(fallback);
+    }
+
+    void BedrockSession::NoteTime(int64_t time) {
+        std::lock_guard lock(timeMutex);
+        if (timeReady)
+            UpdateWorldTimeLocked(time);
+        else
+            pendingWorldTime = time;
+    }
+
+    void BedrockSession::UpdateWorldTimeLocked(int64_t time) {
+        timeTotal = time >= 0 ? time : ((time % 24000) + 24000) % 24000;
         timeAt = SimClock::Now();
     }
 
