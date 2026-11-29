@@ -6,6 +6,7 @@
 #include "client/ui/HudRenderers.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
+#include "network/RakNet.hpp"
 #include "util/Strings.hpp"
 
 #include <algorithm>
@@ -57,6 +58,13 @@ namespace perlin {
                 n.starts_with("music_disc"))
                 return 1;
             return 64;
+        }
+
+        std::pair<std::string, int> SplitAddress(const std::string& address) {
+            const size_t colon = address.rfind(':');
+            if (colon == std::string::npos || address.find(':') != colon)
+                return {address, 19132};
+            return {address.substr(0, colon), std::clamp(std::atoi(address.c_str() + colon + 1), 1, 65535)};
         }
     }
 
@@ -179,7 +187,7 @@ namespace perlin {
                 d.bytesOut = modLive->BytesSent();
             }
             d.address = d.connected ? deps.options.server : std::string();
-            d.pingMs = modLive ? modLive->RoundTripMs() : -1.0f;
+            d.pingMs = modExtra.pingMs.load();
             d.packetsInPerSecond = modExtra.perSecond[0];
             d.packetsOutPerSecond = modExtra.perSecond[1];
             d.bytesInPerSecond = modExtra.perSecond[2];
@@ -507,6 +515,21 @@ namespace perlin {
         }
         if (!join.empty())
             deps.joinServer(join);
+
+        const bool connected = live && live->GetState() == BedrockSession::State::InGame;
+        if (connected && now >= modExtra.nextPing && !modExtra.pinging.exchange(true)) {
+            modExtra.nextPing = now + std::chrono::seconds(5);
+            const auto [host, port] = SplitAddress(deps.options.server);
+            deps.tasks.Run([this, host, port] {
+                const auto start = Clock::now();
+                std::string advert, error;
+                if (RakNet::Ping(host, port, advert, error, 2000))
+                    modExtra.pingMs.store(std::chrono::duration<float, std::milli>(Clock::now() - start).count());
+                modExtra.pinging.store(false);
+            });
+        } else if (!connected) {
+            modExtra.pingMs.store(-1.0f);
+        }
 
         if (live && now - modExtra.rateAt >= std::chrono::seconds(1)) {
             const double seconds = std::chrono::duration<double>(now - modExtra.rateAt).count();

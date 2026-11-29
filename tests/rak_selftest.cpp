@@ -47,7 +47,6 @@ int main(int argc, char** argv) {
     CHECK(ad.find("MCPE;Harness;2225") == 0);
 
     RakNet rak;
-    CHECK(rak.RoundTripMs() < 0.0f);
     CHECK(rak.Connect(host, port));
     if (!rak.IsConnected()) {
         std::printf("connect failed: %s\n", rak.LastError().c_str());
@@ -97,16 +96,11 @@ int main(int argc, char** argv) {
             echoed++;
     }
     CHECK(echoed == 300);
-    const auto ackDeadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
-    while (rak.RoundTripMs() < 0.0f && std::chrono::steady_clock::now() < ackDeadline)
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
-    CHECK(rak.RoundTripMs() >= 0.0f);
 
     std::this_thread::sleep_for(std::chrono::seconds(3));
     CHECK(rak.IsConnected());
     rak.Disconnect();
     CHECK(!rak.IsConnected());
-    CHECK(rak.RoundTripMs() < 0.0f);
 
     if (failures) {
         std::printf("%d check(s) failed (last error: %s)\n", failures, rak.LastError().c_str());

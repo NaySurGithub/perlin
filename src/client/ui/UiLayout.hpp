@@ -104,6 +104,9 @@ namespace perlin::ui {
         std::string type;
         std::string id;
         bool visible = true, enabled = true;
+        // A finite authored transition can temporarily leave this control or its descendants
+        // absent from the emitted scene. Do not treat that as a missing form template.
+        bool layoutAnimationPending = false;
         std::string instanceKey;
         double initialAnimationAge = 0;
         json::Value bag = json::Value::MakeObject();

@@ -1498,7 +1498,26 @@ namespace perlin::ui {
                         if (type=="alpha" && value.IsNumber() && def.Find("scale_from_starting_alpha") && Truthy(*def.Find("scale_from_starting_alpha"))) value.number *= n ? n->Num("alpha",1) : 1;
                         rec.written[type] = std::move(value);
                     }
-                    if (elapsed < d) { rec.stepElapsed = elapsed; host->animating = true; break; }
+                    if (elapsed < d) {
+                        rec.stepElapsed = elapsed;
+                        host->animating = true;
+                        // A wait may precede an alpha/size/offset/clip animation. Record
+                        // that finite transition on its owner, not on unrelated controls.
+                        // Decorative flipbooks/loops must not postpone form validation forever.
+                        if (n && (loopStart == SIZE_MAX || rec.step < loopStart)) {
+                            const size_t limit = std::min(chain.size(), loopStart);
+                            for (size_t j = rec.step; j < limit; ++j) {
+                                const auto& pending = chain[j].def;
+                                if (j != rec.step && !str(pending, "play_event").empty()) break;
+                                const auto property = str(pending, "anim_type");
+                                if (property == "alpha" || property == "size" || property == "offset" || property == "clip") {
+                                    n->layoutAnimationPending = true;
+                                    break;
+                                }
+                            }
+                        }
+                        break;
+                    }
                     delta = std::max(0.0, delta - (d - rec.stepElapsed));
                     const auto end = str(def, "end_event");
                     if (!end.empty()) host->Fire(end);

@@ -81,7 +81,6 @@ namespace perlin::entity {
         e.uniqueId = uid;
         e.type = type;
         e.isPlayer = type == "minecraft:player";
-        e.lightningTicks = type == "minecraft:lightning_bolt" ? 20 : 0;
         e.pos = feetPos;
         e.pitch = SignedPitch(pitch);
         e.yaw = yaw;
@@ -404,19 +403,7 @@ namespace perlin::entity {
 
     void EntityTracker::TickInterpolation() {
         std::lock_guard lock(mutex);
-        for (auto it = entities.begin(); it != entities.end();) {
-            const auto current = it++;
-            auto& [rid, e] = *current;
-            // Servers can leave a cosmetic lightning entity behind after the strike.
-            if (e.lightningTicks > 0 && --e.lightningTicks == 0) {
-                const auto uid = byUnique.find(e.uniqueId);
-                if (uid != byUnique.end() && uid->second == rid)
-                    byUnique.erase(uid);
-                deaths.erase(rid);
-                corpses.erase(rid);
-                entities.erase(current);
-                continue;
-            }
+        for (auto& [rid, e] : entities) {
             e.prevPos = e.pos;
             e.prevPitch = e.pitch;
             e.prevYaw = e.yaw;

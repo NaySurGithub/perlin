@@ -75,7 +75,6 @@ private:
     void SetFullscreen(bool fullscreen) override;
     bool IsFullscreen() const override;
     bool cursorCaptured = false;
-    float cursorBeforeCaptureX = 0, cursorBeforeCaptureY = 0;
     bool textActive = false;
     bool keyboardShown = false;
     int keyboardPending = 0;

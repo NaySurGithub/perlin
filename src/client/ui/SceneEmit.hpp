@@ -91,6 +91,23 @@ namespace perlin::ui {
 
     enum class EmitLayout { Hud, Screen, Chest };
 
+    // Validate a form independently of transient visibility during its entrance.
+    // Pending does not create hitboxes, nor does it change scene rendering.
+    enum class FormContentState { Missing, Pending, Present };
+    // Validation is about successful construction, not continuous visibility.
+    // Once a form has produced its authored controls, later visibility changes,
+    // scrolling and animations cannot force a switch to a different layout.
+    struct FormContentGate {
+        bool validated = false;
+        bool Accept(FormContentState state) {
+            if (state == FormContentState::Present) validated = true;
+            return validated || state == FormContentState::Pending;
+        }
+    };
+    FormContentState CheckFormButtons(const LNode& root, const SceneDoc& scene, const AnimHost& anim);
+    FormContentState CheckFormText(const LNode& root, const SceneDoc& scene, const AnimHost& anim,
+                                   const std::string& needle);
+
     class SceneEmitter {
     public:
         void Register(const std::string& name, CustomRenderer renderer) {

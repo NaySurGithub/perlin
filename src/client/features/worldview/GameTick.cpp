@@ -18,7 +18,7 @@ namespace perlin::worldview {
     GameTick::GameTick(Deps d)
         : modHost(d.modHost), input(d.input), inputManager(d.inputManager), hudState(d.hudState), handRenderer(d.handRenderer), sounds(d.sounds), camera(d.camera), player(d.player), blockLight(d.blockLight), tickDebt(d.tickDebt), rainLevel(d.rainLevel), previousRainLevel(d.previousRainLevel), thunderLevel(d.thunderLevel), previousThunderLevel(d.previousThunderLevel), loop(d.loop), tickHud(std::move(d.tickHud)) {}
 
-    void GameTick::TickGame(FrameContext& f, bool usingItem) {
+    void GameTick::TickGame(FrameContext& f) {
         auto& dt = f.dt;
         auto& live = f.live;
         auto& underwater = f.underwater;
@@ -85,11 +85,9 @@ namespace perlin::worldview {
                 handIn.sneaking = player.Sneaking();
                 handIn.useOff = offhand::UseOffhand(handIn.main, handIn.off);
                 const ui::HudItem& userItem = handIn.useOff ? handIn.off : handIn.main;
-                const bool heldUse = input.Captured() && inputManager.IsDown(Action::Use);
-                const bool legacyShield = !OffhandExperiment() && userItem.name == "minecraft:shield";
-                handIn.useHeld = live ? heldUse && (legacyShield || (usingItem && !player.Sprinting()))
-                                     : (heldUse || PERLIN_ENV("PERLIN_PREVIEW_USE") != nullptr) &&
-                                           detail::HasAmmo(hudState, nullptr, userItem.name);
+                handIn.useHeld = ((input.Captured() && inputManager.IsDown(Action::Use)) ||
+                                  PERLIN_ENV("PERLIN_PREVIEW_USE") != nullptr) &&
+                                 detail::HasAmmo(hudState, live, userItem.name);
                 {
                     const std::string& mn = userItem.name;
                     const bool drink = mn == "minecraft:potion" || mn == "minecraft:milk_bucket" ||
