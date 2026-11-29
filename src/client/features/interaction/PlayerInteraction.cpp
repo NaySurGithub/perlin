@@ -665,7 +665,7 @@ namespace perlin::interaction {
         if (live && inputManager.Pressed(Action::PickBlock)) {
             entity::Entity picked;
             if (aimHit.kind == AimHit::Kind::Block)
-                live->SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz);
+                live->SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz, input.IsKeyDown(Key::Control));
             else if (aimHit.kind == AimHit::Kind::Entity && live->Entities().Find(aimHit.entity, picked))
                 live->SendPickEntity(picked.runtimeId);
         }
