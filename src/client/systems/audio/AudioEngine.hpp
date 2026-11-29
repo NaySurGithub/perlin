@@ -96,6 +96,7 @@ namespace perlin::audio {
         uint64_t Start(Voice voice);
         void Stop(uint64_t id);
         void StopName(const std::string& name);
+        void StopCategory(Category category);
         void StopAll();
         bool Active(uint64_t id) const;
         void SetVolume(uint64_t id, float volume);
