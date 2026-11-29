@@ -24,6 +24,31 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void PacketViolationWarning() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("packet-violation-warning", 7, 2225);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::PacketViolationWarningPacket warning;
+        warning.severity = proto::PacketViolationWarningPacketSeverity::Terminating;
+        warning.packetId = proto::PlayerAuthInputPacket::kId;
+        warning.reason = "warning context";
+        Inject(session, warning);
+        Check(session.GetState() == BedrockSession::State::InGame &&
+                  !session.GetDisconnectInfo().happened && replies == 0,
+              "packet violation warning: a warning alone does not create a disconnect or reply");
+
+        proto::DisconnectPacket disconnect;
+        disconnect.message = "actual server disconnect";
+        Inject(session, disconnect);
+        const auto info = session.GetDisconnectInfo();
+        Check(session.GetState() == BedrockSession::State::Failed && info.happened &&
+                  info.message == disconnect.message && !info.connectionLost,
+              "packet violation warning: the actual disconnect supplies the displayed reason");
+        session.SetSentTap({});
+    }
+
     void AbilityLayers() {
         using namespace perlin;
         using namespace perlin::proto;
@@ -344,6 +369,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    PacketViolationWarning();
     AbilityLayers();
     PlayerAttributeLifecycle();
     for (int protocol : {944, 2193, kBedrockProtocol}) {

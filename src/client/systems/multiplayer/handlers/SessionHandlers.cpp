@@ -240,6 +240,12 @@ namespace perlin {
         });
 
         On<PacketViolationWarningPacket>([this](const PacketViolationWarningPacket& p) {
+            Log("bedrock", "VIOLATION type={} severity={} packet={} ({}) reason='{}'",
+                static_cast<int>(p.violationType), static_cast<int>(p.severity), p.packetId,
+                PacketName(static_cast<uint32_t>(p.packetId)), p.reason.substr(0, 200));
+            // Bedrock 26.60 waits for an actual disconnect or transport close.
+            if (serverProtocol == 2225)
+                return;
             {
                 std::lock_guard<std::mutex> lk(disconnectMutex);
                 lastViolation = std::string("it could not read our ") +
@@ -253,9 +259,6 @@ namespace perlin {
                                       PacketName(static_cast<uint32_t>(p.packetId)) + "\n" +
                                       p.reason.substr(0, 200),
                                   true);
-            Log("bedrock", "VIOLATION type={} severity={} packet={} ({}) reason='{}'",
-                static_cast<int>(p.violationType), static_cast<int>(p.severity), p.packetId,
-                PacketName(static_cast<uint32_t>(p.packetId)), p.reason.substr(0, 200));
         });
 
         OnPartial<StartGamePacket>([this](const StartGamePacket& p) {
