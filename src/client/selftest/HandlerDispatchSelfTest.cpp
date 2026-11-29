@@ -522,6 +522,34 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    {
+        BedrockSession session;
+        session.BeginReplayMode("change-mob-property", 7, kBedrockProtocol);
+        unsigned replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::AddEntityPacket mob;
+        mob.runtimeId = 8;
+        mob.uniqueId = 42;
+        mob.entityType = "minecraft:pig";
+        Inject(session, mob);
+        session.Entities().SetProperty(8, "test:variant", 1.0f);
+        session.Entities().SetPropertyText(8, "test:variant", "initial");
+
+        proto::ChangeMobPropertyPacket change;
+        change.entityUniqueId = 42;
+        change.property = "test:variant";
+        change.stringValue = "changed";
+        Inject(session, change);
+        change.stringValue.clear();
+        change.floatValue = 2.0f;
+        Inject(session, change);
+
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.props == decltype(actor.props){{"test:variant", 1.0f}} &&
+                  actor.propText == decltype(actor.propText){{"test:variant", "initial"}} && replies == 0,
+              "retail ChangeMobProperty leaves synchronized mob properties unchanged and emits no reply");
+        session.SetSentTap({});
+    }
     NetworkStackLatency();
     NetworkSettingsCompression();
     MotionPredictionHints();
