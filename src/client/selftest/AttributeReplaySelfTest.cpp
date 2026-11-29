@@ -113,6 +113,30 @@ namespace {
 namespace perlin::selftest {
     int AttributeReplay() {
         Checker t("attribute_replay_test");
+        {
+            using LayerSync = proto::ClientboundAttributeLayerSyncPacket;
+            using Payload = proto::ClientboundAttributeLayerSyncPacketPayloadType;
+            Rig rig(kBedrockProtocol);
+            rig.Seed();
+            const auto speed = rig.session.CaptureMovementAttribute();
+            unsigned replies = 0;
+            rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            std::vector<Payload> received;
+            rig.session.On<LayerSync>([&](const LayerSync& packet) { received.push_back(packet.payloadType); });
+            rig.session.InjectIncoming(LayerSync::kId, {0, 0});
+            rig.session.InjectIncoming(LayerSync::kId,
+                                       {1, 1, 'x', 0, 1, 0, 0, 0, 0, 0, 0, 0x80, 0x3f, 1, 0});
+            rig.session.InjectIncoming(LayerSync::kId, {2, 1, 'x', 0, 0});
+            rig.session.InjectIncoming(LayerSync::kId, {3, 1, 'x', 0, 1, 1, 'z'});
+            const auto after = rig.session.CaptureMovementAttribute();
+            t.Check(received == std::vector{Payload::UpdateLayers, Payload::UpdateSettings,
+                                            Payload::UpdateEnvironment, Payload::RemoveEnvironment},
+                    "all four 2225 attribute-layer sync variants reach the receive dispatcher");
+            t.Check(speed.known && after.known && speed.value == after.value && speed.base == after.base &&
+                        rig.session.TakeAttributeUpdates().empty() && replies == 0,
+                    "attribute-layer sync is consumed without mutating player attributes or generating replies");
+        }
+
         for (int protocol : {944, 2193, kBedrockProtocol}) {
             const net::context::ScopedSettings context({protocol, -1});
             {
