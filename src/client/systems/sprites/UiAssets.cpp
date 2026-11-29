@@ -1,5 +1,6 @@
 #include "client/systems/sprites/UiImagePath.hpp"
 #include "client/systems/model/DialFrames.hpp"
+#include "client/systems/entity/EntityColor.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/sprites/ItemDisplay.hpp"
 #include "client/systems/sprites/SpecialItemModels.hpp"
@@ -536,26 +537,10 @@ namespace perlin::ui {
                 t.pixels.resize(static_cast<size_t>(t.width) * t.width * 4);
                 t.height = t.width;
             }
-            if (name.starts_with("leather_")) {
-                const uint32_t rgb = dyeColor >= 0 ? static_cast<uint32_t>(dyeColor) & 0xFFFFFFu : 0xA06540u;
-                const float cr = ((rgb >> 16) & 255) / 255.0f, cg = ((rgb >> 8) & 255) / 255.0f,
-                            cb = (rgb & 255) / 255.0f;
-                // Bedrock's change-colour convention (as BakeColorMask does for worn armour): opaque pixels
-                // are the dyed leather and take the colour; nearly transparent ones are the undyed overlay
-                // (stitching, buckles) and are shown as they are, made opaque. Undyed leather is Java's
-                // default #A06540.
-                for (size_t i = 0; i + 3 < t.pixels.size(); i += 4) {
-                    uint8_t* px = &t.pixels[i];
-                    if (px[3] == 0)
-                        continue;
-                    if (px[3] >= 128) {
-                        px[0] = static_cast<uint8_t>(std::clamp(px[0] * cr, 0.0f, 255.0f));
-                        px[1] = static_cast<uint8_t>(std::clamp(px[1] * cg, 0.0f, 255.0f));
-                        px[2] = static_cast<uint8_t>(std::clamp(px[2] * cb, 0.0f, 255.0f));
-                    }
-                    px[3] = 255;
-                }
-            }
+            // Leather items (armour and horse armour) are dyed like the worn armour; undyed ones are brown.
+            if (name.starts_with("leather_"))
+                entity::BakeColorMask(t.pixels, dyeColor >= 0 ? static_cast<uint32_t>(dyeColor) & 0xFFFFFFu
+                                                              : entity::kLeatherColor);
             out.ok = true;
             out.block = false;
             out.w = t.width;
