@@ -44,8 +44,8 @@ namespace {
             session.InjectIncoming(packetId, nonServer);
             Check(replies.empty(), "latency: non-server packet sends no reply");
             session.InjectIncoming(packetId, echo);
-            Check(replies.size() == 1 && replies.front() == (protocol == kBedrockProtocol ? echo : nonServer),
-                  "latency: one immediate reply preserves timestamp and uses the profile's server flag");
+            Check(replies.size() == 1 && replies.front() == echo,
+                  "latency: one immediate reply preserves timestamp and keeps the server flag");
             session.SetSentTap({});
         }
     }
@@ -111,6 +111,57 @@ namespace {
             Check(session.World().difficulty == 3,
                   "network settings: subsequent packets decode with the negotiated batch framing");
         }
+    }
+
+    void MotionPredictionHints() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("motion-prediction-hints", 7, 2225);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::EntityEventPacket hurt;
+        hurt.runtimeEntityId = 7;
+        hurt.eventId = proto::EntityEventPacketEventId::HurtAnimation;
+        Inject(session, hurt);
+        const auto initial = session.LatestHurtSource();
+
+        proto::MotionPredictionHintsPacket hint;
+        hint.entityRuntimeId = 7;
+        hint.velocity = {0.5f, 0.25f, 0.0f};
+        hint.onGround = true;
+        Inject(session, hint);
+        const auto actual = session.LatestHurtSource();
+        BedrockSession::ServerMotion motion;
+        Check(session.HurtCount() == 1 && actual.serial == initial.serial && !actual.known,
+              "motion prediction hints: the packet does not create a directional hurt effect");
+        Check(!session.TakeServerMotion(motion) && replies == 0,
+              "motion prediction hints: no local impulse or network acknowledgement");
+        session.SetSentTap({});
+    }
+
+    void OnScreenTextureAnimation() {
+        using namespace perlin;
+        BedrockSession session;
+        constexpr auto id = proto::OnScreenTextureAnimationPacket::kId;
+        session.BeginReplayMode("screen-texture-animation", 0, 2225);
+        session.InjectIncoming(id, {31, 0, 0, 0});
+        Check(!session.CurrentScreenTextureAnimation(), "screen texture animation needs a local player");
+
+        session.BeginReplayMode("screen-texture-animation", 7, 2225);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(id, {31, 0, 0, 0});
+        session.InjectIncoming(id, {11, 0, 0, 0});
+        const auto first = session.CurrentScreenTextureAnimation();
+        Check(first && first->effect == 31, "screen texture animation keeps the first received effect");
+        for (int i = 0; i < 40; ++i)
+            session.TickScreenTextureAnimations();
+        const auto second = session.CurrentScreenTextureAnimation();
+        Check(second && second->effect == 11 && second->progress == 0.0f && replies == 0,
+              "screen texture animation starts the next effect after 40 ticks without a reply");
+        session.BeginReplayMode("screen-texture-animation", 7, 2225);
+        Check(!session.CurrentScreenTextureAnimation(), "reconnection clears prior screen texture animations");
+        session.SetSentTap({});
     }
 
     void AbilityLayers() {
@@ -407,8 +458,21 @@ namespace {
             Inject(session, packet);
         }
 
+        void RespondToPending(perlin::proto::ContainerSlotType type, int slot, int count, int stackId) {
+            Store(0, perlin::proto::ContainerSlotType::HotbarAndInventory, 8, 1, 90);
+            const size_t before = requests.size();
+            session.InvHotbarKey(8, 7);
+            if (requests.size() != before + 1) {
+                Check(false, "inventory response fixture creates a pending request");
+                return;
+            }
+            const auto requestId = requests.back().requestId;
+            requests.pop_back();
+            Respond(type, slot, count, stackId, requestId);
+        }
+
         void Respond(perlin::proto::ContainerSlotType type, int slot, int count, int stackId,
-                     int32_t requestId = -1) {
+                     int32_t requestId) {
             using namespace perlin::proto;
             ItemStackResponsePacket packet;
             ItemStackResponsesEntry response;
@@ -435,8 +499,60 @@ namespace perlin::selftest {
 int HandlerDispatch() {
     NetworkStackLatency();
     NetworkSettingsCompression();
+    MotionPredictionHints();
+    OnScreenTextureAnimation();
     AbilityLayers();
+    {
+        BedrockSession session;
+        session.BeginReplayMode("set-player-game-type", 0, kBedrockProtocol);
+        int sent = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++sent; });
+        session.InjectIncoming(proto::SetPlayerGameTypePacket::kId, {0x02});
+        Check(session.GameType() == 0 && !session.MayFly() && !session.Instabuild(),
+              "SetPlayerGameType leaves gameplay untouched before a local player exists");
+
+        session.BeginReplayMode("set-player-game-type", 7, kBedrockProtocol);
+        session.InjectIncoming(proto::SetPlayerGameTypePacket::kId, {0x02});
+        Check(session.GameType() == 1 && session.MayFly() && session.Instabuild(),
+              "SetPlayerGameType changes the local player to creative");
+        session.InjectIncoming(proto::SetPlayerGameTypePacket::kId, {0x02});
+        Check(session.GameType() == 1 && session.MayFly() && session.Instabuild(),
+              "repeating SetPlayerGameType keeps the effective mode and abilities");
+        session.InjectIncoming(proto::SetPlayerGameTypePacket::kId, {0x00});
+        Check(session.GameType() == 0 && !session.MayFly() && !session.Instabuild(),
+              "SetPlayerGameType restores survival capabilities");
+        Check(sent == 0, "SetPlayerGameType sends no immediate packet reply");
+    }
     PlayerAttributeLifecycle();
+    {
+        const std::array<std::pair<uint8_t, int>, 6> failures{
+            {{4, 47}, {5, 132}, {6, 131}, {7, 25}, {8, 133}, {9, 134}}
+        };
+        for (const auto& [status, reason] : failures) {
+            BedrockSession session;
+            int replies = 0;
+            session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            session.InjectIncoming(proto::PlayStatusPacket::kId, {0, 0, 0, status});
+            const auto disconnect = session.GetDisconnectInfo();
+            Check(session.GetState() == BedrockSession::State::Failed && disconnect.happened &&
+                      disconnect.reason == reason && !disconnect.message.empty() &&
+                      !disconnect.connectionLost && replies == 0,
+                  "an explicit PlayStatus failure presents its corresponding reason without a reply");
+        }
+    }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("block-pick", 7, kBedrockProtocol);
+        session.SelectHotbarSlot(3);
+        std::vector<std::vector<uint8_t>> requests;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::BlockPickRequestPacket::kId)
+                requests.push_back(body);
+        });
+        Check(session.SendPickBlock(-4, -16, 20) && session.SendPickBlock(-4, -16, 20, true) &&
+                  requests == std::vector<std::vector<uint8_t>>{{7, 31, 40, 0, 9}, {7, 31, 40, 1, 9}},
+              "block pick writes signed block coordinates, data flag and nine max slots");
+    }
     {
         BedrockSession session;
         session.BeginReplayMode("set-time", 7, kBedrockProtocol);
@@ -465,6 +581,40 @@ int HandlerDispatch() {
         session.BeginReplayMode("set-time-next-world", 7, kBedrockProtocol);
         Check(!session.GetWorldTicks(ticks), "a new world does not reuse the previous clock");
         SimClock::ExitVirtual();
+    }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("experience-orb", 7, kBedrockProtocol);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::SpawnExperienceOrbPacket orb;
+        orb.position = {1, 64, 3};
+        orb.count = 5;
+        Inject(session, orb);
+        Check(session.Entities().Snapshot().empty() && session.TakeParticles().empty() &&
+                  session.TakeSounds().empty() && replies == 0,
+              "standalone experience-orb packet has no actor, particle, sound or reply");
+    }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("difficulty", 0, kBedrockProtocol);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        Check(!session.World().known && session.World().difficulty == 2 && replies == 0,
+              "difficulty updates require a world");
+
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.difficulty = 1;
+        Inject(session, start);
+        Check(session.World().known && session.World().difficulty == 1,
+              "difficulty starts with the StartGame value");
+        replies = 0;
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        Check(session.World().difficulty == 3 && replies == 0,
+              "difficulty changes are applied without an acknowledgment and repeats are idempotent");
     }
     for (int protocol : {944, 2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
@@ -579,15 +729,14 @@ int HandlerDispatch() {
     {
         perlin::BedrockSession session;
         Check(session.World().difficulty == 2, "difficulty default");
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.difficulty = 2;
+        Inject(session, start);
         perlin::proto::SetDifficultyPacket diff;
         diff.difficulty = 3;
         Inject(session, diff);
         Check(session.World().difficulty == 3, "level handler: set_difficulty applied");
-
-        perlin::proto::SetPlayerGameTypePacket gt;
-        gt.gamemode = static_cast<decltype(gt.gamemode)>(1);
-        Inject(session, gt);
-        Check(session.GameType() == 1, "player-rule handler: set_player_game_type applied");
 
 
 
@@ -600,6 +749,34 @@ int HandlerDispatch() {
         again.difficulty = 0;
         Inject(session, again);
         Check(session.World().difficulty == 0, "later packet supersedes earlier state");
+    }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("default-game-type-prejoin", 0, 2225);
+        const proto::SetDefaultGameTypePacket creative{proto::GameMode::Creative};
+        const proto::SetDefaultGameTypePacket survival{proto::GameMode::Survival};
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        Inject(session, creative);
+        Check(session.World().worldGameMode == 0 && !session.MayFly(),
+              "default game type: no update before a local player is available");
+
+        session.BeginReplayMode("default-game-type", 7, 2225);
+        Inject(session, proto::SetPlayerGameTypePacket{proto::GameMode::Fallback});
+        Inject(session, creative);
+        Check(session.GameType() == 5 && session.World().worldGameMode == 1 &&
+                  session.MayFly() && session.Instabuild(),
+              "default game type: creative immediately updates the fallback player's abilities");
+        Inject(session, survival);
+        Check(!session.MayFly() && !session.Instabuild(),
+              "default game type: returning the fallback player to survival clears creative abilities");
+
+        Inject(session, proto::SetPlayerGameTypePacket{proto::GameMode::Creative});
+        Inject(session, survival);
+        Check(session.GameType() == 1 && session.World().worldGameMode == 0 &&
+                  session.MayFly() && session.Instabuild() && replies == 0,
+              "default game type: preserves a player's explicit mode and sends no reply");
+        session.SetSentTap({});
     }
     {
         perlin::BedrockSession session;
@@ -744,8 +921,8 @@ int HandlerDispatch() {
         using C = proto::ContainerSlotType;
         InventoryRig rig(2193);
         rig.Store(119, C::Offhand, 0, 3, 91);
-        rig.Respond(C::Armor, 4, 0, 0);
-        rig.Respond(C::Hotbar, BedrockSession::kInvOffhand, 0, 0);
+        rig.RespondToPending(C::Armor, 4, 0, 0);
+        rig.RespondToPending(C::Hotbar, BedrockSession::kInvOffhand, 0, 0);
         Check(rig.session.GetInventory().offhand.count == 3,
               "out-of-range armor and hotbar responses cannot clear the offhand slot");
     }
@@ -759,9 +936,9 @@ int HandlerDispatch() {
         const C ingredient = type == proto::WindowType::BlastFurnace ? C::BlastFurnaceIngredient
                              : type == proto::WindowType::Smoker    ? C::SmokerIngredient
                                                                    : C::FurnaceIngredient;
-        rig.Respond(ingredient, 0, 1, 100);
-        rig.Respond(C::FurnaceFuel, 1, 2, 101);
-        rig.Respond(C::FurnaceOutput, 2, 3, 102);
+        rig.RespondToPending(ingredient, 0, 1, 100);
+        rig.RespondToPending(C::FurnaceFuel, 1, 2, 101);
+        rig.RespondToPending(C::FurnaceOutput, 2, 3, 102);
         const auto view = rig.session.GetInventory();
         Check(view.chest[0].count == 1 && view.chest[1].count == 2 && view.chest[2].count == 3,
               "furnace ingredient, fuel and output responses update their own slots");
@@ -777,8 +954,8 @@ int HandlerDispatch() {
         rig.Open(proto::WindowType::Horse);
         rig.Store(1, C::HorseEquip, 0, 1, 31);
         rig.Store(1, C::Container, 0, 4, 32);
-        rig.Respond(C::HorseEquip, 0, 1, 71);
-        rig.Respond(C::Container, 0, 3, 72);
+        rig.RespondToPending(C::HorseEquip, 0, 1, 71);
+        rig.RespondToPending(C::Container, 0, 3, 72);
         const auto view = rig.session.GetInventory();
         Check(view.horse[0].count == 1 && view.horse[2].count == 3,
               "horse equipment and horse chest responses reach separate local slots");
@@ -787,9 +964,9 @@ int HandlerDispatch() {
                   rig.requests[0].actions[0].source.stackId == 71,
               "the next horse action uses the server-confirmed stack ID");
     }
-    {
+    for (const int protocol : {2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
-        InventoryRig rig(2225);
+        InventoryRig rig(protocol);
         rig.Store(0, C::HotbarAndInventory, 0, 8, 13);
         rig.Respond(C::HotbarAndInventory, 0, 1, 99, -3);
         Check(rig.session.GetInventory().hotbar[0].count == 8,

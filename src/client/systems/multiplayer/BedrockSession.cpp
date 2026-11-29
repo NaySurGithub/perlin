@@ -645,6 +645,7 @@ namespace perlin {
         ResetServerGui();
         ResetWorldTime();
         cameraEffects.Reset();
+        ResetScreenTextureAnimations();
         ResetPlayerAbilities();
         ResetPlayerAttributes();
         chargedItemUseReset = false;
@@ -1863,16 +1864,6 @@ namespace perlin {
         p.sourceName = playerName;
         p.message = message;
         Log("bedrock", "chat> {}", message);
-        return Send(p);
-    }
-
-    // The answer to a server's latency ping: the same timestamp back, marked as not from the server.
-    // Servers match the echoed value exactly (inventory menus wait for it before they treat a chest
-    // window as open), so it must not be scaled or flagged as a new ping.
-    bool BedrockSession::SendLatencyReply(uint64_t timestamp) {
-        proto::NetworkStackLatencyPacket p;
-        p.timestamp = timestamp;
-        p.needsResponse = 0;
         return Send(p);
     }
 

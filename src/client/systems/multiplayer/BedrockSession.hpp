@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/input/InputLocks.hpp"
 #include "client/systems/multiplayer/TitleTextState.hpp"
 #include "network/FriendWorld.hpp"
 #include "client/systems/model/CommandInfo.hpp"
@@ -18,6 +19,7 @@
 #include "client/systems/multiplayer/ItemCooldowns.hpp"
 #include "client/systems/multiplayer/RecipeUnlocks.hpp"
 #include "client/systems/multiplayer/GuiDataState.hpp"
+#include "client/systems/multiplayer/ScreenTextureAnimations.hpp"
 #include "client/ui/DduiState.hpp"
 
 using EC_KEY = struct ec_key_st;
@@ -171,6 +173,7 @@ namespace perlin {
 
         struct ServerForm {
             uint32_t id = 0;
+            bool signEditor = false;
             std::string json;
         };
         struct BossBar {
@@ -202,6 +205,7 @@ namespace perlin {
         bool CloseDduiScreen(uint32_t id, const std::string& reason);
         bool TakeFormClosed() { return formClosed.exchange(false); }
         bool SendFormResponse(uint32_t id, const std::string* data, bool busy);
+        bool SendSignFormResponse(uint32_t id, const std::string* data);
         bool SendServerSettingsRequest();
         std::vector<BossBar> BossBars() const;
         ScoreboardView Scoreboard() const;
@@ -224,7 +228,9 @@ namespace perlin {
         };
         InventoryUiOptions GetInventoryUiOptions() const;
         FurnaceUiOptions GetFurnaceUiOptions(int type) const;
-        uint32_t InputLocks() const { return inputLocks.load() | (immobile.load() ? 4u | 64u : 0u); }
+        uint32_t InputLocks() const {
+            return inputLocks.load() | (immobile.load() ? inputlock::Movement | inputlock::Jump : 0u);
+        }
         uint32_t HiddenHud() const { return hiddenHud.load(); }
         std::atomic<bool> serverAuthBreaking{true};
         mutable std::mutex brandMutex;
@@ -487,7 +493,6 @@ namespace perlin {
             return tabPlayers;
         }
         void ReloadChunks();
-        bool SendLatencyReply(uint64_t timestamp);
         struct BlockCrack {
             int x, y, z, stage;
         };
@@ -530,6 +535,14 @@ namespace perlin {
         ScreenAnimation TakeScreenAnimation() {
             std::lock_guard<std::mutex> lk(worldMutex);
             return std::exchange(screenAnimation, ScreenAnimation{});
+        }
+        std::optional<ScreenTextureAnimations::Frame> CurrentScreenTextureAnimation() const {
+            std::lock_guard lock(worldMutex);
+            return screenTextureAnimations.Current();
+        }
+        void TickScreenTextureAnimations() {
+            std::lock_guard lock(worldMutex);
+            screenTextureAnimations.Tick();
         }
         bool TakeCreditsRequest() { return creditsRequested.exchange(false); }
         bool SendCreditsFinished();
@@ -616,6 +629,7 @@ namespace perlin {
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
             ResetWorldTime();
             cameraEffects.Reset();
+            ResetScreenTextureAnimations();
             ResetPlayerAbilities();
             ResetPlayerAttributes();
             chargedItemUseReset = false;
@@ -946,7 +960,7 @@ namespace perlin {
         bool SendLeaveVehicle();
         int64_t RidingUid() const { return ridingUid.load(); }
         int64_t SelfUid() const { return uniqueId; }
-        bool SendPickBlock(int bx, int by, int bz);
+        bool SendPickBlock(int bx, int by, int bz, bool withData = false);
         bool SendPickEntity(uint64_t runtimeId);
         bool SendDropSelected(int count);
         bool OpenInventory();
@@ -1289,6 +1303,11 @@ namespace perlin {
         WorldSettings world;
         AdventureSettings adventure;
         ScreenAnimation screenAnimation;
+        ScreenTextureAnimations screenTextureAnimations;
+        void ResetScreenTextureAnimations() {
+            std::lock_guard lock(worldMutex);
+            screenTextureAnimations = {};
+        }
         std::atomic<bool> creditsRequested{false};
         mutable std::mutex commandMutex;
         std::vector<ui::CommandInfo> commands;

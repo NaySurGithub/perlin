@@ -233,6 +233,11 @@ namespace perlin::screen {
     void HudScreen::FillHudScreenAnimation(ui::HudState& s, BedrockSession& live) {
         if (auto next = live.TakeScreenAnimation(); next.effect >= 0)
             screenAnimation = next;
+        if (const auto texture = live.CurrentScreenTextureAnimation()) {
+            s.screenAnimation = static_cast<int>(texture->effect);
+            s.screenAnimationT = texture->progress;
+            return;
+        }
         if (screenAnimation.effect < 0)
             return;
         const float t =

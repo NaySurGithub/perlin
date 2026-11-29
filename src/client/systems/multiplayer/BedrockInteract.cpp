@@ -336,16 +336,13 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendPickBlock(int bx, int by, int bz) {
+    bool BedrockSession::SendPickBlock(int bx, int by, int bz, bool withData) {
         BlockPickRequestPacket p;
         p.x = bx;
         p.y = by;
         p.z = bz;
-        p.addUserData = false;
-        {
-            std::lock_guard lock(statusMutex);
-            p.selectedSlot = static_cast<uint8_t>(std::clamp(inventory.selected, 0, 8));
-        }
+        p.addUserData = withData;
+        p.selectedSlot = 9;
         return Send(p);
     }
 
