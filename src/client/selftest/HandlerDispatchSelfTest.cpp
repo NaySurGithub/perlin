@@ -429,11 +429,11 @@ int HandlerDispatch() {
         info.size = pack.size;
         Inject(session, info);
 
-        const size_t window = protocol == kBedrockProtocol ? 100 : 8;
+        constexpr size_t window = 100;
         bool sequential = requests.size() == window;
         for (size_t i = 0; i < requests.size(); ++i)
             sequential &= requests[i].packId == info.packId && requests[i].chunkIndex == i;
-        Check(decoded && sequential, "the initial resource pack requests use the version's window and sequence");
+        Check(decoded && sequential, "the initial resource pack requests address chunks zero through 99");
 
         proto::ResourcePackChunkDataPacket first;
         first.packId = info.packId;
