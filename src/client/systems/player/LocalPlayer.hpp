@@ -24,6 +24,8 @@ namespace perlin {
 
         const physics::State& State() const { return state; }
         float FovModifier() const { return fov.Sample(PartialTick()); }
+        void SetFovEffects(bool enabled) { fovEffectsEnabled = enabled; }
+        void SetFovItemUse(bool bow, bool scope) { fovBow = bow; fovScope = scope; }
         const WalkBob& Bob() const { return walkBob; }
         float PartialTick() const {
             return static_cast<float>(std::clamp(accumulator / physics::kTickSeconds, 0.0, 1.0));
@@ -174,6 +176,7 @@ namespace perlin {
         TickObserver tickObserver;
 
         PlayerFov fov;
+        bool fovEffectsEnabled = true, fovBow = false, fovScope = false;
         bool flying = false;
         bool serverFlying = false;
         uint32_t abilitiesSeq = 0;

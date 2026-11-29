@@ -218,6 +218,17 @@ perlin::NativeWindowInfo AppPlatform_SDL::GetNativeWindowInfo() {
 void AppPlatform_SDL::GetFramebufferSize(int& width, int& height) {
     width = framebufferWidth;
     height = framebufferHeight;
+#if defined(SDL_PLATFORM_WIN32)
+    // SDL's last resize event can precede the native render child's resize. Use the extent
+    // of the HWND the swapchain actually presents to (not the outer window bounds).
+    if (native.window && !WindowMinimized()) {
+        RECT rect{};
+        if (GetClientRect(static_cast<HWND>(native.window), &rect) && rect.right > 0 && rect.bottom > 0) {
+            width = rect.right;
+            height = rect.bottom;
+        }
+    }
+#endif
 }
 
 void AppPlatform_SDL::SetTitle(const std::string& title) {
@@ -1123,6 +1134,10 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
         if (e.drop.data)
             PushDropped(e.drop.data);
         break;
+    case SDL_EVENT_WINDOW_RESTORED:
+    case SDL_EVENT_WINDOW_MAXIMIZED:
+        ResizeRenderSurface();
+        break;
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
         if (e.window.data1 > 0 && e.window.data2 > 0) {
             framebufferWidth = e.window.data1;
@@ -1329,11 +1344,18 @@ void AppPlatform_SDL::PumpFrame() {
 
     if (window) {
         int w = 0, h = 0;
-        if (SDL_GetWindowSizeInPixels(window, &w, &h) && w > 0 && h > 0 &&
-            (w != framebufferWidth || h != framebufferHeight)) {
-            framebufferWidth = w;
-            framebufferHeight = h;
-            ResizeRenderSurface();
+        if (SDL_GetWindowSizeInPixels(window, &w, &h) && w > 0 && h > 0) {
+            if (w != framebufferWidth || h != framebufferHeight) {
+                framebufferWidth = w;
+                framebufferHeight = h;
+                ResizeRenderSurface();
+            }
+#if defined(SDL_PLATFORM_WIN32)
+            else if (renderSurface) {
+                // Retry native child sizing even if SDL's cached dimensions did not change.
+                ResizeRenderSurface();
+            }
+#endif
         }
     }
 #endif

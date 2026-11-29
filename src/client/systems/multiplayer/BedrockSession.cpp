@@ -1365,6 +1365,8 @@ namespace perlin {
     }
 
     void BedrockSession::ResetForTransfer() {
+        grantedRadius.store(0);
+        viewRadiusChunks = 0;
         {
             std::lock_guard<std::mutex> lk(txMutex);
             if (net)

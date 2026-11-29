@@ -85,8 +85,11 @@ bool survivesCoarse(SectionRecord r)
     {
         int dx = r.chunkX - params.cameraChunkX;
         int dz = r.chunkZ - params.cameraChunkZ;
-        int reach = params.cullRadius + 1;
-        if (abs(dx) > params.cullRadius || abs(dz) > params.cullRadius || dx * dx + dz * dz > reach * reach)
+        // Same rounded footprint as ChunkTrackingView.isInViewDistance in Java 26.3.
+        int reach = params.cullRadius;
+        dx = max(0, abs(dx) - 1);
+        dz = max(0, abs(dz) - 1);
+        if (dx >= reach || dz >= reach || dx * dx + dz * dz >= reach * reach)
             return false;
     }
     if ((params.options & kOptCave) != 0u && r.caveSlot != 0xFFFFFFFFu && r.caveBit < 32u)

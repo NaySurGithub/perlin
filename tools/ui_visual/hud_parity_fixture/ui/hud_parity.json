@@ -1,0 +1,39 @@
+{
+  "namespace": "hud_parity",
+  "screen": {
+    "type": "screen",
+    "controls": [
+      {
+        "status@scoreboard_new.scoreboard_new_panel": {
+          "offset": [
+            -5,
+            5
+          ],
+          "anchor_from": "top_right",
+          "anchor_to": "top_right",
+          "$player_name_color": [
+            1,
+            1,
+            1
+          ]
+        }
+      },
+      {
+        "notifications@swim_hud.hud_layer": {}
+      }
+    ]
+  },
+  "form_exit": {
+    "type": "screen",
+    "propagate_alpha": true,
+    "anims": [
+      "@server_form.swim_exit_pin_offset",
+      "@server_form.swim_exit_hold_pop"
+    ],
+    "controls": [
+      {
+        "body@server_form.long_form": {}
+      }
+    ]
+  }
+}

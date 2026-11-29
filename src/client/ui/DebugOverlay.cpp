@@ -85,6 +85,8 @@ namespace perlin::ui {
         left.push_back(T("perlin.debug.chunks",
                          {N(d.chunksRendered), N(d.chunksLoaded), N(d.renderDistance),
                           Pad(d.pendingChunks, 3), Pad(d.pendingUploads, 2), Pad(d.availableBuffers, 2)}));
+        left.push_back("View distance: " + N(d.effectiveRenderDistance) + " / " + N(d.renderDistance) +
+                       (d.serverRenderDistance > 0 ? " (server " + N(d.serverRenderDistance) + ")" : ""));
         left.push_back(T("perlin.debug.entities", {N(d.entitiesShown), N(d.entitiesTotal),
                                                    N(d.entitiesCulled), N(d.simulationDistance)}));
         left.push_back(T("perlin.debug.particles", {N(d.particles), N(d.entitiesTotal)}));

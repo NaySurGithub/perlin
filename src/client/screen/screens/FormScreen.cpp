@@ -1246,12 +1246,22 @@ namespace perlin::screen {
         };
         const auto beginClose = [&] {
             if (closing) return;
-            if (engine && ui.Ready() && ui.BeginExit()) {
-                closing = hud.Overlay().DetachOverlay(now + std::chrono::seconds(2));
-                lastAnim = now - animDelay;
+            // Evaluate the actual exit event before moving the document. Never keep
+            // a stale, fully opaque modal alive on a fallback timeout.
+            model.focus = -1;
+            if (engine && ui.Ready() && hud.Overlay().HasOverlay() && ui.BeginExit()) {
+                const auto gui = ui::OverlayViewport(hud, fbW, fbH);
+                ui::SceneDoc doc;
+                std::string error;
+                float ch = 0, vh = 0;
+                if (ui.Build(model, gui.w, gui.h, scroll, doc, ch, vh) && ui.ExitAnimating() &&
+                    ui.ExitDeadline() > std::chrono::steady_clock::now()) {
+                    closing = hud.Overlay().DetachOverlay(ui.ExitDeadline()) && hud.Overlay().SetExitOverlay(doc, error);
+                }
+                if (!closing) hud.Overlay().ClearExitOverlay();
+                lastAnim = now;
             }
             // Input ownership ends at dismissal, not at the end of a visual effect.
-            model.focus = -1;
             dragSlider = -1;
             dragScroll = false;
             CloseOverlay(host, hud, *this);
@@ -1269,10 +1279,12 @@ namespace perlin::screen {
         if (closing) {
             // No modal registration, hit tests, or input handling for an outgoing form.
             // A newer overlay may supersede it; the backend also expires it if updates stop.
-            if (!engine || !ui.Ready() || !hud.Overlay().HasExitOverlay()) {
+            if (!engine || !ui.Ready() || !hud.Overlay().HasExitOverlay() ||
+                host.screens.IsOpen(Id::Death) || host.screens.IsOpen(Id::Inventory) ||
+                host.screens.IsOpen(Id::Pause) || host.chat.IsOpen()) {
                 closing = false;
                 hud.Overlay().ClearExitOverlay();
-            } else if (now - lastAnim >= animDelay) {
+            } else if (now - lastAnim >= std::chrono::milliseconds(16)) {
                 const auto gui = ui::OverlayViewport(hud, fbW, fbH);
                 ui::SceneDoc doc; std::string error;
                 float ch = 0, vh = 0;

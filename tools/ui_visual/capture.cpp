@@ -152,7 +152,8 @@ struct DisplayWindow {
 static void Draw(const Rendered& r,int gw,int gh,int scale) {
     glViewport(0,0,gw*scale,gh*scale);glMatrixMode(GL_PROJECTION);glLoadIdentity();glOrtho(0,gw,gh,0,-1,1);
     glMatrixMode(GL_MODELVIEW);glLoadIdentity();glDisable(GL_DITHER);glDisable(GL_DEPTH_TEST);glDisable(GL_SCISSOR_TEST);
-    glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);glEnable(GL_TEXTURE_2D);glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
+    float bg=0; if(const char* value=std::getenv("PERLIN_UI_VISUAL_BG")) bg=std::clamp(static_cast<float>(std::atof(value)),0.0f,1.0f);
+    glClearColor(bg,bg,bg,1);glClear(GL_COLOR_BUFFER_BIT);glEnable(GL_TEXTURE_2D);glEnable(GL_BLEND);glBlendFunc(GL_ONE,GL_ONE_MINUS_SRC_ALPHA);
     for(const auto& b:r.batches){if(b.glint)continue;
         if(b.scissor){glEnable(GL_SCISSOR_TEST);glScissor(b.rect[0],gh*scale-b.rect[1]-b.rect[3],b.rect[2],b.rect[3]);}else glDisable(GL_SCISSOR_TEST);
         glBindTexture(GL_TEXTURE_2D,b.texture);glBegin(GL_TRIANGLES);
@@ -205,6 +206,15 @@ int main(int argc,char** argv) try {
     if(const char* time=std::getenv("PERLIN_UI_VISUAL_TIME")) {
         anim.now=std::max(0.0,std::atof(time)); layout=EvaluateTree(*tree,data,svc,gw,gh);
         layout=EvaluateTree(*tree,data,svc,gw,gh);
+    }
+    if (const char* exitTime=std::getenv("PERLIN_UI_VISUAL_EXIT_ELAPSED")) {
+        if (!svc.anim) throw std::runtime_error("Exit capture requires PERLIN_UI_VISUAL_TIME");
+        anim.Fire("screen.exit_pop");
+        layout=EvaluateTree(*tree,data,svc,gw,gh);
+        const double duration=anim.TransitionRemaining("screen.exit_pop");
+        anim.now+=std::max(0.0,std::atof(exitTime));
+        layout=EvaluateTree(*tree,data,svc,gw,gh);
+        std::cout<<"exit_duration="<<duration<<" remaining="<<anim.TransitionRemaining("screen.exit_pop")<<"\n";
     }
     const auto evaluated=std::chrono::steady_clock::now();
     const auto elapsed=[](auto a,auto b){return std::chrono::duration<double,std::milli>(b-a).count();};

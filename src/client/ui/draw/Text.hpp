@@ -33,6 +33,7 @@ namespace perlin::ui::draw {
 
     Face FaceFromFamily(const std::string& family, float size, bool bold, bool italic);
     FontMetrics MetricsFor(const Face& face);
+    float ExactStringWidth(const Face& face, const std::string& text);
     int StringWidth(const Face& face, const std::string& text);
     float EmitText(const Face& face, const std::string& text, float x, float baseline, Color color,
                    TextSink& sink);

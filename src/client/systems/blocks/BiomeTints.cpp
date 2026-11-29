@@ -50,6 +50,7 @@ namespace perlin {
         attempts++;
         mapAvg.clear();
         mapRGB.clear();
+        packMaps.clear();
         rules.clear();
         climate.clear();
         idToName.clear();
@@ -76,6 +77,7 @@ namespace perlin {
                 if (!LoadTexture(tga, tex) || tex.width <= 0 || tex.height <= 0)
                     continue;
             }
+            if (fromPack) packMaps.insert(m);
             double sr = 0, sg = 0, sb = 0;
             int n = 0;
             for (size_t i = 0; i < tex.pixels.size(); i += 4) {
@@ -171,11 +173,13 @@ namespace perlin {
                 ResolveTint(v, mapAvg, c)) {
                 rule.foliage = c;
                 rule.hasFoliage = true;
+                rule.packFoliage = packLayer;
             }
             if (const auto v = components["minecraft:dry_foliage_color"]["color"];
                 ResolveTint(v, mapAvg, c)) {
                 rule.dryFoliage = c;
                 rule.hasDry = true;
+                rule.packDry = packLayer;
             }
             if (const auto v = components["minecraft:water_appearance"]["surface_color"];
                 v.isString() && ParseHex(v.str(), c)) {
@@ -260,10 +264,10 @@ namespace perlin {
 
     std::array<float, 3> BiomeTints::SampleMap(const std::vector<uint8_t>& rgb, float temperature,
                                                float downfall) const {
-        float t = Clamp01(temperature);
-        float d = Clamp01(downfall);
-        int x = static_cast<int>((1.0f - t) * 255.0f);
-        int y = static_cast<int>((1.0f - t * d) * 255.0f);
+        const double t = Clamp01(temperature);
+        const double d = Clamp01(downfall);
+        int x = static_cast<int>((1.0 - t) * 255.0);
+        int y = static_cast<int>((1.0 - t * d) * 255.0);
         if (x < 0)
             x = 0;
         if (x > 255)
@@ -300,24 +304,37 @@ namespace perlin {
     }
 
     std::array<float, 3> BiomeTints::Foliage(const std::string& biomeName) const {
-        auto it = rules.find(biomeName);
-        if (it != rules.end() && it->second.hasFoliage)
-            return it->second.foliage;
-        auto cl = climate.find(biomeName);
-        auto fm = mapRGB.find("foliage");
-        if (cl != climate.end() && fm != mapRGB.end())
-            return SampleMapChecked(fm->second, cl->second[0], cl->second[1], "foliage");
-        return {0.42f, 0.65f, 0.28f};
+        const auto rule = rules.find(biomeName);
+        if (rule != rules.end() && rule->second.packFoliage) return rule->second.foliage;
+        const auto* java = JavaFoliageBiome(biomeName);
+        const auto map = mapRGB.find("foliage");
+        if (java) {
+            if (!java->explicitFoliage && packMaps.contains("foliage") && map != mapRGB.end())
+                return SampleMap(map->second, java->temperature, java->downfall);
+            return TintRgb(java->foliage);
+        }
+        if (rule != rules.end() && rule->second.hasFoliage) return rule->second.foliage;
+        const auto cl = climate.find(biomeName);
+        if (cl != climate.end() && map != mapRGB.end())
+            return SampleMap(map->second, cl->second[0], cl->second[1]);
+        return TintRgb(0x48b518);
     }
 
     std::array<float, 3> BiomeTints::DryFoliage(const std::string& biomeName) const {
-        auto it = rules.find(biomeName);
-        if (it != rules.end() && it->second.hasDry)
-            return it->second.dryFoliage;
-        auto g = mapAvg.find("dry_foliage");
-        if (g != mapAvg.end())
-            return g->second;
-        return Foliage(biomeName);
+        const auto rule = rules.find(biomeName);
+        if (rule != rules.end() && rule->second.packDry) return rule->second.dryFoliage;
+        const auto* java = JavaFoliageBiome(biomeName);
+        const auto map = mapRGB.find("dry_foliage");
+        if (java) {
+            if (!java->explicitDry && packMaps.contains("dry_foliage") && map != mapRGB.end())
+                return SampleMap(map->second, java->temperature, java->downfall);
+            return TintRgb(java->dry);
+        }
+        if (rule != rules.end() && rule->second.hasDry) return rule->second.dryFoliage;
+        const auto cl = climate.find(biomeName);
+        if (cl != climate.end() && map != mapRGB.end())
+            return SampleMap(map->second, cl->second[0], cl->second[1]);
+        return TintRgb(0x5c3c32);
     }
 
     std::array<float, 3> BiomeTints::Water(const std::string& biomeName) const {

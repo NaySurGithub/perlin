@@ -1084,6 +1084,12 @@ namespace perlin {
             return false;
         if (gpu.TargetWidth() != fgen.w || gpu.TargetHeight() != fgen.h || gpu.TargetFormat() != fgen.format)
             return false;
+        int fw = 0, fh = 0;
+        if (!surface || surface->WindowMinimized())
+            return false;
+        surface->GetFramebufferSize(fw, fh);
+        if (fw <= 0 || fh <= 0 || !gpu.SurfaceReadyFor(static_cast<uint32_t>(fw), static_cast<uint32_t>(fh)))
+            return false;
         const double t = std::isfinite(phase) && phase >= 0.0 ? std::min(phase, 1.0)
                                                               : static_cast<double>(index) / static_cast<double>(total);
         const glm::dmat4 genView = fgen.havePrev ? ExtrapolateView(fgen.prevView, fgen.view, t) : fgen.view;
@@ -1117,10 +1123,17 @@ namespace perlin {
         frameOpen = false;
 
         bool shown = false;
-        conduit::swapchain::image image;
+        conduit::swapchain::image image{};
         if (!views[static_cast<size_t>(View::Top)].draws.empty() &&
             !(!offscreen && surface && surface->WindowMinimized()) && gpu.AcquireImage(image)) {
             if (conduit::command_list* list = dev.acquire_command_list(conduit::queue_type::graphics)) {
+                if (!gpu::SurfaceFrameMatches({fgen.w, fgen.h}, {gpu.TargetWidth(), gpu.TargetHeight()},
+                                              true, fgen.format == gpu.TargetFormat())) {
+                    PresentClearImage(*list, image);
+                    gpu.EndFrame();
+                    views[static_cast<size_t>(View::Top)].draws.clear();
+                    return false;
+                }
                 gpu.SetState(image.texture, conduit::state::undefined);
                 gpu.Flush(*list);
                 for (conduit::texture_handle tex : {fgen.hudless, fgen.final, fgen.depthSource})
@@ -1139,9 +1152,13 @@ namespace perlin {
                 dev.submit(conduit::queue_type::graphics, list);
                 gpu.PresentImage();
                 shown = true;
+            } else {
+                gpu.InvalidateSurface();
             }
         }
-        dev.end_frame();
+        if (!shown)
+            InvalidatePresentedHistory();
+        gpu.EndFrame();
         views[static_cast<size_t>(View::Top)].draws.clear();
         return shown;
     }

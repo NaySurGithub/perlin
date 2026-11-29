@@ -65,10 +65,19 @@ int main() {
         dynamic->children[0]->name=="button" && dynamic->children[0]->type=="button" &&
         dynamic->children[0]->props.Find("marker") && dynamic->children[0]->props.Find("marker")->StringOr("")=="inherited" &&
         dynamic->children[0]->children.size()==1 && dynamicReport.missingControls.empty();
+    std::ofstream(dir / "pack/bindings.json") << R"({"namespace":"binding_override","base":{"type":"label","bindings":[{"binding_name":"#old"}]},"clear@binding_override.base":{"bindings":[]},"replace@binding_override.base":{"bindings":[{"binding_name":"#new"}]},"keep@binding_override.base":{}})";
+    UiLibrary lib4; lib4.SetRoots({(dir / "pack").string()}); lib4.Scan();
+    BuildReport bindingReport;
+    auto clear = BuildTree(lib4,"binding_override.clear",{},bindingReport);
+    auto replace = BuildTree(lib4,"binding_override.replace",{},bindingReport);
+    auto keep = BuildTree(lib4,"binding_override.keep",{},bindingReport);
+    const bool bindingOk=clear && clear->bindings.empty() && replace && replace->bindings.size()==1 &&
+        replace->bindings[0].Find("binding_name")->StringOr("")=="#new" && keep && keep->bindings.size()==1;
+    if (!bindingOk) std::cerr << "whole-property binding inheritance regression\n";
     if (!dynamicOk) std::cerr << "dynamic control inheritance regression\n";
     fs::remove_all(dir);
     if (!deferredOk || !stackOk || !imageOk) std::cerr << "deferred factory / overlay stack / image candidate regression: " << deferredOk << " " << stackOk << " " << imageOk << "\n";
     if (!ok)
         std::cerr << "namespace overlay/late namespace regression\n";
-    return ok && deferredOk && stackOk && imageOk && dynamicOk ? 0 : 1;
+    return ok && deferredOk && stackOk && imageOk && dynamicOk && bindingOk ? 0 : 1;
 }

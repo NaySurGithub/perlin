@@ -816,6 +816,8 @@ namespace perlin::interaction {
         const bool customUse = serverBlocks.Item(name, custom) && custom.useTicks > 0;
         // Use state owns the slowdown lifetime. A timer tied only to the first
         // physical press expires incorrectly when held food starts another use.
+        player.SetFovItemUse(use && usingItem && name == "minecraft:bow",
+                             use && usingItem && name == "minecraft:spyglass");
         player.SetItemSlow(use && usingItem &&
                                (customUse || ui::IsFood(name) || drink || name == "minecraft:bow" ||
                                 name == "minecraft:crossbow" || name == "minecraft:trident" ||
@@ -845,6 +847,7 @@ namespace perlin::interaction {
         useItemSlot = hudState.selectedSlot;
         useItemOffhand = offhandUse;
         player.BeginItemUse();
+        player.SetFovItemUse(held.name == "minecraft:bow", held.name == "minecraft:spyglass");
     }
 
     void Player::StopHeldItemUse() {
@@ -857,6 +860,7 @@ namespace perlin::interaction {
         useDuration = 0;
         useItemName.clear();
         player.SetItemSlow(false);
+        player.SetFovItemUse(false, false);
     }
 
     void Player::ReconcileHeldItemUse(const ui::HudItem& held) {

@@ -102,8 +102,10 @@ bool inRadius(int cx, int cz, uint flags)
         return true;
     int dx = cx - params.cameraChunkX;
     int dz = cz - params.cameraChunkZ;
-    int reach = params.cullRadius + 1;
-    return abs(dx) <= params.cullRadius && abs(dz) <= params.cullRadius && dx * dx + dz * dz <= reach * reach;
+    int reach = params.cullRadius;
+    dx = max(0, abs(dx) - 1);
+    dz = max(0, abs(dz) - 1);
+    return dx < reach && dz < reach && dx * dx + dz * dz < reach * reach;
 }
 
 uint visibleFaces(SectionRecord r)

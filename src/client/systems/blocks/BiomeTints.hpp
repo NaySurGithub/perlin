@@ -5,6 +5,8 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include "client/systems/blocks/JavaFoliage.hpp"
 #include <vector>
 
 namespace perlin {
@@ -17,6 +19,7 @@ namespace perlin {
         bool hasGrass = false;
         bool hasFoliage = false;
         bool hasDry = false;
+        bool packFoliage = false, packDry = false;
         bool hasWater = false;
     };
 
@@ -36,6 +39,15 @@ namespace perlin {
         std::array<float, 3> Grass(const std::string& biomeName) const;
         std::array<float, 3> Foliage(const std::string& biomeName) const;
         std::array<float, 3> DryFoliage(const std::string& biomeName) const;
+        std::array<float, 3> FoliageFor(FoliageTintKind kind, const std::string& biomeName) const {
+            switch (kind) {
+            case FoliageTintKind::Evergreen: return TintRgb(kJavaEvergreen);
+            case FoliageTintKind::Birch: return TintRgb(kJavaBirch);
+            case FoliageTintKind::Biome: return Foliage(biomeName);
+            case FoliageTintKind::Dry: return DryFoliage(biomeName);
+            default: return {1,1,1};
+            }
+        }
         std::array<float, 3> Water(const std::string& biomeName) const;
 
         bool Climate(const std::string& biomeName, float& temperature, float& downfall) const {
@@ -61,6 +73,7 @@ namespace perlin {
         int attempts = 0;
         std::unordered_map<std::string, std::array<float, 3>> mapAvg;
         std::unordered_map<std::string, std::vector<uint8_t>> mapRGB;
+        std::unordered_set<std::string> packMaps;
         std::unordered_map<std::string, BiomeColorRule> rules;
         std::unordered_map<std::string, std::array<float, 2>> climate;
         std::unordered_map<int, std::string> idToName;

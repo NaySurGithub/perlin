@@ -736,7 +736,9 @@ namespace perlin::screen {
         };
         m.Slider(
             i18n::TrOr("options.renderDistance", "Render Distance"),
-            std::to_string(options.renderDistance) + " " + i18n::TrOr("options.chunks", "chunks"),
+            std::to_string(options.renderDistance) + " " + i18n::TrOr("options.chunks", "chunks") +
+                (live && live->GrantedRadius() > 0 && live->GrantedRadius() < options.renderDistance
+                    ? " (server: " + std::to_string(live->GrantedRadius()) + ")" : ""),
             distanceToSlider(options.renderDistance), [&options, live, maxDistance](float f) {
                 f = std::clamp(f, 0.0f, 1.0f);
                 const int distance = 2 + static_cast<int>(std::lround(f * f * static_cast<float>(maxDistance - 2)));
@@ -804,7 +806,7 @@ namespace perlin::screen {
                  options.motionBlur <= 0.001f ? i18n::TrOr("options.off", "OFF")
                                               : Percent(options.motionBlur),
                  options.motionBlur, [&options](float f) { options.motionBlur = Snap(f, 100.0f); });
-        m.Toggle(i18n::TrOr("options.fovEffectScale", "FOV Effects"), options.fovEffects);
+        m.Toggle(i18n::TrOr("perlin.options.fovAffectsGameplay", "FOV Affects Gameplay"), options.fovEffects);
         m.Slider(i18n::TrOr("options.damageTilt", "Damage Tilt"),
                  Percent(static_cast<float>(options.damageTilt) / 100.0f),
                  static_cast<float>(options.damageTilt) / 100.0f, [&options](float f) {

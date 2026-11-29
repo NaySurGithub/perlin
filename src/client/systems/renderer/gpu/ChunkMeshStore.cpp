@@ -1,3 +1,4 @@
+#include "world/level/chunk/ViewDistance.hpp"
 #include "client/systems/renderer/gpu/ChunkMeshStore.hpp"
 #include "util/Env.hpp"
 
@@ -789,9 +790,7 @@ namespace perlin::gpu {
             if (g.page < 0 || g.sections.empty())
                 return;
             if (cullRadius > 0) {
-                const int ddx = g.cx - cullCx, ddz = g.cz - cullCz;
-                if (std::abs(ddx) > cullRadius || std::abs(ddz) > cullRadius ||
-                    ddx * ddx + ddz * ddz > (cullRadius + 1) * (cullRadius + 1))
+                if (!InJavaViewDistance(cullCx, cullCz, g.cx, g.cz, cullRadius))
                     return;
             }
             const float x0 = g.cx * 16.0f, z0 = g.cz * 16.0f;

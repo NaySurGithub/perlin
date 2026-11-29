@@ -18,7 +18,6 @@ namespace perlin {
         explicit FrameLoop(const Options& options) : zoom(options.zoom), appliedVsync(options.vsync) {}
 
         Zoom zoom;
-        float scopeFov = 1.0f;
 
         double replayActorClock = 0.0;
         std::chrono::steady_clock::time_point previous = std::chrono::steady_clock::now();

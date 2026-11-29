@@ -65,6 +65,8 @@ void AppPlatform_SDL::RenewRenderSurface() {
         DestroyWindow(static_cast<HWND>(renderSurface));
         renderSurface = nullptr;
     }
+    // If creating a new child fails, the parent remains a valid native window handle.
+    native.window = parent;
     RECT rect{};
     GetClientRect(parent, &rect);
     HWND child = CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_NOPARENTNOTIFY, L"PerlinRenderSurface", L"",
@@ -88,10 +90,12 @@ void AppPlatform_SDL::ResizeRenderSurface() {
         return;
     HWND parent = static_cast<HWND>(
         SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr));
-    RECT rect{};
-    if (parent && GetClientRect(parent, &rect))
-        SetWindowPos(static_cast<HWND>(renderSurface), nullptr, 0, 0, std::max<LONG>(1, rect.right),
-                     std::max<LONG>(1, rect.bottom), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
+    RECT rect{}, child{};
+    const HWND hwnd = static_cast<HWND>(renderSurface);
+    if (!parent || IsIconic(parent) || !GetClientRect(parent, &rect) || rect.right <= 0 || rect.bottom <= 0)
+        return;
+    if (!GetClientRect(hwnd, &child) || child.right != rect.right || child.bottom != rect.bottom)
+        SetWindowPos(hwnd, nullptr, 0, 0, rect.right, rect.bottom, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
 }
 #elif defined(SDL_PLATFORM_APPLE)
 void AppPlatform_SDL::RenewRenderSurface() {

@@ -1133,12 +1133,11 @@ namespace perlin {
                      state.inWater && sprinting, state.y - before.y);
         ++tickCounter;
 
-        int slownessAmplifier = -1;
-        for (const auto& effect : effects)
-            if (effect.id == 2)
-                slownessAmplifier = effect.amplifier;
-        fov.Tick(MovementFovTarget(session.MovementSpeedAttribute(), session.WalkSpeed(), flying,
-                                   slownessAmplifier));
+        const int bowTicks = fovBow ? static_cast<int>(std::min<uint64_t>(
+            tickCounter >= itemUseStart ? tickCounter - itemUseStart : 0, 20)) : -1;
+        fov.Tick(JavaMovementFovTarget(attributes.speed, session.WalkSpeed(), flying, bowTicks,
+                                       fovScope && cameraIn.mode == PerspectiveMode::FirstPerson,
+                                       fovEffectsEnabled ? 1.0f : 0.0f));
 
         BedrockSession::MoveInput packet;
         std::vector<uint32_t>& f = packet.flags;
@@ -1579,6 +1578,7 @@ namespace perlin {
         if (const uint64_t world = session.WorldSerial(); world != worldSeen) {
             worldSeen = world;
             initialised = false;
+            fov.Reset();
             history.clear();
             futureMotion.clear();
             futureTeleports.clear();

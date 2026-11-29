@@ -133,6 +133,8 @@ namespace perlin::debug {
         d.tx = state.txRate;
         d.rx = state.rxRate;
         d.renderDistance = options.renderDistance;
+        d.effectiveRenderDistance = levelRenderer ? levelRenderer->EffectiveDistance() : options.renderDistance;
+        d.serverRenderDistance = live ? live->GrantedRadius() : 0;
         d.simulationDistance = options.renderDistance;
         if (levelRenderer) {
             d.chunksRendered = static_cast<int>(levelRenderer->MeshedChunks());

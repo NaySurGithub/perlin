@@ -361,7 +361,6 @@ namespace perlin {
     void Perlin::UpdateLook(FrameContext& f) {
         auto& dt = f.dt;
         auto& zoom = loop->zoom;
-        auto& scopeFov = loop->scopeFov;
         inputManager.SetServerLocks(sessionReady && session &&
                                             session->GetState() == BedrockSession::State::InGame
                                         ? session->InputLocks()
@@ -427,11 +426,6 @@ namespace perlin {
                 else if (!(sessionReady && session && session->Camera().ApplyLook(look.yaw, look.pitch)))
                     camera.Rotate(look.yaw, look.pitch);
             }
-        }
-        {
-            const float target =
-                handRenderer.Scoping() && camera.mode == PerspectiveMode::FirstPerson ? 0.1f : 1.0f;
-            scopeFov += (target - scopeFov) * (1.0f - std::pow(0.5f, dt * 20.0f));
         }
     }
 
@@ -645,6 +639,7 @@ namespace perlin {
                 player.RequestCameraControlPitchReset();
         }
         if (!replayCtl.Playing()) {
+            player.SetFovEffects(options.fovEffects);
             player.Update(*live, inputManager, camera, levelRenderer->Blocks(), dt);
         } else {
             double& clock = loop->replayActorClock;
@@ -737,18 +732,20 @@ namespace perlin {
     void Perlin::UpdateViewSettings(FrameContext& f) {
         auto& live = f.live;
         auto& zoom = loop->zoom;
-        auto& scopeFov = loop->scopeFov;
         auto& preview = loop->preview;
-        float movementFov = player.FovModifier();
+        float movementFov = live ? player.FovModifier() : 1.0f;
         if (preview && !live) {
             if (const char* movement = PERLIN_ENV("PERLIN_PREVIEW_FOV_MOVEMENT")) {
                 float speed = 0.1f, walk = 0.1f;
                 int fly = 0, slowness = -1;
                 if (std::sscanf(movement, "%f,%f,%d,%d", &speed, &walk, &fly, &slowness) >= 2)
-                    movementFov = MovementFovTarget(speed, walk, fly != 0, slowness);
+                    movementFov = JavaMovementFovTarget(speed, walk, fly != 0, -1, false,
+                                                        options.fovEffects ? 1.0f : 0.0f);
             }
         }
-        camera.fov = zoom.Fov(options.fov * (options.fovEffects ? movementFov : 1.0f)) * scopeFov;
+        const float fluidFov = JavaFluidFovFactor(live && (view.headUnderwater || view.headInLava),
+                                                  options.fovEffects);
+        camera.fov = zoom.Fov(options.fov * movementFov * fluidFov);
         if (sessionReady && session)
             camera.fov = session->Camera().Fov(camera.fov);
         if (const char* g = PERLIN_ENV("PERLIN_GLASS"))
@@ -767,6 +764,11 @@ namespace perlin {
                                     : options.glass == "connectedClear" ? 2
                                     : options.glass == "clear"          ? 3
                                                                         : 0);
+        if (live && live->RequestedRadius() != options.renderDistance) {
+            live->SetChunkRadius(options.renderDistance);
+            live->SetMaxViewDistance(std::max(32, options.renderDistance));
+            live->RequestChunkRadiusNow();
+        }
         levelRenderer->SetServerRadius(live ? live->GrantedRadius() : 0);
         levelRenderer->ReloadAssetsIfNeeded();
         packManager.PollJavaPack(live);
