@@ -346,6 +346,27 @@ namespace perlin::selftest {
 int HandlerDispatch() {
     AbilityLayers();
     PlayerAttributeLifecycle();
+    {
+        BedrockSession session;
+        session.BeginReplayMode("difficulty", 0, kBedrockProtocol);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        Check(!session.World().known && session.World().difficulty == 2 && replies == 0,
+              "difficulty updates require a world");
+
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.difficulty = 1;
+        Inject(session, start);
+        Check(session.World().known && session.World().difficulty == 1,
+              "difficulty starts with the StartGame value");
+        replies = 0;
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        session.InjectIncoming(proto::SetDifficultyPacket::kId, {3});
+        Check(session.World().difficulty == 3 && replies == 0,
+              "difficulty changes are applied without an acknowledgment and repeats are idempotent");
+    }
     for (int protocol : {944, 2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
         InventoryRig rig(protocol);
