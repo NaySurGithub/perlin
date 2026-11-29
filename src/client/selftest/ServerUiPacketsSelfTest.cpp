@@ -217,6 +217,34 @@ namespace perlin::selftest {
                     "session reset clears displayed objectives and the packet sends no reply");
         }
 
+        {
+            constexpr auto identity = proto::SetScoreboardIdentityPacket::kId;
+            const auto dispatch = [&](const std::vector<uint8_t>& bytes, bool invalid) {
+                BedrockSession scoreboard;
+                scoreboard.BeginReplayMode("scoreboard-identity", 7, kBedrockProtocol);
+                int replies = 0;
+                scoreboard.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+                scoreboard.InjectIncoming(identity, bytes);
+                const auto disconnect = scoreboard.GetDisconnectInfo();
+                t.Check(scoreboard.GetState() == (invalid ? BedrockSession::State::Failed
+                                                          : BedrockSession::State::InGame),
+                        "identity packet selects the native validation path");
+                t.Check(disconnect.happened == invalid && replies == 0,
+                        "identity packet does not send a reply and rejects invalid records");
+                if (invalid)
+                    t.Equal(disconnect.reason, static_cast<int>(proto::DisconnectFailReason::BadPacket),
+                            "invalid scoreboard identity reports BadPacket");
+            };
+            dispatch({0, 1, 2, 1, 4}, false); // Register scoreboard ID 1 with player ID 2.
+            dispatch({1, 1, 2, 0}, false);    // Clear scoreboard ID 1 without a player ID.
+            dispatch({0, 1, 2, 0}, true);     // Register without a player ID.
+            dispatch({0, 1, 2, 1, 0}, true);  // Register with the invalid player ID.
+            dispatch({1, 1, 0, 0}, true);     // Clear the invalid scoreboard ID.
+            dispatch({1, 1, 2, 1, 4}, true);  // Clear with an unexpected player ID.
+            dispatch({2, 1, 2, 0}, true);     // Unknown action with an entry.
+            dispatch({2, 0}, false);          // Empty entry list has nothing to validate.
+        }
+
         proto::GuiDataPickItemPacket pick;
         pick.itemName = "first item";
         pick.itemEffects = "first effect";
