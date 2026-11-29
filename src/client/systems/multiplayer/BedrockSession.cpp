@@ -1303,6 +1303,8 @@ namespace perlin {
     }
 
     void BedrockSession::FinishLoadingIfReady() {
+        if (WaitingForTickingAreas())
+            return;
         const auto now = std::chrono::steady_clock::now();
         bool ready = false;
         if (spawnSeen) {
@@ -1515,6 +1517,7 @@ namespace perlin {
         pendingTeleportAck = false;
         pendingTeleportSerial = 0;
         initializedSent = false;
+        waitingForTickingAreas = false;
         authTick = 0;
         haveLastAuthPos = false;
         movePacketsSent = 0;

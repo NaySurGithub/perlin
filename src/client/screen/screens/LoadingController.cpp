@@ -103,6 +103,10 @@ namespace perlin::screen {
 
         if (levelRenderer)
             levelRenderer->SetFastBuild(true);
+        if (session->WaitingForTickingAreas()) {
+            t.message = tr("progressScreen.message.waitingForTickingAreas", "Waiting for ticking areas");
+            return true;
+        }
         const bool assets =
             levelRenderer && levelRenderer->Blocks().Complete() && levelRenderer->TexturesLoaded() &&
             !levelRenderer->AssetsBusy() &&

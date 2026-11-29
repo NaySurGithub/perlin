@@ -52,6 +52,11 @@ namespace perlin {
             }
         });
 
+        On<TickingAreasLoadStatusPacket>([this](const TickingAreasLoadStatusPacket& p) {
+            if (startGameSeen && !initializedSent && state == State::InGame)
+                waitingForTickingAreas = p.preload;
+        });
+
         On<PlayStatusPacket>([this](const PlayStatusPacket& p) {
             Log("bedrock", "PlayStatus {}", static_cast<int>(p.status));
             using Kind = session::PlayStatusKind;
@@ -347,6 +352,7 @@ namespace perlin {
                 NoteTime(p.currentTick);
             SendRequestChunkRadius();
             SendLoadingScreen(true);
+            waitingForTickingAreas = false;
             startGameSeen = true;
             startGameAt = std::chrono::steady_clock::now();
             state = State::InGame;
