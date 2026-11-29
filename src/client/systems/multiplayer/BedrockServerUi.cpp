@@ -435,12 +435,30 @@ namespace perlin {
         });
 
         On<SetScoreboardIdentityPacket>([this](const SetScoreboardIdentityPacket& p) {
+            using Action = SetScoreboardIdentityPacketAction;
+            const bool valid = std::ranges::all_of(p.entries, [&](const auto& entry) {
+                if (entry.scoreboardId == 0)
+                    return false;
+                switch (p.action) {
+                case Action::RegisterIdentity:
+                    return entry.entityUniqueId && *entry.entityUniqueId != 0;
+                case Action::ClearIdentity:
+                    return !entry.entityUniqueId;
+                }
+                return false;
+            });
+            if (!valid) {
+                lastError = "Invalid SetScoreboardIdentity record";
+                SetDisconnectInfo(static_cast<int>(DisconnectFailReason::BadPacket), lastError, false);
+                state = State::Failed;
+                return;
+            }
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            for (const auto& e : p.entries) {
-                if (p.action == SetScoreboardIdentityPacketAction::RegisterIdentity && e.entityUniqueId)
-                    scoreIdentities[e.scoreboardId] = *e.entityUniqueId;
+            for (const auto& entry : p.entries) {
+                if (p.action == Action::RegisterIdentity)
+                    scoreIdentities[entry.scoreboardId] = *entry.entityUniqueId;
                 else
-                    scoreIdentities.erase(e.scoreboardId);
+                    scoreIdentities.erase(entry.scoreboardId);
             }
         });
 
