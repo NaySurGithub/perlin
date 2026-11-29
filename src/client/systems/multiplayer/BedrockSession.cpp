@@ -864,6 +864,11 @@ namespace perlin {
         return state == State::InGame;
     }
 
+    float BedrockSession::RoundTripMs() {
+        std::lock_guard lock(txMutex);
+        return state == State::InGame && net ? net->RoundTripMs() : -1.0f;
+    }
+
     void BedrockSession::Disconnect() {
         transferRequested = false;
         if (transferThread.joinable() && std::this_thread::get_id() != transferThreadId)

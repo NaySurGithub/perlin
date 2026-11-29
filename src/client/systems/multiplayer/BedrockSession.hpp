@@ -706,6 +706,7 @@ namespace perlin {
         std::string GameVersion() const { return gameVersion; }
 
         State GetState() const { return state; }
+        float RoundTripMs();
         PackDownloader::Progress PackProgress() const { return packs.GetProgress(); }
         std::string LastError() const { return lastError; }
         struct DisconnectInfo {

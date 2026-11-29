@@ -350,6 +350,7 @@ namespace perlin {
         };
         std::map<uint32_t, Sent> inflight;
         int64_t averageRtt = 0;
+        int64_t lastRttSample = -1;
         int64_t rto = 1000;
 
         std::vector<uint32_t> acks;
@@ -534,14 +535,15 @@ namespace perlin {
                     if (it == inflight.end())
                         continue;
                     if (!it->second.resent)
-                        UpdateRtt(now - it->second.at);
+                        UpdateRtt(now, now - it->second.at);
                     inflight.erase(it);
                 }
             }
         }
 
-        void UpdateRtt(int64_t rtt) {
+        void UpdateRtt(int64_t now, int64_t rtt) {
             averageRtt = averageRtt == 0 ? rtt : (averageRtt * 7 + rtt) / 8;
+            lastRttSample = now;
             rto = std::clamp(averageRtt * 2 + 100, kMinRto, kMaxRto);
         }
 
@@ -770,6 +772,15 @@ namespace perlin {
     RakNet::RakNet() = default;
     RakNet::~RakNet() {
         Disconnect();
+    }
+
+    float RakNet::RoundTripMs() const {
+        if (!connected)
+            return -1.0f;
+        std::lock_guard lock(impl->sendMutex);
+        if (impl->lastRttSample < 0 || NowMs() - impl->lastRttSample > 5000)
+            return -1.0f;
+        return static_cast<float>(impl->averageRtt);
     }
 
     std::string RakNet::LastError() const {

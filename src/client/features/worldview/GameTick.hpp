@@ -37,7 +37,7 @@ namespace perlin::worldview {
         GameTick(const GameTick&) = delete;
         GameTick& operator=(const GameTick&) = delete;
 
-        void TickGame(FrameContext& f);
+        void TickGame(FrameContext& f, bool usingItem = false);
 
 
     private:

@@ -868,6 +868,10 @@ void AppPlatform_SDL::SetCursorCaptured(bool captured) {
     }
     if (!window || captured == cursorCaptured)
         return;
+    if (captured)
+        SDL_GetMouseState(&cursorBeforeCaptureX, &cursorBeforeCaptureY);
+    else
+        SDL_WarpMouseInWindow(window, cursorBeforeCaptureX, cursorBeforeCaptureY);
     if (SDL_SetWindowRelativeMouseMode(window, captured)) {
         cursorCaptured = captured;
         if (game)
@@ -1051,7 +1055,8 @@ void AppPlatform_SDL::OnMouseMotion(const SDL_MouseMotionEvent& m, perlin::Input
     if (input) {
         if (cursorCaptured)
             input->OnMouseDelta(m.xrel, m.yrel);
-        input->OnMouseMove(m.x * SDL_GetWindowPixelDensity(window), m.y * SDL_GetWindowPixelDensity(window));
+        else
+            input->OnMouseMove(m.x * SDL_GetWindowPixelDensity(window), m.y * SDL_GetWindowPixelDensity(window));
     }
 }
 
