@@ -131,7 +131,7 @@ namespace perlin {
         On<ResourcePacksInfoPacket>([this](const ResourcePacksInfoPacket& info) {
             Log("bedrock", "ResourcePacksInfo ({} packs)", info.texturePacks.size());
             state = State::ResourcePacks;
-            std::vector<std::string> wanted = packs.Plan(info.texturePacks);
+            std::vector<std::string> wanted = packs.Plan(info.texturePacks, serverProtocol);
             if (wanted.empty()) {
                 packs.MountAll();
                 i18n::Lang::Get().Invalidate();

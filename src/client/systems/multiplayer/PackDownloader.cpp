@@ -1,6 +1,7 @@
 #include "client/systems/multiplayer/PackDownloader.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "network/Http.hpp"
+#include "network/Transport.hpp"
 #include "util/Strings.hpp"
 
 #include <openssl/evp.h>
@@ -113,7 +114,9 @@ namespace perlin {
         return !ec;
     }
 
-    std::vector<std::string> PackDownloader::Plan(const std::vector<proto::TexturePackInfosEntry>& offered) {
+    std::vector<std::string> PackDownloader::Plan(const std::vector<proto::TexturePackInfosEntry>& offered,
+                                                  int protocol) {
+        requestWindow = protocol >= kBedrockProtocol ? 100 : 8;
         std::vector<std::string> request;
         offeredPacks.clear();
         totalPacks = offered.size();
@@ -228,7 +231,7 @@ namespace perlin {
 
     void PackDownloader::Refill(Active& a, Result& r) {
         r.packId = a.packId;
-        while (a.requested < a.chunkCount && a.requested - a.next < kWindow)
+        while (a.requested < a.chunkCount && a.requested - a.next < requestWindow)
             r.chunks.push_back(a.requested++);
         if (!r.chunks.empty())
             r.step = Step::RequestChunk;

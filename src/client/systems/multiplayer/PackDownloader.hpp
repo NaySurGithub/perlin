@@ -16,7 +16,7 @@ namespace perlin {
         void SetDirectory(std::string dir) { directory = std::move(dir); }
         void Reset();
 
-        std::vector<std::string> Plan(const std::vector<proto::TexturePackInfosEntry>& offered);
+        std::vector<std::string> Plan(const std::vector<proto::TexturePackInfosEntry>& offered, int protocol);
 
         enum class Step { Ignore, RequestChunk, PackDone, Failed };
         struct Result {
@@ -71,7 +71,7 @@ namespace perlin {
         std::vector<std::string> queuedKeys;
         std::chrono::steady_clock::time_point requestedAt;
         bool stallReported = false;
-        static constexpr uint32_t kWindow = 8;
+        uint32_t requestWindow = 8;
         void Refill(Active& a, Result& r);
         std::atomic<size_t> totalPacks{0}, donePacks{0};
         std::atomic<uint64_t> receivedBytes{0}, expectedBytes{0};

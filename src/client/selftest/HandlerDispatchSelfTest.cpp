@@ -346,6 +346,47 @@ namespace perlin::selftest {
 int HandlerDispatch() {
     AbilityLayers();
     PlayerAttributeLifecycle();
+    for (const int protocol : {2193, kBedrockProtocol}) {
+        BedrockSession session;
+        session.BeginReplayMode("resource-pack-chunks", 0, protocol);
+        std::vector<proto::ResourcePackChunkRequestPacket> requests;
+        bool decoded = true;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::ResourcePackChunkRequestPacket::kId) {
+                net::ReadStream stream(body.data(), body.size());
+                proto::ResourcePackChunkRequestPacket request;
+                decoded &= proto::Read(stream, request) && stream.remaining() == 0;
+                requests.push_back(std::move(request));
+            }
+        });
+
+        proto::ResourcePacksInfoPacket offered;
+        proto::TexturePackInfosEntry pack;
+        pack.uuid.bytes[0] = 25;
+        pack.version = "9.1.4";
+        pack.size = 102;
+        offered.texturePacks.push_back(pack);
+        Inject(session, offered);
+        proto::ResourcePackDataInfoPacket info;
+        info.packId = PackDownloader::UuidString(pack.uuid) + "_" + pack.version;
+        info.maxChunkSize = 1;
+        info.chunkCount = 102;
+        info.size = pack.size;
+        Inject(session, info);
+
+        const size_t window = protocol == kBedrockProtocol ? 100 : 8;
+        bool sequential = requests.size() == window;
+        for (size_t i = 0; i < requests.size(); ++i)
+            sequential &= requests[i].packId == info.packId && requests[i].chunkIndex == i;
+        Check(decoded && sequential, "the initial resource pack requests use the version's window and sequence");
+
+        proto::ResourcePackChunkDataPacket first;
+        first.packId = info.packId;
+        first.payload = {0x2a};
+        Inject(session, first);
+        Check(decoded && requests.size() == window + 1 && requests.back().chunkIndex == window,
+              "receiving a pack chunk refills the window with the next index");
+    }
     for (int protocol : {944, 2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
         InventoryRig rig(protocol);
