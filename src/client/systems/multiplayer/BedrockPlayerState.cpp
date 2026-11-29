@@ -1255,7 +1255,7 @@ namespace perlin {
         });
 
         On<PlayerHotbarPacket>([this](const PlayerHotbarPacket& p) {
-            if (runtimeId == 0 || !p.selectSlot || p.selectedSlot > 8)
+            if (runtimeId == 0 || !p.selectSlot || p.windowId != WindowID::Inventory || p.selectedSlot > 8)
                 return;
             std::lock_guard lock(statusMutex);
             inventory.selected = static_cast<int>(p.selectedSlot);
