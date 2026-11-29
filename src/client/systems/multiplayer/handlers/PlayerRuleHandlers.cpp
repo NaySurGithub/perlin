@@ -85,8 +85,10 @@ namespace perlin {
         });
 
         On<OnScreenTextureAnimationPacket>([this](const OnScreenTextureAnimationPacket& p) {
+            if (runtimeId == 0)
+                return;
             std::lock_guard<std::mutex> lk(worldMutex);
-            screenAnimation = {static_cast<int>(p.animationType), std::chrono::steady_clock::now()};
+            screenTextureAnimations.Enqueue(p.animationType);
         });
 
         On<ShowCreditsPacket>([this](const ShowCreditsPacket& p) {

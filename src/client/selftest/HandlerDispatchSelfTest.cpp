@@ -75,6 +75,31 @@ namespace {
         session.SetSentTap({});
     }
 
+    void OnScreenTextureAnimation() {
+        using namespace perlin;
+        BedrockSession session;
+        constexpr auto id = proto::OnScreenTextureAnimationPacket::kId;
+        session.BeginReplayMode("screen-texture-animation", 0, 2225);
+        session.InjectIncoming(id, {31, 0, 0, 0});
+        Check(!session.CurrentScreenTextureAnimation(), "screen texture animation needs a local player");
+
+        session.BeginReplayMode("screen-texture-animation", 7, 2225);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.InjectIncoming(id, {31, 0, 0, 0});
+        session.InjectIncoming(id, {11, 0, 0, 0});
+        const auto first = session.CurrentScreenTextureAnimation();
+        Check(first && first->effect == 31, "screen texture animation keeps the first received effect");
+        for (int i = 0; i < 40; ++i)
+            session.TickScreenTextureAnimations();
+        const auto second = session.CurrentScreenTextureAnimation();
+        Check(second && second->effect == 11 && second->progress == 0.0f && replies == 0,
+              "screen texture animation starts the next effect after 40 ticks without a reply");
+        session.BeginReplayMode("screen-texture-animation", 7, 2225);
+        Check(!session.CurrentScreenTextureAnimation(), "reconnection clears prior screen texture animations");
+        session.SetSentTap({});
+    }
+
     void AbilityLayers() {
         using namespace perlin;
         using namespace perlin::proto;
@@ -410,6 +435,7 @@ namespace perlin::selftest {
 int HandlerDispatch() {
     NetworkStackLatency();
     MotionPredictionHints();
+    OnScreenTextureAnimation();
     AbilityLayers();
     {
         BedrockSession session;

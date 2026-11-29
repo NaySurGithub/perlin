@@ -674,6 +674,7 @@ namespace perlin {
     void LocalPlayer::Tick(BedrockSession& session, const InputManager& input, const Camera& cameraIn,
                            const physics::World& world) {
         session.TickItemCooldowns();
+        session.TickScreenTextureAnimations();
         const bool asleep = session.Sleeping();
         const int dimension = session.DimensionId();
         const bool dimensionChanged = replayDimension && *replayDimension != dimension;
