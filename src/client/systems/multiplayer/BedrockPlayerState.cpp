@@ -1,3 +1,4 @@
+#include "client/systems/text/ChatFormat.hpp"
 #include <set>
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "client/systems/multiplayer/ItemDamage.hpp"
@@ -521,7 +522,7 @@ namespace perlin {
 
     BedrockSession::TitleText BedrockSession::GetTitleText() const {
         std::lock_guard lock(statusMutex);
-        return titleText;
+        return titleText.Snapshot(TitleText::Clock::now());
     }
 
     bool BedrockSession::SelectHotbarSlot(int slot) {
@@ -1445,43 +1446,16 @@ namespace perlin {
             std::lock_guard lock(statusMutex);
             const auto now = std::chrono::steady_clock::now();
             switch (p.type) {
-
-            case SetTitlePacketType::Clear:
-            case SetTitlePacketType::Reset:
-                titleText.title.clear();
-                titleText.subtitle.clear();
-                if (p.type == SetTitlePacketType::Reset) {
-                    titleText.fadeIn = 10;
-                    titleText.stay = 70;
-                    titleText.fadeOut = 20;
-                }
-                titleText.serial++;
-                break;
-            case SetTitlePacketType::SetTitle:
-            case SetTitlePacketType::SetTitleJson:
-                titleText.title = p.text;
-                titleText.titleAt = now;
-                titleText.serial++;
-                break;
-            case SetTitlePacketType::SetSubtitle:
-            case SetTitlePacketType::SetSubtitleJson:
-                titleText.subtitle = p.text;
-                titleText.titleAt = now;
-                titleText.serial++;
-                break;
-            case SetTitlePacketType::ActionBarMessage:
-            case SetTitlePacketType::ActionBarMessageJson:
-                titleText.actionBar = p.text;
-                titleText.actionAt = now;
-                titleText.serial++;
-                break;
-            case SetTitlePacketType::SetDurations:
-                titleText.fadeIn = p.fadeInTime;
-                titleText.stay = p.stayTime;
-                titleText.fadeOut = p.fadeOutTime;
-                break;
-            default:
-                break;
+            case SetTitlePacketType::Clear: titleText.Clear(now); break;
+            case SetTitlePacketType::Reset: titleText.Reset(now); break;
+            case SetTitlePacketType::SetTitle: titleText.SetTitle(p.text, now); break;
+            case SetTitlePacketType::SetTitleJson: titleText.SetTitle(ui::FormatRawText(p.text), now); break;
+            case SetTitlePacketType::SetSubtitle: titleText.SetSubtitle(p.text, now); break;
+            case SetTitlePacketType::SetSubtitleJson: titleText.SetSubtitle(ui::FormatRawText(p.text), now); break;
+            case SetTitlePacketType::ActionBarMessage: titleText.SetAction(p.text, now); break;
+            case SetTitlePacketType::ActionBarMessageJson: titleText.SetAction(ui::FormatRawText(p.text), now); break;
+            case SetTitlePacketType::SetDurations: titleText.Durations(p.fadeInTime, p.stayTime, p.fadeOutTime, now); break;
+            default: break;
             }
         });
 
@@ -1489,9 +1463,7 @@ namespace perlin {
             if (t.type == TextPacketType::Popup || t.type == TextPacketType::Tip ||
                 t.type == TextPacketType::JukeboxPopup) {
                 std::lock_guard lock(statusMutex);
-                titleText.actionBar = t.message;
-                titleText.actionAt = std::chrono::steady_clock::now();
-                titleText.serial++;
+                titleText.SetAction(t.message, TitleText::Clock::now());
             }
         });
     }

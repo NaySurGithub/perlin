@@ -1,0 +1,140 @@
+{
+  "namespace": "common",
+  "button": {
+    "type": "button",
+    "default_control": "default",
+    "hover_control": "hover",
+    "pressed_control": "pressed",
+    "locked_control": "locked"
+  },
+  "hover_text": {
+    "type": "label",
+    "text": "#hover_text",
+    "size": [
+      "default",
+      "default"
+    ]
+  },
+  "text_edit_box": {
+    "type": "edit_box"
+  },
+  "text_cycler": {
+    "type": "label"
+  },
+  "image_cycler": {
+    "type": "image"
+  },
+  "scrolling_panel": {
+    "type": "panel",
+    "$scrolling_pane_size|default": [
+      "100%",
+      "100%"
+    ],
+    "$scrolling_pane_offset|default": [
+      0,
+      0
+    ],
+    "$scroll_view_name|default": "scroll_view",
+    "$scroll_box_visible|default": true,
+    "$scroll_bar_left_padding_size|default": [
+      0,
+      0
+    ],
+    "$scroll_bar_right_padding_size|default": [
+      0,
+      0
+    ],
+    "$scroll_bar_contained|default": false,
+    "$scroll_size|default": [
+      8,
+      "100%"
+    ],
+    "controls": [
+      {
+        "$scroll_view_name@common.scroll_view_control": {}
+      }
+    ]
+  },
+  "base_screen": {
+    "type": "screen",
+    "controls": [
+      {
+        "content@$screen_content": {}
+      }
+    ]
+  },
+  "screen_background": {
+    "type": "image",
+    "texture": "mc:white",
+    "color": [
+      0.03,
+      0.04,
+      0.06
+    ]
+  },
+  "gamepad_helper_x": {
+    "type": "panel",
+    "ignored": true
+  },
+  "empty_panel": {
+    "type": "panel"
+  },
+  "scroll_view_control": {
+    "type": "scroll_view",
+    "size": [
+      "100%",
+      "100%"
+    ],
+    "scroll_content": "scrolling_content",
+    "scroll_view_port": "scrolling_view_port",
+    "scrollbar_track": "track",
+    "scrollbar_box": "box",
+    "controls": [
+      {
+        "background_and_viewport@common.scroll_background_and_viewport": {}
+      }
+    ]
+  },
+  "scroll_background_and_viewport": {
+    "type": "panel",
+    "size": [
+      "fill",
+      "100%"
+    ],
+    "controls": [
+      {
+        "scrolling_view_port": {
+          "type": "panel",
+          "size": [
+            "100%",
+            "100%"
+          ],
+          "anchor_from": "top_left",
+          "anchor_to": "top_left",
+          "clips_children": true,
+          "controls": [
+            {
+              "scrolling_content@$scrolling_content": {}
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "scroll_bar_and_track": {
+    "type": "panel",
+    "size": "$scroll_size"
+  },
+  "scrollbar_track": {
+    "type": "panel",
+    "size": [
+      "100%",
+      "100%"
+    ],
+    "controls": [
+      {
+        "rail@$scroll_track_image_control": {}
+      }
+    ]
+  }
+}

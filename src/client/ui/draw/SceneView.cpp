@@ -106,9 +106,8 @@ namespace perlin::ui::draw {
             std::vector<Atom> atoms;
             Atomize(runs, s, atoms);
             std::vector<Line> lines(1);
-            const auto push = [&](Line& line, const std::string& text, const SceneRun* run, bool block, float boxW) {
-                const Face face = RunFace(s, run);
-                float w = static_cast<float>(StringWidth(face, text));
+            const auto push = [&](Line& line, const std::string& text, const SceneRun* run, bool block, float boxW, float measured = -1.0f) {
+                float w = measured >= 0 ? measured : static_cast<float>(StringWidth(RunFace(s, run), text));
                 if (block && boxW >= 0)
                     w = boxW;
                 Frag f;
@@ -146,7 +145,7 @@ namespace perlin::ui::draw {
                     }
                     lines.emplace_back();
                 }
-                push(lines.back(), a.text, a.run, false, -1);
+                push(lines.back(), a.text, a.run, false, -1, w);
             }
             if (!s.pre)
                 for (Line& line : lines)
@@ -209,12 +208,13 @@ namespace perlin::ui::draw {
             Style rootStyle;
             std::vector<Ctx> arena;
 
-            std::vector<const SceneNode*> PathOf(int idx) const {
-                std::vector<const SceneNode*> path;
+            std::vector<const SceneNode*> pathScratch;
+            const std::vector<const SceneNode*>& PathOf(int idx) {
+                pathScratch.clear();
                 for (int i = idx; i >= 0; i = arena[static_cast<size_t>(i)].parent)
-                    path.push_back(arena[static_cast<size_t>(i)].n);
-                std::reverse(path.begin(), path.end());
-                return path;
+                    pathScratch.push_back(arena[static_cast<size_t>(i)].n);
+                std::reverse(pathScratch.begin(), pathScratch.end());
+                return pathScratch;
             }
 
             bool Hot(const SceneNode* n) const { return hover.contains(n); }
@@ -262,7 +262,7 @@ namespace perlin::ui::draw {
                     Ctx c;
                     c.n = &n;
                     c.parent = parent;
-                    const std::vector<const SceneNode*> path = PathOf(parent);
+                    const auto& path = PathOf(parent);
                     const Style& ps = parent >= 0 ? arena[static_cast<size_t>(parent)].style : rootStyle;
                     c.style = ResolveStyle(scene.theme, n, ps, path, hover);
                     if (c.style.hoverDependent)
@@ -296,11 +296,12 @@ namespace perlin::ui::draw {
             }
 
             void Paint(std::vector<Entry>& list) {
-                std::vector<Entry> sorted = list;
-                std::stable_sort(sorted.begin(), sorted.end(), [](const Entry& a, const Entry& b) {
+                const auto less = [](const Entry& a, const Entry& b) {
                     return (a.z == INT_MIN ? 0 : a.z) < (b.z == INT_MIN ? 0 : b.z);
-                });
-                for (const Entry& e : sorted)
+                };
+                if (!std::is_sorted(list.begin(), list.end(), less))
+                    std::stable_sort(list.begin(), list.end(), less);
+                for (const Entry& e : list)
                     PaintEntry(e.idx);
             }
 

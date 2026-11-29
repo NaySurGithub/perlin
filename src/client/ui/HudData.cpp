@@ -234,6 +234,7 @@ namespace perlin::ui {
     }
 
     int HudData::CollectionSize(const std::string& collection) const {
+        if (collection == "chat_text_grid") return static_cast<int>(s.rawChat.size());
         if (collection == "boss_bars")
             return static_cast<int>(s.bossBars.size());
         if (collection == "scoreboard_players" || collection == "scoreboard_scores")
@@ -247,6 +248,14 @@ namespace perlin::ui {
             out = std::move(v);
             return true;
         };
+        if (collection == "chat_text_grid") {
+            if (index < 0 || static_cast<size_t>(index) >= s.rawChat.size()) return false;
+            const auto& message = s.rawChat[static_cast<size_t>(index)];
+            if (binding == "#chat_text" || binding == "#text") return set(json::Value(message.text));
+            if (binding == "#chat_visible") return set(B(s.visible));
+            if (binding == "#chat_alpha") return set(N(1.0));
+            return false;
+        }
         if (collection == "boss_bars") {
             if (binding == "#bar_visible")
                 return set(B(s.visible && index >= 0 && static_cast<size_t>(index) < s.bossBars.size()));
@@ -301,7 +310,16 @@ namespace perlin::ui {
 
     std::vector<FactoryItem> HudData::Factory(const std::string& name) const {
         std::vector<FactoryItem> items;
-        if (name == "player_list_factory" || name == "player_score_factory") {
+        if (name == "chat_item_factory") {
+            if (s.visible) for (size_t i = 0; i < s.rawChat.size(); ++i) {
+                const auto& message = s.rawChat[i];
+                FactoryItem item{"chat_item", {}, "chat_text_grid", static_cast<int>(i)};
+                item.identity = "message:" + std::to_string(message.id);
+                item.age = message.age;
+                item.vars["$chat_text"] = json::Value(message.text);
+                items.push_back(std::move(item));
+            }
+        } else if (name == "player_list_factory" || name == "player_score_factory") {
             const bool players = name == "player_list_factory";
             for (size_t i = 0; i < s.sidebar.size(); i++)
                 items.push_back({players ? "scoreboard_sidebar_player" : "scoreboard_sidebar_score",
@@ -446,6 +464,7 @@ namespace perlin::ui {
             (static_cast<uint64_t>(s.chatPageLines) << 40));
         mixq(s.chatTextAlpha);
         mixq(s.chatBackgroundAlpha);
+        for (const auto& message : s.rawChat) { mix(message.id); mixs(message.text); }
         for (const auto& l : s.chatLines) {
             mixs(l.text);
             mixq(l.alpha);

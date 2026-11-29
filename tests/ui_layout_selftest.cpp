@@ -1,4 +1,5 @@
 #include "client/ui/UiLayout.hpp"
+#include "client/ui/UiExpr.hpp"
 #include "client/ui/TenFont.hpp"
 #include <cmath>
 #include <iostream>
@@ -95,6 +96,23 @@ int main() {
         const auto& icon = *evaluated->kids[0]->kids[i]->kids[1];
         CHECK(icon.index==i && icon.Str("texture")=="texture_"+std::to_string(i));
     }
+    // Native scroll_view field names and thumb extent follow the visible/content ratio.
+    auto scrollRoot = Make("scroll", "scroll_view", R"({"scroll_view_port":"vp","scroll_content":"rows","scrollbar_track":"rail","scrollbar_box":"thumb"})");
+    auto vp = Make("vp", "panel", R"({"size":[80,100],"anchor_from":"top_left","anchor_to":"top_left"})");
+    vp->children.push_back(Make("rows", "panel", R"({"size":[80,250],"anchor_from":"top_left","anchor_to":"top_left"})"));
+    scrollRoot->children.push_back(std::move(vp));
+    scrollRoot->children.push_back(Make("rail", "scroll_track", R"({"size":[10,100],"anchor_from":"top_left","anchor_to":"top_left","offset":[90,0]})"));
+    auto thumbNode = Make("thumb", "scrollbar_box", R"({"size":[10,100],"anchor_from":"top_left","anchor_to":"top_left","offset":[90,0]})");
+    thumbNode->children.push_back(Make("art", "image", R"({"size":["100%","100% - 2px"]})"));
+    scrollRoot->children.push_back(std::move(thumbNode));
+    svc.scrollOffset=75;
+    auto scrolled=EvaluateTree(*scrollRoot,data,svc,100,100);
+    CHECK(eq(scrolled->kids[2]->h,40) && eq(scrolled->kids[2]->ay,30) && eq(scrolled->kids[2]->scrollMax,150));
+    CHECK(eq(scrolled->kids[2]->kids[0]->h,38));
+    svc.scrollOffset=999;
+    scrolled=EvaluateTree(*scrollRoot,data,svc,100,100);
+    CHECK(eq(scrolled->kids[2]->ay,60));
+    svc.scrollOffset=0;
     // Real Aseprite metadata uses nonuniform durations and nonzero atlas offsets.
     json::Value sheet; std::string error;
     CHECK(json::Value::Parse(R"({"frames":[{"frame":{"x":0,"y":32,"w":16,"h":16},"duration":300},{"frame":{"x":16,"y":32,"w":16,"h":16},"duration":70},{"frame":{"x":32,"y":32,"w":16,"h":16},"duration":130}]})",sheet,error));
@@ -160,6 +178,19 @@ int main() {
     host.now=.5; result=EvaluateTree(*gated,data,svc,320,180); CHECK(eq(result->alpha,.5));
     host.now=1; result=EvaluateTree(*gated,data,svc,320,180); CHECK(eq(result->alpha,1) && host.events.contains("entered"));
     host.Fire("again"); host.Fire("screen.entrance_push"); result=EvaluateTree(*gated,data,svc,320,180); CHECK(eq(result->alpha,0));
+    // Exit must supersede the completed entrance even when declared first.
+    auto transition=Make("transition","screen",R"({"anims":[{"anim_type":"alpha","from":1,"to":0,"duration":0.2,"play_event":"screen.exit_pop"},{"anim_type":"alpha","from":0,"to":1,"duration":0.2,"play_event":"screen.entrance_push"}]})");
+    host=AnimHost{}; result=EvaluateTree(*transition,data,svc,320,180);
+    CHECK(eq(result->alpha,0)); host.now=.3; result=EvaluateTree(*transition,data,svc,320,180); CHECK(eq(result->alpha,1));
+    host.Fire("screen.exit_pop"); result=EvaluateTree(*transition,data,svc,320,180); CHECK(host.TransitionActive("screen.exit_pop"));
+    host.now=.4; result=EvaluateTree(*transition,data,svc,320,180); CHECK(eq(result->alpha,.5));
+    host.now=.6; result=EvaluateTree(*transition,data,svc,320,180); CHECK(eq(result->alpha,0) && !host.TransitionActive("screen.exit_pop"));
+    std::vector<json::Value> chatRules;
+    CHECK(json::Value::Parse(R"json({"binding_type":"view","source_property_name":"(('%.6s' * #text) = 'swhud.')","target_property_name":"#is_card"})json",binding,error)); chatRules.push_back(binding);
+    CHECK(json::Value::Parse(R"json({"binding_type":"view","source_property_name":"(not #is_card)","target_property_name":"#visible"})json",binding,error)); chatRules.push_back(binding);
+    auto rules=ChatVisibilityRules(chatRules);
+    CHECK(!ChatMessageVisible(rules,"swhud.f.example") && ChatMessageVisible(rules,"ordinary chat"));
+    std::cout << "Entrance/exit transition and chat routing regressions passed\n";
     std::cout << "Forward references, binding conditions, inherited enabled state and animation events passed\n";
     std::cout << "Factory cap, explicit index, sibling bindings, Aseprite frames and flipbook duration passed\n";
     std::cout << "JSON UI viewport, own-axis sizing, anchors, offsets, fill and grid regressions passed\n";

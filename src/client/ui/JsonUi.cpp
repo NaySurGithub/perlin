@@ -531,8 +531,8 @@ namespace perlin::ui {
 
         class Builder {
         public:
-            Builder(UiLibrary& library, BuildReport& report, const Vars& globals)
-                : library(library), report(report), globals(globals) {}
+            Builder(UiLibrary& library, BuildReport& report, const Vars& globals, bool deferFactories = false)
+                : library(library), report(report), globals(globals), deferFactories(deferFactories) {}
 
             std::unique_ptr<Node>
             Build(const std::string& key, const json::Value& overrides, const std::string& ns,
@@ -761,7 +761,23 @@ namespace perlin::ui {
                 // Many packs give several factory ids to the exact same template.
                 // Compile it once per factory/variable scope; evaluated instances stay independent.
                 std::unordered_map<std::string, std::shared_ptr<Node>> templates;
+                std::unordered_map<std::string, std::shared_ptr<DeferredFactory>> deferredTemplates;
+                std::shared_ptr<const Vars> deferredScope;
                 const auto addTemplate = [&](const std::string& id, const std::string& key) {
+                    if (deferFactories) {
+                        auto& descriptor = deferredTemplates[key];
+                        if (!descriptor) {
+                            descriptor = std::make_shared<DeferredFactory>();
+                            descriptor->key = key;
+                            descriptor->ns = ns;
+                            descriptor->parentPath = node->path;
+                            if (!deferredScope) deferredScope = std::make_shared<const Vars>(vars);
+                            descriptor->vars = deferredScope;
+                            descriptor->depth = depth + 1;
+                        }
+                        node->factoryControls.push_back({id, {}, descriptor});
+                        return;
+                    }
                     auto it = templates.find(key);
                     if (it == templates.end()) {
                         std::shared_ptr<Node> value = Build(key, json::Value::MakeObject(), ns, vars,
@@ -797,7 +813,10 @@ namespace perlin::ui {
                 if (const auto* factory = node->props.Find("factory"); factory && factory->IsObject())
                     parseFactory(*factory);
 
+                // Preserve custom chat factories (kill feeds, cards and toasts).
+                // Only the canonical vanilla HUD chat panel is a native renderer.
                 for (const auto& child : node->children) {
+                    if (node->ns != "hud" || node->name != "chat_panel") break;
                     const json::Value* factory = child->props.Find("factory");
                     const json::Value* name = factory && factory->IsObject() ? factory->Find("name") : nullptr;
                     if (!name || !name->IsString() || name->string != "chat_item_factory")
@@ -819,6 +838,7 @@ namespace perlin::ui {
             UiLibrary& library;
             BuildReport& report;
             const Vars& globals;
+            bool deferFactories;
 
             json::Value Sub(const json::Value& value, const Vars& vars, std::unordered_set<std::string>* unresolved) const {
                 return SubstituteImpl(value, VarScope{vars, &globals}, unresolved, 0);
@@ -902,12 +922,23 @@ namespace perlin::ui {
     }
 
     std::unique_ptr<Node> BuildTree(UiLibrary& library, const std::string& reference, const Vars& rootVars,
-                                    BuildReport& report) {
-        Builder builder(library, report, library.GlobalVariables());
+                                    BuildReport& report, bool deferFactories) {
+        Builder builder(library, report, library.GlobalVariables(), deferFactories);
         const size_t dot = reference.find('.');
         const std::string ns = dot == std::string::npos ? "" : reference.substr(0, dot);
         const std::string name = dot == std::string::npos ? reference : reference.substr(dot + 1);
         Vars vars = rootVars;
         return builder.Build(name + "@" + reference, json::Value::MakeObject(), ns, vars, {}, 0);
+    }
+
+    std::shared_ptr<Node> CompileFactory(UiLibrary& library, DeferredFactory& factory, BuildReport& report) {
+        if (!factory.attempted) {
+            factory.attempted = true;
+            Builder builder(library, report, library.GlobalVariables(), true);
+            factory.compiled = builder.Build(factory.key, json::Value::MakeObject(), factory.ns,
+                                             factory.vars ? *factory.vars : Vars{}, factory.parentPath, factory.depth);
+            factory.vars.reset();
+        }
+        return factory.compiled;
     }
 }

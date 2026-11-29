@@ -73,6 +73,14 @@ namespace perlin::ui {
         }
 
         bool Animating() const { return anim.animating; }
+        bool BeginExit() {
+            if (anim.rootKey.empty()) return false;
+            anim.now = std::chrono::duration<double>(std::chrono::steady_clock::now() - animStart).count();
+            anim.Fire("screen.exit_pop");
+            return true;
+        }
+        bool ExitAnimating() const { return anim.TransitionActive("screen.exit_pop"); }
+        const SceneEmitter::ScrollThumb& Thumb() const { return emitter.Thumb(); }
         void BeginForm() {
             anim = AnimHost{};
             animStart = std::chrono::steady_clock::now();
@@ -116,9 +124,12 @@ namespace perlin::screen {
         bool engine = false, engineFailed = false;
         float scroll = 0.0f, contentH = 0.0f, viewH = 0.0f;
         int dragSlider = -1;
+        bool dragScroll = false;
+        float dragScrollOffset = 0;
         std::chrono::steady_clock::time_point lastWarm, lastAnim;
         std::chrono::milliseconds animDelay{33};
-        bool previewOpened = false;
+        bool previewOpened = false, closing = false;
+        std::chrono::steady_clock::time_point closingAt;
         std::optional<ui::DduiScreen> ddui;
         uint64_t dduiRevision = UINT64_MAX;
 

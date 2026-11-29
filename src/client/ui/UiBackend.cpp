@@ -50,6 +50,9 @@ namespace perlin::ui {
             draw::HoverSet hover;
             bool dirty = true;
             bool upload = false;
+            bool hitValid = false;
+            float hitX = 0, hitY = 0;
+            int hitIndex = -1;
             int renderW = -1, renderH = -1, renderScale = -1;
             std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
         };
@@ -261,6 +264,7 @@ namespace perlin::ui {
         // Retain only the active scene's GPU allocations. Dynamic form/HUD updates
         // can reuse unchanged geometry rather than upload an entire screen again.
         void Rebuild(Doc& d) {
+            d.hitValid = false;
             draw::Rendered next;
             draw::RenderScene(d.scene, d.hover, *this, guiW, guiH, next);
             draw::ReconcileMeshes(d.rendered.batches, next.batches,
@@ -288,6 +292,15 @@ namespace perlin::ui {
             slot.current = nullptr;
         }
 
+        int Hit(Doc& d) {
+            if (!mouse) return -1;
+            if (!d.hitValid || d.hitX != mx || d.hitY != my) {
+                d.hitIndex = draw::HitTest(d.rendered, mx, my);
+                d.hitX = mx; d.hitY = my; d.hitValid = true;
+            }
+            return d.hitIndex;
+        }
+
         void Refresh(Doc& d, bool claimMouse, bool& claimed) {
             if (d.renderW != guiW || d.renderH != guiH || d.renderScale != scale ||
                 d.rendered.fontStamp != FontStampNow())
@@ -301,7 +314,7 @@ namespace perlin::ui {
                 d.upload = true;
             }
             if (claimMouse && mouse) {
-                const int hit = draw::HitTest(d.rendered, mx, my);
+                const int hit = Hit(d);
                 draw::HoverSet next;
                 if (hit >= 0)
                     draw::HoverChain(d.rendered, hit, next);
@@ -356,6 +369,7 @@ namespace perlin::ui {
             // Hit and hover entries point into Scene; invalidate before replacing it.
             Doc& current = *slot.current;
             current.hover.clear();
+            current.hitValid = false;
             current.rendered.hits.clear();
             current.scene = scene;
             current.dirty = true;
@@ -514,8 +528,8 @@ namespace perlin::ui {
         if (!impl || !impl->slots[kSlotOverlay].current)
             return {};
         impl->UpdateAll();
-        const Impl::Doc& d = *impl->slots[kSlotOverlay].current;
-        int index = impl->mouse ? draw::HitTest(d.rendered, impl->mx, impl->my) : -1;
+        Impl::Doc& d = *impl->slots[kSlotOverlay].current;
+        int index = impl->Hit(d);
         for (; index >= 0; index = d.rendered.hits[static_cast<size_t>(index)].parent) {
             const SceneNode* n = HoveredNode(d.rendered, d.hover, index);
             if (n && !n->id.empty())
@@ -527,8 +541,8 @@ namespace perlin::ui {
     bool UiBackend::OverlayHoverClickSound(std::string& name, float& volume, float& pitch) {
         if (!impl || !impl->slots[kSlotOverlay].current)
             return false;
-        const Impl::Doc& d = *impl->slots[kSlotOverlay].current;
-        int index = impl->mouse ? draw::HitTest(d.rendered, impl->mx, impl->my) : -1;
+        Impl::Doc& d = *impl->slots[kSlotOverlay].current;
+        int index = impl->Hit(d);
         static const char* const kNative[] = {"btn", "sbtn", "rbtn", "pg", "row", "ticon", "go", "acc"};
         for (; index >= 0; index = d.rendered.hits[static_cast<size_t>(index)].parent) {
             const SceneNode& n = *d.rendered.hits[static_cast<size_t>(index)].node;
@@ -562,10 +576,10 @@ namespace perlin::ui {
             return {};
         impl->UpdateAll();
         for (const int s : {kSlotOverlay, kSlotPlugin, kSlotServer, kSlotDocument}) {
-            const Impl::Doc* d = impl->slots[s].current;
+            Impl::Doc* d = impl->slots[s].current;
             if (!d || !impl->mouse)
                 continue;
-            int index = draw::HitTest(d->rendered, impl->mx, impl->my);
+            int index = impl->Hit(*d);
             if (index < 0)
                 continue;
             for (; index >= 0; index = d->rendered.hits[static_cast<size_t>(index)].parent) {

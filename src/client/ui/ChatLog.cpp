@@ -1,5 +1,6 @@
 #include <cstring>
 #include "client/ui/ChatLog.hpp"
+#include "client/ui/UiExpr.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
 #include "client/ui/TextEdit.hpp"
@@ -137,10 +138,10 @@ namespace perlin::ui {
                                  "]\xC2\xA7"
                                  "r");
         }
-        messages.push_back({text, tick});
+        messages.push_back({text, original, tick, ++messageId});
         while (messages.size() > kMaxLines)
             messages.pop_front();
-        AppendWrapped(text, tick);
+        if (ChatMessageVisible(visibilityExpressions, original)) AppendWrapped(text, tick);
         while (lines.size() > kMaxLines)
             lines.pop_front();
         scroll = std::min(scroll, std::max(0, static_cast<int>(lines.size()) - PageLines()));
@@ -152,11 +153,21 @@ namespace perlin::ui {
         layout.scale = std::max(0.05f, layout.scale);
         if (WrapWidth() == oldWrap)
             return;
+        Rewrap();
+    }
+
+    void ChatLog::SetVisibilityExpressions(const std::vector<std::string>& expressions) {
+        if (expressions == visibilityExpressions) return;
+        visibilityExpressions = expressions;
+        Rewrap();
+    }
+
+    void ChatLog::Rewrap() {
         lines.clear();
+        scroll = 0;
         for (const Message& m : messages)
-            AppendWrapped(m.text, m.added);
-        while (lines.size() > kMaxLines)
-            lines.pop_front();
+            if (ChatMessageVisible(visibilityExpressions, m.raw)) AppendWrapped(m.text, m.added);
+        while (lines.size() > kMaxLines) lines.pop_front();
         scroll = 0;
     }
 
@@ -582,6 +593,13 @@ namespace perlin::ui {
     void ChatLog::Fill(HudState& s, uint64_t tick, uint64_t nowMs, bool preview) const {
         s.chatOpen = open;
         s.chatLines.clear();
+        s.rawChat.clear();
+        for (auto it = messages.rbegin(); it != messages.rend() && s.rawChat.size() < 50; ++it) {
+            if (it->added > tick) continue; // restored history is not a new HUD notification
+            const double age = static_cast<double>(tick - it->added) / 20.0;
+            if (age > 60.0) continue;
+            s.rawChat.push_back({it->raw, it->id, age});
+        }
         const int maxLines = open || preview ? PageLines() : std::max(1, layout.unfocusedLines);
         s.chatScale = layout.scale;
         s.chatWrapWidth = WrapWidth();

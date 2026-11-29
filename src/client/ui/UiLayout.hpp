@@ -17,6 +17,8 @@ namespace perlin::ui {
         Vars vars;
         std::string collection;
         int index = -1;
+        std::string identity;
+        double age = 0;
     };
 
     class UiData {
@@ -36,7 +38,7 @@ namespace perlin::ui {
             double start = 0;
             uint64_t seen = 0;
             bool finished = false;
-            std::string destroyName;
+            std::string destroyName, transitionEvent;
             double lastTick = 0, stepElapsed = 0, activation = 0;
             size_t step = 0;
             bool started = false;
@@ -59,6 +61,11 @@ namespace perlin::ui {
         std::string rootKey;
         std::unordered_set<std::string> destroyed;
         std::unordered_set<std::string> destroyedSeen;
+        bool TransitionActive(const std::string& event) const {
+            for (const auto& [key, rec] : recs)
+                if (rec.transitionEvent == event && rec.started && !rec.finished && rec.seen == epoch) return true;
+            return false;
+        }
         void Fire(const std::string& name) {
             if (name.empty()) return;
             events[name] = now;
@@ -68,6 +75,8 @@ namespace perlin::ui {
     };
 
     struct UiServices {
+        float scrollOffset = 0;
+        std::function<std::shared_ptr<Node>(DeferredFactory&)> factoryTemplate;
         std::function<json::Value(const std::string& ref, const std::string& ns)> animDef;
         AnimHost* anim = nullptr;
         std::function<float(const std::string& text, float scale, bool ten)> textWidth;
@@ -84,14 +93,18 @@ namespace perlin::ui {
         std::string id;
         bool visible = true, enabled = true;
         std::string instanceKey;
+        double initialAnimationAge = 0;
         json::Value bag = json::Value::MakeObject();
         json::Value p = json::Value::MakeObject();
         float x = 0, y = 0, w = 0, h = 0;
         float ax = 0, ay = 0;
+        // Populated only for a native scroll_view thumb.
+        float scrollTrackTop = 0, scrollTrackHeight = 0, scrollMax = 0;
         int layer = 0;
         float alpha = 1.0f;
         std::string collection;
         int index = -1;
+        int rawChatIndex = -1;
         std::string text;
         std::vector<std::unique_ptr<LNode>> kids;
 

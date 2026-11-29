@@ -673,11 +673,19 @@ namespace perlin::ui {
 
     void SceneEmitter::VisitScroll(const LNode& n, SceneWriter& out) {
         float content = 0;
-        for (const auto& kid : n.kids)
-            if (kid->id == contentName || content == 0)
-                content = std::max(content, kid->h);
-        contentHeight = content;
-        viewportHeight = n.h;
+        bool named = false;
+        for (const auto& kid : n.kids) {
+            if (!kid->visible) continue;
+            if (kid->id == contentName) {
+                if (!named) content = 0;
+                named = true;
+            } else if (named) continue;
+            content = std::max(content, kid->ay + kid->h - n.ay);
+        }
+        if (content - n.h >= contentHeight - viewportHeight) {
+            contentHeight = content;
+            viewportHeight = n.h;
+        }
         const float maxScroll = std::max(0.0f, content - n.h);
         const float s = std::clamp(scroll, 0.0f, maxScroll);
         out.BeginBox(n.ax, n.ay, n.w, n.h, TopLayer(n), "", "", true, s);
@@ -722,6 +730,13 @@ namespace perlin::ui {
                 return;
             }
         }
+        if (n.type == "scrollbar_box" && n.scrollTrackHeight > 0 && n.scrollMax > 0 && n.enabled) {
+            if (n.scrollMax >= thumb.range) thumb = {n.ay, n.h, n.scrollTrackTop, n.scrollTrackHeight, n.scrollMax};
+            out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, "bt", "scrollbar", false);
+            for (const auto& kid : n.kids) Visit(*kid, out);
+            out.EndBox();
+            return;
+        }
         if (n.type == "button") {
             VisitButton(n, out);
             return;
@@ -760,8 +775,16 @@ namespace perlin::ui {
             return;
         }
         if (n.type == "scroll_view") {
-            viewportName = n.Str("scrolling_view_port", "scrolling_view_port");
-            contentName = n.Str("scrolling_content", "scrolling_content");
+            // The native names are scroll_view_port and scroll_content. Retain
+            // legacy spellings as fallbacks and confine names to this subtree.
+            const auto oldViewport = std::move(viewportName);
+            const auto oldContent = std::move(contentName);
+            viewportName = n.Str("scroll_view_port", n.Str("scrolling_view_port", "scrolling_view_port"));
+            contentName = n.Str("scroll_content", n.Str("scrolling_content", "scrolling_content"));
+            for (const auto& kid : n.kids) Visit(*kid, out);
+            viewportName = oldViewport;
+            contentName = oldContent;
+            return;
         } else if (!viewportName.empty() && n.id == viewportName) {
             VisitScroll(n, out);
             return;
@@ -806,6 +829,7 @@ namespace perlin::ui {
         viewportName.clear();
         contentName.clear();
         contentHeight = viewportHeight = 0;
+        thumb = {};
         Visit(root, writer);
 
         SceneDoc result;

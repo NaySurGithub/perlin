@@ -13,6 +13,7 @@
 #include <iostream>
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
+#include "util/Paths.hpp"
 
 namespace perlin::ui {
     namespace fs = std::filesystem;
@@ -44,17 +45,41 @@ namespace perlin::ui {
             std::vector<fs::path> out;
             if (const char* env = std::getenv("PERLIN_TEN_FONT"); env && *env)
                 out.emplace_back(env);
-            const char* home = std::getenv("HOME");
-            if (!home)
-                return out;
-            const fs::path h(home);
+            const fs::path data(paths::DataDir()), exe(paths::ExeDir());
+            for (const auto& root : {data, exe, data / "bedrock-samples" / "repo" / "resource_pack"}) {
+                if (!root.empty()) {
+                    out.push_back(root / "font" / "minecraft-ten.ttf");
+                    out.push_back(root / "minecraft-ten.ttf");
+                }
+            }
             std::vector<fs::path> found;
-
-            Collect(h / ".local/share/bedrock-on-linux/games", 4, found);
-
-            Collect(h / ".local/share/mcpelauncher/versions", 3, found);
-            Collect(h / ".var/app/io.mrarm.mcpelauncher/data/mcpelauncher/versions", 3, found);
-
+            if (const char* root = std::getenv("PERLIN_BEDROCK_ROOT"); root && *root)
+                Collect(root, 3, found);
+#if defined(_WIN32)
+            // New Xbox app installs and legacy Store packages. No elevated access
+            // or ACL changes: only search directories the current user can read.
+            if (const char* drive = std::getenv("SystemDrive"); drive && *drive) {
+                const fs::path root(std::string(drive) + "/");
+                Collect(root / "XboxGames" / "Minecraft for Windows", 3, found);
+                Collect(root / "XboxGames" / "Minecraft", 3, found);
+            }
+            if (const char* pf = std::getenv("ProgramFiles"); pf && *pf) {
+                const fs::path apps = fs::path(pf) / "WindowsApps";
+                std::error_code ec;
+                for (fs::directory_iterator it(apps, fs::directory_options::skip_permission_denied, ec), end;
+                     !ec && it != end; it.increment(ec)) {
+                    const auto name = it->path().filename().string();
+                    if (name.starts_with("Microsoft.MinecraftUWP_") || name.starts_with("Microsoft.MinecraftWindowsBeta_"))
+                        Collect(it->path(), 3, found);
+                }
+            }
+#endif
+            if (const char* home = std::getenv("HOME"); home && *home) {
+                const fs::path h(home);
+                Collect(h / ".local/share/bedrock-on-linux/games", 4, found);
+                Collect(h / ".local/share/mcpelauncher/versions", 3, found);
+                Collect(h / ".var/app/io.mrarm.mcpelauncher/data/mcpelauncher/versions", 3, found);
+            }
             std::ranges::sort(found,
                               [](const fs::path& a, const fs::path& b) { return a.string() > b.string(); });
             out.insert(out.end(), found.begin(), found.end());
@@ -107,6 +132,7 @@ namespace perlin::ui {
                 continue;
             auto loaded = std::make_shared<Impl>();
             file::ReadRest(in, loaded->data);
+            if (loaded->data.size() < 64) continue;
             const int offset = stbtt_GetFontOffsetForIndex(loaded->data.data(), 0);
             if (offset < 0 || !stbtt_InitFont(&loaded->info, loaded->data.data(), offset))
                 continue;
@@ -124,7 +150,7 @@ namespace perlin::ui {
             return true;
         }
         Log("ui",
-            "no Bedrock install with minecraft-ten.ttf found; MinecraftTen labels use the regular font");
+            "MinecraftTen unavailable; copy your installed game font to {}/font/minecraft-ten.ttf or set PERLIN_TEN_FONT", paths::DataDir());
         return false;
     }
 
