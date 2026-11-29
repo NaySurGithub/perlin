@@ -230,6 +230,23 @@ int main() {
         t.TickInterpolation();
         CHECK(Get(t, 9).pos.y - before < 0.4);
     }
+    {
+        EntityTracker tracker;
+        tracker.AddEntity(70, 700, "minecraft:lightning_bolt", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        tracker.AddEntity(71, 701, "minecraft:lightning_bolt", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        tracker.AddEntity(72, 702, "minecraft:pig", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        tracker.Remove(701);
+        Entity bolt;
+        CHECK(!tracker.FindUnique(701, bolt));
+        for (int i = 0; i < 19; ++i)
+            tracker.TickInterpolation();
+        CHECK(tracker.FindUnique(700, bolt));
+        tracker.TickInterpolation();
+        CHECK(!tracker.FindUnique(700, bolt));
+        CHECK(!tracker.Find(70, bolt));
+        CHECK(tracker.FindUnique(702, bolt));
+        tracker.Remove(700);
+    }
     std::printf("ActorLerp: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

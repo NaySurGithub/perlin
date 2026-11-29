@@ -36,6 +36,7 @@ namespace perlin {
 
         bool IsConnected() const override { return connected; }
         bool HasLivenessTimeout() const override { return true; }
+        float RoundTripMs() const override;
         std::string LastError() const override;
         const NetherNetServerInfo& Info() const override { return info; }
 
