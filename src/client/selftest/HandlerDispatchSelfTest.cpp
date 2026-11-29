@@ -1007,10 +1007,17 @@ int HandlerDispatch() {
     }
     {
         perlin::BedrockSession session;
+        session.BeginReplayMode("item-pickup", 80, perlin::kBedrockProtocol);
         session.Entities().AddItem(7, 70, {1, 2, 3}, "minecraft:stone", 1, 0, 0, false);
         perlin::proto::TakeItemEntityPacket take;
         take.runtimeEntityId = 7;
         take.target = 99;
+        Inject(session, take);
+        perlin::entity::Entity item;
+        Check(session.TakeSounds().empty() && session.Entities().Find(7, item),
+              "item pickup with an unknown collector leaves the item present and silent");
+
+        session.Entities().AddEntity(99, 100, "minecraft:zombie", {1, 2, 4}, 0, 0, 0, 0, 1, 0, 0, 0);
         Inject(session, take);
         const auto sounds = session.TakeSounds();
         Check(sounds.size() == 1 && sounds[0].name == "pop" &&
@@ -1021,8 +1028,16 @@ int HandlerDispatch() {
         perlin::proto::RemoveEntityPacket remove;
         remove.entityIdSelf = 70;
         Inject(session, remove);
-        perlin::entity::Entity item;
         Check(session.Entities().Find(7, item), "a collected item outlives its removal while it flies");
+
+        session.Entities().AddItem(8, 71, {1, 2, 3}, "minecraft:stone", 1, 0, 0, false);
+        take.runtimeEntityId = 8;
+        take.target = 80;
+        Inject(session, take);
+        Check(session.TakeSounds().size() == 1, "the local collector is resolved without a remote actor");
+        take.runtimeEntityId = 999;
+        Inject(session, take);
+        Check(session.TakeSounds().empty(), "a missing pickup actor produces no sound");
     }
     {
         perlin::BedrockSession session;
