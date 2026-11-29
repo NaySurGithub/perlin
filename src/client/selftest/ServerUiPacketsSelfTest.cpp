@@ -15,6 +15,29 @@ namespace perlin::selftest {
             session.InjectIncoming(P::kId, net::Encode(packet));
         };
 
+        {
+            BedrockSession credits;
+            credits.BeginReplayMode("credits", 0, kBedrockProtocol);
+            std::vector<std::vector<uint8_t>> replies;
+            credits.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id == proto::ShowCreditsPacket::kId)
+                    replies.push_back(body);
+            });
+            credits.InjectIncoming(proto::ShowCreditsPacket::kId, {7, 0});
+            credits.InjectIncoming(proto::ShowCreditsPacket::kId, {0, 0});
+            t.Check(!credits.TakeCreditsRequest() && !credits.SendCreditsFinished() && replies.empty(),
+                    "credits require a local player");
+            credits.BeginReplayMode("credits", 7, kBedrockProtocol);
+            credits.InjectIncoming(proto::ShowCreditsPacket::kId, {8, 0});
+            credits.InjectIncoming(proto::ShowCreditsPacket::kId, {7, 2});
+            t.Check(!credits.TakeCreditsRequest(), "credits ignore another actor and incoming completion");
+            credits.InjectIncoming(proto::ShowCreditsPacket::kId, {7, 0});
+            t.Check(credits.TakeCreditsRequest() && !credits.TakeCreditsRequest() && replies.empty(),
+                    "local credits open once and wait for the completion callback");
+            t.Check(credits.SendCreditsFinished() && replies == std::vector<std::vector<uint8_t>>{{7, 2}},
+                    "credits completion sends the local runtime ID and status one");
+        }
+
         proto::GuiDataPickItemPacket pick;
         pick.itemName = "first item";
         pick.itemEffects = "first effect";

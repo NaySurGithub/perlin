@@ -86,7 +86,8 @@ namespace perlin {
         });
 
         On<ShowCreditsPacket>([this](const ShowCreditsPacket& p) {
-            if (p.status == 0 && (runtimeId == 0 || p.runtimeEntityId == runtimeId))
+            const uint64_t localRuntimeId = runtimeId;
+            if (p.status == 0 && localRuntimeId != 0 && p.runtimeEntityId == localRuntimeId)
                 creditsRequested = true;
         });
 
