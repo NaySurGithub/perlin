@@ -480,6 +480,10 @@ int HandlerDispatch() {
     {
         perlin::BedrockSession session;
         Check(session.World().difficulty == 2, "difficulty default");
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.difficulty = 2;
+        Inject(session, start);
         perlin::proto::SetDifficultyPacket diff;
         diff.difficulty = 3;
         Inject(session, diff);
