@@ -612,6 +612,7 @@ namespace perlin {
             sentTapActive.store(static_cast<bool>(sentTap), std::memory_order_release);
         }
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
+            ResetWorldTime();
             cameraEffects.Reset();
             ResetPlayerAbilities();
             ResetPlayerAttributes();
@@ -1501,7 +1502,12 @@ namespace perlin {
         int worldSpawn[3] = {0, 0, 0};
         bool haveWorldSpawn = false;
 
+        void ResetWorldTime();
+        void StartWorldTime(int64_t fallback);
+        void UpdateWorldTimeLocked(int64_t time);
         mutable std::mutex timeMutex;
+        bool timeReady = false;
+        std::optional<int64_t> pendingWorldTime;
         int64_t timeTotal = -1;
         bool clockPaused = false;
         uint64_t overworldClockId = 0x63d7ede73c38f916ULL;

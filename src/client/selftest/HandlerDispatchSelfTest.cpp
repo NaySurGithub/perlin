@@ -1,6 +1,7 @@
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
 #include "network/Stream.hpp"
+#include "util/SimClock.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/ItemFixtures.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
@@ -346,6 +347,35 @@ namespace perlin::selftest {
 int HandlerDispatch() {
     AbilityLayers();
     PlayerAttributeLifecycle();
+    {
+        BedrockSession session;
+        session.BeginReplayMode("set-time", 7, kBedrockProtocol);
+        SimClock::EnterVirtual();
+        proto::SetTimePacket time;
+        time.time = 5000;
+        Inject(session, time);
+        time.time = 6000;
+        Inject(session, time);
+        SimClock::Advance(250);
+        double ticks = 0.0;
+        Check(!session.GetWorldTicks(ticks), "time is pending before StartGame");
+
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.currentTick = 123;
+        Inject(session, start);
+        Check(session.GetWorldTicks(ticks) && ticks == 6000,
+              "the world starts with the latest SetTime and no pre-world advance");
+        SimClock::Advance(250);
+        Check(session.GetWorldTicks(ticks) && ticks == 6005, "the started world advances its time");
+
+        time.time = 12000;
+        Inject(session, time);
+        Check(session.GetWorldTicks(ticks) && ticks == 12000, "SetTime updates a running world");
+        session.BeginReplayMode("set-time-next-world", 7, kBedrockProtocol);
+        Check(!session.GetWorldTicks(ticks), "a new world does not reuse the previous clock");
+        SimClock::ExitVirtual();
+    }
     for (int protocol : {944, 2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
         InventoryRig rig(protocol);
@@ -469,13 +499,7 @@ int HandlerDispatch() {
         Inject(session, gt);
         Check(session.GameType() == 1, "player-rule handler: set_player_game_type applied");
 
-        perlin::proto::SetTimePacket t;
-        t.time = 6000;
-        Inject(session, t);
-        int64_t day = 0;
-        int ticks = 0;
-        Check(session.GetWorldTime(day, ticks) && day == 0 && ticks >= 6000 && ticks < 6100,
-              "world-state handler: set_time applied");
+
 
         session.InjectIncoming(perlin::proto::SetDifficultyPacket::kId, {});
         Check(session.World().difficulty == 3, "truncated packet leaves state unchanged");

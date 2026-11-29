@@ -342,9 +342,7 @@ namespace perlin {
                 }
             }
             Log("bedrock", "time: dayCycleStopTime={} currentTick={}", p.dayCycleStopTime, p.currentTick);
-            double known = 0.0;
-            if (!GetWorldTicks(known) && p.currentTick > 0)
-                NoteTime(p.currentTick);
+            StartWorldTime(p.currentTick);
             SendRequestChunkRadius();
             SendLoadingScreen(true);
             startGameSeen = true;
