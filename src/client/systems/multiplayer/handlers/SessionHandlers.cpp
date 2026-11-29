@@ -4,6 +4,34 @@ namespace perlin {
     using namespace proto;
     using namespace handlers;
 
+    namespace {
+        struct LoginFailure {
+            DisconnectFailReason reason;
+            const char* message;
+        };
+
+        std::optional<LoginFailure> PlayStatusFailure(PlayStatusPacketStatus status) {
+            using Status = PlayStatusPacketStatus;
+            using Reason = DisconnectFailReason;
+            switch (status) {
+            case Status::FailedInvalidTenant:
+                return LoginFailure{Reason::InvalidTenant, "The server rejected this game configuration."};
+            case Status::FailedVanillaEdu:
+                return LoginFailure{Reason::EditionMismatchEduToVanilla, "The server requires Minecraft Bedrock."};
+            case Status::FailedEduVanilla:
+                return LoginFailure{Reason::EditionMismatchVanillaToEdu, "The server requires Minecraft Education."};
+            case Status::FailedServerFull:
+                return LoginFailure{Reason::ServerFull, "The server is full."};
+            case Status::FailedEditorVanillaMismatch:
+                return LoginFailure{Reason::EditorMismatchEditorToVanilla, "The server is not an Editor world."};
+            case Status::FailedVanillaEditorMismatch:
+                return LoginFailure{Reason::EditorMismatchVanillaToEditor, "The server requires Minecraft Editor."};
+            default:
+                return std::nullopt;
+            }
+        }
+    }
+
     std::string BedrockSession::BrandFrom(const std::string& engine, const std::string& gameVersion) {
         const auto trim = [](const std::string& v) {
             const size_t a = v.find_first_not_of(" \t\r\n");
@@ -41,7 +69,7 @@ namespace perlin {
         On<NetworkSettingsPacket>([this](const NetworkSettingsPacket& p) {
             compressThreshold = p.compressionThreshold;
             compressAlgorithm = static_cast<uint16_t>(p.compressionAlgorithm);
-            compressEnabled = true;
+            compressEnabled = p.compressionAlgorithm != NetworkSettingsPacketCompressionAlgorithm::None;
             Log("bedrock", "NetworkSettings threshold={} algorithm={}", p.compressionThreshold,
                 compressAlgorithm);
             if (!SendLogin()) {
@@ -59,6 +87,12 @@ namespace perlin {
 
         On<PlayStatusPacket>([this](const PlayStatusPacket& p) {
             Log("bedrock", "PlayStatus {}", static_cast<int>(p.status));
+            if (const auto failure = PlayStatusFailure(p.status)) {
+                lastError = failure->message;
+                SetDisconnectInfo(static_cast<int>(failure->reason), failure->message, false);
+                state = State::Failed;
+                return;
+            }
             using Kind = session::PlayStatusKind;
             const Kind kind = p.status == PlayStatusPacketStatus::LoginSuccess   ? Kind::LoginSuccess
                               : p.status == PlayStatusPacketStatus::FailedClient ? Kind::FailedClient
@@ -268,6 +302,7 @@ namespace perlin {
             const float x = p.playerPosition.x, y = p.playerPosition.y, z = p.playerPosition.z;
             runtimeId = p.runtimeEntityId;
             uniqueId = p.entityId;
+            NoteWorldSpawn(p.spawnPosition);
             gameType = static_cast<int>(p.playerGamemode);
             {
                 std::lock_guard<std::mutex> lk(worldMutex);
