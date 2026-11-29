@@ -151,6 +151,7 @@ namespace perlin {
             r.kind = SoundRequest::Kind::Stop;
             r.name = p.name;
             r.stopAll = p.stopAll;
+            r.stopMusic = p.stopMusicLegacy;
             PushSound(std::move(r));
         });
 

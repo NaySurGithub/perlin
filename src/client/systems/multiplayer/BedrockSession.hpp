@@ -437,7 +437,7 @@ namespace perlin {
             float volume = 1, pitch = 1;
             int32_t extra = 0;
             std::string entityType;
-            bool baby = false, global = false, stopAll = false;
+            bool baby = false, global = false, stopAll = false, stopMusic = false;
             std::optional<uint64_t> handle;
             uint32_t loopCount = 0;
             bool bypassListenerRangeCheck = false;
