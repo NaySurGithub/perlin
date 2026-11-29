@@ -962,7 +962,7 @@ namespace perlin {
         int64_t RidingUid() const { return ridingUid.load(); }
         int64_t SelfUid() const { return uniqueId; }
         bool SendPickBlock(int bx, int by, int bz, bool withData = false);
-        bool SendPickEntity(uint64_t runtimeId);
+        bool SendPickEntity(const entity::Entity& target, bool withData = false);
         bool SendDropSelected(int count);
         bool OpenInventory();
         bool OpenMountInventory();
