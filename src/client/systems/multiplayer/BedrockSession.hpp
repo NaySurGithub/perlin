@@ -492,7 +492,6 @@ namespace perlin {
             return tabPlayers;
         }
         void ReloadChunks();
-        bool SendLatencyReply(uint64_t timestamp);
         struct BlockCrack {
             int x, y, z, stage;
         };
