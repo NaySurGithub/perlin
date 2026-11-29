@@ -101,8 +101,13 @@ namespace perlin {
         });
 
         On<NetworkStackLatencyPacket>([this](const NetworkStackLatencyPacket& p) {
-            if (p.needsResponse)
+            if (serverProtocol == 2225) {
+                // Bedrock 26.60 returns the server's original payload.
+                if (p.needsResponse == 1)
+                    Send(p);
+            } else if (p.needsResponse) {
                 SendLatencyReply(p.timestamp);
+            }
         });
 
         On<CommandOutputPacket>([this](const CommandOutputPacket& p) {
