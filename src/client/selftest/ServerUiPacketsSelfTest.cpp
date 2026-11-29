@@ -16,6 +16,20 @@ namespace perlin::selftest {
         };
 
         {
+            const auto before = session.GetState();
+            // The retail client has no Code Builder recipient for these Education operations.
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {1, 1, 0});
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {2, 1, 5});
+            session.InjectIncoming(proto::CodeBuilderSourcePacket::kId, {3, 2, 0});
+            BedrockSession::ServerForm form;
+            BedrockSession::ServerToast toast;
+            t.Check(session.GetState() == before && session.GetRuntimeId() == 7 && replies == 0,
+                    "Education Code Builder operations leave the retail session active without replies");
+            t.Check(!session.TakeServerForm(form) && !session.TakeToast(toast) && session.TakeChat().empty(),
+                    "Education Code Builder operations do not put content on the retail UI");
+        }
+
+        {
             BedrockSession credits;
             credits.BeginReplayMode("credits", 0, kBedrockProtocol);
             std::vector<std::vector<uint8_t>> replies;
@@ -68,23 +82,32 @@ namespace perlin::selftest {
         }
 
         {
-            BedrockSession health;
-            health.BeginReplayMode("set-health", 0, kBedrockProtocol);
-            size_t healthReplies = 0;
-            health.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++healthReplies; });
-            health.InjectIncoming(proto::SetHealthPacket::kId, {28});
-            t.Check(health.GetVitals().health == 20 && !health.GetVitals().known,
-                    "SetHealth leaves vitals unchanged without a local player");
+            proto::SetTitlePacket title;
+            title.type = proto::SetTitlePacketType::SetTitle;
+            title.text = "Main";
+            inject(title);
+            const auto began = session.GetTitleText().titleAt;
+            title.type = proto::SetTitlePacketType::SetDurations;
+            title.fadeInTime = -1;
+            title.stayTime = 100;
+            title.fadeOutTime = 30;
+            inject(title);
+            const auto timings = session.GetTitleText();
+            t.Check(timings.title == "Main" && timings.titleAt == began && timings.fadeIn == 10 &&
+                        timings.stay == 100 && timings.fadeOut == 30,
+                    "duration packets change the configured phases without restarting the title");
 
-            health.BeginReplayMode("set-health", 7, kBedrockProtocol);
-            health.InjectIncoming(proto::SetHealthPacket::kId, {28});
-            t.Check(health.GetVitals().health == 14 && health.GetVitals().known,
-                    "SetHealth changes the local player's visible health");
-            health.InjectIncoming(proto::SetHealthPacket::kId, {0});
-            t.Equal(health.GetVitals().health, 0.0f, "SetHealth applies a depleted health value");
-            health.InjectIncoming(proto::SetHealthPacket::kId, {40});
-            t.Equal(health.GetVitals().health, 20.0f, "SetHealth restores health on respawn");
-            t.Equal(healthReplies, size_t{0}, "SetHealth sends no immediate reply");
+            title.type = proto::SetTitlePacketType::ActionBarMessage;
+            title.text = "Bar";
+            inject(title);
+            title.type = proto::SetTitlePacketType::Clear;
+            inject(title);
+            t.Check(session.GetTitleText().title.empty() && session.GetTitleText().actionBar == "Bar",
+                    "Clear removes the title but retains the action bar");
+            title.type = proto::SetTitlePacketType::Reset;
+            inject(title);
+            t.Check(session.GetTitleText().actionBar.empty() && session.GetTitleText().Total() == 100,
+                    "Reset clears the action bar and restores default durations");
         }
 
         proto::GuiDataPickItemPacket pick;
@@ -130,6 +153,26 @@ namespace perlin::selftest {
         session.InjectIncoming(options.kId, bytes);
         t.Equal(session.GetInventoryUiOptions().serial, uint64_t{2},
                 "truncated option packet leaves the previous snapshot intact");
+
+        {
+            BedrockSession health;
+            health.BeginReplayMode("set-health", 0, kBedrockProtocol);
+            size_t healthReplies = 0;
+            health.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++healthReplies; });
+            health.InjectIncoming(proto::SetHealthPacket::kId, {28});
+            t.Check(health.GetVitals().health == 20 && !health.GetVitals().known,
+                    "SetHealth leaves vitals unchanged without a local player");
+
+            health.BeginReplayMode("set-health", 7, kBedrockProtocol);
+            health.InjectIncoming(proto::SetHealthPacket::kId, {28});
+            t.Check(health.GetVitals().health == 14 && health.GetVitals().known,
+                    "SetHealth changes the local player's visible health");
+            health.InjectIncoming(proto::SetHealthPacket::kId, {0});
+            t.Equal(health.GetVitals().health, 0.0f, "SetHealth applies a depleted health value");
+            health.InjectIncoming(proto::SetHealthPacket::kId, {40});
+            t.Equal(health.GetVitals().health, 20.0f, "SetHealth restores health on respawn");
+            t.Equal(healthReplies, size_t{0}, "SetHealth sends no immediate reply");
+        }
 
         proto::SetPlayerFurnaceOptionsPacket furnace;
         for (int type = 1; type <= 3; ++type) {

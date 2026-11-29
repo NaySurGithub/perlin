@@ -29,6 +29,8 @@ namespace perlin {
         });
 
         On<ChunkRadiusUpdatePacket>([this](const ChunkRadiusUpdatePacket& p) {
+            if (runtimeId == 0)
+                return;
             grantedRadius = p.chunkRadius;
             Log("chunk", "server granted chunk radius {} (asked {})", p.chunkRadius, chunkRadius);
             if (p.chunkRadius < chunkRadius)
@@ -131,6 +133,8 @@ namespace perlin {
         });
 
         On<PlaySoundPacket>([this](const PlaySoundPacket& p) {
+            if (runtimeId == 0)
+                return;
             SoundRequest r;
             r.kind = SoundRequest::Kind::Named;
             r.name = p.name;
