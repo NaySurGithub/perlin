@@ -8,6 +8,10 @@
 #include "util/FileIo.hpp"
 #include "glx_minimal.hpp"
 #include <png.h>
+#include <cstdio>
+#include <jpeglib.h>
+#include <csetjmp>
+#include "client/systems/sprites/UiImagePath.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -33,6 +37,24 @@ static PixelImage ReadPng(const fs::path& path) {
     if (!png_image_finish_read(&p,nullptr,out.rgba.data(),0,nullptr)) { png_image_free(&p); return {}; }
     png_image_free(&p); return out;
 }
+struct JpegReadError { jpeg_error_mgr base; jmp_buf jump; };
+static void JpegFailure(j_common_ptr c) { longjmp(reinterpret_cast<JpegReadError*>(c->err)->jump,1); }
+static PixelImage ReadJpeg(const fs::path& path) {
+    FILE* file=std::fopen(path.c_str(),"rb"); if(!file)return {};
+    jpeg_decompress_struct c{}; JpegReadError err{};
+    c.err=jpeg_std_error(&err.base); err.base.error_exit=JpegFailure;
+    // Keep C++ allocations outside the error-prone C decoder call stack.
+    auto out=std::make_unique<PixelImage>();
+    if(setjmp(err.jump)){jpeg_destroy_decompress(&c);std::fclose(file);return {};}
+    jpeg_create_decompress(&c);jpeg_stdio_src(&c,file);jpeg_read_header(&c,TRUE);
+    if(!c.image_width||!c.image_height||c.image_width>8192||c.image_height>8192){jpeg_destroy_decompress(&c);std::fclose(file);return {};}
+    c.out_color_space=JCS_RGB;jpeg_start_decompress(&c);
+    out->w=static_cast<int>(c.output_width);out->h=static_cast<int>(c.output_height);
+    out->rgba.resize(static_cast<size_t>(out->w)*out->h*4);
+    auto row=(*c.mem->alloc_sarray)(reinterpret_cast<j_common_ptr>(&c),JPOOL_IMAGE,c.output_width*3,1);
+    while(c.output_scanline<c.output_height){const size_t y=c.output_scanline;jpeg_read_scanlines(&c,row,1);for(int x=0;x<out->w;++x){auto* dst=out->rgba.data()+(y*out->w+x)*4;dst[0]=row[0][x*3];dst[1]=row[0][x*3+1];dst[2]=row[0][x*3+2];dst[3]=255;}}
+    jpeg_finish_decompress(&c);jpeg_destroy_decompress(&c);std::fclose(file);return std::move(*out);
+}
 static void SavePng(const fs::path& path,int w,int h,const std::vector<uint8_t>& rgb) {
     png_image p{}; p.version=PNG_IMAGE_VERSION; p.width=w; p.height=h; p.format=PNG_FORMAT_RGB;
     if (!png_image_write_to_file(&p,path.c_str(),0,rgb.data(),0,nullptr)) throw std::runtime_error(p.message);
@@ -56,7 +78,14 @@ struct PackTextures : TextureSource {
         PixelImage image;
         if (key=="mc:white") image={1,1,{255,255,255,255}};
         else if (key.starts_with("mcfont:")) { const auto& font=McFont::Instance(); image={font.AtlasWidth(),font.AtlasHeight(),font.Atlas()}; }
-        else { const fs::path p(key); const auto path=Find(p.extension().empty()?key+".png":key); if (!path.empty()) image=ReadPng(path); }
+        else {
+            const auto candidates=UiImageCandidates(key);
+            for(const auto& root:packs){
+                for(const auto& name:candidates){const auto path=root/name;if(!fs::is_regular_file(path))continue;
+                    image=ReadPng(path);if(!image.w)image=ReadJpeg(path);if(image.w)break;}
+                if(image.w)break;
+            }
+        }
         if (!image.w) missing.insert(key);
         return pixels.emplace(key,std::move(image)).first->second;
     }
@@ -86,11 +115,12 @@ struct PackTextures : TextureSource {
 };
 struct Data : UiData {
     json::Value bindings=json::Value::MakeObject(),collections=json::Value::MakeObject();
-    bool Global(const std::string& key,json::Value& out) const override {if(auto* v=bindings.Find(key)){out=*v;return true;}return false;}
-    int CollectionSize(const std::string& key) const override {auto* v=collections.Find(key);return v&&v->IsArray()?static_cast<int>(v->array.size()):0;}
+    HudState hud; HudData hudData{hud};
+    bool Global(const std::string& key,json::Value& out) const override {if(auto* v=bindings.Find(key)){out=*v;return true;}return hudData.Global(key,out);}
+    int CollectionSize(const std::string& key) const override {auto* v=collections.Find(key);return v&&v->IsArray()?static_cast<int>(v->array.size()):hudData.CollectionSize(key);}
     bool CollectionValue(const std::string& key,int index,const std::string& binding,json::Value& out) const override {
         auto* v=collections.Find(key);if(!v||!v->IsArray()||index<0||static_cast<size_t>(index)>=v->array.size()) {
-            if(key=="form_buttons" && (binding=="#form_button_text" || binding=="#form_button_texture" || binding=="#form_button_texture_file_system")) { out=json::Value(std::string()); return true; } return false;
+            if(key=="form_buttons" && (binding=="#form_button_text" || binding=="#form_button_texture" || binding=="#form_button_texture_file_system")) { out=json::Value(std::string()); return true; } return hudData.CollectionValue(key,index,binding,out);
         }
         if(auto* p=v->array[index].Find(binding)){out=*p;return true;}return false;
     }
@@ -99,6 +129,7 @@ struct Data : UiData {
         if (name=="server_form_factory") { result.push_back({"long_form",{}, {},-1}); return result; }
         if (name=="buttons") for (int i=0;i<CollectionSize("form_buttons");++i)
             result.push_back({"button",{},"form_buttons",i});
+        if (name=="chat_item_factory") return hudData.Factory(name);
         return result;
     }
 };
@@ -137,12 +168,22 @@ int main(int argc,char** argv) try {
     for(int i=6;i<argc;++i){roots.emplace_back(argv[i]);uiRoots.push_back((roots.back()/"ui").string());}
     DisplayWindow display(gw*scale,gh*scale);PackTextures textures(roots,scale);
     for(const char* name:{"font/default8.png","textures/font/default8.png"}){const auto path=textures.Find(name);if(path.empty())continue;const auto img=ReadPng(path);if(img.w&&McFont::Instance().LoadSheet(img.rgba.data(),img.w,img.h))break;}
+    for (auto it=roots.rbegin();it!=roots.rend();++it) {
+        std::error_code ec;
+        for (const auto& entry:fs::directory_iterator(*it/"font",ec)) {
+            const auto name=entry.path().filename().string(); unsigned page=0;
+            if(name.size()!=12 || !name.starts_with("glyph_") || !name.ends_with(".png") || std::sscanf(name.c_str()+6,"%2x",&page)!=1) continue;
+            const auto img=ReadPng(entry.path());if(img.w)McFont::Instance().AddGlyphPage(page,img.rgba,img.w,img.h);
+        }
+    }
     std::cout<<"bitmap_font="<<(McFont::Instance().Builtin()?"Perlin_builtin_fallback":"pack_sheet")<<"\n";
     UiLibrary lib;lib.SetRoots(uiRoots);if(!lib.Scan())throw std::runtime_error("No pack UI definitions");BuildReport report;auto vars=EngineRootVariables();Data data;
-    if(const char* path=std::getenv("PERLIN_UI_VISUAL_DATA")){json::Value state;std::string error;if(!json::Value::Parse(file::Read(path),state,error))throw std::runtime_error("Invalid data JSON: "+error);if(auto* v=state.Find("bindings"))data.bindings=*v;if(auto* v=state.Find("collections"))data.collections=*v;if(auto* v=state.Find("variables");v&&v->IsObject())for(const auto& [k,val]:v->object)vars[k]=val;}
+    if(const char* path=std::getenv("PERLIN_UI_VISUAL_DATA")){json::Value state;std::string error;if(!json::Value::Parse(file::Read(path),state,error))throw std::runtime_error("Invalid data JSON: "+error);if(auto* v=state.Find("bindings"))data.bindings=*v;if(auto* v=state.Find("collections"))data.collections=*v;if(auto* v=state.Find("variables");v&&v->IsObject())for(const auto& [k,val]:v->object)vars[k]=val;
+        if(auto* v=state.Find("chat_messages");v&&v->IsArray()) { data.hud.visible=true; uint64_t id=1; for(const auto& message:v->array) if(message.IsString()) { data.hud.rawChat.push_back({message.string,id++,0}); McFont::Instance().Width(message.string); } }
+    }
     const auto start=std::chrono::steady_clock::now();
-    auto tree=BuildTree(lib,argv[1],vars,report);if(!tree)throw std::runtime_error("Screen not found");
-    UiServices svc;svc.textureSize=[&](const std::string& k,int& w,int& h){auto& t=textures.Image(k);w=t.w;h=t.h;return w>0&&h>0;};
+    auto tree=BuildTree(lib,argv[1],vars,report,!std::getenv("PERLIN_UI_VISUAL_EAGER"));if(!tree)throw std::runtime_error("Screen not found");
+    UiServices svc;svc.factoryTemplate=[&](DeferredFactory& factory){return CompileFactory(lib,factory,report);};svc.textureSize=[&](const std::string& k,int& w,int& h){auto& t=textures.Image(k);w=t.w;h=t.h;return w>0&&h>0;};
     svc.textureAnimation=[&](const std::string& k){return textures.Sidecar(k).animation;};
     svc.textureBaseSize=[&](const std::string& k,int& w,int& h){auto meta=textures.Sidecar(k);w=meta.baseW;h=meta.baseH;return w>0&&h>0;};
     svc.textWidth=[](const std::string& str,float s,bool){return McFont::Instance().Width(str,s);};svc.lineHeight=[](float s,bool){return 9*s;};svc.localize=[](const std::string& s){return s;};
@@ -159,9 +200,11 @@ int main(int argc,char** argv) try {
             return animDefs.emplace(full,n?n->props:json::Value::MakeObject()).first->second;
         };
     }
+    if(const char* scroll=std::getenv("PERLIN_UI_VISUAL_SCROLL"))svc.scrollOffset=std::max(0.0,std::atof(scroll));
     auto layout=EvaluateTree(*tree,data,svc,gw,gh);if(!layout)throw std::runtime_error("Layout failed");
     if(const char* time=std::getenv("PERLIN_UI_VISUAL_TIME")) {
         anim.now=std::max(0.0,std::atof(time)); layout=EvaluateTree(*tree,data,svc,gw,gh);
+        layout=EvaluateTree(*tree,data,svc,gw,gh);
     }
     const auto evaluated=std::chrono::steady_clock::now();
     const auto elapsed=[](auto a,auto b){return std::chrono::duration<double,std::milli>(b-a).count();};
@@ -169,7 +212,29 @@ int main(int argc,char** argv) try {
     const auto count=[&](const auto& self,const LNode& n)->void { ++evaluatedNodes; if(n.visible) ++visibleNodes; for(const auto& k:n.kids)self(self,*k); };
     count(count,*layout);
     std::cout<<"build_ms="<<elapsed(start,built)<<" eval_ms="<<elapsed(built,evaluated)<<" evaluated_nodes="<<evaluatedNodes<<" visible_nodes="<<visibleNodes<<"\n";
-    SceneEmitter emitter;auto doc=emitter.Emit(*layout,gw,gh,EmitLayout::Screen);Rendered rendered;RenderScene(doc.scene,{},textures,gw,gh,rendered);
+    SceneEmitter emitter;if(const char* scroll=std::getenv("PERLIN_UI_VISUAL_SCROLL"))emitter.SetScroll(std::max(0.0,std::atof(scroll)));auto doc=emitter.Emit(*layout,gw,gh,EmitLayout::Screen);Rendered rendered;RenderScene(doc.scene,{},textures,gw,gh,rendered);std::cout<<"scroll_content="<<emitter.ContentHeight()<<" scroll_viewport="<<emitter.ViewportHeight()<<"\n";
+    // Warm evaluation/emit benchmark: same data, no image decoding or GL readback in the timing.
+    if (const char* repeats = std::getenv("PERLIN_UI_VISUAL_BENCH")) {
+        const int frames = std::clamp(std::atoi(repeats), 1, 1000);
+        const double fixedTime = anim.now;
+        std::vector<double> timings;
+        timings.reserve(frames);
+        for (int i = 0; i < frames; ++i) {
+            const auto t0 = std::chrono::steady_clock::now();
+            anim.now = fixedTime;
+            auto next = EvaluateTree(*tree, data, svc, gw, gh);
+            auto scene = emitter.Emit(*next, gw, gh, EmitLayout::Screen);
+            Rendered frame;
+            RenderScene(scene.scene, {}, textures, gw, gh, frame);
+            timings.push_back(elapsed(t0, std::chrono::steady_clock::now()));
+        }
+        std::sort(timings.begin(), timings.end());
+        double total = 0;
+        for (double ms : timings) total += ms;
+        std::cout << "warm_frames=" << frames << " mean_ms=" << total / frames
+                  << " median_ms=" << timings[frames / 2]
+                  << " p95_ms=" << timings[std::min(frames - 1, frames * 95 / 100)] << "\n";
+    }
     if(const char* hover=std::getenv("PERLIN_UI_VISUAL_HOVER")) {
         float x=0,y=0;if(std::sscanf(hover,"%f,%f",&x,&y)==2){const int hit=HitTest(rendered,x,y);HoverSet h;if(hit>=0)HoverChain(rendered,hit,h);RenderScene(doc.scene,h,textures,gw,gh,rendered);}
     }

@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/multiplayer/TitleTextState.hpp"
 #include "network/FriendWorld.hpp"
 #include "client/systems/model/CommandInfo.hpp"
 #include "world/level/Level.hpp"
@@ -887,12 +888,7 @@ namespace perlin {
         void InvReturnCursor();
         void InvPump();
         bool InvBusy() const;
-        struct TitleText {
-            std::string title, subtitle, actionBar;
-            std::chrono::steady_clock::time_point titleAt, actionAt;
-            int fadeIn = 10, stay = 70, fadeOut = 20;
-            uint32_t serial = 0;
-        };
+        using TitleText = TitleTextState;
         Vitals GetVitals() const;
 
         struct LocatorWaypoint {

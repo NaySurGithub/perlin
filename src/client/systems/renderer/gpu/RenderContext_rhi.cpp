@@ -856,8 +856,13 @@ namespace perlin {
                    (!a.scissor || (a.rect.x == b.rect.x && a.rect.y == b.rect.y && a.rect.width == b.rect.width &&
                                    a.rect.height == b.rect.height));
         };
-        std::vector<DrawCall> out;
-        out.reserve(draws.size());
+        // Read runs from left to right; output never overtakes the unread
+        // input. Keep the view's allocation for subsequent frames.
+        size_t written = 0;
+        const auto retain = [&](size_t index) {
+            if (written != index) draws[written] = std::move(draws[index]);
+            ++written;
+        };
         for (size_t i = 0; i < draws.size();) {
             size_t j = i + 1;
             if (batchable(draws[i]))
@@ -865,7 +870,7 @@ namespace perlin {
                     j++;
             const size_t n = j - i;
             if (n < 2) {
-                out.push_back(draws[i]);
+                retain(i);
                 i = j;
                 continue;
             }
@@ -897,8 +902,7 @@ namespace perlin {
             } else {
                 const gpu::RingSlice slice = gpu.Ring(n * sizeof(conduit::draw_indexed_indirect_command), 16);
                 if (!slice.data) {
-                    out.insert(out.end(), draws.begin() + static_cast<std::ptrdiff_t>(i),
-                               draws.begin() + static_cast<std::ptrdiff_t>(j));
+                    for (size_t k = i; k < j; ++k) retain(k);
                     i = j;
                     continue;
                 }
@@ -908,10 +912,10 @@ namespace perlin {
                 merged.indirect = slice.buffer;
                 merged.indirectOffset = slice.offset;
             }
-            out.push_back(merged);
+            draws[written++] = std::move(merged);
             i = j;
         }
-        draws.swap(out);
+        draws.resize(written);
     }
 
     void RenderContext_rhi::RecordUiCull(conduit::command_list& list) {

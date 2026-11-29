@@ -146,6 +146,8 @@ namespace perlin::screen {
         ui::ChatLog::Layout layout = ui::ChatLayoutFor(options.chat);
         if (lastGuiW > 0)
             layout.width = std::min(layout.width, std::max(40, static_cast<int>((lastGuiW - 8) / layout.scale)));
+        if (hud) chat.SetVisibilityExpressions(hud->ChatVisibilityExpressions());
+        else chat.SetVisibilityExpressions({});
         chat.SetLayout(layout);
         chat.Fill(s, hudAnim.ticks, detail::MsNow(), pause.IsOpen() && pause.OnChatSettings());
         // While typing, the full list stands above the input bar at the bottom as usual; top
@@ -369,24 +371,17 @@ namespace perlin::screen {
 
     void HudScreen::FillHudTitleText(ui::HudState& s, BedrockSession& live) {
         const auto text = live.GetTitleText();
-        if (hudAnim.overlayTime > 0 && !text.actionBar.empty()) {
-            s.actionBar = text.actionBar;
-            s.actionBarAlpha = ui::ActionBarAlpha(hudAnim.overlayTime, hudPartial);
-        } else {
-            s.actionBar.clear();
-            s.actionBarAlpha = 0.0f;
-        }
-        if (hudAnim.titleTime > 0 && !text.title.empty()) {
-            s.title = text.title;
-            s.subtitle = text.subtitle;
-            s.titleAlpha = ui::TitleAlpha(
-                {hudAnim.titleTime, hudAnim.titleFadeIn, hudAnim.titleStay, hudAnim.titleFadeOut},
-                hudPartial);
-        } else {
-            s.title.clear();
-            s.subtitle.clear();
-            s.titleAlpha = 0.0f;
-        }
+        const auto now = BedrockSession::TitleText::Clock::now();
+        const double actionRemaining = text.ActionRemaining(now);
+        const double titleRemaining = text.TitleRemaining(now);
+        const int actionTicks = static_cast<int>(std::ceil(actionRemaining));
+        const int titleTicks = static_cast<int>(std::ceil(titleRemaining));
+        s.actionBar = actionTicks > 0 ? text.actionBar : std::string{};
+        s.actionBarAlpha = ui::ActionBarAlpha(actionTicks, static_cast<float>(actionTicks - actionRemaining));
+        s.title = titleTicks > 0 ? text.title : std::string{};
+        s.subtitle = titleTicks > 0 ? text.subtitle : std::string{};
+        s.titleAlpha = ui::TitleAlpha({titleTicks, text.fadeIn, text.stay, text.fadeOut},
+                                      static_cast<float>(titleTicks - titleRemaining));
     }
 
     void HudScreen::FillHudPickNotice(ui::HudState& s, BedrockSession& live) {
@@ -480,33 +475,7 @@ namespace perlin::screen {
         }
         a.lastTool = held;
 
-        if (a.overlayTime > 0)
-            a.overlayTime--;
-        if (a.actionSincePush < 100000)
-            a.actionSincePush++;
-        if (a.titleTime > 0)
-            a.titleTime--;
-        if (session) {
-            const auto text = session->GetTitleText();
-            if (text.actionAt != a.actionAtSeen) {
-                a.actionAtSeen = text.actionAt;
-                if (!text.actionBar.empty()) {
-                    a.actionSincePush = 0;
-                    a.overlayTime = ui::kActionBarTicks;
-                }
-            }
-            if (text.titleAt != a.titleAtSeen) {
-                a.titleAtSeen = text.titleAt;
-                if (!text.title.empty()) {
-                    a.titleFadeIn = std::max(0, text.fadeIn);
-                    a.titleStay = std::max(0, text.stay);
-                    a.titleFadeOut = std::max(0, text.fadeOut);
-                    a.titleTime = a.titleFadeIn + a.titleStay + a.titleFadeOut;
-                }
-            }
-            if (text.title.empty() && text.subtitle.empty())
-                a.titleTime = 0;
-        }
+
     }
 
     void HudScreen::FillFrameHud(FrameContext& f) {

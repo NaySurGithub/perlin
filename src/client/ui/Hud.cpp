@@ -1,6 +1,7 @@
 #include "client/ui/Hud.hpp"
 #include "client/ui/GuiScale.hpp"
 #include "client/ui/TenFont.hpp"
+#include "client/ui/UiExpr.hpp"
 
 #include "client/ui/HudRenderers.hpp"
 #include "client/systems/text/McFont.hpp"
@@ -119,6 +120,12 @@ namespace perlin::ui {
         };
         services.localize = [](const std::string& key) { return UiAssets::Instance().Localize(key); };
 
+        services.factoryTemplate = [this](DeferredFactory& factory) {
+            BuildReport report;
+            auto compiled = CompileFactory(library, factory, report);
+            for (const auto& missing : report.missingControls) Log("ui", "missing control {}", missing);
+            return compiled;
+        };
         services.anim = &animHost;
         services.animDef = [this](const std::string& ref, const std::string& ns) -> json::Value {
             std::string full = ref;
@@ -151,6 +158,7 @@ namespace perlin::ui {
         tree.reset();
         crosshairTree.reset();
         library = UiLibrary{};
+        chatVisibilityExpressions.clear();
         animHost = AnimHost{};
         animCache.clear();
         state = HudState{};
@@ -220,8 +228,28 @@ namespace perlin::ui {
             tree.reset();
             return false;
         }
+        // The native chat renderer preserves editing, scrolling and clickable URLs.
+        // Evaluate resource-pack text visibility predicates before wrapping messages;
+        // the separate raw collection is still available to every custom HUD factory.
+        chatVisibilityExpressions.clear();
+        const auto collectRules = [&](const auto& self, const Node& node) -> void {
+            auto rules = ChatVisibilityRules(node.bindings);
+            chatVisibilityExpressions.insert(chatVisibilityExpressions.end(), rules.begin(), rules.end());
+            // Only plain chat labels/backgrounds; do not collect visibility from
+            // additional card factories, whose inverse predicates select content.
+            for (const auto& child : node.children) {
+                if (child->name == "chat_background" || child->name == "chat_text" ||
+                    child->name == "chat_item_stack" || child->name == "message_stack" || child->name == "text")
+                    self(self, *child);
+            }
+        };
+        for (const char* ref : {"hud.chat_label", "hud.chat_grid_item", "chat.messages_text"}) {
+            BuildReport filterReport;
+            auto label = BuildTree(library, ref, EngineRootVariables(), filterReport, true);
+            if (label) collectRules(collectRules, *label);
+        }
         BuildReport report;
-        auto built = BuildTree(library, "hud.hud_screen", EngineRootVariables(), report);
+        auto built = BuildTree(library, "hud.hud_screen", EngineRootVariables(), report, true);
         for (const std::string& problem : library.Problems())
             Log("ui", "{}", problem);
         for (const std::string& missing : report.missingControls)
@@ -234,7 +262,7 @@ namespace perlin::ui {
         {
             BuildReport crossReport;
             crosshairTree =
-                BuildTree(library, "hud_crosshair.hud_crosshair_screen", EngineRootVariables(), crossReport);
+                BuildTree(library, "hud_crosshair.hud_crosshair_screen", EngineRootVariables(), crossReport, true);
             cursorEmitter.Register("cursor_renderer", [this](const LNode& n, SceneWriter&) {
                 float dx = 0, dy = 0;
                 if (!FilterHudElement("cursor_renderer", dx, dy))

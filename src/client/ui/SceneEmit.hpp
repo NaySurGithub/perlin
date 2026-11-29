@@ -103,6 +103,8 @@ namespace perlin::ui {
         void SetScroll(float value) { scroll = value; }
         float ContentHeight() const { return contentHeight; }
         float ViewportHeight() const { return viewportHeight; }
+        struct ScrollThumb { float top=0, height=0, trackTop=0, trackHeight=0, range=0; };
+        const ScrollThumb& Thumb() const { return thumb; }
 
         void SetEditText(
             std::function<bool(const LNode&, std::string& text, std::string& placeholder, bool& focused)>
@@ -131,6 +133,7 @@ namespace perlin::ui {
         std::string editTextName, editShown;
         float scroll = 0, contentHeight = 0, viewportHeight = 0;
         std::string viewportName, contentName;
+        ScrollThumb thumb;
         std::function<std::string(const LNode&)> slotNamer;
         bool inSlot = false;
         std::unordered_map<std::string, std::string> elements;

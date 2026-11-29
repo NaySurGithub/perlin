@@ -169,6 +169,10 @@ namespace perlin::ui {
     }
 
     ChestUi::ChestUi() {
+        services.factoryTemplate = [this](DeferredFactory& factory) {
+            BuildReport report;
+            return CompileFactory(library, factory, report);
+        };
         BindAssetServices(services);
         RegisterHudRenderers(emitter, hudState, services);
         emitter.Register("inventory_item_renderer", [this](const LNode& n, SceneWriter& w) {
@@ -233,7 +237,7 @@ namespace perlin::ui {
             vars["$localize_title"] = json::Value(false);
             for (const char* screen : kScreens) {
                 BuildReport report;
-                if (auto tree = BuildTree(library, std::string("chest.") + screen, vars, report))
+                if (auto tree = BuildTree(library, std::string("chest.") + screen, vars, report, true))
                     trees[screen] = std::move(tree);
             }
 

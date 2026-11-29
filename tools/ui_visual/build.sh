@@ -8,4 +8,4 @@ exec "${CXX:-g++}" -std=c++23 -O1 -g0 -ffunction-sections -fdata-sections -DPERL
   src/client/ui/{UiExpr,JsonUi,UiLayout,SceneEmit,SceneKit,Scene,HudData}.cpp \
   src/client/ui/draw/{Canvas,Color,SceneView,Style,Text}.cpp \
   src/client/systems/text/{McFont,FontProviderTables,FormatCodes}.cpp \
-  src/util/{JsonValue,Resources,Paths}.cpp -Wl,--gc-sections -pthread -lX11 -l:libGL.so.1 -lpng -o "$output"
+  src/util/{JsonValue,Resources,Paths}.cpp -Wl,--gc-sections -pthread -lX11 -l:libGL.so.1 -lpng -ljpeg -o "$output"

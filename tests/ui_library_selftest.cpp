@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include "client/systems/resources/OverlayStack.hpp"
+#include "client/systems/sprites/UiImagePath.hpp"
 
 using namespace perlin::ui;
 namespace fs = std::filesystem;
@@ -31,8 +33,33 @@ int main() {
                     tree->type == "panel" && tree->children.size() == 1 && nested &&
                     nested->count("root_panel") && library.Has("late") && library.DefinedBefore("hud", 1) &&
                     report.missingControls.empty();
+    std::ofstream(dir / "pack/factory.json") << R"({"namespace":"factory","screen":{"type":"panel","$local":"scoped","factory":{"name":"rows","control_ids":{"a":"cell@factory.cell","b":"cell@factory.cell","unused":"factory.unused"}}},"cell":{"type":"label","text":"$local"},"unused":{"type":"panel","controls":[{"missing@factory.missing":{}}]}})";
+    UiLibrary lib2; lib2.SetRoots({(dir / "pack").string()}); lib2.Scan();
+    BuildReport lazyReport;
+    auto lazy = BuildTree(lib2, "factory.screen", {}, lazyReport, true);
+    bool deferredOk = lazy && lazyReport.nodes == 1 && lazy->factoryControls.size() == 3;
+    if (deferredOk) {
+        auto& a=lazy->factoryControls[0]; auto& b=lazy->factoryControls[1]; auto& unused=lazy->factoryControls[2];
+        deferredOk = a.deferred && a.deferred==b.deferred && unused.deferred && !unused.deferred->attempted;
+        if (deferredOk) {
+            auto first=CompileFactory(lib2,*a.deferred,lazyReport);
+            auto again=CompileFactory(lib2,*b.deferred,lazyReport);
+            deferredOk = first && first==again && first->props.Find("text") && first->props.Find("text")->StringOr("")=="scoped" &&
+                lazyReport.nodes==2 && lazyReport.missingControls.empty() && !unused.deferred->attempted;
+        }
+    }
+    const bool stackOk = perlin::CanAppendOverlayStack({}, {"a","b"}) &&
+        perlin::CanAppendOverlayStack({"a","b"}, {"a","b","c"}) &&
+        !perlin::CanAppendOverlayStack({"a","b"}, {"x","y"}) &&
+        !perlin::CanAppendOverlayStack({"a","b"}, {"b","a"}) &&
+        !perlin::CanAppendOverlayStack({"a","b"}, {"a"});
+    const auto images=UiImageCandidates("textures/ui/icon");
+    const bool imageOk=images==std::vector<std::string>{"textures/ui/icon.png","textures/ui/icon.tga","textures/ui/icon.jpg","textures/ui/icon.jpeg"} &&
+        UiImageCandidates("textures/ui/Icon.JPG")==std::vector<std::string>{"textures/ui/Icon.JPG","textures/ui/icon.jpg"} &&
+        UiImageCandidates("../outside").empty();
     fs::remove_all(dir);
+    if (!deferredOk || !stackOk || !imageOk) std::cerr << "deferred factory / overlay stack / image candidate regression: " << deferredOk << " " << stackOk << " " << imageOk << "\n";
     if (!ok)
         std::cerr << "namespace overlay/late namespace regression\n";
-    return ok ? 0 : 1;
+    return ok && deferredOk && stackOk && imageOk ? 0 : 1;
 }

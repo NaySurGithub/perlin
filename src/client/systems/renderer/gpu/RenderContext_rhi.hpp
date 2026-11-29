@@ -365,6 +365,12 @@ namespace perlin {
             conduit::format colorFormat1 = conduit::format::rgba8_unorm;
             conduit::format colorFormat2 = conduit::format::rgba8_unorm;
             std::vector<DrawCall> draws;
+            void CopyStateFrom(const ViewData& source) {
+                view = source.view; proj = source.proj; reversedZ = source.reversedZ;
+                x = source.x; y = source.y; w = source.w; h = source.h;
+                colorFormat = source.colorFormat; depthFormat = source.depthFormat;
+                colorCount = source.colorCount; colorFormat1 = source.colorFormat1; colorFormat2 = source.colorFormat2;
+            }
         };
 
         struct Target {

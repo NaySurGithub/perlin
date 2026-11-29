@@ -9,6 +9,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <bit>
+#include <initializer_list>
 #include <unordered_map>
 
 namespace perlin::ui {
@@ -34,9 +36,30 @@ namespace perlin::ui {
             double value = 0;
             int sign = 1;
         };
-        using Dim = std::vector<Term>;
+        // Nearly every authored dimension has one or two terms. Keep those inline;
+        // longer expressions still retain their complete sequence of terms.
+        class Dim {
+        public:
+            Dim() = default;
+            Dim(std::initializer_list<Term> terms) { for (const Term& t : terms) push_back(t); }
+            void push_back(Term t) {
+                if (count < local.size()) local[count] = t;
+                else {
+                    if (count == local.size()) overflow.assign(local.begin(), local.end());
+                    overflow.push_back(t);
+                }
+                ++count;
+            }
+            bool empty() const { return count == 0; }
+            const Term* begin() const { return count <= local.size() ? local.data() : overflow.data(); }
+            const Term* end() const { return begin() + count; }
+        private:
+            std::array<Term, 4> local{};
+            std::vector<Term> overflow;
+            size_t count = 0;
+        };
 
-        Dim ParseDim(const json::Value& v) {
+        Dim ParseDimUncached(const json::Value& v) {
             Dim dim;
             if (v.IsNumber()) {
                 dim.push_back({Term::Px, v.number, 1});
@@ -111,6 +134,18 @@ namespace perlin::ui {
                     sign = 1;
                 }
             }
+            return dim;
+        }
+
+        Dim ParseDim(const json::Value& v) {
+            if (!v.IsString() || v.string.size() > 256) return ParseDimUncached(v);
+            // Only immutable parsed syntax is shared across screens. The evaluated
+            // parent/child sizes remain per node, per frame. Bound memory usage.
+            thread_local std::unordered_map<std::string, Dim> parsed;
+            if (const auto it = parsed.find(v.string); it != parsed.end()) return it->second;
+            Dim dim = ParseDimUncached(v);
+            if (parsed.size() >= 4096) parsed.clear();
+            parsed.emplace(v.string, dim);
             return dim;
         }
 
@@ -268,23 +303,6 @@ namespace perlin::ui {
             return t;
         }
 
-        bool AnimNumber(const json::Value& j, double& v, bool& pct) {
-            pct = false;
-            if (j.IsNumber()) {
-                v = j.number;
-                return true;
-            }
-            if (j.IsString() && !j.string.empty()) {
-                char* end = nullptr;
-                v = std::strtod(j.string.c_str(), &end);
-                if (end == j.string.c_str())
-                    return false;
-                pct = j.string.contains('%');
-                return true;
-            }
-            return false;
-        }
-
         json::Value LerpJson(const json::Value& a, const json::Value& b, double t) {
             if (a.IsArray() && b.IsArray()) {
                 json::Value out = json::Value::MakeArray();
@@ -292,23 +310,38 @@ namespace perlin::ui {
                     out.Push(LerpJson(a.array[i], b.array[i], t));
                 return out;
             }
-            double av, bv;
-            bool ap, bp;
-            if (AnimNumber(a, av, ap) && AnimNumber(b, bv, bp)) {
-                const double v = av + (bv - av) * t;
-                if (ap || bp) {
-                    char buf[48];
-                    std::snprintf(buf, sizeof(buf), "%g%%", v);
-                    return json::Value(std::string(buf));
-                }
-                return json::Value(v);
+            if (a.IsNumber() && b.IsNumber()) return json::Value(a.number + (b.number - a.number) * t);
+            // Interpolate dimensions without dropping the units. In particular,
+            // 100%c -> 0 folds a notification using its own child extent rather
+            // than the viewport; mixed px/percent transitions retain both terms.
+            const Dim ad = ParseDim(a), bd = ParseDim(b);
+            if (ad.empty() || bd.empty()) return t < 1 ? a : b;
+            std::array<double, Term::Fill> terms{};
+            for (const Term& term : ad) {
+                if (term.kind >= Term::Fill) return t < 1 ? a : b;
+                terms[term.kind] += term.value * term.sign * (1-t);
             }
-            return t < 1.0 ? a : b;
+            for (const Term& term : bd) {
+                if (term.kind >= Term::Fill) return t < 1 ? a : b;
+                terms[term.kind] += term.value * term.sign * t;
+            }
+            constexpr const char* units[] = {"px", "%", "%c", "%cm", "%sm", "%x", "%y"};
+            std::string value;
+            for (size_t i=0;i<terms.size();++i) {
+                if (std::abs(terms[i]) < 0.000001) continue;
+                if (!value.empty()) value += terms[i] < 0 ? " - " : " + ";
+                else if (terms[i] < 0) value += '-';
+                char buf[64]; std::snprintf(buf, sizeof(buf), "%.6f", std::abs(terms[i]));
+                value += buf; value += units[i];
+            }
+            return value.empty() ? json::Value(0.0) : json::Value(std::move(value));
         }
 
         struct Collection {
             std::string name;
             int index;
+            std::string identity;
+            double age = 0;
         };
 
         class Evaluator {
@@ -318,14 +351,16 @@ namespace perlin::ui {
             std::unique_ptr<LNode> Instantiate(const Node& node,
                                                const std::vector<Collection>& outerCollections,
                                                const Vars* factoryVars, int parentLayer, float parentAlpha,
-                                               bool propagateAlpha, bool parentEnabled = true, bool parentVisible = true) {
+                                               bool propagateAlpha, bool parentEnabled = true, bool parentVisible = true,
+                                               const char* runtimeName = nullptr) {
                 auto n = std::make_unique<LNode>();
                 n->src = &node;
                 n->type = node.type;
-                n->id = node.name;
+                n->id = runtimeName ? runtimeName : node.name;
                 NameScope scope{activeScope, n.get()};
                 ScopeGuard guard{activeScope, scope};
                 scope.names[n->id] = n.get();
+                scope.names[node.name] = n.get();
                 const auto finish = [&]() -> std::unique_ptr<LNode> {
                     if (scope.parent) {
                         // Do not export pointers to children pruned by a deferred visibility binding.
@@ -380,8 +415,17 @@ namespace perlin::ui {
                 // Include the full collection ancestry, not only the innermost row.
                 // Nested factories otherwise share animation/once-binding state.
                 n->instanceKey = node.path.empty() ? node.name : node.path;
-                for (const auto& c : collections)
-                    n->instanceKey += "|" + c.name + ":" + std::to_string(c.index);
+                for (const auto& c : collections) {
+                    n->instanceKey += "|" + c.name + ":" + (c.identity.empty() ? std::to_string(c.index) : c.identity);
+                    if (!c.identity.empty()) n->initialAnimationAge = c.age;
+                }
+                // Chat factory callbacks inject the original unwrapped line as
+                // #text for descendants, including packs without a collection binding.
+                for (auto it = collections.rbegin(); it != collections.rend(); ++it) {
+                    if (it->name != "chat_text_grid") continue;
+                    n->rawChatIndex = it->index;
+                    break;
+                }
                 const Vars* vars = factoryVars;
                 bool deferredView = false;
                 for (const json::Value& b : node.bindings) {
@@ -549,6 +593,12 @@ namespace perlin::ui {
                     }
                     if (const auto* max = n->p.Find("max_children_size"); max && max->IsNumber())
                         limit = std::min(limit, static_cast<int>(std::clamp(max->number, 0.0, 16384.0)));
+                    const auto compile = [&](const FactoryControl& entry) -> std::shared_ptr<Node> {
+                        if (entry.second) return entry.second;
+                        if (entry.deferred && services.factoryTemplate)
+                            return services.factoryTemplate(*entry.deferred);
+                        return {};
+                    };
                     int generated = 0;
                     bool expanded = false;
                     if (const json::Value* count = n->bag.Find("#collection_length");
@@ -562,7 +612,9 @@ namespace perlin::ui {
                                 inner.back().index = i;
                             else if (!c.empty())
                                 inner.push_back({c, i});
-                            auto kid = Instantiate(*node.factoryControls.front().second, inner, factoryVars,
+                            auto tmpl = compile(node.factoryControls.front());
+                            if (!tmpl) break;
+                            auto kid = Instantiate(*tmpl, inner, factoryVars,
                                                    n->layer, n->alpha, propagate, n->enabled, parentVisible && n->visible);
                             if (kid) {
                                 kid->fromFactory = true;
@@ -582,7 +634,9 @@ namespace perlin::ui {
                                         std::vector<Collection> inner = collections;
                                         if (const std::string c = n->Str("collection_name"); !c.empty())
                                             inner.push_back({c, index});
-                                        auto kid = Instantiate(*entry.second, inner, factoryVars, n->layer,
+                                        auto tmpl = compile(entry);
+                                        if (!tmpl) break;
+                                        auto kid = Instantiate(*tmpl, inner, factoryVars, n->layer,
                                                                n->alpha, propagate, n->enabled, parentVisible && n->visible);
                                         if (kid) {
                                             kid->fromFactory = true;
@@ -601,12 +655,15 @@ namespace perlin::ui {
                                 if (entry.first == item.id) {
                                     std::vector<Collection> inner = collections;
                                     if (!item.collection.empty())
-                                        inner.push_back({item.collection, item.index});
+                                        inner.push_back({item.collection, item.index, item.identity, item.age});
                                     Vars combined = vars ? *vars : Vars{};
                                     for (const auto& [key, val] : item.vars)
                                         combined.insert_or_assign(key, val);
-                                    auto kid = Instantiate(*entry.second, inner, &combined, n->layer, n->alpha,
-                                                           propagate, n->enabled, parentVisible && n->visible);
+                                    auto tmpl = compile(entry);
+                                    if (!tmpl) break;
+                                    auto kid = Instantiate(*tmpl, inner, &combined, n->layer, n->alpha,
+                                                           propagate, n->enabled, parentVisible && n->visible,
+                                                           name == "chat_item_factory" ? "chat_grid_item" : nullptr);
                                     if (kid) {
                                         kid->fromFactory = true;
                                         ++generated;
@@ -824,9 +881,53 @@ namespace perlin::ui {
                 }
             }
 
+            void FitScrollbars(LNode& n) {
+                if (!n.visible) return;
+                if (n.type == "scroll_view") {
+                    const std::string vpName = n.Str("scroll_view_port", n.Str("scrolling_view_port", "scrolling_view_port"));
+                    const std::string contentName = n.Str("scroll_content", n.Str("scrolling_content", "scrolling_content"));
+                    const std::string trackName = n.Str("scrollbar_track", "scrollbar_track");
+                    const std::string boxName = n.Str("scrollbar_box", "scrollbar_box");
+                    LNode *viewport = nullptr, *track = nullptr, *thumb = nullptr;
+                    const auto find = [&](const auto& self, LNode& parent) -> void {
+                        for (auto& child : parent.kids) {
+                            if (!child->visible || child->type == "scroll_view") continue;
+                            if (!viewport && child->id == vpName) viewport = child.get();
+                            if (!track && (child->id == trackName || child->type == "scroll_track")) track = child.get();
+                            if (!thumb && (child->id == boxName || child->type == "scrollbar_box")) thumb = child.get();
+                            self(self, *child);
+                        }
+                    };
+                    find(find, n);
+                    if (viewport && track && thumb && viewport->h > 0 && track->h > 0 && thumb->w > 0) {
+                        float content = 0;
+                        bool named = false;
+                        for (const auto& child : viewport->kids) {
+                            if (!child->visible) continue;
+                            if (child->id == contentName) { if (!named) content = 0; named = true; }
+                            else if (named) continue;
+                            content = std::max(content, child->ay + child->h - viewport->ay);
+                        }
+                        const float range = std::max(0.0f, content - viewport->h);
+                        const float fraction = content > viewport->h ? viewport->h / content : 1.0f;
+                        const float height = std::clamp(track->h * fraction, std::min(8.0f, track->h), track->h);
+                        const float travel = std::max(0.0f, track->h - height);
+                        const float offset = range > 0 ? std::clamp(services.scrollOffset / range, 0.0f, 1.0f) * travel : 0.0f;
+                        const float width = thumb->w, x = thumb->ax;
+                        Measure(*thumb, width, height, kUnknown, kUnknown, kUnknown, kUnknown, true);
+                        Place(*thumb, x, track->ay + offset);
+                        thumb->scrollTrackTop = track->ay;
+                        thumb->scrollTrackHeight = track->h;
+                        thumb->scrollMax = range;
+                    }
+                }
+                for (auto& child : n.kids) FitScrollbars(*child);
+            }
+
         private:
             const UiData& data;
             const UiServices& services;
+            std::unordered_map<std::string, std::pair<int,int>> imageSizes;
             struct NameScope {
                 NameScope* parent = nullptr;
                 const LNode* owner = nullptr;
@@ -893,6 +994,8 @@ namespace perlin::ui {
                         out = *v;
                         return true;
                     }
+                    if (n.rawChatIndex >= 0 && (name == "#text" || name == "#chat_text") &&
+                        data.CollectionValue("chat_text_grid", n.rawChatIndex, "#chat_text", out)) return true;
                     // View bindings can read native properties, not only explicitly bound values.
                     if (name == "#index" && n.index >= 0) { out = json::Value(n.index); return true; }
                     if (name == "#collection_name" && !n.collection.empty()) { out = json::Value(n.collection); return true; }
@@ -954,19 +1057,23 @@ namespace perlin::ui {
                             n.bag.Set(member.first, ResolveValue(n, member.second, vars));
                 // Visibility-driving and unconditional bindings are evaluated first.
                 // This makes conditional reads independent of their declaration order.
-                for (int pass = 0; pass < 2; ++pass) {
+                bool hasGated = false;
+                for (int pass = 0; pass == 0 || (pass == 1 && hasGated); ++pass) {
                 for (size_t bi = 0; bi < n.src->bindings.size(); ++bi) {
                     const auto& b = n.src->bindings[bi];
                     if (!b.IsObject() || (b.Find("ignored") && Truthy(*b.Find("ignored")))) continue;
                     const std::string condition = b.Find("binding_condition") ? b.Find("binding_condition")->StringOr("always") : "always";
                     if (condition == "none") continue;
                     const bool gated = condition == "visible" || condition == "always_when_visible" || condition == "visibility_changed";
+                    if (gated) hasGated = true;
                     if (gated != (pass == 1)) continue;
                     bool visible = parentVisible;
-                    if (const auto* v = n.bag.Find("#visible")) visible = visible && Truthy(*v);
-                    else if (const auto* v = n.src->props.Find("visible")) {
-                        const auto resolved = Resolve(n, *v, vars);
-                        visible = visible && (resolved.IsNull() || Truthy(resolved) || (resolved.IsString() && resolved.string.empty()));
+                    if (gated || condition == "once") {
+                        if (const auto* v = n.bag.Find("#visible")) visible = visible && Truthy(*v);
+                        else if (const auto* v = n.src->props.Find("visible")) {
+                            const auto resolved = Resolve(n, *v, vars);
+                            visible = visible && (resolved.IsNull() || Truthy(resolved) || (resolved.IsString() && resolved.string.empty()));
+                        }
                     }
                     AnimHost::BindingRec* rec = nullptr;
                     if ((gated || condition == "once") && services.anim) {
@@ -1110,31 +1217,39 @@ namespace perlin::ui {
             json::Value ResolveValue(const LNode& n, const json::Value& v, const Vars* vars) const {
                 if (v.IsArray()) {
                     auto out = json::Value::MakeArray();
+                    out.array.reserve(v.array.size());
                     for (const auto& element : v.array) out.array.push_back(ResolveValue(n, element, vars));
                     return out;
                 }
                 return Resolve(n, v, vars);
             }
+            static bool Dynamic(const json::Value& v) {
+                if (v.IsString()) return !v.string.empty() &&
+                    (v.string[0] == '#' || v.string[0] == '$' || IsExpression(v.string));
+                if (v.IsArray()) return std::ranges::any_of(v.array, [](const auto& e) { return Dynamic(e); });
+                return false;
+            }
             void ResolveProps(LNode& n, const Vars* vars, bool dynamicOnly = false) {
-                for (const auto& member : n.src->props.object) {
-                    const std::string& key = member.first;
-                    if (key == "controls" || key == "bindings" || key == "anims")
-                        continue;
-                    const json::Value& v = member.second;
-                    if (v.IsString() && !v.string.empty() &&
-                        (v.string[0] == '#' || v.string[0] == '$' || IsExpression(v.string)))
-                        n.p.Set(key, Resolve(n, v, vars));
-                    else if (v.IsArray()) {
-                        if (!dynamicOnly || v.Dump().find_first_of("#$") != std::string::npos)
-                            n.p.Set(key, ResolveValue(n, v, vars));
-                    }
-                    else if (!dynamicOnly)
-                        n.p.Set(key, v);
+                if (!dynamicOnly) n.p.object.reserve(n.src->props.object.size());
+                for (const auto& [key, v] : n.src->props.object) {
+                    if (key == "controls" || key == "bindings" || key == "anims") continue;
+                    // On the second dependency pass only dynamic properties need refreshing.
+                    const bool dynamic = Dynamic(v);
+                    if (dynamicOnly && !dynamic) continue;
+                    auto resolved = dynamic ? ResolveValue(n, v, vars) : v;
+                    if (dynamicOnly) n.p.Set(key, std::move(resolved));
+                    else n.p.object.emplace_back(key, std::move(resolved));
                 }
                 // A view/collection binding may supply a property absent from the original JSON.
                 for (const auto& [key, value] : n.bag.object) {
                     if (key.size() < 2 || key[0] != '#' || value.IsNull()) continue;
                     const std::string prop = key.substr(1);
+                    // #text is also used as a scratch binding by chat cards. Do not
+                    // overwrite an explicitly different bound text expression.
+                    if (prop == "text") {
+                        const auto* declared = n.src->props.Find("text");
+                        if (declared && declared->IsString() && declared->string != "#text" && Dynamic(*declared)) continue;
+                    }
                     if (prop == "texture" || prop == "texture_file_system" || prop == "uv" || prop == "uv_size" ||
                         prop == "color" || prop == "size" || prop == "max_size" || prop == "min_size" ||
                         prop == "enabled" || prop == "keep_ratio" || prop == "fill" || prop == "grayscale" ||
@@ -1220,7 +1335,7 @@ namespace perlin::ui {
                 auto& rec = host->recs[key];
                 if (rec.seen == 0 || rec.step >= chain.size()) {
                     rec = AnimHost::Rec{};
-                    rec.start = rec.lastTick = rec.activation = host->now;
+                    rec.start = rec.lastTick = rec.activation = host->now - (n ? std::max(0.0, n->initialAnimationAge) : 0.0);
                 }
                 rec.seen = host->epoch;
                 double delta = std::max(0.0, host->now - rec.lastTick);
@@ -1246,9 +1361,10 @@ namespace perlin::ui {
                 // same timestamp still has its own serial (e.g. two button presses).
                 const std::string headPlay = str(head, "play_event");
                 const auto play = eventSerial(headPlay);
-                if (rec.finished && play > rec.playSerial && (!head.Find("resettable") || Truthy(*head.Find("resettable")))) {
+                if (rec.started && play > rec.playSerial && (!head.Find("resettable") || Truthy(*head.Find("resettable")))) {
                     rec.step = 0; rec.stepElapsed = 0; rec.started = rec.finished = false;
                     rec.written.clear(); rec.initial.clear(); rec.activation = host->now; delta = 0;
+                    rec.transitionEvent.clear();
                 }
                 auto currentOf = [&](const std::string& type) -> json::Value {
                     if (const auto it = rec.written.find(type); it != rec.written.end()) return it->second;
@@ -1277,6 +1393,7 @@ namespace perlin::ui {
                             // first evaluation; later chain links cannot use stale events.
                             if (rec.step != 0 && eventTime < rec.activation) break;
                             rec.playSerial = serial;
+                            if (gate.starts_with("screen.")) rec.transitionEvent = gate;
                             delta = std::min(delta, std::max(0.0, host->now - eventTime));
                         }
                         rec.started = true;
@@ -1348,11 +1465,25 @@ namespace perlin::ui {
                 if (!services.anim || !n.src) return;
                 std::unordered_set<std::string> seen;
                 std::unordered_map<std::string, json::Value> out;
+                std::unordered_map<std::string, uint64_t> priorities;
                 auto run = [&](const json::Value& v, const std::string& slot) {
-                    if (v.IsString() && v.string.starts_with('@') && seen.insert(v.string).second)
-                        RunAnimation(v.string,n.src->ns,instanceKey+"|"+v.string,&n,out,vars);
-                    else if (v.IsObject() && v.Find("anim_type"))
-                        RunAnimation("",n.src->ns,instanceKey+"|inline:"+slot,&n,out,vars,&v);
+                    std::string key;
+                    std::unordered_map<std::string, json::Value> changes;
+                    if (v.IsString() && v.string.starts_with('@') && seen.insert(v.string).second) {
+                        key = instanceKey+"|"+v.string;
+                        RunAnimation(v.string,n.src->ns,key,&n,changes,vars);
+                    } else if (v.IsObject() && v.Find("anim_type")) {
+                        key = instanceKey+"|inline:"+slot;
+                        RunAnimation("",n.src->ns,key,&n,changes,vars,&v);
+                    }
+                    if (key.empty()) return;
+                    const auto rec = services.anim->recs.find(key);
+                    const auto serial = rec == services.anim->recs.end() ? 0 : rec->second.playSerial;
+                    for (auto& [prop, value] : changes) {
+                        if (serial < priorities[prop]) continue;
+                        priorities[prop] = serial;
+                        out.insert_or_assign(prop, std::move(value));
+                    }
                 };
                 if (const auto* list=n.src->props.Find("anims"); list && list->IsArray())
                     for (size_t i=0;i<list->array.size();++i) run(list->array[i],"anims:"+std::to_string(i));
@@ -1493,10 +1624,16 @@ namespace perlin::ui {
                 if (n.type == "image") {
                     int tw = 0, th = 0;
                     const std::string tex = n.Str("texture");
-                    if (!tex.empty() && ((services.textureBaseSize && services.textureBaseSize(tex, tw, th)) ||
-                                         (services.textureSize && services.textureSize(tex, tw, th)))) {
-                        iw = static_cast<float>(tw);
-                        ih = static_cast<float>(th);
+                    if (!tex.empty()) {
+                        const auto it = imageSizes.find(tex);
+                        if (it != imageSizes.end()) {
+                            tw = it->second.first; th = it->second.second;
+                        } else {
+                            if (!((services.textureBaseSize && services.textureBaseSize(tex, tw, th)) ||
+                                  (services.textureSize && services.textureSize(tex, tw, th)))) tw = th = 0;
+                            if (imageSizes.size() < 4096) imageSizes.emplace(tex, std::pair{tw, th});
+                        }
+                        if (tw > 0 && th > 0) { iw = static_cast<float>(tw); ih = static_cast<float>(th); }
                     }
                     if (const auto* base = n.Get("base_size"); base && base->IsArray() && base->array.size() == 2) {
                         const float bw = static_cast<float>(base->array[0].NumberOr(0));
@@ -1525,10 +1662,26 @@ namespace perlin::ui {
                 return TenFont::Instance().Available();
             }
 
+            struct WidthKey {
+                std::string text;
+                uint32_t scale;
+                bool ten;
+                bool operator==(const WidthKey&) const = default;
+            };
+            struct WidthHash {
+                size_t operator()(const WidthKey& key) const {
+                    return std::hash<std::string>{}(key.text) ^ (static_cast<size_t>(key.scale) * 0x9e3779b9u) ^ key.ten;
+                }
+            };
+            mutable std::unordered_map<WidthKey, float, WidthHash> widths;
             float Measure(const std::string& text, float scale, bool ten) const {
-                if (services.textWidth)
-                    return services.textWidth(text, scale, ten);
-                return 6.0f * static_cast<float>(text.size()) * scale;
+                if (!services.textWidth) return 6.0f * static_cast<float>(text.size()) * scale;
+                if (text.size() > 256 || widths.size() >= 4096) return services.textWidth(text, scale, ten);
+                WidthKey key{text, std::bit_cast<uint32_t>(scale), ten};
+                if (const auto it = widths.find(key); it != widths.end()) return it->second;
+                const float result = services.textWidth(text, scale, ten);
+                widths.emplace(std::move(key), result);
+                return result;
             }
 
             float LineHeight(float scale, bool ten) const {
@@ -1841,6 +1994,7 @@ namespace perlin::ui {
         tree->w = guiW;
         tree->h = guiH;
         evaluator.Place(*tree, 0, 0);
+        evaluator.FitScrollbars(*tree);
         return tree;
     }
 }

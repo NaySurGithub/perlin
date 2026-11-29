@@ -1,3 +1,4 @@
+#include "client/systems/sprites/UiImagePath.hpp"
 #include "client/systems/model/DialFrames.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/sprites/ItemDisplay.hpp"
@@ -181,56 +182,18 @@ namespace perlin::ui {
     }
 
     bool UiAssets::FindImage(const std::string& rel, Texture& out) const {
-        std::string base = rel;
-        const bool hasExt = base.size() > 4 && base[base.size() - 4] == '.';
-        const char* exts[] = {".png", ".tga"};
+        const auto candidates = UiImageCandidates(rel);
+        const auto dirs = ServerPacks::Instance().Directories();
+        for (auto it = dirs.rbegin(); it != dirs.rend(); ++it)
+            for (const auto& name : candidates)
+                if (LoadTexture(*it + "/" + name, out)) return true;
         auto& pack = TexturePack::Instance();
-
-        std::string lowered;
-        {
-            const size_t slash = base.find_last_of("/\\");
-            const size_t start = slash == std::string::npos ? 0 : slash + 1;
-            lowered = base;
-            bool changed = false;
-            for (size_t i = start; i < lowered.size(); i++) {
-                const char folded = static_cast<char>(std::tolower(static_cast<unsigned char>(lowered[i])));
-                changed = changed || folded != lowered[i];
-                lowered[i] = folded;
-            }
-            if (!changed)
-                lowered.clear();
-        }
-        const auto tryBase = [&](const std::string& name) -> bool {
-            const auto dirs = ServerPacks::Instance().Directories();
-            for (auto it = dirs.rbegin(); it != dirs.rend(); ++it) {
-                const auto& dir = *it;
-                if (hasExt && LoadTexture(dir + "/" + name, out))
-                    return true;
-                if (!hasExt)
-                    for (const char* e : exts)
-                        if (LoadTexture(dir + "/" + name + e, out))
-                            return true;
-            }
-            if (pack.Active()) {
-                if (hasExt && pack.Load(name, out))
-                    return true;
-                for (const char* e : exts)
-                    if (!hasExt && pack.Load(name + e, out))
-                        return true;
-            }
-            if (root.empty())
-                return false;
-            if (hasExt)
-                return LoadTexture(root + "/" + name, out);
-            for (const char* e : exts)
-                if (LoadTexture(root + "/" + name + e, out))
-                    return true;
-            return false;
-        };
-        if (tryBase(base))
-            return true;
-        if (!lowered.empty())
-            return tryBase(lowered);
+        if (pack.Active())
+            for (const auto& name : candidates)
+                if (pack.Load(name, out)) return true;
+        if (!root.empty())
+            for (const auto& name : candidates)
+                if (LoadTexture(root + "/" + name, out)) return true;
         return false;
     }
 
@@ -260,7 +223,7 @@ namespace perlin::ui {
             return w > 0 && h > 0;
         }
         std::string base = rel;
-        if (base.size() < 5 || base.substr(base.size() - 4) != ".png")
+        if (fs::path(base).extension().empty())
             base += ".png";
         const bool layered =
             TexturePack::Instance().Active() || !ServerPacks::Instance().Directories().empty();
@@ -300,8 +263,9 @@ namespace perlin::ui {
             return cached->second;
         TextureSidecar out;
         std::string base = rel;
-        if (base.size() > 4 && base[base.size() - 4] == '.')
-            base.resize(base.size() - 4);
+        const auto extension = str::Lower(fs::path(base).extension().string());
+        if (extension == ".png" || extension == ".tga" || extension == ".jpg" || extension == ".jpeg")
+            base.resize(base.size() - extension.size());
         std::string text;
         bool found = false;
         const auto dirs = ServerPacks::Instance().Directories();

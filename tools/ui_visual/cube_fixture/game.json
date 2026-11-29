@@ -1,0 +1,239 @@
+{
+  "bindings": {
+    "#title_text": "&game_selectorSelect a game",
+    "#form_text": "",
+    "#form_button_length": 45,
+    "#form_button_contents": 45,
+    "#is_using_gamepad": false,
+    "#close_button_visible": true
+  },
+  "collections": {
+    "form_buttons": [
+      {
+        "#form_button_text": "1234````````````````````````````````````````Minerware",
+        "#form_button_texture": "textures/ui/game_icons/game_compass/minerware_gameicon",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "1234````````````````````````````````````````Skywars",
+        "#form_button_texture": "textures/ui/game_icons/game_compass/skywars_gameicon",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "1234````````````````````````````````````````Luckyislands",
+        "#form_button_texture": "textures/ui/game_icons/game_compass/luckyislands_gameicon",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "1234````````````````````````````````````````Parkour",
+        "#form_button_texture": "textures/ui/game_icons/game_compass/parkour_gameicon",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "1234````````````````````````````````````````Bedwars",
+        "#form_button_texture": "textures/ui/game_icons/game_compass/bedwars_gameicon",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "1234````````````````````````````````````````Survivalgames",
+        "#form_button_texture": "textures/ui/game_icons/game_compass/survivalgames_gameicon",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "&selector_hubReturn to Hub",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "1234````````````````````````````````````````Eggwars",
+        "#form_button_texture": "textures/ui/game_icons/game_compass/eggwars_gameicon",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "1234````````````````````````````````````````Blockwars",
+        "#form_button_texture": "textures/ui/game_icons/game_compass/blockwars_gameicon",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "&selector_passesPasses",
+        "#form_button_texture": "textures/ui/game_icons/game_compass/skywars_gameicon",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "&selector_profile``````````````````````````Player",
+        "#form_button_texture": "textures/ui/game_icons/game_compass/lobby_gameicon",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "&selector_settingsSettings",
+        "#form_button_texture": "textures/ui/game_selector_settings",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "&selector_favourite_empty",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "&selector_favourite_empty",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "&selector_favourite_empty",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "&selector_favourite_empty",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "&selector_favourite_empty",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "&selector_favourite_empty",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "&selector_favourite_empty",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "&selector_favourite_empty",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "&selector_favourite_empty",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": "InUserPackage"
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      },
+      {
+        "#form_button_text": "",
+        "#form_button_texture": "",
+        "#form_button_texture_file_system": ""
+      }
+    ]
+  }
+}

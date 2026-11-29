@@ -774,15 +774,13 @@ namespace perlin::ui {
 
         class FormData final : public UiData {
         public:
-            explicit FormData(const FormModel& f) : form(f) {
+            explicit FormData(const FormModel& f) : form(f), items(f.type == FormModel::Type::Modal ? modalItems : f.buttons) {
                 if (form.type == FormModel::Type::Modal) {
                     FormButton a, b;
                     a.text = form.button1;
                     b.text = form.button2;
-                    items.push_back(a);
-                    items.push_back(b);
-                } else {
-                    items = form.buttons;
+                    modalItems.push_back(std::move(a));
+                    modalItems.push_back(std::move(b));
                 }
             }
 
@@ -853,6 +851,9 @@ namespace perlin::ui {
                     return static_cast<int>(items.size());
                 if (collection == "custom_form")
                     return static_cast<int>(form.elements.size());
+                if (collection == "custom_dropdown" && form.openDropdown >= 0 &&
+                    static_cast<size_t>(form.openDropdown) < form.elements.size())
+                    return static_cast<int>(form.elements[static_cast<size_t>(form.openDropdown)].options.size());
                 return 0;
             }
 
@@ -980,13 +981,21 @@ namespace perlin::ui {
 
         private:
             const FormModel& form;
-            std::vector<FormButton> items;
+            std::vector<FormButton> modalItems;
+            const std::vector<FormButton>& items;
         };
     }
 
     FormUi::FormUi() {
         BindAssetServices(services);
         services.anim = &anim;
+        services.factoryTemplate = [this](DeferredFactory& factory) {
+            BuildReport report;
+            auto node = CompileFactory(library, factory, report);
+            for (const auto& missing : report.missingControls)
+                Log("form", "missing control {}", missing);
+            return node;
+        };
         services.animDef = [this](const std::string& ref, const std::string& ns) -> json::Value {
             std::string full = ref;
             if (!full.empty() && full[0] == '@')
@@ -1038,6 +1047,7 @@ namespace perlin::ui {
             worker.join();
         key = wanted;
         state = 1;
+        animCache.clear();
         std::vector<std::string> roots;
         for (size_t i = packDirs.size(); i-- > 0;)
             roots.push_back(packDirs[i] + "/ui");
@@ -1063,7 +1073,7 @@ namespace perlin::ui {
                 return;
             }
             BuildReport report;
-            tree = BuildTree(library, "server_form.third_party_server_screen", EngineRootVariables(), report);
+            tree = BuildTree(library, "server_form.third_party_server_screen", EngineRootVariables(), report, true);
             if (!tree) {
                 problem = "server_form.third_party_server_screen could not be built";
                 state = 3;
@@ -1079,7 +1089,7 @@ namespace perlin::ui {
             modalVars["$two_buttons_visible"] = json::Value(true);
             modalVars["$button_text_binding_type"] = json::Value("global");
             BuildReport modalReport;
-            modalTree = BuildTree(library, "popup_dialog.modal_dialog_popup", modalVars, modalReport);
+            modalTree = BuildTree(library, "popup_dialog.modal_dialog_popup", modalVars, modalReport, true);
             for (const std::string& missing : report.missingControls)
                 Log("form", "missing control {}", missing);
             for (const std::string& missing : modalReport.missingControls)
@@ -1108,6 +1118,7 @@ namespace perlin::ui {
         const Node& screen = wantModal && modalTree ? *modalTree : *tree;
         if (wantModal && !modalTree)
             Log("form", "modal requested but no modal tree, using simple screen");
+        services.scrollOffset = scroll;
         const std::unique_ptr<LNode> root =
             EvaluateTree(screen, data, services, static_cast<float>(guiW), static_cast<float>(guiH));
         if (!root) {
@@ -1220,6 +1231,7 @@ namespace perlin::screen {
             if (IsOpen())
                 CloseOverlay(host, hud, *this);
             ddui.reset();
+            closing = false;
             return;
         }
         const auto respond = [&](const std::string* response) {
@@ -1231,16 +1243,41 @@ namespace perlin::screen {
             else
                 Log("form", "preview answer: {}", (response ? *response : std::string("closed")));
         };
+        const auto beginClose = [&] {
+            if (closing) return;
+            if (engine && ui.Ready() && ui.BeginExit()) {
+                closing = true;
+                closingAt = now;
+                signature.clear();
+            } else CloseOverlay(host, hud, *this);
+        };
         const auto respondAndClose = [&](const std::string* response) {
             respond(response);
-            CloseOverlay(host, hud, *this);
+            beginClose();
         };
         if (now - lastWarm > std::chrono::seconds(2)) {
             lastWarm = now;
             ui.Warm(host.serverPackDirectories());
         }
         if (live && live->TakeFormClosed() && IsOpen() && !ddui)
-            CloseOverlay(host, hud, *this);
+            beginClose();
+        if (closing && !IsOpen()) closing = false;
+        if (closing) {
+            // The response was sent immediately. Only the visual overlay is
+            // retained; never accept input or send another response during exit.
+            if (!engine || !ui.Ready() || now - closingAt > std::chrono::seconds(2)) {
+                closing = false; CloseOverlay(host, hud, *this); return;
+            }
+            const auto gui = ui::OverlayViewport(hud, fbW, fbH);
+            ui::SceneDoc doc; std::string error;
+            float ch = 0, vh = 0;
+            if (!ui.Build(model, gui.w, gui.h, scroll, doc, ch, vh) || !ui.ExitAnimating() ||
+                !hud.Overlay().SetOverlay(doc, error)) {
+                closing = false; CloseOverlay(host, hud, *this); return;
+            }
+            hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
+            return;
+        }
         if (live && ddui && !live->DduiScreenIsOpen(ddui->formId)) {
             if (IsOpen()) CloseOverlay(host, hud, *this);
             ddui.reset();
@@ -1249,6 +1286,8 @@ namespace perlin::screen {
             ui::DduiScreen extra;
             while (live->TakeDduiScreen(extra)) live->CloseDduiScreen(extra.formId, "UserBusy");
         }
+        if (IsOpen() && !ddui && engine && !ui.Ready())
+            engine = false;
         if (IsOpen() && !ddui && !engine && ui.Ready() && !engineFailed)
             engine = true;
 
@@ -1305,6 +1344,7 @@ namespace perlin::screen {
                 ui.Warm(host.serverPackDirectories());
                 // Warm is asynchronous; never block the game thread on pack compilation.
             }
+            closing = false;
             ui.BeginForm();
             animDelay = std::chrono::milliseconds(33);
             lastAnim = now;
@@ -1314,6 +1354,7 @@ namespace perlin::screen {
             scroll = 0.0f;
             contentH = viewH = 0.0f;
             dragSlider = -1;
+            dragScroll = false;
             signature.clear();
             openedAt = now;
             leftDown = true;
@@ -1385,9 +1426,9 @@ namespace perlin::screen {
             if (engine) {
                 const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                     std::chrono::steady_clock::now() - buildStart).count();
-                // Aim for 30 Hz for inexpensive animated forms without letting
-                // a costly layout monopolize the game/render thread.
-                animDelay = std::chrono::milliseconds(std::clamp<int64_t>(elapsed * 3, 33, 120));
+                // Target 60 Hz for inexpensive animations, with backpressure
+                // on expensive layouts. Animation time remains wall-clock based.
+                animDelay = std::chrono::milliseconds(std::clamp<int64_t>(elapsed * 2, 16, 66));
                 lastAnim = now;
             }
             if (!engine)
@@ -1411,16 +1452,32 @@ namespace perlin::screen {
         hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
 
         const bool down = host.input.IsMouseDown(0);
+        const bool releasedScroll = !down && dragScroll;
         if (!down) {
             dragSlider = -1;
+            dragScroll = false;
         } else {
+            if (engine && !leftDown && hud.Overlay().OverlayHover() == "scrollbar") {
+                const auto& thumb = ui.Thumb();
+                if (thumb.range > 0 && thumb.trackHeight > thumb.height) {
+                    dragScroll = true;
+                    dragScrollOffset = gui.ToGui(host.input.MouseY()) - thumb.top;
+                }
+            }
+            if (dragScroll) {
+                const auto& thumb = ui.Thumb();
+                if (thumb.range > 0 && thumb.trackHeight > thumb.height) {
+                    scroll = std::clamp((gui.ToGui(host.input.MouseY()) - dragScrollOffset - thumb.trackTop) /
+                                        (thumb.trackHeight - thumb.height), 0.0f, 1.0f) * thumb.range;
+                }
+            }
             const int hoverSlider = ui::FormSliderAt(hud.Overlay().OverlayHover());
-            if (dragSlider < 0 && hoverSlider >= 0 && !leftDown)
+            if (!dragScroll && dragSlider < 0 && hoverSlider >= 0 && !leftDown)
                 dragSlider = hoverSlider;
             if (dragSlider >= 0)
                 ui::FormDrag(model, dragSlider, gui.ToGui(host.input.MouseX()));
         }
-        if (!down && leftDown && now - openedAt > std::chrono::milliseconds(200)) {
+        if (!releasedScroll && !down && leftDown && now - openedAt > std::chrono::milliseconds(200)) {
             const std::string hover = hud.Overlay().OverlayHover();
             if (hover == ui::kFormCloseId)
                 return respondAndClose(nullptr);
