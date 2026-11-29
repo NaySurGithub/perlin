@@ -628,6 +628,7 @@ namespace perlin {
         }
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
             ResetWorldTime();
+            haveWorldSpawn = false;
             cameraEffects.Reset();
             ResetScreenTextureAnimations();
             ResetPlayerAbilities();
@@ -1524,6 +1525,12 @@ namespace perlin {
 
         int worldSpawn[3] = {0, 0, 0};
         bool haveWorldSpawn = false;
+        void NoteWorldSpawn(const proto::BlockCoordinates& position) {
+            worldSpawn[0] = position.x;
+            worldSpawn[1] = position.y;
+            worldSpawn[2] = position.z;
+            haveWorldSpawn = true;
+        }
 
         void ResetWorldTime();
         void StartWorldTime(int64_t fallback);
