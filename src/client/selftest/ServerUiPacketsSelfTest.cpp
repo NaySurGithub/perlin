@@ -260,6 +260,54 @@ namespace perlin::selftest {
         t.Equal(session.GetFurnaceUiOptions(1).serial, uint64_t{1},
                 "out-of-range furnace kinds cannot overwrite a valid kind");
         t.Equal(session.GetFurnaceUiOptions(0).serial, uint64_t{0}, "invalid lookup is empty");
+        {
+            using EntryType = proto::SetScorePacketEntriesEntryEntryType;
+            const auto display = [&](const std::string& name) {
+                proto::SetDisplayObjectivePacket objective;
+                objective.displaySlot = "sidebar";
+                objective.objectiveName = name;
+                objective.displayName = name;
+                objective.criteriaName = "dummy";
+                inject(objective);
+            };
+            const auto setScore = [&](const std::string& objective, int64_t id) {
+                proto::SetScorePacket score;
+                auto& entry = score.entries.emplace_back();
+                entry.entryType = EntryType::FakePlayer;
+                entry.entryTypeName = "ChangeFakePlayer";
+                entry.scoreboardId = id;
+                entry.objectiveName2 = objective;
+                entry.score = 8;
+                entry.customName = "row";
+                inject(score);
+            };
+
+            setScore("a", 5);
+            display("a");
+            t.Check(session.Scoreboard().rows.empty(), "score changes require an existing objective");
+            setScore("a", 5);
+            setScore("a", 6);
+            display("b");
+            setScore("b", 5);
+
+            // One removal, scoreboard ID 5, with an objective present (a).
+            session.InjectIncoming(proto::SetScorePacket::kId, {1, 0, 6, 'R', 'e', 'm', 'o', 'v', 'e', 10, 1, 1, 'a'});
+            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 5,
+                    "named score removal leaves the same entry in a different objective");
+            display("a");
+            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 6,
+                    "named score removal clears only the selected entry");
+            setScore("a", 5);
+
+            // One removal, scoreboard ID 5, without an objective.
+            session.InjectIncoming(proto::SetScorePacket::kId, {1, 0, 6, 'R', 'e', 'm', 'o', 'v', 'e', 10, 0});
+            t.Check(session.Scoreboard().rows.size() == 1 && session.Scoreboard().rows[0].order == 6,
+                    "global score removal preserves unrelated scoreboard IDs");
+            display("b");
+            t.Check(session.Scoreboard().rows.empty() && replies == 0,
+                    "global score removal reaches other objectives with no reply");
+        }
+
         proto::PlayerLocationPacket location;
         location.entityUniqueId = 99;
         location.type = proto::PlayerLocationPacketType::Coordinates;
