@@ -30,6 +30,36 @@ namespace perlin::selftest {
         }
 
         {
+            BedrockSession player;
+            player.BeginReplayMode("death-info", 0, kBedrockProtocol);
+            unsigned replies = 0;
+            player.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            const std::vector<uint8_t> cause{4, 'F', 'e', 'l', 'l', 0};
+            player.InjectIncoming(proto::DeathInfoPacket::kId, cause);
+            t.Check(player.DeathCause().empty() && !player.DeathPending(),
+                    "death info requires a local player");
+
+            player.BeginReplayMode("death-info", 7, kBedrockProtocol);
+            player.InjectIncoming(proto::DeathInfoPacket::kId, cause);
+            t.Check(player.DeathCause() == "Fell" && !player.DeathPending(),
+                    "death info stores a cause without opening the death screen");
+
+            proto::UpdateAttributesPacket health;
+            health.runtimeEntityId = 7;
+            proto::PlayerAttributesEntry attribute;
+            attribute.name = "minecraft:health";
+            attribute.max = 20.0f;
+            health.attributes.push_back(attribute);
+            player.InjectIncoming(health.kId, net::Encode(health));
+            t.Check(player.DeathPending() && player.DeathCause() == "Fell",
+                    "confirmed death can present the previously stored cause");
+            player.InjectIncoming(proto::DeathInfoPacket::kId, {4, 'B', 'u', 'r', 'n', 0});
+            t.Check(player.DeathPending() && player.DeathCause() == "Burn" && replies == 0,
+                    "death info replaces the cause for an existing death without a network reply");
+            player.SetSentTap({});
+        }
+
+        {
             BedrockSession credits;
             credits.BeginReplayMode("credits", 0, kBedrockProtocol);
             std::vector<std::vector<uint8_t>> replies;

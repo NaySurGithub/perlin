@@ -48,11 +48,12 @@ namespace perlin {
         });
 
         On<DeathInfoPacket>([this](const DeathInfoPacket& p) {
+            if (runtimeId == 0)
+                return;
             const std::string text = ui::FormatTextPacket(2, true, std::string(), p.cause, p.messages);
             Log("bedrock", "death_info {} -> {}", p.cause, text);
             std::lock_guard<std::mutex> lk(deathMutex);
             deathCause = text;
-            deathPending = true;
         });
 
         On<RespawnPacket>([this](const RespawnPacket& p) {
