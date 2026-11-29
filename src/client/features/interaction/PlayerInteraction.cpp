@@ -552,7 +552,7 @@ namespace perlin::interaction {
             if (usePressed && live && useAim.kind == AimHit::Kind::Entity) {
                 entity::Entity target;
                 if (live->Entities().Find(useAim.entity, target) && frame::IsInteractable(target.type) &&
-                    !(live->InputLocks() & 128u) &&
+                    (!(live->InputLocks() & inputlock::Mount) || !frame::TakesItemUse(target.type)) &&
                     !dispatchModInteract(abi::InteractKind::InteractEntity, 0, 0, 0, 0, useAim.entity)) {
 
                     const float click[3] = {static_cast<float>(useAim.point.x), static_cast<float>(useAim.point.y),
@@ -665,7 +665,7 @@ namespace perlin::interaction {
         if (live && inputManager.Pressed(Action::PickBlock)) {
             entity::Entity picked;
             if (aimHit.kind == AimHit::Kind::Block)
-                live->SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz);
+                live->SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz, input.IsKeyDown(Key::Control));
             else if (aimHit.kind == AimHit::Kind::Entity && live->Entities().Find(aimHit.entity, picked))
                 live->SendPickEntity(picked.runtimeId);
         }
