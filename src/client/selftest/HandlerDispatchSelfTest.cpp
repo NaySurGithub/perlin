@@ -373,6 +373,28 @@ int HandlerDispatch() {
     AbilityLayers();
     PlayerAttributeLifecycle();
     {
+        using Status = proto::PlayStatusPacketStatus;
+        using Reason = proto::DisconnectFailReason;
+        for (const auto& [status, reason] : {
+                 std::pair{Status::FailedInvalidTenant, Reason::InvalidTenant},
+                 std::pair{Status::FailedVanillaEdu, Reason::EditionMismatchVanillaToEdu},
+                 std::pair{Status::FailedEduVanilla, Reason::EditionMismatchEduToVanilla},
+                 std::pair{Status::FailedServerFull, Reason::ServerFull},
+                 std::pair{Status::FailedEditorVanillaMismatch, Reason::EditorMismatchEditorToVanilla},
+                 std::pair{Status::FailedVanillaEditorMismatch, Reason::EditorMismatchVanillaToEditor},
+             }) {
+            BedrockSession session;
+            int replies = 0;
+            session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            Inject(session, proto::PlayStatusPacket{.status = status});
+            const auto disconnect = session.GetDisconnectInfo();
+            Check(session.GetState() == BedrockSession::State::Failed && disconnect.happened &&
+                      disconnect.reason == static_cast<int>(reason) && !disconnect.message.empty() &&
+                      !disconnect.connectionLost && replies == 0,
+                  "an explicit PlayStatus failure presents its corresponding reason without a reply");
+        }
+    }
+    {
         BedrockSession session;
         session.BeginReplayMode("set-time", 7, kBedrockProtocol);
         SimClock::EnterVirtual();
