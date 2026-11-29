@@ -103,6 +103,34 @@ namespace perlin::selftest {
         {
             Rig r;
             BedrockSession session;
+            session.BeginReplayMode("stop-sound", 7, kBedrockProtocol);
+            r.director.Update(&session, 2.4, 0.016f);
+            auto pcm = std::make_shared<audio::Pcm>();
+            pcm->samples.assign(4410, 100);
+            const auto voice = [&](const char* name, audio::Category category) {
+                audio::Voice v;
+                v.pcm = pcm;
+                v.name = name;
+                v.category = category;
+                v.loop = true;
+                return r.engine.Start(std::move(v));
+            };
+            const auto music = voice("music.example", audio::Category::Music);
+            const auto named = voice("block.example", audio::Category::Block);
+            const auto other = voice("block.other", audio::Category::Block);
+            t.Check(r.engine.Active(music) && r.engine.Active(named) && r.engine.Active(other),
+                    "stop-sound test voices start");
+            proto::StopSoundPacket stop;
+            stop.name = "block.example";
+            stop.stopMusicLegacy = true;
+            Inject(session, stop);
+            r.director.Update(&session, 2.5, 0.016f);
+            t.Check(!r.engine.Active(music) && !r.engine.Active(named) && r.engine.Active(other),
+                    "legacy music stop applies alongside a named stop");
+        }
+        {
+            Rig r;
+            BedrockSession session;
             r.director.NoteLocalPlace(10, 64, 10, audio::AudioDirector::Clock::now());
             proto::LevelSoundEventPacket echo;
             echo.soundId = "place";
