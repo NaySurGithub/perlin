@@ -177,6 +177,7 @@ namespace perlin {
         shieldItemId = -1;
         ResetServerGui();
         cameraEffects.Reset();
+        ResetScreenTextureAnimations();
         {
             std::lock_guard locatorLock(locatorMutex);
             locatorWaypoints.clear();
