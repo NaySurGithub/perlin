@@ -1230,7 +1230,8 @@ namespace perlin {
                 blockEntities.SetLidOpen(p.position.x, p.position.y, p.position.z, p.data > 0);
         });
         On<MotionPredictionHintsPacket>([this](const MotionPredictionHintsPacket& p) {
-            if (runtimeId == 0 || p.entityRuntimeId != runtimeId)
+            // The Bedrock 26.60 client acknowledges a recognized actor locally without applying motion.
+            if (serverProtocol == 2225 || runtimeId == 0 || p.entityRuntimeId != runtimeId)
                 return;
 
             NoteKnockback(p.velocity.x, p.velocity.z);

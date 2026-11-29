@@ -24,6 +24,32 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void MotionPredictionHints() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("motion-prediction-hints", 7, 2225);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::EntityEventPacket hurt;
+        hurt.runtimeEntityId = 7;
+        hurt.eventId = proto::EntityEventPacketEventId::HurtAnimation;
+        Inject(session, hurt);
+        const auto initial = session.LatestHurtSource();
+
+        proto::MotionPredictionHintsPacket hint;
+        hint.entityRuntimeId = 7;
+        hint.velocity = {0.5f, 0.25f, 0.0f};
+        hint.onGround = true;
+        Inject(session, hint);
+        const auto actual = session.LatestHurtSource();
+        BedrockSession::ServerMotion motion;
+        Check(session.HurtCount() == 1 && actual.serial == initial.serial && !actual.known,
+              "motion prediction hints: the packet does not create a directional hurt effect");
+        Check(!session.TakeServerMotion(motion) && replies == 0,
+              "motion prediction hints: no local impulse or network acknowledgement");
+        session.SetSentTap({});
+    }
+
     void AbilityLayers() {
         using namespace perlin;
         using namespace perlin::proto;
@@ -344,6 +370,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    MotionPredictionHints();
     AbilityLayers();
     PlayerAttributeLifecycle();
     for (int protocol : {944, 2193, kBedrockProtocol}) {
