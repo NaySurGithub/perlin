@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/input/InputLocks.hpp"
 #include "client/systems/multiplayer/TitleTextState.hpp"
 #include "network/FriendWorld.hpp"
 #include "client/systems/model/CommandInfo.hpp"
@@ -171,6 +172,7 @@ namespace perlin {
 
         struct ServerForm {
             uint32_t id = 0;
+            bool signEditor = false;
             std::string json;
         };
         struct BossBar {
@@ -202,6 +204,7 @@ namespace perlin {
         bool CloseDduiScreen(uint32_t id, const std::string& reason);
         bool TakeFormClosed() { return formClosed.exchange(false); }
         bool SendFormResponse(uint32_t id, const std::string* data, bool busy);
+        bool SendSignFormResponse(uint32_t id, const std::string* data);
         bool SendServerSettingsRequest();
         std::vector<BossBar> BossBars() const;
         ScoreboardView Scoreboard() const;
@@ -224,7 +227,9 @@ namespace perlin {
         };
         InventoryUiOptions GetInventoryUiOptions() const;
         FurnaceUiOptions GetFurnaceUiOptions(int type) const;
-        uint32_t InputLocks() const { return inputLocks.load() | (immobile.load() ? 4u | 64u : 0u); }
+        uint32_t InputLocks() const {
+            return inputLocks.load() | (immobile.load() ? inputlock::Movement | inputlock::Jump : 0u);
+        }
         uint32_t HiddenHud() const { return hiddenHud.load(); }
         std::atomic<bool> serverAuthBreaking{true};
         mutable std::mutex brandMutex;
@@ -487,7 +492,6 @@ namespace perlin {
             return tabPlayers;
         }
         void ReloadChunks();
-        bool SendLatencyReply(uint64_t timestamp);
         struct BlockCrack {
             int x, y, z, stage;
         };
@@ -947,7 +951,7 @@ namespace perlin {
         bool SendLeaveVehicle();
         int64_t RidingUid() const { return ridingUid.load(); }
         int64_t SelfUid() const { return uniqueId; }
-        bool SendPickBlock(int bx, int by, int bz);
+        bool SendPickBlock(int bx, int by, int bz, bool withData = false);
         bool SendPickEntity(uint64_t runtimeId);
         bool SendDropSelected(int count);
         bool OpenInventory();
