@@ -642,6 +642,22 @@ int HandlerDispatch() {
     PlayerAttributeLifecycle();
     {
         BedrockSession session;
+        session.BeginReplayMode("transfer-reload", 7, kBedrockProtocol);
+        session.SetPose(10, 70, -8, 0, 0);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::TransferPacket reload;
+        reload.serverAddress = "127.0.0.1";
+        reload.port = 1;
+        reload.reloadWorld = true;
+        Inject(session, reload);
+        session.Update();
+        Check(!session.Transferring() && session.GetPose().known && session.GetPose().x == 10 && replies == 0,
+              "a Transfer world reload does not reconnect to the packet's address or send a reply");
+    }
+
+    {
+        BedrockSession session;
         session.BeginReplayMode("add-painting", 0, kBedrockProtocol);
         proto::AddPaintingPacket painting;
         painting.entityIdSelf = 100;
