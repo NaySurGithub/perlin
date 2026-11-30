@@ -1198,25 +1198,36 @@ namespace perlin {
         });
 
         On<UpdateSoftEnumPacket>([this](const UpdateSoftEnumPacket& p) {
+            using Action = UpdateSoftEnumPacketActionType;
+            if (runtimeId == 0 || (p.actionType != Action::Add && p.actionType != Action::Remove &&
+                                   p.actionType != Action::Update))
+                return;
             std::lock_guard lock(commandMutex);
+            bool matched = false;
             for (ui::CommandInfo& command : commands)
                 for (auto& overload : command.overloads)
                     for (ui::CommandParam& param : overload) {
-                        if (param.softEnum != p.enumType)
+                        if (!param.softEnum || *param.softEnum != p.enumType)
                             continue;
-                        if (p.actionType == UpdateSoftEnumPacketActionType::Update) {
+                        matched = true;
+                        switch (p.actionType) {
+                        case Action::Add:
+                            for (const auto& value : p.options)
+                                if (std::ranges::find(param.values, value) == param.values.end())
+                                    param.values.push_back(value);
+                            break;
+                        case Action::Remove:
+                            std::erase_if(param.values, [&](const auto& value) {
+                                return std::ranges::find(p.options, value) != p.options.end();
+                            });
+                            break;
+                        case Action::Update:
                             param.values = p.options;
-                        } else if (p.actionType == UpdateSoftEnumPacketActionType::Add) {
-                            for (const std::string& v : p.options)
-                                if (std::ranges::find(param.values, v) == param.values.end())
-                                    param.values.push_back(v);
-                        } else {
-                            for (const std::string& v : p.options)
-                                param.values.erase(std::remove(param.values.begin(), param.values.end(), v),
-                                                   param.values.end());
+                            break;
                         }
                     }
-            commandVersion++;
+            if (matched)
+                ++commandVersion;
         });
 
         On<BlockEventPacket>([this](const BlockEventPacket& p) {
