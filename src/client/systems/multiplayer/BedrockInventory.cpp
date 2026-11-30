@@ -556,6 +556,17 @@ namespace perlin {
         }
     }
 
+    bool BedrockSession::HorseEquipmentAllowsLocked(int slot, const ItemStackInfo& item) const {
+        if (const auto& rule = horseEquipmentRules[slot]) {
+            return rule->hasDynamicDescriptor || std::ranges::any_of(rule->items, [&](const auto& allowed) {
+                const auto& [name, aux] = allowed;
+                return name == item.name && (aux == 0x7fff || aux == item.aux);
+            });
+        }
+        return slot == 0 ? item.name.contains("saddle")
+                         : item.name.contains("horse_armor") || item.name.contains("carpet");
+    }
+
     void BedrockSession::InvClick(int addr, bool right) {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
@@ -594,9 +605,8 @@ namespace perlin {
                     return false;
                 if (addr == kInvOffhand && !OffhandAllowed(C.name))
                     return false;
-                if (addr == kInvHorse0 && !C.name.contains("saddle"))
-                    return false;
-                if (addr == kInvHorse0 + 1 && !C.name.contains("horse_armor") && !C.name.contains("carpet"))
+                if (addr >= kInvHorse0 && addr < kInvHorse0 + 2 &&
+                    !HorseEquipmentAllowsLocked(addr - kInvHorse0, C))
                     return false;
             }
             const int max = cEmpty ? 64 : MaxStack(C.name);
@@ -666,6 +676,15 @@ namespace perlin {
                 InvRecomputeOutputLocked();
                 return ok;
             }
+            int horseTarget = -1;
+            if (addr < 36 && inventory.horseOpen) {
+                for (int slot = 0; slot < 2; ++slot) {
+                    if (inventory.horse[slot].Empty() && HorseEquipmentAllowsLocked(slot, S)) {
+                        horseTarget = kInvHorse0 + slot;
+                        break;
+                    }
+                }
+            }
             if (addr >= kInvChest0) {
                 ok = QuickMove(m, addr, {{0, 8}, {9, 35}});
             } else if (addr < 36 && inventory.furnaceKind >= 0) {
@@ -679,12 +698,8 @@ namespace perlin {
                 ok = QuickMove(m, addr, {{kInvChest0, kInvChest0 + inventory.chestSlots - 1}});
             } else if (addr >= kInvHorse0) {
                 ok = QuickMove(m, addr, mainThenHotbar);
-            } else if (addr < 36 && inventory.horseOpen &&
-                       ((S.name.contains("saddle") && inventory.horse[0].Empty()) ||
-                        ((S.name.contains("horse_armor") || S.name.contains("carpet")) &&
-                         inventory.horse[1].Empty()))) {
-                const int target = S.name.contains("saddle") ? kInvHorse0 : kInvHorse0 + 1;
-                ok = QuickMove(m, addr, {{target, target}});
+            } else if (horseTarget >= 0) {
+                ok = QuickMove(m, addr, {{horseTarget, horseTarget}});
             } else if (addr < 36 && inventory.horseOpen && inventory.horseChestSlots > 0) {
                 ok = QuickMove(m, addr, {{kInvHorse0 + 2, kInvHorse0 + 1 + inventory.horseChestSlots}});
             } else if (addr < 36) {
@@ -739,10 +754,8 @@ namespace perlin {
                     return ArmorSlotOf(item.name) == addr - kInvArmor0;
                 if (addr == kInvOffhand)
                     return OffhandAllowed(item.name);
-                if (addr == kInvHorse0)
-                    return item.name.contains("saddle");
-                if (addr == kInvHorse0 + 1)
-                    return item.name.contains("horse_armor") || item.name.contains("carpet");
+                if (addr >= kInvHorse0 && addr < kInvHorse0 + 2)
+                    return HorseEquipmentAllowsLocked(addr - kInvHorse0, item);
                 if (inventory.furnaceKind >= 0 && addr == kInvChest0 + 2)
                     return false;
                 return true;
