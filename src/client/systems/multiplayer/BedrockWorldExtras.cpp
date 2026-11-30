@@ -1327,12 +1327,14 @@ namespace perlin {
             if (scriptMessages.size() < 1024)
                 scriptMessages.push_back({p.messageId, p.data});
         });
+        // The retail Windows network callback accepts the packet without applying texture shifts.
+        On<ClientboundTextureShiftPacket>([](const ClientboundTextureShiftPacket&) {});
         auto accept = [this]<class... T>() { (On<T>([](const T&) {}), ...); };
         accept.template
         operator()<AnimateEntityPacket, EmotePacket, HurtArmorPacket,
                    LevelEventGenericPacket, ServerPostMovePacket, SetLastHurtByPacket,
                    SimulationTypePacket, SpawnExperienceOrbPacket, UpdateBlockPropertiesPacket,
-                   UpdateEquipmentPacket, ClientboundTextureShiftPacket,
+                   UpdateEquipmentPacket,
                    SetMovementAuthorityPacket,
                    GraphicsOverrideParameterPacket, PrimitiveShapesPacket, ServerScriptDebugDrawerPacket,
                    ClientboundAttributeLayerSyncPacket, ClientboundPlayAudioContentPacket,
