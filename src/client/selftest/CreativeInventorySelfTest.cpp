@@ -196,6 +196,13 @@ namespace perlin::selftest {
     int CreativeInventory() {
         Checker t("creative_inventory_test");
         const int previousProtocol = net::context::ProtocolSlot().load(std::memory_order_relaxed);
+        {
+            BedrockSession session;
+            const auto packet = Catalog();
+            session.InjectIncoming(packet.kId, net::Encode(packet));
+            t.Check(session.Creative().items.empty() && session.Creative().groups.empty(),
+                    "creative catalogs require a live game world and local player");
+        }
         for (int protocol : {944, 2193, kBedrockProtocol}) {
             Rig rig(protocol);
             const auto packet = Catalog();
@@ -257,6 +264,16 @@ namespace perlin::selftest {
             rig.session.InjectIncoming(packet.kId, malformed);
             t.Equal(rig.session.CreativeVersion(), version,
                     "a truncated creative packet cannot replace the catalog snapshot");
+            auto invalidGroup = packet;
+            invalidGroup.groups[0].name = "should-not-be-installed";
+            invalidGroup.items.back().groupIndex = static_cast<uint32_t>(invalidGroup.groups.size());
+            const int replies = rig.sends;
+            rig.Inject(invalidGroup);
+            const auto rejected = rig.session.Creative();
+            t.Check(rejected.version == version && rejected.groups[0].name == catalog.groups[0].name &&
+                        rejected.items.back().entryId == catalog.items.back().entryId && rig.sends == replies,
+                    "one out-of-range group in a complete packet rejects the catalog without a reply");
+
             proto::CreativeContentPacket empty;
             rig.Inject(empty);
             rig.Update();
