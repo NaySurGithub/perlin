@@ -1,7 +1,10 @@
 #include "client/selftest/Check.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/renderer/FogDefs.hpp"
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <map>
 
 namespace {
@@ -384,6 +387,36 @@ namespace perlin::selftest {
                         !camera.FindSpline("test:path") && camera.ControlScheme() == -1 &&
                         !camera.TakeControlPitchReset(),
                     "starting a new replay session clears prior-server camera state and registries");
+        }
+        {
+            namespace fs = std::filesystem;
+            const auto root = fs::temp_directory_path() / ("perlin_fog_packet_" +
+                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+            struct Cleanup {
+                fs::path path;
+                ~Cleanup() { std::error_code error; fs::remove_all(path, error); }
+            } cleanup{root};
+            fs::create_directories(root / "fogs");
+            std::ofstream(root / "fogs/test.json") <<
+                R"({"minecraft:fog_settings":{"description":{"identifier":"test:known"},"distance":{"air":{"fog_start":1,"fog_end":8,"fog_color":"#008000"}}}})";
+            FogDefs defs;
+            defs.Configure({root.string()});
+            Rig rig(t, kBedrockProtocol);
+            proto::PlayerFogPacket fog{{"test:known", "test:unknown"}};
+            BedrockSession beforePlayer;
+            beforePlayer.InjectIncoming(fog.kId, rig.Body(fog));
+            t.Check(beforePlayer.Camera().FogStack().empty(), "player fog requires the local player");
+            rig.Inject(fog);
+            auto resolved = defs.Resolve(rig.session.Camera().FogStack(), 0);
+            t.Check(resolved && resolved->start == 1.0f && resolved->end == 8.0f && resolved->color,
+                    "a valid fog resolves even when an unknown ID follows it");
+            fog.stack = {"test:unknown"};
+            rig.Inject(fog);
+            t.Check(!defs.Resolve(rig.session.Camera().FogStack(), 0),
+                    "an all-unknown replacement falls back to dimension fog");
+            rig.session.InjectIncoming(fog.kId, {0});
+            t.Check(rig.session.Camera().FogStack().empty() && rig.replies == 0,
+                    "an empty stack clears previous fog without a reply");
         }
         {
             BedrockSession beforePlayer;

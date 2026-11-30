@@ -94,22 +94,24 @@ namespace perlin {
         }
     }
 
-    FogMedium FogDefs::Resolve(const std::vector<std::string>& stack, int medium) const {
-        FogMedium out;
+    std::optional<FogMedium> FogDefs::Resolve(const std::vector<std::string>& stack, int medium) const {
+        std::optional<FogMedium> out;
         for (const std::string& id : stack) {
             const auto it = defs.find(id);
             if (it == defs.end())
                 continue;
+            if (!out)
+                out.emplace();
             const FogSettings& f = it->second;
             const FogMedium& m = medium == 1 ? f.water : medium == 2 ? f.lava : f.air;
             if (m.start)
-                out.start = m.start;
+                out->start = m.start;
             if (m.end)
-                out.end = m.end;
+                out->end = m.end;
             if (m.color)
-                out.color = m.color;
+                out->color = m.color;
             if (m.start || m.end)
-                out.relative = m.relative;
+                out->relative = m.relative;
         }
         return out;
     }
