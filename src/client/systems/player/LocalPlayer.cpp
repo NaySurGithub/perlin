@@ -1121,6 +1121,17 @@ namespace perlin {
             state.vx = state.vy = state.vz = 0;
             state.onGround = true;
             flying = false;
+        } else if (simulate && state.onGround && (flying || (!session.MayFly() && session.IsFlying()))) {
+            const int creative = static_cast<int>(proto::GameMode::Creative);
+            const int personalMode = session.GameType();
+            const int mode = personalMode == static_cast<int>(proto::GameMode::Fallback)
+                ? session.World().worldGameMode : personalMode;
+            if (mode != creative || !session.MayFly()) {
+                flying = false;
+                flyPending = false;
+                sendStopFlying = false;
+                session.RequestStopFlying();
+            }
         }
         const auto frozenBox =
             physics::BoundingBox(state, state.collisionHeight == static_cast<float>(physics::kSneakHeight));

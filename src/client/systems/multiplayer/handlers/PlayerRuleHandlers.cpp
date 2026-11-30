@@ -55,7 +55,7 @@ namespace perlin {
             vFlySpeed = vertical ? vertical->verticalFlySpeed : 0.0f;
             walkSpeed = walk ? walk->walkSpeed : 0.0f;
             ++abilitiesSeq;
-            Log("bedrock", "abilities mayFly={} flying={} noclip={} fly={}", mayFly, isFlying, noClip,
+            Log("bedrock", "abilities mayFly={} flying={} noclip={} fly={}", mayFly, IsFlying(), noClip,
                 flySpeed);
         });
 

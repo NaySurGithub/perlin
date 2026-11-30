@@ -764,6 +764,7 @@ namespace perlin {
             return flag < 0 ? std::nullopt : std::optional<bool>(flag != 0);
         }
         bool IsFlying() const { return isFlying; }
+        void RequestStopFlying();
         uint32_t AbilitiesSeq() const { return abilitiesSeq; }
         void ApplyGameTypeAbilities(int worldGameType) {
             const int type = gameType == 5 ? worldGameType : gameType;
@@ -1532,7 +1533,7 @@ namespace perlin {
         std::atomic<bool> chargedItemUseReset{false};
         std::atomic<int8_t> serverUsingItem{-1};
         int gameType = 0;
-        bool isFlying = false;
+        std::atomic<bool> isFlying{false};
         uint32_t abilitiesSeq = 0;
         float flySpeed = 0.05f;
         float vFlySpeed = 1.0f;
