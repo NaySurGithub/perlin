@@ -1933,11 +1933,19 @@ namespace perlin {
     }
 
     bool BedrockSession::SendSettingsCommand(const std::string& command) {
+        if (runtimeId == 0 || state != State::InGame)
+            return false;
         proto::SettingsCommandPacket p;
         p.commandLine = !command.empty() && command[0] == '/' ? command : "/" + command;
         p.suppressOutput = false;
         Log("bedrock", "settings command> {}", command);
         return Send(p);
+    }
+
+    bool BedrockSession::SendGameRuleSetting(std::string_view key, int value, bool boolean) {
+        const std::string name(key == "locatorbar" ? "playerWaypoints" : key);
+        return SendSettingsCommand("/gamerule " + name + " " +
+                                   (boolean ? (value != 0 ? "true" : "false") : std::to_string(value)));
     }
 
     bool BedrockSession::SendSkinUpdate() {
