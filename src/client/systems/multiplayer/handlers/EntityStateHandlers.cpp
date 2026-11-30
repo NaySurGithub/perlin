@@ -1,9 +1,36 @@
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
+#include "util/Json.hpp"
 
 namespace perlin {
     using namespace proto;
     using namespace handlers;
+
+    namespace {
+        bool SkinGeometryMatches(const Skin& skin) {
+            const auto patch = json::Document::Parse(skin.skinResourcePack);
+            const std::string name = patch ? patch->root()["geometry"]["default"].str() : std::string{};
+            if (name.empty())
+                return true;
+
+            const auto geometry = json::Document::Parse(skin.geometryData);
+            if (!geometry || geometry->root().empty())
+                return EqualsIgnoreCase(name, "geometry.humanoid.custom") ||
+                       EqualsIgnoreCase(name, "geometry.humanoid.customSlim");
+
+            const auto definitions = geometry->root();
+            for (const auto entry : definitions["minecraft:geometry"].items()) {
+                const auto id = entry["description"]["identifier"];
+                if (id.isString() && EqualsIgnoreCase(id.str(), name))
+                    return true;
+            }
+            for (const auto entry : definitions.members()) {
+                if (EqualsIgnoreCase(entry.key, name))
+                    return true;
+            }
+            return false;
+        }
+    }
 
     void BedrockSession::RegisterEntityStateHandlers() {
         On<PlayerListPacket>([this](const PlayerListPacket& p) {
@@ -42,13 +69,19 @@ namespace perlin {
         });
 
         On<PlayerSkinPacket>([this](const PlayerSkinPacket& p) {
+            if (runtimeId == 0 || state != State::InGame)
+                return;
             const std::string key = UuidKey(p.uuid);
-            auto skin = ConvertSkin(p.skin);
-            entities.SetSkin(key, skin, false);
-            std::lock_guard<std::mutex> lk(tabMutex);
-            for (TabPlayer& t : tabPlayers)
-                if (t.uuid == key)
-                    t.skin = skin;
+            std::shared_ptr<const entity::SkinData> skin;
+            {
+                std::lock_guard lock(tabMutex);
+                const auto player = std::ranges::find(tabPlayers, key, &TabPlayer::uuid);
+                if (player == tabPlayers.end() || !SkinGeometryMatches(p.skin))
+                    return;
+                skin = ConvertSkin(p.skin);
+                player->skin = skin;
+            }
+            entities.SetSkin(key, std::move(skin), false);
         });
 
         On<MobEquipmentPacket>([this](const MobEquipmentPacket& p) {
