@@ -175,6 +175,7 @@ namespace perlin {
     void BedrockSession::ResetPlayerState() {
         ResetPlayerAbilities();
         ResetPlayerAttributes();
+        ResetPlayerList();
         chargedItemUseReset = false;
         serverUsingItem = -1;
         shieldItemId = -1;
@@ -217,6 +218,15 @@ namespace perlin {
         creativeRaw.clear();
         craftedRecipe = -1;
         titleText = TitleText{};
+    }
+
+    void BedrockSession::ResetPlayerList() {
+        std::lock_guard lock(tabMutex);
+        for (const auto& player : tabPlayers)
+            entities.RemoveSkin(player.uuid);
+        tabPlayers.clear();
+        permByUid.clear();
+        ownRosterName.reset();
     }
 
     BedrockSession::Vitals BedrockSession::GetVitals() const {
