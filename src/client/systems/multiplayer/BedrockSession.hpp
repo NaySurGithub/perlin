@@ -1498,7 +1498,11 @@ namespace perlin {
         std::vector<BrokenSupport> brokenSupports;
         std::mutex supportMutex;
         std::chrono::steady_clock::time_point lastSwingAt;
-        std::deque<BlockActionData> pendingBlockActions;
+        struct PendingBlockAction {
+            BlockActionData data;
+            std::optional<proto::PlayerAuthInputPacketTransaction> transaction;
+        };
+        std::deque<PendingBlockAction> pendingBlockActions;
         uint32_t blockActionGroup = 0;
         std::deque<ServerMotion> serverMotions;
         void QueueServerMotion(ServerMotion motion);

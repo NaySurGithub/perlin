@@ -26,6 +26,7 @@ namespace {
         std::vector<proto::PlayerAuthInputPacket> attempts;
         std::vector<uint8_t> predictionSyncBody;
         int predictionSyncs = 0;
+        unsigned standaloneMiningPackets = 0;
         bool decodeOk = true;
         std::function<void()> afterAttempt;
 
@@ -35,6 +36,8 @@ namespace {
             session.SetPose(0, 64, 0, 0, 0);
             move.position[1] = 64;
             session.SetSentTap([this](uint32_t id, const std::vector<uint8_t>& bytes) {
+                if (id == proto::PlayerActionPacket::kId || id == proto::InventoryTransactionPacket::kId)
+                    ++standaloneMiningPackets;
                 if (id == proto::ClientMovementPredictionSyncPacket::kId) {
                     ++predictionSyncs;
                     predictionSyncBody = bytes;
@@ -340,15 +343,16 @@ namespace perlin::selftest {
             rig.BlockAction(proto::Action::AbortBreak, 2);
 
             auto malformed = rig.move;
-            if (protocol == 944) {
-                // This older codec requires a transaction when its flag is set.
-                // Protocols 2193/2225 encode the transaction as an independent
-                // presence optional, so this is not their encoding-failure case.
-                malformed.flags.push_back(static_cast<uint32_t>(proto::InputData::ItemInteract));
+            for (const auto flag : {proto::InputData::ItemInteract, proto::InputData::ItemStackRequest,
+                                    proto::InputData::ClientPredictedVehicle}) {
+                malformed.flags = {static_cast<uint32_t>(flag)};
                 t.Check(!rig.session.SendMoveInput(malformed) && rig.session.LastAuthTick() == 0 &&
                             rig.attempts.empty(),
-                        "944 absent flagged transaction fails before transport or frame-tick mutation");
+                        "input flags that require payload are rejected before transport or tick mutation");
             }
+            t.Check(!rig.session.SendPlayerAuthInputBlockAction(static_cast<uint32_t>(proto::Action::Jump),
+                                                               1, 64, 0, 1),
+                    "non-mining player actions are rejected by the block-action queue");
             malformed = rig.move;
             malformed.rawX = std::numeric_limits<float>::quiet_NaN();
             t.Check(!rig.session.SendMoveInput(malformed) && rig.session.LastAuthTick() == 0 &&
@@ -360,6 +364,10 @@ namespace perlin::selftest {
             t.Check(!rig.session.SendMoveInput(malformed) && rig.session.LastAuthTick() == 0 &&
                         rig.attempts.empty(),
                     "invalid camera direction leaves the movement frame and pending actions intact");
+            malformed.cameraOrientation = std::array<float, 3>{0, 501, 1};
+            t.Check(!rig.session.SendMoveInput(malformed) && rig.session.LastAuthTick() == 0 &&
+                        rig.attempts.empty(),
+                    "camera components beyond the native bound leave the movement frame intact");
 
             MovementProtocolTestAccess::ReplayTransport(rig.session, false);
             t.Check(!rig.session.SendMoveInput(rig.move) && rig.session.LastAuthTick() == 1,
@@ -406,10 +414,37 @@ namespace perlin::selftest {
                 t.Check(Has(next, proto::InputData::HandledTeleport) &&
                             Has(next, proto::InputData::MissedSwing) &&
                             !Has(next, proto::InputData::StartUsingItem) && next.blockAction &&
-                            next.blockAction->size() == 1 && next.blockAction->front().position.x == 2,
+                            next.blockAction->size() == 1 && next.blockAction->front().action == proto::Action::StopBreak &&
+                            next.blockAction->front().position.x == 0,
                         "committing the old snapshot preserves newly queued flags, actions, and teleport");
             } else {
                 t.Check(false, "both accepted movement packets were captured");
+            }
+        }
+        {
+            Rig rig;
+            rig.session.serverAuthBreaking = false;
+            rig.BlockAction(proto::Action::StartBreak, 3);
+            rig.BlockAction(proto::Action::StopBreak, 3);
+            t.Check(rig.attempts.empty() && rig.standaloneMiningPackets == 0,
+                    "legacy-authority mining waits for the movement frame");
+            t.Check(rig.session.SendMoveInput(rig.move) && rig.decodeOk && rig.attempts.size() == 1,
+                    "the movement frame carries the queued legacy-authority mining input");
+            if (!rig.attempts.empty()) {
+                const auto& packet = rig.attempts.front();
+                t.Check(packet.blockAction && packet.blockAction->size() == 2 &&
+                            packet.blockAction->front().action == proto::Action::StartBreak &&
+                            packet.blockAction->front().position.x == 3 &&
+                            packet.blockAction->back().action == proto::Action::StopBreak &&
+                            packet.blockAction->back().position.x == 0 && packet.blockAction->back().position.y == 0 &&
+                            packet.blockAction->back().position.z == 0 && Has(packet, proto::InputData::BlockAction),
+                        "the ordered block action group uses the default stop position");
+                t.Check(packet.transaction && Has(packet, proto::InputData::ItemInteract) &&
+                            packet.transaction->data.actionType == proto::TransactionUseItemActionType::BreakBlock &&
+                            packet.transaction->data.blockPosition.x == 3 &&
+                            packet.transaction->data.playerPos.y == packet.position.y &&
+                            rig.standaloneMiningPackets == 0,
+                        "the packed legacy transaction retains the actual break target and frame position");
             }
         }
         {

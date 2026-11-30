@@ -1256,8 +1256,9 @@ namespace perlin {
 
         packet.moveX = -move.strafe;
         packet.moveZ = move.forward;
-        packet.rawX = asleep ? 0.0f : -input.AxisBeforeServerLocks(Action::Right, Action::Left);
-        packet.rawZ = asleep ? 0.0f : input.AxisBeforeServerLocks(Action::Forward, Action::Back);
+        const MoveAxes raw = asleep ? MoveAxes{} : input.RawMovement();
+        packet.rawX = -raw.strafe;
+        packet.rawZ = raw.forward;
         const MoveAxes analog = asleep ? MoveAxes{} : input.AnalogMovement();
         packet.analogX = -analog.strafe;
         packet.analogZ = analog.forward;

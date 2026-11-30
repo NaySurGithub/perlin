@@ -293,7 +293,7 @@ namespace perlin {
         return (down(positive) ? 1.0f : 0.0f) - (down(negative) ? 1.0f : 0.0f);
     }
 
-    MoveAxes InputManager::AnalogMovement(bool applyServerLocks) const {
+    MoveAxes InputManager::AnalogMovement(bool applyServerLocks, bool normalize) const {
         if (modFreeze || controlled)
             return {};
         MoveAxes result;
@@ -319,15 +319,15 @@ namespace perlin {
         const float length = std::hypot(result.strafe, result.forward);
         if (!std::isfinite(length))
             return {};
-        if (length > 1) {
+        if (normalize && length > 1) {
             result.strafe /= length;
             result.forward /= length;
         }
         return result;
     }
 
-    MoveAxes InputManager::Movement(bool applyServerLocks) const {
-        const MoveAxes analog = AnalogMovement(applyServerLocks);
+    MoveAxes InputManager::Movement(bool applyServerLocks, bool normalizeAnalog) const {
+        const MoveAxes analog = AnalogMovement(applyServerLocks, normalizeAnalog);
         if (analog.strafe != 0 || analog.forward != 0)
             return analog;
         const auto value = [&](Action action) {

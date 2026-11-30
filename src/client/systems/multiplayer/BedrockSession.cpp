@@ -1606,9 +1606,24 @@ namespace perlin {
         return SendMoveInput(in);
     }
 
+    static bool IsAuthInputBlockAction(uint32_t action) {
+        switch (static_cast<proto::Action>(action)) {
+        case proto::Action::StartBreak:
+        case proto::Action::AbortBreak:
+        case proto::Action::StopBreak:
+        case proto::Action::CrackBreak:
+        case proto::Action::PredictBreak:
+        case proto::Action::ContinueBreak:
+            return true;
+        default:
+            return false;
+        }
+    }
+
     bool BedrockSession::SendMoveInput(const MoveInput& input) {
         const net::context::ScopedSettings codecScope(PacketCodecSettings());
-        if (!initializedSent || !movement::ValidMoveInput(input))
+        if (!initializedSent || !movement::ValidMoveInput(input) ||
+            (input.hasBlockAction && !IsAuthInputBlockAction(input.blockAction.action)))
             return false;
 
         std::vector<uint32_t> inputFlags;
@@ -1622,6 +1637,7 @@ namespace perlin {
                 add(id);
 
         std::vector<BlockActionData> actions;
+        std::optional<proto::PlayerAuthInputPacketTransaction> transaction;
         if (input.hasBlockAction)
             actions.push_back(input.blockAction);
         size_t pendingFlagCount = 0, pendingActionCount = 0;
@@ -1638,11 +1654,13 @@ namespace perlin {
             if (acknowledgeTeleport)
                 add(InputFlag::HandledTeleport);
             if (!pendingBlockActions.empty()) {
-                const uint32_t group = pendingBlockActions.front().group;
+                const uint32_t group = pendingBlockActions.front().data.group;
                 for (const auto& action : pendingBlockActions) {
-                    if (action.group != group)
+                    if (action.data.group != group || (transaction && action.transaction))
                         break;
-                    actions.push_back(action);
+                    actions.push_back(action.data);
+                    if (action.transaction)
+                        transaction = action.transaction;
                     ++pendingActionCount;
                 }
             }
@@ -1653,6 +1671,16 @@ namespace perlin {
 
         if (input.predictedVehicle)
             add(static_cast<uint32_t>(proto::InputData::ClientPredictedVehicle));
+        if (transaction)
+            add(static_cast<uint32_t>(proto::InputData::ItemInteract));
+        const auto has = [&](proto::InputData id) {
+            return std::ranges::find(inputFlags, static_cast<uint32_t>(id)) != inputFlags.end();
+        };
+        if (has(proto::InputData::ItemInteract) != transaction.has_value() ||
+            has(proto::InputData::BlockAction) != hasAction ||
+            has(proto::InputData::ClientPredictedVehicle) != input.predictedVehicle.has_value() ||
+            has(proto::InputData::ItemStackRequest))
+            return false;
 
         float mx = input.moveX, mz = input.moveZ;
         const float mlen = std::sqrt(mx * mx + mz * mz);
@@ -1681,13 +1709,17 @@ namespace perlin {
         f.interactRotation = {input.pitch, input.yaw};
         f.tick = authTick + 1;
         f.delta = {input.delta[0], input.delta[1], input.delta[2]};
+        f.transaction = std::move(transaction);
+        if (f.transaction)
+            f.transaction->data.playerPos = f.position;
         if (hasAction) {
             std::vector<proto::PlayerAuthInputPacketBlockActionEntry> entries;
             entries.reserve(actions.size());
             for (const BlockActionData& action : actions) {
                 proto::PlayerAuthInputPacketBlockActionEntry entry;
                 entry.action = static_cast<proto::Action>(action.action);
-                entry.position = {action.x, action.y, action.z};
+                if (entry.action != proto::Action::StopBreak)
+                    entry.position = {action.x, action.y, action.z};
                 entry.face = action.face;
                 entries.push_back(entry);
             }
@@ -1704,16 +1736,7 @@ namespace perlin {
         } else {
             f.cameraOrientation = {-std::sin(yaw) * cp, -std::sin(pitch), std::cos(yaw) * cp};
         }
-        {
-            float rx = input.rawX, rz = input.rawZ;
-            const float rl = rx * rx + rz * rz;
-            if (rl > 1.0f) {
-                const float inv = 1.0f / std::sqrt(rl);
-                rx *= inv;
-                rz *= inv;
-            }
-            f.rawMoveVector = {rx, rz};
-        }
+        f.rawMoveVector = {input.rawX, input.rawZ};
         std::vector<uint8_t> body;
         if (!net::EncodeChecked(f, body)) {
             Log("net", "refusing to send malformed PlayerAuthInput");
@@ -1788,20 +1811,16 @@ namespace perlin {
     }
 
     bool BedrockSession::SendPlayerAuthInputBlockAction(uint32_t action, int bx, int by, int bz, int face) {
+        if (!IsAuthInputBlockAction(action))
+            return false;
+        PendingBlockAction pending;
+        pending.data = {action, bx, by, bz, face};
         if (!serverAuthBreaking.load()) {
-            if (action == 26 || action == 27)
+            const auto kind = static_cast<proto::Action>(action);
+            if (kind == proto::Action::PredictBreak || kind == proto::Action::ContinueBreak)
                 return true;
-            proto::PlayerActionPacket a;
-            a.runtimeEntityId = runtimeId;
-            a.action = static_cast<proto::Action>(action);
-            a.position = {bx, by, bz};
-            a.resultPosition = {0, 0, 0};
-            a.face = face;
-            const bool ok = Send(a);
-            if (action == 2) {
-                proto::InventoryTransactionPacket t;
-                t.transaction.transactionType = proto::TransactionTransactionType::ItemUse;
-                proto::TransactionUseItem u;
+            if (kind == proto::Action::StopBreak) {
+                auto& u = pending.transaction.emplace().data;
                 int selected = 0;
                 {
                     std::lock_guard lock(statusMutex);
@@ -1814,21 +1833,19 @@ namespace perlin {
                 u.face = static_cast<uint8_t>(face);
                 u.hotbarSlot = selected;
                 u.hand = proto::TransactionUseItemHand::MainHand;
-                u.playerPos = {lastAuthPos[0], lastAuthPos[1] + 1.62f, lastAuthPos[2]};
                 u.clickPos = {0.5f, 0.5f, 0.5f};
                 bool loaded = false;
                 const uint16_t id = netLevel.GetBlock(bx, by, bz, loaded);
                 u.blockRuntimeId = loaded ? static_cast<uint32_t>(BlockPalette::Instance().RuntimeId(id)) : 0;
                 u.clientPrediction = proto::TransactionUseItemClientPrediction::Success;
-                t.transaction.transactionData = u;
-                Send(t);
             }
-            return ok;
         }
         {
             std::lock_guard lock(pendingInputMutex);
-            if (pendingBlockActions.size() < 64)
-                pendingBlockActions.push_back({action, bx, by, bz, face, blockActionGroup});
+            if (pendingBlockActions.size() >= 64)
+                return false;
+            pending.data.group = blockActionGroup;
+            pendingBlockActions.push_back(std::move(pending));
         }
         return true;
     }

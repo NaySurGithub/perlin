@@ -71,7 +71,7 @@ namespace perlin::movement {
                     return false;
         if (input.cameraOrientation)
             for (float value : *input.cameraOrientation)
-                if (!std::isfinite(value))
+                if (!std::isfinite(value) || std::fabs(value) > 500.0f)
                     return false;
         return true;
     }

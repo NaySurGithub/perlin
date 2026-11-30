@@ -3,6 +3,7 @@
 #include "client/systems/input/InputManager.hpp"
 #include "network/Stream.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -149,12 +150,12 @@ namespace perlin::selftest {
             struct Air final : physics::World {
                 physics::BlockShape Query(int, int, int) const override { return {}; }
             } world;
-            const auto simulate = [&](float stick, uint32_t locks) {
+            const auto simulate = [&](float stick, uint32_t locks, float strafe = 0) {
                 Input input;
                 Options options;
                 InputManager manager(input, options);
                 input.NoteDevice(InputDevice::Gamepad);
-                input.SetPadMove(0, -stick);
+                input.SetPadMove(strafe, -stick);
                 manager.SetServerLocks(locks);
                 BedrockSession session;
                 session.BeginReplayMode("input", 7, kBedrockProtocol);
@@ -182,10 +183,14 @@ namespace perlin::selftest {
                         "the packet reports the active physical gamepad");
                 t.Equal(sent.interactionModel, proto::PlayerAuthInputPacketInteractionModel::Crosshair,
                         "gamepad aiming reports crosshair interaction");
-                t.Check(near(sent.rawMoveVector.z, stick), "the packet preserves raw stick magnitude");
-                t.Check(near(sent.analogueMoveVector.z, locks ? 0.0f : stick) &&
-                            near(sent.moveVector.z, locks ? 0.0f : stick),
-                        "packet effective movement and analog fields agree with permission filtering");
+                const float normalization = std::max(1.0f, std::hypot(stick, strafe));
+                t.Check(near(sent.rawMoveVector.z, stick) && near(sent.rawMoveVector.x, -strafe),
+                        "the packet preserves both raw stick components before normalization or locks");
+                const float effectiveZ = locks ? 0.0f : stick / normalization;
+                const float effectiveX = locks ? 0.0f : -strafe / normalization;
+                t.Check(near(sent.analogueMoveVector.z, effectiveZ) && near(sent.analogueMoveVector.x, effectiveX) &&
+                            near(sent.moveVector.z, effectiveZ) && near(sent.moveVector.x, effectiveX),
+                        "packet effective movement and analog fields reflect normalization and permission filtering");
                 const auto& state = player.State();
                 t.Check(near(sent.delta.x, static_cast<float>(state.vx)) &&
                             near(sent.delta.z, static_cast<float>(state.vz)),
@@ -195,6 +200,8 @@ namespace perlin::selftest {
             const double full = simulate(1, 0);
             const double quarter = simulate(0.25f, 0);
             const double locked = simulate(0.25f, 512u);
+            simulate(1, 0, 1);
+            simulate(1, 512u, 1);
             t.Check(full > 0 && quarter > 0 && std::fabs(quarter / full - 0.25) < 0.0001,
                     "quarter stick input produces quarter movement acceleration");
             t.Check(locked == 0, "permission-locked analog input does not move local physics");

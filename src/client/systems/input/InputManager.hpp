@@ -61,6 +61,7 @@ namespace perlin {
         float Axis(Action positive, Action negative) const;
         float AxisBeforeServerLocks(Action positive, Action negative) const;
         MoveAxes AnalogMovement() const { return AnalogMovement(true); }
+        MoveAxes RawMovement() const { return Movement(false, false); }
         InputDevice Device() const { return input.ActiveDevice(); }
         InputInteraction Interaction() const {
             return Device() == InputDevice::Touch && input.TouchInteract() ? InputInteraction::Touch
@@ -112,8 +113,8 @@ namespace perlin {
         bool Matches(Action action, const Binding& binding) const;
         bool ActionAllowed(Action action, bool applyServerLocks) const;
         bool IsDownImpl(Action action, bool applyServerLocks, bool includeAnalog = true) const;
-        MoveAxes AnalogMovement(bool applyServerLocks) const;
-        MoveAxes Movement(bool applyServerLocks) const;
+        MoveAxes AnalogMovement(bool applyServerLocks, bool normalize = true) const;
+        MoveAxes Movement(bool applyServerLocks, bool normalizeAnalog = true) const;
         float PadMovementValue(Action action) const;
 
         Input& input;
