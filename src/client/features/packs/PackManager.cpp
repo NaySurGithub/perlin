@@ -162,7 +162,7 @@ namespace perlin::packs {
             return;
         if (!startupChecked) {
             startupChecked = true;
-            if (!options.shaderPack.empty()) {
+            if (!options.shaderPack.empty() && !(vibrantVisualsDisabled && IsBundledName(options.shaderPack))) {
                 const std::string full = paths::DataDir() + "/shaderpacks/" + options.shaderPack;
                 if (jshader::LooksLikeJavaPack(full))
                     javaPackPending = full;
