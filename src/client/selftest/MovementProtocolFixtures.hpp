@@ -40,6 +40,22 @@ namespace perlin {
             player.futureEffectUpdates.clear();
             player.futureAttributeUpdates.clear();
         }
+        static void ApplyCorrection(LocalPlayer& player, BedrockSession& session,
+                                    const BedrockSession::ServerMotion& motion) {
+            Camera camera;
+            player.ApplyServerMotion(session, camera, motion);
+        }
+        static void VehiclePrediction(LocalPlayer& player, uint64_t runtime, uint64_t tick) {
+            player.boatActive = true;
+            player.boatRuntime = runtime;
+            player.boat = {};
+            player.boatHistory.clear();
+            player.boatHistory.push_back({tick, {}, player.boat});
+        }
+        static float ApplyVehicleCorrections(LocalPlayer& player, BedrockSession& session) {
+            player.ApplyVehicleCorrections(session);
+            return player.boat.x;
+        }
         static void Attributes(LocalPlayer& player, BedrockSession& session) {
             player.ApplyAttributeUpdates(session);
         }

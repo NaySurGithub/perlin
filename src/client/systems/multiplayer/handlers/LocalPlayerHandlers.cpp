@@ -90,15 +90,20 @@ namespace perlin {
         });
 
         On<CorrectPlayerMovePredictionPacket>([this](const CorrectPlayerMovePredictionPacket& p) {
-            if (p.tick == 0 || !SaneWorldPos(p.position.x, p.position.y, p.position.z) ||
+            if (state != State::InGame || runtimeId == 0 || p.tick == 0 ||
+                !SaneWorldPos(p.position.x, p.position.y, p.position.z) ||
                 !std::isfinite(p.delta.x) || !std::isfinite(p.delta.y) || !std::isfinite(p.delta.z))
                 return;
             if (p.predictionType == CorrectPlayerMovePredictionPacketPredictionType::Vehicle) {
                 if (!std::isfinite(p.rotation.x) || !std::isfinite(p.rotation.z) ||
                     (p.angularVelocity && !std::isfinite(*p.angularVelocity)))
                     return;
+                const uint64_t predictedRuntime = predictedVehicleRuntime;
+                if (predictedRuntime == 0)
+                    return;
                 VehicleCorrection c;
                 c.tick = p.tick;
+                c.vehicleRuntimeId = predictedRuntime;
                 c.pos[0] = p.position.x;
                 c.pos[1] = p.position.y;
                 c.pos[2] = p.position.z;
@@ -117,12 +122,6 @@ namespace perlin {
             }
             if (p.predictionType != CorrectPlayerMovePredictionPacketPredictionType::Player)
                 return;
-            pose.x = p.position.x;
-            pose.y = p.position.y - kPlayerEyeHeight;
-            pose.z = p.position.z;
-            pose.onGround = p.onGround;
-            haveLastAuthPos = false;
-            ArmPredictionSync();
             if (correctionsReceived++ < 5 || correctionsReceived % 100 == 0)
                 Log("move", "server correction #{} tick={} pos=({},{},{}) delta=({},{},{})",
                     correctionsReceived.load(), p.tick, p.position.x, p.position.y, p.position.z, p.delta.x,
@@ -135,6 +134,9 @@ namespace perlin {
             motion.correction = true;
             motion.tick = p.tick;
             motion.onGround = p.onGround;
+            motion.pos[0] = p.position.x;
+            motion.pos[1] = p.position.y - kPlayerEyeHeight;
+            motion.pos[2] = p.position.z;
             motion.hasVelocity = true;
             motion.velocity[0] = p.delta.x;
             motion.velocity[1] = p.delta.y;
