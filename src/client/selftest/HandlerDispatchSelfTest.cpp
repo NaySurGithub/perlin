@@ -68,15 +68,16 @@ namespace {
         Check(queries == std::vector<std::vector<uint8_t>>{{0, 0x81, 0x02}},
               "the held compass sends one Query with its exact signed handle");
 
-        slot.windowId = proto::WindowIDVarint::Offhand;
-        slot.slot = 0;
-        Inject(session, slot);
+        proto::InventoryContentPacket offhand;
+        offhand.windowId = proto::WindowIDVarint::Offhand;
+        offhand.input.push_back(slot.item);
+        Inject(session, offhand);
         session.QueryHeldLodestonePositions();
         Check(queries.size() == 1, "both hands share the same tracking request record");
-        auto& offhandNbt = std::get<proto::ItemExtraDataWithoutBlockingTick>(slot.item.extra).nbt->nbt.bytes;
+        auto& offhandNbt = std::get<proto::ItemExtraDataWithoutBlockingTick>(offhand.input[0].extra).nbt->nbt.bytes;
         std::fill(offhandNbt.end() - 5, offhandNbt.end(), 0);
         *(offhandNbt.end() - 5) = 1;
-        Inject(session, slot);
+        Inject(session, offhand);
         session.QueryHeldLodestonePositions();
         Check(queries.size() == 2 && queries.back() == std::vector<uint8_t>{0, 2},
               "a distinct held offhand compass gets its own signed tracking query");
