@@ -851,6 +851,77 @@ namespace {
         }
     }
 
+    void AnimateActorActions() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("animate-actor", 7, kBedrockProtocol);
+        MovementProtocolTestAccess::Initialize(session);
+        session.SetPose(1, 64, 2, 0, 0);
+        session.Entities().AddPlayer(8, 18, "peer", "Peer", {3, 64, 4}, 0, 0, 0, 0, "");
+        session.Entities().SetSleeping(8, true);
+        session.Entities().SetSleeping(8, true, true);
+
+        proto::AnimatePacket animate;
+        animate.runtimeEntityId = 8;
+        animate.actionId = proto::AnimatePacketActionId::SwingArm;
+        animate.hand = 1;
+        Inject(session, animate);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.swingSerial == 0,
+              "the offhand packet does not start the remote actor's ordinary arm swing");
+        animate.hand = 0;
+        Inject(session, animate);
+        Check(session.Entities().Find(8, actor) && actor.swingSerial == 1,
+              "a main hand animation starts one swing for the known actor");
+        animate.actionId = proto::AnimatePacketActionId::WakeUp;
+        Inject(session, animate);
+        Check(session.Entities().Find(8, actor) && !actor.sleeping,
+              "WakeUp ends both tracked sources of the remote player's sleeping presentation");
+
+        animate.actionId = proto::AnimatePacketActionId::CriticalHit;
+        animate.runtimeEntityId = 99;
+        animate.data = 4.75f;
+        Inject(session, animate);
+        Check(session.TakeParticles().empty(), "Animate for an unknown runtime actor cannot emit particles");
+        animate.runtimeEntityId = 8;
+        Inject(session, animate);
+        animate.runtimeEntityId = 7;
+        animate.actionId = proto::AnimatePacketActionId::MagicCriticalHit;
+        animate.data = 3.0f;
+        Inject(session, animate);
+        const auto particles = session.TakeParticles();
+        Check(particles.size() == 2 && particles.front().name == "minecraft:critical_hit_emitter" &&
+                  particles.front().molang == "{\"variable.particle_count\":4}" &&
+                  particles.back().name == "minecraft:magic_critical_hit_emitter" &&
+                  particles.back().molang == "{\"variable.particle_count\":3}" && particles.back().x == 1,
+              "critical effects distinguish actions, integer particle counts and the local actor");
+
+        std::vector<proto::AnimatePacket> swings;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+            if (id != proto::AnimatePacket::kId)
+                return;
+            net::ReadStream stream(bytes.data(), bytes.size());
+            proto::AnimatePacket swing;
+            if (proto::Read(stream, swing))
+                swings.push_back(std::move(swing));
+        });
+        Check(session.SendSwingArm("mine"), "an active actor sends its initial swing");
+        for (int age = 0; age < 3; ++age) {
+            Check(session.SendPlayerAuthInput(), "the local simulation advances an input tick");
+            Check(!session.SendSwingArm("mine"), "the active swing suppresses retriggering before halfway");
+        }
+        Check(session.SendPlayerAuthInput() && session.SendSwingArm("attack"),
+              "the local actor can swing again at half its base duration");
+        Check(swings.size() == 2 && swings.front().runtimeEntityId == 7 && swings.front().hand == 0 &&
+                  swings.front().data == 0 && swings.front().swingSource == "mine" &&
+                  swings.back().swingSource == "attack",
+              "outgoing animations use the local runtime ID, hand and original cause");
+        session.SetSentTap({});
+
+        session.BeginReplayMode("animate-before-player", 0, kBedrockProtocol);
+        Check(!session.SendSwingArm("attack"), "local swing submission requires an active actor");
+    }
+
     struct InventoryRig {
         perlin::BedrockSession session;
         std::vector<perlin::proto::ItemStackRequest> requests;
@@ -945,6 +1016,7 @@ int HandlerDispatch() {
     PlayerSkinUpdate();
     RemoveActorRiders();
     MoveActorDelta();
+    AnimateActorActions();
     {
         BedrockSession session;
         session.BeginReplayMode("change-mob-property", 7, kBedrockProtocol);
