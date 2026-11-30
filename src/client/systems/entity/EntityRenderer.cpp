@@ -24,7 +24,9 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <map>
+#include <numbers>
 #include <string>
 #include <unordered_set>
 #include <deque>
@@ -36,6 +38,7 @@
 #include "client/systems/resources/Brand.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/systems/sprites/PerlinBadge.hpp"
+#include "protocol/Types.hpp"
 #include "util/Strings.hpp"
 #include "util/Angles.hpp"
 
@@ -2392,8 +2395,19 @@ namespace perlin::entity {
                                 std::cos(yawR) * std::cos(pitchR));
         const glm::vec3 right(-std::cos(yawR), 0.0f, -std::sin(yawR));
         const glm::vec3 up = glm::cross(right, forward);
-        constexpr float kScale = 0.025f;
         for (const Tag& tag : tags) {
+            const Tag::DebugText* debug = tag.debug ? &*tag.debug : nullptr;
+            const float scale = 0.025f * (debug ? debug->scale : 1.0f);
+            glm::vec3 textRight = right, textUp = up;
+            bool backface = false;
+            if (debug && debug->rotation) {
+                const glm::mat3 rotation(attachable::EulerZYX(*debug->rotation));
+                textRight = rotation * glm::vec3(1, 0, 0);
+                textUp = rotation * glm::vec3(0, 1, 0);
+                backface = glm::dot(glm::cross(textRight, textUp), glm::vec3(in.camera - tag.at)) < 0;
+                if (backface && !debug->showBackface)
+                    continue;
+            }
             std::vector<std::string> rows;
             for (size_t start = 0;;) {
                 const size_t nl = tag.text.find('\n', start);
@@ -2435,7 +2449,7 @@ namespace perlin::entity {
             bgI.clear();
             textI.clear();
             shadowI.clear();
-            const auto corner = [&](float x, float y) { return right * (x * kScale) + up * (-y * kScale); };
+            const auto corner = [&](float x, float y) { return textRight * (x * scale) + textUp * (-y * scale); };
 
             const auto quad = [&](std::vector<UiVertex>& vv, std::vector<uint32_t>& ii, float x0, float y0,
                                   float x1, float y1, float u0, float v0, float u1, float v1, uint32_t color,
@@ -2454,7 +2468,9 @@ namespace perlin::entity {
             ui::FormatState style;
             for (size_t row = 0; row < rows.size(); row++) {
                 const std::string& text = rows[row];
-                const float rowY = (static_cast<float>(row) - static_cast<float>(rows.size() - 1)) * 10.0f;
+                const float rowY =
+                    (static_cast<float>(row) - static_cast<float>(rows.size() - 1)) *
+                    (debug ? 8.0f + debug->lineGap : 10.0f);
 
                 const bool badge = static_cast<int>(row) == badgeRow;
                 constexpr float kBadge = 8.0f, kBadgeGap = 1.5f;
@@ -2466,9 +2482,11 @@ namespace perlin::entity {
                          0xFFFFFFFFu);
 
                 const bool joinsNext = row + 1 < rows.size() && !rows[row + 1].empty();
-                if (!text.empty() && in.nametagBackground)
+                if (!text.empty() && (debug ? debug->background != 0 : in.nametagBackground))
                     quad(bgV, bgI, left - 1.0f, rowY - 1.0f, left + width + 1.0f, rowY + (joinsNext ? 9.0f : 8.0f),
-                         0, 0, 0, 0, PackColor(glm::vec3(0.0f), 0.25f));
+                         0, 0, 0, 0, debug ? debug->background : PackColor(glm::vec3(0.0f), 0.25f));
+                if (backface && !debug->showBackfaceText)
+                    continue;
                 float pen = left + (badge ? kBadge + kBadgeGap : 0.0f);
                 for (size_t i = 0; i < text.size();) {
                     uint32_t cp = 0;
@@ -2495,12 +2513,15 @@ namespace perlin::entity {
 
                         for (int pass = 0; pass < (style.bold ? 2 : 1); pass++) {
                             const float x0 = pen + g.left + static_cast<float>(pass);
-                            if (in.nametagShadow)
+                            if (!debug && in.nametagShadow)
                                 quad(shadowV, shadowI, x0 + 1.0f, y0 + 1.0f, x0 + 1.0f + g.width, y1 + 1.0f, g.u0,
                                      g.v0, g.u1, g.v1, PackColor(g.colored ? glm::vec3(0.25f) : col * 0.25f),
                                      slantTop, slantBottom);
-                            quad(textV, textI, x0, y0, x0 + g.width, y1, g.u0, g.v0, g.u1, g.v1,
-                                 PackColor(g.colored ? glm::vec3(1.0f) : col), slantTop, slantBottom);
+                            const uint32_t tint = debug && !style.hasColor
+                                                      ? debug->color
+                                                      : PackColor(g.colored ? glm::vec3(1.0f) : col);
+                            quad(textV, textI, x0, y0, x0 + g.width, y1, g.u0, g.v0, g.u1, g.v1, tint,
+                                 slantTop, slantBottom);
                         }
                     }
                     pen += static_cast<float>(g.advance) + (style.bold ? 1.0f : 0.0f);
@@ -2535,6 +2556,11 @@ namespace perlin::entity {
                 draw.emissive = 2;
                 renderer->UiSubmit(UiLayer::WorldLate, draw);
             };
+            if (debug) {
+                submit(bgV, bgI, 0, !debug->depthTest, 1.0f);
+                submit(textV, textI, fontTexture, !debug->depthTest, 1.0f);
+                continue;
+            }
             submit(bgV, bgI, 0, true, 1.0f);
             submit(shadowV, shadowI, fontTexture, true, tag.sneaking ? 1.0f : 32.0f / 255.0f);
             submit(textV, textI, fontTexture, true, tag.sneaking ? 1.0f : 32.0f / 255.0f);
@@ -3092,6 +3118,161 @@ namespace perlin::entity {
         }
     }
 
+    void EntityRenderer::QueuePrimitiveShapes(const std::vector<Entity>& entities, const FrameIn& in) {
+        if (!in.primitiveShapes)
+            return;
+        using namespace proto2225;
+        const auto vector = [](const Vec3F& v) { return glm::dvec3(v.x, v.y, v.z); };
+        const auto finite = [](const glm::dvec3& v) {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z);
+        };
+        const auto color = [](int32_t packed) { return std::rotr(static_cast<uint32_t>(packed), 8); };
+        for (const PrimitiveShape& shape : *in.primitiveShapes) {
+            glm::dvec3 attachment(0);
+            const int64_t uid = shape.attachedToEntityId.value_or(-1);
+            if (uid != -1) {
+                const auto actor = std::ranges::find(entities, uid, &Entity::uniqueId);
+                if (actor == entities.end())
+                    continue;
+                const auto view = views.find(actor->runtimeId);
+                attachment = view == views.end() ? actor->pos : view->second->pos;
+            }
+            const glm::dvec3 at = attachment + vector(shape.location.value_or(Vec3F{}));
+            const glm::dvec3 angles = vector(shape.rotation.value_or(Vec3F{}));
+            const glm::dvec3 delta = in.camera - at;
+            const double distance = shape.maxRenderDistance.value_or(-1);
+            const float scale = shape.scale.value_or(1);
+            if (!finite(at) || !finite(angles) || !std::isfinite(scale) ||
+                (distance >= 0 && glm::dot(delta, delta) > distance * distance))
+                continue;
+            const uint32_t tint = shape.color ? color(*shape.color) : 0xFF00FF00u;
+            const glm::dmat3 rotation(attachable::EulerZYX(glm::vec3(angles)));
+            const auto transform = [&](glm::dvec3 v) { return at + rotation * (v * double(scale)); };
+            const auto line = [&](const glm::dvec3& a, const glm::dvec3& b) {
+                if (finite(a) && finite(b))
+                    lines.push_back({a, b, tint, 1, 0, false});
+            };
+            const auto edge = [&](const glm::dvec3& a, const glm::dvec3& b) {
+                line(transform(a), transform(b));
+            };
+            const auto ellipse = [&](glm::dvec3 center, glm::dvec3 a, glm::dvec3 b, int segments, auto&& emit) {
+                const auto point = [&](int i) {
+                    const double angle = 2 * std::numbers::pi * i / segments;
+                    return center + a * std::cos(angle) + b * std::sin(angle);
+                };
+                for (int i = 0; i < segments; ++i)
+                    emit(point(i), point(i + 1));
+            };
+            switch (*shape.type) {
+            case PrimitiveShapeType::Line: {
+                const auto* data = std::get_if<ShapeLine>(&shape.extraShapeData);
+                line(at, attachment + vector(data ? data->endLocation : Vec3F{}));
+                break;
+            }
+            case PrimitiveShapeType::Box: {
+                const auto* data = std::get_if<ShapeBox>(&shape.extraShapeData);
+                const glm::dvec3 bound = data ? vector(data->boxBound) : glm::dvec3(1);
+                const std::array corners{glm::dvec3(0, 0, 0), glm::dvec3(bound.x, 0, 0),
+                                         glm::dvec3(bound.x, 0, bound.z), glm::dvec3(0, 0, bound.z)};
+                const glm::dvec3 height(0, bound.y, 0);
+                for (size_t i = 0; i < corners.size(); ++i) {
+                    const glm::dvec3& a = corners[i];
+                    const glm::dvec3& b = corners[(i + 1) % corners.size()];
+                    edge(a, b);
+                    edge(a + height, b + height);
+                    edge(a, a + height);
+                }
+                break;
+            }
+            case PrimitiveShapeType::Circle:
+            case PrimitiveShapeType::Sphere:
+            case PrimitiveShapeType::Ellipsoid: {
+                const auto* sphere = std::get_if<ShapeSphere>(&shape.extraShapeData);
+                const auto* ellipsoid = std::get_if<ShapeEllipsoid>(&shape.extraShapeData);
+                const glm::dvec3 radii = ellipsoid ? vector(ellipsoid->radii) : glm::dvec3(1);
+                const int segments = ellipsoid ? ellipsoid->segmentsPerAxis : sphere ? sphere->segmentCount : 20;
+                const glm::dvec3 x(radii.x, 0, 0), y(0, radii.y, 0), z(0, 0, radii.z);
+                ellipse({}, x, z, segments, edge);
+                if (*shape.type != PrimitiveShapeType::Circle) {
+                    ellipse({}, x, y, segments, edge);
+                    ellipse({}, z, y, segments, edge);
+                }
+                break;
+            }
+            case PrimitiveShapeType::Text: {
+                const auto* data = std::get_if<ShapeText>(&shape.extraShapeData);
+                if (!data || data->text.empty() || !std::isfinite(data->lineGapHeight))
+                    break;
+                Tag tag;
+                tag.text = data->text;
+                tag.at = at;
+                tag.debug = Tag::DebugText{tint, data->backgroundColor ? color(*data->backgroundColor) : 0x80000000u,
+                                           scale, data->lineGapHeight,
+                                           data->useRotation ? std::optional{glm::vec3(angles)} : std::nullopt,
+                                           data->depthTest, data->showBackface, data->showBackfaceText};
+                tags.push_back(std::move(tag));
+                break;
+            }
+            case PrimitiveShapeType::Arrow: {
+                const auto* data = std::get_if<ShapeArrow>(&shape.extraShapeData);
+                const glm::dvec3 end = attachment + vector(data ? data->endLocation.value_or(Vec3F{}) : Vec3F{});
+                line(at, end);
+                const double length = glm::length(end - at);
+                if (!std::isfinite(length) || length == 0)
+                    break;
+                const glm::dvec3 axis = (end - at) / length;
+                const glm::dvec3 other = std::abs(axis.y) < 0.99 ? glm::dvec3(0, 1, 0) : glm::dvec3(1, 0, 0);
+                const double radius = (data ? data->arrowHeadRadius.value_or(0.5f) : 0.5f) * scale;
+                const double head = (data ? data->arrowHeadLength.value_or(1.0f) : 1.0f) * scale;
+                const glm::dvec3 a = glm::normalize(glm::cross(axis, other)) * radius;
+                const glm::dvec3 b = glm::cross(axis, a);
+                ellipse(end - axis * head, a, b, data ? data->segmentCount.value_or(4) : 4,
+                        [&](const glm::dvec3& p, const glm::dvec3& q) {
+                            line(p, q);
+                            line(p, end);
+                        });
+                break;
+            }
+            case PrimitiveShapeType::Cylinder:
+            case PrimitiveShapeType::Cone: {
+                const auto* cylinder = std::get_if<ShapeCylinder>(&shape.extraShapeData);
+                const auto* cone = std::get_if<ShapeCone>(&shape.extraShapeData);
+                const bool isCone = *shape.type == PrimitiveShapeType::Cone;
+                const glm::dvec2 base = cylinder ? glm::dvec2(cylinder->radiusX.x, cylinder->radiusZ.x)
+                                                : cone ? glm::dvec2(cone->radii.x, cone->radii.z) : glm::dvec2(1);
+                const glm::dvec2 cap = cylinder ? glm::dvec2(cylinder->radiusX.z, cylinder->radiusZ.z)
+                                               : glm::dvec2(isCone ? 0 : 1);
+                const double height = cylinder ? cylinder->height : cone ? cone->height : 1;
+                const int segments = cylinder ? cylinder->segmentCount : cone ? cone->segmentCount : 20;
+                const auto ring = [&](glm::dvec2 radius, double y, int i) {
+                    const double a = 2 * std::numbers::pi * i / segments;
+                    return glm::dvec3(radius.x * std::cos(a), y, radius.y * std::sin(a));
+                };
+                for (int i = 0; i < segments; ++i) {
+                    const auto a = ring(base, 0, i), b = ring(cap, height, i);
+                    edge(a, ring(base, 0, i + 1));
+                    if (!isCone)
+                        edge(b, ring(cap, height, i + 1));
+                    edge(a, b);
+                }
+                break;
+            }
+            case PrimitiveShapeType::Pyramid: {
+                const auto* data = std::get_if<ShapePyramid>(&shape.extraShapeData);
+                const double x = (data ? data->width : 1) * 0.5;
+                const double z = data ? data->depth.value_or(data->width) * 0.5 : x;
+                const std::array corners{glm::dvec3(-x, 0, -z), glm::dvec3(x, 0, -z), glm::dvec3(x, 0, z),
+                                         glm::dvec3(-x, 0, z)};
+                for (size_t i = 0; i < corners.size(); ++i) {
+                    edge(corners[i], corners[(i + 1) % corners.size()]);
+                    edge(corners[i], {0, data ? data->height : 1, 0});
+                }
+                break;
+            }
+            }
+        }
+    }
+
     void EntityRenderer::Render(const std::vector<Entity>& entities, const FrameIn& in) {
         if (!BeginFrame())
             return;
@@ -3100,6 +3281,7 @@ namespace perlin::entity {
         shadowOnlyPass = false;
         ReportProfile();
         DrawParticles(in);
+        QueuePrimitiveShapes(entities, in);
         DrawNametags(in);
         for (auto it = views.begin(); it != views.end();)
             it = in.time - it->second->lastSeen > 5.0 ? views.erase(it) : std::next(it);
@@ -3225,7 +3407,7 @@ namespace perlin::entity {
             if (li == outlineLineStart)
                 outlineFirstPiece = pieces.size();
             const double len = glm::length(l.b - l.a);
-            const int n = len > 8.0 ? static_cast<int>(std::ceil(len / 8.0)) : 1;
+            const int n = l.subdivide && len > 8.0 ? static_cast<int>(std::ceil(len / 8.0)) : 1;
             const uint32_t endColour = l.colourEnd ? l.colourEnd : l.colour;
             for (int i = 0; i < n; i++) {
                 const double t0 = static_cast<double>(i) / n, t1 = static_cast<double>(i + 1) / n;

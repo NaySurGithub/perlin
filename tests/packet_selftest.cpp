@@ -174,9 +174,57 @@ static void SharedDefaultSwitch() {
     CHECK(!net::EncodeChecked(absent, encoded));
 }
 
+static void PrimitiveShapes() {
+    const std::vector<uint8_t> body{
+        3,
+        // Line 128 with color bytes in network order and a required end point.
+        0x80, 1, 1, 0, 0, 0, 0, 0, 0, 1, 0x33, 0x22, 0x11, 0xFF, 0, 0, 4,
+        0, 0, 0x80, 0x3F, 0, 0, 0, 0x40, 0, 0, 0x40, 0x40,
+        // Text has an independent data variant and a new float after its optional background.
+        129, 1, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 'A', 1, 0, 0, 0, 0xC0, 0x3F, 1, 0, 1,
+        // No shape type removes line 128. The Last variant is still present.
+        0x80, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+    };
+    PrimitiveShapesPacket packet;
+    CHECK(Decode(body, packet) && packet.shapes.size() == 3);
+    if (packet.shapes.size() == 3) {
+        const auto& line = packet.shapes[0];
+        CHECK(line.networkId == 128 && line.type == PrimitiveShapeType::Line &&
+              line.color == 0x332211FF && line.shapeDataType == PrimitiveShapeShapeDataType::Line);
+        const auto* endpoint = std::get_if<ShapeLine>(&line.extraShapeData);
+        CHECK(endpoint && endpoint->endLocation.x == 1 && endpoint->endLocation.y == 2 &&
+              endpoint->endLocation.z == 3);
+        const auto* text = std::get_if<ShapeText>(&packet.shapes[1].extraShapeData);
+        CHECK(text && text->text == "A" && text->lineGapHeight == 1.5f && text->useRotation &&
+              text->depthTest && !text->showBackface && text->showBackfaceText);
+        CHECK(packet.shapes[2].networkId == 128 && !packet.shapes[2].type &&
+              std::holds_alternative<std::monostate>(packet.shapes[2].extraShapeData));
+        CHECK(net::Encode(packet) == body);
+    }
+    for (int protocol : {975, 1001, 2168, 2193}) {
+        const net::context::ScopedSettings context({protocol, -1});
+        std::vector<uint8_t> legacy{1, 1, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 'A', 1, 0};
+        if (protocol == 975) {
+            const std::vector<uint8_t> optionalFlags{1, 1, 1, 1, 1, 1};
+            legacy.insert(legacy.end(), optionalFlags.begin(), optionalFlags.end());
+        } else {
+            legacy.insert(legacy.end(), {1, 1, 1});
+        }
+        PrimitiveShapesPacket legacyPacket;
+        CHECK(Decode(legacy, legacyPacket) && legacyPacket.shapes.size() == 1);
+        if (legacyPacket.shapes.size() == 1) {
+            const auto* text = std::get_if<ShapeText>(&legacyPacket.shapes[0].extraShapeData);
+            CHECK(text && text->text == "A" && text->lineGapHeight == 0 && text->depthTest &&
+                  text->showBackface && text->showBackfaceText);
+            CHECK(net::Encode(legacyPacket) == legacy);
+        }
+    }
+}
+
 int main() {
     GameTestRequest();
     UpdateBlockSynced();
+    PrimitiveShapes();
     LegacyRequestSwitch();
     SharedDefaultSwitch();
     {

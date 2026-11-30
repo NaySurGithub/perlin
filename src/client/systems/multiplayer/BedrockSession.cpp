@@ -890,6 +890,7 @@ namespace perlin {
             transferThread.join();
         state = State::Disconnected;
         ResetBlobRequests();
+        ResetPrimitiveShapes();
         if (net)
             net->Disconnect();
         compressEnabled = false;
@@ -1442,6 +1443,7 @@ namespace perlin {
         }
         ResetWorldForDimension();
         ResetBlobRequests();
+        ResetPrimitiveShapes();
         compressEnabled = false;
         cacheStatusSent = false;
         packsCompletedSent = false;

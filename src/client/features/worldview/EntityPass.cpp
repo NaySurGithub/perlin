@@ -54,6 +54,8 @@ namespace perlin::worldview {
             entities.push_back(BuildSelfEntity(f));
         FilterEntitiesForReplay(entities);
         entity::EntityRenderer::FrameIn ein = BuildEntityFrameIn(f, firstPerson);
+        const auto primitiveShapes = live ? live->VisiblePrimitiveShapes() : std::vector<proto::PrimitiveShape>{};
+        ein.primitiveShapes = &primitiveShapes;
         AttachBlockCracks(f, ein);
         AttachEntityLighting(f, entityLevel, ein);
         TickParticles(f, entityLevel, ein, entities);
@@ -124,6 +126,7 @@ namespace perlin::worldview {
         auto& fpSelf = f.fpSelf;
         entity::Entity self;
         self.runtimeId = 0xFFFFFFFFFFFF0001ull;
+        self.uniqueId = live ? live->SelfUid() : 0;
         self.type = "minecraft:player";
         self.isPlayer = self.isSelf = true;
         if (live && live->Invisible())

@@ -7097,7 +7097,7 @@
           "name": "color",
           "type": [
             "option",
-            "li32"
+            "i32"
           ]
         },
         {
@@ -7115,18 +7115,34 @@
           ]
         },
         {
+          "name": "shape_data_type",
+          "type": [
+            "mapper",
+            {
+              "type": "varint",
+              "mappings": {
+                "0": "last",
+                "1": "arrow",
+                "2": "text",
+                "3": "box",
+                "4": "line",
+                "5": "sphere"
+              }
+            }
+          ]
+        },
+        {
           "name": "extra_shape_data",
           "type": [
             "switch",
             {
-              "compareTo": "type",
+              "compareTo": "shape_data_type",
               "fields": {
-                "line": "ShapeLine",
-                "box": "ShapeBox",
-                "sphere": "ShapeSphere",
-                "circle": "ShapeCircle",
+                "arrow": "ShapeArrow",
                 "text": "ShapeText",
-                "arrow": "ShapeArrow"
+                "box": "ShapeBox",
+                "line": "ShapeLine",
+                "sphere": "ShapeSphere"
               },
               "default": "void"
             }
@@ -7157,22 +7173,7 @@
       [
         {
           "name": "segment_count",
-          "type": [
-            "option",
-            "u8"
-          ]
-        }
-      ]
-    ],
-    "ShapeCircle": [
-      "container",
-      [
-        {
-          "name": "segment_count",
-          "type": [
-            "option",
-            "u8"
-          ]
+          "type": "u8"
         }
       ]
     ],
@@ -7194,7 +7195,7 @@
           "name": "background_color",
           "type": [
             "option",
-            "li32"
+            "i32"
           ]
         },
         {
@@ -7225,15 +7226,31 @@
       [
         {
           "name": "end_location",
-          "type": "vec3f"
+          "type": [
+            "option",
+            "vec3f"
+          ]
         },
         {
           "name": "arrow_head_length",
-          "type": "lf32"
+          "type": [
+            "option",
+            "lf32"
+          ]
         },
         {
           "name": "arrow_head_radius",
-          "type": "lf32"
+          "type": [
+            "option",
+            "lf32"
+          ]
+        },
+        {
+          "name": "segment_count",
+          "type": [
+            "option",
+            "u8"
+          ]
         }
       ]
     ],

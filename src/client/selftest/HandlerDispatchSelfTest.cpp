@@ -26,6 +26,60 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void PrimitiveShapeLifecycle() {
+        using namespace perlin;
+        BedrockSession session;
+        unsigned sends = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++sends; });
+        proto::PrimitiveShapesPacket packet;
+        auto& line = packet.shapes.emplace_back();
+        line.networkId = 128;
+        line.type = proto::PrimitiveShapeType::Line;
+        line.location = proto::Vec3F{1, 2, 3};
+        line.totalTimeLeft = 1.0f;
+        line.shapeDataType = proto::PrimitiveShapeShapeDataType::Line;
+        line.extraShapeData = proto::ShapeLine{{4, 5, 6}};
+        Inject(session, packet);
+        Check(session.VisiblePrimitiveShapes().empty(), "PrimitiveShapes awaits an active local player");
+
+        SimClock::EnterVirtual();
+        session.BeginReplayMode("primitive-shapes", 7, kBedrockProtocol);
+        Inject(session, packet);
+        auto visible = session.VisiblePrimitiveShapes();
+        Check(visible.size() == 1 && visible[0].location && visible[0].location->x == 1 &&
+                  std::get_if<proto::ShapeLine>(&visible[0].extraShapeData),
+              "PrimitiveShapes inserts a new visible shape with its independent data");
+        auto& delta = packet.shapes.front();
+        delta.location.reset();
+        delta.totalTimeLeft.reset();
+        delta.type = proto::PrimitiveShapeType::Box;
+        delta.shapeDataType = proto::PrimitiveShapeShapeDataType::Box;
+        delta.extraShapeData = proto::ShapeBox{{7, 8, 9}};
+        delta.scale = 2.0f;
+        SimClock::Advance(250);
+        Inject(session, packet);
+        visible = session.VisiblePrimitiveShapes();
+        Check(visible.size() == 1 && visible[0].type == proto::PrimitiveShapeType::Line &&
+                  visible[0].location && visible[0].location->x == 1 && visible[0].scale == 2 &&
+                  std::get_if<proto::ShapeLine>(&visible[0].extraShapeData),
+              "PrimitiveShapes patches optional fields while retaining the original type and matching data");
+        SimClock::Advance(751);
+        Check(session.VisiblePrimitiveShapes().empty(), "PrimitiveShapes expires a timed shape after a partial update");
+
+        delta.totalTimeLeft = 0;
+        delta.dimensionId = 1;
+        Inject(session, packet);
+        Check(session.VisiblePrimitiveShapes().empty(), "PrimitiveShapes hides a shape in another dimension");
+        delta.dimensionId = 0;
+        Inject(session, packet);
+        Check(session.VisiblePrimitiveShapes().size() == 1, "PrimitiveShapes updates the dimension of a stored shape");
+        delta = proto::PrimitiveShape{.networkId = 128};
+        Inject(session, packet);
+        Check(session.VisiblePrimitiveShapes().empty() && sends == 0,
+              "PrimitiveShapes removes an existing ID with an absent type and emits no reply");
+        SimClock::ExitVirtual();
+    }
+
     void AddPlayerSpawn() {
         using namespace perlin;
         BedrockSession session;
@@ -804,6 +858,7 @@ namespace {
 namespace perlin::selftest {
 int HandlerDispatch() {
     AddPlayerSpawn();
+    PrimitiveShapeLifecycle();
     RemoveActorRiders();
     MoveActorDelta();
     {

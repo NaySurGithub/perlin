@@ -4,6 +4,7 @@
 #include "client/systems/multiplayer/NbtJson.hpp"
 #include "util/Env.hpp"
 #include "util/Log.hpp"
+#include "util/SimClock.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -13,6 +14,47 @@ namespace perlin {
     using namespace proto;
 
     namespace {
+        constexpr std::array kPrimitiveShapeDataTypes{
+            PrimitiveShapeShapeDataType::Line, PrimitiveShapeShapeDataType::Box,
+            PrimitiveShapeShapeDataType::Sphere, PrimitiveShapeShapeDataType::Sphere,
+            PrimitiveShapeShapeDataType::Text, PrimitiveShapeShapeDataType::Arrow,
+            PrimitiveShapeShapeDataType::Cylinder, PrimitiveShapeShapeDataType::Pyramid,
+            PrimitiveShapeShapeDataType::Ellipsoid, PrimitiveShapeShapeDataType::Cone};
+
+        double PrimitiveShapeTime() {
+            return std::chrono::duration<double>(SimClock::Now().time_since_epoch()).count();
+        }
+
+        void PatchPrimitiveShape(PrimitiveShape& shape, const PrimitiveShape& update) {
+            auto patch = [](auto& value, const auto& next) {
+                if (next)
+                    value = next;
+            };
+            patch(shape.location, update.location);
+            patch(shape.scale, update.scale);
+            patch(shape.rotation, update.rotation);
+            patch(shape.totalTimeLeft, update.totalTimeLeft);
+            patch(shape.maxRenderDistance, update.maxRenderDistance);
+            patch(shape.color, update.color);
+            patch(shape.dimensionId, update.dimensionId);
+            patch(shape.attachedToEntityId, update.attachedToEntityId);
+            if (update.shapeDataType != kPrimitiveShapeDataTypes[static_cast<size_t>(*shape.type)])
+                return;
+            if (const auto* arrow = std::get_if<ShapeArrow>(&update.extraShapeData)) {
+                ShapeArrow retained;
+                if (auto* previous = std::get_if<ShapeArrow>(&shape.extraShapeData))
+                    retained = *previous;
+                patch(retained.endLocation, arrow->endLocation);
+                patch(retained.arrowHeadLength, arrow->arrowHeadLength);
+                patch(retained.arrowHeadRadius, arrow->arrowHeadRadius);
+                patch(retained.segmentCount, arrow->segmentCount);
+                shape.extraShapeData = retained;
+            } else {
+                shape.extraShapeData = update.extraShapeData;
+            }
+            shape.shapeDataType = update.shapeDataType;
+        }
+
         void PutVarint(std::vector<uint8_t>& o, uint32_t v) {
             while (v >= 0x80) {
                 o.push_back(static_cast<uint8_t>(v | 0x80));
@@ -105,6 +147,27 @@ namespace perlin {
             return fallback;
         const auto value = windowData.find(property);
         return value == windowData.end() ? fallback : value->second;
+    }
+
+    void BedrockSession::ResetPrimitiveShapes() {
+        std::lock_guard lock(worldExtraMutex);
+        primitiveShapes.clear();
+    }
+
+    std::vector<PrimitiveShape> BedrockSession::VisiblePrimitiveShapes() {
+        std::lock_guard lock(worldExtraMutex);
+        const double now = PrimitiveShapeTime();
+        std::erase_if(primitiveShapes, [now](const auto& entry) {
+            return entry.expiresAt != 0 && now >= entry.expiresAt;
+        });
+        std::vector<PrimitiveShape> visible;
+        const int dimension = DimensionId();
+        for (const auto& entry : primitiveShapes) {
+            const int shapeDimension = entry.shape.dimensionId.value_or(3);
+            if (shapeDimension == 3 || shapeDimension == dimension)
+                visible.push_back(entry.shape);
+        }
+        return visible;
     }
 
     bool BedrockSession::TakeNpcDialogue(NpcDialogueView& out) {
@@ -383,6 +446,36 @@ namespace perlin {
                     }
                     m.revision++;
                 }
+            }
+        });
+
+        On<PrimitiveShapesPacket>([this](const PrimitiveShapesPacket& p) {
+            if (state != State::InGame || runtimeId == 0)
+                return;
+            std::lock_guard lock(worldExtraMutex);
+            const double now = PrimitiveShapeTime();
+            std::erase_if(primitiveShapes, [now](const auto& entry) {
+                return entry.expiresAt != 0 && now >= entry.expiresAt;
+            });
+            for (const PrimitiveShape& update : p.shapes) {
+                auto entry = std::ranges::find_if(primitiveShapes, [&](const auto& shape) {
+                    return shape.shape.networkId == update.networkId;
+                });
+                if (!update.type) {
+                    if (entry != primitiveShapes.end())
+                        primitiveShapes.erase(entry);
+                    continue;
+                }
+                if (entry == primitiveShapes.end()) {
+                    if (static_cast<size_t>(*update.type) >= kPrimitiveShapeDataTypes.size())
+                        continue;
+                    entry = primitiveShapes.emplace(primitiveShapes.end());
+                    entry->shape.networkId = update.networkId;
+                    entry->shape.type = update.type;
+                }
+                PatchPrimitiveShape(entry->shape, update);
+                if (update.totalTimeLeft && std::isfinite(*update.totalTimeLeft))
+                    entry->expiresAt = *update.totalTimeLeft == 0 ? 0 : now + *update.totalTimeLeft;
             }
         });
 
@@ -1334,7 +1427,7 @@ namespace perlin {
                    SimulationTypePacket, SpawnExperienceOrbPacket, UpdateBlockPropertiesPacket,
                    UpdateEquipmentPacket, ClientboundTextureShiftPacket,
                    SetMovementAuthorityPacket,
-                   GraphicsOverrideParameterPacket, PrimitiveShapesPacket, ServerScriptDebugDrawerPacket,
+                   GraphicsOverrideParameterPacket, ServerScriptDebugDrawerPacket,
                    ClientboundAttributeLayerSyncPacket, ClientboundPlayAudioContentPacket,
                    CameraAimAssistPacket, CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
     }

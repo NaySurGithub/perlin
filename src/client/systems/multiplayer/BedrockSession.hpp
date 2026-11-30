@@ -639,6 +639,7 @@ namespace perlin {
             vibrantVisualsDisabled = false;
             ResetWorldTime();
             ResetEntityPropertyOverrides();
+            ResetPrimitiveShapes();
             haveWorldSpawn = false;
             cameraEffects.Reset();
             ResetScreenTextureAnimations();
@@ -1063,6 +1064,7 @@ namespace perlin {
         bool TakeNpcDialogue(NpcDialogueView& out);
         bool TakeTrade(TradeView& out);
         std::optional<MapView> Map(int64_t id) const;
+        std::vector<proto::PrimitiveShape> VisiblePrimitiveShapes();
         Level& NetLevel() { return netLevel; }
         BlockEntityStore& BlockEntities() { return blockEntities; }
         const BlockEntityStore& BlockEntities() const { return blockEntities; }
@@ -1109,6 +1111,12 @@ namespace perlin {
         std::unordered_map<int64_t, std::map<uint32_t, std::variant<int32_t, float>>> entityPropertyOverrides;
         CameraEffects cameraEffects;
         mutable std::mutex worldExtraMutex;
+        struct TimedPrimitiveShape {
+            proto::PrimitiveShape shape;
+            double expiresAt = 0;
+        };
+        std::vector<TimedPrimitiveShape> primitiveShapes;
+        void ResetPrimitiveShapes();
         std::deque<SignEditRequest> signRequests;
         std::map<uint32_t, SignEditRequest> signForms;
         uint32_t signFormSerial = 0;

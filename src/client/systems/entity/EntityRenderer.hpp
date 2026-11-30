@@ -16,6 +16,10 @@
 #include <utility>
 #include <vector>
 
+namespace perlin::proto2225 {
+    struct PrimitiveShape;
+}
+
 namespace perlin {
     class HandRenderer;
 }
@@ -84,6 +88,7 @@ namespace perlin::entity {
                 float width = 1.0f;
             };
             const std::vector<ModLine>* modLines = nullptr;
+            const std::vector<proto2225::PrimitiveShape>* primitiveShapes = nullptr;
             struct ModBone {
                 std::string bone;
                 bool replace = false;
@@ -248,9 +253,21 @@ namespace perlin::entity {
             glm::dvec3 at;
             bool sneaking = false;
             std::string badgeName;
+            struct DebugText {
+                uint32_t color;
+                uint32_t background;
+                float scale;
+                float lineGap;
+                std::optional<glm::vec3> rotation;
+                bool depthTest;
+                bool showBackface;
+                bool showBackfaceText;
+            };
+            std::optional<DebugText> debug;
         };
         std::vector<Tag> tags;
         void DrawNametags(const FrameIn& in);
+        void QueuePrimitiveShapes(const std::vector<Entity>& entities, const FrameIn& in);
         uint32_t TextureByPath(const std::string& path);
         void DrawPainting(const Entity& e, const FrameIn& in);
         void DrawParticles(const FrameIn& in);
@@ -285,6 +302,7 @@ namespace perlin::entity {
             uint32_t colour;
             float width = 1.0f;
             uint32_t colourEnd = 0;
+            bool subdivide = true;
         };
         std::vector<Line> lines;
         void AddBox(const glm::dvec3& lo, const glm::dvec3& hi, uint32_t colour, float width = 1.0f);
