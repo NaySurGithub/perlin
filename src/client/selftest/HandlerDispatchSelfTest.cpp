@@ -1015,6 +1015,78 @@ int HandlerDispatch() {
     }
 
     {
+        constexpr uint64_t overworld = 0x63d7ede73c38f916ULL;
+        constexpr uint64_t custom = 7;
+        constexpr uint64_t unknown = 9;
+        constexpr auto packetId = proto::SyncWorldClocksPacket::kId;
+        using Payload = proto::SyncWorldClocksPacketPayloadType;
+        BedrockSession session;
+        session.BeginReplayMode("world-clock-registry", 0, kBedrockProtocol);
+        const auto& clocks = MovementProtocolTestAccess::WorldClocks(session);
+        const std::vector<uint8_t> initializeCustom{
+            1, 1, 7, 19, 'm', 'i', 'n', 'e', 'c', 'r', 'a', 'f', 't', ':',
+            'o', 'v', 'e', 'r', 'w', 'o', 'r', 'l', 'd',
+            0x0a, 1, 1, 0x80, 1, 1, 'm', 0x0e, 0,
+        };
+        session.InjectIncoming(packetId, initializeCustom);
+        Check(clocks.empty(), "clock registry ignores packets before StartGame");
+
+        SimClock::EnterVirtual();
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.currentTick = 800;
+        Inject(session, start);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        double ticks = 0;
+        Check(clocks.size() == 1 && clocks.at(overworld).markers.size() == 6,
+              "StartGame installs the built-in Overworld clock and periodic markers");
+        session.InjectIncoming(packetId, initializeCustom);
+        Check(clocks.contains(custom) && clocks.at(custom).time == 5 && clocks.at(custom).paused &&
+                  clocks.at(custom).markers.contains(128) &&
+                  !clocks.at(custom).markers.at(128).period && session.GetWorldTicks(ticks) && ticks == 800,
+              "registry initialization preserves exact clock IDs and nonperiodic markers");
+        session.InjectIncoming(packetId, {0, 2, 7, 0x16, 0, 9, 0x18, 1});
+        Check(clocks.at(custom).time == 11 && !clocks.at(custom).paused && !clocks.contains(unknown),
+              "state synchronization only affects previously registered clocks");
+        session.InjectIncoming(packetId, {2, 7, 1, 0x80, 1, 1, 'n', 0x12, 1, 0xc0, 0x5d, 0, 0});
+        session.InjectIncoming(packetId, {2, 9, 1, 0x80, 1, 1, 'n', 0x12, 1, 0xc0, 0x5d, 0, 0});
+        Check(clocks.at(custom).markers.size() == 1 && clocks.at(custom).markers.at(128).name == "n" &&
+                  clocks.at(custom).markers.at(128).time == 9 && clocks.at(custom).markers.at(128).period == 24000 &&
+                  !clocks.contains(unknown),
+              "marker addition replaces the same ID on a known clock and preserves the optional period");
+        session.InjectIncoming(packetId, {3, 7, 2, 0x80, 1, 8});
+        Check(clocks.at(custom).markers.empty(), "marker removal ignores unknown IDs and erases the named ID");
+
+        proto::SyncWorldClocksPacket packet;
+        packet.payloadType = Payload::SyncState;
+        packet.syncStates = {{overworld, 100, false}};
+        Inject(session, packet);
+        SimClock::Advance(25);
+        Inject(session, packet);
+        Check(session.GetWorldTicks(ticks) && ticks == 100.5, "an unchanged clock update keeps elapsed time");
+        packet.syncStates[0].paused = true;
+        Inject(session, packet);
+        SimClock::Advance(100);
+        Check(session.GetWorldTicks(ticks) && ticks == 100, "a clock pause applies even when its time is unchanged");
+
+        packet = {};
+        packet.payloadType = Payload::InitializeRegistry;
+        packet.clocks = {{overworld, "minecraft:overworld", -1, true, {}}};
+        Inject(session, packet);
+        int64_t day = 0;
+        int tickOfDay = 0;
+        Check(clocks.contains(custom) && clocks.at(overworld).markers.empty() &&
+                  session.GetWorldTime(day, tickOfDay) && day == -1 && tickOfDay == 23999,
+              "reinitializing an existing clock replaces that clock and accepts signed time");
+        Check(replies == 0, "clock packets send no reply");
+        session.SetSentTap({});
+        session.BeginReplayMode("new-clock-registry", 0, kBedrockProtocol);
+        Check(clocks.empty() && !session.GetWorldTicks(ticks), "a new world discards the previous clock registry");
+        SimClock::ExitVirtual();
+    }
+
+    {
         BedrockSession session;
         session.BeginReplayMode("transfer-reload", 7, kBedrockProtocol);
         session.SetPose(10, 70, -8, 0, 0);

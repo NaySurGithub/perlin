@@ -1073,7 +1073,8 @@ namespace perlin {
                 bool known;
                 {
                     std::lock_guard<std::mutex> lk(timeMutex);
-                    known = timeTotal >= 0;
+                    const auto clock = worldClocks.find(kOverworldClockId);
+                    known = clock != worldClocks.end() && clock->second.time.has_value();
                 }
                 Log("net", "5s: {} packets (last id {} {}), state={}, time {}, chunks={}",
                     (n - diagPrevPackets), diagLastId.load(), PacketName(diagLastId),
@@ -2976,76 +2977,87 @@ namespace perlin {
 
     void BedrockSession::ResetWorldTime() {
         std::lock_guard lock(timeMutex);
-        timeReady = false;
         pendingWorldTime.reset();
-        timeTotal = -1;
-        clockPaused = false;
+        worldClocks.clear();
         dayCycleRunning = true;
-        timeAt = {};
     }
 
     void BedrockSession::StartWorldTime(int64_t fallback) {
         std::lock_guard lock(timeMutex);
-        timeReady = true;
+        auto [registered, inserted] = worldClocks.try_emplace(kOverworldClockId);
+        auto& overworld = registered->second;
+        if (inserted) {
+            overworld.name = "minecraft:overworld";
+            // The built-in markers use FNV-1 hashes of their names.
+            for (const auto& marker : std::array{
+                     proto::TimeMarkerData{0xbd4747aefff1ba42ULL, "minecraft:day", 1000, 24000},
+                     proto::TimeMarkerData{0x5ec00c5ccb0d5ba2ULL, "minecraft:noon", 6000, 24000},
+                     proto::TimeMarkerData{0xe7453cee69318656ULL, "minecraft:sunset", 12000, 24000},
+                     proto::TimeMarkerData{0x44439fad27589b66ULL, "minecraft:night", 13000, 24000},
+                     proto::TimeMarkerData{0x9c4afb7a67c96f60ULL, "minecraft:midnight", 18000, 24000},
+                     proto::TimeMarkerData{0x2470c11cbb087d2dULL, "minecraft:sunrise", 23000, 24000},
+                 })
+                overworld.markers.emplace(marker.id, marker);
+        }
         if (const auto pending = std::exchange(pendingWorldTime, std::nullopt))
             UpdateWorldTimeLocked(*pending);
-        else if (timeTotal < 0 && fallback > 0)
+        else if (!overworld.time && fallback > 0)
             UpdateWorldTimeLocked(fallback);
     }
 
     void BedrockSession::NoteTime(int64_t time) {
         std::lock_guard lock(timeMutex);
-        if (timeReady)
+        if (worldClocks.contains(kOverworldClockId))
             UpdateWorldTimeLocked(time);
         else
             pendingWorldTime = time;
     }
 
     void BedrockSession::UpdateWorldTimeLocked(int64_t time) {
-        timeTotal = time >= 0 ? time : ((time % 24000) + 24000) % 24000;
-        timeAt = SimClock::Now();
+        auto& clock = worldClocks.at(kOverworldClockId);
+        clock.time = time >= 0 ? time : ((time % 24000) + 24000) % 24000;
+        clock.updatedAt = SimClock::Now();
     }
 
-    void BedrockSession::NoteClock(int64_t time, bool paused) {
-        std::lock_guard<std::mutex> lk(timeMutex);
-        timeTotal = time;
-        clockPaused = paused;
-        timeAt = SimClock::Now();
+    double BedrockSession::ElapsedClockTicksLocked(const WorldClock& clock,
+                                                   std::chrono::steady_clock::time_point now) const {
+        if (!clock.time || clock.paused || !dayCycleRunning)
+            return 0.0;
+        return std::chrono::duration<double, std::milli>(now - clock.updatedAt).count() / 50.0;
     }
 
     void BedrockSession::SetDayCycle(bool running) {
-        std::lock_guard<std::mutex> lk(timeMutex);
+        std::lock_guard lock(timeMutex);
         if (dayCycleRunning == running)
             return;
         const auto now = SimClock::Now();
-        if (timeTotal >= 0 && dayCycleRunning && !clockPaused && timeAt.time_since_epoch().count() != 0)
-            timeTotal += std::chrono::duration_cast<std::chrono::milliseconds>(now - timeAt).count() / 50;
-        timeAt = now;
+        for (auto& [id, clock] : worldClocks) {
+            if (clock.time)
+                *clock.time += static_cast<int64_t>(ElapsedClockTicksLocked(clock, now));
+            clock.updatedAt = now;
+        }
         dayCycleRunning = running;
     }
 
     bool BedrockSession::GetWorldTicks(double& outTicks) const {
-        std::lock_guard<std::mutex> lk(timeMutex);
-        if (timeTotal < 0)
+        std::lock_guard lock(timeMutex);
+        const auto clock = worldClocks.find(kOverworldClockId);
+        if (clock == worldClocks.end() || !clock->second.time)
             return false;
-        double advance = 0.0;
-        if (dayCycleRunning && !clockPaused && timeAt.time_since_epoch().count() != 0)
-            advance = std::chrono::duration<double, std::milli>(SimClock::Now() - timeAt).count() / 50.0;
-        outTicks = static_cast<double>(timeTotal) + advance;
+        outTicks = static_cast<double>(*clock->second.time) +
+                   ElapsedClockTicksLocked(clock->second, SimClock::Now());
         return true;
     }
 
     bool BedrockSession::GetWorldTime(int64_t& outDay, int& outTicksOfDay) const {
-        std::lock_guard<std::mutex> lk(timeMutex);
-        if (timeTotal < 0)
+        std::lock_guard lock(timeMutex);
+        const auto clock = worldClocks.find(kOverworldClockId);
+        if (clock == worldClocks.end() || !clock->second.time)
             return false;
-        int64_t adv =
-            dayCycleRunning && !clockPaused
-                ? std::chrono::duration_cast<std::chrono::milliseconds>(SimClock::Now() - timeAt).count() / 50
-                : 0;
-        int64_t total = timeTotal + adv;
-        outDay = total / 24000;
-        outTicksOfDay = static_cast<int>(total % 24000);
+        const int64_t total = *clock->second.time +
+                              static_cast<int64_t>(ElapsedClockTicksLocked(clock->second, SimClock::Now()));
+        outTicksOfDay = static_cast<int>(((total % 24000) + 24000) % 24000);
+        outDay = (total - outTicksOfDay) / 24000;
         return true;
     }
 

@@ -17,6 +17,7 @@ namespace perlin {
         static void HandleBatch(BedrockSession& session, const std::vector<uint8_t>& bytes) {
             session.HandleBatch(bytes);
         }
+        static const auto& WorldClocks(const BedrockSession& session) { return session.worldClocks; }
         static void SetUniqueId(BedrockSession& session, int64_t id) { session.uniqueId = id; }
         static void SetFlying(LocalPlayer& player, bool flying) { player.flying = flying; }
         static void ResetPlayerState(BedrockSession& session) { session.ResetPlayerState(); }
