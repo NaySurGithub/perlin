@@ -102,6 +102,33 @@ namespace perlin::selftest {
         }
 
         {
+            BedrockSession lesson;
+            lesson.BeginReplayMode("retail-lesson", 7, kBedrockProtocol);
+            const uint32_t id = proto::LessonProgressPacket::kId;
+            unsigned replies = 0;
+            lesson.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+            lesson.InjectIncoming(id, {0, 0, 3, 'l', 'a', 'b'});
+            t.Check(!lesson.World().known && replies == 0, "lesson progress has no retail effect before world setup");
+
+            proto::StartGamePacket start;
+            start.runtimeEntityId = 7;
+            start.playerPosition = {0, 64, 0};
+            lesson.InjectIncoming(start.kId, net::Encode(start));
+            replies = 0;
+            for (const std::vector<uint8_t>& body : {std::vector<uint8_t>{0, 0, 3, 'l', 'a', 'b'},
+                                                    {2, 0xd8, 4, 3, 'l', 'a', 'b'},
+                                                    {4, 0x21, 3, 'l', 'a', 'b'},
+                                                    {1, 0, 3, 'l', 'a', 'b'}})
+                lesson.InjectIncoming(id, body);
+            BedrockSession::ServerForm form;
+            BedrockSession::ServerToast toast;
+            t.Check(lesson.GetState() == BedrockSession::State::InGame && lesson.World().known && replies == 0 &&
+                        !lesson.TakeServerForm(form) && !lesson.TakeToast(toast) && lesson.TakeChat().empty(),
+                    "start, complete, restart and unknown lesson actions leave retail world and UI inactive");
+            lesson.SetSentTap({});
+        }
+
+        {
             BedrockSession player;
             player.BeginReplayMode("death-info", 0, kBedrockProtocol);
             unsigned replies = 0;
