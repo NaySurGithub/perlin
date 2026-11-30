@@ -28,6 +28,40 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void ServerHandshakeAdmission() {
+        using namespace perlin;
+        ClientIdentity server;
+        const std::string header = R"({"alg":"ES384","x5u":")" + server.PublicKeyB64() + "\"}";
+        const std::string payload = R"({"salt":")" + B64Standard("0123456789abcdef") + "\"}";
+        const std::string message = B64Url(header) + "." + B64Url(payload);
+        std::vector<uint8_t> signature;
+        const bool signedToken = server.Sign(message, signature);
+        Check(signedToken, "the handshake fixture creates a signed server token");
+        if (!signedToken)
+            return;
+        const proto::ServerToClientHandshakePacket hello{message + "." + B64Url(signature.data(), signature.size())};
+
+        BedrockSession session;
+        unsigned acknowledgements = 0;
+        session.SetSentTap([&](uint32_t id, const auto&) {
+            if (id == proto::ClientToServerHandshakePacket::kId)
+                ++acknowledgements;
+        });
+        Inject(session, hello);
+        Check(acknowledgements == 0 && !MovementProtocolTestAccess::EncryptionActive(session),
+              "a server handshake outside login cannot activate a cipher or send an acknowledgement");
+        session.BeginReplayMode("server-handshake", 0, kBedrockProtocol);
+        MovementProtocolTestAccess::PrepareRakHandshake(session);
+        Inject(session, hello);
+        Check(acknowledgements == 1 && MovementProtocolTestAccess::EncryptionActive(session) &&
+                  session.GetState() == BedrockSession::State::WaitingPlayStatus,
+              "the expected handshake installs the cipher before continuing to wait for login status");
+        Inject(session, hello);
+        Check(acknowledgements == 1 && MovementProtocolTestAccess::EncryptionActive(session),
+              "a second handshake cannot restart the active cipher");
+        session.SetSentTap({});
+    }
+
     void UpdateEquipmentInventory() {
         using namespace perlin;
         BedrockSession session;
@@ -1197,6 +1231,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    ServerHandshakeAdmission();
     UpdateEquipmentInventory();
     LiveAttributeLimits();
     AddPlayerSpawn();

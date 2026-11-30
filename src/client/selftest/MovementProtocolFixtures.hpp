@@ -14,6 +14,12 @@ namespace perlin {
             session.net = std::move(transport);
             session.state = BedrockSession::State::WaitingNetworkSettings;
         }
+        static void PrepareRakHandshake(BedrockSession& session) {
+            session.usedRak = true;
+            session.identity = std::make_unique<ClientIdentity>();
+            session.state = BedrockSession::State::WaitingPlayStatus;
+        }
+        static bool EncryptionActive(const BedrockSession& session) { return session.cipher && session.cipher->Active(); }
         static void HandleBatch(BedrockSession& session, const std::vector<uint8_t>& bytes) {
             session.HandleBatch(bytes);
         }
