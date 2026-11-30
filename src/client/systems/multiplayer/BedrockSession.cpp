@@ -889,6 +889,9 @@ namespace perlin {
         if (transferThread.joinable() && std::this_thread::get_id() != transferThreadId)
             transferThread.join();
         state = State::Disconnected;
+        dimAckPending = false;
+        pendingLoadingScreenStart.reset();
+        activeLoadingScreen.reset();
         ResetBlobRequests();
         if (net)
             net->Disconnect();
@@ -1017,7 +1020,8 @@ namespace perlin {
             if (clientGen)
                 FillUnstreamedColumns();
         }
-        if (startGameSeen && !initializedSent)
+        FlushLoadingScreenStart();
+        if (startGameSeen && !initializedSent && !dimAckPending)
             FinishLoadingIfReady();
         if (dimAckPending) {
             const int minX = static_cast<int>(std::floor(pose.x - 16.0)) >> 4;
@@ -1112,8 +1116,10 @@ namespace perlin {
                 break;
             }
         }
-        if (state == State::InGame)
+        if (state == State::InGame) {
+            FlushLoadingScreenStart();
             FlushBlobStatus(SimClock::Now());
+        }
     }
 
     void BedrockSession::HandleBatch(const std::vector<uint8_t>& received) {
@@ -1363,7 +1369,7 @@ namespace perlin {
         }
         if (!ready)
             return;
-        SendLoadingScreen(false);
+        FinishLoadingScreen();
         SendSetLocalPlayerAsInitialized();
     }
 
@@ -1391,11 +1397,29 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::SendLoadingScreen(bool start, std::optional<uint32_t> id) {
-        proto::ServerboundLoadingScreenPacket p;
-        p.type = start ? 1 : 2;
-        p.loadingScreenId = id;
-        return Send(p);
+    void BedrockSession::ScheduleLoadingScreenStart(std::optional<uint32_t> id) {
+        pendingLoadingScreenStart.emplace(id);
+    }
+
+    void BedrockSession::FlushLoadingScreenStart() {
+        if (state != State::InGame || !pendingLoadingScreenStart)
+            return;
+        const std::optional<uint32_t> id = *pendingLoadingScreenStart;
+        if (activeLoadingScreen) {
+            if (id)
+                activeLoadingScreen.emplace(id);
+        } else if (Send(proto::ServerboundLoadingScreenPacket{.type = 1, .loadingScreenId = id})) {
+            activeLoadingScreen.emplace(id);
+        } else {
+            return;
+        }
+        pendingLoadingScreenStart.reset();
+    }
+
+    void BedrockSession::FinishLoadingScreen() {
+        if (activeLoadingScreen &&
+            Send(proto::ServerboundLoadingScreenPacket{.type = 2, .loadingScreenId = *activeLoadingScreen}))
+            activeLoadingScreen.reset();
     }
 
     void BedrockSession::BeginTransfer() {
@@ -1459,6 +1483,8 @@ namespace perlin {
         haveWorldSpawn = false;
         ResetMovementProtocolState();
         dimAckPending = false;
+        pendingLoadingScreenStart.reset();
+        activeLoadingScreen.reset();
         diagLostLogged = false;
         chunksReceived = 0;
         state = State::Connecting;
@@ -1548,8 +1574,7 @@ namespace perlin {
                 LastAuthTick(), elapsed, settled, current.x, current.y, current.z);
         }
         SendPlayerAction(static_cast<uint32_t>(proto::Action::DimensionChangeAck), 0, 0, 0, 0);
-        if (dimLoadingId)
-            SendLoadingScreen(false, dimLoadingId);
+        FinishLoadingScreen();
     }
 
     bool BedrockSession::SendPlayerAuthInput() {
