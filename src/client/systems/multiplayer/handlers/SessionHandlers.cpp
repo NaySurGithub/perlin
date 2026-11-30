@@ -248,6 +248,11 @@ namespace perlin {
         });
 
         On<TransferPacket>([this](const TransferPacket& t) {
+            if (t.reloadWorld) {
+                // World reload acts on the current world without a server reconnect.
+                Log("bedrock", "Transfer requested a world reload");
+                return;
+            }
             Log("bedrock", "Transfer -> {}:{}", t.serverAddress, t.port);
             transferHost = t.serverAddress;
             transferPort = t.port;
