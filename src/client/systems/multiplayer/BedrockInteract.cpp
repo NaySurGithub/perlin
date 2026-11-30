@@ -321,9 +321,38 @@ namespace perlin {
         return Send(p);
     }
 
+    bool BedrockSession::SendMouseOverEntity(uint64_t targetRuntimeId, const float position[3]) {
+        if (state != State::InGame || runtimeId == 0)
+            return false;
+        entity::Entity entity;
+        const bool hovered = targetRuntimeId != 0 && entities.Find(targetRuntimeId, entity) && !entity.dying;
+        if (hovered && (!position || !std::isfinite(position[0]) || !std::isfinite(position[1]) ||
+                        !std::isfinite(position[2])))
+            return false;
+        decltype(lastHover) next;
+        {
+            std::lock_guard lock(statusMutex);
+            const auto& held = inventoryRaw[std::clamp(inventory.selected, 0, 8)];
+            next = {hovered ? entity.uniqueId : int64_t{-1}, held.networkId, held.metadata, held.blockRuntimeId};
+            if (next == lastHover)
+                return false;
+        }
+        InteractPacket p;
+        p.actionId = InteractPacketActionId::MouseOverEntity;
+        p.targetEntityId = hovered ? targetRuntimeId : 0;
+        p.hasPosition = hovered;
+        if (hovered)
+            p.position = V(position);
+        if (!Send(p))
+            return false;
+        std::lock_guard lock(statusMutex);
+        lastHover = next;
+        return true;
+    }
+
     bool BedrockSession::SendLeaveVehicle() {
         const int64_t uid = ridingUid.load();
-        if (uid == 0)
+        if (state != State::InGame || runtimeId == 0 || uid == 0 || !pose.known)
             return false;
         entity::Entity vehicle;
         if (!entities.FindUnique(uid, vehicle))
@@ -331,7 +360,8 @@ namespace perlin {
         InteractPacket p;
         p.actionId = InteractPacketActionId::LeaveVehicle;
         p.targetEntityId = vehicle.runtimeId;
-        p.hasPosition = false;
+        p.hasPosition = true;
+        p.position = Vec3F{pose.x, pose.y, pose.z};
         Log("interact", "leave vehicle {}", vehicle.runtimeId);
         return Send(p);
     }
@@ -663,13 +693,7 @@ namespace perlin {
     }
 
     bool BedrockSession::OpenInventory() {
-        InteractPacket p;
-        p.actionId = InteractPacketActionId::OpenInventory;
-        p.targetEntityId = runtimeId;
-        p.hasPosition = false;
-        ownInventoryAskedAt = std::chrono::steady_clock::now().time_since_epoch().count();
-        Log("inventory", "open (Interact OpenInventory, runtime id {})", runtimeId);
-        return Send(p);
+        return SendInventoryInteract(runtimeId, true);
     }
 
     bool BedrockSession::OpenMountInventory() {
@@ -677,12 +701,35 @@ namespace perlin {
         entity::Entity mount;
         if (uid == 0 || !entities.FindUnique(uid, mount))
             return false;
+        return SendInventoryInteract(mount.runtimeId, false);
+    }
+
+    bool BedrockSession::SendInventoryInteract(uint64_t target, bool own) {
+        if (state != State::InGame || runtimeId == 0 || target == 0)
+            return false;
+        const auto now = std::chrono::steady_clock::now();
+        {
+            std::lock_guard lock(statusMutex);
+            if (inventoryOpen || now - inventoryInteractAt <= std::chrono::milliseconds(200))
+                return false;
+            inventoryInteractAt = now;
+        }
+        if (own)
+            ownInventoryAskedAt = now.time_since_epoch().count();
         InteractPacket p;
         p.actionId = InteractPacketActionId::OpenInventory;
-        p.targetEntityId = mount.runtimeId;
+        p.targetEntityId = target;
         p.hasPosition = false;
-        Log("inventory", "open mount inventory (target {})", mount.runtimeId);
-        return Send(p);
+        Log("inventory", "open (Interact OpenInventory, runtime id {})", target);
+        if (Send(p))
+            return true;
+        std::lock_guard lock(statusMutex);
+        if (inventoryInteractAt == now) {
+            inventoryInteractAt = {};
+            if (own)
+                ownInventoryAskedAt = 0;
+        }
+        return false;
     }
 
     bool BedrockSession::CloseInventory() {
