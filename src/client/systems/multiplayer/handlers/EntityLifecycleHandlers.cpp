@@ -133,7 +133,17 @@ namespace perlin {
             entities.Pickup(p.runtimeEntityId, p.target);
         });
 
-        On<RemoveEntityPacket>([this](const RemoveEntityPacket& p) { entities.Remove(p.entityIdSelf); });
+        On<RemoveEntityPacket>([this](const RemoveEntityPacket& p) {
+            if (state != State::InGame || !entities.Remove(p.entityIdSelf))
+                return;
+            int64_t riderVehicle = p.entityIdSelf;
+            if (riderVehicle != 0 && ridingUid.compare_exchange_strong(riderVehicle, 0)) {
+                ridingDriver = false;
+                predictedVehicleRuntime = 0;
+                std::lock_guard lock(vehicleCorrectionMutex);
+                vehicleCorrections.clear();
+            }
+        });
 
         On<MoveEntityPacket>([this](const MoveEntityPacket& p) {
             if (runtimeId != 0 && p.runtimeEntityId == runtimeId)

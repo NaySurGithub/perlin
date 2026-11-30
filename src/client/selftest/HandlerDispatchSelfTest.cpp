@@ -116,6 +116,40 @@ namespace {
         session.SetSentTap({});
     }
 
+    void RemoveActorRiders() {
+        using namespace perlin;
+        BedrockSession session;
+        session.Entities().AddEntity(8, 80, "minecraft:boat", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        proto::RemoveEntityPacket removal;
+        removal.entityIdSelf = 80;
+        Inject(session, removal);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor), "RemoveEntity requires an active world");
+
+        session.BeginReplayMode("remove-vehicle", 7, kBedrockProtocol);
+        session.Entities().AddPlayer(9, 90, "remote", "Remote", {}, 0, 0, 0, entity::flag::Riding, "");
+        Inject(session, proto::SetEntityLinkPacket{.link = {.riddenEntityId = 80, .type = 1}});
+        Inject(session, proto::SetEntityLinkPacket{.link = {.riddenEntityId = 80, .riderEntityId = 90, .type = 2}});
+        Check(session.RidingUid() == 80 && session.RidingAsDriver() && session.Entities().Find(9, actor) &&
+                  actor.vehicleUid == 80,
+              "local and remote riders start attached to the vehicle");
+
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        removal.entityIdSelf = 8;
+        Inject(session, removal);
+        Check(session.RidingUid() == 80 && session.Entities().Find(8, actor),
+              "RemoveEntity resolves the transmitted unique ID");
+        removal.entityIdSelf = 80;
+        Inject(session, removal);
+        Inject(session, removal);
+        Check(!session.Entities().Find(8, actor) && session.Entities().Find(9, actor) && actor.vehicleUid == 0 &&
+                  !actor.Has(entity::flag::Riding) && session.RidingUid() == 0 && !session.RidingAsDriver() &&
+                  replies == 0,
+              "removing a vehicle dismounts each rider and sends no reply");
+        session.SetSentTap({});
+    }
+
     void NetworkStackLatency() {
         using namespace perlin;
         constexpr uint32_t packetId = proto::NetworkStackLatencyPacket::kId;
@@ -770,6 +804,7 @@ namespace {
 namespace perlin::selftest {
 int HandlerDispatch() {
     AddPlayerSpawn();
+    RemoveActorRiders();
     MoveActorDelta();
     {
         BedrockSession session;
