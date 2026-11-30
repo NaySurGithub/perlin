@@ -720,18 +720,18 @@ namespace perlin {
             inventory.horseOpen && horseWindow > 0 && static_cast<int>(window) == horseWindow;
         const bool chestWin = (inventory.chestOpen || inventory.furnaceKind >= 0) && chestWindow >= 0 &&
                               static_cast<int>(window) == chestWindow;
-        // A container window (1..99) that is not open yet: keep its items for the coming open.
         const int windowNumber = static_cast<int>(window);
+        if (whole && !chestWin && !horseWin && windowNumber > 0 && windowNumber <= 100)
+            return;
+        // Some peers send individual slots before the container opens.
         if (!chestWin && !horseWin && !uiWindow && !offhand && !armor && !playerInventory && windowNumber > 0 &&
             windowNumber < 100) {
             PendingWindow& pending = pendingWindows[windowNumber];
             const auto now = std::chrono::steady_clock::now();
-            if (whole || now - pending.at > std::chrono::seconds(5)) {
+            if (now - pending.at > std::chrono::seconds(5)) {
                 pending.slots.clear();
                 pending.size = 0;
             }
-            if (whole)
-                pending.size = static_cast<int>(items.size());
             for (size_t i = 0; i < items.size(); i++) {
                 const int c = firstSlot + static_cast<int>(i);
                 if (c >= 0 && c < kInvChestCount) {
@@ -810,7 +810,8 @@ namespace perlin {
                     inventory.armor[slot] = info;
                     extraRaw[kInvArmor0 - 36 + slot] = items[i];
                     ++itemSlotRevisions[kInvArmor0 + slot];
-                }
+                } else if (slot == 4 && whole && window == WindowIDVarint::Armor)
+                    inventory.bodyArmor = info;
             } else if (playerInventory && window != WindowIDVarint::Ui) {
                 const auto stamp = std::chrono::steady_clock::now();
                 if (mainOnly) {
@@ -837,7 +838,15 @@ namespace perlin {
 
     void BedrockSession::RegisterInventoryHandlers() {
         On<InventoryContentPacket>([this](const InventoryContentPacket& p) {
-            StoreInventoryItems(p.windowId, p.container, 0, p.input, true);
+            if (runtimeId == 0)
+                return;
+            if (p.windowId == WindowIDVarint::Ui && p.input.size() != 57)
+                return;
+            const bool fixedLayout = p.windowId == WindowIDVarint::Inventory ||
+                                     p.windowId == WindowIDVarint::Armor || p.windowId == WindowIDVarint::Offhand ||
+                                     p.windowId == WindowIDVarint::Ui;
+            StoreInventoryItems(p.windowId, fixedLayout ? std::nullopt : std::optional{p.container}, 0, p.input,
+                                true);
         });
         On<InventorySlotPacket>([this](const InventorySlotPacket& p) {
             StoreInventoryItems(p.windowId, p.container, static_cast<int>(p.slot),
