@@ -680,6 +680,7 @@ namespace perlin {
             net.reset();
         }
         packs.Reset();
+        vibrantVisualsDisabled = false;
         packsExpected = 0;
         if (transfer && identity && identity->Valid()) {
         } else {
