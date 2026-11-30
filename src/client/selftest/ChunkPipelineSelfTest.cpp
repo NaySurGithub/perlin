@@ -404,6 +404,34 @@ namespace {
                     "a worker-self world reader is cancelled observably without waiting or publishing partial UI");
     }
 
+    void UpdateBlockUsesActiveRegion(selftest::Checker& check) {
+        Rig awaitingPlayer(check, kBedrockProtocol, 0);
+        awaitingPlayer.Send(Column(42, 0));
+        awaitingPlayer.Send(Reply(42, 0, 0, Subchunk(0, 110)));
+        awaitingPlayer.Send(BlockUpdate(672, 0, 0, 111));
+        check.Check(awaitingPlayer.At(42, 0, 0) == Rig::Local(110) && !awaitingPlayer.session.HaveBlockPos(),
+                    "UpdateBlock waits for a local player even when the chunk is present");
+
+        Rig active(check, kBedrockProtocol);
+        unsigned replies = 0;
+        active.session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        active.Send(BlockUpdate(672, 0, 0, 111));
+        check.Check(!active.session.NetLevel().HasChunk(42, 0) && !active.session.HaveBlockPos(),
+                    "UpdateBlock cannot create an unrelated column or record a block change");
+        active.Send(Column(42, 0));
+        active.Send(Reply(42, 0, 0, Subchunk(0, 110)));
+        active.Send(BlockUpdate(672, 0, 0, 111, 2));
+        active.Send(BlockUpdate(672, 320, 0, 111));
+        check.Check(active.At(42, 0, 0) == Rig::Local(110) && !active.session.HaveBlockPos(),
+                    "unsupported layers and positions outside the dimension leave the region intact");
+        active.Send(BlockUpdate(672, 0, 0, 111));
+        active.Send(BlockUpdate(672, 0, 0, 112, 1));
+        check.Check(active.At(42, 0, 0) == Rig::Local(111) &&
+                        active.session.NetLevel().GetLiquid(672, 0, 0) == Rig::Local(112) && replies == 0,
+                    "the active region updates separate solid and liquid layers without a reply");
+        active.session.SetSentTap({});
+    }
+
     void CheckBlobStatusCadence(selftest::Checker& check) {
         using namespace std::chrono_literals;
         Rig rig(check, kBedrockProtocol);
@@ -510,6 +538,7 @@ namespace {
 namespace perlin::selftest {
     int ChunkPipeline() {
         Checker check("chunk_pipeline_test");
+        UpdateBlockUsesActiveRegion(check);
 #ifdef _WIN32
         _putenv_s("PERLIN_NO_BLOB_CACHE", "1");
 #else

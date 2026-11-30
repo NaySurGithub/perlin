@@ -210,11 +210,19 @@ namespace perlin {
 
         On<UpdateBlockPacket>([this](const UpdateBlockPacket& p) {
             std::lock_guard commitLock(chunkCommitMutex);
-            if (!ChunkInputCurrent())
+            if (runtimeId == 0 || !ChunkInputCurrent() || p.layer > 1)
                 return;
-            lastBlockPos[0] = p.position.x;
-            lastBlockPos[1] = static_cast<int32_t>(p.position.y);
-            lastBlockPos[2] = p.position.z;
+
+            const int x = p.position.x, y = static_cast<int32_t>(p.position.y), z = p.position.z;
+            const auto& dimension = ChunkCodec::Dimension(dimensionId);
+            if (y < dimension.minY || y >= static_cast<int64_t>(dimension.minY) + 16LL * dimension.slots)
+                return;
+            if (!netLevel.HasChunk(x >> 4, z >> 4) && !ActiveChunkChanges(x, y, z))
+                return;
+
+            lastBlockPos[0] = x;
+            lastBlockPos[1] = y;
+            lastBlockPos[2] = z;
             haveBlockPos = true;
             static int blockLogs = 0;
             if (blockLogs < 400 || PERLIN_ENV("PERLIN_BLOCK_DEBUG")) {
