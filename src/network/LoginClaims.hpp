@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -155,7 +156,7 @@ namespace perlin::claims {
         std::string PartyId;
         bool IsPartyLeader = false;
         std::string ProfileHash;
-        std::string Nonce;
+        std::optional<std::string> Nonce;
     };
 
 }
