@@ -1,54 +1,88 @@
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
+#include "util/Json.hpp"
+
+#include <limits>
 
 namespace perlin {
     using namespace proto;
     using namespace handlers;
 
+    namespace {
+        bool SkinGeometryMatches(const Skin& skin) {
+            const auto patch = json::Document::Parse(skin.skinResourcePack);
+            const std::string name = patch ? patch->root()["geometry"]["default"].str() : std::string{};
+            if (name.empty())
+                return true;
+
+            const auto geometry = json::Document::Parse(skin.geometryData);
+            if (!geometry || geometry->root().empty())
+                return EqualsIgnoreCase(name, "geometry.humanoid.custom") ||
+                       EqualsIgnoreCase(name, "geometry.humanoid.customSlim");
+
+            const auto definitions = geometry->root();
+            for (const auto entry : definitions["minecraft:geometry"].items()) {
+                const auto id = entry["description"]["identifier"];
+                if (id.isString() && EqualsIgnoreCase(id.str(), name))
+                    return true;
+            }
+            for (const auto entry : definitions.members()) {
+                if (EqualsIgnoreCase(entry.key, name))
+                    return true;
+            }
+            return false;
+        }
+    }
+
     void BedrockSession::RegisterEntityStateHandlers() {
+        On<SetLastHurtByPacket>([this](const SetLastHurtByPacket& p) {
+            if (runtimeId == 0)
+                return;
+            std::lock_guard lock(statusMutex);
+            vitals.lastHurtByType = p.entityType;
+        });
+
         On<PlayerListPacket>([this](const PlayerListPacket& p) {
+            if (state != State::InGame || runtimeId == 0)
+                return;
             for (const PlayerRecord& r : p.records) {
                 const std::string key = UuidKey(r.uuid);
                 if (r.type == PlayerRecordType::Add) {
                     auto skin = ConvertSkin(r.skinData);
                     entities.SetSkin(key, skin);
                     std::lock_guard<std::mutex> lk(tabMutex);
-                    bool found = false;
-                    for (TabPlayer& t : tabPlayers)
-                        if (t.uuid == key) {
-                            t.name = r.username;
-                            t.skin = skin;
-                            found = true;
-                        }
-                    if (!found) {
-                        TabPlayer tp{key, r.username, skin};
-                        tp.uid = r.entityUniqueId;
-                        tabPlayers.push_back(std::move(tp));
-                    }
-                    for (TabPlayer& t : tabPlayers)
-                        if (t.uuid == key) {
-                            t.uid = r.entityUniqueId;
-                            if (const auto pm = permByUid.find(t.uid); pm != permByUid.end())
-                                t.perm = pm->second;
-                        }
-                } else {
+                    const auto permission = permByUid.find(r.entityUniqueId);
+                    TabPlayer entry{key, r.username, std::move(skin), r.entityUniqueId,
+                                    permission != permByUid.end() ? permission->second : -1};
+                    const auto existing = std::ranges::find(tabPlayers, key, &TabPlayer::uuid);
+                    if (existing == tabPlayers.end())
+                        tabPlayers.push_back(std::move(entry));
+                    else
+                        *existing = std::move(entry);
+                    if (uniqueId != 0 && r.entityUniqueId == uniqueId)
+                        ownRosterName = r.username;
+                } else if (r.type == PlayerRecordType::Remove) {
                     entities.RemoveSkin(key);
                     std::lock_guard<std::mutex> lk(tabMutex);
-                    tabPlayers.erase(std::remove_if(tabPlayers.begin(), tabPlayers.end(),
-                                                    [&](const TabPlayer& t) { return t.uuid == key; }),
-                                     tabPlayers.end());
+                    std::erase_if(tabPlayers, [&](const TabPlayer& t) { return t.uuid == key; });
                 }
             }
         });
 
         On<PlayerSkinPacket>([this](const PlayerSkinPacket& p) {
+            if (runtimeId == 0 || state != State::InGame)
+                return;
             const std::string key = UuidKey(p.uuid);
-            auto skin = ConvertSkin(p.skin);
-            entities.SetSkin(key, skin, false);
-            std::lock_guard<std::mutex> lk(tabMutex);
-            for (TabPlayer& t : tabPlayers)
-                if (t.uuid == key)
-                    t.skin = skin;
+            std::shared_ptr<const entity::SkinData> skin;
+            {
+                std::lock_guard lock(tabMutex);
+                const auto player = std::ranges::find(tabPlayers, key, &TabPlayer::uuid);
+                if (player == tabPlayers.end() || !SkinGeometryMatches(p.skin))
+                    return;
+                skin = ConvertSkin(p.skin);
+                player->skin = skin;
+            }
+            entities.SetSkin(key, std::move(skin), false);
         });
 
         On<MobEquipmentPacket>([this](const MobEquipmentPacket& p) {
@@ -108,21 +142,44 @@ namespace perlin {
         });
 
         On<AnimatePacket>([this](const AnimatePacket& p) {
-            if (p.actionId == AnimatePacketActionId::SwingArm &&
-                !(runtimeId != 0 && p.runtimeEntityId == runtimeId))
-                entities.Swing(p.runtimeEntityId);
-            if (p.actionId == AnimatePacketActionId::CriticalHit ||
-                p.actionId == AnimatePacketActionId::MagicCriticalHit) {
-                entity::Entity e;
-                if (!entities.Find(p.runtimeEntityId, e))
-                    return;
+            if (state != State::InGame || runtimeId == 0)
+                return;
+            const bool self = p.runtimeEntityId == runtimeId;
+            entity::Entity actor;
+            if (!self && !entities.Find(p.runtimeEntityId, actor))
+                return;
+            switch (p.actionId) {
+            case AnimatePacketActionId::SwingArm:
+                if (!self && !actor.isItem && p.hand != 1)
+                    entities.Swing(p.runtimeEntityId);
+                break;
+            case AnimatePacketActionId::WakeUp:
+                if (self) {
+                    std::lock_guard lock(attrMutex);
+                    ownFlagWords[1] &= ~proto::FlagsMetadataFlags2::Sleeping;
+                    ownPlayerFlags &= ~INT64_C(2);
+                } else if (actor.isPlayer) {
+                    entities.SetSleeping(p.runtimeEntityId, false);
+                    entities.SetSleeping(p.runtimeEntityId, false, true);
+                }
+                break;
+            case AnimatePacketActionId::CriticalHit:
+            case AnimatePacketActionId::MagicCriticalHit: {
                 ParticleEvent pe;
                 pe.name = p.actionId == AnimatePacketActionId::CriticalHit ? "minecraft:critical_hit_emitter"
                                                                            : "minecraft:magic_critical_hit_emitter";
-                pe.x = e.pos.x;
-                pe.y = e.pos.y + 1.0;
-                pe.z = e.pos.z;
+                pe.x = self ? pose.x : actor.pos.x;
+                pe.y = (self ? pose.y : actor.pos.y) + 1.0;
+                pe.z = self ? pose.z : actor.pos.z;
+                const double count = p.data;
+                if (count >= std::numeric_limits<int32_t>::min() && count <= std::numeric_limits<int32_t>::max()) {
+                    pe.molang = "{\"variable.particle_count\":" + std::to_string(static_cast<int32_t>(count)) + "}";
+                }
                 PushParticle(std::move(pe));
+                break;
+            }
+            default:
+                break;
             }
         });
 
@@ -140,11 +197,17 @@ namespace perlin {
         });
 
         On<UpdateAttributesPacket>([this](const UpdateAttributesPacket& p) {
+            if (state != State::InGame)
+                return;
             if (runtimeId == 0 || p.runtimeEntityId != runtimeId) {
+                entity::Entity actor;
+                if (!entities.Find(p.runtimeEntityId, actor) || actor.isItem)
+                    return;
                 for (const PlayerAttributesEntry& a : p.attributes) {
-                    entities.SetAttribute(p.runtimeEntityId, a.name, a.min, a.current, a.max);
+                    const float value = ClampedAttributeValue(a);
+                    entities.SetAttribute(p.runtimeEntityId, a.name, std::fmin(a.min, a.max), value, a.max);
                     if (a.name == "minecraft:health")
-                        entities.SetHealth(p.runtimeEntityId, a.current);
+                        entities.SetHealth(p.runtimeEntityId, value);
                 }
                 return;
             }
@@ -158,21 +221,22 @@ namespace perlin {
                     // should be replaced. Health and other actor data remain
                     // immediately available to their existing consumers.
                     if (!IsMovementAttribute(a.name))
-                        ownAttributes[a.name] = a.current;
+                        ownAttributes[a.name] = ClampedAttributeValue(a);
                 }
             }
             for (const PlayerAttributesEntry& a : p.attributes) {
                 if (a.name == "minecraft:health") {
+                    const float health = ClampedAttributeValue(a);
                     const bool recent =
                         std::chrono::steady_clock::now() - lastHurtAt < std::chrono::milliseconds(250);
-                    if (lastHealth >= 0.0f && a.current < lastHealth - 0.01f && a.current > 0.0f && !recent)
+                    if (lastHealth >= 0.0f && health < lastHealth - 0.01f && health > 0.0f && !recent)
                         NoteHurt();
-                    lastHealth = a.current;
+                    lastHealth = health;
                     std::lock_guard<std::mutex> lk(deathMutex);
-                    if (a.current > 0.0f && deathPending) {
+                    if (health > 0.0f && deathPending) {
                         deathPending = false;
                         deathCause.clear();
-                    } else if (a.current <= 0.0f) {
+                    } else if (health <= 0.0f) {
                         deathPending = true;
                     }
                 }

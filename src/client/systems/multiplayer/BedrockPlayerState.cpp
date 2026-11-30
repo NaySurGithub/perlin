@@ -1,9 +1,12 @@
 #include "client/systems/text/ChatFormat.hpp"
+#include "client/systems/hand/HandAnim.hpp"
 #include <set>
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "client/systems/multiplayer/ItemDamage.hpp"
+#include "client/systems/multiplayer/NbtJson.hpp"
 #include <array>
 #include "util/Env.hpp"
+#include "util/Strings.hpp"
 #include <cstdlib>
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include "world/movement/PlayerPhysics.hpp"
@@ -16,6 +19,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <string_view>
 #include "util/Log.hpp"
 
@@ -172,6 +176,7 @@ namespace perlin {
     void BedrockSession::ResetPlayerState() {
         ResetPlayerAbilities();
         ResetPlayerAttributes();
+        ResetPlayerList();
         chargedItemUseReset = false;
         serverUsingItem = -1;
         shieldItemId = -1;
@@ -186,6 +191,9 @@ namespace perlin {
         std::lock_guard lock(statusMutex);
         ++itemStateRevision;
         itemSlotRevisions.fill(0);
+        lastHover = {-1, 0, 0, 0};
+        inventoryInteractAt = {};
+        ownInventoryAskedAt = 0;
         itemCooldownRevisions.clear();
         requestedPositions.clear();
         vitals = Vitals{};
@@ -215,6 +223,15 @@ namespace perlin {
         creativeRaw.clear();
         craftedRecipe = -1;
         titleText = TitleText{};
+    }
+
+    void BedrockSession::ResetPlayerList() {
+        std::lock_guard lock(tabMutex);
+        for (const auto& player : tabPlayers)
+            entities.RemoveSkin(player.uuid);
+        tabPlayers.clear();
+        permByUid.clear();
+        ownRosterName.reset();
     }
 
     BedrockSession::Vitals BedrockSession::GetVitals() const {
@@ -475,6 +492,11 @@ namespace perlin {
         return result;
     }
 
+    float BedrockSession::ClampedAttributeValue(const PlayerAttributesEntry& entry) {
+        return physics::ClampAttribute(entry.current, std::fmin(entry.min, entry.max), entry.max,
+                                       ModifierValues(entry.modifiers));
+    }
+
     void BedrockSession::ApplyMovementAttribute(MovementAttributeState& state,
                                                 const PlayerAttributesEntry& entry) {
         state.known = true;
@@ -485,8 +507,7 @@ namespace perlin {
                         entry.defaultMax < entry.default_ ? entry.defaultMax
                                                           : std::fmax(entry.default_, baseMin)};
         state.limits = {std::fmin(entry.max, entry.min), entry.max};
-        state.value = physics::ClampAttribute(entry.current, state.limits[0], state.limits[1],
-                                                ModifierValues(state.modifiers));
+        state.value = ClampedAttributeValue(entry);
     }
 
     float BedrockSession::PredictedMovementSpeed(MovementAttributeState& state, bool sprinting,
@@ -576,11 +597,26 @@ namespace perlin {
         return Send(p);
     }
 
+    int BedrockSession::LocalSwingTicks() const {
+        int fast = -1, slow = -1;
+        for (const auto& effect : GetEffects()) {
+            if (effect.id == 3 || effect.id == 26)
+                fast = std::max(fast, effect.amplifier);
+            else if (effect.id == 4)
+                slow = std::max(slow, effect.amplifier);
+        }
+        return hand::SwingTicks(6, fast, slow);
+    }
+
     bool BedrockSession::SendSwingArm(const char* source) {
-        const auto now = std::chrono::steady_clock::now();
-        if (now - lastSwingAt < std::chrono::milliseconds(150))
+        if (state != State::InGame || runtimeId == 0)
             return false;
-        lastSwingAt = now;
+        const auto tick = LastAuthTick();
+        const int half = LocalSwingTicks() / 2;
+        if (lastSwingTick && tick > *lastSwingTick && half > 0 &&
+            tick - *lastSwingTick <= static_cast<uint64_t>(half))
+            return false;
+        lastSwingTick = tick;
         AnimatePacket p;
         p.actionId = AnimatePacketActionId::SwingArm;
         p.runtimeEntityId = runtimeId;
@@ -731,18 +767,18 @@ namespace perlin {
             inventory.horseOpen && horseWindow > 0 && static_cast<int>(window) == horseWindow;
         const bool chestWin = (inventory.chestOpen || inventory.furnaceKind >= 0) && chestWindow >= 0 &&
                               static_cast<int>(window) == chestWindow;
-        // A container window (1..99) that is not open yet: keep its items for the coming open.
         const int windowNumber = static_cast<int>(window);
+        if (whole && !chestWin && !horseWin && windowNumber > 0 && windowNumber <= 100)
+            return;
+        // Some peers send individual slots before the container opens.
         if (!chestWin && !horseWin && !uiWindow && !offhand && !armor && !playerInventory && windowNumber > 0 &&
             windowNumber < 100) {
             PendingWindow& pending = pendingWindows[windowNumber];
             const auto now = std::chrono::steady_clock::now();
-            if (whole || now - pending.at > std::chrono::seconds(5)) {
+            if (now - pending.at > std::chrono::seconds(5)) {
                 pending.slots.clear();
                 pending.size = 0;
             }
-            if (whole)
-                pending.size = static_cast<int>(items.size());
             for (size_t i = 0; i < items.size(); i++) {
                 const int c = firstSlot + static_cast<int>(i);
                 if (c >= 0 && c < kInvChestCount) {
@@ -821,7 +857,8 @@ namespace perlin {
                     inventory.armor[slot] = info;
                     extraRaw[kInvArmor0 - 36 + slot] = items[i];
                     ++itemSlotRevisions[kInvArmor0 + slot];
-                }
+                } else if (slot == 4 && whole && window == WindowIDVarint::Armor)
+                    inventory.bodyArmor = info;
             } else if (playerInventory && window != WindowIDVarint::Ui) {
                 const auto stamp = std::chrono::steady_clock::now();
                 if (mainOnly) {
@@ -848,7 +885,15 @@ namespace perlin {
 
     void BedrockSession::RegisterInventoryHandlers() {
         On<InventoryContentPacket>([this](const InventoryContentPacket& p) {
-            StoreInventoryItems(p.windowId, p.container, 0, p.input, true);
+            if (runtimeId == 0)
+                return;
+            if (p.windowId == WindowIDVarint::Ui && p.input.size() != 57)
+                return;
+            const bool fixedLayout = p.windowId == WindowIDVarint::Inventory ||
+                                     p.windowId == WindowIDVarint::Armor || p.windowId == WindowIDVarint::Offhand ||
+                                     p.windowId == WindowIDVarint::Ui;
+            StoreInventoryItems(p.windowId, fixedLayout ? std::nullopt : std::optional{p.container}, 0, p.input,
+                                true);
         });
         On<InventorySlotPacket>([this](const InventorySlotPacket& p) {
             StoreInventoryItems(p.windowId, p.container, static_cast<int>(p.slot),
@@ -1011,6 +1056,13 @@ namespace perlin {
         });
 
         On<CreativeContentPacket>([this](const CreativeContentPacket& p) {
+            if (runtimeId == 0 || state != State::InGame)
+                return;
+            constexpr uint32_t ungrouped = std::numeric_limits<uint32_t>::max();
+            if (std::ranges::any_of(p.items, [&](const auto& item) {
+                    return item.groupIndex != ungrouped && item.groupIndex >= p.groups.size();
+                }))
+                return;
             std::lock_guard lock(statusMutex);
             const auto stack = [](const ItemLegacy& o) {
                 ItemV4 r;
@@ -1037,7 +1089,7 @@ namespace perlin {
                 item.entryId = i.entryId;
                 ItemV4 raw = stack(i.item);
                 item.info = ConvertItemStack(raw);
-                item.group = i.groupIndex < p.groups.size() ? static_cast<int>(i.groupIndex) : -1;
+                item.group = i.groupIndex == ungrouped ? -1 : static_cast<int>(i.groupIndex);
                 if (item.info.name.empty())
                     continue;
                 creativeRaw[i.entryId] = std::move(raw);
@@ -1131,10 +1183,93 @@ namespace perlin {
         });
     }
 
+    void BedrockSession::OpenHorseInventoryLocked(int window, uint64_t actor) {
+        inventory.horseOpen = true;
+        inventory.horseChestSlots = 0;
+        inventory.horseEntity = actor;
+        horseWindow = window;
+        horseJustOpened = true;
+        horseEquipmentRules = {};
+        for (int slot = 0; slot < kInvHorseCount; ++slot) {
+            inventory.horse[slot] = {};
+            horseRaw[slot] = {};
+            ++itemSlotRevisions[kInvHorse0 + slot];
+        }
+    }
+
     void BedrockSession::RegisterContainerHandlers() {
-        On<ContainerOpenPacket>([this](const ContainerOpenPacket& p) {
-            if (runtimeId == 0)
+        On<UpdateEquipmentPacket>([this](const UpdateEquipmentPacket& p) {
+            if (state != State::InGame || runtimeId == 0)
                 return;
+            entity::Entity actor;
+            if (!entities.FindUnique(p.entityId, actor))
+                return;
+
+            json::Value root;
+            if (!NetworkNbtToJson(p.inventory.bytes, root) || !root.IsObject())
+                return;
+            std::array<std::optional<HorseEquipmentRule>, 2> rules;
+            if (const auto* slots = root.Find("slots"); slots && slots->IsArray()) {
+                for (const auto& slot : slots->array) {
+                    if (!slot.IsObject())
+                        continue;
+                    const auto* index = slot.Find("slotNumber");
+                    const double number = index ? index->NumberOr(0) : 0;
+                    if (number != 0 && number != 1)
+                        continue;
+                    auto& rule = rules[static_cast<size_t>(number)].emplace();
+                    const auto addItem = [&rule](const json::Value& descriptor) {
+                        if (descriptor.Has("Tags") || descriptor.Has("ItemTag")) {
+                            rule.hasDynamicDescriptor = true;
+                            return;
+                        }
+                        const auto* name = descriptor.Find("Name");
+                        if (!name || !name->IsString() || name->string.empty())
+                            return;
+                        const auto* aux = descriptor.Find("Aux");
+                        const double value = aux ? aux->NumberOr(0x7fff) : 0x7fff;
+                        if (value >= 0 && value <= 0x7fff)
+                            rule.items.emplace_back(name->string, static_cast<int>(value));
+                    };
+                    addItem(slot);
+                    if (const auto* accepted = slot.Find("acceptedItems"); accepted && accepted->IsArray()) {
+                        for (const auto& entry : accepted->array) {
+                            if (const auto* item = entry.Find("slotItem"); item && item->IsObject())
+                                addItem(*item);
+                        }
+                    }
+                }
+            }
+
+            std::lock_guard lock(statusMutex);
+            const int window = static_cast<int>(p.windowId);
+            ResetContainerStateLocked();
+            inventoryWindow = window;
+            inventoryWindowType = WindowType::Horse;
+            inventoryOpen = true;
+            OpenHorseInventoryLocked(window, actor.runtimeId);
+            horseEquipmentRules = std::move(rules);
+        });
+
+        On<ContainerOpenPacket>([this](const ContainerOpenPacket& p) {
+            if (state != State::InGame || runtimeId == 0)
+                return;
+            const auto wt = p.windowType;
+            const bool actorContainer = wt == WindowType::Container && p.runtimeEntityId != -1;
+            const bool requiresActor = actorContainer || wt == WindowType::Horse;
+            entity::Entity holder;
+            if (requiresActor && (p.runtimeEntityId == -1 ||
+                                  !entities.FindUnique(p.runtimeEntityId, holder) || holder.isItem))
+                return;
+            const auto& pos = p.coordinates;
+            const auto blockName = requiresActor ? std::string()
+                                                  : BlockPalette::Instance().Name(netLevel.GetBlock(pos.x, pos.y, pos.z));
+            if (wt == WindowType::Container && !actorContainer) {
+                const auto name = str::StripNamespace(blockName);
+                if (name != "chest" && name != "trapped_chest" && name != "ender_chest" && name != "barrel" &&
+                    !name.ends_with("shulker_box") && !name.ends_with("copper_chest"))
+                    return;
+            }
             Log("bedrock", "container open window {} type {}", static_cast<int>(p.windowId),
                 static_cast<int>(p.windowType));
             std::lock_guard lock(statusMutex);
@@ -1146,15 +1281,7 @@ namespace perlin {
             inventoryOpen = true;
             workbenchOpen = p.windowType == WindowType::Workbench;
             if (p.windowType == WindowType::Horse) {
-                inventory.horseOpen = true;
-                inventory.horseChestSlots = 0;
-                inventory.horseEntity = p.runtimeEntityId;
-                horseWindow = static_cast<int>(p.windowId);
-                horseJustOpened = true;
-                for (int h = 0; h < kInvHorseCount; h++) {
-                    inventory.horse[h] = ItemStackInfo{};
-                    horseRaw[h] = ItemV4{};
-                }
+                OpenHorseInventoryLocked(static_cast<int>(p.windowId), holder.runtimeId);
             } else {
                 inventory.horseOpen = false;
             }
@@ -1176,8 +1303,6 @@ namespace perlin {
                 }
             }
 
-            const auto wt = p.windowType;
-
             const auto askedNs = ownInventoryAskedAt.exchange(0);
             const bool ownInventory =
                 wt == WindowType::Inventory && askedNs != 0 &&
@@ -1188,8 +1313,7 @@ namespace perlin {
             const bool actorInventory =
                 wt == WindowType::Inventory && static_cast<int>(p.windowId) != 0 && !ownInventory;
 
-            const bool actorOwned = actorInventory || (wt == WindowType::Container &&
-                                                       p.runtimeEntityId != -1 && p.runtimeEntityId != 0);
+            const bool actorOwned = actorInventory || actorContainer;
             const bool plainContainer = wt == WindowType::Container || wt == WindowType::MinecartChest ||
                                         wt == WindowType::ChestBoat || wt == WindowType::Hopper ||
                                         wt == WindowType::Dropper || wt == WindowType::Dispenser ||
@@ -1199,13 +1323,7 @@ namespace perlin {
                 Log("bedrock", "container open window {} type {} (unhandled)", static_cast<int>(p.windowId),
                     static_cast<int>(wt));
             if (plainContainer) {
-                bool loaded = false;
-
-                const std::string name =
-                    actorOwned ? std::string()
-                               : BlockPalette::Instance().Name(netLevel.GetBlock(
-                                     p.coordinates.x, p.coordinates.y, p.coordinates.z, loaded));
-                const auto has = [&](const char* s) { return name.contains(s); };
+                const auto has = [&](const char* s) { return !actorOwned && blockName.contains(s); };
                 chestSlotType = has("shulker_box") ? ContainerSlotType::Shulker
                                 : has("barrel")    ? ContainerSlotType::Barrel
                                                    : ContainerSlotType::Container;
@@ -1215,11 +1333,7 @@ namespace perlin {
                                                             : "container.chest";
                 inventory.chestFitRows = actorOwned;
                 if (actorOwned) {
-
-                    entity::Entity holder;
-                    if ((entities.FindUnique(p.runtimeEntityId, holder) ||
-                         entities.Find(static_cast<uint64_t>(p.runtimeEntityId), holder)) &&
-                        !holder.nameTag.empty())
+                    if ((actorContainer || entities.FindUnique(p.runtimeEntityId, holder)) && !holder.nameTag.empty())
                         inventory.chestTitle = holder.nameTag.substr(0, holder.nameTag.find('\n'));
                 }
                 inventory.chestOpen = true;
@@ -1339,25 +1453,26 @@ namespace perlin {
         });
 
         On<UpdateAttributesPacket>([this](const UpdateAttributesPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId != runtimeId)
+            if (runtimeId == 0 || p.runtimeEntityId != runtimeId)
                 return;
             std::lock_guard lock(statusMutex);
             for (const PlayerAttributesEntry& a : p.attributes) {
                 const std::string name = a.name.starts_with("minecraft:") ? a.name.substr(10) : a.name;
+                const float value = ClampedAttributeValue(a);
                 if (name == "health") {
-                    vitals.health = a.current;
+                    vitals.health = value;
                     vitals.maxHealth = a.max > 0 ? a.max : 20.0f;
                     vitals.known = true;
                 } else if (name == "player.hunger") {
-                    vitals.hunger = a.current;
+                    vitals.hunger = value;
                 } else if (name == "player.saturation") {
-                    vitals.saturation = a.current;
+                    vitals.saturation = value;
                 } else if (name == "absorption") {
-                    vitals.absorption = a.current;
+                    vitals.absorption = value;
                 } else if (name == "player.level") {
-                    vitals.level = static_cast<int>(a.current);
+                    vitals.level = static_cast<int>(value);
                 } else if (name == "player.experience") {
-                    vitals.xpProgress = std::clamp(a.current, 0.0f, 1.0f);
+                    vitals.xpProgress = std::clamp(value, 0.0f, 1.0f);
                 }
             }
         });

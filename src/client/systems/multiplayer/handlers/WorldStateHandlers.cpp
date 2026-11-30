@@ -156,11 +156,10 @@ namespace perlin {
                 motion.hasVelocity = true;
                 QueueServerMotion(motion);
             }
-            dimLoadingId = p.loadingScreenId;
             dimAckSince = std::chrono::steady_clock::now();
             dimAckPending = true;
-            if (p.loadingScreenId)
-                SendLoadingScreen(true, p.loadingScreenId);
+            if (runtimeId != 0 && !DeathPending() && GetVitals().health > 0.0f)
+                ScheduleLoadingScreenStart(p.loadingScreenId);
         });
 
         On<PlaySoundPacket>([this](const PlaySoundPacket& p) {
@@ -192,6 +191,8 @@ namespace perlin {
         });
 
         On<LevelSoundEventPacket>([this](const LevelSoundEventPacket& p) {
+            if (runtimeId == 0 || state != State::InGame)
+                return;
             SoundRequest r;
             r.kind = SoundRequest::Kind::Level;
             r.name = p.soundId;
@@ -202,7 +203,24 @@ namespace perlin {
             r.entityType = p.entityType;
             r.baby = p.isBabyMob;
             r.global = p.isGlobal;
-            PushSound(std::move(r));
+            if (!p.fireAtPosition) {
+                PushSound(std::move(r));
+                return;
+            }
+
+            entity::Entity actor;
+            uint64_t soundActor = runtimeId;
+            if (!haveWorldSpawn || p.entityUniqueId != uniqueId) {
+                if (!entities.FindUnique(p.entityUniqueId, actor))
+                    return;
+                soundActor = actor.runtimeId;
+            }
+            const auto& fireAt = *p.fireAtPosition;
+            std::lock_guard lock(soundMutex);
+            auto& queue = synchronizedSounds[p.entityUniqueId];
+            if (queue.size() == 10)
+                queue.pop_front();
+            queue.push_back({std::move(r), {fireAt.x, fireAt.y, fireAt.z}, soundActor});
         });
 
         On<AvailableCommandsPacket>([this](const AvailableCommandsPacket& p) {

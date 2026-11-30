@@ -94,10 +94,15 @@ int main() {
               "literal world-clock marker decodes with the period format of the negotiated profile");
         Check(net::Encode(packet) == bytes, "world-clock marker encodes the original period format");
     }
-    for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+    const std::vector<uint8_t> oldOverride{0x8b, 1, 0x80, 1, 2, 0xf9, 0xff, 0xff, 0xff};
+    const std::vector<uint8_t> taggedOverride{0x8b, 1, 0x80, 1, 2, 2, 0xf9, 0xff, 0xff, 0xff};
+    const std::array overrideCases{
+        std::pair{944, oldOverride}, std::pair{975, oldOverride}, std::pair{1001, oldOverride},
+        std::pair{2168, taggedOverride}, std::pair{2193, taggedOverride}, std::pair{2225, taggedOverride},
+    };
+    for (const auto& [protocol, payload] : overrideCases) {
         net::context::SetProtocol(protocol);
         using Packet = proto::PlayerUpdateEntityOverridesPacket;
-        const std::vector<uint8_t> payload{0x8b, 1, 0x80, 1, 2, 2, 0xf9, 0xff, 0xff, 0xff};
         Packet packet;
         Check(Decode(payload, packet) && packet.entityUniqueId == -70 && packet.propertyIndex == 128 &&
                   packet.type == proto::PlayerUpdateEntityOverridesPacketType::SetInt &&

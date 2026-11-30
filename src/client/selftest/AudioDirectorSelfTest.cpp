@@ -64,8 +64,11 @@ namespace perlin::selftest {
             play.loopCount = 3;
             play.playbackPositionSeconds = 0.25f;
             Inject(session, play);
+            proto::LevelSoundEventPacket tooEarly;
+            tooEarly.soundId = "break";
+            Inject(session, tooEarly);
             r.director.Update(&session, 1.9, 0.016f);
-            t.Check(r.noted.empty(), "PlaySound is discarded before the game world exists");
+            t.Check(r.noted.empty(), "PlaySound and LevelSoundEvent require a game world");
 
             session.BeginReplayMode("play-sound", 7, kBedrockProtocol);
             size_t replies = 0;
@@ -145,6 +148,7 @@ namespace perlin::selftest {
         {
             Rig r;
             BedrockSession session;
+            session.BeginReplayMode("placements", 7, kBedrockProtocol);
             r.director.NoteLocalPlace(10, 64, 10, audio::AudioDirector::Clock::now());
             proto::LevelSoundEventPacket echo;
             echo.soundId = "place";
@@ -156,6 +160,55 @@ namespace perlin::selftest {
             Inject(session, far);
             r.director.Update(&session, 3.0, 0.016f);
             t.Equal(r.noted.size(), size_t{2}, "both placements are reported to the sound note hook");
+        }
+        {
+            BedrockSession session;
+            session.BeginReplayMode("synchronized-level-sound", 7, kBedrockProtocol);
+            constexpr int64_t actorUid = -42;
+            constexpr uint64_t actorRuntime = 9;
+            proto::LevelSoundEventPacket sound;
+            sound.soundId = "step";
+            sound.entityUniqueId = actorUid;
+            sound.position = {1, 64, 2};
+            sound.fireAtPosition.emplace(4, 64, 0);
+            Inject(session, sound);
+            session.TickTrackedActors();
+            t.Check(session.TakeSounds().empty(), "synchronized sound requires a known actor unique ID");
+
+            session.Entities().AddEntity(actorRuntime, actorUid, "minecraft:cow", {0, 64, 0}, 0, 0, 0,
+                                         0, 1, 0, 0, 0);
+            session.TickTrackedActors();
+            session.Entities().Move(actorRuntime, {4, 64, 0}, 0, 0, 0, true,
+                                    entity::EntityTracker::MoveKind::Lerp);
+            entity::Entity actor;
+            t.Check(session.Entities().FindUnique(actorUid, actor) && actor.lerp.steps > 0,
+                    "sound fixture establishes pending actor interpolation");
+
+            Inject(session, sound);
+            t.Check(session.TakeSounds().empty(), "synchronized playback is deferred until a game tick");
+            const int interpolationTicks = actor.lerp.steps;
+            for (int i = 0; i < interpolationTicks + 1; ++i) {
+                session.TickTrackedActors();
+                t.Check(session.TakeSounds().empty(), "synchronized playback waits through the interpolation countdown");
+            }
+            session.TickTrackedActors();
+            const auto fired = session.TakeSounds();
+            t.Check(fired.size() == 1 && fired[0].name == "step" && fired[0].x == 1 && fired[0].z == 2,
+                    "ready event plays once at the packet's sound position");
+
+            for (int i = 0; i < 11; ++i) {
+                sound.extraData = i;
+                Inject(session, sound);
+            }
+            session.TickTrackedActors();
+            const auto retained = session.TakeSounds();
+            t.Check(retained.size() == 10 && retained.front().extra == 1 && retained.back().extra == 10,
+                    "eleventh synchronized sound evicts the oldest event for that actor");
+
+            Inject(session, sound);
+            session.Entities().Remove(actorUid);
+            session.TickTrackedActors();
+            t.Check(session.TakeSounds().empty(), "removing the actor cancels pending playback");
         }
         {
             Rig r;

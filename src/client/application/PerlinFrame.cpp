@@ -207,6 +207,11 @@ namespace perlin {
         frameParams.PrepareView(f);
         frameParams.BuildFrameParams(f);
         levelPass.RenderLevel(f);
+        if (inSingleplayer && f.live) {
+            const uint32_t packGeneration = ServerPacks::Instance().Generation();
+            if (levelRenderer->ResourcePacksLoaded(packGeneration))
+                f.live->NotifyResourcePacksLoaded(localResourcePackRevision, packGeneration);
+        }
         levelPass.HandleLiveScreenshot(f);
         entityPass.RenderEntities(f);
         levelPass.RenderHand(f);
@@ -653,7 +658,7 @@ namespace perlin {
             clock += std::min(static_cast<double>(dt), 0.1) * std::max(0.0, replayCtl.Speed());
             for (int i = 0; clock >= physics::kTickSeconds && i < 10; ++i) {
                 clock -= physics::kTickSeconds;
-                live->Entities().TickInterpolation();
+                live->TickTrackedActors();
             }
             clock = std::min(clock, static_cast<double>(physics::kTickSeconds));
         }

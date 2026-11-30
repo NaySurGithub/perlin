@@ -1,6 +1,8 @@
 #include "client/selftest/Check.hpp"
+#include "client/selftest/MovementProtocolFixtures.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
+#include "world/level/block/BlockPalette.hpp"
 #include <limits>
 
 namespace perlin::selftest {
@@ -14,6 +16,72 @@ namespace perlin::selftest {
         const auto inject = [&]<class P>(const P& packet) {
             session.InjectIncoming(P::kId, net::Encode(packet));
         };
+
+        {
+            BedrockSession boss;
+            boss.BeginReplayMode("boss-event", 7, kBedrockProtocol);
+            std::vector<proto::BossEventPacket> responses;
+            boss.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id != proto::BossEventPacket::kId)
+                    return;
+                proto::BossEventPacket packet;
+                net::ReadStream stream(body.data(), body.size());
+                if (proto::Read(stream, packet) && stream.remaining() == 0)
+                    responses.push_back(std::move(packet));
+            });
+            const auto deliver = [&]<class P>(const P& packet) {
+                boss.InjectIncoming(P::kId, net::Encode(packet));
+            };
+            proto::AddEntityPacket dragon;
+            dragon.runtimeId = 8;
+            dragon.uniqueId = -18;
+            dragon.entityType = "minecraft:ender_dragon";
+            deliver(dragon);
+            proto::BossEventPacket show;
+            show.targetEntityId = dragon.uniqueId;
+            show.title = "Ender Dragon";
+            show.filteredTitle = "Dragon";
+            show.progress = 0.5f;
+            show.color = proto::BossEventPacketColor::Purple;
+            show.overlay = proto::BossEventPacketOverlay::Notched10;
+            deliver(show);
+            t.Check(boss.BossBars().empty() && responses.empty(), "a boss bar waits for world loading to finish");
+            MovementProtocolTestAccess::Initialize(boss);
+            show.targetEntityId = static_cast<int64_t>(dragon.runtimeId);
+            deliver(show);
+            t.Check(boss.BossBars().empty() && responses.empty(), "a boss bar addresses the actor's unique ID");
+            show.targetEntityId = dragon.uniqueId;
+            deliver(show);
+            const auto bars = boss.BossBars();
+            t.Check(bars.size() == 1 && bars.front().progress == 0.5f && responses.size() == 1,
+                    "showing an active boss creates one bar and registers the player");
+            if (!responses.empty()) {
+                const auto& reply = responses.front();
+                t.Check(reply.type == proto::BossEventPacketType::RegisterPlayer &&
+                            reply.targetEntityId == dragon.uniqueId && reply.title == show.title &&
+                            reply.filteredTitle == show.filteredTitle && reply.progress == 0.0f &&
+                            reply.color == proto::BossEventPacketColor::Blue &&
+                            reply.overlay == proto::BossEventPacketOverlay::Progress,
+                        "the register message copies the title and uses the native default style fields");
+            }
+            deliver(show);
+            auto update = show;
+            update.type = proto::BossEventPacketType::SetBarProgress;
+            update.progress = 0.25f;
+            deliver(update);
+            const auto updated = boss.BossBars();
+            t.Check(updated.size() == 1 && updated.front().progress == 0.25f && responses.size() == 1,
+                    "repeated shows and progress updates do not register the player again");
+            update.type = proto::BossEventPacketType::HideBar;
+            deliver(update);
+            deliver(update);
+            t.Check(boss.BossBars().empty() && responses.size() == 2 &&
+                        responses.back().type == proto::BossEventPacketType::UnregisterPlayer &&
+                        responses.back().targetEntityId == dragon.uniqueId && responses.back().title.empty() &&
+                        responses.back().filteredTitle.empty(),
+                    "hiding the bar sends one unregister with the original boss ID and empty title");
+            boss.SetSentTap({});
+        }
 
         {
             BedrockSession locator;
@@ -99,6 +167,33 @@ namespace perlin::selftest {
                     "Education Code Builder operations leave the retail session active without replies");
             t.Check(!session.TakeServerForm(form) && !session.TakeToast(toast) && session.TakeChat().empty(),
                     "Education Code Builder operations do not put content on the retail UI");
+        }
+
+        {
+            BedrockSession lesson;
+            lesson.BeginReplayMode("retail-lesson", 7, kBedrockProtocol);
+            const uint32_t id = proto::LessonProgressPacket::kId;
+            unsigned replies = 0;
+            lesson.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+            lesson.InjectIncoming(id, {0, 0, 3, 'l', 'a', 'b'});
+            t.Check(!lesson.World().known && replies == 0, "lesson progress has no retail effect before world setup");
+
+            proto::StartGamePacket start;
+            start.runtimeEntityId = 7;
+            start.playerPosition = {0, 64, 0};
+            lesson.InjectIncoming(start.kId, net::Encode(start));
+            replies = 0;
+            for (const std::vector<uint8_t>& body : {std::vector<uint8_t>{0, 0, 3, 'l', 'a', 'b'},
+                                                    {2, 0xd8, 4, 3, 'l', 'a', 'b'},
+                                                    {4, 0x21, 3, 'l', 'a', 'b'},
+                                                    {1, 0, 3, 'l', 'a', 'b'}})
+                lesson.InjectIncoming(id, body);
+            BedrockSession::ServerForm form;
+            BedrockSession::ServerToast toast;
+            t.Check(lesson.GetState() == BedrockSession::State::InGame && lesson.World().known && replies == 0 &&
+                        !lesson.TakeServerForm(form) && !lesson.TakeToast(toast) && lesson.TakeChat().empty(),
+                    "start, complete, restart and unknown lesson actions leave retail world and UI inactive");
+            lesson.SetSentTap({});
         }
 
         {
@@ -227,6 +322,41 @@ namespace perlin::selftest {
             t.Check(session.TakeChat().empty() && !session.TakeToast(toast) &&
                         session.LastCommandResult().received == commandResult.received && replies == 0,
                     "GameTestResults does not affect chat, command output, toasts or outgoing traffic");
+        }
+
+        {
+            BedrockSession command;
+            proto::CommandOutputPacket output;
+            output.origin.type = "Player";
+            output.outputType = "AllOutput";
+            output.successCount = 1;
+            output.output.push_back({.messageId = "Done", .success = true});
+            const auto deliver = [&] {
+                command.InjectIncoming(output.kId, net::Encode(output));
+            };
+            deliver();
+            t.Check(command.TakeChat().empty() && command.LastCommandResult().received == 0,
+                    "CommandOutput waits for the local world");
+            command.BeginReplayMode("command-output", 7, kBedrockProtocol);
+            unsigned replies = 0;
+            command.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+            deliver();
+            t.Check(command.TakeChat() == std::vector<std::string>{"Done"} &&
+                        command.LastCommandResult().received == 1 &&
+                        command.LastCommandResult().output == "Done\n",
+                    "a local player command result reaches chat and the command result once");
+            auto truncated = net::Encode(output);
+            truncated.pop_back();
+            command.InjectIncoming(output.kId, truncated);
+            output.origin.type = "CommandBlock";
+            deliver();
+            t.Check(command.TakeChat().empty() && command.LastCommandResult().received == 1,
+                    "partial command results and unrelated origins have no output");
+            output.origin.type = "AutomationPlayer";
+            deliver();
+            t.Check(command.TakeChat().empty() && command.LastCommandResult().received == 2 && replies == 0,
+                    "automation command results stay out of local chat and send no reply");
+            command.SetSentTap({});
         }
 
         {
@@ -732,6 +862,17 @@ namespace perlin::selftest {
             proto::ContainerOpenPacket open;
             open.windowId = static_cast<proto::WindowID>(4);
             open.runtimeEntityId = -1;
+            open.coordinates = {0, 64, 0};
+            constexpr int32_t chestRuntime = 0x39c828f1;
+            auto& palette = BlockPalette::Instance();
+            palette.LearnName(chestRuntime, "minecraft:chest");
+            containers.NetLevel().EnsureChunk(0, 0);
+            containers.NetLevel().SetBlock(0, 64, 0, palette.Intern(chestRuntime));
+            proto::AddEntityPacket horse;
+            horse.runtimeId = 8;
+            horse.uniqueId = 18;
+            horse.entityType = "minecraft:horse";
+            deliver(horse);
             proto::ContainerClosePacket close;
             close.windowId = static_cast<proto::WindowID>(99);
             close.windowType = proto::WindowType::None;
@@ -749,6 +890,7 @@ namespace perlin::selftest {
                 warningBytes.clear();
                 closes.clear();
                 open.windowType = type;
+                open.runtimeEntityId = type == proto::WindowType::Horse ? horse.uniqueId : -1;
                 deliver(open);
                 t.Check(containers.InventoryIsOpen(), "container open establishes the current manager");
                 close.server = false;
@@ -835,6 +977,74 @@ namespace perlin::selftest {
                     "container packets before a local player exists do not establish state or reply");
             absent.SetSentTap({});
         }
+
+        {
+            BedrockSession containers;
+            containers.BeginReplayMode("container-targets", 7, kBedrockProtocol);
+            unsigned replies = 0;
+            containers.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            const auto deliver = [&]<class P>(const P& packet) {
+                containers.InjectIncoming(P::kId, net::Encode(packet));
+            };
+            proto::ContainerOpenPacket open;
+            open.windowId = static_cast<proto::WindowID>(4);
+            open.windowType = proto::WindowType::Container;
+            open.runtimeEntityId = -1;
+            open.coordinates = {0, 64, 0};
+            deliver(open);
+            t.Check(!containers.InventoryIsOpen(), "a block container open requires an available container block");
+            containers.NetLevel().EnsureChunk(0, 0);
+            deliver(open);
+            t.Check(!containers.InventoryIsOpen(), "air in a resident chunk cannot open a block container");
+            proto::AddEntityPacket mount;
+            mount.runtimeId = 81;
+            mount.uniqueId = -84;
+            mount.entityType = "minecraft:horse";
+            deliver(mount);
+            open.windowType = proto::WindowType::Horse;
+            open.runtimeEntityId = static_cast<int64_t>(mount.runtimeId);
+            deliver(open);
+            t.Check(!containers.InventoryIsOpen(), "a runtime ID does not identify the owner of an actor container");
+            open.runtimeEntityId = mount.uniqueId;
+            deliver(open);
+            t.Check(containers.HorseOpen() && containers.GetInventory().horseEntity == 81 && replies == 0,
+                    "the unique actor establishes the screen and its runtime identity drives the preview");
+            containers.SetSentTap({});
+        }
+        {
+            BedrockSession closeSession;
+            closeSession.BeginReplayMode("container-close-wire", 7, kBedrockProtocol);
+            std::vector<std::vector<uint8_t>> replies;
+            closeSession.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id == proto::ContainerClosePacket::kId)
+                    replies.push_back(body);
+            });
+            proto::ContainerOpenPacket open;
+            open.windowId = static_cast<proto::WindowID>(41);
+            open.windowType = proto::WindowType::Workbench;
+            open.runtimeEntityId = -1;
+            closeSession.InjectIncoming(open.kId, net::Encode(open));
+            const std::vector<uint8_t> serverClose = {99, 1, 1};
+            closeSession.InjectIncoming(proto::ContainerClosePacket::kId, serverClose);
+            closeSession.InjectIncoming(proto::ContainerClosePacket::kId, serverClose);
+            t.Check(replies.empty() && closeSession.TakeServerClosedInventory() &&
+                        !closeSession.TakeServerClosedInventory(),
+                    "two server close instructions schedule one screen close before any response");
+            closeSession.CloseInventory();
+            closeSession.CloseInventory();
+            t.Check(replies == std::vector<std::vector<uint8_t>>{{41, 0xf7, 0}},
+                    "screen teardown writes the manager ID, signed None type and client flag exactly once");
+
+            open.windowId = static_cast<proto::WindowID>(42);
+            closeSession.InjectIncoming(open.kId, net::Encode(open));
+            closeSession.InjectIncoming(proto::ContainerClosePacket::kId, serverClose);
+            open.windowId = static_cast<proto::WindowID>(43);
+            closeSession.InjectIncoming(open.kId, net::Encode(open));
+            t.Check(closeSession.InventoryIsOpen() && !closeSession.TakeServerClosedInventory() &&
+                        replies.size() == 1,
+                    "a replacement manager does not consume the old screen's pending close");
+            closeSession.SetSentTap({});
+        }
         {
             const auto previousProtocol = net::context::Protocol();
             BedrockSession camera;
@@ -920,6 +1130,39 @@ namespace perlin::selftest {
                         sent == std::vector<uint32_t>{proto::CommandRequestPacket::kId},
                     "a player command uses CommandRequest instead of the internal game test packet");
             retail.SetSentTap({});
+        }
+
+        {
+            BedrockSession session;
+            std::vector<std::vector<uint8_t>> settings;
+            size_t ordinaryCommands = 0;
+            session.SetSentTap([&](uint32_t id, const auto& body) {
+                if (id == proto::SettingsCommandPacket::kId)
+                    settings.push_back(body);
+                else if (id == proto::CommandRequestPacket::kId)
+                    ++ordinaryCommands;
+            });
+            t.Check(!session.SendGameRuleSetting("locatorbar", 1, true) && settings.empty(),
+                    "world settings require a live local player");
+            session.BeginReplayMode("world-settings", 7, kBedrockProtocol);
+            t.Check(session.SendGameRuleSetting("locatorbar", 1, true) &&
+                        session.SendGameRuleSetting("randomtickspeed", 3, false) &&
+                        session.SendSettingsCommand("/daylock false"),
+                    "world rules and daylock send through the settings packet");
+            constexpr std::array<std::string_view, 3> commands{
+                "/gamerule playerWaypoints true", "/gamerule randomtickspeed 3", "/daylock false"};
+            bool exact = settings.size() == commands.size() && ordinaryCommands == 0;
+            for (size_t i = 0; exact && i < commands.size(); ++i) {
+                const auto& bytes = settings[i];
+                exact = bytes.size() == commands[i].size() + 2 && bytes.front() == commands[i].size() &&
+                        bytes.back() == 0 &&
+                        std::equal(commands[i].begin(), commands[i].end(), bytes.begin() + 1);
+            }
+            t.Check(exact, "settings commands preserve the exact slash command and output flag");
+            if (!settings.empty())
+                session.InjectIncoming(proto::SettingsCommandPacket::kId, settings.front());
+            t.Check(settings.size() == commands.size() && ordinaryCommands == 0,
+                    "the client does not execute or reply to a received settings command packet");
         }
 
         return t.Finish();
