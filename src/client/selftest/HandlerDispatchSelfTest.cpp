@@ -1298,6 +1298,26 @@ int HandlerDispatch() {
     WorldTemplateUnlock();
     {
         BedrockSession session;
+        session.BeginReplayMode("behavior-tree", 7, kBedrockProtocol);
+        session.Entities().AddEntity(8, -8, "minecraft:cow", {3, 64, -9}, 0, 20, 20, 0, 1, 0, 0, 0);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        const std::vector<uint8_t> body{2, '{', '}'};
+        proto::AddBehaviorTreePacket packet;
+        net::ReadStream input(body.data(), body.size());
+        Check(proto::Read(input, packet) && input.remaining() == 0 && packet.behaviortree == "{}",
+              "AddBehaviorTree reads the literal descriptor string");
+        session.InjectIncoming(proto::AddBehaviorTreePacket::kId, body);
+        session.Entities().TickInterpolation();
+        entity::Entity actor;
+        Check(session.GetState() == BedrockSession::State::InGame && session.Entities().Find(8, actor) &&
+                  actor.type == "minecraft:cow" && actor.pos == glm::dvec3(3, 64, -9) &&
+                  session.TakeChat().empty() && session.TakeSounds().empty() && replies == 0,
+              "retail AddBehaviorTree leaves the live actor alone and sends no reply");
+        session.SetSentTap({});
+    }
+    {
+        BedrockSession session;
         int replies = 0;
         session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
         proto::SpawnParticleEffectPacket particle;
