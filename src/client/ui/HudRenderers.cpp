@@ -719,8 +719,14 @@ namespace perlin::ui {
                 dot.r = static_cast<float>((m.color >> 16) & 255) / 255.0f;
                 dot.g = static_cast<float>((m.color >> 8) & 255) / 255.0f;
                 dot.b = static_cast<float>(m.color & 255) / 255.0f;
-                w.Image(x, y0 - 2.0f, 9, 9, n.layer + 1,
-                        "textures/ui/locator_bar_dot_" + std::to_string(index), dot);
+                const float width = 9.0f * m.scaleX;
+                const float height = 9.0f * m.scaleY;
+                if (std::isfinite(width) && std::isfinite(height) && width > 0.0f && height > 0.0f) {
+                    const std::string path = m.texture.empty() ? "textures/ui/locator_bar_dot_" + std::to_string(index)
+                                                              : m.texture;
+                    w.Image(x + (9.0f - width) * 0.5f, y0 + (5.0f - height) * 0.5f, width, height,
+                            n.layer + 1, path, dot);
+                }
                 if (m.pitch != 0) {
                     ImageStyle arrow;
                     w.Image(x + 1.0f, y0 + (m.pitch > 0 ? -6.0f : 6.0f), 7, 5, n.layer + 2,

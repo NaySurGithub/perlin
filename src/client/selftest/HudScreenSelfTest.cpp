@@ -94,6 +94,37 @@ namespace perlin::selftest {
         {
             Rig r;
             r.options.showHud = true;
+            r.session->BeginReplayMode("locator-hud", 7, kBedrockProtocol);
+            r.camera.x = r.camera.y = r.camera.z = 0.0;
+            r.camera.yaw = r.camera.pitch = 0.0f;
+            proto::LocatorBarWaypoint entry;
+            entry.action = proto::LocatorBarWaypointAction::Add;
+            entry.waypoint.updateFlags = 63;
+            entry.waypoint.visible = true;
+            entry.waypoint.worldPosition = proto::WaypointWorldPosition{{10, 0, 0}, r.session->DimensionId()};
+            entry.waypoint.texturePath = "textures/ui/custom_waypoint";
+            entry.waypoint.iconSize = proto::Vec2F{2.0f, 3.0f};
+            entry.waypoint.color = 0x56789a;
+            entry.waypoint.clientPositionAuthority = false;
+            proto::LocatorBarPacket packet{{entry}};
+            r.session->InjectIncoming(packet.kId, net::Encode(packet));
+            r.Fill();
+            const auto& markers = r.hudState.locator;
+            t.Check(r.hudState.locatorActive && markers.size() == 1 && markers.front().color == 0x56789a &&
+                        markers.front().texture == "textures/ui/custom_waypoint" &&
+                        markers.front().scaleX == 2.0f && markers.front().scaleY == 3.0f,
+                    "the locator HUD receives the active waypoint's texture, size, and color");
+            packet.waypoints.front().action = proto::LocatorBarWaypointAction::Update;
+            packet.waypoints.front().waypoint.updateFlags = 1;
+            ++packet.waypoints.front().waypoint.worldPosition->dimensionId;
+            r.session->InjectIncoming(packet.kId, net::Encode(packet));
+            r.Fill();
+            t.Check(!r.hudState.locatorActive && markers.empty(), "the locator HUD skips other dimensions");
+        }
+
+        {
+            Rig r;
+            r.options.showHud = true;
             r.Fill();
             t.Check(r.hudState.visible, "a connected, uncovered world shows the hud");
             t.Equal(r.modSlotCalls, 1, "mod slot overlays are applied once per fill");
