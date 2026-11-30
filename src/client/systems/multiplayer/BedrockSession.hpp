@@ -501,6 +501,10 @@ namespace perlin {
             std::lock_guard<std::mutex> lk(tabMutex);
             return tabPlayers;
         }
+        std::string OwnActorName() const {
+            std::lock_guard lock(tabMutex);
+            return ownRosterName.value_or(playerName);
+        }
         void ReloadChunks();
         struct BlockCrack {
             int x, y, z, stage;
@@ -645,6 +649,7 @@ namespace perlin {
             ResetBlobRequests();
             ResetPlayerAbilities();
             ResetPlayerAttributes();
+            ResetPlayerList();
             chargedItemUseReset = false;
             waitingForTickingAreas = false;
             serverUsingItem = -1;
@@ -1322,6 +1327,7 @@ namespace perlin {
         std::string deathCause;
         bool deathPending = false;
         std::vector<TabPlayer> tabPlayers;
+        std::optional<std::string> ownRosterName;
         std::map<int64_t, int> permByUid;
         mutable std::mutex worldMutex;
         WorldSettings world;
@@ -1624,6 +1630,7 @@ namespace perlin {
                                  const std::optional<proto::FullContainerName>& container, int firstSlot,
                                  const std::vector<proto::ItemV4>& items, bool whole);
         void ResetPlayerState();
+        void ResetPlayerList();
         void ResetPlayerAbilities();
         void ResetPlayerAttributes();
         mutable std::mutex statusMutex;
