@@ -1352,7 +1352,7 @@ namespace perlin {
     }
 
     void BedrockSession::FinishLoadingIfReady() {
-        if (WaitingForTickingAreas())
+        if (state != State::InGame || runtimeId == 0 || dimAckPending || WaitingForTickingAreas())
             return;
         const auto now = std::chrono::steady_clock::now();
         bool ready = false;
@@ -1393,8 +1393,10 @@ namespace perlin {
     }
 
     bool BedrockSession::SendSetLocalPlayerAsInitialized() {
-        if (runtimeId == 0)
+        if (state != State::InGame || runtimeId == 0 || dimAckPending)
             return false;
+        if (initializedSent)
+            return true;
         proto::SetLocalPlayerAsInitializedPacket p;
         p.runtimeEntityId = runtimeId;
         Log("bedrock", "SetLocalPlayerAsInitialized");
