@@ -174,6 +174,7 @@ namespace perlin {
                         deathCause.clear();
                     } else if (a.current <= 0.0f) {
                         deathPending = true;
+                        hasDied = true;
                     }
                 }
             }
@@ -190,8 +191,10 @@ namespace perlin {
                 p.eventId == EntityEventPacketEventId::DeathAnimation) {
                 Log("bedrock", "own death animation");
                 std::lock_guard<std::mutex> lk(deathMutex);
-                if (lastHealth <= 0.01f)
+                if (lastHealth <= 0.01f) {
                     deathPending = true;
+                    hasDied = true;
+                }
             }
         });
 

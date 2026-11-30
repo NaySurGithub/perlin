@@ -509,6 +509,13 @@ namespace perlin {
         void ClearCrack(int x, int y, int z);
         bool SendPlayerAction(uint32_t action, int bx, int by, int bz, int face = 1);
         void RequestRespawn();
+        struct RespawnSearch {
+            std::optional<proto::Vec3F> position;
+        };
+        std::optional<RespawnSearch> SearchingForRespawn() const {
+            std::lock_guard lock(deathMutex);
+            return respawnSearch;
+        }
         bool DeathPending() const {
             std::lock_guard<std::mutex> lk(deathMutex);
             return deathPending;
@@ -636,6 +643,7 @@ namespace perlin {
             sentTapActive.store(static_cast<bool>(sentTap), std::memory_order_release);
         }
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
+            ResetRespawnState();
             vibrantVisualsDisabled = false;
             ResetWorldTime();
             ResetEntityPropertyOverrides();
@@ -1321,6 +1329,9 @@ namespace perlin {
         mutable std::mutex deathMutex;
         std::string deathCause;
         bool deathPending = false;
+        bool hasDied = false;
+        std::optional<RespawnSearch> respawnSearch;
+        void ResetRespawnState();
         std::vector<TabPlayer> tabPlayers;
         std::map<int64_t, int> permByUid;
         mutable std::mutex worldMutex;

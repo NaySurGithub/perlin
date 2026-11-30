@@ -170,6 +170,7 @@ namespace perlin {
     }
 
     void BedrockSession::ResetPlayerState() {
+        ResetRespawnState();
         ResetPlayerAbilities();
         ResetPlayerAttributes();
         chargedItemUseReset = false;

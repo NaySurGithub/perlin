@@ -30,6 +30,10 @@ namespace perlin::ui {
         SceneBuilder b(doc.scene.nodes);
         const float w = static_cast<float>(guiW), h = static_cast<float>(guiH);
         kit::Gradient(b, 0, 0, w, h, "vertical-gradient(#50000060 #803030a0)", "1");
+        if (!t.loading.empty()) {
+            kit::Label(b, 0, h * 0.85f, w, "ctr nowrap", ParseFormatRuns(t.loading, "#ffffff"), "3", "loading");
+            return doc;
+        }
         kit::Label(b, 0, 60, w, "ctr big nowrap", ParseFormatRuns(t.title, "#ffffff"), "3", "heading");
         kit::Label(b, 0, 85, w, "ctr nowrap", ParseFormatRuns(t.cause, "#ffffff"), "3", "cause");
         const float bx = static_cast<float>(guiW / 2 - 100);
@@ -56,7 +60,11 @@ namespace perlin::screen {
             live->ClearDeath();
         const auto now = std::chrono::steady_clock::now();
 
-        if (dead && respawnSent) {
+        const bool searching = live && respawnSent && live->SearchingForRespawn().has_value();
+        if (wasSearching && !searching)
+            sentAt = now;
+        wasSearching = searching;
+        if (dead && respawnSent && !searching) {
             if (now - sentAt < std::chrono::seconds(3))
                 dead = false;
             else
@@ -91,17 +99,19 @@ namespace perlin::screen {
             host.input.SetTextMode(true);
         }
 
-        const bool buttons = now - openedAt >= std::chrono::seconds(1);
+        const bool buttons = !searching && now - openedAt >= std::chrono::seconds(1);
         ui::DeathScreenText t;
         t.title = i18n::Tr("perlin.death.title");
         t.cause = live ? live->DeathCause() : std::string();
         t.respawn = i18n::Tr("perlin.death.respawn");
         t.titleScreen = i18n::Tr("perlin.death.title_screen");
         t.buttonsEnabled = buttons;
+        if (searching)
+            t.loading = i18n::TrOr("progressScreen.generating", "Preparing respawn point");
 
         const ui::GuiViewport gui = ui::OverlayViewport(hud, fbW, fbH);
         const std::string signature =
-            str::Key(t.title, t.cause, str::Cat(gui.w, "x", gui.h), buttons, t.respawn + t.titleScreen);
+            str::Key(t.title, t.cause, str::Cat(gui.w, "x", gui.h), buttons, t.respawn + t.titleScreen, t.loading);
         if (signature != this->signature || !hud.Overlay().HasOverlay()) {
             this->signature = signature;
             std::string error;

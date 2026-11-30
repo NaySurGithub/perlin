@@ -150,6 +150,66 @@ namespace {
         session.SetSentTap({});
     }
 
+    void RespawnHandshake() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("respawn-handshake", 0, kBedrockProtocol);
+        std::vector<std::pair<uint32_t, std::vector<uint8_t>>> replies;
+        session.SetSentTap([&](uint32_t id, const auto& body) { replies.emplace_back(id, body); });
+        session.RequestRespawn();
+        Check(replies.empty(), "Respawn request requires the local player");
+
+        proto::RespawnPacket searching;
+        searching.state = 0;
+        searching.position = {-2, 63, 8};
+        Inject(session, searching);
+        const auto early = session.SearchingForRespawn();
+        Check(early && !early->position && replies.empty(),
+              "the searching event can arrive before the local spawn target exists");
+
+        session.BeginReplayMode("respawn-handshake", 7, kBedrockProtocol);
+        session.SetPose(8, 61, 7, 20, 4);
+        Inject(session, searching);
+        const auto active = session.SearchingForRespawn();
+        BedrockSession::ServerMotion motion;
+        Check(active && active->position && active->position->x == -2 && active->position->y == 63 &&
+                  active->position->z == 8 && session.GetPose().x == 8 && !session.TakeServerMotion(motion),
+              "the searching packet saves the candidate without moving the player");
+        proto::RespawnPacket ready = searching;
+        ready.state = 1;
+        ready.position = {10, 70, -5};
+        Inject(session, ready);
+        Check(!session.SearchingForRespawn() && session.GetPose().x == 10 && session.TakeServerMotion(motion) &&
+                  motion.teleport && replies.empty(),
+              "a ready packet before a death relocates the player without sending the death completion action");
+
+        proto::EntityEventPacket death;
+        death.runtimeEntityId = 7;
+        death.eventId = proto::EntityEventPacketEventId::DeathAnimation;
+        Inject(session, death);
+        session.RequestRespawn();
+        proto::RespawnPacket request;
+        request.state = 2;
+        request.runtimeEntityId = 7;
+        Inject(session, request);
+        Check(replies == decltype(replies){{proto::RespawnPacket::kId, net::Encode(request)}} &&
+                  session.GetPose().x == 10,
+              "the request sends client-ready with zero coordinates and the current runtime ID");
+
+        ready.position = {-4, 72, 5};
+        Inject(session, ready);
+        proto::PlayerActionPacket completion;
+        completion.runtimeEntityId = 7;
+        completion.action = proto::Action::Respawn;
+        completion.face = -1;
+        Check(replies == decltype(replies){{proto::RespawnPacket::kId, net::Encode(request)},
+                                          {proto::PlayerActionPacket::kId, net::Encode(completion)}} &&
+                  session.GetPose().x == -4 && !session.DeathPending() && session.TakeServerMotion(motion) &&
+                  motion.teleport,
+              "death completion relocates the player and sends the native Respawn action");
+        session.SetSentTap({});
+    }
+
     void NetworkStackLatency() {
         using namespace perlin;
         constexpr uint32_t packetId = proto::NetworkStackLatencyPacket::kId;
@@ -805,6 +865,7 @@ namespace perlin::selftest {
 int HandlerDispatch() {
     AddPlayerSpawn();
     RemoveActorRiders();
+    RespawnHandshake();
     MoveActorDelta();
     {
         BedrockSession session;

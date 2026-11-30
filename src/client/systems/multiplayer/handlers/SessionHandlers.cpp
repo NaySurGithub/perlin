@@ -281,6 +281,7 @@ namespace perlin {
         });
 
         OnPartial<StartGamePacket>([this](const StartGamePacket& p) {
+            ResetRespawnState();
             DropFormsForWorldChange();
             BlockPalette::Instance().UseProtocol(serverProtocol);
             {

@@ -1995,7 +1995,17 @@ namespace perlin {
         pose.known = true;
     }
 
+    void BedrockSession::ResetRespawnState() {
+        std::lock_guard lock(deathMutex);
+        deathCause.clear();
+        deathPending = false;
+        hasDied = false;
+        respawnSearch.reset();
+    }
+
     void BedrockSession::RequestRespawn() {
+        if (state != State::InGame || runtimeId == 0)
+            return;
         proto::RespawnPacket r;
         r.position = {0, 0, 0};
         r.state = 2;

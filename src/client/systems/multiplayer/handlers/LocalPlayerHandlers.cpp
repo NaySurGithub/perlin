@@ -59,34 +59,37 @@ namespace perlin {
         On<RespawnPacket>([this](const RespawnPacket& p) {
             Log("bedrock", "Respawn pos=({},{},{}) state={}", p.position.x, p.position.y, p.position.z,
                 static_cast<int>(p.state));
-            if (p.state != 1)
+            if (p.state == 0) {
+                std::lock_guard lock(deathMutex);
+                respawnSearch = RespawnSearch{};
+                if (runtimeId != 0)
+                    respawnSearch->position = p.position;
                 return;
+            }
+            if (p.state != 1 || state != State::InGame ||
+                !SaneWorldPos(p.position.x, p.position.y, p.position.z))
+                return;
+            bool sendAction;
             {
-                std::lock_guard<std::mutex> lk(deathMutex);
+                std::lock_guard lock(deathMutex);
+                respawnSearch.reset();
+                if (runtimeId == 0)
+                    return;
                 deathCause.clear();
                 deathPending = false;
+                sendAction = hasDied;
             }
-            if (SaneWorldPos(p.position.x, p.position.y, p.position.z)) {
-                pose = {p.position.x, p.position.y - kPlayerEyeHeight,
-                        p.position.z, pose.yaw,
-                        pose.pitch,   pose.headYaw,
-                        false,        true};
-                gotSpawn = true;
-                haveLastAuthPos = false;
-                ServerMotion motion;
-                motion.poseChanged = true;
-                motion.teleport = true;
-                motion.hasVelocity = true;
-                QueueServerMotion(motion);
-            }
-            proto::PlayerActionPacket done;
-            done.runtimeEntityId = runtimeId;
-            done.action = static_cast<proto::Action>(7);
-            done.position = {0, 0, 0};
-            done.resultPosition = {0, 0, 0};
-            done.face = -1;
-            Log("bedrock", "respawn ready -> PlayerAction Respawn");
-            Send(done);
+            pose = {p.position.x, p.position.y - kPlayerEyeHeight, p.position.z, pose.yaw,
+                    pose.pitch, pose.headYaw, false, true};
+            gotSpawn = true;
+            haveLastAuthPos = false;
+            ServerMotion motion;
+            motion.poseChanged = true;
+            motion.teleport = true;
+            motion.hasVelocity = true;
+            QueueServerMotion(motion);
+            if (sendAction)
+                SendPlayerAction(static_cast<uint32_t>(Action::Respawn), 0, 0, 0, -1);
         });
 
         On<CorrectPlayerMovePredictionPacket>([this](const CorrectPlayerMovePredictionPacket& p) {

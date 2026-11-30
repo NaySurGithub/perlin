@@ -13,6 +13,7 @@ namespace perlin::ui {
     struct DeathScreenText {
         std::string title, cause, respawn, titleScreen;
         bool buttonsEnabled = true;
+        std::string loading;
     };
 
     inline constexpr const char* kDeathRespawnId = "respawn";
@@ -26,7 +27,7 @@ namespace perlin::screen {
         DeathScreen(Id id, Traits traits, const Host& host) : OverlayScreen(id, traits), host(host) {}
         Claim Update(Frame& frame) override;
 
-        bool respawnSent = false, textMode = false, hoverLogged = false;
+        bool respawnSent = false, wasSearching = false, textMode = false, hoverLogged = false;
         std::chrono::steady_clock::time_point sentAt;
 
     private:
