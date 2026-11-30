@@ -6,10 +6,24 @@ namespace perlin {
 
     void BedrockSession::RegisterLocalPlayerHandlers() {
         On<MovePlayerPacket>([this](const MovePlayerPacket& p) {
-            if (runtimeId != 0 && p.runtimeId != runtimeId)
+            const uint64_t local = runtimeId;
+            if (local == 0 || !SanePlayerMove(p))
                 return;
-            if (!SanePlayerMove(p))
+            if (p.runtimeId != local) {
+                entity::Entity target;
+                if (!entities.Find(p.runtimeId, target) || !target.isPlayer)
+                    return;
+                if (p.mode == MovePlayerPacketMode::Rotation) {
+                    entities.RotateHead(p.runtimeId, p.pitch, p.headYaw, p.onGround);
+                } else {
+                    const auto kind = p.mode == MovePlayerPacketMode::Normal
+                                          ? entity::EntityTracker::MoveKind::Lerp
+                                          : entity::EntityTracker::MoveKind::Teleport;
+                    entities.Move(p.runtimeId, {p.position.x, p.position.y, p.position.z}, p.pitch, p.yaw,
+                                  p.headYaw, p.onGround, kind);
+                }
                 return;
+            }
             if (p.mode == MovePlayerPacketMode::Rotation) {
                 if (!pose.known)
                     return;
@@ -25,7 +39,6 @@ namespace perlin {
                 return;
             }
             const Vec3F& eye = p.position;
-            runtimeId = p.runtimeId;
             pose = {eye.x, eye.y - kPlayerEyeHeight, eye.z, p.yaw, p.pitch, p.headYaw, p.onGround, true};
             haveLastAuthPos = false;
             gotSpawn = true;

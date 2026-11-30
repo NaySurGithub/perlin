@@ -198,22 +198,6 @@ namespace perlin {
                                p.onGround, p.forceMove, p.ticks, p.forceCompletion);
         });
 
-        On<MovePlayerPacket>([this](const MovePlayerPacket& p) {
-            if (runtimeId != 0 && p.runtimeId == runtimeId)
-                return;
-            if (!SanePlayerMove(p))
-                return;
-            if (p.mode == MovePlayerPacketMode::Rotation) {
-                entities.RotateHead(p.runtimeId, p.pitch, p.headYaw, p.onGround);
-                return;
-            }
-            entities.Move(p.runtimeId, {p.position.x, p.position.y, p.position.z}, p.pitch, p.yaw, p.headYaw,
-                          p.onGround,
-                          p.mode == MovePlayerPacketMode::Normal
-                              ? entity::EntityTracker::MoveKind::Lerp
-                              : entity::EntityTracker::MoveKind::Teleport);
-        });
-
         On<SetEntityDataPacket>([this](const SetEntityDataPacket& p) {
             if (runtimeId != 0 && p.runtimeEntityId == runtimeId) {
                 std::lock_guard lk(attrMutex);

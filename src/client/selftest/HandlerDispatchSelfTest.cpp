@@ -26,6 +26,37 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void MovePlayerRequiresKnownPlayer() {
+        using namespace perlin;
+        BedrockSession session;
+        unsigned replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        proto::MovePlayerPacket move;
+        move.runtimeId = 8;
+        move.position = {10, 70, 12};
+        Inject(session, move);
+        Check(session.GetRuntimeId() == 0 && !session.GetPose().known && !session.HasSpawn() && replies == 0,
+              "MovePlayer cannot adopt an actor as the local player before the world is ready");
+
+        session.BeginReplayMode("move-known-player", 7, kBedrockProtocol);
+        session.SetPose(0, 64, 0, 0, 0);
+        Inject(session, move);
+        Check(session.GetPose().x == 0 && session.GetRuntimeId() == 7 && replies == 0,
+              "an unknown MovePlayer target cannot change the local player");
+        session.Entities().AddEntity(8, 80, "minecraft:zombie", {1, 64, 2}, 0, 0, 0, 0, 1, 0, 0, 0);
+        Inject(session, move);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.netPos.x == 1 && actor.netPos.z == 2 && replies == 0,
+              "MovePlayer does not move a non-player actor");
+        session.Entities().AddPlayer(9, 90, "remote", "Remote", {1, 64, 2}, 0, 0, 0, 0, "");
+        move.runtimeId = 9;
+        Inject(session, move);
+        Check(session.Entities().Find(9, actor) && actor.netPos.x == 10 && actor.netPos.z == 12 &&
+                  session.GetPose().x == 0 && replies == 0,
+              "a tracked player receives its move without touching local pose or sending a reply");
+        session.SetSentTap({});
+    }
+
     void UpdateEquipmentInventory() {
         using namespace perlin;
         BedrockSession session;
@@ -1129,6 +1160,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    MovePlayerRequiresKnownPlayer();
     UpdateEquipmentInventory();
     LiveAttributeLimits();
     AddPlayerSpawn();
