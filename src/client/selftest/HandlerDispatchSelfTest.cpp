@@ -642,6 +642,49 @@ int HandlerDispatch() {
     PlayerAttributeLifecycle();
     {
         BedrockSession session;
+        session.BeginReplayMode("game-rules", 0, kBedrockProtocol);
+        proto::GameRulesChangedPacket rules;
+        proto::GameRuleI32 daylight;
+        daylight.name = "DoDayLightCycle";
+        daylight.type = proto::GameRuleI32Type::Bool;
+        daylight.value = false;
+        rules.rules = {daylight};
+        Inject(session, rules);
+        Check(!session.World().rules.contains("dodaylightcycle"),
+              "GameRulesChanged ignores an update before the world exists");
+
+        session.BeginReplayMode("game-rules", 7, kBedrockProtocol);
+        SimClock::EnterVirtual();
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.currentTick = 800;
+        Inject(session, start);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        SimClock::Advance(25);
+        rules.rules[0].value = true;
+        Inject(session, rules);
+        double ticks = 0;
+        Check(session.GetWorldTicks(ticks) && ticks == 800.5,
+              "an unchanged daylight rule preserves the clock fraction");
+
+        SimClock::Advance(25);
+        rules.rules[0].value = false;
+        Inject(session, rules);
+        SimClock::Advance(100);
+        Check(session.World().rules.at("dodaylightcycle") == 0 &&
+                  session.GetWorldTicks(ticks) && ticks == 801,
+              "GameRulesChanged applies case-insensitive daylight updates and pauses the clock");
+        rules.rules[0].value = true;
+        Inject(session, rules);
+        SimClock::Advance(100);
+        Check(session.GetWorldTicks(ticks) && ticks == 803 && replies == 0,
+              "GameRulesChanged resumes the clock and produces no acknowledgement");
+        SimClock::ExitVirtual();
+    }
+
+    {
+        BedrockSession session;
         session.BeginReplayMode("add-painting", 0, kBedrockProtocol);
         proto::AddPaintingPacket painting;
         painting.entityIdSelf = 100;

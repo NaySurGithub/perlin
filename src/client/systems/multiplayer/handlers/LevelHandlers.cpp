@@ -176,6 +176,8 @@ namespace perlin {
             world.difficulty = static_cast<int>(p.difficulty);
         });
         On<GameRulesChangedPacket>([this](const GameRulesChangedPacket& p) {
+            if (runtimeId == 0)
+                return;
             {
                 std::lock_guard<std::mutex> lk(worldMutex);
                 for (const GameRuleI32& rule : p.rules) {
