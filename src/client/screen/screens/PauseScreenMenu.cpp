@@ -277,6 +277,8 @@ namespace perlin::screen {
                 optionsUi.signature.clear();
                 hud.Overlay().ClearOverlay();
             } else if (hover == ui::kPauseOptionsId) {
+                if (live)
+                    live->SendServerSettingsRequest();
                 this->view = 1;
                 optionsUi.page = 0;
                 optionsUi.sub = 0;

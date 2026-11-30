@@ -158,6 +158,8 @@ namespace perlin {
     }
 
     bool BedrockSession::SendServerSettingsRequest() {
+        if (runtimeId == 0 || state != State::InGame)
+            return false;
         ServerSettingsRequestPacket p;
         return Send(p);
     }
