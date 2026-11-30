@@ -22,6 +22,8 @@
 #include <array>
 #include <chrono>
 #include <cstring>
+#include <cstdlib>
+#include <cerrno>
 #include <iostream>
 #include <map>
 #include <mutex>
@@ -62,6 +64,37 @@ namespace perlin {
         constexpr uint8_t kProtocolVersion = 11;
         constexpr int kMaxMtu = 1492;
         constexpr int kMinMtu = 576;
+        // Use a conservative IP packet size in both directions. A large offline
+        // probe can succeed through IP fragmentation even if connected datagrams
+        // or the return path cannot reliably carry that size.
+        constexpr int kDefaultMtu = 1200;
+        constexpr uint32_t kMaxSplitParts = 8192;
+        constexpr size_t kMaxSplitBytes = 8 * 1024 * 1024;
+        constexpr size_t kMaxBufferedSplitBytes = 32 * 1024 * 1024;
+
+        std::vector<int> MtuProbes() {
+            int cap = kDefaultMtu;
+            if (const char* value = std::getenv("PERLIN_RAKNET_MTU")) {
+                char* end = nullptr;
+                const long n = std::strtol(value, &end, 10);
+                if (end != value && *end == '\0' && n >= kMinMtu && n <= kMaxMtu)
+                    cap = static_cast<int>(n);
+            }
+            std::vector<int> probes{cap};
+            for (int fallback : {1200, 1000, kMinMtu})
+                if (fallback < probes.back())
+                    probes.push_back(fallback);
+            return probes;
+        }
+
+        int SocketError() {
+#ifdef _WIN32
+            return WSAGetLastError();
+#else
+            return errno;
+#endif
+        }
+
         constexpr size_t kInternalAddresses = 20;
         constexpr int kOrderingChannels = 32;
         constexpr int64_t kMinRto = 250;
@@ -230,6 +263,35 @@ namespace perlin {
             return s;
         }
 
+        void AvoidIpFragmentation(Socket s, int family) {
+            // Best effort: the probe must describe the datagram size rather than
+            // silently succeeding by way of IP fragmentation.
+#ifdef _WIN32
+            const BOOL on = TRUE;
+            if (family == AF_INET)
+                setsockopt(s, IPPROTO_IP, IP_DONTFRAGMENT, reinterpret_cast<const char*>(&on), sizeof(on));
+#ifdef IPV6_DONTFRAG
+            else if (family == AF_INET6)
+                setsockopt(s, IPPROTO_IPV6, IPV6_DONTFRAG, reinterpret_cast<const char*>(&on), sizeof(on));
+#endif
+#else
+#if defined(IP_MTU_DISCOVER) && defined(IP_PMTUDISC_DO)
+            if (family == AF_INET) {
+                const int mode = IP_PMTUDISC_DO;
+                setsockopt(s, IPPROTO_IP, IP_MTU_DISCOVER, &mode, sizeof(mode));
+            }
+#endif
+#if defined(IPV6_DONTFRAG)
+            if (family == AF_INET6) {
+                const int on = 1;
+                setsockopt(s, IPPROTO_IPV6, IPV6_DONTFRAG, &on, sizeof(on));
+            }
+#endif
+            (void)s;
+            (void)family;
+#endif
+        }
+
         void SetTimeout(Socket s, int timeoutMs) {
 #ifdef _WIN32
             DWORD tv = static_cast<DWORD>(timeoutMs);
@@ -331,7 +393,7 @@ namespace perlin {
         Socket sock = kInvalid;
         Address server{};
         int64_t guid = 0;
-        int mtu = 1400;
+        int mtu = kDefaultMtu;
         std::thread thread;
         std::atomic<bool> running{false};
         std::atomic<bool> accepted{false};
@@ -367,10 +429,26 @@ namespace perlin {
         struct Split {
             uint32_t count = 0;
             uint32_t have = 0;
+            size_t bytes = 0;
             std::vector<std::vector<uint8_t>> parts;
         };
         std::map<uint16_t, Split> splits;
-        int64_t lastPing = 0, lastResendCheck = 0;
+        size_t splitBytes = 0;
+        uint64_t sentDatagrams = 0, sendErrors = 0, retransmits = 0;
+        uint64_t rxDatagrams = 0, completedSplits = 0;
+        int64_t lastPing = 0, lastResendCheck = 0, lastStats = 0;
+
+        void SendDatagram(const std::vector<uint8_t>& bytes) {
+            if (Send(sock, bytes) != static_cast<int>(bytes.size())) {
+                const int error = SocketError();
+                if (++sendErrors == 1 || sendErrors % 100 == 0)
+                    Log("raknet", "UDP send failed: error={} bytes={} mtu={} failures={}",
+                        error, bytes.size(), mtu, sendErrors);
+            } else {
+                ++sentDatagrams;
+            }
+        }
+
 
         moodycamel::ConcurrentQueue<std::vector<uint8_t>> inbound;
 
@@ -388,7 +466,9 @@ namespace perlin {
             const uint32_t seq = datagramSeq++ & 0xFFFFFF;
             PutLe24(d, seq);
             d.insert(d.end(), frame.begin(), frame.end());
-            Send(sock, d);
+            SendDatagram(d);
+            if (resent)
+                ++retransmits;
             if (reliable)
                 inflight[seq] = {frame, NowMs(), resent};
         }
@@ -423,6 +503,10 @@ namespace perlin {
             std::lock_guard<std::mutex> lock(sendMutex);
             const size_t whole = size_t(mtu) - server.HeaderBytes() - 14;
             const size_t chunk = whole - 10;
+            if (n > kMaxSplitBytes || (n > whole && (n + chunk - 1) / chunk > kMaxSplitParts)) {
+                Log("raknet", "payload exceeds split limits ({} bytes at MTU {})", n, mtu);
+                return false;
+            }
             const uint32_t ord = IsOrdered(rel) ? (orderIndex++ & 0xFFFFFF) : 0;
             if (n <= whole) {
                 const uint32_t idx = IsReliable(rel) ? (messageIndex++ & 0xFFFFFF) : 0;
@@ -477,7 +561,10 @@ namespace perlin {
                 }
                 d[1] = uint8_t(records >> 8);
                 d[2] = uint8_t(records);
-                Send(sock, d);
+                {
+                    std::lock_guard<std::mutex> lock(sendMutex);
+                    SendDatagram(d);
+                }
             }
             list.clear();
         }
@@ -577,7 +664,7 @@ namespace perlin {
                 const uint8_t head = b[off];
                 const uint8_t rel = head >> 5;
                 const bool split = head & 0x10;
-                const size_t len = GetBe16(b + off + 1) >> 3;
+                const size_t len = (size_t(GetBe16(b + off + 1)) + 7) / 8;
                 off += 3;
                 uint32_t msgIdx = 0, seqIdx = 0, ordIdx = 0;
                 uint8_t channel = 0;
@@ -620,22 +707,39 @@ namespace perlin {
                 if (IsReliable(rel) && !MarkMessageSeen(msgIdx))
                     continue;
                 if (split) {
-                    if (sCount == 0 || sCount > 512 || sIdx >= sCount || splits.size() > 64)
-                        continue;
+                    if (sCount == 0 || sCount > kMaxSplitParts || sIdx >= sCount ||
+                        (!splits.contains(sId) && splits.size() >= 64)) {
+                        Fail("RakNet: invalid or excessive split packet count");
+                        return;
+                    }
                     Split& sp = splits[sId];
                     if (sp.parts.empty()) {
                         sp.count = sCount;
                         sp.parts.resize(sCount);
                     }
-                    if (sp.parts.size() != sCount || !sp.parts[sIdx].empty())
+                    if (sp.parts.size() != sCount) {
+                        Fail("RakNet: inconsistent split packet count");
+                        return;
+                    }
+                    if (!sp.parts[sIdx].empty())
                         continue;
+                    if (content.size() > kMaxSplitBytes - sp.bytes ||
+                        content.size() > kMaxBufferedSplitBytes - splitBytes) {
+                        Fail("RakNet: split packet buffer limit exceeded");
+                        return;
+                    }
+                    sp.bytes += content.size();
+                    splitBytes += content.size();
                     sp.parts[sIdx] = std::move(content);
                     if (++sp.have < sp.count)
                         continue;
                     content.clear();
+                    content.reserve(sp.bytes);
                     for (auto& part : sp.parts)
                         content.insert(content.end(), part.begin(), part.end());
+                    splitBytes -= sp.bytes;
                     splits.erase(sId);
+                    ++completedSplits;
                 }
                 if (rel == ReliableOrdered)
                     Ordered(channels[channel], ordIdx, std::move(content));
@@ -740,6 +844,7 @@ namespace perlin {
                 const int64_t now = NowMs();
                 if (n > 0) {
                     lastRecv = now;
+                    ++rxDatagrams;
                     if (buf[0] & 0x80) {
                         if (buf[0] & 0x40)
                             HandleAckOrNak(buf, n, false);
@@ -759,6 +864,13 @@ namespace perlin {
                     std::vector<uint8_t> ping{IdConnectedPing};
                     PutBe64(ping, static_cast<uint64_t>(now));
                     SendControl(ping, ReliableOrdered);
+                }
+                if (accepted && now - lastStats >= 5000) {
+                    lastStats = now;
+                    std::lock_guard<std::mutex> lock(sendMutex);
+                    Log("raknet", "mtu={} tx={} rx={} resent={} sendErrors={} inflight={} splits={} splitBytes={} completedSplits={} rto={}ms",
+                        mtu, sentDatagrams, rxDatagrams, retransmits, sendErrors, inflight.size(),
+                        splits.size(), splitBytes, completedSplits, rto);
                 }
                 if (now - lastRecv > 15000) {
                     Fail("the server stopped answering (RakNet timeout)");
@@ -878,6 +990,7 @@ namespace perlin {
             return false;
         }
 
+        AvoidIpFragmentation(s.sock, s.server.Family());
         std::string ad;
         std::string pingError;
         if (Ping(host, port, ad, pingError, 1500)) {
@@ -908,13 +1021,18 @@ namespace perlin {
         bool security = false;
         uint32_t cookie = 0;
         int mtu = 0;
-        for (int size : {kMaxMtu, 1200, kMinMtu}) {
+        int probeMtu = 0;
+        for (int size : MtuProbes()) {
+            Log("raknet", "probing MTU {} (IPv{})", size, s.server.Family() == AF_INET6 ? 6 : 4);
             std::vector<uint8_t> r1(size_t(size) - s.server.HeaderBytes(), 0);
             r1[0] = IdOcr1;
             std::memcpy(&r1[1], kMagic, 16);
             r1[17] = kProtocolVersion;
             for (int attempt = 0; attempt < 3 && !gotReply1; attempt++) {
-                Send(s.sock, r1);
+                if (Send(s.sock, r1) != static_cast<int>(r1.size())) {
+                    Log("raknet", "MTU {} probe send failed (socket error {})", size, SocketError());
+                    continue;
+                }
                 const int64_t until = NowMs() + 600;
                 while (NowMs() < until && !gotReply1) {
                     const int n = Recv(s.sock, buf, sizeof(buf));
@@ -928,13 +1046,20 @@ namespace perlin {
                         return false;
                     }
                     if (buf[0] == IdOcr1Reply && n >= 28) {
+                        if (std::memcmp(buf + 1, kMagic, 16) != 0)
+                            continue;
                         security = buf[25] != 0;
+                        if (security && n < 32)
+                            continue;
                         if (security) {
                             cookie = GetBe32(buf + 26);
                             mtu = GetBe16(buf + 30);
                         } else {
                             mtu = GetBe16(buf + 26);
                         }
+                        if (mtu < 400)
+                            continue;
+                        probeMtu = size;
                         gotReply1 = true;
                     }
                 }
@@ -948,7 +1073,7 @@ namespace perlin {
             s.sock = kInvalid;
             return false;
         }
-        mtu = std::clamp(mtu, 400, kMaxMtu);
+        mtu = std::min(mtu, probeMtu);
 
         std::vector<uint8_t> r2{IdOcr2};
         r2.insert(r2.end(), kMagic, kMagic + 16);
@@ -967,8 +1092,12 @@ namespace perlin {
                 const int n = Recv(s.sock, buf, sizeof(buf));
                 if (n > 0 && buf[0] == IdOcr2Reply && n >= 28) {
                     const size_t off = 25 + AddrSize(buf + 25, size_t(n) - 25);
-                    if (size_t(n) >= off + 2)
-                        mtu = std::clamp(int(GetBe16(buf + off)), 400, kMaxMtu);
+                    if (std::memcmp(buf + 1, kMagic, 16) != 0 || size_t(n) < off + 3)
+                        continue;
+                    const int replyMtu = GetBe16(buf + off);
+                    if (replyMtu < 400)
+                        continue;
+                    mtu = std::min(mtu, replyMtu);
                     gotReply2 = true;
                 }
             }

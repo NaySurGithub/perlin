@@ -82,6 +82,9 @@ namespace perlin {
         queuedKeys.clear();
         fileFor.clear();
         active.clear();
+        offeredPacks.clear();
+        retryCount = 0;
+        requestedAt = {};
         downloaded = cached = 0;
         totalPacks = donePacks = 0;
         receivedBytes = expectedBytes = 0;
@@ -190,6 +193,11 @@ namespace perlin {
         awaiting.erase(want);
         Active a;
         a.packId = info.packId;
+        if (info.size > (512ull << 20)) {
+            r.step = Step::Failed;
+            r.message = "pack " + info.packId + " is larger than 512 MB";
+            return r;
+        }
         a.chunkCount = info.chunkCount;
         if (info.maxChunkSize > 0) {
             const uint64_t computed = (info.size + info.maxChunkSize - 1) / info.maxChunkSize;
@@ -202,23 +210,23 @@ namespace perlin {
         a.fileName = fileFor.contains(key) ? fileFor[key] : SafeName(key) + ".zip";
         a.data.reserve(static_cast<size_t>(std::min<uint64_t>(info.size, 512ull << 20)));
         Log("packs", "{}: {} bytes in {} chunks", info.packId, info.size, a.chunkCount);
-        if (info.size > (512ull << 20)) {
-            r.step = Step::Failed;
-            r.message = "pack " + info.packId + " is larger than 512 MB";
-            return r;
-        }
         if (a.chunkCount == 0) {
             r.step = Step::PackDone;
             r.packId = info.packId;
-            Store(a.fileName, a.data);
+            if (a.size != 0 || !Store(a.fileName, a.data)) {
+                r.step = Step::Failed;
+                r.message = "could not store empty pack " + a.packId;
+                return r;
+            }
             downloaded++;
+            donePacks++;
             return r;
         }
         auto& slot = active[key] = std::move(a);
         if (currentKey.empty()) {
             currentKey = key;
             requestedAt = std::chrono::steady_clock::now();
-            stallReported = false;
+            retryCount = 0;
             Refill(slot, r);
         } else {
             queuedKeys.push_back(key);
@@ -228,44 +236,59 @@ namespace perlin {
 
     void PackDownloader::Refill(Active& a, Result& r) {
         r.packId = a.packId;
-        while (a.requested < a.chunkCount && a.requested - a.next < kWindow)
+        while (a.requested < a.chunkCount && a.requested - a.next < a.window)
             r.chunks.push_back(a.requested++);
         if (!r.chunks.empty())
             r.step = Step::RequestChunk;
     }
 
-    PackDownloader::Result PackDownloader::Tick() {
-
-        if (const auto cur = active.find(currentKey);
-            cur != active.end() && !cur->second.early.empty() &&
-            std::chrono::steady_clock::now() - cur->second.gapSince > std::chrono::seconds(3)) {
-            Active& a = cur->second;
-            a.gapSince = std::chrono::steady_clock::now();
-            Log("packs", "chunk {} of {} is missing, asking again", a.next, a.packId);
-            Result again;
-            again.step = Step::RequestChunk;
-            again.packId = a.packId;
-            again.chunks.push_back(a.next);
-            return again;
+    PackDownloader::Result PackDownloader::Tick(Clock::time_point now) {
+        const auto cur = active.find(currentKey);
+        if (cur == active.end())
+            return {};
+        Active& a = cur->second;
+        // Retry the oldest missing chunk even if NO chunk has arrived yet.
+        // Reliable RakNet handles datagram loss; this additionally handles
+        // stalled application requests and missing responses. Back off, and
+        // report a real error rather than spinning until a generic join timeout.
+        const auto delay = std::chrono::seconds(std::min(15u, 5u + retryCount * 3u));
+        if (now - requestedAt < delay)
+            return {};
+        Result r;
+        if (retryCount >= kMaxRetries) {
+            r.step = Step::Failed;
+            r.message = "no response for pack " + a.packId + " chunk " + std::to_string(a.next) +
+                        " after " + std::to_string(kMaxRetries) + " retries";
+            Log("packs", "{}", r.message);
+            return r;
         }
-        if (!currentKey.empty() && !stallReported &&
-            std::chrono::steady_clock::now() - requestedAt > std::chrono::seconds(10)) {
-            stallReported = true;
-            Log("packs", "no chunk for 10 s, still waiting");
-        }
-        return {};
+        requestedAt = now;
+        ++retryCount;
+        a.window = 1;
+        r.step = Step::RequestChunk;
+        r.packId = a.packId;
+        r.chunks.push_back(a.next);
+        Log("packs", "retry {}/{} for {} chunk {} (requested={}, buffered={})",
+            retryCount, kMaxRetries, a.packId, a.next, a.requested, a.held.size());
+        return r;
     }
 
     PackDownloader::Result PackDownloader::OnChunk(const proto::ResourcePackChunkDataPacket& chunk) {
         Result r;
         const std::string key = BareId(chunk.packId);
         auto it = active.find(key);
-        if (it == active.end())
+        if (it == active.end() || key != currentKey)
             return r;
         Active& a = it->second;
 
-        if (chunk.chunkIndex < a.next)
+        if (chunk.chunkIndex < a.next || chunk.chunkIndex >= a.requested ||
+            chunk.chunkIndex >= a.chunkCount)
             return r;
+        if (chunk.payload.size() > a.size || a.data.size() > a.size - chunk.payload.size()) {
+            r.step = Step::Failed;
+            r.message = "pack " + a.packId + " exceeded its announced size";
+            return r;
+        }
         if (chunk.chunkIndex != a.next) {
             if (chunk.chunkIndex < a.chunkCount)
                 a.held.emplace(chunk.chunkIndex, chunk.payload);
@@ -279,13 +302,18 @@ namespace perlin {
             auto held = a.held.find(a.next);
             if (held == a.held.end())
                 break;
+            if (held->second.size() > a.size - a.data.size()) {
+                r.step = Step::Failed;
+                r.message = "pack " + a.packId + " exceeded its announced size";
+                return r;
+            }
             a.data.insert(a.data.end(), held->second.begin(), held->second.end());
             receivedBytes += held->second.size();
             a.held.erase(held);
             a.next++;
         }
         requestedAt = std::chrono::steady_clock::now();
-        stallReported = false;
+        retryCount = 0;
         if (a.next < a.chunkCount) {
             Refill(a, r);
             return r;
@@ -311,7 +339,8 @@ namespace perlin {
             queuedKeys.erase(queuedKeys.begin());
             const auto next = active.find(currentKey);
             if (next != active.end()) {
-                requestedAt = std::chrono::steady_clock::now();
+                requestedAt = Clock::now();
+                retryCount = 0;
                 Result follow;
                 Refill(next->second, follow);
                 r.nextPackId = follow.packId;

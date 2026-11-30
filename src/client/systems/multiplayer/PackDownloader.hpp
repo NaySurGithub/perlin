@@ -26,7 +26,8 @@ namespace perlin {
             std::string message;
             std::string nextPackId;
         };
-        Result Tick();
+        using Clock = std::chrono::steady_clock;
+        Result Tick(Clock::time_point now = Clock::now());
         Result OnDataInfo(const proto::ResourcePackDataInfoPacket& info);
         Result OnChunk(const proto::ResourcePackChunkDataPacket& chunk);
 
@@ -54,12 +55,12 @@ namespace perlin {
             uint32_t chunkCount = 0;
             uint32_t next = 0;
             uint32_t requested = 0;
+            // Large chunks become hundreds of datagrams. Limit the initial burst.
+            uint32_t window = 2;
             uint64_t size = 0;
             std::vector<uint8_t> hash;
             std::vector<uint8_t> data;
 
-            std::map<uint32_t, std::vector<uint8_t>> early;
-            std::chrono::steady_clock::time_point gapSince;
             std::string fileName;
             std::map<uint32_t, std::vector<uint8_t>> held;
         };
@@ -70,8 +71,8 @@ namespace perlin {
         std::string currentKey;
         std::vector<std::string> queuedKeys;
         std::chrono::steady_clock::time_point requestedAt;
-        bool stallReported = false;
-        static constexpr uint32_t kWindow = 8;
+        uint32_t retryCount = 0;
+        static constexpr uint32_t kMaxRetries = 4;
         void Refill(Active& a, Result& r);
         std::atomic<size_t> totalPacks{0}, donePacks{0};
         std::atomic<uint64_t> receivedBytes{0}, expectedBytes{0};

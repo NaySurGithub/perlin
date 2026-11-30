@@ -1785,6 +1785,22 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(token_store_selftest PRIVATE cxx_std_23)
     add_test(NAME token_store_selftest COMMAND token_store_selftest)
 
+    add_executable(pack_download_retry_selftest tests/pack_download_retry_selftest.cpp
+        src/client/systems/multiplayer/PackDownloader.cpp)
+    target_link_libraries(pack_download_retry_selftest PRIVATE perlin_protocol OpenSSL::Crypto)
+    target_compile_features(pack_download_retry_selftest PRIVATE cxx_std_23)
+    add_test(NAME pack_download_retry_selftest COMMAND pack_download_retry_selftest)
+
+    add_executable(rak_mtu_selftest tests/rak_mtu_selftest.cpp src/network/RakNet.cpp)
+    target_include_directories(rak_mtu_selftest PRIVATE src "${concurrentqueue_SOURCE_DIR}")
+    target_link_libraries(rak_mtu_selftest PRIVATE Threads::Threads)
+    if(WIN32)
+        target_link_libraries(rak_mtu_selftest PRIVATE ws2_32)
+    endif()
+    target_compile_features(rak_mtu_selftest PRIVATE cxx_std_23)
+    add_test(NAME rak_mtu_selftest COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/rak/mtu_harness.py" $<TARGET_FILE:rak_mtu_selftest>)
+
     add_executable(rak_selftest tests/rak_selftest.cpp src/network/RakNet.cpp)
     add_executable(client_control_selftest tests/client_control_selftest.cpp
         src/client/services/control/ClientControl.cpp src/client/systems/input/Input.cpp src/client/systems/input/InputManager.cpp

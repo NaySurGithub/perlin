@@ -173,14 +173,16 @@ namespace perlin {
             const auto step = packs.OnDataInfo(info);
             if (step.step == PackDownloader::Step::RequestChunk) {
                 for (const uint32_t index : step.chunks)
-                    Send(proto::ResourcePackChunkRequestPacket{.packId = step.packId, .chunkIndex = index});
+                    if (!Send(proto::ResourcePackChunkRequestPacket{.packId = step.packId, .chunkIndex = index}))
+                        Log("packs", "could not send request for chunk {} of {}", index, step.packId);
             } else if (step.step == PackDownloader::Step::Failed) {
                 lastError = "resource pack download failed: " + step.message;
                 state = State::Failed;
             } else if (step.step == PackDownloader::Step::PackDone) {
                 for (const uint32_t index : step.chunks)
-                    Send(proto::ResourcePackChunkRequestPacket{.packId = step.nextPackId,
-                                                               .chunkIndex = index});
+                    if (!Send(proto::ResourcePackChunkRequestPacket{.packId = step.nextPackId,
+                                                                    .chunkIndex = index}))
+                        Log("packs", "could not send request for chunk {} of {}", index, step.nextPackId);
                 if (packs.AllReceived()) {
                     packs.MountAll();
                     i18n::Lang::Get().Invalidate();
@@ -195,14 +197,16 @@ namespace perlin {
             const auto step = packs.OnChunk(chunk);
             if (step.step == PackDownloader::Step::RequestChunk) {
                 for (const uint32_t index : step.chunks)
-                    Send(proto::ResourcePackChunkRequestPacket{.packId = step.packId, .chunkIndex = index});
+                    if (!Send(proto::ResourcePackChunkRequestPacket{.packId = step.packId, .chunkIndex = index}))
+                        Log("packs", "could not send request for chunk {} of {}", index, step.packId);
             } else if (step.step == PackDownloader::Step::Failed) {
                 lastError = "resource pack download failed: " + step.message;
                 state = State::Failed;
             } else if (step.step == PackDownloader::Step::PackDone) {
                 for (const uint32_t index : step.chunks)
-                    Send(proto::ResourcePackChunkRequestPacket{.packId = step.nextPackId,
-                                                               .chunkIndex = index});
+                    if (!Send(proto::ResourcePackChunkRequestPacket{.packId = step.nextPackId,
+                                                                    .chunkIndex = index}))
+                        Log("packs", "could not send request for chunk {} of {}", index, step.nextPackId);
                 if (packs.AllReceived()) {
                     packs.MountAll();
                     i18n::Lang::Get().Invalidate();

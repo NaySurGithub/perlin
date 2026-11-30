@@ -651,6 +651,7 @@ namespace perlin {
         ChunkCodec::ResetDimensions();
         lastError.clear();
         state = State::Connecting;
+        diagLostLogged = false;
         ResetMovementProtocolState();
         startGameSeen = false;
         spawnSeen = false;
@@ -1053,18 +1054,32 @@ namespace perlin {
                 Log("net", "CONNECTION LOST (silence watchdog) {}", why);
             }
         }
-        if (net && !net->IsConnected() && !diagLostLogged && state != State::Disconnected) {
-            diagLostLogged = true;
-            if (state == State::InGame && !transferring && !transferRequested) {
-                SetDisconnectInfo(-1, net->LastError(), true);
-                lastError = "connection lost";
-                state = State::Failed;
-            }
-            Log("net", "CONNECTION LOST (transport closed) state={} lastError='{}' transport='{}'",
-                static_cast<int>(state.load()), lastError, net->LastError());
-        }
-        if (!net || !net->IsConnected())
+        if (!net || state == State::Disconnected || state == State::Failed)
             return;
+        if (!net->IsConnected()) {
+            // The transport can close immediately after queueing a Bedrock
+            // DisconnectPacket. Preserve that explicit reason if present.
+            std::vector<uint8_t> finalBatch;
+            while (net->TryReceive(finalBatch)) {
+                HandleBatch(finalBatch);
+                if (state == State::Failed)
+                    return;
+            }
+            if (!diagLostLogged) {
+                diagLostLogged = true;
+                const std::string why = net->LastError().empty() ? "transport closed" : net->LastError();
+                Log("net", "CONNECTION LOST (transport closed) state={} lastError='{}' transport='{}'",
+                    static_cast<int>(state.load()), lastError, why);
+                // During a normal transfer, the old connection may close. A
+                // failed destination connection still must terminate the join.
+                if (state != State::InGame || (!transferring && !transferRequested)) {
+                    SetDisconnectInfo(-1, why, true);
+                    lastError = "connection lost: " + why;
+                    state = State::Failed;
+                }
+            }
+            return;
+        }
         {
             auto t = std::chrono::steady_clock::now();
             if (diagAt.time_since_epoch().count() == 0) {
@@ -1095,12 +1110,6 @@ namespace perlin {
                     txPackets.load(), initializedSent.load());
             }
         }
-        if (state == State::ResourcePacks) {
-            const auto again = packs.Tick();
-            if (again.step == PackDownloader::Step::RequestChunk)
-                for (const uint32_t index : again.chunks)
-                    Send(proto::ResourcePackChunkRequestPacket{.packId = again.packId, .chunkIndex = index});
-        }
         std::vector<uint8_t> msg;
         const auto receiveStart = std::chrono::steady_clock::now();
         int handled = 0;
@@ -1113,6 +1122,17 @@ namespace perlin {
                 if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
                     Log("net", "receive budget reached batches={} afterAuthTick={}", handled, LastAuthTick());
                 break;
+            }
+        }
+        if (state == State::ResourcePacks) {
+            const auto again = packs.Tick();
+            if (again.step == PackDownloader::Step::Failed) {
+                lastError = "resource pack download failed: " + again.message;
+                state = State::Failed;
+            } else if (again.step == PackDownloader::Step::RequestChunk) {
+                for (const uint32_t index : again.chunks)
+                    if (!Send(proto::ResourcePackChunkRequestPacket{.packId = again.packId, .chunkIndex = index}))
+                        Log("packs", "could not send retry for chunk {} of {}", index, again.packId);
             }
         }
     }
