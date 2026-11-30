@@ -1082,6 +1082,7 @@ namespace perlin {
         void RegisterLocalPlayerHandlers();
         void RegisterEntityLifecycleHandlers();
         void RegisterEntityStateHandlers();
+        void ApplyEntityLink(const proto::Link& link);
         void RegisterPlayerRuleHandlers();
         void ParseBlockEntities(const uint8_t* data, size_t size, bool scan,
                                  const ChunkLoadContext* context = nullptr);
