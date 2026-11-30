@@ -177,6 +177,8 @@ namespace perlin {
                 const uint8_t expectedTag = d.type == 0 ? 3 : 5;
                 if (fields.FieldType("min") != expectedTag || fields.FieldType("max") != expectedTag)
                     return;
+                d.min = entry.Find("min")->number;
+                d.max = entry.Find("max")->number;
             }
             if (d.type == 3) {
                 if (fields.FieldType("enum") != 9)
@@ -210,13 +212,30 @@ namespace perlin {
             if (i.index >= defs.size() || defs[i.index].name.empty())
                 continue;
             const PropertyDef& d = defs[i.index];
-            entities.SetProperty(rid, d.name, static_cast<float>(i.value));
-            if (d.type == 3 && i.value >= 0 && static_cast<size_t>(i.value) < d.values.size())
-                entities.SetPropertyText(rid, d.name, d.values[static_cast<size_t>(i.value)]);
+            switch (d.type) {
+            case 0:
+                entities.SetProperty(rid, d.name, static_cast<float>(std::min(std::max<double>(i.value, d.min), d.max)));
+                break;
+            case 2:
+                if (i.value == 0 || i.value == 1)
+                    entities.SetProperty(rid, d.name, static_cast<float>(i.value));
+                break;
+            case 3:
+                if (i.value >= 0 && static_cast<size_t>(i.value) < d.values.size()) {
+                    entities.SetProperty(rid, d.name, static_cast<float>(i.value));
+                    entities.SetPropertyText(rid, d.name, d.values[static_cast<size_t>(i.value)]);
+                }
+                break;
+            default:
+                break;
+            }
         }
-        for (const EntityPropertiesFloatsEntry& f : props.floats)
-            if (f.index < defs.size() && !defs[f.index].name.empty())
-                entities.SetProperty(rid, defs[f.index].name, f.value);
+        for (const EntityPropertiesFloatsEntry& f : props.floats) {
+            if (f.index >= defs.size() || defs[f.index].name.empty() || defs[f.index].type != 1)
+                continue;
+            const PropertyDef& d = defs[f.index];
+            entities.SetProperty(rid, d.name, static_cast<float>(std::fmin(std::fmax(f.value, d.min), d.max)));
+        }
     }
 
     void BedrockSession::ResetEntityPropertyOverrides() {

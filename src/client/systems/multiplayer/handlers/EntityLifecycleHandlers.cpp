@@ -215,7 +215,10 @@ namespace perlin {
         });
 
         On<SetEntityDataPacket>([this](const SetEntityDataPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId == runtimeId) {
+            const uint64_t local = runtimeId;
+            if (local == 0)
+                return;
+            if (p.runtimeEntityId == local) {
                 std::lock_guard lk(attrMutex);
                 for (const MetadataDictionaryEntry& m : p.metadata) {
                     int64_t integer = 0;
@@ -256,10 +259,11 @@ namespace perlin {
                 }
                 return;
             }
-            ApplyMetadata(entities, p.runtimeEntityId, p.metadata);
             entity::Entity target;
-            if (entities.Find(p.runtimeEntityId, target))
-                ApplyEntityProperties(p.runtimeEntityId, target.uniqueId, target.type, p.properties);
+            if (!entities.Find(p.runtimeEntityId, target))
+                return;
+            ApplyMetadata(entities, p.runtimeEntityId, p.metadata);
+            ApplyEntityProperties(p.runtimeEntityId, target.uniqueId, target.type, p.properties);
         });
     }
 }
