@@ -9,6 +9,7 @@
 #include "client/systems/resources/TexturePack.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <memory>
 
 namespace {
@@ -152,6 +153,42 @@ namespace perlin::selftest {
                 t.Check(session.Initialized(), "the ready world may initialize after preload clears");
                 session.InjectIncoming(tickingAreas, {1});
                 t.Check(!session.WaitingForTickingAreas(), "a completed loading stage is not re-entered");
+                session.SetSentTap({});
+            }
+            {
+                BedrockSession session;
+                session.BeginReplayMode("server-stats", 7, kBedrockProtocol);
+                unsigned replies = 0;
+                session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+                auto sample = session.GetServerTiming();
+                t.Check(sample.serverTime == 0 && sample.networkTime == 0,
+                        "server and network timings start at zero");
+
+                const auto id = proto::ServerStatsPacket::kId;
+                session.InjectIncoming(id, {0x00, 0x00, 0x48, 0x41, 0x00, 0x00, 0x50, 0x40});
+                sample = session.GetServerTiming();
+                t.Check(sample.serverTime == 12.5f && sample.networkTime == 3.25f && replies == 0,
+                        "ServerStats stores both little-endian floats before world setup without a reply");
+
+                proto::StartGamePacket start;
+                start.runtimeEntityId = 7;
+                start.playerPosition = {0, 64, 0};
+                session.InjectIncoming(start.kId, net::Encode(start));
+                sample = session.GetServerTiming();
+                t.Check(sample.serverTime == 12.5f && sample.networkTime == 3.25f,
+                        "world setup preserves the client-instance timings");
+
+                const unsigned repliesBeforeStats = replies;
+                session.InjectIncoming(id, {0x00, 0x00, 0x80, 0x3f});
+                sample = session.GetServerTiming();
+                t.Check(sample.serverTime == 12.5f && sample.networkTime == 3.25f,
+                        "an incomplete sample leaves both previous timings intact");
+
+                session.InjectIncoming(id, {0x34, 0x12, 0xc0, 0x7f, 0x00, 0x00, 0x00, 0x80});
+                sample = session.GetServerTiming();
+                t.Check(std::bit_cast<uint32_t>(sample.serverTime) == 0x7fc01234 &&
+                            std::bit_cast<uint32_t>(sample.networkTime) == 0x80000000 && replies == repliesBeforeStats,
+                        "later samples replace both timings without changing their float bits or sending replies");
                 session.SetSentTap({});
             }
             {
