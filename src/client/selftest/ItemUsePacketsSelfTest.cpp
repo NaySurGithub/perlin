@@ -87,6 +87,13 @@ namespace {
 
         void Slot(int window, int slot, const proto::ItemV4& item,
                   std::optional<proto::ContainerSlotType> type = std::nullopt) {
+            if (window == static_cast<int>(proto::WindowIDVarint::Offhand)) {
+                proto::InventoryContentPacket content;
+                content.windowId = proto::WindowIDVarint::Offhand;
+                content.input = {item};
+                Inject(content);
+                return;
+            }
             proto::InventorySlotPacket packet;
             packet.windowId = static_cast<proto::WindowIDVarint>(window);
             packet.slot = static_cast<uint32_t>(slot);

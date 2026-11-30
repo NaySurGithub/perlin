@@ -761,6 +761,13 @@ namespace {
             packet.item.hasStackId = true;
             packet.item.stackId = stackId;
             packet.item.extra = ItemExtraDataWithoutBlockingTick{};
+            if (packet.windowId == WindowIDVarint::Offhand) {
+                InventoryContentPacket content;
+                content.windowId = WindowIDVarint::Offhand;
+                content.input = {packet.item};
+                Inject(session, content);
+                return;
+            }
             Inject(session, packet);
         }
 
