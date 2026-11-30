@@ -776,6 +776,8 @@ namespace perlin {
             live->SetMaxViewDistance(std::max(32, options.renderDistance));
             live->RequestChunkRadiusNow();
         }
+        if (live)
+            live->UpdateClientOptions(options.fancyGraphics, options.chat.filterProfanity);
         levelRenderer->SetServerRadius(live ? live->GrantedRadius() : 0);
         levelRenderer->ReloadAssetsIfNeeded();
         packManager.PollJavaPack(live);

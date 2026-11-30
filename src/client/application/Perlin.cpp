@@ -268,6 +268,7 @@ namespace perlin {
         session->SetFriendLease(friendLease);
         session->SetChunkRadius(options.renderDistance);
         session->SetMaxViewDistance(std::max(32, options.renderDistance));
+        session->UpdateClientOptions(options.fancyGraphics, options.chat.filterProfanity);
 
     }
 

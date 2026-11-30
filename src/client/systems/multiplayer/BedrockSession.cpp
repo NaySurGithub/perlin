@@ -448,6 +448,7 @@ namespace perlin {
         std::optional<proto::LoginPacket>
         BuildOfflineLogin(int protocol, const std::string& playerName, const std::string& gameVersion,
                           const std::string& serverAddress, ClientIdentity& identity, int maxViewDistance,
+                          proto::UpdateClientOptionsPacketGraphicsMode graphics, bool filterProfanity,
                           const LoadedSkin& loadedSkin, const xbox::Credentials* online,
                           const std::string& nonce, std::string& error) {
             if (!identity.Valid() || identity.MultiplayerToken().empty()) {
@@ -484,6 +485,8 @@ namespace perlin {
             claims::ClientData skin;
             skin.ClientRandomId = clientRandomId;
             skin.MaxViewDistance = maxViewDistance;
+            skin.GraphicsMode = static_cast<int>(graphics);
+            skin.FilterProfanity = filterProfanity;
             skin.DeviceId = device.id;
             skin.GameVersion = gameVersion;
             skin.SelfSignedId = DeriveSelfSignedId(clientRandomId, device.id);
@@ -1265,8 +1268,10 @@ namespace perlin {
 
     bool BedrockSession::SendLogin() {
         std::string error;
+        const ClientOptions options = clientOptions.load();
         const auto login = BuildOfflineLogin(
-            serverProtocol, playerName, gameVersion, serverAddress, *identity, maxViewDistance, skin,
+            serverProtocol, playerName, gameVersion, serverAddress, *identity, maxViewDistance,
+            options.graphics, options.filterProfanity, skin,
             account ? &onlineCreds : nullptr, friendLease ? friendLease->nonce : std::string(), error);
         if (!login) {
             lastError = "login build failed: " + error;
@@ -1274,6 +1279,25 @@ namespace perlin {
         }
         Log("bedrock", "sending Login (protocol {})", serverProtocol.load());
         return Send(*login);
+    }
+
+    void BedrockSession::UpdateClientOptions(bool fancyGraphics, bool filterProfanity) {
+        using GraphicsMode = proto::UpdateClientOptionsPacketGraphicsMode;
+        const ClientOptions next{fancyGraphics ? GraphicsMode::Fancy : GraphicsMode::Simple, filterProfanity};
+        const ClientOptions previous = clientOptions.exchange(next);
+        if (state != State::InGame || runtimeId == 0)
+            return;
+        if (next.graphics != previous.graphics) {
+            proto::UpdateClientOptionsPacket packet;
+            packet.graphicsMode = next.graphics;
+            Send(packet);
+        }
+        // 26.20 added the profanity field to UpdateClientOptions.
+        if (next.filterProfanity != previous.filterProfanity && ServerProtocol() >= 975) {
+            proto::UpdateClientOptionsPacket packet;
+            packet.filterProfanity = next.filterProfanity;
+            Send(packet);
+        }
     }
 
     bool
