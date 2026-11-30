@@ -3,6 +3,9 @@
 #include "client/ui/TenFont.hpp"
 #include <cmath>
 #include <iostream>
+#include <filesystem>
+#include <fstream>
+#include <chrono>
 using namespace perlin;
 using namespace perlin::ui;
 // Layout-only test: font measurement is not under test and no game assets are loaded.
@@ -14,6 +17,7 @@ namespace perlin::ui {
 class Data : public UiData {
 public:
     double live=10; bool shown=true;
+    std::string title;
     bool Global(const std::string& name, json::Value& out) const override {
         if(name=="#live") { out=json::Value(live); return true; }
         if(name=="#shown") { out=json::Value(shown); return true; }
@@ -25,6 +29,7 @@ public:
         out = json::Value("texture_" + std::to_string(row)); return true;
     }
     std::vector<FactoryItem> Factory(const std::string& name) const override {
+        if (name == "titles") return {{"title", {{"$title_text", json::Value(title)}}}};
         if (name != "rows") return {};
         return {{"button", {}, "rows", 0}, {"button", {}, "rows", 1}, {"button", {}, "rows", 2}};
     }
@@ -105,6 +110,37 @@ int main() {
     ignoredTree = EvaluateTree(*ignored,data,svc,320,180);
     CHECK(!ignoredTree->bag.Find("#number"));
     data.shown=true;
+    // Title payload is not available when a deferred template is compiled.
+    // A single cached template must instantiate only the active native title route,
+    // including conditional properties and nested ignored controls.
+    {
+        namespace fs = std::filesystem;
+        const auto dir = fs::temp_directory_path() / ("perlin-ui-title-" + std::to_string(
+            std::chrono::steady_clock::now().time_since_epoch().count()));
+        fs::create_directories(dir);
+        std::ofstream(dir / "routes.json") << R"UI({"namespace":"routes",
+            "root":{"type":"panel","factory":{"name":"titles","control_ids":{"title":"routes.content"}}},
+            "content":{"type":"panel","controls":[
+                {"queue":{"type":"label","ignored":"(($title_text - 'show_top') = $title_text)",
+                    "variables":[{"requires":"(($title_text - 'show_top') != $title_text)","$caption":"queue"}],"text":"$caption"}},
+                {"boxing":{"type":"label","ignored":"(($title_text - '&boxing') = $title_text)","text":"boxing"}},
+                {"normal":{"type":"label","ignored":"(($title_text - 'show_top') != $title_text or ($title_text - '&boxing') != $title_text)","text":"$title_text"}}
+            ]}})UI";
+        UiLibrary lib; lib.SetRoots({dir.string()}); CHECK(lib.Scan());
+        BuildReport report; auto screen=BuildTree(lib,"routes.root",{},report,true); CHECK(screen);
+        UiServices runtime=svc; runtime.factoryTemplate=[&](DeferredFactory& f){return CompileFactory(lib,f,report);};
+        for (const auto& [payload, expected] : std::vector<std::pair<std::string,std::string>>{
+            {"Searching for SkyWars show_top","queue"},{"&boxingw~d","boxing"},{"Normal title with an apostrophe's text","normal"},
+            {"Game found!show_top","queue"}}) {
+            data.title=payload;
+            auto frame=EvaluateTree(*screen,data,runtime,320,180);
+            CHECK(frame && frame->kids.size()==1 && frame->kids[0]->kids.size()==1);
+            const auto& route=*frame->kids[0]->kids[0];
+            CHECK(route.id==expected);
+            CHECK(route.text==(expected=="normal"?payload:expected));
+        }
+        fs::remove_all(dir);
+    }
     // A single lazy factory wrapper contains explicitly indexed children. All
     // three must read different rows, with source-control names scoped to each card.
     auto lazy = Make("lazy", "panel", R"({"factory":{"name":"rows","max_children_size":1}})");

@@ -318,7 +318,13 @@ namespace perlin::ui {
     }
 
     bool UsesBindings(std::string_view text) {
-        return text.contains('#');
+        char quote = 0;
+        for (const char c : text) {
+            if (quote) { if (c == quote) quote = 0; continue; }
+            if (c == '\'' || c == '"') { quote = c; continue; }
+            if (c == '#' || c == '$') return true;
+        }
+        return false;
     }
 
     bool Truthy(const json::Value& v) {

@@ -336,11 +336,20 @@ namespace perlin::ui {
                 f.vars["$actionbar_text_background_alpha"] = json::Value(kTextBackgroundOpacity);
                 items.push_back(std::move(f));
             }
-        } else if (name == "hud_title_text_factory") {
-            if (s.visible && !s.title.empty() && s.titleAlpha > 0.0f) {
-                FactoryItem f{"hud_title_text", {}};
+        } else if (name == "hud_title_text_factory" || name == "hud_transition_image_factory") {
+            if (s.visible && !s.title.empty()) {
+                FactoryItem f{name == "hud_title_text_factory" ? "hud_title_text" : "transition_image", {}};
+                // Native HUD factory variables are runtime data, not pack globals.
+                f.vars["$title_text"] = json::Value(s.title);
+                f.vars["$subtitle_text"] = json::Value(s.subtitle);
+                f.vars["$title_fade_in_time"] = N(s.titleFadeIn / 20.0);
+                f.vars["$title_stay_time"] = N(s.titleStay / 20.0);
+                f.vars["$title_fade_out_time"] = N(s.titleFadeOut / 20.0);
                 f.vars["$title_alpha"] = json::Value(kTextBackgroundOpacity);
                 f.vars["$title_shadow"] = B(kTextBackgroundOpacity < 0.5);
+                f.collection = "hud_title_instance";
+                f.identity = "title:" + std::to_string(s.titleSerial);
+                f.age = s.titleAge;
                 items.push_back(std::move(f));
             }
         }
@@ -416,6 +425,8 @@ namespace perlin::ui {
         mixq(s.actionBarAlpha);
         mixs(s.title);
         mixs(s.subtitle);
+        mix(s.titleSerial);
+        mix(s.titleFadeIn); mix(s.titleStay); mix(s.titleFadeOut);
         mixq(s.titleAlpha);
         for (const HudState::SubtitleLine& l : s.subtitles) {
             mixs(l.text);

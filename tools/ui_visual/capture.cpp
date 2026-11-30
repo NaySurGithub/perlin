@@ -129,7 +129,7 @@ struct Data : UiData {
         if (name=="server_form_factory") { result.push_back({"long_form",{}, {},-1}); return result; }
         if (name=="buttons") for (int i=0;i<CollectionSize("form_buttons");++i)
             result.push_back({"button",{},"form_buttons",i});
-        if (name=="chat_item_factory") return hudData.Factory(name);
+        if (result.empty()) return hudData.Factory(name);
         return result;
     }
 };
@@ -180,6 +180,8 @@ int main(int argc,char** argv) try {
     std::cout<<"bitmap_font="<<(McFont::Instance().Builtin()?"Perlin_builtin_fallback":"pack_sheet")<<"\n";
     UiLibrary lib;lib.SetRoots(uiRoots);if(!lib.Scan())throw std::runtime_error("No pack UI definitions");BuildReport report;auto vars=EngineRootVariables();Data data;
     if(const char* path=std::getenv("PERLIN_UI_VISUAL_DATA")){json::Value state;std::string error;if(!json::Value::Parse(file::Read(path),state,error))throw std::runtime_error("Invalid data JSON: "+error);if(auto* v=state.Find("bindings"))data.bindings=*v;if(auto* v=state.Find("collections"))data.collections=*v;if(auto* v=state.Find("variables");v&&v->IsObject())for(const auto& [k,val]:v->object)vars[k]=val;
+        if(auto* v=state.Find("hud_title");v&&v->IsString()) { data.hud.visible=true; data.hud.title=v->string; data.hud.titleAlpha=1.0f; data.hud.titleSerial=1; }
+        if(auto* v=state.Find("hud_subtitle");v&&v->IsString()) data.hud.subtitle=v->string;
         if(auto* v=state.Find("chat_messages");v&&v->IsArray()) { data.hud.visible=true; uint64_t id=1; for(const auto& message:v->array) if(message.IsString()) { data.hud.rawChat.push_back({message.string,id++,0}); McFont::Instance().Width(message.string); } }
     }
     const auto start=std::chrono::steady_clock::now();

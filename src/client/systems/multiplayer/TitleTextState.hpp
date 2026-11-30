@@ -14,7 +14,7 @@ struct TitleTextState {
     std::string title, subtitle, actionBar;
     Time titleAt{}, actionAt{};
     int fadeIn = 10, stay = 70, fadeOut = 20;
-    uint32_t serial = 0;
+    uint32_t serial = 0, titleSerial = 0;
     bool titleActive = false, actionActive = false;
     static constexpr int ActionTicks = 60;
     static double Elapsed(Time start, Time now) {
@@ -33,7 +33,7 @@ struct TitleTextState {
     }
     void SetTitle(std::string value, Time now) {
         Expire(now); title = std::move(value); titleAt = now;
-        titleActive = !title.empty() && Total() > 0; ++serial;
+        titleActive = !title.empty() && Total() > 0; ++serial; ++titleSerial;
     }
     void SetSubtitle(std::string value, Time now) {
         Expire(now); subtitle = std::move(value); ++serial;

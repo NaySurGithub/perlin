@@ -613,6 +613,7 @@ namespace perlin::ui {
                     return *ownVars;
                 };
                 std::unordered_set<std::string> chainDefaults;
+                std::vector<json::Value> runtimeConditions;
                 for (const Layer& layer : layers) {
                     if (!layer.json->IsObject())
                         continue;
@@ -631,6 +632,17 @@ namespace perlin::ui {
                             if (const json::Value* requiresJson = entry.Find("requires")) {
                                 json::Value condition = Sub(*requiresJson, ownVars ? *ownVars : parentVars,
                                                      &report.unresolvedVariables);
+                                if (condition.IsString() && UsesBindings(condition.string)) {
+                                    // The native factory supplies these variables only when it creates
+                                    // an instance. Preserve the conditional instead of folding nulls.
+                                    json::Value deferred = json::Value::MakeObject();
+                                    deferred.Set("requires", condition);
+                                    for (const auto& [key, value] : entry.object)
+                                        if (key.starts_with('$'))
+                                            deferred.Set(key, Sub(value, ownVars ? *ownVars : parentVars, nullptr));
+                                    runtimeConditions.push_back(std::move(deferred));
+                                    continue;
+                                }
                                 if (condition.IsString() && IsExpression(condition.string)) {
                                     ExprEnv env;
                                     json::Value result;
@@ -704,6 +716,7 @@ namespace perlin::ui {
                 node->name = name;
                 node->path = parentPath.empty() ? name : parentPath + "/" + name;
                 node->ns = ns;
+                node->conditionalVariables = std::move(runtimeConditions);
                 report.nodes++;
 
                 json::Value substituted = json::Value::MakeObject();

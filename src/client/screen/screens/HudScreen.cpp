@@ -379,6 +379,11 @@ namespace perlin::screen {
         s.actionBar = actionTicks > 0 ? text.actionBar : std::string{};
         s.actionBarAlpha = ui::ActionBarAlpha(actionTicks, static_cast<float>(actionTicks - actionRemaining));
         s.title = titleTicks > 0 ? text.title : std::string{};
+        s.titleSerial = text.titleSerial;
+        s.titleAge = titleTicks > 0 ? BedrockSession::TitleText::Elapsed(text.titleAt, now) / 20.0 : 0.0;
+        s.titleFadeIn = text.fadeIn;
+        s.titleStay = text.stay;
+        s.titleFadeOut = text.fadeOut;
         s.subtitle = titleTicks > 0 ? text.subtitle : std::string{};
         s.titleAlpha = ui::TitleAlpha({titleTicks, text.fadeIn, text.stay, text.fadeOut},
                                       static_cast<float>(titleTicks - titleRemaining));

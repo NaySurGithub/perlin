@@ -87,6 +87,8 @@ namespace perlin::ui {
         std::string path;
         json::Value props = json::Value::MakeObject();
         std::vector<json::Value> bindings;
+        // Conditions that depend on native factory variables are evaluated per instance.
+        std::vector<json::Value> conditionalVariables;
         std::vector<std::unique_ptr<Node>> children;
         std::unique_ptr<Node> gridTemplate;
         std::vector<FactoryControl> factoryControls;

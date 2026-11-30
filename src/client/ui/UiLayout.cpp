@@ -11,6 +11,7 @@
 #include <limits>
 #include <bit>
 #include <initializer_list>
+#include <optional>
 #include <unordered_map>
 
 namespace perlin::ui {
@@ -426,7 +427,22 @@ namespace perlin::ui {
                     n->rawChatIndex = it->index;
                     break;
                 }
-                const Vars* vars = factoryVars;
+                std::optional<Vars> instanceVars;
+                if (!node.conditionalVariables.empty()) {
+                    instanceVars.emplace(factoryVars ? *factoryVars : Vars{});
+                    for (const auto& condition : node.conditionalVariables) {
+                        const auto* requiresValue = condition.Find("requires");
+                        if (requiresValue && !Truthy(ResolveValue(*n, *requiresValue, &*instanceVars))) continue;
+                        for (const auto& [key, value] : condition.object) {
+                            if (!key.starts_with('$')) continue;
+                            const auto split = key.find('|');
+                            const auto name = key.substr(0, split);
+                            if (split != std::string::npos && key.substr(split + 1) == "default" && instanceVars->contains(name)) continue;
+                            instanceVars->insert_or_assign(name, ResolveValue(*n, value, &*instanceVars));
+                        }
+                    }
+                }
+                const Vars* vars = instanceVars ? &*instanceVars : factoryVars;
                 bool deferredView = false;
                 for (const json::Value& b : node.bindings) {
                     if (!b.IsObject() || !b.Find("binding_type") ||
@@ -509,7 +525,7 @@ namespace perlin::ui {
                 });
                 if (!ordered) {
                     for (const auto& child : node.children)
-                        addKid(Instantiate(*child, collections, factoryVars, n->layer, n->descendantAlpha,
+                        addKid(Instantiate(*child, collections, vars, n->layer, n->descendantAlpha,
                                            n->enabled, parentVisible && n->visible));
                 } else {
                 std::vector<std::unique_ptr<LNode>> built(childCount);
@@ -526,7 +542,7 @@ namespace perlin::ui {
                         if (found != childNames.end() && found->second != i && !marks[found->second])
                             self(self, found->second);
                     }
-                    built[i] = Instantiate(*node.children[i], collections, factoryVars, n->layer, n->descendantAlpha, n->enabled, parentVisible && n->visible);
+                    built[i] = Instantiate(*node.children[i], collections, vars, n->layer, n->descendantAlpha, n->enabled, parentVisible && n->visible);
                     marks[i] = 2;
                 };
                 for (size_t i = 0; i < childCount; ++i) buildChild(buildChild, i);
@@ -578,7 +594,7 @@ namespace perlin::ui {
                         std::vector<Collection> inner = collections;
                         if (!collection.empty())
                             inner.push_back({collection, i});
-                        addKid(Instantiate(*node.gridTemplate, inner, factoryVars, n->layer, n->descendantAlpha, n->enabled, parentVisible && n->visible));
+                        addKid(Instantiate(*node.gridTemplate, inner, vars, n->layer, n->descendantAlpha, n->enabled, parentVisible && n->visible));
                     }
                 }
                 if (!node.factoryControls.empty()) {
@@ -614,7 +630,7 @@ namespace perlin::ui {
                                 inner.push_back({c, i});
                             auto tmpl = compile(node.factoryControls.front());
                             if (!tmpl) break;
-                            auto kid = Instantiate(*tmpl, inner, factoryVars,
+                            auto kid = Instantiate(*tmpl, inner, vars,
                                                    n->layer, n->descendantAlpha, n->enabled, parentVisible && n->visible);
                             if (kid) {
                                 kid->fromFactory = true;
@@ -636,7 +652,7 @@ namespace perlin::ui {
                                             inner.push_back({c, index});
                                         auto tmpl = compile(entry);
                                         if (!tmpl) break;
-                                        auto kid = Instantiate(*tmpl, inner, factoryVars, n->layer,
+                                        auto kid = Instantiate(*tmpl, inner, vars, n->layer,
                                                                n->descendantAlpha, n->enabled, parentVisible && n->visible);
                                         if (kid) {
                                             kid->fromFactory = true;

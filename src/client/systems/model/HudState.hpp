@@ -121,6 +121,9 @@ namespace perlin::ui {
         std::string title;
         std::string subtitle;
         float titleAlpha = 0.0f;
+        uint32_t titleSerial = 0;
+        double titleAge = 0.0;
+        int titleFadeIn = 10, titleStay = 70, titleFadeOut = 20;
 
         struct ChatLine {
             std::string text;
