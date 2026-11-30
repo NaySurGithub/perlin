@@ -592,10 +592,15 @@ namespace perlin {
 
         On<SetHudPacket>([this](const SetHudPacket& p) {
             uint32_t mask = 0;
+            for (const Element element : p.elements) {
+                const uint32_t index = static_cast<uint32_t>(element);
+                if (index <= static_cast<uint32_t>(Element::ItemTextPopup))
+                    mask |= uint32_t{1} << index;
+            }
             if (p.visibility == SetHudPacketVisibility::Hide)
-                for (const auto& e : p.elements)
-                    mask |= 1u << (static_cast<uint32_t>(e) & 31);
-            hiddenHud = mask;
+                hiddenHud.fetch_or(mask);
+            else if (p.visibility == SetHudPacketVisibility::Reset)
+                hiddenHud.fetch_and(~mask);
         });
     }
 }
