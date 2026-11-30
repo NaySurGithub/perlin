@@ -15,9 +15,11 @@ namespace perlin {
             return s.ok;
         }
 
-        bool Payload(ReadStream& s, uint8_t type, int depth, json::Value& out) {
+        bool Payload(ReadStream& s, uint8_t type, int depth, json::Value& out, NetworkNbtTags* tags = nullptr) {
             if (depth > 48)
                 return false;
+            if (tags)
+                tags->type = type;
             switch (type) {
             case 1: {
                 uint8_t v = 0;
@@ -88,7 +90,8 @@ namespace perlin {
                 out = json::Value::MakeArray();
                 for (int32_t i = 0; i < n && s.ok; i++) {
                     json::Value item;
-                    if (!Payload(s, element, depth + 1, item))
+                    auto* itemTags = tags ? &tags->items.emplace_back() : nullptr;
+                    if (!Payload(s, element, depth + 1, item, itemTags))
                         return false;
                     out.Push(std::move(item));
                 }
@@ -105,7 +108,9 @@ namespace perlin {
                     if (!ReadName(s, key))
                         return false;
                     json::Value value;
-                    if (!Payload(s, child, depth + 1, value))
+                    auto* fieldTags = tags ? &tags->fields.insert_or_assign(key, NetworkNbtTags{}).first->second
+                                           : nullptr;
+                    if (!Payload(s, child, depth + 1, value, fieldTags))
                         return false;
                     out.Set(key, std::move(value));
                 }
@@ -145,6 +150,12 @@ namespace perlin {
     }
 
     bool NetworkNbtToJson(const std::vector<uint8_t>& bytes, json::Value& out) {
+        return NetworkNbtToJson(bytes, out, nullptr);
+    }
+
+    bool NetworkNbtToJson(const std::vector<uint8_t>& bytes, json::Value& out, NetworkNbtTags* tags) {
+        if (tags)
+            *tags = {};
         if (bytes.empty())
             return false;
         ReadStream s(bytes.data(), bytes.size());
@@ -155,7 +166,7 @@ namespace perlin {
         std::string rootName;
         if (!ReadName(s, rootName))
             return false;
-        return Payload(s, type, 0, out);
+        return Payload(s, type, 0, out, tags);
     }
 
     size_t NetworkNbtPrefix(const uint8_t* data, size_t size, json::Value& out) {

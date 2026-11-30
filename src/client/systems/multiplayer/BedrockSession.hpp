@@ -90,6 +90,10 @@ namespace perlin {
         void SetInjectedTransport(std::unique_ptr<Transport> transport) {
             injectedTransport = std::move(transport);
         }
+        void TrackLocalResourcePacks(uint64_t textures, uint32_t serverPacks) {
+            validatedResourcePacks = std::pair{textures, serverPacks};
+        }
+        void NotifyResourcePacksLoaded(uint64_t textures, uint32_t serverPacks);
         void SetFriendLease(std::shared_ptr<friendworld::Lease> lease) { friendLease = std::move(lease); }
         void SetSkin(LoadedSkin loaded) { skin = std::move(loaded); }
         const LoadedSkin& Skin() const { return skin; }
@@ -251,6 +255,7 @@ namespace perlin {
 
         struct VehicleCorrection {
             uint64_t tick = 0;
+            uint64_t vehicleRuntimeId = 0;
             float pos[3] = {0, 0, 0};
             float delta[3] = {0, 0, 0};
             float rotation[2] = {0, 0};
@@ -413,7 +418,9 @@ namespace perlin {
             pendingInputFlags.push_back(flag);
         }
         void PruneChunks(int centerChunkX, int centerChunkZ, int radiusChunks);
-        bool SendLoadingScreen(bool start, std::optional<uint32_t> id = std::nullopt);
+        void ScheduleLoadingScreenStart(std::optional<uint32_t> id = std::nullopt);
+        void FlushLoadingScreenStart();
+        void FinishLoadingScreen();
         bool SendPlayerAuthInputWithFlags(const std::vector<uint32_t>& flags, float pitchOverride,
                                           float yawOverride, uint32_t action = UINT32_MAX, int bx = 0,
                                           int by = 0, int bz = 0, int face = 1);
@@ -445,6 +452,11 @@ namespace perlin {
             return out;
         }
         uint64_t PacketsReceived() const { return diagPackets; }
+        struct ServerTiming {
+            float serverTime = 0;
+            float networkTime = 0;
+        };
+        ServerTiming GetServerTiming() const { return serverTiming.load(); }
         std::vector<std::string> TakeChat();
         struct SoundRequest {
             enum class Kind { Named, Level, Stop, Control } kind = Kind::Named;
@@ -479,6 +491,7 @@ namespace perlin {
         };
         bool SendCommand(const std::string& command);
         bool SendSettingsCommand(const std::string& command);
+        bool SendGameRuleSetting(std::string_view key, int value, bool boolean);
         bool SendSkinUpdate();
         std::string lastSentSkinName;
         uint64_t lastLocalOrbMs = 0;
@@ -501,6 +514,10 @@ namespace perlin {
             std::lock_guard<std::mutex> lk(tabMutex);
             return tabPlayers;
         }
+        std::string OwnActorName() const {
+            std::lock_guard lock(tabMutex);
+            return ownRosterName.value_or(playerName);
+        }
         void ReloadChunks();
         struct BlockCrack {
             int x, y, z, stage;
@@ -522,6 +539,7 @@ namespace perlin {
             return deathCause;
         }
         void SetPose(float x, float y, float z, float yaw, float pitch);
+        void SetCorrectedPose(float x, float y, float z, float yaw, bool onGround);
         bool HaveBlockPos() const { return haveBlockPos; }
         bool GetWorldTime(int64_t& outDay, int& outTicksOfDay) const;
         bool GetWorldTicks(double& outTicks) const;
@@ -645,14 +663,22 @@ namespace perlin {
             ResetBlobRequests();
             ResetPlayerAbilities();
             ResetPlayerAttributes();
+            ResetPlayerList();
             chargedItemUseReset = false;
             waitingForTickingAreas = false;
+            dimAckPending = false;
+            pendingLoadingScreenStart.reset();
+            activeLoadingScreen.reset();
             serverUsingItem = -1;
             {
                 std::lock_guard lock(statusMutex);
+                vitals.lastHurtByType.reset();
                 ++itemStateRevision;
                 itemSlotRevisions.fill(0);
                 itemCooldownRevisions.clear();
+                lastHover = {-1, 0, 0, 0};
+                inventoryInteractAt = {};
+                ownInventoryAskedAt = 0;
                 itemCooldowns.Clear();
                 ResetContainerStateLocked();
             }
@@ -855,6 +881,7 @@ namespace perlin {
             bool poison = false, wither = false, regeneration = false, hungerEffect = false;
             bool onFire = false;
             bool known = false;
+            std::optional<int32_t> lastHurtByType;
         };
         struct InventoryView {
             ItemStackInfo hotbar[9];
@@ -951,6 +978,7 @@ namespace perlin {
         TitleText GetTitleText() const;
         bool SelectHotbarSlot(int slot);
         bool SendSwingArm(const char* source = "build");
+        int LocalSwingTicks() const;
 
         bool PredictPlace(int x, int y, int z, int32_t heldRuntimeId);
         bool PredictBridgePlace(int x, int y, int z, int32_t heldRuntimeId, int face, const float click[3]);
@@ -971,6 +999,7 @@ namespace perlin {
         bool SendReleaseItem(const float eye[3]);
         bool SendAttackEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
         bool SendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
+        bool SendMouseOverEntity(uint64_t targetRuntimeId, const float position[3]);
         bool SendLeaveVehicle();
         int64_t RidingUid() const { return ridingUid.load(); }
         int64_t SelfUid() const { return uniqueId; }
@@ -1025,6 +1054,7 @@ namespace perlin {
         std::vector<RecipeEntry> GetRecipes(int side) const;
         void InvFillRecipe(int index);
         void InvSpread(const std::vector<int>& slots, int mode);
+        void SetCursorItemDragging(bool dragging);
         void InvCreativeClone(int addr);
         void InvCreativePlace(int addr);
         uint32_t CreativeEntryFor(const ItemStackInfo& info) const;
@@ -1177,9 +1207,13 @@ namespace perlin {
                 uint64_t revision = 0;
                 uint16_t value = 0;
             };
+            struct BlockEntityEdit {
+                uint64_t revision = 0;
+                json::Value data;
+            };
             struct Section {
                 std::unordered_map<uint16_t, CellEdit> cells;
-                std::unordered_map<uint16_t, uint64_t> blockEntities;
+                std::unordered_map<uint16_t, BlockEntityEdit> blockEntities;
             };
             Level::ChunkWriteTarget target;
             std::unordered_map<int, Section> sections;
@@ -1212,10 +1246,10 @@ namespace perlin {
         bool ChunkContextCurrent(const ChunkLoadContext& context, bool requireSlot) const;
         bool ChunkInputCurrent() const;
         void RecordChunkCellUpdate(int x, int y, int z, unsigned layer, uint16_t value);
-        void RecordChunkBlockEntityUpdate(int x, int y, int z);
+        void RecordChunkBlockEntityUpdate(int x, int y, int z, const json::Value& data);
         std::shared_ptr<DeferredChunkChanges> ActiveChunkChanges(int x, int y, int z);
         void ApplyPendingChunkChanges(const ChunkLoadContext& context, PreparedSubChunk& prepared) const;
-        bool HasNewerChunkBlockEntity(const ChunkLoadContext& context, int x, int y, int z) const;
+        const json::Value* NewerChunkBlockEntity(const ChunkLoadContext& context, int x, int y, int z) const;
         void ApplyBiomeColumn(int cx, int cz, const std::vector<uint8_t>& payload);
 
         void ChunkWorkerMain();
@@ -1322,6 +1356,7 @@ namespace perlin {
         std::string deathCause;
         bool deathPending = false;
         std::vector<TabPlayer> tabPlayers;
+        std::optional<std::string> ownRosterName;
         std::map<int64_t, int> permByUid;
         mutable std::mutex worldMutex;
         WorldSettings world;
@@ -1497,7 +1532,7 @@ namespace perlin {
         };
         std::vector<BrokenSupport> brokenSupports;
         std::mutex supportMutex;
-        std::chrono::steady_clock::time_point lastSwingAt;
+        std::optional<uint64_t> lastSwingTick;
         std::deque<BlockActionData> pendingBlockActions;
         uint32_t blockActionGroup = 0;
         std::deque<ServerMotion> serverMotions;
@@ -1511,6 +1546,7 @@ namespace perlin {
         std::vector<AttributeUpdate> pendingAttributeUpdates;
         std::vector<FreezeUpdate> freezeUpdates;
         void ApplyMovementAttribute(const proto::PlayerAttributesEntry& entry);
+        static float ClampedAttributeValue(const proto::PlayerAttributesEntry& entry);
         int64_t ownPlayerFlags = 0;
         float ownScale = 1.0f, ownWidth = 0.6f, ownHeight = 1.8f;
         int predictionSyncCountdown = -1;
@@ -1594,7 +1630,9 @@ namespace perlin {
         std::chrono::steady_clock::time_point knockAt;
         std::atomic<bool> dimAckPending{false};
         std::chrono::steady_clock::time_point dimAckSince;
-        std::optional<uint32_t> dimLoadingId;
+        // The outer optional distinguishes no event from a screen with no ID.
+        std::optional<std::optional<uint32_t>> pendingLoadingScreenStart;
+        std::optional<std::optional<uint32_t>> activeLoadingScreen;
         void ResetWorldForDimension();
         void DropFormsForWorldChange();
         void FinishDimensionChange();
@@ -1602,6 +1640,7 @@ namespace perlin {
         std::atomic<float> thunderTarget{0.0f};
         std::atomic<bool> dayCycleRunning{true};
         std::atomic<uint64_t> diagPackets{0};
+        std::atomic<ServerTiming> serverTiming{ServerTiming{}};
         std::atomic<int64_t> lastPacketMs{0};
         std::atomic<uint64_t> txPackets{0};
         std::atomic<uint64_t> txBytes{0};
@@ -1624,6 +1663,7 @@ namespace perlin {
                                  const std::optional<proto::FullContainerName>& container, int firstSlot,
                                  const std::vector<proto::ItemV4>& items, bool whole);
         void ResetPlayerState();
+        void ResetPlayerList();
         void ResetPlayerAbilities();
         void ResetPlayerAttributes();
         mutable std::mutex statusMutex;
@@ -1698,8 +1738,10 @@ namespace perlin {
         std::map<std::string, uint64_t, std::less<>> itemCooldownRevisions;
         bool SendLegacyInventoryLocked(const InvSnapshot& before);
         int craftedRecipe = -1;
-        std::deque<std::function<bool(proto::ItemStackRequest&)>> invQueue;
+        std::deque<std::variant<std::function<bool(proto::ItemStackRequest&)>,
+                                proto::ServerboundCursorItemDragPacketState>> invQueue;
         bool invCloseWanted = false;
+        bool cursorItemDragging = false;
         int32_t invPendingRequest = 0;
         std::map<int32_t, std::chrono::steady_clock::time_point> invInFlight;
         std::chrono::steady_clock::time_point invPendingAt;
@@ -1727,6 +1769,9 @@ namespace perlin {
         proto::WindowType inventoryWindowType = proto::WindowType::Inventory;
         proto::WindowType serverCloseWindowType = proto::WindowType::None;
         std::atomic<int64_t> ownInventoryAskedAt{0};
+        std::chrono::steady_clock::time_point inventoryInteractAt;
+        std::tuple<int64_t, int16_t, uint32_t, uint32_t> lastHover{-1, 0, 0, 0};
+        bool SendInventoryInteract(uint64_t target, bool own);
         int32_t nextStackRequestId = -3;
         struct PendingDrop {
             int slot;
@@ -1760,6 +1805,7 @@ namespace perlin {
         uint16_t compressAlgorithm = 0;
         bool cacheStatusSent = false;
         bool packsCompletedSent = false;
+        std::optional<std::pair<uint64_t, uint32_t>> validatedResourcePacks;
         bool radiusSent = false;
         struct ClientOptions {
             proto::UpdateClientOptionsPacketGraphicsMode graphics = proto::UpdateClientOptionsPacketGraphicsMode::Fancy;

@@ -2,6 +2,7 @@
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include "client/systems/multiplayer/BlobCache.hpp"
 #include "client/systems/multiplayer/CustomBlocks.hpp"
+#include "client/systems/multiplayer/NbtJson.hpp"
 #include "util/SimClock.hpp"
 #include "util/VarInt.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -443,6 +444,67 @@ namespace {
                     "the following poll preserves the order of the remaining hits");
         rig.session.SetSentTap({});
     }
+    void BlockEntityPacketsAddressExistingActors(selftest::Checker& check) {
+        constexpr int32_t sign = 0x4c72ab12;
+        BlockPalette::Instance().LearnName(sign, "minecraft:standing_sign");
+        auto section = Subchunk(0, sign);
+        Sign(section, 1024, 0, 0, "base");
+        Rig rig(check, kBedrockProtocol);
+        std::vector<proto::BlockEntityDataPacket> edits;
+        rig.session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+            if (id != proto::BlockEntityDataPacket::kId)
+                return;
+            proto::BlockEntityDataPacket packet;
+            net::ReadStream stream(bytes.data(), bytes.size());
+            if (proto::Read(stream, packet))
+                edits.push_back(std::move(packet));
+        });
+        rig.Send(SignUpdate(1024, 0, 0, "too early"));
+        check.Check(rig.session.BlockEntities().Size() == 0, "BlockEntityData cannot create an unloaded actor");
+        rig.Send(Column(64, 0));
+        rig.PendingSlot(64, -1, 0, BlobCache::Hash(section));
+        rig.Send(SignUpdate(1024, 0, 0, "later"));
+        rig.Send(SignUpdate(1025, 0, 0, "missing actor"));
+        check.Check(!rig.Text(1024, 0, 0, "later"), "a waiting section still owns its pending actor update");
+        rig.Blob(section);
+        check.Check(rig.Text(1024, 0, 0, "later") && rig.session.BlockEntities().Size() == 1,
+                    "only the actor supplied by the cache base receives a pending update");
+        rig.Send(SignUpdate(1024, 0, 0, "remote"));
+        check.Check(rig.Text(1024, 0, 0, "remote") && edits.empty(),
+                    "a live actor accepts a server edit without acknowledging it");
+        check.Check(!rig.session.SendSignText(1025, 0, 0, false, "absent") && edits.empty(),
+                    "closing a sign editor after the actor disappears sends no packet");
+        std::string text;
+        for (unsigned i = 0; i < 257; ++i)
+            text += "\xc3\xa9";
+        check.Check(rig.session.SendSignText(1024, 0, 0, false, text) && edits.size() == 1,
+                    "submitting an existing sign sends one BlockEntityData packet");
+        BlockEntity edited;
+        const bool found = rig.session.BlockEntities().Get(1024, 0, 0, edited);
+        check.Check(found && edited.front.text == "remote" && edited.back.text == text.substr(0, 512),
+                    "the local sign immediately retains the front and clips the edited back to 256 code points");
+        json::Value nbt;
+        if (!edits.empty()) {
+            const auto& packet = edits.front();
+            const bool parsed = NetworkNbtToJson(packet.nbt.bytes, nbt);
+            const auto* front = nbt.Find("FrontText");
+            const auto* back = nbt.Find("BackText");
+            check.Check(parsed && packet.position.x == 1024 && packet.position.y == 0 &&
+                            packet.position.z == 0 && front && front->Find("Text") && back && back->Find("Text") &&
+                            front->Find("Text")->StringOr("") == "remote" &&
+                            back->Find("Text")->StringOr("") == text.substr(0, 512),
+                        "the wire edit carries the actor position and both sign faces");
+        }
+        rig.session.SetSentTap({});
+
+        Rig awaitingPlayer(check, kBedrockProtocol, 0);
+        awaitingPlayer.Send(Column(64, 0));
+        awaitingPlayer.Send(Reply(64, 0, 0, section));
+        awaitingPlayer.Send(SignUpdate(1024, 0, 0, "early"));
+        check.Check(awaitingPlayer.Text(1024, 0, 0, "base"),
+                    "BlockEntityData waits for a local player even if the target actor is loaded");
+    }
+
 }
 
 namespace perlin::selftest {
@@ -457,6 +519,7 @@ namespace perlin::selftest {
         const bool wasSequential = palette.Sequential();
         palette.SetSequential(false);
         palette.LearnName(131, "minecraft:barrel");
+        BlockEntityPacketsAddressExistingActors(check);
         const auto airRuntimeId = static_cast<uint32_t>(BlockPalette::AirHash());
         check.Check(palette.InternRuntime(BlockPalette::AirHash()) == 0 && palette.InternRuntime(0) != 0,
                     "hashed palette fixtures use the air hash rather than runtime zero for empty liquid");
@@ -703,6 +766,7 @@ namespace perlin::selftest {
             openContainer.windowId = static_cast<proto::WindowID>(7);
             openContainer.windowType = proto::WindowType::Container;
             openContainer.coordinates = {112, 0, 0};
+            openContainer.runtimeEntityId = -1;
             rig.Send(openContainer, true);
             check.Check(ChunkPipelineTestAccess::ChestSlotType(rig.session) == proto::ContainerSlotType::Barrel,
                         "ContainerOpen selects its transaction slot type after earlier queued block updates");
