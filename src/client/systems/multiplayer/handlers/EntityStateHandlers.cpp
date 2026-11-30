@@ -6,6 +6,13 @@ namespace perlin {
     using namespace handlers;
 
     void BedrockSession::RegisterEntityStateHandlers() {
+        On<SetLastHurtByPacket>([this](const SetLastHurtByPacket& p) {
+            if (runtimeId == 0)
+                return;
+            std::lock_guard lock(statusMutex);
+            vitals.lastHurtByType = p.entityType;
+        });
+
         On<PlayerListPacket>([this](const PlayerListPacket& p) {
             for (const PlayerRecord& r : p.records) {
                 const std::string key = UuidKey(r.uuid);
