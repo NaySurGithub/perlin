@@ -192,7 +192,8 @@ namespace perlin {
         a.packId = info.packId;
         a.chunkCount = info.chunkCount;
         if (info.maxChunkSize > 0) {
-            const uint64_t computed = (info.size + info.maxChunkSize - 1) / info.maxChunkSize;
+            // The native download starts from the byte count and maximum chunk size.
+            const uint64_t computed = info.size / info.maxChunkSize + (info.size % info.maxChunkSize != 0);
             if (computed <= 0xFFFFFFFFull)
                 a.chunkCount = static_cast<uint32_t>(computed);
         }
