@@ -922,6 +922,10 @@ namespace perlin {
         activeLoadingScreen.reset();
         ResetBlobRequests();
         ResetSynchronizedSounds();
+        {
+            std::lock_guard lock(statusMutex);
+            ResetStackRequestsLocked();
+        }
         if (net)
             net->Disconnect();
         compressEnabled = false;

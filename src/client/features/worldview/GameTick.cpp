@@ -31,6 +31,8 @@ namespace perlin::worldview {
             blockLight.Tick();
             damage.Tick();
             modHost.TickMods(live);
+            if (live)
+                live->InvPump();
             if (live || preview) {
                 tickHud();
                 {

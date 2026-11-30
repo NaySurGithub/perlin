@@ -117,9 +117,11 @@ namespace {
         }
         Inject(session, inventory);
         session.InvHotbarKey(BedrockSession::kInvHorse0, 1);
+        session.InvPump();
         Check(replies == 0 && session.GetInventory().horse[0].Empty(),
               "the advertised slot rejects an item outside the named equipment list");
         session.InvHotbarKey(BedrockSession::kInvHorse0, 0);
+        session.InvPump();
         Check(replies == 1 && session.GetInventory().horse[0].name == "minecraft:stick",
               "the advertised slot accepts the named item through normal inventory input");
         session.SetSentTap({});
@@ -1136,6 +1138,7 @@ namespace {
     struct InventoryRig {
         perlin::BedrockSession session;
         std::vector<perlin::proto::ItemStackRequest> requests;
+        std::vector<size_t> batchSizes;
 
         explicit InventoryRig(int protocol = perlin::kBedrockProtocol) {
             using namespace perlin;
@@ -1146,6 +1149,7 @@ namespace {
                 proto::ItemStackRequestPacket packet;
                 net::ReadStream stream(bytes.data(), bytes.size());
                 Check(proto::Read(stream, packet) && stream.remaining() == 0, "inventory request encodes fully");
+                batchSizes.push_back(packet.requests.size());
                 for (const auto& request : packet.requests)
                     requests.push_back(request);
             });
@@ -1196,6 +1200,7 @@ namespace {
             Store(0, perlin::proto::ContainerSlotType::HotbarAndInventory, 8, 1, 90);
             const size_t before = requests.size();
             session.InvHotbarKey(8, 7);
+            session.InvPump();
             if (requests.size() != before + 1) {
                 Check(false, "inventory response fixture creates a pending request");
                 return;
@@ -1238,6 +1243,31 @@ int HandlerDispatch() {
     PlayerSkinUpdate();
     RemoveActorRiders();
     MoveActorDelta();
+    {
+        using C = proto::ContainerSlotType;
+        InventoryRig rig;
+        rig.Store(0, C::HotbarAndInventory, 0, 4, 20);
+        rig.session.InvClick(0, false);
+        rig.session.InvClick(1, false);
+        const auto predicted = rig.session.GetInventory();
+        Check(predicted.hotbar[0].Empty() && predicted.hotbar[1].count == 4 && rig.batchSizes.empty(),
+              "ItemStackRequest predicts each inventory operation immediately and waits for the flush");
+        rig.Respond(C::HotbarAndInventory, 1, 1, 31, -5);
+        Check(rig.session.GetInventory().hotbar[1].count == 4 && rig.batchSizes.empty(),
+              "an acknowledgment cannot alter a request that has not been sent");
+        rig.session.InvPump();
+        Check(rig.batchSizes == std::vector<size_t>{2} && rig.requests.size() == 2 &&
+                  rig.requests[0].requestId == -3 && rig.requests[1].requestId == -5,
+              "ItemStackRequest puts ordered requests with successive odd IDs in one tick batch");
+        rig.session.InvPump();
+        Check(rig.batchSizes == std::vector<size_t>{2}, "an empty inventory tick sends no ItemStackRequest");
+
+        rig.session.InvClick(1, false);
+        rig.session.BeginReplayMode("inventory-request-reset", 7, kBedrockProtocol);
+        rig.session.InvPump();
+        Check(rig.batchSizes == std::vector<size_t>{2},
+              "a new world does not send queued inventory requests from the previous one");
+    }
     AnimateActorActions();
     {
         BedrockSession session;
@@ -1318,6 +1348,7 @@ int HandlerDispatch() {
                           sent.back().second == std::vector<uint8_t>{1},
                       "closing the inventory ends a pending cursor split drag");
             } else {
+                session.InvPump();
                 Check(sent.size() == 1 && sent[0].first == requestId,
                       "a profile without packet 358 sends only the existing inventory request");
             }
@@ -2234,6 +2265,7 @@ int HandlerDispatch() {
                   "inventory response: invalid and legacy IDs do not change ordinary inventory state");
         }
         rig.session.InvClick(0, false);
+        rig.session.InvPump();
         Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                   rig.requests[0].actions[0].source.stackId == 13,
               "equipment: the next inventory request retains the authoritative slot's original stack ID");
@@ -2592,6 +2624,7 @@ int HandlerDispatch() {
         Check(view.chest[0].count == 1 && view.chest[1].count == 2 && view.chest[2].count == 3,
               "furnace ingredient, fuel and output responses update their own slots");
         rig.session.InvClick(BedrockSession::kInvChest0, false);
+        rig.session.InvPump();
         Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                   rig.requests[0].actions[0].source.slotType.containerId == ingredient &&
                   rig.requests[0].actions[0].source.stackId == 100,
@@ -2609,6 +2642,7 @@ int HandlerDispatch() {
         Check(view.horse[0].count == 1 && view.horse[2].count == 3,
               "horse equipment and horse chest responses reach separate local slots");
         rig.session.InvClick(BedrockSession::kInvHorse0, false);
+        rig.session.InvPump();
         Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                   rig.requests[0].actions[0].source.stackId == 71,
               "the next horse action uses the server-confirmed stack ID");
@@ -2622,6 +2656,7 @@ int HandlerDispatch() {
               "inventory response: a valid-shaped request ID cannot change a slot before being sent");
 
         rig.session.InvClick(0, true);
+        rig.session.InvPump();
         Check(rig.requests.size() == 1 && rig.session.GetInventory().hotbar[0].count == 4,
               "inventory response: splitting a stack creates a pending request");
         if (!rig.requests.empty()) {
@@ -2635,6 +2670,7 @@ int HandlerDispatch() {
         }
 
         rig.session.InvClick(0, true);
+        rig.session.InvPump();
         if (rig.requests.size() == 2) {
             const auto id = rig.requests.back().requestId;
             const auto predicted = rig.session.GetInventory().hotbar[0].count;
@@ -2651,6 +2687,7 @@ int HandlerDispatch() {
         rig.Open(proto::WindowType::Horse);
         rig.Store(1, C::HorseEquip, 0, 1, 51);
         rig.session.InvClick(BedrockSession::kInvHorse0, false);
+        rig.session.InvPump();
         Check(rig.requests.size() == 1 && rig.session.GetInventory().horse[0].Empty(),
               "taking horse equipment creates an optimistic request");
         if (!rig.requests.empty()) {
@@ -2663,6 +2700,7 @@ int HandlerDispatch() {
             Check(rig.session.GetInventory().horse[0].count == 1 && rig.session.GetInventory().cursor.Empty(),
                   "a rejected horse request restores the visible inventory");
             rig.session.InvClick(BedrockSession::kInvHorse0, false);
+            rig.session.InvPump();
             Check(rig.requests.size() == 2 && rig.requests[1].actions.size() == 1 &&
                       rig.requests[1].actions[0].source.stackId == 51,
                   "a rejected horse request restores the raw item and stack ID for the next request");
@@ -2674,6 +2712,7 @@ int HandlerDispatch() {
         rig.Store(0, C::HotbarAndInventory, 0, 1, 81);
         rig.session.previewOffhand = true;
         rig.session.SwapOffhand();
+        rig.session.InvPump();
         Check(rig.session.GetInventory().offhand.count == 1 && rig.requests.size() == 1 &&
                   rig.requests[0].actions.size() == 1 &&
                   rig.requests[0].actions[0].typeId == proto::ItemStackRequestActionsEntryTypeId::Swap &&
