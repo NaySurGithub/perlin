@@ -1180,6 +1180,7 @@ namespace perlin {
             struct Section {
                 std::unordered_map<uint16_t, CellEdit> cells;
                 std::unordered_map<uint16_t, uint64_t> blockEntities;
+                std::vector<proto::BlockEventPacket> blockEvents;
             };
             Level::ChunkWriteTarget target;
             std::unordered_map<int, Section> sections;
@@ -1213,6 +1214,8 @@ namespace perlin {
         bool ChunkInputCurrent() const;
         void RecordChunkCellUpdate(int x, int y, int z, unsigned layer, uint16_t value);
         void RecordChunkBlockEntityUpdate(int x, int y, int z);
+        void ApplyBlockEvent(const proto::BlockEventPacket& packet);
+        void ApplyPendingBlockEvents(const ChunkLoadContext& context, int sectionY);
         std::shared_ptr<DeferredChunkChanges> ActiveChunkChanges(int x, int y, int z);
         void ApplyPendingChunkChanges(const ChunkLoadContext& context, PreparedSubChunk& prepared) const;
         bool HasNewerChunkBlockEntity(const ChunkLoadContext& context, int x, int y, int z) const;

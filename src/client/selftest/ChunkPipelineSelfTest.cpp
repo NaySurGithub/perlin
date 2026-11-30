@@ -443,6 +443,55 @@ namespace {
                     "the following poll preserves the order of the remaining hits");
         rig.session.SetSentTap({});
     }
+
+    void BlockEventsFollowTerrain(selftest::Checker& check) {
+        constexpr int32_t chest = 0x4e50be7;
+        BlockPalette::Instance().LearnName(chest, "minecraft:chest");
+        const auto column = Subchunk(0, chest);
+        proto::BlockEventPacket event;
+        event.type = proto::BlockEventPacketType::ChangeState;
+        event.data = 1;
+        event.position = {1040, 0, 0};
+        {
+            Rig rig(check, kBedrockProtocol, 0);
+            rig.Send(Column(65, 0));
+            rig.Send(Reply(65, 0, 0, column));
+            rig.Send(event);
+            check.Check(rig.session.BlockEntities().LidOpenness(1040, 0, 0) == 0.0f,
+                        "BlockEvent waits for a local player even on loaded terrain");
+        }
+        Rig rig(check, kBedrockProtocol);
+        ChunkPipelineTestAccess::StartWorker(rig.session);
+        rig.Send(Column(65, 0), true);
+        rig.Send(Reply(65, 0, 0, column), true);
+        rig.Send(event, true);
+        rig.session.WaitChunkWorkIdle();
+        check.Check(rig.session.BlockEntities().LidOpenness(1040, 0, 0) > 0.0f,
+                    "BlockEvent sees the chest installed by earlier queued terrain packets");
+
+        event.position = {1056, 0, 0};
+        rig.Send(Column(66, 0), true);
+        rig.Send(Reply(66, 0, 0, Subchunk(0, BlockPalette::AirHash())), true);
+        rig.Send(event, true);
+        rig.Send(BlockUpdate(1056, 0, 0, chest), true);
+        rig.session.WaitChunkWorkIdle();
+        check.Check(rig.session.BlockEntities().LidOpenness(1056, 0, 0) == 0.0f,
+                    "an event at air does not open a chest placed later");
+        rig.session.BlockEntities().RemoveChunk(65, 0);
+        check.Check(rig.session.BlockEntities().LidOpenness(1040, 0, 0) == 0.0f,
+                    "removing a chunk retires its chest animation state");
+
+        event.position = {1072, 0, 0};
+        rig.Send(Column(67, 0));
+        rig.PendingSlot(67, -1, 0, BlobCache::Hash(column));
+        rig.Send(event);
+        check.Check(rig.session.BlockEntities().LidOpenness(1072, 0, 0) == 0.0f,
+                    "a pending section does not apply its chest animation until terrain is available");
+        rig.Blob(column);
+        check.Check(rig.session.BlockEntities().LidOpenness(1072, 0, 0) > 0.0f,
+                    "the pending chest event applies as the cached section is published");
+    }
+
 }
 
 namespace perlin::selftest {
@@ -457,6 +506,7 @@ namespace perlin::selftest {
         const bool wasSequential = palette.Sequential();
         palette.SetSequential(false);
         palette.LearnName(131, "minecraft:barrel");
+        BlockEventsFollowTerrain(check);
         const auto airRuntimeId = static_cast<uint32_t>(BlockPalette::AirHash());
         check.Check(palette.InternRuntime(BlockPalette::AirHash()) == 0 && palette.InternRuntime(0) != 0,
                     "hashed palette fixtures use the air hash rather than runtime zero for empty liquid");

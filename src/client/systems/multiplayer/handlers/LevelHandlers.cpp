@@ -208,6 +208,19 @@ namespace perlin {
             NoteWorldSpawn(p.playerPosition);
         });
 
+        On<BlockEventPacket>([this](const BlockEventPacket& p) {
+            if (runtimeId == 0 || state != State::InGame || p.type != BlockEventPacketType::ChangeState)
+                return;
+            std::lock_guard commitLock(chunkCommitMutex);
+            if (!ChunkInputCurrent())
+                return;
+            const auto& pos = p.position;
+            if (auto changes = ActiveChunkChanges(pos.x, pos.y, pos.z))
+                changes->sections[pos.y >> 4].blockEvents.push_back(p);
+            else
+                ApplyBlockEvent(p);
+        });
+
         On<UpdateBlockPacket>([this](const UpdateBlockPacket& p) {
             std::lock_guard commitLock(chunkCommitMutex);
             if (!ChunkInputCurrent())

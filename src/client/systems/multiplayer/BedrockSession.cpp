@@ -6,6 +6,7 @@
 
 #include "client/systems/mods/ModManager.hpp"
 #include "util/SimClock.hpp"
+#include "util/Strings.hpp"
 #include "util/SystemInfo.hpp"
 #include "client/systems/multiplayer/NbtJson.hpp"
 #include "client/systems/multiplayer/PacketLog.hpp"
@@ -1233,10 +1234,12 @@ namespace perlin {
         }
 
         packetlog::Record(false, id, body.data(), body.size());
+        if (id == proto::BlockEventPacket::kId && (state != State::InGame || runtimeId == 0))
+            return;
         if (id == LevelChunkPacket::kId || id == SubchunkPacket::kId ||
             id == ClientCacheMissResponsePacket::kId || id == proto::UpdateBlockPacket::kId ||
             id == proto::UpdateBlockSyncedPacket::kId || id == proto::UpdateSubchunkBlocksPacket::kId ||
-            id == proto::BlockEntityDataPacket::kId) {
+            id == proto::BlockEntityDataPacket::kId || id == proto::BlockEventPacket::kId) {
             QueueChunkPacket(id, body, codec);
             return;
         }
@@ -2194,6 +2197,7 @@ namespace perlin {
                 if (netLevel.SetPreparedSubChunk(pkt.x, pkt.z, result.chunk.absY,
                                                 std::move(result.chunk.storage), context.target)) {
                     chunkLoadOrder.RecordSectionWrite(context.order, result.chunk.absY);
+                    ApplyPendingBlockEvents(context, result.chunk.absY);
                     statSubChunksApplied++;
                 }
             }
@@ -2467,6 +2471,7 @@ namespace perlin {
             if (!installed)
                 continue;
             chunkLoadOrder.RecordSectionWrite(body.context.order, result.chunk.absY);
+            ApplyPendingBlockEvents(body.context, result.chunk.absY);
             if (!body.allAir)
                 statSubChunksApplied++;
             CompleteRequest(body.key, false);
@@ -2895,6 +2900,26 @@ namespace perlin {
             const uint16_t cell = static_cast<uint16_t>(((y & 15) * 16 + (z & 15)) * 16 + (x & 15));
             changes->sections[y >> 4].blockEntities[cell] = chunkLoadOrder.NextEditRevision();
         }
+    }
+
+    void BedrockSession::ApplyBlockEvent(const BlockEventPacket& packet) {
+        const auto& pos = packet.position;
+        const uint16_t block = netLevel.GetBlock(pos.x, pos.y, pos.z);
+        const auto fullName = BlockPalette::Instance().Name(block);
+        const auto name = str::StripNamespace(fullName);
+        if (name == "chest" || name == "trapped_chest" || name == "ender_chest" || name.ends_with("copper_chest"))
+            blockEntities.SetLidOpen(pos.x, pos.y, pos.z, packet.data > 0);
+    }
+
+    void BedrockSession::ApplyPendingBlockEvents(const ChunkLoadContext& context, int sectionY) {
+        if (!context.changes)
+            return;
+        const auto found = context.changes->sections.find(sectionY);
+        if (found == context.changes->sections.end())
+            return;
+        for (const auto& event : found->second.blockEvents)
+            ApplyBlockEvent(event);
+        found->second.blockEvents.clear();
     }
 
     void BedrockSession::ApplyPendingChunkChanges(const ChunkLoadContext& context, PreparedSubChunk& prepared) const {

@@ -85,16 +85,15 @@ namespace perlin {
 
     void BlockEntityStore::RemoveChunk(int cx, int cz) {
         std::lock_guard lock(mutex);
-        for (auto it = entities.begin(); it != entities.end();) {
-            const int x = static_cast<int>((it->first >> 38) & 0x3FFFFFFu);
-            const int z = static_cast<int>((it->first >> 12) & 0x3FFFFFFu);
+        const auto inChunk = [cx, cz](const auto& entry) {
+            const int x = static_cast<int>((entry.first >> 38) & 0x3FFFFFFu);
+            const int z = static_cast<int>((entry.first >> 12) & 0x3FFFFFFu);
             const int32_t sx = static_cast<int32_t>(static_cast<uint32_t>(x) << 6) >> 6;
             const int32_t sz = static_cast<int32_t>(static_cast<uint32_t>(z) << 6) >> 6;
-            if ((sx >> 4) == cx && (sz >> 4) == cz)
-                it = entities.erase(it);
-            else
-                ++it;
-        }
+            return (sx >> 4) == cx && (sz >> 4) == cz;
+        };
+        std::erase_if(entities, inChunk);
+        std::erase_if(lids, inChunk);
     }
 
     void BlockEntityStore::Clear() {
