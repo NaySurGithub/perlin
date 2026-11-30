@@ -1130,6 +1130,8 @@ namespace perlin {
         struct PropertyDef {
             std::string name;
             int type = 0;
+            double min = 0;
+            double max = 0;
             std::vector<std::string> values;
         };
         void ParsePropertySchema(const std::vector<uint8_t>& nbt);
