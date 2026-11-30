@@ -1281,6 +1281,14 @@ namespace perlin {
         return Send(*login);
     }
 
+    void BedrockSession::RequestStopFlying() {
+        isFlying = false;
+        proto::RequestAbilityPacket packet;
+        packet.ability = proto::RequestAbilityPacketAbility::Flying;
+        packet.valueType = proto::RequestAbilityPacketValueType::Bool;
+        Send(packet);
+    }
+
     void BedrockSession::UpdateClientOptions(bool fancyGraphics, bool filterProfanity) {
         using GraphicsMode = proto::UpdateClientOptionsPacketGraphicsMode;
         const ClientOptions next{fancyGraphics ? GraphicsMode::Fancy : GraphicsMode::Simple, filterProfanity};
