@@ -6,7 +6,7 @@ namespace perlin {
 
     void BedrockSession::RegisterEntityLifecycleHandlers() {
         On<AddPlayerPacket>([this](const AddPlayerPacket& p) {
-            if (runtimeId != 0 && p.runtimeId == runtimeId)
+            if (runtimeId == 0 || p.runtimeId == runtimeId)
                 return;
             {
                 std::lock_guard<std::mutex> lk(tabMutex);
@@ -29,8 +29,11 @@ namespace perlin {
                         c = '|';
                 Log("npcname", "addplayer rid={} user={}", p.runtimeId, flat);
             }
+            entities.SetMotion(p.runtimeId, {p.velocity.x, p.velocity.y, p.velocity.z});
             ApplyMetadata(entities, p.runtimeId, p.metadata);
             ApplyEntityProperties(p.runtimeId, "minecraft:player", p.properties);
+            for (const auto& link : p.links)
+                ApplyEntityLink(link);
         });
 
         On<AddPaintingPacket>([this](const AddPaintingPacket& p) {
