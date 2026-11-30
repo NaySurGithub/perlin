@@ -1371,6 +1371,13 @@ namespace perlin {
         return Send(proto::ClientCacheStatusPacket{.enabled = BlobCache::Instance().Usable()});
     }
 
+    void BedrockSession::NotifyResourcePacksLoaded(uint64_t textures, uint32_t serverPacks) {
+        const auto loaded = std::pair{textures, serverPacks};
+        if (validatedResourcePacks && *validatedResourcePacks != loaded && state == State::InGame && World().known &&
+            Send(proto::ResourcePacksReadyForValidationPacket{}))
+            validatedResourcePacks = loaded;
+    }
+
     bool BedrockSession::SendRequestChunkRadius() {
         proto::RequestChunkRadiusPacket p;
         p.chunkRadius = chunkRadius;
@@ -1400,6 +1407,7 @@ namespace perlin {
 
     void BedrockSession::BeginTransfer() {
         transferRequested = false;
+        validatedResourcePacks.reset();
         if (transferThread.joinable())
             transferThread.join();
         transferring = true;
