@@ -253,6 +253,53 @@ namespace perlin::selftest {
         Checker t("player_interaction_test");
 
         {
+            BedrockSession session;
+            std::vector<proto::InteractPacket> packets;
+            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id == proto::InteractPacket::kId) {
+                    proto::InteractPacket packet;
+                    net::ReadStream stream(body.data(), body.size());
+                    if (proto::Read(stream, packet) && stream.remaining() == 0)
+                        packets.push_back(packet);
+                }
+            });
+            t.Check(!session.OpenInventory() && packets.empty(), "Interact waits for the local player");
+            session.BeginReplayMode("interact", 7, kBedrockProtocol);
+            MovementProtocolTestAccess::SetUniqueId(session, 17);
+            session.SetPose(1, 64, 3, 0, 0);
+            proto::AddEntityPacket mount;
+            mount.runtimeId = 8;
+            mount.uniqueId = 18;
+            mount.entityType = "minecraft:horse";
+            mount.links.push_back({18, 17, 1, false, false, 0.0f});
+            session.InjectIncoming(mount.kId, net::Encode(mount));
+            const float point[3] = {4.0f, 65.0f, -3.5f};
+            t.Check(session.SendMouseOverEntity(8, point) && !session.SendMouseOverEntity(8, point) &&
+                        packets.size() == 1 && packets.back().targetEntityId == 8 && packets.back().position &&
+                        packets.back().position->z == -3.5f,
+                    "hover sends the new actor runtime and hit position once");
+            proto::InventorySlotPacket held;
+            held.windowId = proto::WindowIDVarint::Inventory;
+            held.item.networkId = 5;
+            held.item.count = 1;
+            session.InjectIncoming(held.kId, net::Encode(held));
+            t.Check(session.SendMouseOverEntity(8, point) && packets.size() == 2,
+                    "changing the held item refreshes the current hover target");
+            t.Check(session.SendMouseOverEntity(0, nullptr) && !session.SendMouseOverEntity(0, nullptr) &&
+                        packets.size() == 3 && packets.back().targetEntityId == 0 && !packets.back().hasPosition,
+                    "leaving the actor reports a single positionless hover clear");
+            t.Check(session.SendLeaveVehicle() && packets.size() == 4 &&
+                        packets.back().actionId == proto::InteractPacketActionId::LeaveVehicle &&
+                        packets.back().targetEntityId == 8 && packets.back().position &&
+                        packets.back().position->y == 64,
+                    "leaving the ridden actor sends its runtime ID and the current rider position");
+            t.Check(session.OpenMountInventory() && !session.OpenInventory() && packets.size() == 5 &&
+                        packets.back().actionId == proto::InteractPacketActionId::OpenInventory &&
+                        packets.back().targetEntityId == 8 && !packets.back().hasPosition,
+                    "inventory requests target the mount without a position and suppress the immediate retry");
+            session.SetSentTap({});
+        }
+        {
             Rig r;
             const bool shown = r.options.showHud;
             r.Press(Action::ToggleHud);
