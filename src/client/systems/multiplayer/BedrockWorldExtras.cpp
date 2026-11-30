@@ -4,8 +4,10 @@
 #include "client/systems/multiplayer/NbtJson.hpp"
 #include "util/Env.hpp"
 #include "util/Log.hpp"
+#include "util/Utf8.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 
 namespace perlin {
@@ -42,36 +44,40 @@ namespace perlin {
             o.push_back(v);
         }
 
+        std::string SignTextLimit(const std::string& text) {
+            size_t end = 0;
+            for (unsigned chars = 0; chars < 256 && end < text.size(); ++chars) {
+                ++end;
+                while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
+                    ++end;
+            }
+            return text.substr(0, end);
+        }
+
         std::vector<uint8_t> SignNbt(int x, int y, int z, bool front, const std::string& text,
-                                     const BlockEntity* old) {
+                                     const BlockEntity& old) {
             std::vector<uint8_t> o;
             PutName(o, 10, "");
-            PutString(o, "id", "Sign");
+            PutString(o, "id", old.id);
             PutInt(o, "x", x);
             PutInt(o, "y", y);
             PutInt(o, "z", z);
             PutByte(o, "isMovable", 1);
-            PutByte(o, "IsWaxed", 0);
-            auto face = [&](const char* key, const std::string& t, uint32_t color, bool glow) {
+            PutByte(o, "IsWaxed", old.waxed ? 1 : 0);
+            auto face = [&](const char* key, const SignFace& oldFace, bool edited) {
                 PutName(o, 10, key);
-                PutString(o, "Text", t);
-                PutInt(o, "SignTextColor", static_cast<int32_t>(color));
-                PutByte(o, "IgnoreLighting", glow ? 1 : 0);
-                PutByte(o, "HideGlowOutline", 0);
-                PutString(o, "TextOwner", "");
-                PutByte(o, "PersistFormatting", 1);
+                PutString(o, "Text", edited ? text : oldFace.text);
+                PutInt(o, "SignTextColor", static_cast<int32_t>(oldFace.color));
+                PutByte(o, "IgnoreLighting", oldFace.glow ? 1 : 0);
+                PutByte(o, "HideGlowOutline", oldFace.hideGlowOutline ? 1 : 0);
+                PutString(o, "TextOwner", oldFace.owner);
+                PutByte(o, "PersistFormatting", oldFace.persistFormatting ? 1 : 0);
+                if (!edited && oldFace.filteredText)
+                    PutString(o, "FilteredText", *oldFace.filteredText);
                 o.push_back(0);
             };
-            const SignFace empty;
-            const SignFace& f = old ? old->front : empty;
-            const SignFace& b = old ? old->back : empty;
-            if (front) {
-                face("FrontText", text, f.color, f.glow);
-                face("BackText", b.text, b.color, b.glow);
-            } else {
-                face("FrontText", f.text, f.color, f.glow);
-                face("BackText", text, b.color, b.glow);
-            }
+            face("FrontText", old.front, front);
+            face("BackText", old.back, !front);
             o.push_back(0);
             return o;
         }
@@ -87,24 +93,32 @@ namespace perlin {
     }
 
     bool BedrockSession::SendSignText(int x, int y, int z, bool front, const std::string& text) {
-        const BlockEntity* old = nullptr;
-        BlockEntity copy;
-        if (blockEntities.Get(x, y, z, copy)) {
-            old = &copy;
-        }
+        if (state != State::InGame || GetRuntimeId() == 0 || !IsValidUtf8(text))
+            return false;
         BlockEntityDataPacket p;
         p.position = {x, y, z};
-        p.nbt.bytes = SignNbt(x, y, z, front, text, old);
+        {
+            std::lock_guard commitLock(chunkCommitMutex);
+            BlockEntity existing;
+            if (!netLevel.GetBlock(x, y, z) || !blockEntities.Get(x, y, z, existing) ||
+                (existing.id != "Sign" && existing.id != "HangingSign"))
+                return false;
+            p.nbt.bytes = SignNbt(x, y, z, front, SignTextLimit(text), existing);
+            json::Value data;
+            if (NetworkNbtToJson(p.nbt.bytes, data)) {
+                blockEntities.Set(x, y, z, data);
+                RecordChunkBlockEntityUpdate(x, y, z, data);
+            }
+        }
         return Send(p);
     }
 
     int BedrockSession::WindowProperty(int window, int property, int fallback) const {
-        std::lock_guard<std::mutex> lk(worldExtraMutex);
-        auto w = windowData.find(window);
-        if (w == windowData.end())
+        std::lock_guard lock(statusMutex);
+        if (!inventoryOpen || window != inventoryWindow)
             return fallback;
-        auto v = w->second.find(property);
-        return v == w->second.end() ? fallback : v->second;
+        const auto value = windowData.find(property);
+        return value == windowData.end() ? fallback : value->second;
     }
 
     bool BedrockSession::TakeNpcDialogue(NpcDialogueView& out) {
@@ -137,33 +151,59 @@ namespace perlin {
         if (bytes.empty())
             return;
         json::Value root;
-        if (!NetworkNbtToJson(bytes, root))
+        NetworkNbtTags tags;
+        if (!NetworkNbtToJson(bytes, root, &tags))
             return;
         const json::Value* type = root.Find("type");
-        const json::Value* list = root.Find("properties");
-        if (!type || !type->IsString() || !list || !list->IsArray())
+        if (!type || !type->IsString() || type->string.empty() || tags.FieldType("properties") != 9)
             return;
+        const auto& properties = root.Find("properties")->array;
+        const auto& propertyTags = tags.fields.at("properties").items;
         std::vector<PropertyDef> defs;
-        for (const json::Value& entry : list->array) {
+        defs.reserve(properties.size());
+        for (size_t i = 0; i < properties.size(); ++i) {
+            const auto& entry = properties[i];
+            const auto& fields = propertyTags[i];
+            if (fields.type != 10)
+                return;
             PropertyDef d;
-            if (const json::Value* n = entry.Find("name"))
-                d.name = n->StringOr("");
-            if (const json::Value* t = entry.Find("type"))
-                d.type = static_cast<int>(t->NumberOr(0));
-            if (const json::Value* v = entry.Find("enum"); v && v->IsArray())
-                for (const json::Value& item : v->array)
-                    d.values.push_back(item.StringOr(""));
+            if (const auto* name = entry.Find("name"))
+                d.name = name->StringOr("");
+            if (fields.FieldType("type") == 3)
+                d.type = static_cast<int>(entry.Find("type")->number);
+            if (d.type < 0 || d.type > 3)
+                return;
+            if (d.type == 0 || d.type == 1) {
+                const uint8_t expectedTag = d.type == 0 ? 3 : 5;
+                if (fields.FieldType("min") != expectedTag || fields.FieldType("max") != expectedTag)
+                    return;
+                d.min = entry.Find("min")->number;
+                d.max = entry.Find("max")->number;
+            }
+            if (d.type == 3) {
+                if (fields.FieldType("enum") != 9)
+                    return;
+                for (const auto& item : entry.Find("enum")->array) {
+                    if (!item.IsString())
+                        return;
+                    d.values.push_back(item.string);
+                }
+            }
             defs.push_back(std::move(d));
         }
         std::lock_guard<std::mutex> lk(propertyMutex);
         propertySchemas[type->string] = std::move(defs);
+        for (const auto& [uid, overrides] : entityPropertyOverrides) {
+            entity::Entity target;
+            if (entities.FindUnique(uid, target) && target.type == type->string)
+                RefreshEntityPropertyOverridesLocked(target.runtimeId, uid, target.type);
+        }
     }
 
-    void BedrockSession::ApplyEntityProperties(uint64_t rid, const std::string& type,
+    void BedrockSession::ApplyEntityProperties(uint64_t rid, int64_t uid, const std::string& type,
                                                const EntityProperties& props) {
-        if (props.ints.empty() && props.floats.empty())
-            return;
-        std::lock_guard<std::mutex> lk(propertyMutex);
+        std::lock_guard lock(propertyMutex);
+        RefreshEntityPropertyOverridesLocked(rid, uid, type);
         const auto schema = propertySchemas.find(type);
         if (schema == propertySchemas.end())
             return;
@@ -172,13 +212,60 @@ namespace perlin {
             if (i.index >= defs.size() || defs[i.index].name.empty())
                 continue;
             const PropertyDef& d = defs[i.index];
-            entities.SetProperty(rid, d.name, static_cast<float>(i.value));
-            if (d.type == 3 && i.value >= 0 && static_cast<size_t>(i.value) < d.values.size())
-                entities.SetPropertyText(rid, d.name, d.values[static_cast<size_t>(i.value)]);
+            switch (d.type) {
+            case 0:
+                entities.SetProperty(rid, d.name, static_cast<float>(std::min(std::max<double>(i.value, d.min), d.max)));
+                break;
+            case 2:
+                if (i.value == 0 || i.value == 1)
+                    entities.SetProperty(rid, d.name, static_cast<float>(i.value));
+                break;
+            case 3:
+                if (i.value >= 0 && static_cast<size_t>(i.value) < d.values.size()) {
+                    entities.SetProperty(rid, d.name, static_cast<float>(i.value));
+                    entities.SetPropertyText(rid, d.name, d.values[static_cast<size_t>(i.value)]);
+                }
+                break;
+            default:
+                break;
+            }
         }
-        for (const EntityPropertiesFloatsEntry& f : props.floats)
-            if (f.index < defs.size() && !defs[f.index].name.empty())
-                entities.SetProperty(rid, defs[f.index].name, f.value);
+        for (const EntityPropertiesFloatsEntry& f : props.floats) {
+            if (f.index >= defs.size() || defs[f.index].name.empty() || defs[f.index].type != 1)
+                continue;
+            const PropertyDef& d = defs[f.index];
+            entities.SetProperty(rid, d.name, static_cast<float>(std::fmin(std::fmax(f.value, d.min), d.max)));
+        }
+    }
+
+    void BedrockSession::ResetEntityPropertyOverrides() {
+        std::lock_guard lock(propertyMutex);
+        entityPropertyOverrides.clear();
+        entities.ClearPropertyOverrides();
+    }
+
+    void BedrockSession::RefreshEntityPropertyOverridesLocked(uint64_t rid, int64_t uid, const std::string& type) {
+        const auto schema = propertySchemas.find(type);
+        const auto raw = entityPropertyOverrides.find(uid);
+        entity::Entity::PropertyOverrides overrides;
+        if (schema != propertySchemas.end() && raw != entityPropertyOverrides.end()) {
+            const auto& defs = schema->second;
+            for (const auto& [index, value] : raw->second) {
+                if (index >= defs.size() || defs[index].name.empty())
+                    continue;
+                const PropertyDef& def = defs[index];
+                if (const auto* i = std::get_if<int32_t>(&value)) {
+                    auto& property = overrides[def.name];
+                    property.value = static_cast<float>(*i);
+                    if (def.type == 3 && *i >= 0 && static_cast<size_t>(*i) < def.values.size())
+                        property.text = def.values[static_cast<size_t>(*i)];
+                } else {
+                    overrides.insert_or_assign(def.name,
+                                               entity::Entity::PropertyOverride{std::get<float>(value), {}});
+                }
+            }
+        }
+        entities.SetPropertyOverrides(rid, std::move(overrides));
     }
 
     namespace {
@@ -221,24 +308,53 @@ namespace perlin {
     }
 
     void BedrockSession::RegisterWorldExtraHandlers() {
-        On<SyncEntityPropertyPacket>(
-            [this](const SyncEntityPropertyPacket& p) { ParsePropertySchema(p.nbt.bytes); });
+        On<SyncEntityPropertyPacket>([this](const SyncEntityPropertyPacket& p) {
+            if (runtimeId != 0 && state == State::InGame)
+                ParsePropertySchema(p.nbt.bytes);
+        });
 
-        On<ChangeMobPropertyPacket>([this](const ChangeMobPropertyPacket& p) {
-            entity::Entity e;
-            if (p.property.empty() || !entities.FindUnique(p.entityUniqueId, e))
+        On<PlayerUpdateEntityOverridesPacket>([this](const PlayerUpdateEntityOverridesPacket& p) {
+            if (state != State::InGame || !startGameSeen)
                 return;
-            if (!p.stringValue.empty()) {
-                entities.SetPropertyText(e.runtimeId, p.property, p.stringValue);
+
+            std::lock_guard lock(propertyMutex);
+            switch (p.type) {
+            case PlayerUpdateEntityOverridesPacketType::ClearAll:
+                entityPropertyOverrides.erase(p.entityUniqueId);
+                break;
+            case PlayerUpdateEntityOverridesPacketType::Remove:
+                if (const auto target = entityPropertyOverrides.find(p.entityUniqueId);
+                    target != entityPropertyOverrides.end()) {
+                    target->second.erase(p.propertyIndex);
+                    if (target->second.empty())
+                        entityPropertyOverrides.erase(target);
+                }
+                break;
+            case PlayerUpdateEntityOverridesPacketType::SetInt: {
+                const auto* value = std::get_if<int32_t>(&p.value);
+                if (!value)
+                    return;
+                entityPropertyOverrides[p.entityUniqueId].insert_or_assign(p.propertyIndex, *value);
+                break;
+            }
+            case PlayerUpdateEntityOverridesPacketType::SetFloat: {
+                const auto* value = std::get_if<float>(&p.value);
+                if (!value || !std::isfinite(*value))
+                    return;
+                entityPropertyOverrides[p.entityUniqueId].insert_or_assign(p.propertyIndex, *value);
+                break;
+            }
+            default:
                 return;
             }
-            entities.SetProperty(e.runtimeId, p.property,
-                                 p.floatValue != 0.0f ? p.floatValue
-                                 : p.boolValue        ? 1.0f
-                                                      : static_cast<float>(p.intValue));
+            entity::Entity target;
+            if (entities.FindUnique(p.entityUniqueId, target))
+                RefreshEntityPropertyOverridesLocked(target.runtimeId, target.uniqueId, target.type);
         });
 
         On<BlockEntityDataPacket>([this](const BlockEntityDataPacket& p) {
+            if (state != State::InGame || GetRuntimeId() == 0)
+                return;
             json::Value json;
             if (!NetworkNbtToJson(p.nbt.bytes, json) || !json.IsObject())
                 return;
@@ -246,15 +362,25 @@ namespace perlin {
             if (!ChunkInputCurrent())
                 return;
             const int y = static_cast<int32_t>(p.position.y);
+            if (y < Chunk::MIN_Y || y >= Chunk::MIN_Y + Chunk::HEIGHT)
+                return;
+            RecordChunkBlockEntityUpdate(p.position.x, y, p.position.z, json);
+            BlockEntity existing;
+            if (!netLevel.GetBlock(p.position.x, y, p.position.z) ||
+                !blockEntities.Get(p.position.x, y, p.position.z, existing))
+                return;
+            json.Set("id", json::Value(existing.id));
             blockEntities.Set(p.position.x, y, p.position.z, json);
-            RecordChunkBlockEntityUpdate(p.position.x, y, p.position.z);
         });
 
         On<OpenSignPacket>([this](const OpenSignPacket& p) {
+            if (GetRuntimeId() == 0 || !netLevel.HasChunk(p.position.x >> 4, p.position.z >> 4))
+                return;
             BlockEntity existing;
-            std::string text;
-            if (blockEntities.Get(p.position.x, p.position.y, p.position.z, existing))
-                text = p.isFront ? existing.front.text : existing.back.text;
+            if (!blockEntities.Get(p.position.x, p.position.y, p.position.z, existing) ||
+                (existing.id != "Sign" && existing.id != "HangingSign"))
+                return;
+            const std::string& text = p.isFront ? existing.front.text : existing.back.text;
             std::vector<std::string> lines(4);
             size_t from = 0;
             for (size_t i = 0; i < 4 && from <= text.size(); i++) {
@@ -280,7 +406,7 @@ namespace perlin {
             const uint32_t id = 0xF0000000u + signFormSerial++;
             std::lock_guard<std::mutex> lk(serverUiMutex);
             signForms[id] = {p.position.x, p.position.y, p.position.z, p.isFront};
-            pendingForms.push_back({id, form.Dump()});
+            pendingForms.push_back({.id = id, .signEditor = true, .json = form.Dump()});
             if (pendingForms.size() > 16)
                 pendingForms.pop_front();
         });
@@ -293,8 +419,11 @@ namespace perlin {
         });
 
         On<ContainerSetDataPacket>([this](const ContainerSetDataPacket& p) {
-            std::lock_guard<std::mutex> lk(worldExtraMutex);
-            windowData[static_cast<int>(p.windowId)][p.property] = p.value;
+            if (runtimeId == 0)
+                return;
+            std::lock_guard lock(statusMutex);
+            if (inventoryOpen && static_cast<int>(p.windowId) == inventoryWindow)
+                windowData[p.property] = p.value;
         });
 
         On<ClientboundMapItemDataPacket>([this](const ClientboundMapItemDataPacket& p) {
@@ -345,13 +474,18 @@ namespace perlin {
         });
 
         On<CameraShakePacket>([this](const CameraShakePacket& p) {
+            if (runtimeId == 0)
+                return;
             if (p.action == CameraShakePacketAction::Stop)
                 cameraEffects.StopShake();
             else if (p.action == CameraShakePacketAction::Add)
                 cameraEffects.Shake(p.intensity, p.duration, p.type);
         });
 
-        On<PlayerFogPacket>([this](const PlayerFogPacket& p) { cameraEffects.SetFog(p.stack); });
+        On<PlayerFogPacket>([this](const PlayerFogPacket& p) {
+            if (runtimeId != 0)
+                cameraEffects.SetFog(p.stack);
+        });
 
         On<ClientboundControlsSchemePacket>([this](const ClientboundControlsSchemePacket& p) {
             if (runtimeId != 0)
@@ -426,7 +560,10 @@ namespace perlin {
         });
 
         On<CameraSplinePacket>([this](const CameraSplinePacket& p) {
+            if (GetRuntimeId() == 0)
+                return;
             std::vector<CameraSpline> list;
+            list.reserve(p.splines.size());
             for (const auto& d : p.splines)
                 list.push_back(SplineFrom(d.name, d.totalTime, d.splineType.value_or("catmullrom"),
                                           d.controlPoints, d.progressKeyFrames, d.rotationKeyFrames));
@@ -1204,40 +1341,49 @@ namespace perlin {
         });
 
         On<UpdateSoftEnumPacket>([this](const UpdateSoftEnumPacket& p) {
+            using Action = UpdateSoftEnumPacketActionType;
+            if (runtimeId == 0 || (p.actionType != Action::Add && p.actionType != Action::Remove &&
+                                   p.actionType != Action::Update))
+                return;
             std::lock_guard lock(commandMutex);
+            bool matched = false;
             for (ui::CommandInfo& command : commands)
                 for (auto& overload : command.overloads)
                     for (ui::CommandParam& param : overload) {
-                        if (param.softEnum != p.enumType)
+                        if (!param.softEnum || *param.softEnum != p.enumType)
                             continue;
-                        if (p.actionType == UpdateSoftEnumPacketActionType::Update) {
+                        matched = true;
+                        switch (p.actionType) {
+                        case Action::Add:
+                            for (const auto& value : p.options)
+                                if (std::ranges::find(param.values, value) == param.values.end())
+                                    param.values.push_back(value);
+                            break;
+                        case Action::Remove:
+                            std::erase_if(param.values, [&](const auto& value) {
+                                return std::ranges::find(p.options, value) != p.options.end();
+                            });
+                            break;
+                        case Action::Update:
                             param.values = p.options;
-                        } else if (p.actionType == UpdateSoftEnumPacketActionType::Add) {
-                            for (const std::string& v : p.options)
-                                if (std::ranges::find(param.values, v) == param.values.end())
-                                    param.values.push_back(v);
-                        } else {
-                            for (const std::string& v : p.options)
-                                param.values.erase(std::remove(param.values.begin(), param.values.end(), v),
-                                                   param.values.end());
+                            break;
                         }
                     }
-            commandVersion++;
+            if (matched)
+                ++commandVersion;
         });
 
         On<BlockEventPacket>([this](const BlockEventPacket& p) {
             if (p.type == BlockEventPacketType::ChangeState)
                 blockEntities.SetLidOpen(p.position.x, p.position.y, p.position.z, p.data > 0);
         });
-        On<MotionPredictionHintsPacket>([this](const MotionPredictionHintsPacket& p) {
-            if (runtimeId == 0 || p.entityRuntimeId != runtimeId)
-                return;
-
-            NoteKnockback(p.velocity.x, p.velocity.z);
-        });
+        // The client acknowledges a recognized actor locally without applying motion.
+        On<MotionPredictionHintsPacket>([](const MotionPredictionHintsPacket&) {});
     }
 
     void BedrockSession::RegisterIgnoredHandlers() {
+        // The Education lesson recipient is disabled in the retail client.
+        On<LessonProgressPacket>([](const LessonProgressPacket&) {});
         // Kept for the mod host (the Perlin mod channel); only "perlin:" messages, and a bounded
         // number, so a server flooding them costs nothing.
         On<ScriptMessagePacket>([this](const ScriptMessagePacket& p) {
@@ -1247,15 +1393,16 @@ namespace perlin {
             if (scriptMessages.size() < 1024)
                 scriptMessages.push_back({p.messageId, p.data});
         });
+        // The retail Windows network callback accepts the packet without applying texture shifts.
+        On<ClientboundTextureShiftPacket>([](const ClientboundTextureShiftPacket&) {});
         auto accept = [this]<class... T>() { (On<T>([](const T&) {}), ...); };
         accept.template
         operator()<AnimateEntityPacket, EmotePacket, HurtArmorPacket,
-                   LevelEventGenericPacket, ServerPostMovePacket, SetLastHurtByPacket,
+                   LevelEventGenericPacket, ServerPostMovePacket,
                    SimulationTypePacket, SpawnExperienceOrbPacket, UpdateBlockPropertiesPacket,
-                   UpdateEquipmentPacket, ClientboundTextureShiftPacket,
                    SetMovementAuthorityPacket,
                    GraphicsOverrideParameterPacket, PrimitiveShapesPacket, ServerScriptDebugDrawerPacket,
-                   ClientboundAttributeLayerSyncPacket, CameraAimAssistPacket,
-                   CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
+                   ClientboundAttributeLayerSyncPacket, ClientboundPlayAudioContentPacket,
+                   CameraAimAssistPacket, CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
     }
 }

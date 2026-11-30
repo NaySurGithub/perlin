@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <utility>
 #include <chrono>
 #include <cmath>
 #include "client/systems/model/EntityTracker.hpp"
@@ -43,8 +44,17 @@ namespace perlin::entity {
                                   glm::dvec3 feetPos, float pitch, float yaw, float headYaw, uint64_t flags,
                                   const std::string& mainHand) {
         std::lock_guard lock(mutex);
+        if (const auto previous = byUnique.find(uid); previous != byUnique.end())
+            RemoveRuntimeLocked(previous->second);
+        if (!uuid.empty()) {
+            const auto previous = std::find_if(entities.begin(), entities.end(), [&](const auto& entry) {
+                return entry.second.isPlayer && entry.second.uuid == uuid;
+            });
+            if (previous != entities.end())
+                RemoveRuntimeLocked(previous->first);
+        }
+        RemoveRuntimeLocked(rid);
         Entity& e = entities[rid];
-        const bool fresh = e.runtimeId == 0;
         e.runtimeId = rid;
         e.uniqueId = uid;
         e.type = "minecraft:player";
@@ -59,15 +69,10 @@ namespace perlin::entity {
         e.prevPitch = e.pitch;
         e.prevYaw = e.yaw;
         e.prevHeadYaw = e.headYaw;
-        e.lerp.steps = 0;
-        e.hasQueued = false;
-        e.haveNet = false;
         e.flags = flags;
         e.mainHand = mainHand;
         e.isSelf = rid == selfRuntime && rid != 0;
-        ReviveLocked(e);
-        if (fresh)
-            e.moveSerial = 1;
+        e.moveSerial = 1;
         byUnique[uid] = rid;
         AttachSkinLocked(e);
     }
@@ -76,6 +81,9 @@ namespace perlin::entity {
                                   float pitch, float yaw, float headYaw, uint64_t flags, float scale,
                                   int variant, int markVariant, int color) {
         std::lock_guard lock(mutex);
+        if (const auto previous = byUnique.find(uid); previous != byUnique.end())
+            RemoveRuntimeLocked(previous->second);
+        RemoveRuntimeLocked(rid);
         Entity& e = entities[rid];
         e.runtimeId = rid;
         e.uniqueId = uid;
@@ -124,23 +132,36 @@ namespace perlin::entity {
 
     void EntityTracker::RemoveRuntime(uint64_t rid) {
         std::lock_guard lock(mutex);
+        RemoveRuntimeLocked(rid);
+    }
+
+    void EntityTracker::RemoveRuntimeLocked(uint64_t rid) {
         const auto it = entities.find(rid);
         if (it == entities.end())
             return;
-        byUnique.erase(it->second.uniqueId);
+        const auto indexed = byUnique.find(it->second.uniqueId);
+        if (indexed != byUnique.end() && indexed->second == rid)
+            byUnique.erase(indexed);
         entities.erase(it);
         deaths.erase(rid);
         corpses.erase(rid);
+        pickups.erase(rid);
     }
 
-    void EntityTracker::Remove(int64_t uid) {
+    bool EntityTracker::Remove(int64_t uid) {
         std::lock_guard lock(mutex);
         const auto it = byUnique.find(uid);
         if (it == byUnique.end())
-            return;
+            return false;
+        for (auto& [_, actor] : entities) {
+            if (uid != 0 && actor.vehicleUid == uid) {
+                actor.vehicleUid = 0;
+                actor.flags &= ~flag::Riding;
+            }
+        }
         // Servers remove a collected item right after taking it; it stays until its pickup flight ends.
         if (pickups.contains(it->second))
-            return;
+            return true;
         const uint64_t rid = it->second;
         byUnique.erase(it);
         // servers can remove an entity before its death animation has played out; keep it until then
@@ -149,10 +170,11 @@ namespace perlin::entity {
         if (entity != entities.end() && entity->second.dying && died != deaths.end() &&
             NowMs() < died->second + kDeathMs) {
             corpses.insert(rid);
-            return;
+            return true;
         }
         entities.erase(rid);
         deaths.erase(rid);
+        return true;
     }
 
     void EntityTracker::ReviveLocked(Entity& e) {
@@ -506,17 +528,58 @@ namespace perlin::entity {
     PERLIN_ENTITY_SET(SetOwner(uint64_t rid, int64_t ownerUid), e.ownerUid = ownerUid)
     PERLIN_ENTITY_SET(Die(uint64_t rid), MarkDyingLocked(e))
     PERLIN_ENTITY_SET(SetHeld(uint64_t rid, const std::string& item), e.mainHand = item)
+    PERLIN_ENTITY_SET(SetPlayerEquipment(uint64_t rid, uint8_t slot, uint8_t selected, const std::string& item),
+                      if (e.remoteHotbar.empty()) {
+                          e.remoteHotbar.resize(9);
+                          e.remoteHotbar[0] = e.mainHand;
+                      }
+                      if (slot < e.remoteHotbar.size()) e.remoteHotbar[slot] = item;
+                      if (selected < e.remoteHotbar.size()) e.selectedHotbarSlot = selected;
+                      e.mainHand = e.remoteHotbar[e.selectedHotbarSlot])
     PERLIN_ENTITY_SET(SetOffHand(uint64_t rid, const std::string& item), e.offHand = item)
     PERLIN_ENTITY_SET(SetArmor(uint64_t rid, int slot, const std::string& item),
                       if (slot >= 0 && slot < 4) e.armor[slot] = item)
     PERLIN_ENTITY_SET(SetArmorColor(uint64_t rid, int slot, int64_t color),
                       if (slot >= 0 && slot < 4) e.armorColor[slot] = color)
+    PERLIN_ENTITY_SET(SetBodyArmor(uint64_t rid, const std::string& item, int64_t color, int damage),
+                      e.armor[Entity::kBodyArmorSlot] = item;
+                      e.armorColor[Entity::kBodyArmorSlot] = color;
+                      e.bodyArmorDamage = damage)
     PERLIN_ENTITY_SET(Hurt(uint64_t rid), e.hurtSerial++)
     PERLIN_ENTITY_SET(Swing(uint64_t rid), e.swingSerial++)
     PERLIN_ENTITY_SET(SetProperty(uint64_t rid, const std::string& key, float value), e.props[key] = value)
     PERLIN_ENTITY_SET(SetPropertyText(uint64_t rid, const std::string& key, const std::string& text),
                       e.propText[key] = text)
 #undef PERLIN_ENTITY_SET
+
+    void EntityTracker::SetPropertyOverrides(uint64_t rid, Entity::PropertyOverrides overrides) {
+        std::lock_guard lock(mutex);
+        const auto actor = entities.find(rid);
+        if (actor == entities.end())
+            return;
+        if (overrides.empty())
+            actor->second.propertyOverrides.reset();
+        else
+            actor->second.propertyOverrides = std::make_shared<const Entity::PropertyOverrides>(std::move(overrides));
+    }
+
+    void EntityTracker::ClearPropertyOverrides() {
+        std::lock_guard lock(mutex);
+        for (auto& [rid, actor] : entities)
+            actor.propertyOverrides.reset();
+    }
+
+    void EntityTracker::ApplyPropertyOverrides(Entity& entity) {
+        if (const auto overrides = std::exchange(entity.propertyOverrides, {})) {
+            for (const auto& [name, property] : *overrides) {
+                entity.props.insert_or_assign(name, property.value);
+                if (property.text)
+                    entity.propText.insert_or_assign(name, *property.text);
+                else
+                    entity.propText.erase(name);
+            }
+        }
+    }
 
     void EntityTracker::SetSkin(const std::string& uuid, std::shared_ptr<const SkinData> skin, bool listed) {
         std::lock_guard lock(mutex);
@@ -538,6 +601,7 @@ namespace perlin::entity {
         if (it == entities.end())
             return false;
         out = it->second;
+        ApplyPropertyOverrides(out);
         return true;
     }
 
@@ -550,6 +614,7 @@ namespace perlin::entity {
         if (it == entities.end())
             return false;
         out = it->second;
+        ApplyPropertyOverrides(out);
         return true;
     }
 
@@ -620,8 +685,11 @@ namespace perlin::entity {
         StepCorpsesLocked();
         out.resize(entities.size());
         size_t i = 0;
-        for (const auto& [rid, e] : entities)
-            out[i++] = e;
+        for (const auto& [rid, e] : entities) {
+            out[i] = e;
+            ApplyPropertyOverrides(out[i]);
+            ++i;
+        }
     }
 
     std::vector<Entity> EntityTracker::Snapshot() const {

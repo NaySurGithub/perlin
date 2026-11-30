@@ -139,6 +139,8 @@ namespace perlin::ui {
         }
 
         void Hunger(const HudState& s, const LNode& n, SceneWriter& w) {
+            if (s.vehicleMaxHealth > 0)
+                return;
             JavaRandom random(static_cast<int64_t>(s.tick) * 312871);
             const bool effect = s.hungerEffect;
             const float right = n.ax + 1;
@@ -155,6 +157,17 @@ namespace perlin::ui {
                     tex = effect ? "hunger_effect_half" : "hunger_half";
                 if (tex)
                     Tex(w, n, x, y, 9, tex, 1);
+            }
+        }
+
+        void VehicleHearts(const HudState& s, const LNode& n, SceneWriter& w) {
+            const int hearts = (s.vehicleMaxHealth + 1) / 2;
+            for (int i = 0; i < hearts; ++i) {
+                const float x = n.ax - 8 * (i % 10) - 8;
+                const float y = n.ay - 10 * (i / 10);
+                Tex(w, n, x, y, 9, "heart_background");
+                if (2 * i < s.vehicleHealth)
+                    Tex(w, n, x, y, 9, 2 * i + 1 == s.vehicleHealth ? "horse_heart_half" : "horse_heart", 1);
             }
         }
 
@@ -291,6 +304,17 @@ namespace perlin::ui {
             if (!item.Empty())
                 w.Item(n.ax, n.ay, n.w, n.h, n.layer, item.Key(), n.alpha, item.enchanted);
             SlotOverlays(s, n, w, false);
+        }
+
+        void HotbarCooldown(const HudState& s, const LNode& n, SceneWriter& w) {
+            if (n.index < 0 || n.index > 8)
+                return;
+            const float height = std::trunc(s.hotbarCooldown[n.index] * 17.0f);
+            if (height <= 0.0f)
+                return;
+            const float bottom = std::trunc(n.ay + n.h - 2.0f);
+            w.Rect(std::trunc(n.ax + 2.0f), bottom - height, 16.0f, height,
+                   n.layer, 1.0f, 1.0f, 1.0f, n.alpha * (127.0f / 255.0f));
         }
 
         void ProgressBar(const HudState& s, const LNode& n, SceneWriter& w) {
@@ -708,8 +732,14 @@ namespace perlin::ui {
                 dot.r = static_cast<float>((m.color >> 16) & 255) / 255.0f;
                 dot.g = static_cast<float>((m.color >> 8) & 255) / 255.0f;
                 dot.b = static_cast<float>(m.color & 255) / 255.0f;
-                w.Image(x, y0 - 2.0f, 9, 9, n.layer + 1,
-                        "textures/ui/locator_bar_dot_" + std::to_string(index), dot);
+                const float width = 9.0f * m.scaleX;
+                const float height = 9.0f * m.scaleY;
+                if (std::isfinite(width) && std::isfinite(height) && width > 0.0f && height > 0.0f) {
+                    const std::string path = m.texture.empty() ? "textures/ui/locator_bar_dot_" + std::to_string(index)
+                                                              : m.texture;
+                    w.Image(x + (9.0f - width) * 0.5f, y0 + (5.0f - height) * 0.5f, width, height,
+                            n.layer + 1, path, dot);
+                }
                 if (m.pitch != 0) {
                     ImageStyle arrow;
                     w.Image(x + 1.0f, y0 + (m.pitch > 0 ? -6.0f : 6.0f), 7, 5, n.layer + 2,
@@ -734,8 +764,11 @@ namespace perlin::ui {
     void RegisterHudRenderers(SceneEmitter& emitter, const HudState& state, const UiServices&) {
         const HudState* s = &state;
 
-        const auto Reg = [&emitter](const char* name, std::function<void(const LNode&, SceneWriter&)> draw) {
-            emitter.Register(name, [name, draw = std::move(draw)](const LNode& n, SceneWriter& w) {
+        const auto Reg = [&emitter, s](const char* name, std::function<void(const LNode&, SceneWriter&)> draw,
+                                    std::optional<HudElement> element = std::nullopt) {
+            emitter.Register(name, [name, s, element, draw = std::move(draw)](const LNode& n, SceneWriter& w) {
+                if (element && s->Hidden(*element))
+                    return;
                 float dx = 0, dy = 0;
                 if (!FilterHudElement(name, dx, dy))
                     return;
@@ -756,26 +789,32 @@ namespace perlin::ui {
                 moved.ay -= dy;
             });
         };
-        Reg("heart_renderer", [s](const LNode& n, SceneWriter& w) { Hearts(*s, n, w); });
-        Reg("armor_renderer", [s](const LNode& n, SceneWriter& w) { Armor(*s, n, w); });
-        Reg("hunger_renderer", [s](const LNode& n, SceneWriter& w) { Hunger(*s, n, w); });
-        Reg("bubbles_renderer", [s](const LNode& n, SceneWriter& w) { Bubbles(*s, n, w); });
-        Reg("hotbar_renderer", [s](const LNode& n, SceneWriter& w) { Hotbar(*s, n, w); });
-        Reg("hotbar_slots_renderer", [s](const LNode& n, SceneWriter& w) { HotbarSlots(*s, n, w); });
-        Reg("inventory_item_renderer", [s](const LNode& n, SceneWriter& w) { InventoryItem(*s, n, w); });
+        Reg("heart_renderer", [s](const LNode& n, SceneWriter& w) { Hearts(*s, n, w); }, HudElement::Health);
+        Reg("horse_heart_renderer", [s](const LNode& n, SceneWriter& w) { VehicleHearts(*s, n, w); },
+            HudElement::VehicleHealth);
+        Reg("armor_renderer", [s](const LNode& n, SceneWriter& w) { Armor(*s, n, w); }, HudElement::Armor);
+        Reg("hunger_renderer", [s](const LNode& n, SceneWriter& w) { Hunger(*s, n, w); }, HudElement::Hunger);
+        Reg("bubbles_renderer", [s](const LNode& n, SceneWriter& w) { Bubbles(*s, n, w); }, HudElement::AirBubbles);
+        Reg("hotbar_renderer", [s](const LNode& n, SceneWriter& w) { Hotbar(*s, n, w); }, HudElement::Hotbar);
+        Reg("hotbar_cooldown_renderer", [s](const LNode& n, SceneWriter& w) { HotbarCooldown(*s, n, w); },
+            HudElement::Hotbar);
+        Reg("hotbar_slots_renderer", [s](const LNode& n, SceneWriter& w) { HotbarSlots(*s, n, w); }, HudElement::Hotbar);
+        Reg("inventory_item_renderer", [s](const LNode& n, SceneWriter& w) { InventoryItem(*s, n, w); },
+            HudElement::Hotbar);
         Reg("debug_renderer", [s](const LNode& n, SceneWriter& w) { Debug(*s, n, w); });
         Reg("chat_renderer", [s](const LNode& n, SceneWriter& w) { Chat(*s, n, w); });
         Reg("subtitle_renderer", [s](const LNode& n, SceneWriter& w) { Subtitles(*s, n, w); });
         Reg("fire_renderer", [s](const LNode& n, SceneWriter& w) { Fire(*s, n, w); });
         Reg("progress_bar_renderer", [s](const LNode& n, SceneWriter& w) { ProgressBar(*s, n, w); });
-        Reg("locator_bar", [s](const LNode& n, SceneWriter& w) { LocatorBar(*s, n, w); });
-        Reg("mob_effects_renderer", [s](const LNode& n, SceneWriter& w) { MobEffects(*s, n, w); });
+        Reg("locator_bar", [s](const LNode& n, SceneWriter& w) { LocatorBar(*s, n, w); }, HudElement::ProgressBar);
+        Reg("mob_effects_renderer", [s](const LNode& n, SceneWriter& w) { MobEffects(*s, n, w); },
+            HudElement::StatusEffects);
         emitter.Register("hud_player_renderer", [](const LNode& n, SceneWriter&) {
             HudPlayerRect() = {n.ax, n.ay, n.w, n.h, true};
         });
         for (const char* name :
              {"horse_jump_renderer", "dash_renderer", "vignette_renderer", "camera_renderer",
-              "horse_heart_renderer", "cooldown_renderer", "editor_gizmo_renderer",
+              "cooldown_renderer", "editor_gizmo_renderer",
               "editor_compass_renderer", "editor_volume_highlight_renderer", "progress_indicator_renderer"})
             emitter.Register(name, [](const LNode&, SceneWriter&) {});
     }

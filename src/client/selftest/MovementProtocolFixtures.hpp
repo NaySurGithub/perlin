@@ -1,13 +1,38 @@
 #pragma once
 
 #include "client/systems/player/LocalPlayer.hpp"
+#include "network/ClientIdentity.hpp"
 
 namespace perlin {
     struct MovementProtocolTestAccess {
         static void Initialize(BedrockSession& session) { session.initializedSent = true; }
+        static void FinishDimensionChange(BedrockSession& session) { session.FinishDimensionChange(); }
+        static void NetworkSettingsTransport(BedrockSession& session, std::unique_ptr<Transport> transport) {
+            session.replayMode = false;
+            session.identity = std::make_unique<ClientIdentity>();
+            session.identity->BuildMultiplayerToken(session.playerName, RandomUuid());
+            session.net = std::move(transport);
+            session.state = BedrockSession::State::WaitingNetworkSettings;
+        }
+        static void PrepareRakHandshake(BedrockSession& session) {
+            session.usedRak = true;
+            session.identity = std::make_unique<ClientIdentity>();
+            session.state = BedrockSession::State::WaitingPlayStatus;
+        }
+        static bool EncryptionActive(const BedrockSession& session) { return session.cipher && session.cipher->Active(); }
+        static void HandleBatch(BedrockSession& session, const std::vector<uint8_t>& bytes) {
+            session.HandleBatch(bytes);
+        }
+        static const auto& WorldClocks(const BedrockSession& session) { return session.worldClocks; }
         static void SetUniqueId(BedrockSession& session, int64_t id) { session.uniqueId = id; }
+        static void SetRidingUid(BedrockSession& session, int64_t id) { session.ridingUid = id; }
+        static void SetFlying(LocalPlayer& player, bool flying) { player.flying = flying; }
         static void ResetPlayerState(BedrockSession& session) { session.ResetPlayerState(); }
         static void SetAuthTick(BedrockSession& session, uint64_t tick) { session.authTick = tick; }
+        static const ClientIdentity& RakHandshakeIdentity(BedrockSession& session) {
+            session.usedRak = true;
+            return *session.identity;
+        }
         static void SettleColumn(BedrockSession& session, int x, int z) {
             std::lock_guard lock(session.reqMutex);
             session.seenColumns.insert({x, z});
@@ -25,6 +50,22 @@ namespace perlin {
             player.futureTeleports.clear();
             player.futureEffectUpdates.clear();
             player.futureAttributeUpdates.clear();
+        }
+        static void ApplyCorrection(LocalPlayer& player, BedrockSession& session,
+                                    const BedrockSession::ServerMotion& motion) {
+            Camera camera;
+            player.ApplyServerMotion(session, camera, motion);
+        }
+        static void VehiclePrediction(LocalPlayer& player, uint64_t runtime, uint64_t tick) {
+            player.boatActive = true;
+            player.boatRuntime = runtime;
+            player.boat = {};
+            player.boatHistory.clear();
+            player.boatHistory.push_back({tick, {}, player.boat});
+        }
+        static float ApplyVehicleCorrections(LocalPlayer& player, BedrockSession& session) {
+            player.ApplyVehicleCorrections(session);
+            return player.boat.x;
         }
         static void Attributes(LocalPlayer& player, BedrockSession& session) {
             player.ApplyAttributeUpdates(session);

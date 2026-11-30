@@ -35,6 +35,54 @@ template <class P> static bool Decode(const std::vector<uint8_t>& body, P& packe
     return Read(stream, packet);
 }
 
+static void LessonProgress() {
+    const std::vector<uint8_t> completed{0x02, 0xd8, 0x04, 0x03, 'l', 'a', 'b'};
+    const std::vector<uint8_t> signedValues{0x81, 0x02, 0x21, 0x03, 'l', 'a', 'b'};
+    for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+        const net::context::ScopedSettings context({protocol, -1});
+        LessonProgressPacket packet;
+        CHECK(Decode(completed, packet) && packet.action == 1 && packet.score == 300 && packet.identifier == "lab");
+        CHECK(net::Encode(packet) == completed);
+        CHECK(Decode(signedValues, packet) && packet.action == -129 && packet.score == -17 &&
+              packet.identifier == "lab");
+        CHECK(net::Encode(packet) == signedValues);
+    }
+}
+
+static void GameTestRequest() {
+    const std::vector<uint8_t> bytes{0x0e, 0x06, 0x02, 0x01, 0x03, 0x7f, 0x0c, 0x08, 10,
+                                     't', 'e', 's', 't', ':', 'b', 'a', 's', 'i', 'c'};
+    for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+        const net::context::ScopedSettings context({protocol, -1});
+        GameTestRequestPacket packet;
+        CHECK(Decode(bytes, packet));
+        CHECK(packet.maxTestsPerBatch == 7);
+        CHECK(packet.repetitions == 3);
+        CHECK(static_cast<uint8_t>(packet.rotation) == 2);
+        CHECK(packet.stopOnError);
+        CHECK(packet.position.x == -2 && packet.position.y == -64 && packet.position.z == 6);
+        CHECK(packet.testsPerRow == 4);
+        CHECK(packet.name == "test:basic");
+        CHECK(net::Encode(packet) == bytes);
+    }
+}
+
+static void UpdateBlockSynced() {
+    const std::vector<uint8_t> bytes{5,    0,    12,   0xac, 2,    2,    1,    0xfd, 0x80,
+                                     0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 1,    2};
+    for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+        const net::context::ScopedSettings context({protocol, -1});
+        UpdateBlockSyncedPacket packet;
+        net::ReadStream input(bytes.data(), bytes.size());
+        CHECK(Read(input, packet) && input.remaining() == 0);
+        CHECK(packet.position.x == -3 && packet.position.y == 0 && packet.position.z == 6);
+        CHECK(packet.blockRuntimeId == 300 && packet.flags == 2 && packet.layer == 1);
+        CHECK(packet.entityUniqueId == UINT64_C(0x800000000000007d));
+        CHECK(packet.transitionType == UpdateBlockSyncedPacketTransitionType::Destroy);
+        CHECK(net::Encode(packet) == bytes);
+    }
+}
+
 static void LegacyRequestSwitch() {
     using Legacy = proto944::TransactionLegacy;
     Legacy value;
@@ -141,8 +189,18 @@ static void SharedDefaultSwitch() {
 }
 
 int main() {
+    LessonProgress();
+    GameTestRequest();
+    UpdateBlockSynced();
     LegacyRequestSwitch();
     SharedDefaultSwitch();
+    for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+        const net::context::ScopedSettings context({protocol, -1});
+        const std::vector<uint8_t> skeleton{0xC4, 0xAC, 0x88, 0x01};
+        SetLastHurtByPacket packet;
+        CHECK(Decode(skeleton, packet) && packet.entityType == 1116962);
+        CHECK(net::Encode(packet) == skeleton);
+    }
     {
         SetTimePacket p;
         p.time = -5000;
@@ -270,6 +328,14 @@ int main() {
         CHECK((net::Encode(p) == std::vector<uint8_t>{0, 0, 0x08, 0xB1}));
         NetworkSettingsPacket ns;
         CHECK(Decode({1, 0, 0, 0, 0, 0, 0, 0, 0, 0}, ns) && ns.compressionThreshold == 1);
+        for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+            const net::context::ScopedSettings settings({protocol, -1});
+            const uint16_t value = protocol == 2225 ? 65535 : 2;
+            const std::vector<uint8_t> bytes{
+                1, 0, static_cast<uint8_t>(value), static_cast<uint8_t>(value >> 8), 0, 0, 0, 0, 0, 0};
+            CHECK(Decode(bytes, ns) && ns.compressionAlgorithm == NetworkSettingsPacketCompressionAlgorithm::None);
+            CHECK(net::Encode(ns) == bytes);
+        }
     }
     {
         net::PacketDispatcher dispatcher;
@@ -364,6 +430,18 @@ int main() {
         CHECK(out.tick == 7 && out.inputData.size() == 3 && out.blockAction && out.blockAction->size() == 1 &&
               (*out.blockAction)[0].position.y == 64);
         net::context::SetProtocol(0);
+    }
+    for (const int version : {944, 975, 1001, 2168, 2193, 2225}) {
+        net::context::SetProtocol(version);
+        const std::vector<uint8_t> hide{3, 0, 6, 24, 0};
+        const std::vector<uint8_t> reset{3, 0, 6, 24, 2};
+        SetHudPacket packet;
+        CHECK((Decode(hide, packet) &&
+               packet.elements == std::vector<Element>{Element::PaperDoll, Element::TouchControls,
+                                                       Element::ItemTextPopup} &&
+               packet.visibility == SetHudPacketVisibility::Hide && net::Encode(packet) == hide));
+        CHECK(Decode(reset, packet) && packet.visibility == SetHudPacketVisibility::Reset &&
+              net::Encode(packet) == reset);
     }
     for (const int version : {0, 944, 975, 1001, 2168, 2193}) {
 

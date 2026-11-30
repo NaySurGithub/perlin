@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
+#include "util/SimClock.hpp"
 
 namespace perlin {
     using namespace proto;
@@ -6,9 +7,11 @@ namespace perlin {
 
     void BedrockSession::RegisterWorldStateHandlers() {
         On<NetworkChunkPublisherUpdatePacket>([this](const NetworkChunkPublisherUpdatePacket& p) {
-            const int cx = static_cast<int>(std::floor(static_cast<double>(p.coordinates.x) / 16.0));
-            const int cz = static_cast<int>(std::floor(static_cast<double>(p.coordinates.z) / 16.0));
-            const int radius = static_cast<int>((p.radius + 15) / 16);
+            if (runtimeId == 0)
+                return;
+            const int cx = p.coordinates.x >> 4;
+            const int cz = p.coordinates.z >> 4;
+            const int radius = static_cast<int>((uint64_t{p.radius} + 15) / 16);
             viewCenterChunk[0] = cx;
             viewCenterChunk[1] = cz;
             viewRadiusChunks = radius;
@@ -29,6 +32,8 @@ namespace perlin {
         });
 
         On<ChunkRadiusUpdatePacket>([this](const ChunkRadiusUpdatePacket& p) {
+            if (runtimeId == 0)
+                return;
             grantedRadius = p.chunkRadius;
             Log("chunk", "server granted chunk radius {} (asked {})", p.chunkRadius, chunkRadius);
             if (p.chunkRadius < chunkRadius)
@@ -89,21 +94,49 @@ namespace perlin {
         });
 
         On<SyncWorldClocksPacket>([this](const SyncWorldClocksPacket& p) {
-            constexpr uint64_t kOverworldClockId = 0x63d7ede73c38f916ULL;
-            if (p.payloadType == SyncWorldClocksPacketPayloadType::InitializeRegistry) {
-                for (const WorldClockData& clock : p.clocks)
-                    if (clock.id == kOverworldClockId || clock.name == "minecraft:overworld") {
-                        overworldClockId = clock.id;
-                        Log("bedrock", "clock init {} time={} paused={}", clock.name, clock.time,
-                            clock.paused);
-                        NoteClock(clock.time, clock.paused);
-                    }
-            } else if (p.payloadType == SyncWorldClocksPacketPayloadType::SyncState) {
-                for (const SyncWorldClockStateData& state : p.syncStates)
-                    if (state.clockId == overworldClockId || state.clockId == kOverworldClockId) {
-                        Log("bedrock", "clock sync time={} paused={}", state.time, state.paused);
-                        NoteClock(state.time, state.paused);
-                    }
+            std::lock_guard lock(timeMutex);
+            if (worldClocks.empty())
+                return;
+
+            const auto now = SimClock::Now();
+            switch (p.payloadType) {
+            case SyncWorldClocksPacketPayloadType::SyncState:
+                for (const auto& state : p.syncStates) {
+                    const auto existing = worldClocks.find(state.clockId);
+                    if (existing == worldClocks.end())
+                        continue;
+                    WorldClock& clock = existing->second;
+                    const auto elapsed = static_cast<int64_t>(ElapsedClockTicksLocked(clock, now));
+                    if (clock.time && *clock.time + elapsed == state.time && clock.paused == state.paused)
+                        continue;
+                    clock.time = state.time;
+                    clock.paused = state.paused;
+                    clock.updatedAt = now;
+                }
+                break;
+            case SyncWorldClocksPacketPayloadType::InitializeRegistry:
+                for (const auto& incoming : p.clocks) {
+                    auto& clock = worldClocks[incoming.id];
+                    clock = {.name = incoming.name, .time = incoming.time,
+                             .paused = incoming.paused, .updatedAt = now};
+                    for (const auto& marker : incoming.timeMarkers)
+                        clock.markers.insert_or_assign(marker.id, marker);
+                }
+                break;
+            case SyncWorldClocksPacketPayloadType::AddTimeMarker: {
+                const auto clock = worldClocks.find(p.addClockId);
+                if (clock != worldClocks.end())
+                    for (const auto& marker : p.addTimeMarkers)
+                        clock->second.markers.insert_or_assign(marker.id, marker);
+                break;
+            }
+            case SyncWorldClocksPacketPayloadType::RemoveTimeMarker: {
+                const auto clock = worldClocks.find(p.removeClockId);
+                if (clock != worldClocks.end())
+                    for (const auto markerId : p.removeTimeMarkerIds)
+                        clock->second.markers.erase(markerId);
+                break;
+            }
             }
         });
 
@@ -123,13 +156,15 @@ namespace perlin {
                 motion.hasVelocity = true;
                 QueueServerMotion(motion);
             }
-            dimLoadingId = p.loadingScreenId;
             dimAckSince = std::chrono::steady_clock::now();
             dimAckPending = true;
-            SendLoadingScreen(true, p.loadingScreenId);
+            if (runtimeId != 0 && !DeathPending() && GetVitals().health > 0.0f)
+                ScheduleLoadingScreenStart(p.loadingScreenId);
         });
 
         On<PlaySoundPacket>([this](const PlaySoundPacket& p) {
+            if (runtimeId == 0)
+                return;
             SoundRequest r;
             r.kind = SoundRequest::Kind::Named;
             r.name = p.name;
@@ -151,10 +186,13 @@ namespace perlin {
             r.kind = SoundRequest::Kind::Stop;
             r.name = p.name;
             r.stopAll = p.stopAll;
+            r.stopMusic = p.stopMusicLegacy;
             PushSound(std::move(r));
         });
 
         On<LevelSoundEventPacket>([this](const LevelSoundEventPacket& p) {
+            if (runtimeId == 0 || state != State::InGame)
+                return;
             SoundRequest r;
             r.kind = SoundRequest::Kind::Level;
             r.name = p.soundId;
@@ -165,7 +203,24 @@ namespace perlin {
             r.entityType = p.entityType;
             r.baby = p.isBabyMob;
             r.global = p.isGlobal;
-            PushSound(std::move(r));
+            if (!p.fireAtPosition) {
+                PushSound(std::move(r));
+                return;
+            }
+
+            entity::Entity actor;
+            uint64_t soundActor = runtimeId;
+            if (!haveWorldSpawn || p.entityUniqueId != uniqueId) {
+                if (!entities.FindUnique(p.entityUniqueId, actor))
+                    return;
+                soundActor = actor.runtimeId;
+            }
+            const auto& fireAt = *p.fireAtPosition;
+            std::lock_guard lock(soundMutex);
+            auto& queue = synchronizedSounds[p.entityUniqueId];
+            if (queue.size() == 10)
+                queue.pop_front();
+            queue.push_back({std::move(r), {fireAt.x, fireAt.y, fireAt.z}, soundActor});
         });
 
         On<AvailableCommandsPacket>([this](const AvailableCommandsPacket& p) {

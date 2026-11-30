@@ -134,6 +134,9 @@ namespace perlin::ui {
         const bool survival = s.Survival();
         const bool spectator = s.mode == GameMode::Spectator;
         const bool hud = s.visible;
+        const bool hotbar = hud && !s.Hidden(HudElement::Hotbar);
+        const bool progress = hud && !s.Hidden(HudElement::ProgressBar);
+        const bool vehicle = hud && s.vehicleMaxHealth > 0 && !s.Hidden(HudElement::VehicleHealth);
         const auto set = [&](json::Value v) {
             out = std::move(v);
             return true;
@@ -160,32 +163,37 @@ namespace perlin::ui {
         if (name == "#hud_propagate_alpha")
             return set(B(false));
         if (name == "#hotbar_visible")
-            return set(B(hud));
+            return set(B(hotbar));
         if (name == "#hotbar_with_xp_bar")
-            return set(B(hud && survival && !s.locatorActive));
+            return set(B(progress && survival && !s.locatorActive));
         if (name == "#hotbar_no_xp_bar")
-            return set(B(hud && !survival && !spectator && !s.locatorActive));
+            return set(B(progress && !survival && !spectator && !s.locatorActive));
         if (name == "#hotbar_with_locator_bar")
-            return set(B(hud && !spectator && s.locatorActive));
+            return set(B(progress && !spectator && s.locatorActive));
         if (name == "#show_survival_ui")
             return set(B(hud && survival));
         if (name == "#is_armor_visible")
-            return set(B(hud && survival && s.armor > 0));
+            return set(B(hud && survival && s.armor > 0 && !s.Hidden(HudElement::Armor)));
         if (name == "#is_not_riding_bubbles")
-            return set(B(true));
-        if (name == "#is_riding_bubbles" || name == "#survival_horse_hearts" ||
-            name == "#creative_horse_hearts" || name == "#horse_hearts_touch")
-            return set(B(false));
+            return set(B(s.vehicleMaxHealth == 0));
+        if (name == "#is_riding_bubbles")
+            return set(B(s.vehicleMaxHealth > 0));
+        if (name == "#survival_horse_hearts")
+            return set(B(vehicle && survival));
+        if (name == "#creative_horse_hearts")
+            return set(B(vehicle && s.mode == GameMode::Creative));
+        if (name == "#horse_hearts_touch")
+            return set(B(vehicle && !spectator));
         if (name == "#is_spectator_mode")
             return set(B(spectator));
         if (name == "#paper_doll_visible")
-            return set(B(hud && s.paperDoll));
+            return set(B(hud && s.paperDoll && !s.Hidden(HudElement::PaperDoll)));
         if (name == "#exp_progress")
             return set(N(std::clamp(s.xpProgress, 0.0f, 1.0f)));
         if (name == "#level_number")
             return set(json::Value(std::to_string(s.xpLevel)));
         if (name == "#level_number_visible")
-            return set(B(survival && s.xpLevel > 0));
+            return set(B(progress && survival && s.xpLevel > 0));
         if (name == "#boss_hud_padding" || name == "#boss_hud_touch_padding")
             return set(B(false));
         if (name == "#boss_grid_dimension") {
@@ -201,9 +209,9 @@ namespace perlin::ui {
             return set(std::move(a));
         }
         if (name == "#item_text")
-            return set(json::Value(s.itemName));
+            return set(json::Value(s.Hidden(HudElement::ItemText) ? std::string() : s.itemName));
         if (name == "#item_name_alpha")
-            return set(N(s.itemNameAlpha));
+            return set(N(s.Hidden(HudElement::ItemText) ? 0.0f : s.itemNameAlpha));
         if (name == "#actionbar_alpha")
             return set(N(s.actionBarAlpha));
         if (name == "#title_alpha")
@@ -213,9 +221,9 @@ namespace perlin::ui {
         if (name == "#hud_subtitle_text_string")
             return set(json::Value(s.subtitle));
         if (name == "#tooltip_visible")
-            return set(B(!s.itemName.empty()));
+            return set(B(!s.Hidden(HudElement::ToolTips) && !s.itemName.empty()));
         if (name == "#status_effects_visible")
-            return set(B(hud && !s.effects.empty()));
+            return set(B(hud && !s.Hidden(HudElement::StatusEffects) && !s.effects.empty()));
         if (name == "#scoreboard_sidebar_visible")
             return set(B(hud && s.sidebarVisible));
         if (name == "#objective_sidebar_name")
@@ -284,7 +292,7 @@ namespace perlin::ui {
         if (binding == "#slot_selected")
             return set(B(index == s.selectedSlot));
         if (binding == "#hotbar_visible")
-            return set(B(s.visible));
+            return set(B(s.visible && !s.Hidden(HudElement::Hotbar)));
         if (binding == "#item_id_aux")
             return set(N(item.Empty() ? 0 : 1));
         if (binding == "#inventory_stack_count")
@@ -327,7 +335,7 @@ namespace perlin::ui {
                                  players ? "scoreboard_players" : "scoreboard_scores",
                                  static_cast<int>(i)});
         } else if (name == "item_text_factory") {
-            if (s.visible && !s.itemName.empty() && s.itemNameAlpha > 0.0f)
+            if (s.visible && !s.Hidden(HudElement::ItemText) && !s.itemName.empty() && s.itemNameAlpha > 0.0f)
                 items.push_back({"item_text", {}});
         } else if (name == "hud_actionbar_text_factory") {
             if (s.visible && !s.actionBar.empty() && s.actionBarAlpha > 0.0f) {
@@ -372,6 +380,9 @@ namespace perlin::ui {
         };
         mix(i18n::Lang::Get().Version());
         mix(s.paperDoll);
+        mix(s.hiddenElements);
+        mix(static_cast<uint64_t>(s.vehicleHealth));
+        mix(static_cast<uint64_t>(s.vehicleMaxHealth));
         mix(s.bossBars.size());
         for (const auto& bar : s.bossBars) {
             mixs(bar.title);

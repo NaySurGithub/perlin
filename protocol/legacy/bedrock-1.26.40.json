@@ -3050,7 +3050,10 @@
                                   },
                                   {
                                     "name": "filtered_custom_name",
-                                    "type": "string"
+                                    "type": [
+                                      "option",
+                                      "string"
+                                    ]
                                   },
                                   {
                                     "name": "durability_correction",
@@ -6585,10 +6588,7 @@
         },
         {
           "name": "period",
-          "type": [
-            "option",
-            "li32"
-          ]
+          "type": "li32"
         }
       ]
     ],
@@ -11488,7 +11488,7 @@
       [
         {
           "name": "entity_type",
-          "type": "varint"
+          "type": "zigzag32"
         }
       ]
     ],
@@ -11974,16 +11974,16 @@
         },
         {
           "name": "entity_unique_id",
-          "type": "zigzag64"
+          "type": "varint64"
         },
         {
           "name": "transition_type",
           "type": [
             "mapper",
             {
-              "type": "varint",
+              "type": "varint64",
               "mappings": {
-                "0": "entity",
+                "0": "none",
                 "1": "create",
                 "2": "destroy"
               }
@@ -12791,7 +12791,8 @@
               "type": "lu16",
               "mappings": {
                 "0": "deflate",
-                "1": "snappy"
+                "1": "snappy",
+                "2": "none"
               }
             }
           ]
@@ -14134,7 +14135,7 @@
       [
         {
           "name": "action",
-          "type": "u8"
+          "type": "zigzag32"
         },
         {
           "name": "score",
@@ -14943,7 +14944,7 @@
           "type": [
             "mapper",
             {
-              "type": "varint",
+              "type": "zigzag32",
               "mappings": {
                 "0": "hide",
                 "1": "reset"
@@ -14956,7 +14957,7 @@
     "Element": [
       "mapper",
       {
-        "type": "varint",
+        "type": "zigzag32",
         "mappings": {
           "0": "PaperDoll",
           "1": "Armour",
@@ -15636,8 +15637,8 @@
       "container",
       [
         {
-          "name": "runtime_id",
-          "type": "varint64"
+          "name": "entity_unique_id",
+          "type": "zigzag64"
         },
         {
           "name": "property_index",

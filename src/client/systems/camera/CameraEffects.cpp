@@ -1,5 +1,6 @@
 #include "client/systems/camera/CameraEffects.hpp"
 #include "util/Angles.hpp"
+#include "util/SimClock.hpp"
 #include "world/movement/PerlinSineTable.hpp"
 
 #include <algorithm>
@@ -144,18 +145,65 @@ namespace perlin {
     }
 
     void CameraEffects::Shake(float intensity, float duration, int type) {
+        if (type < 0 || type >= static_cast<int>(shakes.size()) || !(intensity > 0.0f && duration > 0.0f))
+            return;
         std::lock_guard lock(mutex);
-        shakeIntensity = std::clamp(intensity, 0.0f, 4.0f);
-        shakeDuration = std::max(duration, 0.0f);
-        shakeType = type;
-        shakeStart = Now();
-        shakeActive = shakeDuration > 0.0f && shakeIntensity > 0.0f;
+        if (!ShakingLocked())
+            shakeUpdated = ShakeNow();
+        shakes[static_cast<size_t>(type)].entries.push_back({intensity, duration});
+    }
+
+    double CameraEffects::ShakeNow() const {
+        return timeSource ? timeSource()
+                          : std::chrono::duration<double>(SimClock::Now().time_since_epoch()).count();
+    }
+
+    bool CameraEffects::ShakingLocked() const {
+        return std::ranges::any_of(shakes, [](const ShakeChannel& channel) { return !channel.entries.empty(); });
+    }
+
+    void CameraEffects::ClearShakeLocked() {
+        for (auto& channel : shakes) {
+            channel.entries.clear();
+            channel.amplitude = 0.0f;
+        }
+        shakePhase = 0.0f;
+        shakeMatrix = glm::mat4(1.0f);
     }
 
     void CameraEffects::StopShake() {
         std::lock_guard lock(mutex);
-        shakeActive = false;
-        shakeMatrix = glm::mat4(1.0f);
+        ClearShakeLocked();
+    }
+
+    void CameraEffects::TickShakeLocked(double now) {
+        if (!ShakingLocked())
+            return;
+        const float elapsed = static_cast<float>(std::max(now - shakeUpdated, 0.0));
+        shakeUpdated = now;
+        shakePhase += elapsed;
+        for (auto& channel : shakes) {
+            float total = 0.0f;
+            for (auto& entry : channel.entries) {
+                total += entry.intensity;
+                entry.remaining -= elapsed;
+            }
+            channel.amplitude = std::min(4.0f, std::max(total, channel.amplitude - elapsed));
+            std::erase_if(channel.entries, [](const ShakeEntry& entry) { return entry.remaining <= 0.0f; });
+        }
+        if (!ShakingLocked()) {
+            ClearShakeLocked();
+            return;
+        }
+
+        const float phase = shakePhase * 22.0f;
+        const float nx = Noise(phase), ny = Noise(phase + 31.7f), nz = Noise(phase + 77.3f);
+        const float distance = shakes[0].amplitude * 0.12f;
+        const float degrees = shakes[1].amplitude * 2.2f;
+        shakeMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(nx, ny, nz * 0.5f) * distance) *
+                      glm::rotate(glm::mat4(1.0f), glm::radians(nz * degrees), glm::vec3(0, 0, 1)) *
+                      glm::rotate(glm::mat4(1.0f), glm::radians(ny * degrees), glm::vec3(1, 0, 0)) *
+                      glm::rotate(glm::mat4(1.0f), glm::radians(nx * degrees), glm::vec3(0, 1, 0));
     }
 
     float CameraEffects::FadeValue(float time) const {
@@ -539,8 +587,7 @@ namespace perlin {
         fovActive = fovClearing = fovFromSet = false;
         fovShown = fovFrom = fovTo = 0.0f;
         lastBaseFov = 70.0f;
-        shakeActive = false;
-        shakeMatrix = glm::mat4(1.0f);
+        ClearShakeLocked();
         lastTick = 0.0;
         controlOverride.reset();
         controlPitchResetPending = false;
@@ -593,28 +640,7 @@ namespace perlin {
         lastTick = now;
         previousBase = baseIn;
         previousBaseValid = true;
-        shakeMatrix = glm::mat4(1.0f);
-        if (shakeActive) {
-            const float elapsed = static_cast<float>(now - shakeStart);
-            if (elapsed >= shakeDuration)
-                shakeActive = false;
-            else {
-                const float fade =
-                    std::min(1.0f, (shakeDuration - elapsed) / std::max(0.25f, shakeDuration * 0.35f));
-                const float amp = shakeIntensity * fade;
-                const float t = elapsed * 22.0f;
-                const float nx = Noise(t), ny = Noise(t + 31.7f), nz = Noise(t + 77.3f);
-                if (shakeType == 1) {
-                    const float deg = amp * 2.2f;
-                    shakeMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(nz * deg), glm::vec3(0, 0, 1)) *
-                                  glm::rotate(glm::mat4(1.0f), glm::radians(ny * deg), glm::vec3(1, 0, 0)) *
-                                  glm::rotate(glm::mat4(1.0f), glm::radians(nx * deg), glm::vec3(0, 1, 0));
-                } else {
-                    const float d = amp * 0.12f;
-                    shakeMatrix = glm::translate(glm::mat4(1.0f), glm::vec3(nx * d, ny * d, nz * d * 0.5f));
-                }
-            }
-        }
+        TickShakeLocked(ShakeNow());
         if (fadeActive && now >= fadeEnd)
             fadeActive = false;
 
@@ -898,6 +924,6 @@ namespace perlin {
 
     bool CameraEffects::Shaking() const {
         std::lock_guard lock(mutex);
-        return shakeActive;
+        return ShakingLocked();
     }
 }

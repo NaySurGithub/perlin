@@ -9,6 +9,19 @@
 #include <future>
 #include <thread>
 
+namespace perlin {
+    struct SessionCodecContextTestAccess {
+        static void SetTransport(BedrockSession& session, std::unique_ptr<Transport> transport) {
+            session.serverProtocol = kBedrockProtocol;
+            session.net = std::move(transport);
+        }
+
+        static bool SendInitialSettingsRequest(BedrockSession& session) {
+            return session.SendRequestNetworkSettings();
+        }
+    };
+}
+
 namespace {
     using namespace perlin;
 
@@ -40,6 +53,28 @@ namespace {
         return packet;
     }
 
+    class SettingsTransport final : public Transport {
+    public:
+        void Disconnect() override { connected = false; }
+        bool SendReliable(const std::vector<uint8_t>& data) override {
+            reliable.push_back(data);
+            return true;
+        }
+        bool SendUnreliable(const std::vector<uint8_t>&) override {
+            ++unreliable;
+            return true;
+        }
+        bool TryReceive(std::vector<uint8_t>&) override { return false; }
+        bool IsConnected() const override { return connected; }
+        std::string LastError() const override { return {}; }
+        const NetherNetServerInfo& Info() const override { return info; }
+
+        bool connected = true;
+        std::vector<std::vector<uint8_t>> reliable;
+        size_t unreliable = 0;
+        NetherNetServerInfo info;
+    };
+
     struct ResetWhileWriting {
         proto::PlaySoundPacket packet;
         std::function<void()> reset;
@@ -64,6 +99,44 @@ namespace perlin::selftest {
                 net::context::SetShieldItemID(shield);
             }
         } defaults;
+        for (int protocol : {944, 975, 1001, 2168, 2193, kBedrockProtocol}) {
+            BedrockSession options;
+            std::vector<std::vector<uint8_t>> changes;
+            options.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                t.Equal(id, proto::UpdateClientOptionsPacket::kId, "an option change sends packet 323");
+                changes.push_back(body);
+            });
+            options.BeginReplayMode("client-options", 0, protocol);
+            options.UpdateClientOptions(true, true);
+            t.Check(changes.empty(), "option changes without a local player send no packet");
+
+            options.BeginReplayMode("client-options", 7, protocol);
+            options.UpdateClientOptions(true, true);
+            t.Check(changes.empty(), "repeating the currently configured options sends no packet");
+            options.UpdateClientOptions(false, true);
+            options.UpdateClientOptions(false, false);
+            options.UpdateClientOptions(false, true);
+            const std::vector<std::vector<uint8_t>> expected = protocol == 944
+                ? std::vector<std::vector<uint8_t>>{{1, 0}}
+                : std::vector<std::vector<uint8_t>>{{1, 0, 0}, {0, 1, 0}, {0, 1, 1}};
+            t.Check(changes == expected, "option events carry only the changed field in the profile's wire layout");
+            options.InjectIncoming(proto::UpdateClientOptionsPacket::kId, expected.front());
+            t.Check(changes == expected, "the retail client sends no response to the serverbound packet");
+            options.SetSentTap({});
+        }
+        {
+            BedrockSession handshake;
+            auto transport = std::make_unique<SettingsTransport>();
+            auto& outgoing = *transport;
+            SessionCodecContextTestAccess::SetTransport(handshake, std::move(transport));
+            net::context::SetProtocol(944);
+            t.Check(SessionCodecContextTestAccess::SendInitialSettingsRequest(handshake),
+                    "the initial settings request reaches the connected transport");
+            t.Check(outgoing.reliable == std::vector<std::vector<uint8_t>>{
+                                              {0x06, 0xc1, 0x01, 0x00, 0x00, 0x08, 0xb1}} &&
+                        outgoing.unreliable == 0,
+                    "the first reliable batch contains only packet 193 and big-endian protocol 2225");
+        }
         constexpr int oldProtocol = 944;
         BedrockSession older, current;
         older.BeginReplayMode("older", 7, oldProtocol);

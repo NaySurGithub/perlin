@@ -30,7 +30,7 @@ namespace perlin {
         Result OnDataInfo(const proto::ResourcePackDataInfoPacket& info);
         Result OnChunk(const proto::ResourcePackChunkDataPacket& chunk);
 
-        void MountAll();
+        void MountStack(const std::vector<proto::ResourcePackIdVersionsEntry>& stack);
         struct PackFile {
             std::string path, fileName, uuid, key;
         };
@@ -71,7 +71,7 @@ namespace perlin {
         std::vector<std::string> queuedKeys;
         std::chrono::steady_clock::time_point requestedAt;
         bool stallReported = false;
-        static constexpr uint32_t kWindow = 8;
+        static constexpr uint32_t kWindow = 100;
         void Refill(Active& a, Result& r);
         std::atomic<size_t> totalPacks{0}, donePacks{0};
         std::atomic<uint64_t> receivedBytes{0}, expectedBytes{0};

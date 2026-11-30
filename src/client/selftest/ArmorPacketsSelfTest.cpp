@@ -1,4 +1,5 @@
 #include "client/selftest/SelfTests.hpp"
+#include "client/systems/entity/EntityQuery.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "network/Stream.hpp"
@@ -38,6 +39,55 @@ namespace {
         extra.canDestroy = {"minecraft:stone"};
         item.extra = std::move(extra);
         return item;
+    }
+
+    void BodyEquipment() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("body-armor", 0, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        proto::ItemRegistryPacket registry;
+        proto::ItemstatesEntry armor;
+        armor.name = "minecraft:netherite_nautilus_armor";
+        armor.runtimeId = 21;
+        registry.itemstates.push_back(armor);
+        Inject(session, registry);
+
+        proto::MobArmorEquipmentPacket packet;
+        packet.runtimeEntityId = 7;
+        packet.body = ArmorItem(21, 102, 13);
+        Inject(session, packet);
+        Check(session.GetInventory().bodyArmor.Empty(), "MobArmorEquipment waits for the world");
+
+        session.BeginReplayMode("body-armor", 7, kBedrockProtocol);
+        Inject(session, registry);
+        Inject(session, packet);
+        const auto inventory = session.GetInventory();
+        Check(inventory.bodyArmor.name == armor.name && inventory.bodyArmor.damage == 13 && inventory.offhand.Empty(),
+              "MobArmorEquipment stores body armor separately from the local offhand");
+
+        packet.runtimeEntityId = 8;
+        session.Entities().AddEntity(8, 80, "minecraft:nautilus", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        Inject(session, packet);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.armor[4] == armor.name && actor.bodyArmorDamage == 13,
+              "MobArmorEquipment installs the remote fifth armor slot and its item damage");
+        const entity::QueryContext query{.e = &actor};
+        molang::Value value;
+        Check(entity::EvalEntityQuery(query, "armor_texture_slot", {molang::Value::Num(4)}, value) && value.n == 5,
+              "nautilus body armor selects its vanilla render-controller texture index");
+        Check(entity::EvalEntityQuery(query, "equipped_item_any_tag",
+                                      {molang::Value::Str("slot.armor.body"),
+                                       molang::Value::Str("minecraft:nautilus_armor")}, value) && value.Truthy(),
+              "nautilus body armor enables the render-controller geometry");
+
+        packet.body = {};
+        Inject(session, packet);
+        Check(session.Entities().Find(8, actor) && actor.armor[4].empty() && actor.bodyArmorDamage == 0 &&
+                  session.GetInventory().bodyArmor.name == armor.name && replies == 0,
+              "an empty body slot clears the remote armor and sends no reply");
+        session.SetSentTap({});
     }
 
     struct Rig {
@@ -102,6 +152,7 @@ namespace {
 namespace perlin::selftest {
     int ArmorPackets() {
         failures = 0;
+        BodyEquipment();
         {
             Rig rig;
             rig.Equip();
@@ -136,6 +187,7 @@ namespace perlin::selftest {
 
             rig.session.InvClick(BedrockSession::kInvArmor0 + 1, false);
             rig.session.InvClick(0, false);
+            rig.session.InvPump();
             Check(rig.requests.size() == 2 && rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].source.slotType.containerId == proto::ContainerSlotType::Armor &&
                       rig.requests[0].actions[0].source.slot == 1 &&
@@ -158,6 +210,32 @@ namespace perlin::selftest {
         {
             Rig rig;
             rig.Equip();
+            rig.session.InjectIncoming(proto::PlayerArmorDamagePacket::kId, {
+                3,            // Three entries.
+                0, 0x2c, 1,   // Helmet damage becomes 300.
+                0, 0xfe, 0xff, // A second helmet entry replaces that damage with -2.
+                2, 0, 0,      // Chestplate damage becomes zero.
+            });
+            Check(rig.sends == 0 && rig.session.GetInventory().armor[1].damage == 0 &&
+                      rig.session.GetInventory().armor[2].damage == 9,
+                  "armor damage: a batch repairs the targeted slot without replying or touching a third slot");
+            rig.session.InvClick(BedrockSession::kInvArmor0, false);
+            rig.session.InvClick(0, false);
+            rig.session.InvPump();
+            const float eye[]{0, 65, 0};
+            Check(rig.session.SendUseItemInAir(eye, false) && rig.uses.size() == 1,
+                  "armor damage: transfer the updated helmet and read its next held-item descriptor");
+            if (rig.uses.size() == 1) {
+                const auto& held = rig.uses[0].heldItem;
+                const auto* extra = std::get_if<proto::ItemExtraDataWithoutBlockingTick>(&held.extra);
+                Check(held.stackId == 101 && extra && extra->nbt &&
+                          ParseItemNbt(extra->nbt->nbt.bytes).damage == -2,
+                      "armor damage: last signed value wins while the raw network stack keeps its ID");
+            }
+        }
+        {
+            Rig rig;
+            rig.Equip();
             rig.Damage(0, 0);
             Check(rig.session.GetInventory().armor[0].damage == 0 &&
                       rig.session.GetInventory().armor[0].count == 1,
@@ -172,6 +250,7 @@ namespace perlin::selftest {
             rig.Damage(0, 5);
             Check(rig.session.GetInventory().armor[0].Empty(), "damage does not populate an empty armor slot");
             rig.session.InvClick(BedrockSession::kInvArmor0, false);
+            rig.session.InvPump();
             Check(rig.requests.empty(), "clearing equipment clears its raw inventory stack too");
         }
         {

@@ -1248,13 +1248,19 @@ namespace perlin::screen {
             if (live && ddui) {
                 live->CloseDduiScreen(ddui->formId, "ClientCanceled");
                 ddui.reset();
-            } else if (live)
-                live->SendFormResponse(model.id, response, false);
-            else
+            } else if (live && signEditor) {
+                live->SendSignFormResponse(model.id, response);
+            } else if (live) {
+                if (!serverFormRevision || !live->ServerFormClosed(*serverFormRevision))
+                    live->SendFormResponse(model.id, response, false);
+            } else {
                 Log("form", "preview answer: {}", (response ? *response : std::string("closed")));
+            }
         };
         const auto beginClose = [&] {
             if (closing) return;
+            if (live && serverFormRevision)
+                live->FinishServerForm(*serverFormRevision);
             // Evaluate the actual exit event before moving the document. Never keep
             // a stale, fully opaque modal alive on a fallback timeout.
             model.focus = -1;
@@ -1283,7 +1289,9 @@ namespace perlin::screen {
             lastWarm = now;
             ui.Warm(host.serverPackDirectories());
         }
-        if (live && live->TakeFormClosed() && IsOpen() && !ddui)
+        const bool worldClosed = live && live->TakeFormClosed();
+        const bool serverClosed = live && serverFormRevision && live->ServerFormClosed(*serverFormRevision);
+        if (IsOpen() && !ddui && (worldClosed || serverClosed))
             beginClose();
         if (closing) {
             // No modal registration, hit tests, or input handling for an outgoing form.
@@ -1349,13 +1357,21 @@ namespace perlin::screen {
                 sf.id = 1;
                 sf.json = file::Read(previewForm);
             }
+            if (live && sf.serverRevision && live->ServerFormClosed(*sf.serverRevision))
+                return;
             if (!ddui && !ui::ParseForm(sf.id, sf.json, model)) {
                 Log("form", "cannot parse form {}", sf.id);
-                if (live)
+                if (live && sf.signEditor)
+                    live->SendSignFormResponse(sf.id, nullptr);
+                else if (live && (!sf.serverRevision || !live->ServerFormClosed(*sf.serverRevision)))
                     live->SendFormResponse(sf.id, nullptr, false);
+                if (live && sf.serverRevision)
+                    live->FinishServerForm(*sf.serverRevision);
                 return;
             }
+            signEditor = sf.signEditor;
 
+            serverFormRevision = sf.serverRevision;
             // A replacement form never waits for the old form's exit animation.
             closing = false;
             hud.Overlay().ClearExitOverlay();

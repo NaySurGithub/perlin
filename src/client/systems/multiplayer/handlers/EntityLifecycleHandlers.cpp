@@ -6,7 +6,7 @@ namespace perlin {
 
     void BedrockSession::RegisterEntityLifecycleHandlers() {
         On<AddPlayerPacket>([this](const AddPlayerPacket& p) {
-            if (runtimeId != 0 && p.runtimeId == runtimeId)
+            if (runtimeId == 0 || p.runtimeId == runtimeId)
                 return;
             {
                 std::lock_guard<std::mutex> lk(tabMutex);
@@ -29,32 +29,50 @@ namespace perlin {
                         c = '|';
                 Log("npcname", "addplayer rid={} user={}", p.runtimeId, flat);
             }
+            entities.SetMotion(p.runtimeId, {p.velocity.x, p.velocity.y, p.velocity.z});
             ApplyMetadata(entities, p.runtimeId, p.metadata);
-            ApplyEntityProperties(p.runtimeId, "minecraft:player", p.properties);
+            ApplyEntityProperties(p.runtimeId, p.uniqueId, "minecraft:player", p.properties);
+            for (const auto& link : p.links)
+                ApplyEntityLink(link);
         });
 
         On<AddPaintingPacket>([this](const AddPaintingPacket& p) {
+            if (runtimeId == 0)
+                return;
+            entities.Remove(p.entityIdSelf);
+            const float yaw = p.direction == 0 ? 180.0f : p.direction == 2 ? 0.0f : 90.0f * p.direction;
             entities.AddEntity(p.runtimeEntityId, p.entityIdSelf, "minecraft:painting",
-                               {p.coordinates.x, p.coordinates.y, p.coordinates.z}, 0.0f, 0.0f, 0.0f, 0, 1.0f,
+                               {p.coordinates.x, p.coordinates.y, p.coordinates.z}, 0.0f, yaw, yaw, 0, 1.0f,
                                0, 0, 0);
             entities.SetPropertyText(p.runtimeEntityId, "painting_motive", p.title);
             entities.SetProperty(p.runtimeEntityId, "painting_direction", static_cast<float>(p.direction));
         });
 
         On<AddEntityPacket>([this](const AddEntityPacket& p) {
-            if (runtimeId != 0 && p.runtimeId == runtimeId)
+            if (runtimeId == 0 || p.runtimeId == runtimeId || p.entityType.empty())
                 return;
-            entities.AddEntity(p.runtimeId, p.uniqueId, p.entityType,
-                               {p.position.x, p.position.y, p.position.z}, p.pitch, p.yaw, p.headYaw,
+            glm::dvec3 position{p.position.x, p.position.y, p.position.z};
+            glm::dvec3 velocity{p.velocity.x, p.velocity.y, p.velocity.z};
+            float yaw = p.yaw, headYaw = p.headYaw;
+            if (p.passengerOfBlock) {
+                const auto& seat = *p.passengerOfBlock;
+                position = glm::dvec3(seat.blockPosition.x, seat.blockPosition.y, seat.blockPosition.z) +
+                           glm::dvec3(seat.offset.x, seat.offset.y, seat.offset.z);
+                velocity = glm::dvec3(0.0);
+                yaw = headYaw = seat.rotation;
+            }
+            entities.AddEntity(p.runtimeId, p.uniqueId, p.entityType, position, p.pitch, yaw, headYaw,
                                MetaFlags(p.metadata), 1.0f, 0, 0, 0);
-            entities.SetMotion(p.runtimeId, {p.velocity.x, p.velocity.y, p.velocity.z});
+            entities.SetMotion(p.runtimeId, velocity);
             ApplyMetadata(entities, p.runtimeId, p.metadata);
-            ApplyEntityProperties(p.runtimeId, p.entityType, p.properties);
+            ApplyEntityProperties(p.runtimeId, p.uniqueId, p.entityType, p.properties);
             for (const EntityAttributesEntry& a : p.attributes) {
                 entities.SetAttribute(p.runtimeId, a.name, a.min, a.value, a.max);
                 if (a.name == "minecraft:health")
                     entities.SetHealth(p.runtimeId, a.value);
             }
+            for (const auto& link : p.links)
+                ApplyEntityLink(link);
         });
 
         On<VoxelShapesPacket>([](const VoxelShapesPacket& p) {
@@ -63,26 +81,40 @@ namespace perlin {
         });
 
         On<AddItemEntityPacket>([this](const AddItemEntityPacket& p) {
-            const auto it = itemNames.find(p.item.networkId);
-            if (p.item.networkId == 0 || it == itemNames.end() || p.item.count == 0)
+            if (runtimeId == 0 || p.item.networkId == 0 || p.item.count == 0 ||
+                !itemNames.contains(p.item.networkId))
                 return;
+            const auto item = ConvertItemStack(p.item);
+            entity::Entity previous;
+            if (entities.FindUnique(p.entityIdSelf, previous)) {
+                droppedRaw.erase(previous.runtimeId);
+                entities.RemoveRuntime(previous.runtimeId);
+            }
             if (droppedRaw.size() > 1024)
                 droppedRaw.clear();
             droppedRaw[p.runtimeEntityId] = p.item;
             entities.AddItem(p.runtimeEntityId, p.entityIdSelf, {p.position.x, p.position.y, p.position.z},
-                             it->second, p.item.count, static_cast<int>(p.item.metadata),
-                             p.item.blockRuntimeId, false);
+                             item.name, item.count, item.aux, item.blockRuntimeId, item.enchanted);
             entities.SetMotion(p.runtimeEntityId, {p.velocity.x, p.velocity.y, p.velocity.z});
+            ApplyMetadata(entities, p.runtimeEntityId, p.metadata);
         });
         On<SetEntityMotionPacket>([this](const SetEntityMotionPacket& p) {
             entities.SetMotion(p.runtimeEntityId, {p.velocity.x, p.velocity.y, p.velocity.z});
         });
 
         On<TakeItemEntityPacket>([this](const TakeItemEntityPacket& p) {
-            droppedRaw.erase(p.runtimeEntityId);
+            if (runtimeId == 0)
+                return;
             entity::Entity taken;
-            const bool found = entities.Find(p.runtimeEntityId, taken);
-            if (found && taken.type != "minecraft:xp_orb") {
+            if (!entities.Find(p.runtimeEntityId, taken))
+                return;
+            if (p.target != runtimeId) {
+                entity::Entity collector;
+                if (!entities.Find(p.target, collector))
+                    return;
+            }
+            droppedRaw.erase(p.runtimeEntityId);
+            if (taken.type != "minecraft:xp_orb") {
                 // Servers send no sound for a pickup: the client plays the pop for every collector.
                 SoundRequest r;
                 r.kind = SoundRequest::Kind::Named;
@@ -91,7 +123,7 @@ namespace perlin {
                 r.y = static_cast<float>(taken.pos.y);
                 r.z = static_cast<float>(taken.pos.z);
                 PushSound(std::move(r));
-            } else if (found && runtimeId != 0 && p.target == runtimeId) {
+            } else if (p.target == runtimeId) {
                 SoundRequest r;
                 r.kind = SoundRequest::Kind::Named;
                 r.name = "random.orb";
@@ -112,7 +144,21 @@ namespace perlin {
             entities.Pickup(p.runtimeEntityId, p.target);
         });
 
-        On<RemoveEntityPacket>([this](const RemoveEntityPacket& p) { entities.Remove(p.entityIdSelf); });
+        On<RemoveEntityPacket>([this](const RemoveEntityPacket& p) {
+            if (state != State::InGame || !entities.Remove(p.entityIdSelf))
+                return;
+            {
+                std::lock_guard lock(soundMutex);
+                synchronizedSounds.erase(p.entityIdSelf);
+            }
+            int64_t riderVehicle = p.entityIdSelf;
+            if (riderVehicle != 0 && ridingUid.compare_exchange_strong(riderVehicle, 0)) {
+                ridingDriver = false;
+                predictedVehicleRuntime = 0;
+                std::lock_guard lock(vehicleCorrectionMutex);
+                vehicleCorrections.clear();
+            }
+        });
 
         On<MoveEntityPacket>([this](const MoveEntityPacket& p) {
             if (runtimeId != 0 && p.runtimeEntityId == runtimeId)
@@ -142,11 +188,11 @@ namespace perlin {
             if (p.z)
                 z = *p.z;
             if (p.rotX)
-                pitch = *p.rotX * kByte;
+                pitch = static_cast<int8_t>(*p.rotX) * kByte;
             if (p.rotY)
-                yaw = *p.rotY * kByte;
+                yaw = static_cast<int8_t>(*p.rotY) * kByte;
             if (p.rotZ)
-                head = *p.rotZ * kByte;
+                head = static_cast<int8_t>(*p.rotZ) * kByte;
             entities.MoveDelta(p.runtimeEntityId, p.x ? &x : nullptr, p.y ? &y : nullptr, p.z ? &z : nullptr,
                                p.rotX ? &pitch : nullptr, p.rotY ? &yaw : nullptr, p.rotZ ? &head : nullptr,
                                p.onGround, p.forceMove, p.ticks, p.forceCompletion);
@@ -169,7 +215,10 @@ namespace perlin {
         });
 
         On<SetEntityDataPacket>([this](const SetEntityDataPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId == runtimeId) {
+            const uint64_t local = runtimeId;
+            if (local == 0)
+                return;
+            if (p.runtimeEntityId == local) {
                 std::lock_guard lk(attrMutex);
                 for (const MetadataDictionaryEntry& m : p.metadata) {
                     int64_t integer = 0;
@@ -210,10 +259,11 @@ namespace perlin {
                 }
                 return;
             }
-            ApplyMetadata(entities, p.runtimeEntityId, p.metadata);
             entity::Entity target;
-            if (entities.Find(p.runtimeEntityId, target))
-                ApplyEntityProperties(p.runtimeEntityId, target.type, p.properties);
+            if (!entities.Find(p.runtimeEntityId, target))
+                return;
+            ApplyMetadata(entities, p.runtimeEntityId, p.metadata);
+            ApplyEntityProperties(p.runtimeEntityId, target.uniqueId, target.type, p.properties);
         });
     }
 }

@@ -1,8 +1,10 @@
 #include "client/features/packs/PackManager.hpp"
 #include "client/selftest/Check.hpp"
+#include "client/systems/multiplayer/BlobCache.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/TestEnvironment.hpp"
+#include "client/systems/multiplayer/BedrockSession.hpp"
 #include "util/Paths.hpp"
 
 #include <miniz.h>
@@ -139,6 +141,100 @@ namespace perlin::selftest {
             t.Check(!selftest::G().serverPacks.HasServerPacks(), "leaving clears mounted server packs");
             t.Check(r.hudState.health != 5, "leaving resets the hud state");
             t.Check(!r.levelRenderer, "leaving without a renderer does not recreate a level renderer");
+        }
+        {
+            const std::string cache = paths::DataDir() + "/server-stack-cache";
+            auto& serverPacks = selftest::G().serverPacks;
+            serverPacks.Clear();
+            serverPacks.SetRoot(paths::DataDir() + "/server-stack-extracted");
+            const auto pinned = serverPacks.Directories();
+            BedrockSession session;
+            session.BeginReplayMode("resource-pack-stack", 0, kBedrockProtocol);
+            session.SetPackDirectory(cache);
+            proto::ResourcePacksInfoPacket offers;
+            std::vector<std::string> uuids;
+            for (uint8_t index : {uint8_t{1}, uint8_t{2}, uint8_t{3}}) {
+                proto::TexturePackInfosEntry pack;
+                pack.uuid.bytes[0] = index;
+                pack.version = "1.0.0";
+                uuids.push_back(PackDownloader::UuidString(pack.uuid));
+                const auto zip = MakeZip(cache + "/" + uuids.back() + "_1.0.0.zip");
+                pack.size = std::filesystem::file_size(zip);
+                offers.texturePacks.push_back(std::move(pack));
+            }
+            session.InjectIncoming(offers.kId, net::Encode(offers));
+            t.Equal(serverPacks.Directories(), pinned, "the download offer does not choose mounted packs");
+
+            std::vector<uint32_t> replies;
+            std::vector<std::vector<uint8_t>> cacheStatus;
+            bool mountedBeforeReply = false;
+            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+                replies.push_back(id);
+                if (id == proto::ClientCacheStatusPacket::kId)
+                    cacheStatus.push_back(bytes);
+                if (id == proto::ResourcePackClientResponsePacket::kId)
+                    mountedBeforeReply = serverPacks.Directories().size() == pinned.size() + 2;
+            });
+            session.InjectIncoming(proto::ResourcePacksReadyForValidationPacket::kId, {});
+            t.Check(replies.empty() && serverPacks.Directories() == pinned,
+                    "incoming validation cannot finish negotiation before the resource pack stack arrives");
+            proto::ResourcePackStackPacket stack;
+            stack.resourcePacks = {{uuids[1], "1.0.0", ""}, {uuids[0], "1.0.0", ""},
+                                   {uuids[2], "2.0.0", ""}};
+            session.InjectIncoming(stack.kId, net::Encode(stack));
+            const auto mounted = serverPacks.Directories();
+            t.Check(mounted.size() == pinned.size() + 2 && mounted[pinned.size()].contains(uuids[1]) &&
+                        mounted.back().contains(uuids[0]),
+                    "only the selected UUIDs and versions mount, in packet order");
+            t.Check(mountedBeforeReply && replies == std::vector<uint32_t>{proto::ResourcePackClientResponsePacket::kId},
+                    "the selected stack mounts before completion without sending cache status");
+            session.InjectIncoming(stack.kId, net::Encode(stack));
+            session.InjectIncoming(proto::ResourcePacksReadyForValidationPacket::kId, {});
+            session.InjectIncoming(proto::ClientCacheStatusPacket::kId, {1});
+            t.Check(replies.size() == 1 && cacheStatus.empty(),
+                    "pack validation, a duplicate stack and an incoming cache status do not advertise cache support");
+            session.InjectIncoming(proto::PlayStatusPacket::kId, {0, 0, 0, 0});
+            session.InjectIncoming(proto::PlayStatusPacket::kId, {0, 0, 0, 0});
+            const uint8_t enabled = BlobCache::Instance().Usable() ? 1 : 0;
+            t.Check(cacheStatus == std::vector<std::vector<uint8_t>>{{enabled}} && replies.size() == 2,
+                    "login success advertises cache availability once as a single boolean byte");
+            serverPacks.Clear();
+        }
+        {
+            BedrockSession local;
+            BedrockSession remote;
+            local.TrackLocalResourcePacks(10, 20);
+            local.BeginReplayMode("local-packs-validation", 7, kBedrockProtocol);
+            remote.BeginReplayMode("remote-packs-validation", 7, kBedrockProtocol);
+            const auto validationId = proto::ResourcePacksReadyForValidationPacket::kId;
+            std::vector<std::vector<uint8_t>> sent;
+            const auto capture = [&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id == validationId)
+                    sent.push_back(body);
+            };
+            local.SetSentTap(capture);
+            remote.SetSentTap(capture);
+            local.NotifyResourcePacksLoaded(10, 21);
+            t.Check(sent.empty(), "validation waits for an active local world");
+
+            proto::StartGamePacket start;
+            start.runtimeEntityId = 7;
+            start.playerPosition = {0, 64, 0};
+            local.InjectIncoming(start.kId, net::Encode(start));
+            remote.InjectIncoming(start.kId, net::Encode(start));
+            local.NotifyResourcePacksLoaded(10, 20);
+            remote.NotifyResourcePacksLoaded(10, 21);
+            t.Check(sent.empty(), "the previous pack revision and remote reloads send no validation");
+
+            local.NotifyResourcePacksLoaded(10, 21);
+            local.NotifyResourcePacksLoaded(10, 21);
+            t.Check(sent == std::vector<std::vector<uint8_t>>{{}},
+                    "the loaded local stack sends a single empty validation packet");
+            local.NotifyResourcePacksLoaded(11, 21);
+            t.Check(sent == std::vector<std::vector<uint8_t>>{{}, {}},
+                    "a second completed local pack reload sends a new empty validation packet");
+            local.SetSentTap({});
+            remote.SetSentTap({});
         }
         {
             Rig r;

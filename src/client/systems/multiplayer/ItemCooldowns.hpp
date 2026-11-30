@@ -72,25 +72,36 @@ namespace perlin::itemcooldown {
     class State {
     public:
         void Start(std::string_view category, int32_t ticks) {
-            remaining[CategoryKey(category)] = ticks;
+            timers[CategoryKey(category)] = {ticks, ticks};
         }
 
         int32_t Remaining(std::string_view category) const {
-            const auto it = remaining.find(CategoryKey(category));
-            return it == remaining.end() ? 0 : it->second;
+            const auto it = timers.find(CategoryKey(category));
+            return it == timers.end() ? 0 : it->second.remaining;
+        }
+
+        float Fraction(std::string_view category) const {
+            const auto it = timers.find(CategoryKey(category));
+            if (it == timers.end() || it->second.duration <= 0)
+                return 0.0f;
+            return static_cast<float>(it->second.remaining) / static_cast<float>(it->second.duration);
         }
 
         bool Active(std::string_view category) const { return Remaining(category) > 0; }
 
         void Tick() {
-            for (auto& [category, ticks] : remaining)
-                if (ticks > 0)
-                    --ticks;
+            for (auto& [category, timer] : timers)
+                if (timer.remaining > 0)
+                    --timer.remaining;
         }
 
-        void Clear() { remaining.clear(); }
+        void Clear() { timers.clear(); }
 
     private:
-        std::map<std::string, int32_t, std::less<>> remaining;
+        struct Timer {
+            int32_t remaining;
+            int32_t duration;
+        };
+        std::map<std::string, Timer, std::less<>> timers;
     };
 }

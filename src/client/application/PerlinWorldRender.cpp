@@ -12,6 +12,14 @@
 namespace perlin {
     void Perlin::UpdateHudAndScreens(FrameContext& f) {
         auto& live = f.live;
+        const auto updateModalAvailability = [&] {
+            if (live)
+                live->SetModalFormUiBusy(pause.optionsUi.touchEditing || chat.IsOpen() ||
+                    screens.AnyOpen({screen::Id::Title, screen::Id::Disconnect, screen::Id::Loading,
+                                     screen::Id::Credits, screen::Id::Death, screen::Id::Inventory,
+                                     screen::Id::Pause, screen::Id::Bed}));
+        };
+        updateModalAvailability();
         hudScreen.EnsureUi(f);
         if (hud) {
             int fbW = 0, fbH = 0;
@@ -29,6 +37,7 @@ namespace perlin {
                 UpdateServerLayer(*hud, live, fbW, fbH);
                 screen::Frame frame{*hud, live, fbW, fbH};
                 screens.Update(frame);
+                updateModalAvailability();
             }
             const bool titleUp = !pause.optionsUi.touchEditing && screens.TookFrame(screen::Id::Title);
             {
@@ -72,6 +81,8 @@ namespace perlin {
         touchState.riding = live && live->RidingUid() != 0;
         touchState.editing = pause.optionsUi.touchEditing || PERLIN_ENV("PERLIN_PREVIEW_TOUCH_EDIT") != nullptr;
         touchState.hudScale = hud ? hud->Scale() : 0;
+        touchState.hideControls = hudState.Hidden(ui::HudElement::TouchControls);
+        touchState.hideHotbar = hudState.Hidden(ui::HudElement::Hotbar);
         touchState.scale = options.touchScale;
         touchState.opacity = options.touchOpacity;
         touchState.dpad =

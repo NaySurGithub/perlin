@@ -129,6 +129,7 @@ namespace perlin::screen {
         ui::FormModel model;
         ui::FormUi ui;
         bool engine = false, engineFailed = false;
+        bool signEditor = false;
         float scroll = 0.0f, contentH = 0.0f, viewH = 0.0f;
         int dragSlider = -1;
         bool dragScroll = false;
@@ -142,6 +143,7 @@ namespace perlin::screen {
 
     private:
         void UpdateForm(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
+        std::optional<uint32_t> serverFormRevision;
         const Host& host;
     };
 }

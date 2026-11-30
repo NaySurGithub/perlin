@@ -552,7 +552,7 @@ namespace perlin::interaction {
             if (usePressed && live && useAim.kind == AimHit::Kind::Entity) {
                 entity::Entity target;
                 if (live->Entities().Find(useAim.entity, target) && frame::IsInteractable(target.type) &&
-                    !(live->InputLocks() & 128u) &&
+                    (!(live->InputLocks() & inputlock::Mount) || !frame::TakesItemUse(target.type)) &&
                     !dispatchModInteract(abi::InteractKind::InteractEntity, 0, 0, 0, 0, useAim.entity)) {
 
                     const float click[3] = {static_cast<float>(useAim.point.x), static_cast<float>(useAim.point.y),
@@ -665,9 +665,9 @@ namespace perlin::interaction {
         if (live && inputManager.Pressed(Action::PickBlock)) {
             entity::Entity picked;
             if (aimHit.kind == AimHit::Kind::Block)
-                live->SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz);
+                live->SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz, input.IsKeyDown(Key::Control));
             else if (aimHit.kind == AimHit::Kind::Entity && live->Entities().Find(aimHit.entity, picked))
-                live->SendPickEntity(picked.runtimeId);
+                live->SendPickEntity(picked, input.IsKeyDown(Key::Control));
         }
 
         if (live && inputManager.Pressed(Action::SwapOffhand))
@@ -689,6 +689,8 @@ namespace perlin::interaction {
                 StopHeldItemUse();
             if (live)
                 live->SetUseOffhand(false);
+            if (live && levelRenderer)
+                live->SendMouseOverEntity(0, nullptr);
             aimHit = AimHit{};
             heldBuild.Stop();
             if (live)
@@ -703,6 +705,11 @@ namespace perlin::interaction {
         if (levelRenderer)
             UpdateTechnicalBlocks(held, creative, live);
         UpdateAim(f, spectator, creative);
+        if (live && levelRenderer) {
+            const float point[3] = {static_cast<float>(aimHit.point.x), static_cast<float>(aimHit.point.y),
+                                    static_cast<float>(aimHit.point.z)};
+            live->SendMouseOverEntity(aimHit.kind == AimHit::Kind::Entity ? aimHit.entity : 0, point);
+        }
         ApplyTouchActions();
         if (live && live->TakeBlockNamesLearned()) {
             MesherInvalidateCaches();

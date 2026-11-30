@@ -1,6 +1,7 @@
 #include "client/screen/screens/DisconnectController.hpp"
 #include "client/screen/screens/LoadingController.hpp"
 #include "client/selftest/Check.hpp"
+#include "client/selftest/MovementProtocolFixtures.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/TestEnvironment.hpp"
@@ -8,6 +9,7 @@
 #include "client/systems/resources/TexturePack.hpp"
 
 #include <algorithm>
+#include <bit>
 #include <memory>
 
 namespace {
@@ -20,10 +22,11 @@ namespace {
         std::string hint;
         bool modHides = false;
         bool ready = false;
+        BedrockSession* session = nullptr;
 
         int Count(const std::string& s) const { return static_cast<int>(std::count(calls.begin(), calls.end(), s)); }
 
-        BedrockSession* Session() override { return nullptr; }
+        BedrockSession* Session() override { return session; }
         LevelRenderer* Level() override { return nullptr; }
         bool SessionReady() override { return ready; }
         void SetSessionReady(bool value) override {
@@ -112,6 +115,81 @@ namespace perlin::selftest {
                 r.ports.modHides = false;
                 r.loadingController.Update(r.hud, 800, 600);
                 t.Check(!r.loading.modHidden && !r.loading.signature.empty(), "loading returns when the mod stops hiding it");
+            }
+            {
+                BedrockSession session;
+                session.BeginReplayMode("ticking-areas-load-status", 7, kBedrockProtocol);
+                Rig r;
+                r.titleScreen.active = false;
+                r.ports.session = &session;
+                r.ports.ready = true;
+                const uint32_t tickingAreas = proto::TickingAreasLoadStatusPacket::kId;
+                session.InjectIncoming(tickingAreas, {1});
+                t.Check(!session.WaitingForTickingAreas(), "preload does not start before world loading");
+                proto::StartGamePacket start;
+                start.runtimeEntityId = 7;
+                start.playerPosition = {0, 64, 0};
+                session.InjectIncoming(start.kId, net::Encode(start));
+                proto::PlayStatusPacket spawn;
+                spawn.status = proto::PlayStatusPacketStatus::PlayerSpawn;
+                session.InjectIncoming(spawn.kId, net::Encode(spawn));
+                for (int x = -1; x <= 1; ++x)
+                    for (int z = -1; z <= 1; ++z)
+                        MovementProtocolTestAccess::SettleColumn(session, x, z);
+                unsigned replies = 0;
+                session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+                session.InjectIncoming(tickingAreas, {1});
+                session.InjectIncoming(tickingAreas, {1});
+                session.Update();
+                r.loadingController.Update(r.hud, 800, 600);
+                t.Check(session.WaitingForTickingAreas() && !session.Initialized() &&
+                            r.loading.signature.contains("Waiting for ticking areas") && replies == 0,
+                        "preload delays world entry and shows the ticking-areas loading message");
+
+                session.InjectIncoming(tickingAreas, {0});
+                t.Check(!session.WaitingForTickingAreas() && replies == 0,
+                        "clearing preload resumes terrain loading without an immediate packet reply");
+                session.Update();
+                t.Check(session.Initialized(), "the ready world may initialize after preload clears");
+                session.InjectIncoming(tickingAreas, {1});
+                t.Check(!session.WaitingForTickingAreas(), "a completed loading stage is not re-entered");
+                session.SetSentTap({});
+            }
+            {
+                BedrockSession session;
+                session.BeginReplayMode("server-stats", 7, kBedrockProtocol);
+                unsigned replies = 0;
+                session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+                auto sample = session.GetServerTiming();
+                t.Check(sample.serverTime == 0 && sample.networkTime == 0,
+                        "server and network timings start at zero");
+
+                const auto id = proto::ServerStatsPacket::kId;
+                session.InjectIncoming(id, {0x00, 0x00, 0x48, 0x41, 0x00, 0x00, 0x50, 0x40});
+                sample = session.GetServerTiming();
+                t.Check(sample.serverTime == 12.5f && sample.networkTime == 3.25f && replies == 0,
+                        "ServerStats stores both little-endian floats before world setup without a reply");
+
+                proto::StartGamePacket start;
+                start.runtimeEntityId = 7;
+                start.playerPosition = {0, 64, 0};
+                session.InjectIncoming(start.kId, net::Encode(start));
+                sample = session.GetServerTiming();
+                t.Check(sample.serverTime == 12.5f && sample.networkTime == 3.25f,
+                        "world setup preserves the client-instance timings");
+
+                const unsigned repliesBeforeStats = replies;
+                session.InjectIncoming(id, {0x00, 0x00, 0x80, 0x3f});
+                sample = session.GetServerTiming();
+                t.Check(sample.serverTime == 12.5f && sample.networkTime == 3.25f,
+                        "an incomplete sample leaves both previous timings intact");
+
+                session.InjectIncoming(id, {0x34, 0x12, 0xc0, 0x7f, 0x00, 0x00, 0x00, 0x80});
+                sample = session.GetServerTiming();
+                t.Check(std::bit_cast<uint32_t>(sample.serverTime) == 0x7fc01234 &&
+                            std::bit_cast<uint32_t>(sample.networkTime) == 0x80000000 && replies == repliesBeforeStats,
+                        "later samples replace both timings without changing their float bits or sending replies");
+                session.SetSentTap({});
             }
             {
                 Rig r;
