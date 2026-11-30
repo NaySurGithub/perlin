@@ -2248,9 +2248,18 @@ namespace perlin {
                 const int bx = static_cast<int>(x->number), by = static_cast<int>(y->number),
                           bz = static_cast<int>(z->number);
                 if (!context || ((bx >> 4) == context->order.x && (bz >> 4) == context->order.z &&
-                                 chunkLoadOrder.MayWriteSection(context->order, by >> 4) &&
-                                 !HasNewerChunkBlockEntity(*context, bx, by, bz)))
+                                 chunkLoadOrder.MayWriteSection(context->order, by >> 4))) {
+                    if (context) {
+                        if (const auto* update = NewerChunkBlockEntity(*context, bx, by, bz)) {
+                            const auto* id = nbt.Find("id");
+                            json::Value data = *update;
+                            if (id)
+                                data.Set("id", *id);
+                            nbt = std::move(data);
+                        }
+                    }
                     blockEntities.Set(bx, by, bz, nbt);
+                }
             }
             at += used;
         }
@@ -2890,10 +2899,10 @@ namespace perlin {
         }
     }
 
-    void BedrockSession::RecordChunkBlockEntityUpdate(int x, int y, int z) {
+    void BedrockSession::RecordChunkBlockEntityUpdate(int x, int y, int z, const json::Value& data) {
         if (auto changes = ActiveChunkChanges(x, y, z)) {
             const uint16_t cell = static_cast<uint16_t>(((y & 15) * 16 + (z & 15)) * 16 + (x & 15));
-            changes->sections[y >> 4].blockEntities[cell] = chunkLoadOrder.NextEditRevision();
+            changes->sections[y >> 4].blockEntities[cell] = {chunkLoadOrder.NextEditRevision(), data};
         }
     }
 
@@ -2914,15 +2923,18 @@ namespace perlin {
         }
     }
 
-    bool BedrockSession::HasNewerChunkBlockEntity(const ChunkLoadContext& context, int x, int y, int z) const {
+    const json::Value* BedrockSession::NewerChunkBlockEntity(const ChunkLoadContext& context,
+                                                            int x, int y, int z) const {
         if (!context.changes)
-            return false;
+            return nullptr;
         const auto section = context.changes->sections.find(y >> 4);
         if (section == context.changes->sections.end())
-            return false;
+            return nullptr;
         const uint16_t cell = static_cast<uint16_t>(((y & 15) * 16 + (z & 15)) * 16 + (x & 15));
         const auto change = section->second.blockEntities.find(cell);
-        return change != section->second.blockEntities.end() && change->second > context.order.revision;
+        return change != section->second.blockEntities.end() && change->second.revision > context.order.revision
+                   ? &change->second.data
+                   : nullptr;
     }
 
     void BedrockSession::QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool far) {
