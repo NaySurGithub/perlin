@@ -137,6 +137,32 @@ namespace perlin {
                 return dimensionSlots;
             return std::min(limit + 1, dimensionSlots);
         }
+
+        bool ValidSubChunkEntry(const SubChunkEntryEntry& entry, bool cacheEnabled) {
+            using Height = proto::HeightMapDataType;
+            const auto validHeights = [](const auto& heightmap) {
+                return !heightmap || std::ranges::all_of(*heightmap, [](const auto& row) {
+                    return row.size() == 16 &&
+                           std::ranges::all_of(row, [](int8_t height) { return height >= -1 && height <= 16; });
+                });
+            };
+            if (entry.heightmapType > Height::TooLow || entry.renderHeightmapType > Height::AllCopied ||
+                (entry.heightmapType == Height::HasData) != entry.heightmap.has_value() ||
+                (entry.renderHeightmapType == Height::HasData) != entry.renderHeightmap.has_value() ||
+                (entry.renderHeightmapType == Height::AllCopied && !entry.heightmap) ||
+                !validHeights(entry.heightmap) || !validHeights(entry.renderHeightmap))
+                return false;
+
+            if (entry.result == SubChunkEntryEntryResult::Success) {
+                if (entry.payload && !entry.payload->empty())
+                    return cacheEnabled || !entry.blobId;
+                return cacheEnabled && entry.blobId.has_value();
+            }
+            if (entry.payload || entry.blobId)
+                return false;
+            return entry.result == SubChunkEntryEntryResult::SuccessAllAir ||
+                   (entry.heightmapType == Height::NoData && entry.renderHeightmapType == Height::NoData);
+        }
     }
 
     BedrockSession::BedrockSession() {
@@ -651,6 +677,7 @@ namespace perlin {
         ResetWorldTime();
         ResetEntityPropertyOverrides();
         cameraEffects.Reset();
+        hiddenHud = 0;
         ResetScreenTextureAnimations();
         ResetPlayerAbilities();
         ResetPlayerAttributes();
@@ -893,6 +920,7 @@ namespace perlin {
         pendingLoadingScreenStart.reset();
         activeLoadingScreen.reset();
         ResetBlobRequests();
+        ResetSynchronizedSounds();
         {
             std::lock_guard lock(statusMutex);
             ResetStackRequestsLocked();
@@ -1520,6 +1548,7 @@ namespace perlin {
     void BedrockSession::ResetWorldForDimension() {
         std::lock_guard commitLock(chunkCommitMutex);
         DropFormsForWorldChange();
+        ResetSynchronizedSounds();
         CancelQueuedChunkWork();
         netLevel.Clear();
         chunkLoadOrder.Synchronize(netLevel.IngestGeneration());
@@ -1920,6 +1949,53 @@ namespace perlin {
         std::vector<SoundRequest> out;
         out.swap(soundInbox);
         return out;
+    }
+
+    void BedrockSession::ResetSynchronizedSounds() {
+        std::lock_guard lock(soundMutex);
+        synchronizedSounds.clear();
+    }
+
+    void BedrockSession::TickTrackedActors() {
+        {
+            std::lock_guard lock(soundMutex);
+            for (auto group = synchronizedSounds.begin(); group != synchronizedSounds.end();) {
+                const int64_t uid = group->first;
+                const bool local = haveWorldSpawn && uid == uniqueId;
+                entity::Entity actor;
+                uint64_t soundActor = runtimeId;
+                if (!local)
+                    soundActor = entities.FindUnique(uid, actor) ? actor.runtimeId : 0;
+                auto& queue = group->second;
+                for (auto sound = queue.begin(); sound != queue.end();) {
+                    if (soundActor == 0 || sound->runtimeId != soundActor) {
+                        sound = queue.erase(sound);
+                        continue;
+                    }
+                    const auto& movement = actor.hasQueued && (!actor.lerp.forceCompletion || actor.lerp.steps == 0)
+                                               ? actor.queued
+                                               : actor.lerp;
+                    const glm::dvec3 fromTarget = sound->fireAt - movement.pos;
+                    const glm::dvec3 fromActor = sound->fireAt - actor.pos;
+                    if (movement.steps > 0 && movement.steps > sound->ticks && sound->ticks != 0 &&
+                        glm::dot(fromTarget, fromTarget) <= 0.25 && glm::dot(fromActor, fromActor) > 0.25)
+                        sound->ticks = movement.steps + 1;
+                    if (sound->ticks > 0) {
+                        --sound->ticks;
+                        ++sound;
+                        continue;
+                    }
+                    if (soundInbox.size() < 256)
+                        soundInbox.push_back(std::move(sound->request));
+                    sound = queue.erase(sound);
+                }
+                if (queue.empty())
+                    group = synchronizedSounds.erase(group);
+                else
+                    ++group;
+            }
+        }
+        entities.TickInterpolation();
     }
 
     void BedrockSession::PushParticle(ParticleEvent event) {
@@ -2408,7 +2484,17 @@ namespace perlin {
         const uint64_t generation = ReceivedChunkGeneration(netLevel);
         {
             std::lock_guard commitLock(chunkCommitMutex);
-            if (generation != netLevel.IngestGeneration() || pkt.dimension != dimensionId)
+            if (generation != netLevel.IngestGeneration())
+                return;
+            if (!std::ranges::all_of(pkt.entries, [&](const SubChunkEntryEntry& entry) {
+                    return ValidSubChunkEntry(entry, pkt.cacheEnabled);
+                })) {
+                lastError = "Invalid subchunk response";
+                SetDisconnectInfo(static_cast<int>(proto::DisconnectFailReason::BadPacket), lastError, false);
+                state = State::Failed;
+                return;
+            }
+            if (pkt.dimension != dimensionId)
                 return;
             chunkLoadOrder.Synchronize(generation);
         }

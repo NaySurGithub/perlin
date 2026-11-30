@@ -1693,7 +1693,7 @@ namespace perlin {
                 break;
             }
             input.SetControlTick(tickCounter);
-            session.Entities().TickInterpolation();
+            session.TickTrackedActors();
             Tick(session, input, camera, world);
             if (forcedYaw)
                 camera.yaw = *forcedYaw;
