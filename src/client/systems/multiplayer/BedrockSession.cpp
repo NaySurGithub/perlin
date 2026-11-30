@@ -2902,7 +2902,7 @@ namespace perlin {
         }
     }
 
-    void BedrockSession::ApplyBlockEvent(const BlockEventPacket& packet) {
+    void BedrockSession::ApplyBlockEvent(const proto::BlockEventPacket& packet) {
         const auto& pos = packet.position;
         const uint16_t block = netLevel.GetBlock(pos.x, pos.y, pos.z);
         const auto fullName = BlockPalette::Instance().Name(block);
