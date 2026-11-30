@@ -214,6 +214,7 @@ namespace perlin::entity {
             std::shared_ptr<const ServerAnimation> latest;
             ServerPlayback current, outgoing;
             double changed = 0;
+            double evaluatedAt = -1;
             uint32_t seen = 0;
 
             void Transition(std::shared_ptr<const ServerAnimation> next, double now) {
@@ -939,6 +940,7 @@ namespace perlin::entity {
             controller.seen = epoch;
             if (controller.latest != request) {
                 controller.latest = request;
+                controller.evaluatedAt = -1;
                 controller.Transition(request, now);
             }
 
@@ -969,6 +971,10 @@ namespace perlin::entity {
                 serverPosed = true;
             }
 
+            // The local view can be evaluated again for first-person rendering in the same frame.
+            if (controller.evaluatedAt == now)
+                continue;
+            controller.evaluatedAt = now;
             const bool stop = current->stop ? current->stop->Eval(scope).Truthy()
                                             : finished && clip->loop == Animation::Loop::No;
             if (!stop)
