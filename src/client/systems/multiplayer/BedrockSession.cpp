@@ -672,6 +672,8 @@ namespace perlin {
             pendingEffectUpdates.clear();
             serverMotions.clear();
             itemCooldowns.Clear();
+            itemNames.clear();
+            itemRegistryInstalled = false;
             itemCooldownDefinitions.clear();
             recipeUnlocks.Clear();
             creative.groups.clear();

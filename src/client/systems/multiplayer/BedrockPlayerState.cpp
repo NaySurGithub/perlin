@@ -190,6 +190,8 @@ namespace perlin {
         vitals = Vitals{};
         activeEffects.clear();
         itemCooldowns.Clear();
+        itemNames.clear();
+        itemRegistryInstalled = false;
         itemCooldownDefinitions.clear();
         pendingEffectUpdates.clear();
         serverMotions.clear();

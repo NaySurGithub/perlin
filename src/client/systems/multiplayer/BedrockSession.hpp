@@ -653,6 +653,9 @@ namespace perlin {
                 ++itemStateRevision;
                 itemSlotRevisions.fill(0);
                 itemCooldownRevisions.clear();
+                itemNames.clear();
+                itemRegistryInstalled = false;
+                itemCooldownDefinitions.clear();
                 itemCooldowns.Clear();
                 ResetContainerStateLocked();
             }
@@ -1730,6 +1733,7 @@ namespace perlin {
         int dropForm = 0;
         bool SendDropRequest(int slot, int count, int attempt);
         std::map<int, std::string> itemNames;
+        bool itemRegistryInstalled = false;
         std::map<std::string, itemcooldown::Definition, std::less<>> itemCooldownDefinitions;
         itemcooldown::State itemCooldowns;
         bool ItemOnCooldownLocked(const proto::ItemV4& item,

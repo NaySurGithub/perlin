@@ -44,48 +44,42 @@ namespace perlin {
         });
 
         On<ItemRegistryPacket>([this](const ItemRegistryPacket& p) {
-            if (p.itemstates.empty()) {
-                std::lock_guard lock(statusMutex);
-                if (!itemNames.empty()) {
-                    Log("items", "ignoring an empty item registry");
-                    return;
-                }
-            }
-            std::map<std::string, itemcooldown::Definition, std::less<>> cooldowns;
-            Log("items", "server defines {} custom items", RegisterCustomItems(p.itemstates, cooldowns));
-            {
-                std::lock_guard lock(statusMutex);
-                itemCooldownDefinitions = std::move(cooldowns);
-                itemNames.clear();
-                for (const ItemstatesEntry& item : p.itemstates)
-                    itemNames[item.runtimeId] = item.name;
-                const auto rename = [this](ItemStackInfo& info) {
-                    if (info.name != "minecraft:unknown")
-                        return;
-                    if (const auto it = itemNames.find(info.networkId); it != itemNames.end())
-                        info.name = it->second;
-                };
-                InventoryView& v = inventory;
-                for (std::span<ItemStackInfo> group :
-                     {std::span<ItemStackInfo>(v.hotbar), std::span<ItemStackInfo>(v.main),
-                      std::span<ItemStackInfo>(v.armor), std::span<ItemStackInfo>(v.craft),
-                      std::span<ItemStackInfo>(v.work), std::span<ItemStackInfo>(v.horse),
-                      std::span<ItemStackInfo>(v.chest)})
-                    for (ItemStackInfo& info : group)
-                        rename(info);
-                rename(v.offhand);
-                rename(v.output);
-                rename(v.cursor);
-            }
+            if (runtimeId == 0 || state != State::InGame)
+                return;
+            std::lock_guard lock(statusMutex);
+            if (itemRegistryInstalled)
+                return;
+
+            Log("items", "server defines {} custom items", RegisterCustomItems(p.itemstates, itemCooldownDefinitions));
             int32_t shield = -1;
-            for (const ItemstatesEntry& item : p.itemstates)
-                if (item.name == "minecraft:shield") {
+            for (const ItemstatesEntry& item : p.itemstates) {
+                if (item.runtimeId == -1)
+                    continue;
+                itemNames[item.runtimeId] = item.name;
+                if (item.name == "minecraft:shield" && shield == -1)
                     shield = item.runtimeId;
-                    break;
-                }
+            }
+            const auto rename = [this](ItemStackInfo& info) {
+                if (info.name != "minecraft:unknown")
+                    return;
+                if (const auto it = itemNames.find(info.networkId); it != itemNames.end())
+                    info.name = it->second;
+            };
+            InventoryView& v = inventory;
+            for (std::span<ItemStackInfo> group :
+                 {std::span<ItemStackInfo>(v.hotbar), std::span<ItemStackInfo>(v.main),
+                  std::span<ItemStackInfo>(v.armor), std::span<ItemStackInfo>(v.craft),
+                  std::span<ItemStackInfo>(v.work), std::span<ItemStackInfo>(v.horse),
+                  std::span<ItemStackInfo>(v.chest)})
+                for (ItemStackInfo& info : group)
+                    rename(info);
+            rename(v.offhand);
+            rename(v.output);
+            rename(v.cursor);
             shieldItemId.store(shield, std::memory_order_relaxed);
             net::context::UpdateBoundShieldItemID(shield);
             net::context::SetShieldItemID(shield);
+            itemRegistryInstalled = true;
         });
 
         On<SetTimePacket>([this](const SetTimePacket& p) {

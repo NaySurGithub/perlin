@@ -26,6 +26,41 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void ItemRegistryInitialization() {
+        using namespace perlin;
+        BedrockSession session;
+        proto::ItemRegistryPacket initial;
+        auto& accepted = initial.itemstates.emplace_back();
+        accepted.name = "minecraft:stick";
+        accepted.runtimeId = 22;
+        auto& unmapped = initial.itemstates.emplace_back();
+        unmapped.name = "test:unmapped";
+        unmapped.runtimeId = -1;
+        Inject(session, initial);
+        Check(session.ItemNameList().empty(), "the item registry requires an active world");
+
+        session.BeginReplayMode("first-world", 7, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        Inject(session, initial);
+        Check(session.ItemNameList() == std::vector<std::string>{"minecraft:stick"},
+              "the registry keeps valid network IDs and excludes the unassigned minus-one entry");
+
+        proto::ItemRegistryPacket replacement;
+        auto& replacementItem = replacement.itemstates.emplace_back();
+        replacementItem.name = "minecraft:carrot";
+        replacementItem.runtimeId = 31;
+        Inject(session, replacement);
+        Inject(session, proto::ItemRegistryPacket{});
+        Check(session.ItemNameList() == std::vector<std::string>{"minecraft:stick"} && replies == 0,
+              "later registrations leave the installed world mapping alone and send no reply");
+
+        session.BeginReplayMode("next-world", 9, kBedrockProtocol);
+        Inject(session, replacement);
+        Check(session.ItemNameList() == std::vector<std::string>{"minecraft:carrot"},
+              "a new world accepts its own registry without retaining previous IDs");
+    }
+
     void AddPlayerSpawn() {
         using namespace perlin;
         BedrockSession session;
@@ -804,6 +839,7 @@ namespace {
 namespace perlin::selftest {
 int HandlerDispatch() {
     AddPlayerSpawn();
+    ItemRegistryInitialization();
     RemoveActorRiders();
     MoveActorDelta();
     {
@@ -2121,11 +2157,8 @@ int HandlerDispatch() {
         proto::ItemRegistryPacket replacement;
         replacement.itemstates.push_back(CooldownItem("test:first", 22, "test:changed"));
         Inject(session, replacement);
-        Check(!session.ItemUseOnCooldown("test:first") && !session.ItemUseOnCooldown("test:second"),
-              "registry replacement discards old item-to-category definitions");
-        Inject(session, registry);
-        Check(session.ItemCooldownTicks("test:first") == 5,
-              "registry replacement preserves the player's active category durations");
+        Check(session.ItemUseOnCooldown("test:first") && session.ItemUseOnCooldown("test:second"),
+              "a later registry packet cannot replace the world's installed cooldown definitions");
         Inject(session, proto::ItemRegistryPacket{});
         Check(session.ItemCooldownTicks("test:first") == 5,
               "an ignored empty registry does not discard cooldown definitions");
