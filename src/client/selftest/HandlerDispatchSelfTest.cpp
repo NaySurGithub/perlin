@@ -808,6 +808,44 @@ int HandlerDispatch() {
     MoveActorDelta();
     {
         BedrockSession session;
+        session.BeginReplayMode("inventory-content", 0, kBedrockProtocol);
+        proto::InventoryContentPacket content;
+        proto::ItemV4 item;
+        item.networkId = 5;
+        item.count = 3;
+        content.windowId = proto::WindowIDVarint::Inventory;
+        content.input = {item};
+        Inject(session, content);
+        Check(session.GetInventory().hotbar[0].Empty(), "InventoryContent waits for a local player");
+
+        session.BeginReplayMode("inventory-content", 7, kBedrockProtocol);
+        content.windowId = static_cast<proto::WindowIDVarint>(4);
+        Inject(session, content);
+        Check(session.GetInventory().hotbar[0].Empty(), "an unopened window cannot populate the player hotbar");
+
+        content.windowId = proto::WindowIDVarint::Armor;
+        content.container = proto::FullContainerName{};
+        content.container->containerId = proto::ContainerSlotType::Offhand;
+        content.input = {{}, {}, {}, {}, item};
+        Inject(session, content);
+        Check(session.GetInventory().bodyArmor.count == 3 && session.GetInventory().offhand.Empty(),
+              "armor content addresses the fifth body slot through its window despite the container hint");
+        content.input.back() = {};
+        Inject(session, content);
+        Check(session.GetInventory().bodyArmor.Empty(), "an empty body stack clears the fifth armor slot");
+
+        content.windowId = proto::WindowIDVarint::Ui;
+        content.container->containerId = proto::ContainerSlotType::Cursor;
+        content.input = {item};
+        Inject(session, content);
+        Check(session.GetInventory().cursor.Empty(), "a partial UI inventory snapshot is ignored");
+        content.input.resize(57);
+        Inject(session, content);
+        Check(session.GetInventory().cursor.count == 3,
+              "the full UI snapshot assigns the cursor from its fixed position");
+    }
+    {
+        BedrockSession session;
         session.BeginReplayMode("change-mob-property", 7, kBedrockProtocol);
         unsigned replies = 0;
         session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
