@@ -145,14 +145,20 @@ namespace perlin::entity {
         pickups.erase(rid);
     }
 
-    void EntityTracker::Remove(int64_t uid) {
+    bool EntityTracker::Remove(int64_t uid) {
         std::lock_guard lock(mutex);
         const auto it = byUnique.find(uid);
         if (it == byUnique.end())
-            return;
+            return false;
+        for (auto& [_, actor] : entities) {
+            if (uid != 0 && actor.vehicleUid == uid) {
+                actor.vehicleUid = 0;
+                actor.flags &= ~flag::Riding;
+            }
+        }
         // Servers remove a collected item right after taking it; it stays until its pickup flight ends.
         if (pickups.contains(it->second))
-            return;
+            return true;
         const uint64_t rid = it->second;
         byUnique.erase(it);
         // servers can remove an entity before its death animation has played out; keep it until then
@@ -161,10 +167,11 @@ namespace perlin::entity {
         if (entity != entities.end() && entity->second.dying && died != deaths.end() &&
             NowMs() < died->second + kDeathMs) {
             corpses.insert(rid);
-            return;
+            return true;
         }
         entities.erase(rid);
         deaths.erase(rid);
+        return true;
     }
 
     void EntityTracker::ReviveLocked(Entity& e) {
