@@ -267,10 +267,12 @@ namespace perlin::selftest {
             auto invalidGroup = packet;
             invalidGroup.groups[0].name = "should-not-be-installed";
             invalidGroup.items.back().groupIndex = static_cast<uint32_t>(invalidGroup.groups.size());
-            const int replies = rig.sends;
+            const size_t replies = rig.sends;
             rig.Inject(invalidGroup);
             const auto rejected = rig.session.Creative();
-            t.Check(rejected.version == version && rejected.groups[0].name == catalog.groups[0].name &&
+            t.Check(rejected.version == version && rejected.groups.size() == catalog.groups.size() &&
+                        rejected.items.size() == catalog.items.size() &&
+                        rejected.groups[0].name == catalog.groups[0].name &&
                         rejected.items.back().entryId == catalog.items.back().entryId && rig.sends == replies,
                     "one out-of-range group in a complete packet rejects the catalog without a reply");
 
