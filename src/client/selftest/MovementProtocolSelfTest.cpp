@@ -447,6 +447,51 @@ namespace perlin::selftest {
                     "a new connection does not inherit the old movement queues");
         }
         {
+            BedrockSession session;
+            session.BeginReplayMode("local-player-initialized", 0, kBedrockProtocol);
+            std::vector<std::vector<uint8_t>> sent;
+            constexpr uint32_t id = proto::SetLocalPlayerAsInitializedPacket::kId;
+            const std::vector<uint8_t> localRuntimeId{0x87, 0x81, 0x80, 0x80, 0x10};
+            session.SetSentTap([&](uint32_t packetId, const std::vector<uint8_t>& body) {
+                if (packetId == id)
+                    sent.push_back(body);
+            });
+            session.InjectIncoming(id, localRuntimeId);
+            session.Update();
+            t.Check(sent.empty() && !session.Initialized(), "inbound initialization does not activate a local player");
+
+            proto::StartGamePacket start;
+            start.runtimeEntityId = UINT64_C(0x100000087);
+            start.playerPosition = {0, 64, 0};
+            Inject(session, start);
+            Inject(session, proto::PlayStatusPacket{.status = proto::PlayStatusPacketStatus::PlayerSpawn});
+            Inject(session, proto::TickingAreasLoadStatusPacket{.preload = true});
+            for (int x = -1; x <= 1; ++x)
+                for (int z = -1; z <= 1; ++z)
+                    MovementProtocolTestAccess::SettleColumn(session, x, z);
+            session.Update();
+            t.Check(sent.empty() && !session.Initialized(), "local initialization waits for ticking-area preload");
+
+            Inject(session, proto::TickingAreasLoadStatusPacket{.preload = false});
+            proto::ChangeDimensionPacket dimension;
+            dimension.dimension = 1;
+            dimension.position = {0, 64, 0};
+            Inject(session, dimension);
+            for (int x = -1; x <= 1; ++x)
+                for (int z = -1; z <= 1; ++z)
+                    MovementProtocolTestAccess::SettleColumn(session, x, z);
+            session.Update();
+            t.Check(sent.empty() && !session.Initialized() && !session.DimensionChanging(),
+                    "the loading poll completes a dimension change before sending local initialization");
+            session.Update();
+            t.Check(session.Initialized() && sent.size() == 1 && sent.front() == localRuntimeId,
+                    "the first eligible poll sends the encoded local runtime ID");
+            session.Update();
+            t.Check(MovementProtocolTestAccess::SendInitialized(session) && sent.size() == 1,
+                    "successful local initialization is sent once");
+            session.SetSentTap({});
+        }
+        {
             Rig rig;
             rig.afterAttempt = [&] {
                 MovementProtocolTestAccess::Reset(rig.session);
