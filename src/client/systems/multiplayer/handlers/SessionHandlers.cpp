@@ -168,6 +168,7 @@ namespace perlin {
         });
 
         On<ResourcePacksInfoPacket>([this](const ResourcePacksInfoPacket& info) {
+            vibrantVisualsDisabled = info.disableVibrantVisuals;
             Log("bedrock", "ResourcePacksInfo ({} packs)", info.texturePacks.size());
             state = State::ResourcePacks;
             std::vector<std::string> wanted = packs.Plan(info.texturePacks);

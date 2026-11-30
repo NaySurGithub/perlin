@@ -712,6 +712,23 @@ int HandlerDispatch() {
 
     {
         BedrockSession session;
+        session.BeginReplayMode("pack-offer-visuals", 0, kBedrockProtocol);
+        Check(!session.VibrantVisualsDisabled(), "a new connection allows Vibrant Visuals");
+        proto::ResourcePacksInfoPacket info;
+        info.disableVibrantVisuals = true;
+        Inject(session, info);
+        Check(session.VibrantVisualsDisabled(), "the pack offer disables Vibrant Visuals for this server");
+        info.disableVibrantVisuals = false;
+        Inject(session, info);
+        Check(!session.VibrantVisualsDisabled(), "a later offer can allow Vibrant Visuals again");
+        info.disableVibrantVisuals = true;
+        Inject(session, info);
+        session.BeginReplayMode("next-pack-offer", 0, kBedrockProtocol);
+        Check(!session.VibrantVisualsDisabled(), "the next connection starts with its own policy");
+    }
+
+    {
+        BedrockSession session;
         session.BeginReplayMode("pack-chunk-out-of-order", 0, kBedrockProtocol);
         std::vector<uint32_t> indices;
         session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {

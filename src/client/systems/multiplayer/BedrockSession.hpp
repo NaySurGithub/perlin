@@ -114,6 +114,7 @@ namespace perlin {
         bool Connect(const std::string& host, uint16_t port);
         void Disconnect();
         void SetPackDirectory(const std::string& dir) { packs.SetDirectory(dir); }
+        bool VibrantVisualsDisabled() const { return vibrantVisualsDisabled; }
         std::vector<PackDownloader::PackFile> ServerPackFiles() const { return packs.Files(); }
         bool Transferring() const { return transferring; }
         bool FlatWorld() const { return flatWorld; }
@@ -632,6 +633,7 @@ namespace perlin {
             sentTapActive.store(static_cast<bool>(sentTap), std::memory_order_release);
         }
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
+            vibrantVisualsDisabled = false;
             ResetWorldTime();
             haveWorldSpawn = false;
             cameraEffects.Reset();
@@ -1241,6 +1243,7 @@ namespace perlin {
         void BeginTransfer();
         void ResetForTransfer();
         PackDownloader packs;
+        std::atomic<bool> vibrantVisualsDisabled{false};
         std::future<std::pair<bool, std::string>> authTask;
         size_t packsExpected = 0;
         std::atomic<bool> transferring{false};
