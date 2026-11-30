@@ -70,16 +70,22 @@ namespace perlin {
         });
 
         On<AddItemEntityPacket>([this](const AddItemEntityPacket& p) {
-            const auto it = itemNames.find(p.item.networkId);
-            if (p.item.networkId == 0 || it == itemNames.end() || p.item.count == 0)
+            if (runtimeId == 0 || p.item.networkId == 0 || p.item.count == 0 ||
+                !itemNames.contains(p.item.networkId))
                 return;
+            const auto item = ConvertItemStack(p.item);
+            entity::Entity previous;
+            if (entities.FindUnique(p.entityIdSelf, previous)) {
+                droppedRaw.erase(previous.runtimeId);
+                entities.RemoveRuntime(previous.runtimeId);
+            }
             if (droppedRaw.size() > 1024)
                 droppedRaw.clear();
             droppedRaw[p.runtimeEntityId] = p.item;
             entities.AddItem(p.runtimeEntityId, p.entityIdSelf, {p.position.x, p.position.y, p.position.z},
-                             it->second, p.item.count, static_cast<int>(p.item.metadata),
-                             p.item.blockRuntimeId, false);
+                             item.name, item.count, item.aux, item.blockRuntimeId, item.enchanted);
             entities.SetMotion(p.runtimeEntityId, {p.velocity.x, p.velocity.y, p.velocity.z});
+            ApplyMetadata(entities, p.runtimeEntityId, p.metadata);
         });
         On<SetEntityMotionPacket>([this](const SetEntityMotionPacket& p) {
             entities.SetMotion(p.runtimeEntityId, {p.velocity.x, p.velocity.y, p.velocity.z});
