@@ -445,6 +445,43 @@ namespace {
         session.SetSentTap({});
     }
 
+    void TextureShift() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("texture-shift", 7, kBedrockProtocol);
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.playerPosition = {0, 64, 0};
+        Inject(session, start);
+        session.InjectIncoming(proto::OnScreenTextureAnimationPacket::kId, {31, 0, 0, 0});
+        const auto before = session.CurrentScreenTextureAnimation();
+        Check(session.World().known && before && before->effect == 31, "texture shift starts with an active world and overlay");
+
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        const auto worldSerial = session.WorldSerial();
+        const std::vector<uint8_t> original{1, 4, 't', 'e', 's', 't', 1, 'a', 1, 'b', 2, 1, 'a', 1, 'b',
+                                            0x80, 1, 0xac, 2, 1};
+        for (uint8_t action : {1, 2, 3, 4}) {
+            auto body = original;
+            body.front() = action;
+            proto::ClientboundTextureShiftPacket decoded;
+            net::ReadStream wire(body.data(), body.size());
+            Check(proto::Read(wire, decoded) && wire.remaining() == 0 && static_cast<uint8_t>(decoded.action) == action &&
+                      decoded.collectionName == "test" && decoded.fromStep == "a" && decoded.toStep == "b" &&
+                      decoded.allSteps == std::vector<std::string>{"a", "b"} && decoded.currentLengthTicks == 128 &&
+                      decoded.totalLengthTicks == 300 && decoded.enabled,
+                  "texture shift reads the literal operation, names, steps, durations and enabled flag");
+            session.InjectIncoming(proto::ClientboundTextureShiftPacket::kId, body);
+        }
+        const auto after = session.CurrentScreenTextureAnimation();
+        Check(before && after && before->effect == after->effect && before->progress == after->progress &&
+                  session.GetState() == BedrockSession::State::InGame && session.WorldSerial() == worldSerial &&
+                  replies == 0,
+              "retail texture shift leaves the active world and overlay unchanged and emits no reply");
+        session.SetSentTap({});
+    }
+
     void PacketViolationWarning() {
         using namespace perlin;
         BedrockSession session;
@@ -951,6 +988,7 @@ int HandlerDispatch() {
     NetworkSettingsCompression();
     MotionPredictionHints();
     OnScreenTextureAnimation();
+    TextureShift();
     PacketViolationWarning();
     AbilityLayers();
     {
