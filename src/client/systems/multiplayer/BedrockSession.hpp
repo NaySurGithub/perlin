@@ -1641,6 +1641,13 @@ namespace perlin {
         std::mutex vehicleCorrectionMutex;
         std::deque<VehicleCorrection> vehicleCorrections;
         proto::ItemV4 extraRaw[20];
+        struct HorseEquipmentRule {
+            std::vector<std::pair<std::string, int>> items;
+            bool hasDynamicDescriptor = false;
+        };
+        std::array<std::optional<HorseEquipmentRule>, 2> horseEquipmentRules;
+        void OpenHorseInventoryLocked(int window, uint64_t actor);
+        bool HorseEquipmentAllowsLocked(int slot, const ItemStackInfo& item) const;
         proto::ItemV4 horseRaw[17];
         int horseWindow = -1;
         proto::ItemV4 chestRaw[54];
