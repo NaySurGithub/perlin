@@ -687,6 +687,7 @@ namespace perlin {
 
     bool BedrockSession::CloseInventory() {
         InvReturnCursor();
+        SetCursorItemDragging(false);
         {
             std::lock_guard lock(statusMutex);
             invCloseWanted = true;
@@ -703,6 +704,7 @@ namespace perlin {
         horseJustOpened = false;
         chestJustOpened = false;
         invCloseWanted = false;
+        cursorItemDragging = false;
         inventoryWindow = 0;
         windowData.clear();
         inventoryWindowType = WindowType::Inventory;

@@ -335,9 +335,25 @@ namespace perlin {
         InvPump();
     }
 
+    void BedrockSession::SetCursorItemDragging(bool dragging) {
+        // The cursor drag packet was added in 26.60 and has no older wire equivalent.
+        if (ServerProtocol() < 2225 || runtimeId == 0 || !World().known)
+            return;
+        {
+            std::lock_guard lock(statusMutex);
+            if (cursorItemDragging == dragging)
+                return;
+            cursorItemDragging = dragging;
+            using State = ServerboundCursorItemDragPacketState;
+            invQueue.emplace_back(dragging ? State::Start : State::Stop);
+        }
+        InvPump();
+    }
+
     void BedrockSession::InvPump() {
         for (;;) {
             ItemStackRequestPacket pkt;
+            std::optional<ServerboundCursorItemDragPacketState> drag;
             bool send = false, close = false;
             {
                 std::lock_guard lock(statusMutex);
@@ -345,15 +361,18 @@ namespace perlin {
                 std::erase_if(invInFlight, [&](const auto& e) {
                     return now - e.second >= std::chrono::milliseconds(1500);
                 });
-                if (invInFlight.size() >= 8)
-                    return;
                 if (invQueue.empty()) {
                     if (!invCloseWanted || !invInFlight.empty())
                         return;
                     invCloseWanted = false;
                     close = true;
+                } else if (const auto* state = std::get_if<ServerboundCursorItemDragPacketState>(&invQueue.front())) {
+                    drag = *state;
+                    invQueue.pop_front();
                 } else {
-                    auto op = std::move(invQueue.front());
+                    if (invInFlight.size() >= 8)
+                        return;
+                    auto op = std::move(std::get<std::function<bool(ItemStackRequest&)>>(invQueue.front()));
                     invQueue.pop_front();
                     ItemStackRequest r;
                     r.requestId = nextStackRequestId;
@@ -409,6 +428,8 @@ namespace perlin {
             }
             if (send)
                 Send(pkt);
+            if (drag)
+                Send(ServerboundCursorItemDragPacket{.state = *drag});
         }
     }
 
