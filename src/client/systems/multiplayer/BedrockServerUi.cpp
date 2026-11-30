@@ -164,6 +164,19 @@ namespace perlin {
         return Send(p);
     }
 
+    bool BedrockSession::HasServerSettingsForm() const {
+        std::lock_guard lock(serverUiMutex);
+        return serverSettingsForm && !serverSettingsForm->json.empty();
+    }
+
+    bool BedrockSession::QueueServerSettingsForm() {
+        std::lock_guard lock(serverUiMutex);
+        if (!serverSettingsForm || serverSettingsForm->json.empty())
+            return false;
+        pendingForms.push_front(*serverSettingsForm);
+        return true;
+    }
+
     std::vector<BedrockSession::BossBar> BedrockSession::BossBars() const {
         std::lock_guard<std::mutex> lk(serverUiMutex);
         return bossBars;
@@ -196,6 +209,7 @@ namespace perlin {
     void BedrockSession::ResetServerGui() {
         std::lock_guard lock(serverUiMutex);
         guiData.Clear();
+        serverSettingsForm.reset();
         modalFormUiBusy = false;
         pendingDdui.clear();
         openDdui.clear();
@@ -385,8 +399,8 @@ namespace perlin {
         });
 
         On<ServerSettingsResponsePacket>([this](const ServerSettingsResponsePacket& p) {
-            std::lock_guard<std::mutex> lk(serverUiMutex);
-            pendingForms.push_back({.id = p.formId, .json = p.data, .serverRevision = serverFormRevision.load()});
+            std::lock_guard lock(serverUiMutex);
+            serverSettingsForm = ServerForm{.id = p.formId, .json = p.data};
         });
 
         On<BossEventPacket>([this](const BossEventPacket& p) {
