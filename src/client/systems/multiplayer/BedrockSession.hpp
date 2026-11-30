@@ -653,6 +653,7 @@ namespace perlin {
                 ++itemStateRevision;
                 itemSlotRevisions.fill(0);
                 itemCooldownRevisions.clear();
+                requestedPositions.clear();
                 itemCooldowns.Clear();
                 ResetContainerStateLocked();
             }
@@ -844,6 +845,7 @@ namespace perlin {
 
             std::vector<std::string> canDestroy;
             int networkId = 0;
+            int32_t trackingHandle = 0;
             bool Empty() const { return name.empty() || count <= 0; }
         };
         struct Vitals {
@@ -957,6 +959,7 @@ namespace perlin {
         bool SendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3], const float eye[3], int use, const int dest[3], bool repeat = false);
         bool SendUseItemInAir(const float eye[3], bool held);
         void TickItemCooldowns();
+        void QueryHeldLodestonePositions();
         int32_t ItemCooldownTicks(std::string_view itemName) const;
         float ItemCooldownFraction(std::string_view itemName) const;
         bool ItemUseOnCooldown(std::string_view itemName) const;
@@ -1730,6 +1733,7 @@ namespace perlin {
         int dropForm = 0;
         bool SendDropRequest(int slot, int count, int attempt);
         std::map<int, std::string> itemNames;
+        std::unordered_set<int32_t> requestedPositions;
         std::map<std::string, itemcooldown::Definition, std::less<>> itemCooldownDefinitions;
         itemcooldown::State itemCooldowns;
         bool ItemOnCooldownLocked(const proto::ItemV4& item,

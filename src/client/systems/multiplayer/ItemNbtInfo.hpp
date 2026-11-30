@@ -14,6 +14,7 @@ namespace perlin {
         int damage = -1;
         bool hasColor = false;
         int32_t color = 0;
+        int32_t trackingHandle = 0;
         std::string customName;
         std::string chargedItemName;
         int chargedItemCount = 0;

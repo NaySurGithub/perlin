@@ -187,6 +187,7 @@ namespace perlin {
         ++itemStateRevision;
         itemSlotRevisions.fill(0);
         itemCooldownRevisions.clear();
+        requestedPositions.clear();
         vitals = Vitals{};
         activeEffects.clear();
         itemCooldowns.Clear();
@@ -247,6 +248,33 @@ namespace perlin {
     BedrockSession::InventoryView BedrockSession::GetInventory() const {
         std::lock_guard lock(statusMutex);
         return inventory;
+    }
+
+    void BedrockSession::QueryHeldLodestonePositions() {
+        if (runtimeId == 0 || state != State::InGame)
+            return;
+        std::array<int32_t, 2> queries{};
+        {
+            std::lock_guard lock(statusMutex);
+            const auto consider = [&](const ItemStackInfo& item) {
+                const int32_t handle = item.trackingHandle;
+                if (item.Empty() || handle == 0 ||
+                    (item.name != "minecraft:lodestone_compass" && item.name != "minecraft:compass"))
+                    return int32_t{0};
+                return requestedPositions.insert(handle).second ? handle : 0;
+            };
+            const int slot = std::clamp(inventory.selected, 0, 8);
+            queries[0] = consider(inventory.hotbar[slot]);
+            queries[1] = consider(inventory.offhand);
+        }
+        for (const int32_t handle : queries) {
+            if (handle == 0)
+                continue;
+            if (!Send(PositionTrackingDbRequestPacket{PositionTrackingDbRequestPacketAction::Query, handle})) {
+                std::lock_guard lock(statusMutex);
+                requestedPositions.erase(handle);
+            }
+        }
     }
 
     void BedrockSession::TickItemCooldowns() {
@@ -652,6 +680,7 @@ namespace perlin {
             const ItemNbtInfo parsed = ParseItemNbt(*nbt);
             if (parsed.ok) {
                 info.nbtTags = parsed.tagCount;
+                info.trackingHandle = parsed.trackingHandle;
                 info.hasColor = parsed.hasColor;
                 info.color = parsed.color;
                 info.enchants = parsed.enchants;

@@ -666,6 +666,7 @@ namespace perlin {
             ++itemStateRevision;
             itemSlotRevisions.fill(0);
             itemCooldownRevisions.clear();
+            requestedPositions.clear();
             ResetContainerStateLocked();
             activeEffects.clear();
             pendingMovementEffects.clear();

@@ -262,6 +262,8 @@ namespace perlin {
                     } else if (t == 3 && name == "customColor") {
                         info.color = r.I32();
                         info.hasColor = true;
+                    } else if (t == 3 && name == "trackingHandle") {
+                        info.trackingHandle = r.I32();
                     } else if (t == 9 && (name == "ench" || name == "StoredEnchantments"))
                         Enchants(name == "ench");
                     else if (t == 10 && name == "display")

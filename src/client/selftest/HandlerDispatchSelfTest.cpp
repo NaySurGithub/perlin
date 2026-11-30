@@ -26,6 +26,63 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void LodestoneQuery() {
+        using namespace perlin;
+        BedrockSession session;
+        std::vector<std::vector<uint8_t>> queries;
+        session.SetSentTap([&](uint32_t id, const auto& body) {
+            if (id == proto::PositionTrackingDbRequestPacket::kId)
+                queries.push_back(body);
+        });
+        session.QueryHeldLodestonePositions();
+        Check(queries.empty(), "position tracking requires an active world");
+        session.BeginReplayMode("lodestone", 7, kBedrockProtocol);
+
+        proto::ItemRegistryPacket registry;
+        auto& compass = registry.itemstates.emplace_back();
+        compass.name = "minecraft:lodestone_compass";
+        compass.runtimeId = 31;
+        Inject(session, registry);
+
+        proto::InventorySlotPacket slot;
+        slot.windowId = proto::WindowIDVarint::Inventory;
+        slot.slot = 1;
+        slot.item.networkId = 31;
+        slot.item.count = 1;
+        proto::ItemExtraDataWithoutBlockingTick extra;
+        extra.nbt.emplace();
+        extra.nbt->version = 1;
+        auto& bytes = extra.nbt->nbt.bytes;
+        bytes = {10, 0, 0, 3, 14, 0};
+        const std::string handleKey = "trackingHandle";
+        bytes.insert(bytes.end(), handleKey.begin(), handleKey.end());
+        bytes.insert(bytes.end(), {0x7f, 0xff, 0xff, 0xff, 0}); // Signed -129.
+        slot.item.extra = std::move(extra);
+        Inject(session, slot);
+
+        session.QueryHeldLodestonePositions();
+        Check(queries.empty(), "a compass outside the held slots has no held-item query");
+        session.ReplaySelectSlot(1);
+        session.QueryHeldLodestonePositions();
+        session.QueryHeldLodestonePositions();
+        Check(queries == std::vector<std::vector<uint8_t>>{{0, 0x81, 0x02}},
+              "the held compass sends one Query with its exact signed handle");
+
+        slot.windowId = proto::WindowIDVarint::Offhand;
+        slot.slot = 0;
+        Inject(session, slot);
+        session.QueryHeldLodestonePositions();
+        Check(queries.size() == 1, "both hands share the same tracking request record");
+        auto& offhandNbt = std::get<proto::ItemExtraDataWithoutBlockingTick>(slot.item.extra).nbt->nbt.bytes;
+        std::fill(offhandNbt.end() - 5, offhandNbt.end(), 0);
+        *(offhandNbt.end() - 5) = 1;
+        Inject(session, slot);
+        session.QueryHeldLodestonePositions();
+        Check(queries.size() == 2 && queries.back() == std::vector<uint8_t>{0, 2},
+              "a distinct held offhand compass gets its own signed tracking query");
+        session.SetSentTap({});
+    }
+
     void AddPlayerSpawn() {
         using namespace perlin;
         BedrockSession session;
@@ -804,6 +861,7 @@ namespace {
 namespace perlin::selftest {
 int HandlerDispatch() {
     AddPlayerSpawn();
+    LodestoneQuery();
     RemoveActorRiders();
     MoveActorDelta();
     {

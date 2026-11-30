@@ -63,6 +63,8 @@ namespace perlin::worldview {
                     }
                     ui::DialFrames::compass.store(compass);
                     ui::DialFrames::recovery.store(spinning32);
+                    if (live)
+                        live->QueryHeldLodestonePositions();
                     ui::DialFrames::lodestone.store(spinning32);
                 }
                 HandRenderer::TickIn handIn;
