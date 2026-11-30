@@ -246,6 +246,35 @@ namespace {
         session.SetSentTap({});
     }
 
+    void WorldTemplateUnlock() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("world-template-unlock", 0, kBedrockProtocol);
+        constexpr uint32_t id = proto::SimpleEventPacket::kId;
+        session.InjectIncoming(id, {3, 0});
+        Check(!session.World().known, "SimpleEvent cannot unlock a world that has not started");
+
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.enableCommands = false;
+        start.isWorldTemplateOptionLocked = true;
+        Inject(session, start);
+        Check(session.World().known && session.World().templateOptionsLocked,
+              "StartGame stores the initial template lock");
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        session.InjectIncoming(id, {1, 0});
+        Check(session.World().templateOptionsLocked && !session.World().commandsEnabled,
+              "SimpleEvent enable-commands subtype has no effect");
+        session.InjectIncoming(id, {3});
+        Check(session.World().templateOptionsLocked, "a truncated SimpleEvent does not unlock the template");
+        session.InjectIncoming(id, {3, 0});
+        session.InjectIncoming(id, {3, 0});
+        Check(!session.World().templateOptionsLocked && !session.World().commandsEnabled && replies == 0,
+              "SimpleEvent clears the template lock once and sends no reply");
+        session.SetSentTap({});
+    }
+
     void OnScreenTextureAnimation() {
         using namespace perlin;
         BedrockSession session;
@@ -660,6 +689,7 @@ int HandlerDispatch() {
     }
     NetworkStackLatency();
     AddItemEntitySpawn();
+    WorldTemplateUnlock();
     {
         BedrockSession session;
         int replies = 0;

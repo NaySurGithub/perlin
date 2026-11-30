@@ -169,6 +169,12 @@ namespace perlin {
             std::lock_guard<std::mutex> lk(worldMutex);
             world.commandsEnabled = p.enabled;
         });
+        On<SimpleEventPacket>([this](const SimpleEventPacket& p) {
+            if (!gotSpawn || p.eventType != SimpleEventPacketEventType::UnlockWorldTemplateSettings)
+                return;
+            std::lock_guard lock(worldMutex);
+            world.templateOptionsLocked = false;
+        });
         On<SetDifficultyPacket>([this](const SetDifficultyPacket& p) {
             if (!gotSpawn)
                 return;

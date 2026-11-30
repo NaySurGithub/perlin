@@ -531,6 +531,7 @@ namespace perlin {
             int difficulty = 2;
             int worldGameMode = 0;
             bool commandsEnabled = true;
+            bool templateOptionsLocked = false;
             bool known = false;
         };
         struct AdventureSettings {
