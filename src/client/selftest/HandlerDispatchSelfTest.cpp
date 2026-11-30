@@ -808,6 +808,62 @@ int HandlerDispatch() {
     MoveActorDelta();
     {
         BedrockSession session;
+        session.BeginReplayMode("player-list-before-world", 0, kBedrockProtocol);
+        proto::PlayerListPacket list;
+        proto::PlayerRecord record;
+        record.type = proto::PlayerRecordType::Add;
+        record.uuid.bytes[0] = 1;
+        record.entityUniqueId = 18;
+        record.username = "Roster peer";
+        record.skinData.skinId = "peer-skin";
+        record.skinData.skinData.width = 64;
+        record.skinData.skinData.height = 32;
+        record.skinData.skinData.data.assign(64 * 32 * 4, 255);
+        list.records = {record};
+        Inject(session, list);
+        Check(session.PlayerList().empty(), "PlayerList requires the active local actor");
+
+        session.BeginReplayMode("connection-name", 7, kBedrockProtocol);
+        MovementProtocolTestAccess::SetUniqueId(session, 17);
+        Inject(session, list);
+        proto::AddPlayerPacket peer;
+        peer.uuid = record.uuid;
+        peer.runtimeId = 8;
+        peer.uniqueId = record.entityUniqueId;
+        peer.username = "Actor peer";
+        Inject(session, peer);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "peer-skin",
+              "a later actor spawn uses its cached roster skin");
+        list.records.front().username = "Renamed peer";
+        Inject(session, list);
+        const auto entries = session.PlayerList();
+        Check(entries.size() == 1 && entries.front().name == "Renamed peer" && entries.front().uid == 18,
+              "a refreshed UUID updates its one roster entry");
+
+        list.records.front().type = proto::PlayerRecordType::Remove;
+        Inject(session, list);
+        Check(session.PlayerList().empty() && session.Entities().Find(8, actor) && actor.skin &&
+                  actor.skin->skinRgba.size() == 64 * 32 * 4,
+              "PlayerList removal deletes the row and retains the active actor's skin");
+        session.Entities().RemoveRuntime(peer.runtimeId);
+        Inject(session, peer);
+        Check(session.Entities().Find(8, actor) && !actor.skin,
+              "the removed roster skin is unavailable to a replacement actor");
+
+        record.uuid.bytes[0] = 2;
+        record.entityUniqueId = 17;
+        record.username = "Local server name";
+        list.records = {record};
+        Inject(session, list);
+        Check(session.OwnActorName() == "Local server name" && session.PlayerName() == "connection-name",
+              "the local roster entry updates the in-world actor name");
+        session.BeginReplayMode("new-connection", 7, kBedrockProtocol);
+        Check(session.OwnActorName() == "new-connection" && session.PlayerList().empty(),
+              "a new connection clears previous roster state");
+    }
+    {
+        BedrockSession session;
         session.BeginReplayMode("change-mob-property", 7, kBedrockProtocol);
         unsigned replies = 0;
         session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });

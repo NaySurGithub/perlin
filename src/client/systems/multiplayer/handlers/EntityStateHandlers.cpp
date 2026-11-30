@@ -7,36 +7,28 @@ namespace perlin {
 
     void BedrockSession::RegisterEntityStateHandlers() {
         On<PlayerListPacket>([this](const PlayerListPacket& p) {
+            if (state != State::InGame || runtimeId == 0)
+                return;
             for (const PlayerRecord& r : p.records) {
                 const std::string key = UuidKey(r.uuid);
                 if (r.type == PlayerRecordType::Add) {
                     auto skin = ConvertSkin(r.skinData);
                     entities.SetSkin(key, skin);
                     std::lock_guard<std::mutex> lk(tabMutex);
-                    bool found = false;
-                    for (TabPlayer& t : tabPlayers)
-                        if (t.uuid == key) {
-                            t.name = r.username;
-                            t.skin = skin;
-                            found = true;
-                        }
-                    if (!found) {
-                        TabPlayer tp{key, r.username, skin};
-                        tp.uid = r.entityUniqueId;
-                        tabPlayers.push_back(std::move(tp));
-                    }
-                    for (TabPlayer& t : tabPlayers)
-                        if (t.uuid == key) {
-                            t.uid = r.entityUniqueId;
-                            if (const auto pm = permByUid.find(t.uid); pm != permByUid.end())
-                                t.perm = pm->second;
-                        }
-                } else {
+                    const auto permission = permByUid.find(r.entityUniqueId);
+                    TabPlayer entry{key, r.username, std::move(skin), r.entityUniqueId,
+                                    permission != permByUid.end() ? permission->second : -1};
+                    const auto existing = std::ranges::find(tabPlayers, key, &TabPlayer::uuid);
+                    if (existing == tabPlayers.end())
+                        tabPlayers.push_back(std::move(entry));
+                    else
+                        *existing = std::move(entry);
+                    if (uniqueId != 0 && r.entityUniqueId == uniqueId)
+                        ownRosterName = r.username;
+                } else if (r.type == PlayerRecordType::Remove) {
                     entities.RemoveSkin(key);
                     std::lock_guard<std::mutex> lk(tabMutex);
-                    tabPlayers.erase(std::remove_if(tabPlayers.begin(), tabPlayers.end(),
-                                                    [&](const TabPlayer& t) { return t.uuid == key; }),
-                                     tabPlayers.end());
+                    std::erase_if(tabPlayers, [&](const TabPlayer& t) { return t.uuid == key; });
                 }
             }
         });
