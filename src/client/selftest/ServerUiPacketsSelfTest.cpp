@@ -1,6 +1,7 @@
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
+#include "world/level/block/BlockPalette.hpp"
 #include <limits>
 
 namespace perlin::selftest {
@@ -732,6 +733,17 @@ namespace perlin::selftest {
             proto::ContainerOpenPacket open;
             open.windowId = static_cast<proto::WindowID>(4);
             open.runtimeEntityId = -1;
+            open.coordinates = {0, 64, 0};
+            constexpr int32_t chestRuntime = 0x39c828f1;
+            auto& palette = BlockPalette::Instance();
+            palette.LearnName(chestRuntime, "minecraft:chest");
+            containers.NetLevel().EnsureChunk(0, 0);
+            containers.NetLevel().SetBlock(0, 64, 0, palette.Intern(chestRuntime));
+            proto::AddEntityPacket horse;
+            horse.runtimeId = 8;
+            horse.uniqueId = 18;
+            horse.entityType = "minecraft:horse";
+            deliver(horse);
             proto::ContainerClosePacket close;
             close.windowId = static_cast<proto::WindowID>(99);
             close.windowType = proto::WindowType::None;
@@ -749,6 +761,7 @@ namespace perlin::selftest {
                 warningBytes.clear();
                 closes.clear();
                 open.windowType = type;
+                open.runtimeEntityId = type == proto::WindowType::Horse ? horse.uniqueId : -1;
                 deliver(open);
                 t.Check(containers.InventoryIsOpen(), "container open establishes the current manager");
                 close.server = false;
@@ -834,6 +847,40 @@ namespace perlin::selftest {
             t.Check(!absent.InventoryIsOpen() && absentReplies == 0,
                     "container packets before a local player exists do not establish state or reply");
             absent.SetSentTap({});
+        }
+
+        {
+            BedrockSession containers;
+            containers.BeginReplayMode("container-targets", 7, kBedrockProtocol);
+            unsigned replies = 0;
+            containers.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            const auto deliver = [&]<class P>(const P& packet) {
+                containers.InjectIncoming(P::kId, net::Encode(packet));
+            };
+            proto::ContainerOpenPacket open;
+            open.windowId = static_cast<proto::WindowID>(4);
+            open.windowType = proto::WindowType::Container;
+            open.runtimeEntityId = -1;
+            open.coordinates = {0, 64, 0};
+            deliver(open);
+            t.Check(!containers.InventoryIsOpen(), "a block container open requires an available container block");
+            containers.NetLevel().EnsureChunk(0, 0);
+            deliver(open);
+            t.Check(!containers.InventoryIsOpen(), "air in a resident chunk cannot open a block container");
+            proto::AddEntityPacket mount;
+            mount.runtimeId = 81;
+            mount.uniqueId = -84;
+            mount.entityType = "minecraft:horse";
+            deliver(mount);
+            open.windowType = proto::WindowType::Horse;
+            open.runtimeEntityId = static_cast<int64_t>(mount.runtimeId);
+            deliver(open);
+            t.Check(!containers.InventoryIsOpen(), "a runtime ID does not identify the owner of an actor container");
+            open.runtimeEntityId = mount.uniqueId;
+            deliver(open);
+            t.Check(containers.HorseOpen() && containers.GetInventory().horseEntity == 81 && replies == 0,
+                    "the unique actor establishes the screen and its runtime identity drives the preview");
+            containers.SetSentTap({});
         }
         {
             const auto previousProtocol = net::context::Protocol();
