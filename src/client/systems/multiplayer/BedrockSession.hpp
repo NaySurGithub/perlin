@@ -670,6 +670,9 @@ namespace perlin {
                 ++itemStateRevision;
                 itemSlotRevisions.fill(0);
                 itemCooldownRevisions.clear();
+                lastHover = {-1, 0, 0, 0};
+                inventoryInteractAt = {};
+                ownInventoryAskedAt = 0;
                 itemCooldowns.Clear();
                 ResetContainerStateLocked();
             }
@@ -989,6 +992,7 @@ namespace perlin {
         bool SendReleaseItem(const float eye[3]);
         bool SendAttackEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
         bool SendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]);
+        bool SendMouseOverEntity(uint64_t targetRuntimeId, const float position[3]);
         bool SendLeaveVehicle();
         int64_t RidingUid() const { return ridingUid.load(); }
         int64_t SelfUid() const { return uniqueId; }
@@ -1748,6 +1752,9 @@ namespace perlin {
         proto::WindowType inventoryWindowType = proto::WindowType::Inventory;
         proto::WindowType serverCloseWindowType = proto::WindowType::None;
         std::atomic<int64_t> ownInventoryAskedAt{0};
+        std::chrono::steady_clock::time_point inventoryInteractAt;
+        std::tuple<int64_t, int16_t, uint32_t, uint32_t> lastHover{-1, 0, 0, 0};
+        bool SendInventoryInteract(uint64_t target, bool own);
         int32_t nextStackRequestId = -3;
         struct PendingDrop {
             int slot;
