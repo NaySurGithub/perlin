@@ -175,6 +175,9 @@ namespace perlin::selftest {
                 if (id == proto::ResourcePackClientResponsePacket::kId)
                     mountedBeforeReply = serverPacks.Directories().size() == pinned.size() + 2;
             });
+            session.InjectIncoming(proto::ResourcePacksReadyForValidationPacket::kId, {});
+            t.Check(replies.empty() && serverPacks.Directories() == pinned,
+                    "incoming validation cannot finish negotiation before the resource pack stack arrives");
             proto::ResourcePackStackPacket stack;
             stack.resourcePacks = {{uuids[1], "1.0.0", ""}, {uuids[0], "1.0.0", ""},
                                    {uuids[2], "2.0.0", ""}};
@@ -196,6 +199,42 @@ namespace perlin::selftest {
             t.Check(cacheStatus == std::vector<std::vector<uint8_t>>{{enabled}} && replies.size() == 2,
                     "login success advertises cache availability once as a single boolean byte");
             serverPacks.Clear();
+        }
+        {
+            BedrockSession local;
+            BedrockSession remote;
+            local.TrackLocalResourcePacks(10, 20);
+            local.BeginReplayMode("local-packs-validation", 7, kBedrockProtocol);
+            remote.BeginReplayMode("remote-packs-validation", 7, kBedrockProtocol);
+            const auto validationId = proto::ResourcePacksReadyForValidationPacket::kId;
+            std::vector<std::vector<uint8_t>> sent;
+            const auto capture = [&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id == validationId)
+                    sent.push_back(body);
+            };
+            local.SetSentTap(capture);
+            remote.SetSentTap(capture);
+            local.NotifyResourcePacksLoaded(10, 21);
+            t.Check(sent.empty(), "validation waits for an active local world");
+
+            proto::StartGamePacket start;
+            start.runtimeEntityId = 7;
+            start.playerPosition = {0, 64, 0};
+            local.InjectIncoming(start.kId, net::Encode(start));
+            remote.InjectIncoming(start.kId, net::Encode(start));
+            local.NotifyResourcePacksLoaded(10, 20);
+            remote.NotifyResourcePacksLoaded(10, 21);
+            t.Check(sent.empty(), "the previous pack revision and remote reloads send no validation");
+
+            local.NotifyResourcePacksLoaded(10, 21);
+            local.NotifyResourcePacksLoaded(10, 21);
+            t.Check(sent == std::vector<std::vector<uint8_t>>{{}},
+                    "the loaded local stack sends a single empty validation packet");
+            local.NotifyResourcePacksLoaded(11, 21);
+            t.Check(sent == std::vector<std::vector<uint8_t>>{{}, {}},
+                    "a second completed local pack reload sends a new empty validation packet");
+            local.SetSentTap({});
+            remote.SetSentTap({});
         }
         {
             Rig r;

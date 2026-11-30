@@ -147,6 +147,10 @@ namespace perlin {
         On<RemoveEntityPacket>([this](const RemoveEntityPacket& p) {
             if (state != State::InGame || !entities.Remove(p.entityIdSelf))
                 return;
+            {
+                std::lock_guard lock(soundMutex);
+                synchronizedSounds.erase(p.entityIdSelf);
+            }
             int64_t riderVehicle = p.entityIdSelf;
             if (riderVehicle != 0 && ridingUid.compare_exchange_strong(riderVehicle, 0)) {
                 ridingDriver = false;

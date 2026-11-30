@@ -137,6 +137,32 @@ namespace perlin {
                 return dimensionSlots;
             return std::min(limit + 1, dimensionSlots);
         }
+
+        bool ValidSubChunkEntry(const SubChunkEntryEntry& entry, bool cacheEnabled) {
+            using Height = proto::HeightMapDataType;
+            const auto validHeights = [](const auto& heightmap) {
+                return !heightmap || std::ranges::all_of(*heightmap, [](const auto& row) {
+                    return row.size() == 16 &&
+                           std::ranges::all_of(row, [](int8_t height) { return height >= -1 && height <= 16; });
+                });
+            };
+            if (entry.heightmapType > Height::TooLow || entry.renderHeightmapType > Height::AllCopied ||
+                (entry.heightmapType == Height::HasData) != entry.heightmap.has_value() ||
+                (entry.renderHeightmapType == Height::HasData) != entry.renderHeightmap.has_value() ||
+                (entry.renderHeightmapType == Height::AllCopied && !entry.heightmap) ||
+                !validHeights(entry.heightmap) || !validHeights(entry.renderHeightmap))
+                return false;
+
+            if (entry.result == SubChunkEntryEntryResult::Success) {
+                if (entry.payload && !entry.payload->empty())
+                    return cacheEnabled || !entry.blobId;
+                return cacheEnabled && entry.blobId.has_value();
+            }
+            if (entry.payload || entry.blobId)
+                return false;
+            return entry.result == SubChunkEntryEntryResult::SuccessAllAir ||
+                   (entry.heightmapType == Height::NoData && entry.renderHeightmapType == Height::NoData);
+        }
     }
 
     BedrockSession::BedrockSession() {
@@ -651,6 +677,7 @@ namespace perlin {
         ResetWorldTime();
         ResetEntityPropertyOverrides();
         cameraEffects.Reset();
+        hiddenHud = 0;
         ResetScreenTextureAnimations();
         ResetPlayerAbilities();
         ResetPlayerAttributes();
@@ -889,7 +916,11 @@ namespace perlin {
         if (transferThread.joinable() && std::this_thread::get_id() != transferThreadId)
             transferThread.join();
         state = State::Disconnected;
+        dimAckPending = false;
+        pendingLoadingScreenStart.reset();
+        activeLoadingScreen.reset();
         ResetBlobRequests();
+        ResetSynchronizedSounds();
         if (net)
             net->Disconnect();
         compressEnabled = false;
@@ -1017,7 +1048,8 @@ namespace perlin {
             if (clientGen)
                 FillUnstreamedColumns();
         }
-        if (startGameSeen && !initializedSent)
+        FlushLoadingScreenStart();
+        if (startGameSeen && !initializedSent && !dimAckPending)
             FinishLoadingIfReady();
         if (dimAckPending) {
             const int minX = static_cast<int>(std::floor(pose.x - 16.0)) >> 4;
@@ -1112,8 +1144,10 @@ namespace perlin {
                 break;
             }
         }
-        if (state == State::InGame)
+        if (state == State::InGame) {
+            FlushLoadingScreenStart();
             FlushBlobStatus(SimClock::Now());
+        }
     }
 
     void BedrockSession::HandleBatch(const std::vector<uint8_t>& received) {
@@ -1346,7 +1380,7 @@ namespace perlin {
     }
 
     void BedrockSession::FinishLoadingIfReady() {
-        if (WaitingForTickingAreas())
+        if (state != State::InGame || runtimeId == 0 || dimAckPending || WaitingForTickingAreas())
             return;
         const auto now = std::chrono::steady_clock::now();
         bool ready = false;
@@ -1363,12 +1397,19 @@ namespace perlin {
         }
         if (!ready)
             return;
-        SendLoadingScreen(false);
+        FinishLoadingScreen();
         SendSetLocalPlayerAsInitialized();
     }
 
     bool BedrockSession::SendClientCacheStatus() {
         return Send(proto::ClientCacheStatusPacket{.enabled = BlobCache::Instance().Usable()});
+    }
+
+    void BedrockSession::NotifyResourcePacksLoaded(uint64_t textures, uint32_t serverPacks) {
+        const auto loaded = std::pair{textures, serverPacks};
+        if (validatedResourcePacks && *validatedResourcePacks != loaded && state == State::InGame && World().known &&
+            Send(proto::ResourcePacksReadyForValidationPacket{}))
+            validatedResourcePacks = loaded;
     }
 
     bool BedrockSession::SendRequestChunkRadius() {
@@ -1380,8 +1421,10 @@ namespace perlin {
     }
 
     bool BedrockSession::SendSetLocalPlayerAsInitialized() {
-        if (runtimeId == 0)
+        if (state != State::InGame || runtimeId == 0 || dimAckPending)
             return false;
+        if (initializedSent)
+            return true;
         proto::SetLocalPlayerAsInitializedPacket p;
         p.runtimeEntityId = runtimeId;
         Log("bedrock", "SetLocalPlayerAsInitialized");
@@ -1391,15 +1434,34 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::SendLoadingScreen(bool start, std::optional<uint32_t> id) {
-        proto::ServerboundLoadingScreenPacket p;
-        p.type = start ? 1 : 2;
-        p.loadingScreenId = id;
-        return Send(p);
+    void BedrockSession::ScheduleLoadingScreenStart(std::optional<uint32_t> id) {
+        pendingLoadingScreenStart.emplace(id);
+    }
+
+    void BedrockSession::FlushLoadingScreenStart() {
+        if (state != State::InGame || !pendingLoadingScreenStart)
+            return;
+        const std::optional<uint32_t> id = *pendingLoadingScreenStart;
+        if (activeLoadingScreen) {
+            if (id)
+                activeLoadingScreen.emplace(id);
+        } else if (Send(proto::ServerboundLoadingScreenPacket{.type = 1, .loadingScreenId = id})) {
+            activeLoadingScreen.emplace(id);
+        } else {
+            return;
+        }
+        pendingLoadingScreenStart.reset();
+    }
+
+    void BedrockSession::FinishLoadingScreen() {
+        if (activeLoadingScreen &&
+            Send(proto::ServerboundLoadingScreenPacket{.type = 2, .loadingScreenId = *activeLoadingScreen}))
+            activeLoadingScreen.reset();
     }
 
     void BedrockSession::BeginTransfer() {
         transferRequested = false;
+        validatedResourcePacks.reset();
         if (transferThread.joinable())
             transferThread.join();
         transferring = true;
@@ -1459,6 +1521,8 @@ namespace perlin {
         haveWorldSpawn = false;
         ResetMovementProtocolState();
         dimAckPending = false;
+        pendingLoadingScreenStart.reset();
+        activeLoadingScreen.reset();
         diagLostLogged = false;
         chunksReceived = 0;
         state = State::Connecting;
@@ -1480,6 +1544,7 @@ namespace perlin {
     void BedrockSession::ResetWorldForDimension() {
         std::lock_guard commitLock(chunkCommitMutex);
         DropFormsForWorldChange();
+        ResetSynchronizedSounds();
         CancelQueuedChunkWork();
         netLevel.Clear();
         chunkLoadOrder.Synchronize(netLevel.IngestGeneration());
@@ -1548,8 +1613,7 @@ namespace perlin {
                 LastAuthTick(), elapsed, settled, current.x, current.y, current.z);
         }
         SendPlayerAction(static_cast<uint32_t>(proto::Action::DimensionChangeAck), 0, 0, 0, 0);
-        if (dimLoadingId)
-            SendLoadingScreen(false, dimLoadingId);
+        FinishLoadingScreen();
     }
 
     bool BedrockSession::SendPlayerAuthInput() {
@@ -1567,6 +1631,7 @@ namespace perlin {
         initializedSent = false;
         waitingForTickingAreas = false;
         authTick = 0;
+        lastSwingTick.reset();
         haveLastAuthPos = false;
         movePacketsSent = 0;
         predictionSyncCountdown = -1;
@@ -1851,7 +1916,7 @@ namespace perlin {
     }
 
     void BedrockSession::QueueServerMotion(ServerMotion motion) {
-        if (motion.poseChanged) {
+        if (motion.poseChanged && !motion.correction) {
             motion.pos[0] = pose.x;
             motion.pos[1] = pose.y;
             motion.pos[2] = pose.z;
@@ -1897,6 +1962,53 @@ namespace perlin {
         std::vector<SoundRequest> out;
         out.swap(soundInbox);
         return out;
+    }
+
+    void BedrockSession::ResetSynchronizedSounds() {
+        std::lock_guard lock(soundMutex);
+        synchronizedSounds.clear();
+    }
+
+    void BedrockSession::TickTrackedActors() {
+        {
+            std::lock_guard lock(soundMutex);
+            for (auto group = synchronizedSounds.begin(); group != synchronizedSounds.end();) {
+                const int64_t uid = group->first;
+                const bool local = haveWorldSpawn && uid == uniqueId;
+                entity::Entity actor;
+                uint64_t soundActor = runtimeId;
+                if (!local)
+                    soundActor = entities.FindUnique(uid, actor) ? actor.runtimeId : 0;
+                auto& queue = group->second;
+                for (auto sound = queue.begin(); sound != queue.end();) {
+                    if (soundActor == 0 || sound->runtimeId != soundActor) {
+                        sound = queue.erase(sound);
+                        continue;
+                    }
+                    const auto& movement = actor.hasQueued && (!actor.lerp.forceCompletion || actor.lerp.steps == 0)
+                                               ? actor.queued
+                                               : actor.lerp;
+                    const glm::dvec3 fromTarget = sound->fireAt - movement.pos;
+                    const glm::dvec3 fromActor = sound->fireAt - actor.pos;
+                    if (movement.steps > 0 && movement.steps > sound->ticks && sound->ticks != 0 &&
+                        glm::dot(fromTarget, fromTarget) <= 0.25 && glm::dot(fromActor, fromActor) > 0.25)
+                        sound->ticks = movement.steps + 1;
+                    if (sound->ticks > 0) {
+                        --sound->ticks;
+                        ++sound;
+                        continue;
+                    }
+                    if (soundInbox.size() < 256)
+                        soundInbox.push_back(std::move(sound->request));
+                    sound = queue.erase(sound);
+                }
+                if (queue.empty())
+                    group = synchronizedSounds.erase(group);
+                else
+                    ++group;
+            }
+        }
+        entities.TickInterpolation();
     }
 
     void BedrockSession::PushParticle(ParticleEvent event) {
@@ -1950,11 +2062,19 @@ namespace perlin {
     }
 
     bool BedrockSession::SendSettingsCommand(const std::string& command) {
+        if (runtimeId == 0 || state != State::InGame)
+            return false;
         proto::SettingsCommandPacket p;
         p.commandLine = !command.empty() && command[0] == '/' ? command : "/" + command;
         p.suppressOutput = false;
         Log("bedrock", "settings command> {}", command);
         return Send(p);
+    }
+
+    bool BedrockSession::SendGameRuleSetting(std::string_view key, int value, bool boolean) {
+        const std::string name(key == "locatorbar" ? "playerWaypoints" : key);
+        return SendSettingsCommand("/gamerule " + name + " " +
+                                   (boolean ? (value != 0 ? "true" : "false") : std::to_string(value)));
     }
 
     bool BedrockSession::SendSkinUpdate() {
@@ -2010,6 +2130,12 @@ namespace perlin {
         pose.pitch = pitch;
         pose.headYaw = yaw;
         pose.known = true;
+    }
+
+    void BedrockSession::SetCorrectedPose(float x, float y, float z, float yaw, bool onGround) {
+        SetPose(x, y, z, yaw, pose.pitch);
+        pose.onGround = onGround;
+        haveLastAuthPos = false;
     }
 
     void BedrockSession::RequestRespawn() {
@@ -2265,9 +2391,18 @@ namespace perlin {
                 const int bx = static_cast<int>(x->number), by = static_cast<int>(y->number),
                           bz = static_cast<int>(z->number);
                 if (!context || ((bx >> 4) == context->order.x && (bz >> 4) == context->order.z &&
-                                 chunkLoadOrder.MayWriteSection(context->order, by >> 4) &&
-                                 !HasNewerChunkBlockEntity(*context, bx, by, bz)))
+                                 chunkLoadOrder.MayWriteSection(context->order, by >> 4))) {
+                    if (context) {
+                        if (const auto* update = NewerChunkBlockEntity(*context, bx, by, bz)) {
+                            const auto* id = nbt.Find("id");
+                            json::Value data = *update;
+                            if (id)
+                                data.Set("id", *id);
+                            nbt = std::move(data);
+                        }
+                    }
                     blockEntities.Set(bx, by, bz, nbt);
+                }
             }
             at += used;
         }
@@ -2362,7 +2497,17 @@ namespace perlin {
         const uint64_t generation = ReceivedChunkGeneration(netLevel);
         {
             std::lock_guard commitLock(chunkCommitMutex);
-            if (generation != netLevel.IngestGeneration() || pkt.dimension != dimensionId)
+            if (generation != netLevel.IngestGeneration())
+                return;
+            if (!std::ranges::all_of(pkt.entries, [&](const SubChunkEntryEntry& entry) {
+                    return ValidSubChunkEntry(entry, pkt.cacheEnabled);
+                })) {
+                lastError = "Invalid subchunk response";
+                SetDisconnectInfo(static_cast<int>(proto::DisconnectFailReason::BadPacket), lastError, false);
+                state = State::Failed;
+                return;
+            }
+            if (pkt.dimension != dimensionId)
                 return;
             chunkLoadOrder.Synchronize(generation);
         }
@@ -2907,10 +3052,10 @@ namespace perlin {
         }
     }
 
-    void BedrockSession::RecordChunkBlockEntityUpdate(int x, int y, int z) {
+    void BedrockSession::RecordChunkBlockEntityUpdate(int x, int y, int z, const json::Value& data) {
         if (auto changes = ActiveChunkChanges(x, y, z)) {
             const uint16_t cell = static_cast<uint16_t>(((y & 15) * 16 + (z & 15)) * 16 + (x & 15));
-            changes->sections[y >> 4].blockEntities[cell] = chunkLoadOrder.NextEditRevision();
+            changes->sections[y >> 4].blockEntities[cell] = {chunkLoadOrder.NextEditRevision(), data};
         }
     }
 
@@ -2931,15 +3076,18 @@ namespace perlin {
         }
     }
 
-    bool BedrockSession::HasNewerChunkBlockEntity(const ChunkLoadContext& context, int x, int y, int z) const {
+    const json::Value* BedrockSession::NewerChunkBlockEntity(const ChunkLoadContext& context,
+                                                            int x, int y, int z) const {
         if (!context.changes)
-            return false;
+            return nullptr;
         const auto section = context.changes->sections.find(y >> 4);
         if (section == context.changes->sections.end())
-            return false;
+            return nullptr;
         const uint16_t cell = static_cast<uint16_t>(((y & 15) * 16 + (z & 15)) * 16 + (x & 15));
         const auto change = section->second.blockEntities.find(cell);
-        return change != section->second.blockEntities.end() && change->second > context.order.revision;
+        return change != section->second.blockEntities.end() && change->second.revision > context.order.revision
+                   ? &change->second.data
+                   : nullptr;
     }
 
     void BedrockSession::QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool far) {

@@ -689,6 +689,8 @@ namespace perlin::interaction {
                 StopHeldItemUse();
             if (live)
                 live->SetUseOffhand(false);
+            if (live && levelRenderer)
+                live->SendMouseOverEntity(0, nullptr);
             aimHit = AimHit{};
             heldBuild.Stop();
             if (live)
@@ -703,6 +705,11 @@ namespace perlin::interaction {
         if (levelRenderer)
             UpdateTechnicalBlocks(held, creative, live);
         UpdateAim(f, spectator, creative);
+        if (live && levelRenderer) {
+            const float point[3] = {static_cast<float>(aimHit.point.x), static_cast<float>(aimHit.point.y),
+                                    static_cast<float>(aimHit.point.z)};
+            live->SendMouseOverEntity(aimHit.kind == AimHit::Kind::Entity ? aimHit.entity : 0, point);
+        }
         ApplyTouchActions();
         if (live && live->TakeBlockNamesLearned()) {
             MesherInvalidateCaches();

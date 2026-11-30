@@ -1065,13 +1065,14 @@ class Bridge:
                 pass
             elif old_to_current:
                 lines += ["b.payload.reset();"]
+                success = f"b.result == {self.ns(tg)}::SubChunkEntryEntryResult::Success"
                 if cached:
-                    lines += ["if (a.payload) b.payload = *a.payload;"]
+                    lines += [f"if (a.payload && (!a.payload->empty() || {success})) b.payload = *a.payload;"]
                 else:
-                    lines += ["b.payload = a.payload;"]
+                    lines += [f"if (!a.payload.empty() || {success}) b.payload = a.payload;"]
                 lines += ["b.blobId.reset();"]
                 if cached:
-                    lines += ["b.blobId = a.blobId;"]
+                    lines += [f"if (a.blobId != 0 || {success}) b.blobId = a.blobId;"]
             else:
                 if cached:
                     lines += ["b.payload.reset();",

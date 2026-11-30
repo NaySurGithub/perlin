@@ -482,6 +482,51 @@ namespace perlin::selftest {
                     "a new connection does not inherit the old movement queues");
         }
         {
+            BedrockSession session;
+            session.BeginReplayMode("local-player-initialized", 0, kBedrockProtocol);
+            std::vector<std::vector<uint8_t>> sent;
+            constexpr uint32_t id = proto::SetLocalPlayerAsInitializedPacket::kId;
+            const std::vector<uint8_t> localRuntimeId{0x87, 0x81, 0x80, 0x80, 0x10};
+            session.SetSentTap([&](uint32_t packetId, const std::vector<uint8_t>& body) {
+                if (packetId == id)
+                    sent.push_back(body);
+            });
+            session.InjectIncoming(id, localRuntimeId);
+            session.Update();
+            t.Check(sent.empty() && !session.Initialized(), "inbound initialization does not activate a local player");
+
+            proto::StartGamePacket start;
+            start.runtimeEntityId = UINT64_C(0x100000087);
+            start.playerPosition = {0, 64, 0};
+            Inject(session, start);
+            Inject(session, proto::PlayStatusPacket{.status = proto::PlayStatusPacketStatus::PlayerSpawn});
+            Inject(session, proto::TickingAreasLoadStatusPacket{.preload = true});
+            for (int x = -1; x <= 1; ++x)
+                for (int z = -1; z <= 1; ++z)
+                    MovementProtocolTestAccess::SettleColumn(session, x, z);
+            session.Update();
+            t.Check(sent.empty() && !session.Initialized(), "local initialization waits for ticking-area preload");
+
+            Inject(session, proto::TickingAreasLoadStatusPacket{.preload = false});
+            proto::ChangeDimensionPacket dimension;
+            dimension.dimension = 1;
+            dimension.position = {0, 64, 0};
+            Inject(session, dimension);
+            for (int x = -1; x <= 1; ++x)
+                for (int z = -1; z <= 1; ++z)
+                    MovementProtocolTestAccess::SettleColumn(session, x, z);
+            session.Update();
+            t.Check(sent.empty() && !session.Initialized() && !session.DimensionChanging(),
+                    "the loading poll completes a dimension change before sending local initialization");
+            session.Update();
+            t.Check(session.Initialized() && sent.size() == 1 && sent.front() == localRuntimeId,
+                    "the first eligible poll sends the encoded local runtime ID");
+            session.Update();
+            t.Check(MovementProtocolTestAccess::SendInitialized(session) && sent.size() == 1,
+                    "successful local initialization is sent once");
+            session.SetSentTap({});
+        }
+        {
             Rig rig;
             rig.afterAttempt = [&] {
                 MovementProtocolTestAccess::Reset(rig.session);
@@ -553,40 +598,128 @@ namespace perlin::selftest {
                     "ChangeDimension cannot inject a position beyond Perlin's simulation envelope");
         }
         {
+            using Loading = proto::ServerboundLoadingScreenPacket;
+            using Bytes = std::vector<uint8_t>;
+            const Bytes startWithoutId{2, 0};
+            const Bytes endWithoutId{4, 0};
+            const Bytes startWithZero{2, 1, 0, 0, 0, 0};
+            const Bytes endWithZero{4, 1, 0, 0, 0, 0};
+            const Bytes startWithId{2, 1, 0x78, 0x56, 0x34, 0x12};
+
             Rig rig;
-            std::vector<proto::ServerboundLoadingScreenPacket> screens;
+            std::vector<Bytes> screens;
             int acknowledgements = 0;
-            rig.session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
-                net::ReadStream stream(bytes.data(), bytes.size());
-                if (id == proto::ServerboundLoadingScreenPacket::kId) {
-                    proto::ServerboundLoadingScreenPacket packet;
-                    if (proto::Read(stream, packet) && stream.remaining() == 0)
-                        screens.push_back(packet);
+            rig.session.SetSentTap([&](uint32_t id, const Bytes& bytes) {
+                if (id == Loading::kId) {
+                    screens.push_back(bytes);
                 } else if (id == proto::PlayerActionPacket::kId) {
                     proto::PlayerActionPacket packet;
+                    net::ReadStream stream(bytes.data(), bytes.size());
                     if (proto::Read(stream, packet) && stream.remaining() == 0 &&
                         packet.action == proto::Action::DimensionChangeAck)
                         ++acknowledgements;
                 }
             });
+            rig.session.InjectIncoming(Loading::kId, startWithZero);
+            rig.session.InjectIncoming(Loading::kId, endWithZero);
+            rig.session.Update();
+            t.Check(screens.empty() && !rig.session.DimensionChanging(),
+                    "ServerboundLoadingScreen has no client receive effect or reply");
+
             proto::ChangeDimensionPacket dimension;
             dimension.dimension = 1;
             Inject(rig.session, dimension);
+            rig.session.Update();
+            t.Check(screens == std::vector<Bytes>{startWithoutId} && acknowledgements == 0,
+                    "a living local player starts dimension loading even without a supplied ID");
             MovementProtocolTestAccess::FinishDimensionChange(rig.session);
-            t.Check(screens.empty() && acknowledgements == 1,
-                    "ChangeDimension without a loading screen still acknowledges the dimension change");
+            rig.session.Update();
+            t.Check(screens == std::vector<Bytes>{startWithoutId, endWithoutId} && acknowledgements == 1,
+                    "completing loading closes the no-ID screen once and acknowledges the dimension");
 
             dimension.dimension = 2;
             dimension.loadingScreenId = 0;
             Inject(rig.session, dimension);
+            rig.session.Update();
             MovementProtocolTestAccess::FinishDimensionChange(rig.session);
-            t.Check(screens.size() == 2 && screens[0].type == 1 && screens[1].type == 2 &&
-                        screens[0].loadingScreenId == 0 && screens[1].loadingScreenId == 0 &&
+            t.Check(screens == std::vector<Bytes>{startWithoutId, endWithoutId, startWithZero, endWithZero} &&
                         acknowledgements == 2,
-                    "ChangeDimension reports both loading screen events with the supplied ID, even zero");
+                    "dimension loading echoes zero as a present ID and encodes both actions");
+
+            screens.clear();
+            dimension.dimension = 0;
+            Inject(rig.session, dimension);
+            dimension.loadingScreenId = 0x12345678;
+            dimension.dimension = 2;
+            Inject(rig.session, dimension);
+            rig.session.Update();
+            dimension.loadingScreenId = 0;
+            dimension.dimension = 1;
+            Inject(rig.session, dimension);
+            rig.session.Update();
+            dimension.loadingScreenId.reset();
+            dimension.dimension = 0;
+            Inject(rig.session, dimension);
+            rig.session.Update();
+            MovementProtocolTestAccess::FinishDimensionChange(rig.session);
+            t.Check(screens == std::vector<Bytes>{startWithId, endWithZero} && acknowledgements == 3,
+                    "a poll coalesces pending starts and an active screen retains the last present ID");
+
+            screens.clear();
+            proto::UpdateAttributesPacket attributes;
+            attributes.runtimeEntityId = 7;
+            attributes.attributes.push_back({.min = 0, .max = 20, .current = 0, .name = "minecraft:health"});
+            Inject(rig.session, attributes);
+            dimension.loadingScreenId = 0x12345678;
+            dimension.dimension = 2;
+            Inject(rig.session, dimension);
+            rig.session.Update();
+            MovementProtocolTestAccess::FinishDimensionChange(rig.session);
+            t.Check(screens.empty() && acknowledgements == 4,
+                    "a dead player's dimension change acknowledges without sending loading-screen events");
+        }
+        {
+            BedrockSession session;
+            session.BeginReplayMode("initial-loading", 0, kBedrockProtocol);
+            std::vector<std::vector<uint8_t>> screens;
+            int initialized = 0;
+            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+                if (id == proto::ServerboundLoadingScreenPacket::kId)
+                    screens.push_back(bytes);
+                if (id == proto::SetLocalPlayerAsInitializedPacket::kId)
+                    ++initialized;
+            });
+            proto::StartGamePacket start;
+            start.runtimeEntityId = 7;
+            start.playerPosition = {0, 64, 0};
+            Inject(session, start);
+            session.Update();
+            t.Check(screens == std::vector<std::vector<uint8_t>>{{2, 0}} && initialized == 0,
+                    "joining a world opens one loading screen without an ID when the local player is created");
+            Inject(session, proto::TickingAreasLoadStatusPacket{.preload = true});
+            Inject(session, proto::PlayStatusPacket{.status = proto::PlayStatusPacketStatus::PlayerSpawn});
+            for (int x = -1; x <= 1; ++x)
+                for (int z = -1; z <= 1; ++z)
+                    MovementProtocolTestAccess::SettleColumn(session, x, z);
+            session.Update();
+            t.Check(screens.size() == 1 && initialized == 0,
+                    "initial loading keeps the screen active during ticking-area preload");
+            Inject(session, proto::TickingAreasLoadStatusPacket{.preload = false});
+            session.Update();
+            session.Update();
+            t.Check(screens == std::vector<std::vector<uint8_t>>{{2, 0}, {4, 0}} && initialized == 1,
+                    "initial loading closes its no-ID screen once after spawn, terrain and ticking areas");
         }
         {
             Rig rig;
+            int replies = 0;
+            rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            LocalPlayer player;
+            physics::State initial;
+            initial.x = 0;
+            initial.y = 64;
+            MovementProtocolTestAccess::Place(player, initial);
+
             proto::CorrectPlayerMovePredictionPacket correction;
             correction.predictionType = proto::CorrectPlayerMovePredictionPacketPredictionType::Player;
             correction.position = {150000, 20000, -150000};
@@ -598,26 +731,59 @@ namespace perlin::selftest {
                     "tick zero is ineligible for player prediction correction");
             correction.tick = 1;
             Inject(rig.session, correction);
-            t.Check(rig.session.GetPose().x == 150000 && rig.session.CorrectionCount() == 1 &&
-                        rig.session.TakeServerMotion(motion) && motion.correction &&
-                        motion.pos[1] == 20000 - kPlayerEyeHeight && motion.velocity[2] == 0.5f,
-                    "nonzero distant player corrections retain the existing replay/fallback path");
+            const bool withoutHistory = rig.session.TakeServerMotion(motion);
+            t.Check(withoutHistory && motion.correction && motion.pos[1] == 20000 - kPlayerEyeHeight &&
+                        motion.velocity[2] == 0.5f && rig.session.GetPose().x == 0,
+                    "decoding a correction preserves its coordinates without repositioning the player");
+            if (withoutHistory)
+                MovementProtocolTestAccess::ApplyCorrection(player, rig.session, motion);
+            t.Check(player.State().x == 0 && rig.session.GetPose().x == 0,
+                    "a correction before prediction starts leaves both positions unchanged");
+
+            MovementProtocolTestAccess::AttributeFrame(player, rig.session, 2, {}, 0);
+            Inject(rig.session, correction);
+            if (rig.session.TakeServerMotion(motion))
+                MovementProtocolTestAccess::ApplyCorrection(player, rig.session, motion);
+            t.Check(player.State().x == 0 && rig.session.GetPose().x == 0 &&
+                        player.PredictionHistorySize() == 1,
+                    "expired corrections preserve player position and newer history");
+
+            correction.tick = 2;
+            Inject(rig.session, correction);
+            if (rig.session.TakeServerMotion(motion))
+                MovementProtocolTestAccess::ApplyCorrection(player, rig.session, motion);
+            t.Check(player.State().x == 150000 && player.State().z == -150000 &&
+                        player.State().vz == 0.5f && rig.session.GetPose().x == 150000,
+                    "a correction for a retained tick updates the movement simulation and public pose");
             correction.position.x = movement::kPositionLimit;
             Inject(rig.session, correction);
-            t.Check(rig.session.CorrectionCount() == 1 && !rig.session.TakeServerMotion(motion),
+            t.Check(!rig.session.TakeServerMotion(motion),
                     "player corrections respect Perlin's finite simulation envelope");
+
             correction.predictionType = proto::CorrectPlayerMovePredictionPacketPredictionType::Vehicle;
             correction.position.x = -150000;
+            BedrockSession::VehicleCorrection vehicle;
+            Inject(rig.session, correction);
+            t.Check(!rig.session.TakeVehicleCorrection(vehicle), "vehicle correction requires an active prediction");
+            rig.session.SetPredictedVehicle(42);
             correction.tick = 0;
             Inject(rig.session, correction);
-            BedrockSession::VehicleCorrection vehicle;
             t.Check(!rig.session.TakeVehicleCorrection(vehicle),
                     "tick zero is also ineligible for vehicle prediction correction");
             correction.tick = 2;
             Inject(rig.session, correction);
-            t.Check(rig.session.TakeVehicleCorrection(vehicle) && vehicle.pos[0] == -150000 &&
-                        vehicle.pos[1] == 20000,
-                    "vehicle correction keeps its own position convention at distant coordinates");
+            t.Check(rig.session.TakeVehicleCorrection(vehicle) && vehicle.vehicleRuntimeId == 42 &&
+                        vehicle.pos[0] == -150000 && vehicle.pos[1] == 20000,
+                    "vehicle correction retains the predicted actor and its unshifted position");
+            Inject(rig.session, correction);
+            rig.session.SetPredictedVehicle(43);
+            MovementProtocolTestAccess::VehiclePrediction(player, 43, correction.tick);
+            t.Check(MovementProtocolTestAccess::ApplyVehicleCorrections(player, rig.session) == 0,
+                    "a correction queued for the previous vehicle cannot move the current vehicle");
+            Inject(rig.session, correction);
+            t.Check(MovementProtocolTestAccess::ApplyVehicleCorrections(player, rig.session) == -150000,
+                    "a correction for the current vehicle reaches its retained tick");
+            t.Check(replies == 0, "receiving and applying corrections sends no immediate packet");
         }
         {
             Rig rig(2193);

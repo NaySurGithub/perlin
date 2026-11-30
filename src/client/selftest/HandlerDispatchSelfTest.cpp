@@ -26,6 +26,127 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void UpdateEquipmentInventory() {
+        using namespace perlin;
+        BedrockSession session;
+        unsigned replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        proto::UpdateEquipmentPacket equipment;
+        equipment.windowId = static_cast<proto::WindowID>(9);
+        equipment.windowType = proto::WindowType::Horse;
+        equipment.size = 2;
+        equipment.entityId = -39;
+        equipment.inventory.bytes = {
+            10, 0, 9, 5, 's', 'l', 'o', 't', 's', 10, 2,
+            3, 10, 's', 'l', 'o', 't', 'N', 'u', 'm', 'b', 'e', 'r', 0,
+            9, 13, 'a', 'c', 'c', 'e', 'p', 't', 'e', 'd', 'I', 't', 'e', 'm', 's', 10, 2,
+            10, 8, 's', 'l', 'o', 't', 'I', 't', 'e', 'm',
+            8, 4, 'N', 'a', 'm', 'e', 15, 'm', 'i', 'n', 'e', 'c', 'r', 'a', 'f', 't', ':', 's', 't', 'i', 'c', 'k',
+            0, 0, 0, 0,
+        };
+        Inject(session, equipment);
+        Check(!session.TakeHorseOpened(), "equipment cannot open a window without an active local player");
+        session.BeginReplayMode("mount-equipment", 7, kBedrockProtocol);
+        Inject(session, equipment);
+        Check(!session.TakeHorseOpened(), "equipment cannot open a window for a missing unique actor ID");
+
+        proto::AddEntityPacket horse;
+        horse.uniqueId = equipment.entityId;
+        horse.runtimeId = 44;
+        horse.entityType = "minecraft:horse";
+        Inject(session, horse);
+        Inject(session, equipment);
+        const auto view = session.GetInventory();
+        Check(session.TakeHorseOpened() && view.horseOpen && view.horseEntity == 44 && replies == 0,
+              "equipment opens the native mount window for the resolved runtime actor without replying");
+        Check(!session.TakeHorseOpened(), "the window event is consumed once by the inventory screen");
+
+        proto::ItemRegistryPacket registry;
+        auto& stick = registry.itemstates.emplace_back();
+        stick.name = "minecraft:stick";
+        stick.runtimeId = 5;
+        auto& saddle = registry.itemstates.emplace_back();
+        saddle.name = "minecraft:saddle";
+        saddle.runtimeId = 6;
+        Inject(session, registry);
+        proto::InventoryContentPacket inventory;
+        inventory.windowId = proto::WindowIDVarint::Inventory;
+        for (int id : {5, 6}) {
+            auto& item = inventory.input.emplace_back();
+            item.networkId = static_cast<int16_t>(id);
+            item.count = 1;
+            item.hasStackId = true;
+            item.stackId = id;
+            item.extra = proto::ItemExtraDataWithoutBlockingTick{};
+        }
+        Inject(session, inventory);
+        session.InvHotbarKey(BedrockSession::kInvHorse0, 1);
+        Check(replies == 0 && session.GetInventory().horse[0].Empty(),
+              "the advertised slot rejects an item outside the named equipment list");
+        session.InvHotbarKey(BedrockSession::kInvHorse0, 0);
+        Check(replies == 1 && session.GetInventory().horse[0].name == "minecraft:stick",
+              "the advertised slot accepts the named item through normal inventory input");
+        session.SetSentTap({});
+    }
+
+    void PlayerSkinUpdate() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("player-skin", 7, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        proto::PlayerSkinPacket update;
+        update.uuid.bytes[0] = 1;
+        update.skin.skinId = "new-skin";
+        update.skin.skinData = {1, 1, {255, 0, 0, 255}};
+        update.skin.skinResourcePack = R"({"geometry":{"default":"geometry.custom"}})";
+        update.skin.geometryData = R"({"minecraft:geometry":[{"description":{"identifier":"geometry.custom"}}]})";
+
+        const std::string uuid = handlers::UuidKey(update.uuid);
+        session.Entities().AddPlayer(8, 42, uuid, "Alex", {}, 0, 0, 0, 0, "");
+        Inject(session, update);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && !actor.skin && session.PlayerList().empty(),
+              "skin updates require a UUID already present in the player list");
+
+        proto::PlayerListPacket players;
+        proto::PlayerRecord& player = players.records.emplace_back();
+        player.type = proto::PlayerRecordType::Add;
+        player.uuid = update.uuid;
+        player.entityUniqueId = 42;
+        player.username = "Alex";
+        player.skinData.skinId = "old-skin";
+        Inject(session, players);
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "old-skin",
+              "skin fixture establishes an existing roster entry and rendered actor");
+
+        update.skin.geometryData = R"({"minecraft:geometry":[{"description":{"identifier":"geometry.other"}}]})";
+        Inject(session, update);
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "old-skin",
+              "a custom skin with a missing default geometry keeps the previous skin");
+
+        update.skin.geometryData = R"({"minecraft:geometry":[{"description":{"identifier":"geometry.custom"}}]})";
+        Inject(session, update);
+        const auto roster = session.PlayerList();
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "new-skin" &&
+                  roster.size() == 1 && roster[0].skin == actor.skin,
+              "matching modern geometry updates both the roster and the live actor");
+
+        update.skin.skinId = "legacy-skin";
+        update.skin.geometryData = R"({"geometry.custom":{}})";
+        Inject(session, update);
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "legacy-skin",
+              "a matching legacy geometry key also permits the skin update");
+
+        update.skin.skinId = "classic-skin";
+        update.skin.skinResourcePack = R"({"geometry":{"default":"geometry.humanoid.customSlim"}})";
+        update.skin.geometryData.clear();
+        Inject(session, update);
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "classic-skin" &&
+                  replies == 0,
+              "built-in classic geometry can use an empty definition and sends no reply");
+    }
+
     void AddPlayerSpawn() {
         using namespace perlin;
         BedrockSession session;
@@ -147,6 +268,52 @@ namespace {
                   !actor.Has(entity::flag::Riding) && session.RidingUid() == 0 && !session.RidingAsDriver() &&
                   replies == 0,
               "removing a vehicle dismounts each rider and sends no reply");
+        session.SetSentTap({});
+    }
+
+    void LiveAttributeLimits() {
+        using namespace perlin;
+        BedrockSession session;
+        proto::PlayerAttributesEntry health;
+        health.name = "minecraft:health";
+        health.min = 2;
+        health.max = 20;
+        health.current = 18;
+        health.defaultMax = 20;
+        health.default_ = 20;
+        health.modifiers.push_back(proto::PlayerAttributesEntryModifiersEntry{.amount = 6, .operation = 3});
+        proto::UpdateAttributesPacket packet;
+        packet.runtimeEntityId = 7;
+        packet.attributes = {health};
+        Inject(session, packet);
+        Check(!session.GetVitals().known, "UpdateAttributes waits for the local actor before updating vitals");
+
+        session.BeginReplayMode("live-attribute-limits", 7, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        Inject(session, packet);
+        Check(session.GetVitals().known && session.GetVitals().health == 6,
+              "UpdateAttributes applies a maximum modifier to local health");
+
+        session.Entities().AddEntity(8, 80, "minecraft:pig", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        packet.runtimeEntityId = 8;
+        Inject(session, packet);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.health == 6 && actor.attributes.contains(health.name) &&
+                  actor.attributes.at(health.name).value == 6,
+              "UpdateAttributes applies the same bound to a remote mob’s health and attribute store");
+
+        packet.attributes.front().modifiers.clear();
+        packet.attributes.front().current = 1;
+        Inject(session, packet);
+        Check(session.Entities().Find(8, actor) && actor.health == 2,
+              "UpdateAttributes applies the transmitted minimum to remote health");
+
+        session.Entities().AddItem(9, 90, {}, "minecraft:stick", 1, 0, 0, false);
+        packet.runtimeEntityId = 9;
+        Inject(session, packet);
+        Check(session.Entities().Find(9, actor) && actor.attributes.empty() && replies == 0,
+              "UpdateAttributes ignores dropped items and sends no reply");
         session.SetSentTap({});
     }
 
@@ -488,6 +655,43 @@ namespace {
         session.SetSentTap({});
     }
 
+    void TextureShift() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("texture-shift", 7, kBedrockProtocol);
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.playerPosition = {0, 64, 0};
+        Inject(session, start);
+        session.InjectIncoming(proto::OnScreenTextureAnimationPacket::kId, {31, 0, 0, 0});
+        const auto before = session.CurrentScreenTextureAnimation();
+        Check(session.World().known && before && before->effect == 31, "texture shift starts with an active world and overlay");
+
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        const auto worldSerial = session.WorldSerial();
+        const std::vector<uint8_t> original{1, 4, 't', 'e', 's', 't', 1, 'a', 1, 'b', 2, 1, 'a', 1, 'b',
+                                            0x80, 1, 0xac, 2, 1};
+        for (uint8_t action : {1, 2, 3, 4}) {
+            auto body = original;
+            body.front() = action;
+            proto::ClientboundTextureShiftPacket decoded;
+            net::ReadStream wire(body.data(), body.size());
+            Check(proto::Read(wire, decoded) && wire.remaining() == 0 && static_cast<uint8_t>(decoded.action) == action &&
+                      decoded.collectionName == "test" && decoded.fromStep == "a" && decoded.toStep == "b" &&
+                      decoded.allSteps == std::vector<std::string>{"a", "b"} && decoded.currentLengthTicks == 128 &&
+                      decoded.totalLengthTicks == 300 && decoded.enabled,
+                  "texture shift reads the literal operation, names, steps, durations and enabled flag");
+            session.InjectIncoming(proto::ClientboundTextureShiftPacket::kId, body);
+        }
+        const auto after = session.CurrentScreenTextureAnimation();
+        Check(before && after && before->effect == after->effect && before->progress == after->progress &&
+                  session.GetState() == BedrockSession::State::InGame && session.WorldSerial() == worldSerial &&
+                  replies == 0,
+              "retail texture shift leaves the active world and overlay unchanged and emits no reply");
+        session.SetSentTap({});
+    }
+
     void PacketViolationWarning() {
         using namespace perlin;
         BedrockSession session;
@@ -756,6 +960,77 @@ namespace {
         }
     }
 
+    void AnimateActorActions() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("animate-actor", 7, kBedrockProtocol);
+        MovementProtocolTestAccess::Initialize(session);
+        session.SetPose(1, 64, 2, 0, 0);
+        session.Entities().AddPlayer(8, 18, "peer", "Peer", {3, 64, 4}, 0, 0, 0, 0, "");
+        session.Entities().SetSleeping(8, true);
+        session.Entities().SetSleeping(8, true, true);
+
+        proto::AnimatePacket animate;
+        animate.runtimeEntityId = 8;
+        animate.actionId = proto::AnimatePacketActionId::SwingArm;
+        animate.hand = 1;
+        Inject(session, animate);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.swingSerial == 0,
+              "the offhand packet does not start the remote actor's ordinary arm swing");
+        animate.hand = 0;
+        Inject(session, animate);
+        Check(session.Entities().Find(8, actor) && actor.swingSerial == 1,
+              "a main hand animation starts one swing for the known actor");
+        animate.actionId = proto::AnimatePacketActionId::WakeUp;
+        Inject(session, animate);
+        Check(session.Entities().Find(8, actor) && !actor.sleeping,
+              "WakeUp ends both tracked sources of the remote player's sleeping presentation");
+
+        animate.actionId = proto::AnimatePacketActionId::CriticalHit;
+        animate.runtimeEntityId = 99;
+        animate.data = 4.75f;
+        Inject(session, animate);
+        Check(session.TakeParticles().empty(), "Animate for an unknown runtime actor cannot emit particles");
+        animate.runtimeEntityId = 8;
+        Inject(session, animate);
+        animate.runtimeEntityId = 7;
+        animate.actionId = proto::AnimatePacketActionId::MagicCriticalHit;
+        animate.data = 3.0f;
+        Inject(session, animate);
+        const auto particles = session.TakeParticles();
+        Check(particles.size() == 2 && particles.front().name == "minecraft:critical_hit_emitter" &&
+                  particles.front().molang == "{\"variable.particle_count\":4}" &&
+                  particles.back().name == "minecraft:magic_critical_hit_emitter" &&
+                  particles.back().molang == "{\"variable.particle_count\":3}" && particles.back().x == 1,
+              "critical effects distinguish actions, integer particle counts and the local actor");
+
+        std::vector<proto::AnimatePacket> swings;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+            if (id != proto::AnimatePacket::kId)
+                return;
+            net::ReadStream stream(bytes.data(), bytes.size());
+            proto::AnimatePacket swing;
+            if (proto::Read(stream, swing))
+                swings.push_back(std::move(swing));
+        });
+        Check(session.SendSwingArm("mine"), "an active actor sends its initial swing");
+        for (int age = 0; age < 3; ++age) {
+            Check(session.SendPlayerAuthInput(), "the local simulation advances an input tick");
+            Check(!session.SendSwingArm("mine"), "the active swing suppresses retriggering before halfway");
+        }
+        Check(session.SendPlayerAuthInput() && session.SendSwingArm("attack"),
+              "the local actor can swing again at half its base duration");
+        Check(swings.size() == 2 && swings.front().runtimeEntityId == 7 && swings.front().hand == 0 &&
+                  swings.front().data == 0 && swings.front().swingSource == "mine" &&
+                  swings.back().swingSource == "attack",
+              "outgoing animations use the local runtime ID, hand and original cause");
+        session.SetSentTap({});
+
+        session.BeginReplayMode("animate-before-player", 0, kBedrockProtocol);
+        Check(!session.SendSwingArm("attack"), "local swing submission requires an active actor");
+    }
+
     struct InventoryRig {
         perlin::BedrockSession session;
         std::vector<perlin::proto::ItemStackRequest> requests;
@@ -789,6 +1064,14 @@ namespace {
             perlin::proto::ContainerOpenPacket packet;
             packet.windowId = static_cast<perlin::proto::WindowID>(1);
             packet.windowType = type;
+            if (type == perlin::proto::WindowType::Horse) {
+                perlin::proto::AddEntityPacket horse;
+                horse.runtimeId = 2;
+                horse.uniqueId = 12;
+                horse.entityType = "minecraft:horse";
+                Inject(session, horse);
+                packet.runtimeEntityId = horse.uniqueId;
+            }
             Inject(session, packet);
         }
 
@@ -846,9 +1129,172 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    UpdateEquipmentInventory();
+    LiveAttributeLimits();
     AddPlayerSpawn();
+    PlayerSkinUpdate();
     RemoveActorRiders();
     MoveActorDelta();
+    AnimateActorActions();
+    {
+        BedrockSession session;
+        session.BeginReplayMode("inventory-content", 0, kBedrockProtocol);
+        proto::InventoryContentPacket content;
+        proto::ItemV4 item;
+        item.networkId = 5;
+        item.count = 3;
+        content.windowId = proto::WindowIDVarint::Inventory;
+        content.input = {item};
+        Inject(session, content);
+        Check(session.GetInventory().hotbar[0].Empty(), "InventoryContent waits for a local player");
+
+        session.BeginReplayMode("inventory-content", 7, kBedrockProtocol);
+        content.windowId = static_cast<proto::WindowIDVarint>(4);
+        Inject(session, content);
+        Check(session.GetInventory().hotbar[0].Empty(), "an unopened window cannot populate the player hotbar");
+
+        content.windowId = proto::WindowIDVarint::Armor;
+        content.container = proto::FullContainerName{};
+        content.container.containerId = proto::ContainerSlotType::Offhand;
+        content.input = {{}, {}, {}, {}, item};
+        Inject(session, content);
+        Check(session.GetInventory().bodyArmor.count == 3 && session.GetInventory().offhand.Empty(),
+              "armor content addresses the fifth body slot through its window despite the container hint");
+        content.input.back() = {};
+        Inject(session, content);
+        Check(session.GetInventory().bodyArmor.Empty(), "an empty body stack clears the fifth armor slot");
+
+        content.windowId = proto::WindowIDVarint::Ui;
+        content.container.containerId = proto::ContainerSlotType::Cursor;
+        content.input = {item};
+        Inject(session, content);
+        Check(session.GetInventory().cursor.Empty(), "a partial UI inventory snapshot is ignored");
+        content.input.resize(57);
+        Inject(session, content);
+        Check(session.GetInventory().cursor.count == 3,
+              "the full UI snapshot assigns the cursor from its fixed position");
+    }
+    {
+        constexpr auto dragId = proto::ServerboundCursorItemDragPacket::kId;
+        constexpr auto requestId = proto::ItemStackRequestPacket::kId;
+        for (int protocol : {2193, kBedrockProtocol}) {
+            InventoryRig rig(protocol);
+            auto& session = rig.session;
+            std::vector<std::pair<uint32_t, std::vector<uint8_t>>> sent;
+            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id == dragId || id == requestId)
+                    sent.emplace_back(id, body);
+            });
+            session.SetCursorItemDragging(true);
+            Check(sent.empty(), "a cursor split drag requires a local world");
+
+            proto::StartGamePacket start;
+            start.runtimeEntityId = 7;
+            start.playerPosition = {0, 64, 0};
+            start.serverAuthoritativeInventory = true;
+            Inject(session, start);
+            rig.Store(static_cast<int>(proto::WindowIDVarint::Ui), proto::ContainerSlotType::Cursor, 0, 10, 20);
+            session.InjectIncoming(dragId, {0});
+            Check(sent.empty(), "incoming cursor drag markers have no client effect or reply");
+
+            session.SetCursorItemDragging(true);
+            session.SetCursorItemDragging(true);
+            session.InvSpread({0, 1}, 1);
+            session.SetCursorItemDragging(false);
+            session.SetCursorItemDragging(false);
+            if (protocol == kBedrockProtocol) {
+                Check(sent.size() == 3 && sent[0].first == dragId && sent[0].second == std::vector<uint8_t>{0} &&
+                          sent[1].first == requestId && sent[2].first == dragId &&
+                          sent[2].second == std::vector<uint8_t>{1},
+                      "an inventory spread sends its queued request between literal start and stop bytes");
+                const size_t beforeClose = sent.size();
+                session.SetCursorItemDragging(true);
+                session.CloseInventory();
+                Check(sent.size() >= beforeClose + 2 && sent[beforeClose].first == dragId &&
+                          sent[beforeClose].second == std::vector<uint8_t>{0} && sent.back().first == dragId &&
+                          sent.back().second == std::vector<uint8_t>{1},
+                      "closing the inventory ends a pending cursor split drag");
+            } else {
+                Check(sent.size() == 1 && sent[0].first == requestId,
+                      "a profile without packet 358 sends only the existing inventory request");
+            }
+        }
+    }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("player-list-before-world", 0, kBedrockProtocol);
+        proto::PlayerListPacket list;
+        proto::PlayerRecord record;
+        record.type = proto::PlayerRecordType::Add;
+        record.uuid.bytes[0] = 1;
+        record.entityUniqueId = 18;
+        record.username = "Roster peer";
+        record.skinData.skinId = "peer-skin";
+        record.skinData.skinData.width = 64;
+        record.skinData.skinData.height = 32;
+        record.skinData.skinData.data.assign(64 * 32 * 4, 255);
+        list.records = {record};
+        Inject(session, list);
+        Check(session.PlayerList().empty(), "PlayerList requires the active local actor");
+
+        session.BeginReplayMode("connection-name", 7, kBedrockProtocol);
+        MovementProtocolTestAccess::SetUniqueId(session, 17);
+        Inject(session, list);
+        proto::AddPlayerPacket peer;
+        peer.uuid = record.uuid;
+        peer.runtimeId = 8;
+        peer.uniqueId = record.entityUniqueId;
+        peer.username = "Actor peer";
+        Inject(session, peer);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "peer-skin",
+              "a later actor spawn uses its cached roster skin");
+        list.records.front().username = "Renamed peer";
+        Inject(session, list);
+        const auto entries = session.PlayerList();
+        Check(entries.size() == 1 && entries.front().name == "Renamed peer" && entries.front().uid == 18,
+              "a refreshed UUID updates its one roster entry");
+
+        list.records.front().type = proto::PlayerRecordType::Remove;
+        Inject(session, list);
+        Check(session.PlayerList().empty() && session.Entities().Find(8, actor) && actor.skin &&
+                  actor.skin->skinRgba.size() == 64 * 32 * 4,
+              "PlayerList removal deletes the row and retains the active actor's skin");
+        session.Entities().RemoveRuntime(peer.runtimeId);
+        Inject(session, peer);
+        Check(session.Entities().Find(8, actor) && !actor.skin,
+              "the removed roster skin is unavailable to a replacement actor");
+
+        record.uuid.bytes[0] = 2;
+        record.entityUniqueId = 17;
+        record.username = "Local server name";
+        list.records = {record};
+        Inject(session, list);
+        Check(session.OwnActorName() == "Local server name" && session.PlayerName() == "connection-name",
+              "the local roster entry updates the in-world actor name");
+        session.BeginReplayMode("new-connection", 7, kBedrockProtocol);
+        Check(session.OwnActorName() == "new-connection" && session.PlayerList().empty(),
+              "a new connection clears previous roster state");
+    }
+    {
+        BedrockSession session;
+        unsigned sent = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++sent; });
+        const std::vector<uint8_t> skeleton{0xC4, 0xAC, 0x88, 0x01};
+        session.InjectIncoming(proto::SetLastHurtByPacket::kId, skeleton);
+        Check(!session.GetVitals().lastHurtByType, "SetLastHurtBy waits for a local player");
+        session.BeginReplayMode("last-hurt-by", 7, kBedrockProtocol);
+        const auto before = session.GetVitals();
+        const auto damageEvents = session.HurtCount();
+        session.InjectIncoming(proto::SetLastHurtByPacket::kId, skeleton);
+        Check(session.GetVitals().lastHurtByType == 1116962 &&
+                  session.GetVitals().health == before.health && session.HurtCount() == damageEvents && sent == 0,
+              "SetLastHurtBy remembers the attacker type without applying damage or sending a reply");
+        session.InjectIncoming(proto::SetLastHurtByPacket::kId, {2});
+        Check(session.GetVitals().lastHurtByType == 1, "SetLastHurtBy replaces the last attacker type");
+        session.BeginReplayMode("last-hurt-by-reset", 7, kBedrockProtocol);
+        Check(!session.GetVitals().lastHurtByType, "SetLastHurtBy state is reset for a fresh replay world");
+    }
     {
         BedrockSession session;
         session.BeginReplayMode("change-mob-property", 7, kBedrockProtocol);
@@ -905,6 +1351,7 @@ int HandlerDispatch() {
         nbtField(8, "name");
         wire::WriteString(bytes, "test:variant");
         nbtField(3, "type");
+        const size_t enumType = bytes.size();
         bytes.push_back(6);
         nbtField(9, "enum");
         bytes.insert(bytes.end(), {8, 4});
@@ -914,8 +1361,23 @@ int HandlerDispatch() {
         nbtField(8, "name");
         wire::WriteString(bytes, "test:size");
         nbtField(3, "type");
-        bytes.insert(bytes.end(), {2, 0, 0});
+        bytes.push_back(2);
+        const size_t minTag = bytes.size();
+        nbtField(5, "min");
+        const size_t minValue = bytes.size();
+        bytes.insert(bytes.end(), {0, 0, 0, 0});
+        nbtField(5, "max");
+        bytes.insert(bytes.end(), {0, 0, 0x20, 0x41, 0, 0});
         Inject(session, schema);
+
+        auto invalidType = schema;
+        invalidType.nbt.bytes[enumType] = 8; // An unrecognized property type, still an NBT Int.
+        Inject(session, invalidType);
+        auto invalidBound = schema;
+        invalidBound.nbt.bytes[minTag] = 3;
+        invalidBound.nbt.bytes.erase(invalidBound.nbt.bytes.begin() + minValue + 1,
+                                     invalidBound.nbt.bytes.begin() + minValue + 4);
+        Inject(session, invalidBound);
 
         session.InjectIncoming(id, floatOverride); // The actor has no runtime ID yet.
         proto::AddEntityPacket pig;
@@ -933,6 +1395,10 @@ int HandlerDispatch() {
         pig.uniqueId = 8;
         pig.runtimeId = 9;
         Inject(session, pig);
+        entity::Entity baseline;
+        Check(session.Entities().Find(8, baseline) && baseline.props["test:size"] == 2.5f &&
+                  baseline.propText["test:variant"] == "base" && replies == 0,
+              "invalid schema replacements preserve the valid enum and float schema without a reply");
         session.InjectIncoming(id, enumOverride);
         entity::Entity unrelated;
         Check(session.Entities().FindUnique(-42, actor) && actor.propText["test:variant"] == "alternate" &&
@@ -960,6 +1426,26 @@ int HandlerDispatch() {
     AddItemEntitySpawn();
     AddActorSpawn();
     WorldTemplateUnlock();
+    {
+        BedrockSession session;
+        session.BeginReplayMode("behavior-tree", 7, kBedrockProtocol);
+        session.Entities().AddEntity(8, -8, "minecraft:cow", {3, 64, -9}, 0, 20, 20, 0, 1, 0, 0, 0);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        const std::vector<uint8_t> body{2, '{', '}'};
+        proto::AddBehaviorTreePacket packet;
+        net::ReadStream input(body.data(), body.size());
+        Check(proto::Read(input, packet) && input.remaining() == 0 && packet.behaviortree == "{}",
+              "AddBehaviorTree reads the literal descriptor string");
+        session.InjectIncoming(proto::AddBehaviorTreePacket::kId, body);
+        session.Entities().TickInterpolation();
+        entity::Entity actor;
+        Check(session.GetState() == BedrockSession::State::InGame && session.Entities().Find(8, actor) &&
+                  actor.type == "minecraft:cow" && actor.pos == glm::dvec3(3, 64, -9) &&
+                  session.TakeChat().empty() && session.TakeSounds().empty() && replies == 0,
+              "retail AddBehaviorTree leaves the live actor alone and sends no reply");
+        session.SetSentTap({});
+    }
     {
         BedrockSession session;
         int replies = 0;
@@ -995,6 +1481,7 @@ int HandlerDispatch() {
     NetworkSettingsCompression();
     MotionPredictionHints();
     OnScreenTextureAnimation();
+    TextureShift();
     PacketViolationWarning();
     AbilityLayers();
     {
@@ -1862,12 +2349,13 @@ int HandlerDispatch() {
               "non-finite correction velocity cannot poison local prediction state");
         correction.delta.y = -0.0784f;
         Inject(session, correction);
-        Check(session.GetPose().x == 4 && session.CorrectionCount() == 1 &&
+        Check(session.GetPose().x == 1 && session.CorrectionCount() == 1 &&
                   session.TakeServerMotion(motion) && motion.correction && motion.tick == 12 &&
-                  motion.velocity[1] == -0.0784f,
-              "finite player correction still updates pose and queues velocity replay");
+                  motion.pos[0] == 4 && motion.velocity[1] == -0.0784f,
+              "finite player correction queues position and velocity for tick replay");
 
         correction.predictionType = perlin::proto::CorrectPlayerMovePredictionPacketPredictionType::Vehicle;
+        session.SetPredictedVehicle(8);
         correction.rotation = {0, 90};
         correction.angularVelocity = std::numeric_limits<float>::infinity();
         Inject(session, correction);
@@ -2174,6 +2662,27 @@ int HandlerDispatch() {
         Check(session.ItemCooldownTicks("test:first") == 5,
               "an ignored empty registry does not discard cooldown definitions");
         session.SetSentTap({});
+    }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("debug-info", 7, kBedrockProtocol);
+        session.SetPose(10, 64, -2, 90, 0);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        const std::vector<uint8_t> body{0x53, 4, 't', 'e', 's', 't'};
+        proto::DebugInfoPacket packet;
+        net::ReadStream input(body.data(), body.size());
+        Check(proto::Read(input, packet) && input.remaining() == 0 && packet.playerUniqueId == -42 &&
+                  packet.data == std::vector<uint8_t>{'t', 'e', 's', 't'},
+              "retail DebugInfo fixture has both documented fields");
+        session.InjectIncoming(proto::DebugInfoPacket::kId, body);
+        session.Update();
+        const auto pose = session.GetPose();
+        Check(session.GetState() == BedrockSession::State::InGame &&
+                  pose.x == 10 && pose.y == 64 && pose.z == -2 &&
+                  session.TakeChat().empty() && session.TakeSounds().empty() &&
+                  session.TakeParticles().empty() && replies == 0,
+              "retail DebugInfo leaves the world, visible channels and connection unchanged");
     }
     for (bool hidden : {false, true}) {
         BedrockSession session;

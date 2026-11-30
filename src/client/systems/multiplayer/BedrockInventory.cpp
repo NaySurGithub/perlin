@@ -335,9 +335,25 @@ namespace perlin {
         InvPump();
     }
 
+    void BedrockSession::SetCursorItemDragging(bool dragging) {
+        // The cursor drag packet was added in 26.60 and has no older wire equivalent.
+        if (ServerProtocol() < 2225 || runtimeId == 0 || !World().known)
+            return;
+        {
+            std::lock_guard lock(statusMutex);
+            if (cursorItemDragging == dragging)
+                return;
+            cursorItemDragging = dragging;
+            using State = ServerboundCursorItemDragPacketState;
+            invQueue.emplace_back(dragging ? State::Start : State::Stop);
+        }
+        InvPump();
+    }
+
     void BedrockSession::InvPump() {
         for (;;) {
             ItemStackRequestPacket pkt;
+            std::optional<ServerboundCursorItemDragPacketState> drag;
             bool send = false, close = false;
             {
                 std::lock_guard lock(statusMutex);
@@ -345,15 +361,18 @@ namespace perlin {
                 std::erase_if(invInFlight, [&](const auto& e) {
                     return now - e.second >= std::chrono::milliseconds(1500);
                 });
-                if (invInFlight.size() >= 8)
-                    return;
                 if (invQueue.empty()) {
                     if (!invCloseWanted || !invInFlight.empty())
                         return;
                     invCloseWanted = false;
                     close = true;
+                } else if (const auto* state = std::get_if<ServerboundCursorItemDragPacketState>(&invQueue.front())) {
+                    drag = *state;
+                    invQueue.pop_front();
                 } else {
-                    auto op = std::move(invQueue.front());
+                    if (invInFlight.size() >= 8)
+                        return;
+                    auto op = std::move(std::get<std::function<bool(ItemStackRequest&)>>(invQueue.front()));
                     invQueue.pop_front();
                     ItemStackRequest r;
                     r.requestId = nextStackRequestId;
@@ -409,6 +428,8 @@ namespace perlin {
             }
             if (send)
                 Send(pkt);
+            if (drag)
+                Send(ServerboundCursorItemDragPacket{.state = *drag});
         }
     }
 
@@ -535,6 +556,17 @@ namespace perlin {
         }
     }
 
+    bool BedrockSession::HorseEquipmentAllowsLocked(int slot, const ItemStackInfo& item) const {
+        if (const auto& rule = horseEquipmentRules[slot]) {
+            return rule->hasDynamicDescriptor || std::ranges::any_of(rule->items, [&](const auto& allowed) {
+                const auto& [name, aux] = allowed;
+                return name == item.name && (aux == 0x7fff || aux == item.aux);
+            });
+        }
+        return slot == 0 ? item.name.contains("saddle")
+                         : item.name.contains("horse_armor") || item.name.contains("carpet");
+    }
+
     void BedrockSession::InvClick(int addr, bool right) {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
@@ -573,9 +605,8 @@ namespace perlin {
                     return false;
                 if (addr == kInvOffhand && !OffhandAllowed(C.name))
                     return false;
-                if (addr == kInvHorse0 && !C.name.contains("saddle"))
-                    return false;
-                if (addr == kInvHorse0 + 1 && !C.name.contains("horse_armor") && !C.name.contains("carpet"))
+                if (addr >= kInvHorse0 && addr < kInvHorse0 + 2 &&
+                    !HorseEquipmentAllowsLocked(addr - kInvHorse0, C))
                     return false;
             }
             const int max = cEmpty ? 64 : MaxStack(C.name);
@@ -645,6 +676,15 @@ namespace perlin {
                 InvRecomputeOutputLocked();
                 return ok;
             }
+            int horseTarget = -1;
+            if (addr < 36 && inventory.horseOpen) {
+                for (int slot = 0; slot < 2; ++slot) {
+                    if (inventory.horse[slot].Empty() && HorseEquipmentAllowsLocked(slot, S)) {
+                        horseTarget = kInvHorse0 + slot;
+                        break;
+                    }
+                }
+            }
             if (addr >= kInvChest0) {
                 ok = QuickMove(m, addr, {{0, 8}, {9, 35}});
             } else if (addr < 36 && inventory.furnaceKind >= 0) {
@@ -658,12 +698,8 @@ namespace perlin {
                 ok = QuickMove(m, addr, {{kInvChest0, kInvChest0 + inventory.chestSlots - 1}});
             } else if (addr >= kInvHorse0) {
                 ok = QuickMove(m, addr, mainThenHotbar);
-            } else if (addr < 36 && inventory.horseOpen &&
-                       ((S.name.contains("saddle") && inventory.horse[0].Empty()) ||
-                        ((S.name.contains("horse_armor") || S.name.contains("carpet")) &&
-                         inventory.horse[1].Empty()))) {
-                const int target = S.name.contains("saddle") ? kInvHorse0 : kInvHorse0 + 1;
-                ok = QuickMove(m, addr, {{target, target}});
+            } else if (horseTarget >= 0) {
+                ok = QuickMove(m, addr, {{horseTarget, horseTarget}});
             } else if (addr < 36 && inventory.horseOpen && inventory.horseChestSlots > 0) {
                 ok = QuickMove(m, addr, {{kInvHorse0 + 2, kInvHorse0 + 1 + inventory.horseChestSlots}});
             } else if (addr < 36) {
@@ -718,10 +754,8 @@ namespace perlin {
                     return ArmorSlotOf(item.name) == addr - kInvArmor0;
                 if (addr == kInvOffhand)
                     return OffhandAllowed(item.name);
-                if (addr == kInvHorse0)
-                    return item.name.contains("saddle");
-                if (addr == kInvHorse0 + 1)
-                    return item.name.contains("horse_armor") || item.name.contains("carpet");
+                if (addr >= kInvHorse0 && addr < kInvHorse0 + 2)
+                    return HorseEquipmentAllowsLocked(addr - kInvHorse0, item);
                 if (inventory.furnaceKind >= 0 && addr == kInvChest0 + 2)
                     return false;
                 return true;

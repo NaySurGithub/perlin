@@ -80,9 +80,17 @@ namespace perlin {
             }
         });
 
+        On<ServerboundLoadingScreenPacket>([](const ServerboundLoadingScreenPacket&) {
+            // The Windows client callback does not open or close a loading screen.
+        });
+
         On<TickingAreasLoadStatusPacket>([this](const TickingAreasLoadStatusPacket& p) {
             if (startGameSeen && !initializedSent && state == State::InGame)
                 waitingForTickingAreas = p.preload;
+        });
+
+        On<ServerStatsPacket>([this](const ServerStatsPacket& p) {
+            serverTiming.store({p.serverTime, p.networkTime});
         });
 
         On<PlayStatusPacket>([this](const PlayStatusPacket& p) {
@@ -197,14 +205,6 @@ namespace perlin {
             Log("chat", "{}", line);
             PushChat(line);
         });
-        OnPartial<CommandOutputPacket>([this](const CommandOutputPacket& c) {
-            for (const auto& e : c.output) {
-                const std::string line = ui::FormatCommandOutput(e.messageId, e.success, e.parameters);
-                if (!line.empty())
-                    PushChat(line);
-            }
-        });
-
         On<ResourcePackDataInfoPacket>([this](const ResourcePackDataInfoPacket& info) {
             const auto step = packs.OnDataInfo(info);
             if (step.step == PackDownloader::Step::RequestChunk) {
@@ -265,14 +265,6 @@ namespace perlin {
             }
         });
 
-        On<ResourcePacksReadyForValidationPacket>([this](const ResourcePacksReadyForValidationPacket&) {
-            Log("bedrock", "ResourcePacksReadyForValidation");
-            if (!packsCompletedSent) {
-                SendResourcePackResponse(PackStatus::Completed);
-                packsCompletedSent = true;
-            }
-        });
-
         On<PacketViolationWarningPacket>([](const PacketViolationWarningPacket& p) {
             // A warning is diagnostic. Disconnect state comes from the connection itself.
             Log("bedrock", "VIOLATION type={} severity={} packet={} ({}) reason='{}'",
@@ -297,6 +289,10 @@ namespace perlin {
             const float x = p.playerPosition.x, y = p.playerPosition.y, z = p.playerPosition.z;
             runtimeId = p.runtimeEntityId;
             uniqueId = p.entityId;
+            {
+                std::lock_guard lock(statusMutex);
+                vitals.lastHurtByType.reset();
+            }
             NoteWorldSpawn(p.spawnPosition);
             gameType = static_cast<int>(p.playerGamemode);
             {
@@ -368,7 +364,7 @@ namespace perlin {
             Log("bedrock", "time: dayCycleStopTime={} currentTick={}", p.dayCycleStopTime, p.currentTick);
             StartWorldTime(p.currentTick);
             SendRequestChunkRadius();
-            SendLoadingScreen(true);
+            ScheduleLoadingScreenStart();
             waitingForTickingAreas = false;
             startGameSeen = true;
             startGameAt = std::chrono::steady_clock::now();

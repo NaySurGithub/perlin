@@ -128,7 +128,7 @@ namespace perlin::worldview {
         self.isPlayer = self.isSelf = true;
         if (live && live->Invisible())
             self.flags |= entity::flag::Invisible;
-        self.name = live ? live->PlayerName() : std::string("Perlin");
+        self.name = live ? live->OwnActorName() : std::string("Perlin");
         if (live)
             self.nameTag = live->OwnNameTag();
         glm::vec3 selfEye(camera.x, camera.y, camera.z);
