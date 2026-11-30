@@ -104,11 +104,13 @@ namespace {
                     Check(false, "network settings: login has a framed payload");
                 }
             }
+            int decodedDifficulty = -1;
+            session.On<proto::SetDifficultyPacket>([&](const auto& packet) { decodedDifficulty = packet.difficulty; });
             std::vector<uint8_t> difficulty{2, 60, 3};
             if (compressionHeader)
                 difficulty.insert(difficulty.begin(), 0xff);
             MovementProtocolTestAccess::HandleBatch(session, difficulty);
-            Check(session.World().difficulty == 3,
+            Check(decodedDifficulty == 3,
                   "network settings: subsequent packets decode with the negotiated batch framing");
         }
     }
