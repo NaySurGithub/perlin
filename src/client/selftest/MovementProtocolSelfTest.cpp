@@ -87,6 +87,21 @@ namespace {
 namespace perlin::selftest {
     int MovementProtocol() {
         Checker t("movement_protocol_test");
+        for (const int profile : {2193, kBedrockProtocol}) {
+            Rig rig(profile);
+            std::vector<std::vector<uint8_t>> replies;
+            rig.session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+                if (id == proto::NetworkStackLatencyPacket::kId)
+                    replies.push_back(bytes);
+            });
+            constexpr auto id = proto::NetworkStackLatencyPacket::kId;
+            rig.session.InjectIncoming(id, {7, 0, 0, 0, 0, 0, 0, 0, 0});
+            t.Check(replies.empty(), "client-origin latency packets do not trigger a reply");
+            rig.session.InjectIncoming(id, {7, 0, 0, 0, 0, 0, 0, 0, 1});
+            t.Check(replies == std::vector<std::vector<uint8_t>>{{192, 207, 106, 0, 0, 0, 0, 0, 1}},
+                    "latency replies encode the native nanosecond timestamp and server flag");
+            rig.session.SetSentTap({});
+        }
         for (int protocol : {944, 2193, kBedrockProtocol}) {
             Rig rig(protocol);
             rig.session.NetLevel().EnsureChunk(0, 0);
