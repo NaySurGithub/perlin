@@ -111,6 +111,7 @@ namespace perlin::ui {
         HudItem offhand;
         bool offhandRight = false;
         HudItem armorItems[4];
+        HudItem bodyArmorItem;
 
         uint64_t tick = 0;
         int healthBlinkUntil = 0;

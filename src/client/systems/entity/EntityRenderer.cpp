@@ -1464,9 +1464,8 @@ namespace perlin::entity {
                 bind(swapHands ? e.mainHand : e.offHand, v.itemL, true);
         }
         if (itemRenderer && !layers.empty() && !v.fp) {
-            static const int kOrder[4] = {0, 1, 2, 3};
             attachable::BoneWorlds wornBones;
-            for (int slot : kOrder) {
+            for (int slot = 0; slot < Entity::kArmorSlotCount; ++slot) {
                 const std::string& item = e.armor[slot];
                 if (item.empty())
                     continue;
@@ -1540,6 +1539,11 @@ namespace perlin::entity {
                                     ? std::string("#cape")
                                     : texture;
                 layer.material = assets.materialLibrary.Find("entity_alphatest");
+                if (item == "minecraft:wolf_armor" && e.armorColor[slot] >= 0) {
+                    layer.texture += "_dyed";
+                    layer.material.colorMask = true;
+                    layer.maskRgb = static_cast<uint32_t>(e.armorColor[slot]);
+                }
                 // Leather armour textures are grey and coloured by the dye, as Bedrock's
                 // entity_alphatest_change_color does; undyed leather is the default brown (#A06540).
                 if (const std::string_view bare = std::string_view(item).substr(item.find(':') + 1);

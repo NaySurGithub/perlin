@@ -165,10 +165,13 @@ namespace perlin::entity {
         int64_t ownerUid = 0;
         int64_t vehicleUid = 0;
         std::string mainHand, offHand;
-        std::string armor[4];
+        static constexpr int kBodyArmorSlot = 4;
+        static constexpr int kArmorSlotCount = 5;
+        std::string armor[kArmorSlotCount];
+        int bodyArmorDamage = 0;
         // Dye colour (0xRRGGBB) of each armour piece, -1 when it has none (leather then takes its
         // default brown).
-        int64_t armorColor[4] = {-1, -1, -1, -1};
+        int64_t armorColor[kArmorSlotCount] = {-1, -1, -1, -1, -1};
         std::shared_ptr<const SkinData> skin;
         std::map<std::string, float> props;
         std::map<std::string, std::string> propText;
@@ -230,6 +233,7 @@ namespace perlin::entity {
         void SetOffHand(uint64_t rid, const std::string& item);
         void SetArmor(uint64_t rid, int slot, const std::string& item);
         void SetArmorColor(uint64_t rid, int slot, int64_t color);
+        void SetBodyArmor(uint64_t rid, const std::string& item, int64_t color, int damage);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid);
         void Hurt(uint64_t rid);
         void Die(uint64_t rid);

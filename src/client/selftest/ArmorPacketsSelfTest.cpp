@@ -1,4 +1,5 @@
 #include "client/selftest/SelfTests.hpp"
+#include "client/systems/entity/EntityQuery.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "network/Stream.hpp"
@@ -38,6 +39,55 @@ namespace {
         extra.canDestroy = {"minecraft:stone"};
         item.extra = std::move(extra);
         return item;
+    }
+
+    void BodyEquipment() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("body-armor", 0, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        proto::ItemRegistryPacket registry;
+        proto::ItemstatesEntry armor;
+        armor.name = "minecraft:netherite_nautilus_armor";
+        armor.runtimeId = 21;
+        registry.itemstates.push_back(armor);
+        Inject(session, registry);
+
+        proto::MobArmorEquipmentPacket packet;
+        packet.runtimeEntityId = 7;
+        packet.body = ArmorItem(21, 102, 13);
+        Inject(session, packet);
+        Check(session.GetInventory().bodyArmor.Empty(), "MobArmorEquipment waits for the world");
+
+        session.BeginReplayMode("body-armor", 7, kBedrockProtocol);
+        Inject(session, registry);
+        Inject(session, packet);
+        const auto inventory = session.GetInventory();
+        Check(inventory.bodyArmor.name == armor.name && inventory.bodyArmor.damage == 13 && inventory.offhand.Empty(),
+              "MobArmorEquipment stores body armor separately from the local offhand");
+
+        packet.runtimeEntityId = 8;
+        session.Entities().AddEntity(8, 80, "minecraft:nautilus", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        Inject(session, packet);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.armor[4] == armor.name && actor.bodyArmorDamage == 13,
+              "MobArmorEquipment installs the remote fifth armor slot and its item damage");
+        const entity::QueryContext query{.e = &actor};
+        molang::Value value;
+        Check(entity::EvalEntityQuery(query, "armor_texture_slot", {molang::Value::Num(4)}, value) && value.n == 5,
+              "nautilus body armor selects its vanilla render-controller texture index");
+        Check(entity::EvalEntityQuery(query, "equipped_item_any_tag",
+                                      {molang::Value::Str("slot.armor.body"),
+                                       molang::Value::Str("minecraft:nautilus_armor")}, value) && value.Truthy(),
+              "nautilus body armor enables the render-controller geometry");
+
+        packet.body = {};
+        Inject(session, packet);
+        Check(session.Entities().Find(8, actor) && actor.armor[4].empty() && actor.bodyArmorDamage == 0 &&
+                  session.GetInventory().bodyArmor.name == armor.name && replies == 0,
+              "an empty body slot clears the remote armor and sends no reply");
+        session.SetSentTap({});
     }
 
     struct Rig {
@@ -102,6 +152,7 @@ namespace {
 namespace perlin::selftest {
     int ArmorPackets() {
         failures = 0;
+        BodyEquipment();
         {
             Rig rig;
             rig.Equip();

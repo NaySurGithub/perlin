@@ -1281,7 +1281,7 @@ namespace perlin {
         });
 
         On<MobArmorEquipmentPacket>([this](const MobArmorEquipmentPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId != runtimeId)
+            if (runtimeId == 0 || p.runtimeEntityId != runtimeId)
                 return;
             std::lock_guard lock(statusMutex);
             const ItemV4* items[]{&p.helmet, &p.chestplate, &p.leggings, &p.boots};
@@ -1290,6 +1290,7 @@ namespace perlin {
                 extraRaw[kInvArmor0 - 36 + slot] = *items[slot];
                 ++itemSlotRevisions[kInvArmor0 + slot];
             }
+            inventory.bodyArmor = ConvertItemStack(p.body);
         });
 
         On<PlayerArmorDamagePacket>([this](const PlayerArmorDamagePacket& p) {

@@ -266,6 +266,7 @@ namespace perlin::screen {
             armor += ui::ArmorPoints(inv.armor[i].name);
         }
         s.armor = std::min(20, armor);
+        s.bodyArmorItem = ToHudItem(inv.bodyArmor);
     }
 
     void HudScreen::FillHudLocator(ui::HudState& s, BedrockSession& live) {
