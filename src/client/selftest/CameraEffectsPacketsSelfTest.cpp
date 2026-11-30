@@ -1,7 +1,11 @@
 #include "client/selftest/Check.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/renderer/FogDefs.hpp"
+#include "util/SimClock.hpp"
 
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <map>
 
 namespace {
@@ -384,6 +388,74 @@ namespace perlin::selftest {
                         !camera.FindSpline("test:path") && camera.ControlScheme() == -1 &&
                         !camera.TakeControlPitchReset(),
                     "starting a new replay session clears prior-server camera state and registries");
+        }
+        {
+            SimClock::EnterVirtual();
+            Rig rig(t, kBedrockProtocol);
+            proto::CameraShakePacket shake;
+            shake.action = proto::CameraShakePacketAction::Add;
+            shake.type = 0;
+            shake.intensity = 0.5f;
+            shake.duration = 2.0f;
+            BedrockSession beforePlayer;
+            beforePlayer.InjectIncoming(shake.kId, rig.Body(shake));
+            t.Check(!beforePlayer.Camera().Shaking(), "camera shakes require the local player");
+            rig.Inject(shake);
+            shake.type = 1;
+            shake.duration = 1.0f;
+            rig.Inject(shake);
+            shake.duration = 0.0f;
+            rig.Inject(shake);
+            rig.Tick();
+            const glm::mat4 combined = rig.session.Camera().ShakeMatrix();
+            t.Check(combined[0][0] != 1.0f && glm::vec3(combined[3]) != glm::vec3(0.0f),
+                    "independent positional and rotational shakes both reach the view");
+            SimClock::Advance(1000);
+            rig.Tick();
+            t.Check(rig.session.Camera().Shaking(), "the short rotational shake does not end the positional shake");
+            SimClock::Advance(1000);
+            rig.Tick();
+            t.Check(!rig.session.Camera().Shaking() && rig.session.Camera().ShakeMatrix() == glm::mat4(1.0f),
+                    "the last expiry clears the camera effect");
+            shake.duration = 2.0f;
+            rig.Inject(shake);
+            shake.type = 0;
+            rig.Inject(shake);
+            shake.action = proto::CameraShakePacketAction::Stop;
+            rig.Inject(shake);
+            t.Check(!rig.session.Camera().Shaking() && rig.replies == 0,
+                    "Stop clears both shake channels and no camera-shake packet sends a reply");
+            SimClock::ExitVirtual();
+        }
+        {
+            namespace fs = std::filesystem;
+            const auto root = fs::temp_directory_path() / ("perlin_fog_packet_" +
+                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+            struct Cleanup {
+                fs::path path;
+                ~Cleanup() { std::error_code error; fs::remove_all(path, error); }
+            } cleanup{root};
+            fs::create_directories(root / "fogs");
+            std::ofstream(root / "fogs/test.json") <<
+                R"({"minecraft:fog_settings":{"description":{"identifier":"test:known"},"distance":{"air":{"fog_start":1,"fog_end":8,"fog_color":"#008000"}}}})";
+            FogDefs defs;
+            defs.Configure({root.string()});
+            Rig rig(t, kBedrockProtocol);
+            proto::PlayerFogPacket fog{{"test:known", "test:unknown"}};
+            BedrockSession beforePlayer;
+            beforePlayer.InjectIncoming(fog.kId, rig.Body(fog));
+            t.Check(beforePlayer.Camera().FogStack().empty(), "player fog requires the local player");
+            rig.Inject(fog);
+            auto resolved = defs.Resolve(rig.session.Camera().FogStack(), 0);
+            t.Check(resolved && resolved->start == 1.0f && resolved->end == 8.0f && resolved->color,
+                    "a valid fog resolves even when an unknown ID follows it");
+            fog.stack = {"test:unknown"};
+            rig.Inject(fog);
+            t.Check(!defs.Resolve(rig.session.Camera().FogStack(), 0),
+                    "an all-unknown replacement falls back to dimension fog");
+            rig.session.InjectIncoming(fog.kId, {0});
+            t.Check(rig.session.Camera().FogStack().empty() && rig.replies == 0,
+                    "an empty stack clears previous fog without a reply");
         }
         {
             BedrockSession beforePlayer;

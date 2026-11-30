@@ -168,21 +168,16 @@ namespace perlin {
         });
 
         On<ResourcePacksInfoPacket>([this](const ResourcePacksInfoPacket& info) {
+            vibrantVisualsDisabled = info.disableVibrantVisuals;
             Log("bedrock", "ResourcePacksInfo ({} packs)", info.texturePacks.size());
             state = State::ResourcePacks;
             std::vector<std::string> wanted = packs.Plan(info.texturePacks);
             if (wanted.empty()) {
-                packs.MountAll();
-                i18n::Lang::Get().Invalidate();
                 SendResourcePackResponse(PackStatus::HaveAllPacks);
             } else {
                 packsExpected = wanted.size();
-                proto::ResourcePackClientResponsePacket ask;
-                ask.responseStatus = PackStatus::SendPacks;
-                ask.responseStatusName = "downloading";
-                ask.resourcepackids = wanted;
                 Log("bedrock", "asking the server for {} resource pack(s)", wanted.size());
-                Send(ask);
+                SendResourcePackResponse(PackStatus::SendPacks, std::move(wanted));
             }
         });
 
@@ -223,8 +218,6 @@ namespace perlin {
                     Send(proto::ResourcePackChunkRequestPacket{.packId = step.nextPackId,
                                                                .chunkIndex = index});
                 if (packs.AllReceived()) {
-                    packs.MountAll();
-                    i18n::Lang::Get().Invalidate();
                     SendResourcePackResponse(PackStatus::HaveAllPacks);
                 }
             } else if (step.step == PackDownloader::Step::Ignore && !step.message.empty()) {
@@ -245,8 +238,6 @@ namespace perlin {
                     Send(proto::ResourcePackChunkRequestPacket{.packId = step.nextPackId,
                                                                .chunkIndex = index});
                 if (packs.AllReceived()) {
-                    packs.MountAll();
-                    i18n::Lang::Get().Invalidate();
                     SendResourcePackResponse(PackStatus::HaveAllPacks);
                 }
             }
@@ -264,8 +255,10 @@ namespace perlin {
             transferRequested = true;
         });
 
-        On<ResourcePackStackPacket>([this](const ResourcePackStackPacket&) {
+        On<ResourcePackStackPacket>([this](const ResourcePackStackPacket& stack) {
             Log("bedrock", "ResourcePackStack");
+            packs.MountStack(stack.resourcePacks);
+            i18n::Lang::Get().Invalidate();
             if (!packsCompletedSent) {
                 SendResourcePackResponse(PackStatus::Completed);
                 packsCompletedSent = true;

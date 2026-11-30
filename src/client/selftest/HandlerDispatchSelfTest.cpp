@@ -674,6 +674,61 @@ int HandlerDispatch() {
     PlayerAttributeLifecycle();
     {
         BedrockSession session;
+        session.BeginReplayMode("pack-client-response", 0, kBedrockProtocol);
+        std::vector<std::vector<uint8_t>> responses;
+        const auto capture = [&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::ResourcePackClientResponsePacket::kId)
+                responses.push_back(body);
+        };
+        session.SetSentTap(capture);
+        proto::ResourcePacksInfoPacket offers;
+        proto::TexturePackInfosEntry first;
+        first.uuid.bytes[0] = 30;
+        first.version = "1.7.3";
+        first.size = 9;
+        auto second = first;
+        second.uuid.bytes[0] = 31;
+        offers.texturePacks = {second, first, second};
+        Inject(session, offers);
+        std::vector<uint8_t> downloading{1};
+        wire::WriteString(downloading, "downloading");
+        downloading.push_back(2);
+        wire::WriteString(downloading, PackDownloader::UuidString(first.uuid) + "_1.7.3");
+        wire::WriteString(downloading, PackDownloader::UuidString(second.uuid) + "_1.7.3");
+        Check(responses == std::vector{downloading}, "pack requests write a sorted set of UUID/version IDs");
+
+        BedrockSession noDownload;
+        noDownload.BeginReplayMode("pack-client-response-empty", 0, kBedrockProtocol);
+        noDownload.SetSentTap(capture);
+        Inject(noDownload, proto::ResourcePacksInfoPacket{});
+        Inject(noDownload, proto::ResourcePackStackPacket{});
+        std::vector<uint8_t> downloaded{2};
+        wire::WriteString(downloaded, "downloadingfinished");
+        std::vector<uint8_t> completed{3};
+        wire::WriteString(completed, "resourcepackstackfinished");
+        Check(responses == std::vector{downloading, downloaded, completed},
+              "download and stack completion write the lowercase tag without a download list");
+    }
+
+    {
+        BedrockSession session;
+        session.BeginReplayMode("pack-offer-visuals", 0, kBedrockProtocol);
+        Check(!session.VibrantVisualsDisabled(), "a new connection allows Vibrant Visuals");
+        proto::ResourcePacksInfoPacket info;
+        info.disableVibrantVisuals = true;
+        Inject(session, info);
+        Check(session.VibrantVisualsDisabled(), "the pack offer disables Vibrant Visuals for this server");
+        info.disableVibrantVisuals = false;
+        Inject(session, info);
+        Check(!session.VibrantVisualsDisabled(), "a later offer can allow Vibrant Visuals again");
+        info.disableVibrantVisuals = true;
+        Inject(session, info);
+        session.BeginReplayMode("next-pack-offer", 0, kBedrockProtocol);
+        Check(!session.VibrantVisualsDisabled(), "the next connection starts with its own policy");
+    }
+
+    {
+        BedrockSession session;
         session.BeginReplayMode("chat-boundary", 7, kBedrockProtocol);
         size_t replies = 0;
         session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
@@ -990,6 +1045,8 @@ int HandlerDispatch() {
         session.BeginReplayMode("new-spawn-position", 7, kBedrockProtocol);
         Check(!session.HaveWorldSpawn(), "a new world clears its previous compass target");
     }
+    {
+        BedrockSession session;
         session.BeginReplayMode("actor-pick", 7, kBedrockProtocol);
         session.SelectHotbarSlot(3);
         std::vector<std::vector<uint8_t>> requests;
@@ -1006,8 +1063,6 @@ int HandlerDispatch() {
                       {0xe0, 0xac, 0x68, 0x24, 0xdf, 0x9b, 0x57, 0x13, 9, 1}},
               "actor pick writes the unique ID, nine max slots and the requested data flag");
     }
-    {
-        BedrockSession session;
     for (int protocol : {944, 2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
         InventoryRig rig(protocol);
@@ -1633,6 +1688,8 @@ int HandlerDispatch() {
                   info.message == (hidden ? "" : disconnect.message) && replies == 0,
               "server disconnect preserves its reason and the message allowed by the packet");
     }
+    {
+        BedrockSession session;
         session.BeginReplayMode("pack-data-info", 0, kBedrockProtocol);
         std::vector<std::vector<uint8_t>> requests;
         session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
@@ -1661,8 +1718,6 @@ int HandlerDispatch() {
         Check(requests.size() == 3, "duplicate pack data-info does not restart a running download");
     }
 
-    {
-        BedrockSession session;
     if (failures == 0)
         std::puts("handler_dispatch_test: ok");
     return failures == 0 ? 0 : 1;

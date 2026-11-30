@@ -35,6 +35,24 @@ template <class P> static bool Decode(const std::vector<uint8_t>& body, P& packe
     return Read(stream, packet);
 }
 
+static void GameTestRequest() {
+    const std::vector<uint8_t> bytes{0x0e, 0x06, 0x02, 0x01, 0x03, 0x7f, 0x0c, 0x08, 10,
+                                     't', 'e', 's', 't', ':', 'b', 'a', 's', 'i', 'c'};
+    for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+        const net::context::ScopedSettings context({protocol, -1});
+        GameTestRequestPacket packet;
+        CHECK(Decode(bytes, packet));
+        CHECK(packet.maxTestsPerBatch == 7);
+        CHECK(packet.repetitions == 3);
+        CHECK(static_cast<uint8_t>(packet.rotation) == 2);
+        CHECK(packet.stopOnError);
+        CHECK(packet.position.x == -2 && packet.position.y == -64 && packet.position.z == 6);
+        CHECK(packet.testsPerRow == 4);
+        CHECK(packet.name == "test:basic");
+        CHECK(net::Encode(packet) == bytes);
+    }
+}
+
 static void LegacyRequestSwitch() {
     using Legacy = proto944::TransactionLegacy;
     Legacy value;
@@ -141,6 +159,7 @@ static void SharedDefaultSwitch() {
 }
 
 int main() {
+    GameTestRequest();
     LegacyRequestSwitch();
     SharedDefaultSwitch();
     {
