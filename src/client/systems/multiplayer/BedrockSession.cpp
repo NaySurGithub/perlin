@@ -1276,7 +1276,8 @@ namespace perlin {
     }
 
     bool
-    BedrockSession::SendResourcePackResponse(proto::ResourcePackClientResponsePacketResponseStatus status) {
+    BedrockSession::SendResourcePackResponse(proto::ResourcePackClientResponsePacketResponseStatus status,
+                                            std::vector<std::string> packIds) {
         using Status = proto::ResourcePackClientResponsePacketResponseStatus;
         const char* name = "resourcepackstackfinished";
         switch (status) {
@@ -1296,6 +1297,11 @@ namespace perlin {
         proto::ResourcePackClientResponsePacket p;
         p.responseStatus = status;
         p.responseStatusName = name;
+        if (status == Status::SendPacks) {
+            std::ranges::sort(packIds);
+            packIds.erase(std::unique(packIds.begin(), packIds.end()), packIds.end());
+            p.resourcepackids = std::move(packIds);
+        }
         return Send(p);
     }
 
