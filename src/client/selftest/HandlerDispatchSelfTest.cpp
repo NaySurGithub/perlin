@@ -807,6 +807,52 @@ int HandlerDispatch() {
     RemoveActorRiders();
     MoveActorDelta();
     {
+        constexpr auto dragId = proto::ServerboundCursorItemDragPacket::kId;
+        constexpr auto requestId = proto::ItemStackRequestPacket::kId;
+        for (int protocol : {2193, kBedrockProtocol}) {
+            InventoryRig rig(protocol);
+            auto& session = rig.session;
+            std::vector<std::pair<uint32_t, std::vector<uint8_t>>> sent;
+            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id == dragId || id == requestId)
+                    sent.emplace_back(id, body);
+            });
+            session.SetCursorItemDragging(true);
+            Check(sent.empty(), "a cursor split drag requires a local world");
+
+            proto::StartGamePacket start;
+            start.runtimeEntityId = 7;
+            start.playerPosition = {0, 64, 0};
+            start.serverAuthoritativeInventory = true;
+            Inject(session, start);
+            rig.Store(static_cast<int>(proto::WindowIDVarint::Ui), proto::ContainerSlotType::Cursor, 0, 10, 20);
+            session.InjectIncoming(dragId, {0});
+            Check(sent.empty(), "incoming cursor drag markers have no client effect or reply");
+
+            session.SetCursorItemDragging(true);
+            session.SetCursorItemDragging(true);
+            session.InvSpread({0, 1}, 1);
+            session.SetCursorItemDragging(false);
+            session.SetCursorItemDragging(false);
+            if (protocol == kBedrockProtocol) {
+                Check(sent.size() == 3 && sent[0].first == dragId && sent[0].second == std::vector<uint8_t>{0} &&
+                          sent[1].first == requestId && sent[2].first == dragId &&
+                          sent[2].second == std::vector<uint8_t>{1},
+                      "an inventory spread sends its queued request between literal start and stop bytes");
+                const size_t beforeClose = sent.size();
+                session.SetCursorItemDragging(true);
+                session.CloseInventory();
+                Check(sent.size() >= beforeClose + 2 && sent[beforeClose].first == dragId &&
+                          sent[beforeClose].second == std::vector<uint8_t>{0} && sent.back().first == dragId &&
+                          sent.back().second == std::vector<uint8_t>{1},
+                      "closing the inventory ends a pending cursor split drag");
+            } else {
+                Check(sent.size() == 1 && sent[0].first == requestId,
+                      "a profile without packet 358 sends only the existing inventory request");
+            }
+        }
+    }
+    {
         BedrockSession session;
         session.BeginReplayMode("change-mob-property", 7, kBedrockProtocol);
         unsigned replies = 0;

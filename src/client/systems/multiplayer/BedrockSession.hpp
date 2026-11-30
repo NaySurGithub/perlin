@@ -1025,6 +1025,7 @@ namespace perlin {
         std::vector<RecipeEntry> GetRecipes(int side) const;
         void InvFillRecipe(int index);
         void InvSpread(const std::vector<int>& slots, int mode);
+        void SetCursorItemDragging(bool dragging);
         void InvCreativeClone(int addr);
         void InvCreativePlace(int addr);
         uint32_t CreativeEntryFor(const ItemStackInfo& info) const;
@@ -1691,8 +1692,10 @@ namespace perlin {
         std::map<std::string, uint64_t, std::less<>> itemCooldownRevisions;
         bool SendLegacyInventoryLocked(const InvSnapshot& before);
         int craftedRecipe = -1;
-        std::deque<std::function<bool(proto::ItemStackRequest&)>> invQueue;
+        std::deque<std::variant<std::function<bool(proto::ItemStackRequest&)>,
+                                proto::ServerboundCursorItemDragPacketState>> invQueue;
         bool invCloseWanted = false;
+        bool cursorItemDragging = false;
         int32_t invPendingRequest = 0;
         std::map<int32_t, std::chrono::steady_clock::time_point> invInFlight;
         std::chrono::steady_clock::time_point invPendingAt;
