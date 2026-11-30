@@ -359,6 +359,55 @@ namespace perlin::selftest {
         }
 
         {
+            BedrockSession commandsSession;
+            commandsSession.BeginReplayMode("soft-enum", 7, kBedrockProtocol);
+            int replies = 0;
+            commandsSession.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            const auto deliver = [&]<class P>(const P& packet) {
+                commandsSession.InjectIncoming(P::kId, net::Encode(packet));
+            };
+            const auto values = [&](size_t index) -> std::vector<std::string> {
+                const auto commands = commandsSession.Commands();
+                if (commands.size() != 1 || commands[0].overloads.size() != 1 ||
+                    commands[0].overloads[0].size() != 2)
+                    return {};
+                return commands[0].overloads[0][index].values;
+            };
+            using Action = proto::UpdateSoftEnumPacketActionType;
+            using EnumType = proto::AvailableCommandsPacketCommandDataEntryOverloadsEntryParametersEntryEnumType;
+            proto::AvailableCommandsPacket initial;
+            initial.enumValues = {"fixed"};
+            initial.enums.emplace_back().values = {0};
+            initial.dynamicEnums.push_back({"items", {"first", "second"}});
+            auto& command = initial.commandData.emplace_back();
+            command.name = "pick";
+            command.permissionLevel = "Any";
+            command.alias = -1;
+            auto& parameters = command.overloads.emplace_back().parameters;
+            parameters.emplace_back().enumType = EnumType::SoftEnum;
+            parameters.emplace_back().enumType = EnumType::Enum;
+            deliver(initial);
+            const uint32_t version = commandsSession.CommandsVersion();
+            deliver(proto::UpdateSoftEnumPacket{"items", {"second"}, static_cast<Action>(9)});
+            deliver(proto::UpdateSoftEnumPacket{"", {"fixed"}, Action::Remove});
+            deliver(proto::UpdateSoftEnumPacket{"unknown", {"third"}, Action::Add});
+            t.Equal(commandsSession.CommandsVersion(), version, "unknown operations and names leave command suggestions unchanged");
+            constexpr auto id = proto::UpdateSoftEnumPacket::kId;
+            commandsSession.InjectIncoming(id, {5, 'i', 't', 'e', 'm', 's', 2, 6, 's', 'e', 'c', 'o', 'n', 'd',
+                                        5, 't', 'h', 'i', 'r', 'd', 0});
+            t.Check(values(0) == std::vector<std::string>{"first", "second", "third"} &&
+                        values(1) == std::vector<std::string>{"fixed"},
+                    "Add appends new values once and leaves the fixed enum alone");
+            deliver(proto::UpdateSoftEnumPacket{"items", {"second"}, Action::Remove});
+            t.Check(values(0) == std::vector<std::string>{"first", "third"},
+                    "Remove deletes the target value and preserves order");
+            deliver(proto::UpdateSoftEnumPacket{"items", {"replacement"}, Action::Update});
+            t.Check(values(0) == std::vector<std::string>{"replacement"} &&
+                        commandsSession.CommandsVersion() == version + 3 && replies == 0,
+                    "Update replaces the registered enum without a network reply");
+        }
+
+        {
             BedrockSession settings;
             std::vector<std::pair<uint32_t, std::vector<uint8_t>>> sent;
             settings.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
@@ -831,6 +880,22 @@ namespace perlin::selftest {
             display("a");
             t.Check(scoreboard.Scoreboard().visible && scoreboard.Scoreboard().rows.empty() && replies == 0,
                     "recreating a removed objective starts empty and sends no acknowledgement");
+        }
+
+        {
+            BedrockSession retail;
+            retail.BeginReplayMode("retail-game-test-request", 7, kBedrockProtocol);
+            std::vector<uint32_t> sent;
+            retail.SetSentTap([&](uint32_t id, const std::vector<uint8_t>&) { sent.push_back(id); });
+            retail.InjectIncoming(proto::GameTestRequestPacket::kId,
+                                  {0x0e, 0x06, 0x02, 0x01, 0x03, 0x7f, 0x0c, 0x08, 1, 'x'});
+            BedrockSession::ServerForm form;
+            t.Check(sent.empty() && retail.TakeChat().empty() && !retail.TakeServerForm(form),
+                    "an incoming internal game test request has no effect in a retail session");
+            t.Check(retail.SendCommand("/gametest run test:basic") &&
+                        sent == std::vector<uint32_t>{proto::CommandRequestPacket::kId},
+                    "a player command uses CommandRequest instead of the internal game test packet");
+            retail.SetSentTap({});
         }
 
         return t.Finish();
