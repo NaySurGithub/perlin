@@ -1567,6 +1567,7 @@ namespace perlin {
         initializedSent = false;
         waitingForTickingAreas = false;
         authTick = 0;
+        lastSwingTick.reset();
         haveLastAuthPos = false;
         movePacketsSent = 0;
         predictionSyncCountdown = -1;
