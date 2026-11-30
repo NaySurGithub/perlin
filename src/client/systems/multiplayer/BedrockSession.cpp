@@ -889,6 +889,7 @@ namespace perlin {
         state = State::Disconnected;
         if (net)
             net->Disconnect();
+        entities.ClearServerAnimations();
         compressEnabled = false;
         cacheStatusSent = false;
         packsCompletedSent = false;
@@ -1436,6 +1437,7 @@ namespace perlin {
                 net->Disconnect();
         }
         ResetWorldForDimension();
+        entities.ClearServerAnimations();
         compressEnabled = false;
         cacheStatusSent = false;
         packsCompletedSent = false;

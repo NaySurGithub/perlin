@@ -1249,7 +1249,7 @@ namespace perlin {
         });
         auto accept = [this]<class... T>() { (On<T>([](const T&) {}), ...); };
         accept.template
-        operator()<AnimateEntityPacket, EmotePacket, HurtArmorPacket,
+        operator()<EmotePacket, HurtArmorPacket,
                    LevelEventGenericPacket, ServerPostMovePacket, SetLastHurtByPacket,
                    SimulationTypePacket, SpawnExperienceOrbPacket, UpdateBlockPropertiesPacket,
                    UpdateEquipmentPacket, ClientboundTextureShiftPacket,

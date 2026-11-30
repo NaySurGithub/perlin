@@ -29,6 +29,7 @@
 #include <unordered_set>
 #include <deque>
 #include <cmath>
+#include <ranges>
 #include <cstdlib>
 #include <cstring>
 #include <iostream>
@@ -205,6 +206,27 @@ namespace perlin::entity {
             bool started = false;
         };
         std::map<std::string, CtrlState> ctrl;
+        struct ServerPlayback {
+            std::shared_ptr<const ServerAnimation> request;
+            double started = 0;
+        };
+        struct ServerController {
+            std::shared_ptr<const ServerAnimation> latest;
+            ServerPlayback current, outgoing;
+            double changed = 0;
+            double evaluatedAt = -1;
+            uint32_t seen = 0;
+
+            void Transition(std::shared_ptr<const ServerAnimation> next, double now) {
+                outgoing = current.request && current.request->blendOutTime > 0.0f
+                               ? std::move(current)
+                               : ServerPlayback{};
+                current = {std::move(next), now};
+                changed = now;
+            }
+        };
+        std::unordered_map<std::string, ServerController> serverControllers;
+        int64_t serverAnimationOwner = 0;
         std::vector<EntityRenderer::Layer> cachedLayers;
         float cachedScale = 1.0f;
         glm::vec3 axisScale{1.0f};
@@ -744,7 +766,7 @@ namespace perlin::entity {
         ease(v.swellAmount, e.Has(flag::Ignited), 1.5f);
     }
 
-    void EntityRenderer::RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, Pose& pose,
+    bool EntityRenderer::RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, Pose& pose,
                                        const FrameIn& in, const attachable::Geometry* bindGeometry) {
         (void)in;
         const attachable::BindLookup restRotation = attachable::RestRotationLookup(bindGeometry);
@@ -888,9 +910,86 @@ namespace perlin::entity {
                 run(entry.name, w, 0, "");
             }
         }
+        const auto resolveClip = [&](const std::string& name) -> const std::string& {
+            if (const auto alias = def.animations.find(name); alias != def.animations.end())
+                return alias->second;
+            return name;
+        };
+        const auto applyServerClip = [&](const View::ServerPlayback& playback, float weight) {
+            const auto& id = resolveClip(playback.request->animation);
+            const std::string path = "server/" +
+                                     std::to_string(reinterpret_cast<uintptr_t>(playback.request.get())) + "/";
+            auto& stamp = v.animStart[path + id];
+            if (stamp.start != playback.started)
+                stamp = {playback.started, epoch};
+            runId(id, weight, 0, path);
+        };
+
+        if (v.serverAnimationOwner != e.uniqueId) {
+            v.serverControllers.clear();
+            v.serverAnimationOwner = e.uniqueId;
+        }
+        bool serverPosed = false;
+        for (const auto& request : std::views::reverse(e.serverAnimations)) {
+            const auto* clip = assets.animations.Find(resolveClip(request->animation));
+            if (!clip)
+                continue;
+            auto& controller = v.serverControllers[request->controller];
+            if (controller.seen == epoch)
+                continue;
+            controller.seen = epoch;
+            if (controller.latest != request) {
+                controller.latest = request;
+                controller.evaluatedAt = -1;
+                controller.Transition(request, now);
+            }
+
+            float amount = 1.0f;
+            if (controller.outgoing.request) {
+                amount = static_cast<float>(std::clamp(
+                    (now - controller.changed) / controller.outgoing.request->blendOutTime, 0.0, 1.0));
+                if (amount < 1.0f) {
+                    applyServerClip(controller.outgoing, 1.0f - amount);
+                    serverPosed = true;
+                } else {
+                    controller.outgoing = {};
+                }
+            }
+
+            const auto current = controller.current.request;
+            if (!current)
+                continue;
+            clip = assets.animations.Find(resolveClip(current->animation));
+            if (!clip)
+                continue;
+            const double elapsed = now - controller.current.started;
+            const bool finished = clip->loop != Animation::Loop::Yes && elapsed >= clip->length;
+            host->animTime = static_cast<float>(elapsed);
+            host->allFinished = host->anyFinished = finished;
+            if (amount > 0.0f) {
+                applyServerClip(controller.current, amount);
+                serverPosed = true;
+            }
+
+            // The local view can be evaluated again for first-person rendering in the same frame.
+            if (controller.evaluatedAt == now)
+                continue;
+            controller.evaluatedAt = now;
+            const bool stop = current->stop ? current->stop->Eval(scope).Truthy()
+                                            : finished && clip->loop == Animation::Loop::No;
+            if (!stop)
+                continue;
+            const auto next = std::ranges::find_if(e.serverAnimations, [&](const auto& candidate) {
+                return candidate->controller == current->controller &&
+                       candidate->animation == current->nextState &&
+                       assets.animations.Find(resolveClip(candidate->animation));
+            });
+            controller.Transition(next == e.serverAnimations.end() ? nullptr : *next, now);
+        }
+        std::erase_if(v.serverControllers, [epoch](const auto& entry) { return entry.second.seen != epoch; });
         for (auto it = v.animStart.begin(); it != v.animStart.end();)
             it = it->second.seen == epoch ? std::next(it) : v.animStart.erase(it);
-        (void)e;
+        return serverPosed;
     }
 
     bool EntityRenderer::Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers,
@@ -1035,13 +1134,13 @@ namespace perlin::entity {
                 }
             return false;
         };
-        RunAnimations(e, v, *def, pose, in, bindGeometry);
+        const bool serverPosed = RunAnimations(e, v, *def, pose, in, bindGeometry);
         if (PERLIN_ENV("PERLIN_POSE_DEBUG"))
             for (const auto& [bn, xf] : pose)
                 Log("pose", "{} {} rot {},{},{} pos {},{},{}", e.type, bn, xf.rotation.x, xf.rotation.y,
                     xf.rotation.z, xf.position.x, xf.position.y, xf.position.z);
         bool classicPosed = false;
-        if (e.isPlayer && !v.fp && ClassicAnimations() && bindGeometry && v.swimAmount < 0.01f &&
+        if (!serverPosed && e.isPlayer && !v.fp && ClassicAnimations() && bindGeometry && v.swimAmount < 0.01f &&
             v.lieAmount < 0.01f && !e.Has(flag::Gliding) && !e.Has(flag::SpinAttack) && !e.sleeping &&
             !e.dying) {
             java::PlayerState ps;
