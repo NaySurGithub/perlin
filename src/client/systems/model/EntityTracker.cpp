@@ -28,7 +28,41 @@ namespace perlin::entity {
         byUnique.clear();
         deaths.clear();
         corpses.clear();
+        localServerAnimations.clear();
         pickups.clear();
+    }
+
+    void EntityTracker::PlayServerAnimation(std::span<const uint64_t> targets, uint64_t localRuntimeId,
+                                            const std::shared_ptr<const ServerAnimation>& animation) {
+        constexpr size_t maxStates = 32;
+        const auto play = [&](ServerAnimations& states) {
+            std::erase_if(states, [&](const auto& state) {
+                return state->controller == animation->controller && state->animation == animation->animation;
+            });
+            if (states.size() == maxStates)
+                states.erase(states.begin());
+            states.push_back(animation);
+        };
+
+        std::lock_guard lock(mutex);
+        for (const uint64_t id : targets) {
+            if (id != 0 && id == localRuntimeId)
+                play(localServerAnimations);
+            else if (const auto actor = entities.find(id); actor != entities.end())
+                play(actor->second.serverAnimations);
+        }
+    }
+
+    ServerAnimations EntityTracker::LocalServerAnimations() const {
+        std::lock_guard lock(mutex);
+        return localServerAnimations;
+    }
+
+    void EntityTracker::ClearServerAnimations() {
+        std::lock_guard lock(mutex);
+        localServerAnimations.clear();
+        for (auto& [id, actor] : entities)
+            actor.serverAnimations.clear();
     }
 
     void EntityTracker::AttachSkinLocked(Entity& e) {
@@ -45,6 +79,8 @@ namespace perlin::entity {
         std::lock_guard lock(mutex);
         Entity& e = entities[rid];
         const bool fresh = e.runtimeId == 0;
+        if (e.uniqueId != uid)
+            e.serverAnimations.clear();
         e.runtimeId = rid;
         e.uniqueId = uid;
         e.type = "minecraft:player";
@@ -77,6 +113,8 @@ namespace perlin::entity {
                                   int variant, int markVariant, int color) {
         std::lock_guard lock(mutex);
         Entity& e = entities[rid];
+        if (e.uniqueId != uid)
+            e.serverAnimations.clear();
         e.runtimeId = rid;
         e.uniqueId = uid;
         e.type = type;

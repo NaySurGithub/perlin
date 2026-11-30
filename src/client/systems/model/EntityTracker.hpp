@@ -8,12 +8,25 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
+namespace perlin::molang {
+    class Expr;
+}
+
 namespace perlin::entity {
+    struct ServerAnimation {
+        std::string animation, controller, nextState;
+        std::shared_ptr<const molang::Expr> stop;
+        float blendOutTime = 0.0f;
+    };
+
+    using ServerAnimations = std::vector<std::shared_ptr<const ServerAnimation>>;
+
     struct SkinData {
         uint64_t serial = 0;
         std::string skinId;
@@ -115,6 +128,7 @@ namespace perlin::entity {
         uint32_t hurtSerial = 0;
         bool dying = false;
         uint32_t swingSerial = 0;
+        ServerAnimations serverAnimations;
         bool isItem = false;
         glm::dvec3 vel{0.0};
         bool itemPending = false;
@@ -234,6 +248,10 @@ namespace perlin::entity {
         void Hurt(uint64_t rid);
         void Die(uint64_t rid);
         void Swing(uint64_t rid);
+        void PlayServerAnimation(std::span<const uint64_t> targets, uint64_t localRuntimeId,
+                                 const std::shared_ptr<const ServerAnimation>& animation);
+        ServerAnimations LocalServerAnimations() const;
+        void ClearServerAnimations();
         void SetProperty(uint64_t rid, const std::string& key, float value);
         void SetPropertyText(uint64_t rid, const std::string& key, const std::string& text);
         void SetSkin(const std::string& uuid, std::shared_ptr<const SkinData> skin, bool listed = true);
@@ -271,6 +289,7 @@ namespace perlin::entity {
         std::unordered_map<std::string, std::shared_ptr<const SkinData>> skins;
         std::string selfUuid;
         uint64_t selfRuntime = 0;
+        ServerAnimations localServerAnimations;
     };
 
     inline constexpr double kPlayerEye = 1.62001;

@@ -27,6 +27,32 @@ static Entity Get(const EntityTracker& t, uint64_t rid) {
 }
 
 int main() {
+    {
+        EntityTracker t;
+        t.AddEntity(1, 101, "minecraft:zombie", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        t.AddEntity(2, 102, "minecraft:zombie", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        const uint64_t targets[] = {1, 3, 99, 1};
+        const auto first = std::make_shared<const ServerAnimation>(
+            ServerAnimation{"animation.test.first", "test", {}, {}, 0.25f});
+        t.PlayServerAnimation(targets, 3, first);
+        CHECK(Get(t, 1).serverAnimations == ServerAnimations{first});
+        CHECK(Get(t, 2).serverAnimations.empty());
+        CHECK(t.LocalServerAnimations() == ServerAnimations{first});
+        CHECK(t.Count() == 2);
+
+        const auto second = std::make_shared<const ServerAnimation>(
+            ServerAnimation{"animation.test.second", "test", "animation.test.first", {}, 0.5f});
+        t.PlayServerAnimation(targets, 3, second);
+        CHECK((Get(t, 1).serverAnimations == ServerAnimations{first, second}));
+        const auto repeated = std::make_shared<const ServerAnimation>(*first);
+        t.PlayServerAnimation(targets, 3, repeated);
+        CHECK((Get(t, 1).serverAnimations == ServerAnimations{second, repeated}));
+        t.Remove(101);
+        t.AddEntity(1, 105, "minecraft:zombie", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        CHECK(Get(t, 1).serverAnimations.empty());
+        t.Clear();
+        CHECK(t.LocalServerAnimations().empty());
+    }
     using Kind = EntityTracker::MoveKind;
     {
         EntityTracker t;
