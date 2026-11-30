@@ -584,7 +584,6 @@ namespace perlin {
         float RainTarget() const { return rainTarget; }
         float ThunderTarget() const { return thunderTarget; }
         void NoteTime(int64_t totalOrTod);
-        void NoteClock(int64_t time, bool paused);
         void GetBlockPos(int out[3]) const {
             out[0] = lastBlockPos[0];
             out[1] = lastBlockPos[1];
@@ -1559,15 +1558,21 @@ namespace perlin {
             haveWorldSpawn = true;
         }
 
+        struct WorldClock {
+            std::string name;
+            std::optional<int64_t> time;
+            bool paused = false;
+            std::chrono::steady_clock::time_point updatedAt;
+            std::map<uint64_t, proto::TimeMarkerData> markers;
+        };
+        static constexpr uint64_t kOverworldClockId = 0x63d7ede73c38f916ULL;
         void ResetWorldTime();
         void StartWorldTime(int64_t fallback);
         void UpdateWorldTimeLocked(int64_t time);
+        double ElapsedClockTicksLocked(const WorldClock& clock, std::chrono::steady_clock::time_point now) const;
         mutable std::mutex timeMutex;
-        bool timeReady = false;
         std::optional<int64_t> pendingWorldTime;
-        int64_t timeTotal = -1;
-        bool clockPaused = false;
-        uint64_t overworldClockId = 0x63d7ede73c38f916ULL;
+        std::map<uint64_t, WorldClock> worldClocks;
         std::atomic<int> dimensionId{0};
         std::atomic<uint32_t> hurtCounter{0};
         float lastHealth = -1.0f;
@@ -1599,7 +1604,6 @@ namespace perlin {
         std::chrono::steady_clock::time_point diagAt;
         uint64_t diagPrevPackets = 0;
         bool diagLostLogged = false;
-        std::chrono::steady_clock::time_point timeAt;
 
         void RegisterPlayerStateHandlers();
         void RegisterInventoryHandlers();
