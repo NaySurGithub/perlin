@@ -6,6 +6,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "util/JsonValue.hpp"
@@ -78,7 +79,7 @@ namespace perlin::replay {
         bool joined = false;
         size_t chunkBytes = 0, joinBytes = 0, listBytes = 0;
         std::vector<Entry> join;
-        std::map<uint64_t, Entry> chunks;
+        std::map<std::tuple<uint32_t, uint64_t, uint64_t, uint64_t>, Entry> chunks;
         std::vector<Entry> blockUpdates;
         std::vector<Entry> playerLists;
         std::map<uint64_t, Entry> entities;

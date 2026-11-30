@@ -351,10 +351,10 @@ namespace perlin::replay {
             return;
         case kLevelChunk: {
             uint64_t x = 0, z = 0, dim = 0;
-            if (!ReadZigZag(body, pos, x) || !ReadZigZag(body, pos, z) || !ReadVarU(body, pos, dim))
+            if (!ReadZigZag(body, pos, x) || !ReadZigZag(body, pos, z) || !ReadZigZag(body, pos, dim))
                 return;
-            const uint64_t key = (static_cast<uint64_t>(dim & 0xFF) << 56) ^ (x * 0x9E3779B97F4A7C15ull) ^
-                                 (z * 0xC2B2AE3D27D4EB4Full);
+            // Opposite signed coordinates could collide under the old XOR key.
+            const auto key = std::tuple{id, dim, x, z};
             auto it = chunks.find(key);
             if (it != chunks.end())
                 chunkBytes -= it->second.body.size();
@@ -363,9 +363,9 @@ namespace perlin::replay {
             break;
         }
         case kSubChunk: {
-            const uint64_t key = std::hash<std::string_view>{}(std::string_view(
-                                     reinterpret_cast<const char*>(body.data()), body.size())) |
-                                 1ull;
+            const uint64_t fingerprint = std::hash<std::string_view>{}(
+                std::string_view(reinterpret_cast<const char*>(body.data()), body.size()));
+            const auto key = std::tuple{id, fingerprint, uint64_t{0}, uint64_t{0}};
             auto it = chunks.find(key);
             if (it != chunks.end())
                 chunkBytes -= it->second.body.size();
