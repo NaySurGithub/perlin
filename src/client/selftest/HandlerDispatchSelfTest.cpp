@@ -1600,6 +1600,8 @@ int HandlerDispatch() {
                   info.message == (hidden ? "" : disconnect.message) && replies == 0,
               "server disconnect preserves its reason and the message allowed by the packet");
     }
+    {
+        BedrockSession session;
         session.BeginReplayMode("pack-data-info", 0, kBedrockProtocol);
         std::vector<std::vector<uint8_t>> requests;
         session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
@@ -1628,8 +1630,6 @@ int HandlerDispatch() {
         Check(requests.size() == 3, "duplicate pack data-info does not restart a running download");
     }
 
-    {
-        BedrockSession session;
     if (failures == 0)
         std::puts("handler_dispatch_test: ok");
     return failures == 0 ? 0 : 1;
