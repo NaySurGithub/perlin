@@ -183,11 +183,12 @@ namespace perlin::selftest {
                         "the packet reports the active physical gamepad");
                 t.Equal(sent.interactionModel, proto::PlayerAuthInputPacketInteractionModel::Crosshair,
                         "gamepad aiming reports crosshair interaction");
-                const float normalization = std::max(1.0f, std::hypot(stick, strafe));
+                const float unlockedForward = locks ? 0.0f : stick;
+                const float normalization = std::max(1.0f, std::hypot(unlockedForward, strafe));
                 t.Check(near(sent.rawMoveVector.z, stick) && near(sent.rawMoveVector.x, -strafe),
                         "the packet preserves both raw stick components before normalization or locks");
-                const float effectiveZ = locks ? 0.0f : stick / normalization;
-                const float effectiveX = locks ? 0.0f : -strafe / normalization;
+                const float effectiveZ = unlockedForward / normalization;
+                const float effectiveX = -strafe / normalization;
                 t.Check(near(sent.analogueMoveVector.z, effectiveZ) && near(sent.analogueMoveVector.x, effectiveX) &&
                             near(sent.moveVector.z, effectiveZ) && near(sent.moveVector.x, effectiveX),
                         "packet effective movement and analog fields reflect normalization and permission filtering");
