@@ -3230,7 +3230,8 @@ namespace perlin {
     }
 
     void BedrockSession::PumpRequests(int budget) {
-        constexpr size_t kMaxBatch = 32;
+        constexpr size_t kMaxColumnSlots = 32;
+        constexpr int kMaxOffset = 127;
         RetryBlobWaits();
         auto now = std::chrono::steady_clock::now();
         std::vector<std::pair<int, int>> completed;
@@ -3251,51 +3252,46 @@ namespace perlin {
                 }
             }
         }
-        FinishColumns(completed);
-        for (int i = 0; i < budget; i++) {
-            int dimension = 0, cx = 0, cz = 0, firstY = 0, count = 0;
-            {
-                std::lock_guard<std::mutex> lk(reqMutex);
+        SubchunkRequestPacket request;
+        request.dimension = dimensionId;
+        if (state == State::InGame && runtimeId != 0 && pose.known) {
+            request.origin = {static_cast<int>(std::floor(pose.x)) >> 4, 0,
+                              static_cast<int>(std::floor(pose.z)) >> 4};
+            std::lock_guard lock(reqMutex);
+            reqQueue.SetCenter(viewCenterChunk[0], viewCenterChunk[1]);
+            reqQueueFar.SetCenter(viewCenterChunk[0], viewCenterChunk[1]);
+            for (int i = 0; i < budget; i++) {
                 const bool farOk = netLevel.lodOnlyCount.load() < 1500 && inflight.size() < 3000;
-                reqQueue.SetCenter(viewCenterChunk[0], viewCenterChunk[1]);
-                reqQueueFar.SetCenter(viewCenterChunk[0], viewCenterChunk[1]);
                 NearestQueue& queue = !reqQueue.empty() ? reqQueue : reqQueueFar;
                 if (queue.empty() || (&queue == &reqQueueFar && !farOk))
                     break;
-                auto key = queue.front();
-                dimension = std::get<0>(key);
-                cx = std::get<1>(key);
-                firstY = std::get<2>(key);
-                cz = std::get<3>(key);
-                std::vector<int> ys;
-                while (!queue.empty() && ys.size() < kMaxBatch) {
-                    auto k = queue.front();
-                    if (std::get<0>(k) != dimension || std::get<1>(k) != cx || std::get<3>(k) != cz)
+                const auto column = queue.front();
+                const auto dimension = std::get<0>(column);
+                const auto cx = std::get<1>(column);
+                const auto cz = std::get<3>(column);
+                const int64_t dx = static_cast<int64_t>(cx) - request.origin.x;
+                const int64_t dz = static_cast<int64_t>(cz) - request.origin.z;
+                for (size_t count = 0; !queue.empty() && count < kMaxColumnSlots; ++count) {
+                    const auto key = queue.front();
+                    const auto [targetDimension, targetX, dy, targetZ] = key;
+                    if (targetDimension != dimension || targetX != cx || targetZ != cz)
                         break;
-                    ys.push_back(std::get<2>(k));
-                    inflight[k] = now;
                     queue.pop();
-                }
-                count = static_cast<int>(ys.size());
-                for (size_t j = 1; j < ys.size(); j++) {
-                    if (ys[j] != ys[j - 1] + 1) {
-                        for (size_t k = j; k < ys.size(); k++) {
-                            auto rk = std::make_tuple(dimension, cx, ys[k], cz);
-                            inflight.erase(rk);
-                            queue.push(rk);
-                        }
-                        count = static_cast<int>(j);
-                        break;
+                    if (dimension != request.dimension || std::abs(dx) > kMaxOffset ||
+                        std::abs(dz) > kMaxOffset || dy < -kMaxOffset || dy > kMaxOffset) {
+                        DropSlot(key, completed);
+                        continue;
                     }
+                    inflight[key] = now;
+                    request.requests.push_back({static_cast<int8_t>(dx), static_cast<int8_t>(dy),
+                                                static_cast<int8_t>(dz)});
                 }
             }
-            SubchunkRequestPacket req;
-            req.dimension = dimension;
-            req.origin = {cx, 0, cz};
-            for (int i = 0; i < count; i++)
-                req.requests.push_back({0, static_cast<int8_t>(firstY + i), 0});
-            Send(req);
-            statRequestsSent += count;
+        }
+        FinishColumns(completed);
+        if (!request.requests.empty()) {
+            Send(request);
+            statRequestsSent += request.requests.size();
         }
         LogChunkStats();
     }

@@ -46,6 +46,9 @@ namespace perlin {
         static void PollBlobStatus(BedrockSession& session, std::chrono::steady_clock::time_point now) {
             session.FlushBlobStatus(now);
         }
+        static void RequestSlot(BedrockSession& session, int dimension, int x, int y, int z) {
+            session.QueueSubChunkRequests(dimension, x, z, y, 1);
+        }
         static void ExpireBlobs(BedrockSession& session) {
             {
                 std::lock_guard lock(session.blobMutex);
@@ -401,6 +404,35 @@ namespace {
         ChunkPipelineTestAccess::StopWorker(rig.session);
         check.Check(entered && returned && !ChunkPipelineTestAccess::InventoryOpen(rig.session),
                     "a worker-self world reader is cancelled observably without waiting or publishing partial UI");
+    }
+
+    void CheckSubchunkRequestOrigin(selftest::Checker& check) {
+        Rig rig(check, kBedrockProtocol);
+        std::vector<std::vector<uint8_t>> sent;
+        rig.session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            check.Check(id == proto::SubchunkRequestPacket::kId, "the chunk request poll emits SubChunkRequest");
+            sent.push_back(body);
+        });
+        ChunkPipelineTestAccess::RequestSlot(rig.session, 0, 0, 0, -2);
+        ChunkPipelineTestAccess::RequestSlot(rig.session, 0, -1, -4, -2);
+        ChunkPipelineTestAccess::RequestSlot(rig.session, 0, -1, 1, -2);
+        ChunkPipelineTestAccess::RequestSlot(rig.session, 0, 126, 0, -2);
+        ChunkPipelineTestAccess::RequestSlot(rig.session, 0, -129, 0, -2);
+        ChunkPipelineTestAccess::RequestSlot(rig.session, 1, -1, 0, -2);
+        rig.session.PumpRequests(32);
+        check.Check(sent.empty(), "chunk requests wait for an installed player position");
+
+        rig.session.SetPose(-0.25f, 64.0f, -16.25f, 0, 0);
+        rig.session.PumpRequests(32);
+        const std::vector<uint8_t> body{
+            0, 4, 1, 0, 0, 0, 0xfc, 0, 0, 1, 0, 0x7f, 0, 0,
+            0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0, 0xfe, 0xff, 0xff, 0xff,
+        };
+        check.Check(sent.size() == 1 && sent.front() == body,
+                    "chunk requests group noncontiguous slots around the local chunk and exclude unrepresentable or stale slots");
+        rig.session.PumpRequests(32);
+        check.Check(sent.size() == 1, "the next poll sends no duplicate while the request is pending");
+        rig.session.SetSentTap({});
     }
 
     void CheckBlobStatusCadence(selftest::Checker& check) {
@@ -779,6 +811,7 @@ namespace perlin::selftest {
         CheckResetDuringDecode(check);
         CheckBarrierPrefixAndStop(check);
         CheckReentrantReaderCancellation(check);
+        CheckSubchunkRequestOrigin(check);
         CheckBlobStatusCadence(check);
         palette.SetSequential(wasSequential);
         return check.Finish();
