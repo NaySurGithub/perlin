@@ -1,6 +1,7 @@
 #include <cstdlib>
 #include "util/Resources.hpp"
 #include "client/ui/SceneEmit.hpp"
+#include "client/ui/FormInteraction.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
 #include "client/ui/TenFont.hpp"
@@ -400,14 +401,14 @@ namespace perlin::ui {
             if (!maps || !maps->IsArray())
                 return {};
             for (const json::Value& m : maps->array) {
-                if (!m.IsObject() || (m.Find("ignored") && m.Find("ignored")->BoolOr(false)))
+                if (!PointerButtonMapping(m))
                     continue;
                 const json::Value* to = m.Find("to_button_id");
                 if (!to || !to->IsString())
                     continue;
                 const std::string& id = to->string;
                 if (id == "button.form_button_click")
-                    return "fb:" + std::to_string(std::max(0, n.index));
+                    return n.index >= 0 ? "fb:" + std::to_string(n.index) : std::string{};
                 if (id == "button.submit_custom_form")
                     return "submit";
                 if (id == "popup_dialog.left_button")
@@ -429,7 +430,7 @@ namespace perlin::ui {
                     return "close";
             }
             for (const json::Value& m : maps->array) {
-                const json::Value* to = m.IsObject() ? m.Find("to_button_id") : nullptr;
+                const json::Value* to = PointerButtonMapping(m) ? m.Find("to_button_id") : nullptr;
                 if (!to || !to->IsString() || to->string != "button.container_take_all_place_all" ||
                     n.index < 0)
                     continue;
@@ -441,7 +442,7 @@ namespace perlin::ui {
                     return "s" + std::to_string(n.index);
             }
             for (const json::Value& m : maps->array) {
-                const json::Value* to = m.IsObject() ? m.Find("to_button_id") : nullptr;
+                const json::Value* to = PointerButtonMapping(m) ? m.Find("to_button_id") : nullptr;
                 if (!to || !to->IsString() || to->string.empty() || to->string[0] == '$')
                     continue;
                 const json::Value* from = m.Find("from_button_id");

@@ -3,7 +3,6 @@
 #include "world/level/block/BlockPalette.hpp"
 #include "client/systems/i18n/Lang.hpp"
 #include "client/systems/javashaders/PackSource.hpp"
-#include "client/systems/resources/BundledShaderPack.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/systems/resources/ShaderPack.hpp"
@@ -131,7 +130,7 @@ namespace perlin::packs {
         pack.Close();
         shaderPackCache.Invalidate();
         javaPackPending.clear();
-        if (!options.shaderPack.empty() && !(vibrantVisualsDisabled && IsBundledName(options.shaderPack))) {
+        if (!options.shaderPack.empty()) {
             const std::string full = paths::DataDir() + "/shaderpacks/" + options.shaderPack;
             if (jshader::LooksLikeJavaPack(full)) {
                 javaPackPending = full;
@@ -152,17 +151,11 @@ namespace perlin::packs {
     }
 
     void PackManager::PollJavaPack(BedrockSession* live) {
-        const bool disabled = live && live->VibrantVisualsDisabled();
-        if (vibrantVisualsDisabled != disabled) {
-            vibrantVisualsDisabled = disabled;
-            if (IsBundledName(options.shaderPack))
-                ApplyShaderPack();
-        }
         if (!renderer)
             return;
         if (!startupChecked) {
             startupChecked = true;
-            if (!options.shaderPack.empty() && !(vibrantVisualsDisabled && IsBundledName(options.shaderPack))) {
+            if (!options.shaderPack.empty()) {
                 const std::string full = paths::DataDir() + "/shaderpacks/" + options.shaderPack;
                 if (jshader::LooksLikeJavaPack(full))
                     javaPackPending = full;

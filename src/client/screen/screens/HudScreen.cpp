@@ -210,20 +210,6 @@ namespace perlin::screen {
         s.health = vitals.health;
         s.maxHealth = std::max(1.0f, vitals.maxHealth);
         s.absorption = vitals.absorption;
-        s.vehicleHealth = 0;
-        s.vehicleMaxHealth = 0;
-        if (const int64_t mount = live.RidingUid(); mount != 0) {
-            entity::Entity vehicle;
-            if (live.Entities().FindUnique(mount, vehicle)) {
-                const auto health = vehicle.attributes.find("minecraft:health");
-                if (health != vehicle.attributes.end() && health->second.max > 0.0f &&
-                    std::isfinite(health->second.value)) {
-                    s.vehicleMaxHealth = static_cast<uint8_t>(std::ceil(std::min(health->second.max, 60.0f)));
-                    s.vehicleHealth = static_cast<uint8_t>(
-                        std::ceil(std::clamp(health->second.value, 0.0f, static_cast<float>(s.vehicleMaxHealth))));
-                }
-            }
-        }
         s.food = static_cast<int>(std::lround(vitals.hunger));
         s.saturation = vitals.saturation;
         s.xpLevel = vitals.level;
@@ -247,11 +233,6 @@ namespace perlin::screen {
     void HudScreen::FillHudScreenAnimation(ui::HudState& s, BedrockSession& live) {
         if (auto next = live.TakeScreenAnimation(); next.effect >= 0)
             screenAnimation = next;
-        if (const auto texture = live.CurrentScreenTextureAnimation()) {
-            s.screenAnimation = static_cast<int>(texture->effect);
-            s.screenAnimationT = texture->progress;
-            return;
-        }
         if (screenAnimation.effect < 0)
             return;
         const float t =
@@ -268,10 +249,8 @@ namespace perlin::screen {
     void HudScreen::FillHudInventory(ui::HudState& s, BedrockSession& live) {
         const auto inv = live.GetInventory();
         s.selectedSlot = std::clamp(inv.selected, 0, 8);
-        for (int i = 0; i < 9; i++) {
+        for (int i = 0; i < 9; i++)
             s.hotbar[i] = ToHudItem(inv.hotbar[i]);
-            s.hotbarCooldown[i] = s.hotbar[i].Empty() ? 0.0f : live.ItemCooldownFraction(inv.hotbar[i].name);
-        }
         s.offhand = options.hand.showOffhand || OffhandExperiment() ? ToHudItem(inv.offhand) : ui::HudItem{};
         s.offhandRight = options.hand.leftHanded;
         int armor = 0;
@@ -280,8 +259,6 @@ namespace perlin::screen {
             armor += ui::ArmorPoints(inv.armor[i].name);
         }
         s.armor = std::min(20, armor);
-        s.bodyArmorItem = ToHudItem(inv.bodyArmor);
-        s.bodyArmorDamage = inv.bodyArmor.damage;
     }
 
     void HudScreen::FillHudLocator(ui::HudState& s, BedrockSession& live) {
@@ -289,19 +266,30 @@ namespace perlin::screen {
         s.locatorActive = false;
         const ui::LocatorView view{camera.x, camera.y, camera.z, camera.yaw, camera.pitch, camera.fov};
         std::unordered_set<int64_t> waypointActors;
-        for (const BedrockSession::LocatorWaypoint& wp : live.UpdateLocatorWaypoints()) {
-            if (wp.actorId)
-                waypointActors.insert(*wp.actorId);
-            if (!wp.visible || !wp.hasPosition || wp.dimension != live.DimensionId() ||
-                (wp.actorId && *wp.actorId == live.SelfUid()))
+        for (const BedrockSession::LocatorWaypoint& wp : live.GetLocatorWaypoints()) {
+            if (wp.hasActor)
+                waypointActors.insert(wp.actorId);
+            if (!wp.visible)
+                continue;
+            double tx = wp.x, ty = wp.y, tz = wp.z;
+            bool known = wp.hasPosition;
+            if (wp.hasActor) {
+                entity::Entity target;
+                if (live.Entities().FindUnique(wp.actorId, target)) {
+                    if (target.isSelf)
+                        continue;
+                    tx = target.pos.x;
+                    ty = target.pos.y + 1.0;
+                    tz = target.pos.z;
+                    known = true;
+                }
+            }
+            if (!known)
                 continue;
             s.locatorActive = true;
-            if (auto marker = ui::ProjectLocator(view, wp.x, wp.y, wp.z)) {
-                marker->color = wp.color ? (static_cast<uint32_t>(*wp.color) & 0xFFFFFFu) : 0xFFFFFFu;
-                if (wp.texture)
-                    marker->texture = *wp.texture;
-                marker->scaleX = wp.iconSize.x;
-                marker->scaleY = wp.iconSize.y;
+            if (auto marker = ui::ProjectLocator(view, tx, ty, tz)) {
+                marker->color =
+                    wp.hasColor ? (static_cast<uint32_t>(wp.color) & 0xFFFFFFu) : ui::LocatorColorFor(wp.id);
                 s.locator.push_back(*marker);
             }
         }
@@ -421,7 +409,6 @@ namespace perlin::screen {
 
     void HudScreen::FillHudState(ui::HudState& s, BedrockSession* live, bool preview) {
         applyModSlotOverlays(s);
-        s.hiddenElements = live && !preview ? static_cast<uint16_t>(live->HiddenHud()) : 0;
         s.visible = options.showHud && (live || preview) && !(replayHidesHud()) &&
                     !form.IsOpen() && !inventory.IsOpen() && !worldCovered();
         s.tick = preview ? static_cast<uint64_t>(
@@ -434,8 +421,6 @@ namespace perlin::screen {
             s.chatOpen = false;
         }
         FillHudSidebar(s, live, preview);
-        if (!live || preview)
-            std::ranges::fill(s.hotbarCooldown, 0.0f);
         if (preview) {
             FillPreviewHud(s);
             return;
@@ -601,8 +586,7 @@ namespace perlin::screen {
 
     void HudScreen::DrawPaperDoll(FrameContext& f, int fbW, int fbH) {
         const ui::HudControlRect& r = ui::HudPlayerRect();
-        if (hudState.Hidden(ui::HudElement::PaperDoll) || !hudState.paperDoll || !hudState.visible ||
-            !dollSelf || !r.valid || screens.AnyCoveringOpen() ||
+        if (!hudState.paperDoll || !hudState.visible || !dollSelf || !r.valid || screens.AnyCoveringOpen() ||
             pause.IsOpen() || hudState.mode == ui::GameMode::Spectator)
             return;
         const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
@@ -731,8 +715,7 @@ namespace perlin::screen {
             }
         }
         float cx, cy, cw, ch;
-        if (options.showHud && !hudState.Hidden(ui::HudElement::Crosshair) && !replayCtl.Playing() &&
-            !screens.AnyCoveringOpen() && !worldCovered() &&
+        if (options.showHud && !replayCtl.Playing() && !screens.AnyCoveringOpen() && !worldCovered() &&
             (camera.mode == PerspectiveMode::FirstPerson || options.thirdPersonCrosshair) &&
             hudState.mode != ui::GameMode::Spectator && !inputManager.Raw().TouchInteract() &&
             hud->Cursor(cx, cy, cw, ch))

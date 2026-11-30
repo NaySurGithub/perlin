@@ -4,7 +4,6 @@
 #include <chrono>
 #include <cstdint>
 #include <mutex>
-#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -13,12 +12,8 @@
 namespace perlin {
     struct SignFace {
         std::string text;
-        std::string owner;
-        std::optional<std::string> filteredText;
         uint32_t color = 0xFF000000u;
         bool glow = false;
-        bool hideGlowOutline = false;
-        bool persistFormatting = true;
     };
 
     struct BlockEntity {

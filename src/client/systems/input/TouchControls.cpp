@@ -49,12 +49,11 @@ namespace perlin {
             s.hudScale != state.hudScale || s.scale != state.scale || s.dpad != state.dpad ||
             s.interaction != state.interaction || s.dpadGap != state.dpadGap ||
             s.debugButtons != state.debugButtons || s.leftHanded != state.leftHanded ||
-            s.hideControls != state.hideControls || s.hideHotbar != state.hideHotbar ||
             (!editing && s.layout != state.layout);
         const bool startEditing = s.editing && !lastStateEditing && !editing;
         lastStateEditing = s.editing;
         const bool stopEditing = !s.editing && editing;
-        if (startEditing || stopEditing || s.hideControls != state.hideControls || s.hideHotbar != state.hideHotbar)
+        if (startEditing || stopEditing)
             cancelPending = true;
         state = s;
         if (startEditing) {
@@ -184,11 +183,9 @@ namespace perlin {
         layout[Inventory].r = 10.0f * scale;
         layout[Inventory].hidden = false;
         if (!editing)
-            for (int i = 0; i < ButtonCount; ++i) {
-                Layout& button = layout[i];
-                if (button.hidden || (state.hideControls && !button.system) || (state.hideHotbar && i == Inventory))
-                    button.visible = false;
-            }
+            for (Layout& l : layout)
+                if (l.hidden)
+                    l.visible = false;
     }
 
     int TouchControls::EditorHit(float x, float y) const {
@@ -245,8 +242,6 @@ namespace perlin {
     }
 
     bool TouchControls::InHotbar(float x, float y, int& slot) const {
-        if (state.hideHotbar)
-            return false;
         if (hotbarW <= 0)
             return false;
         const float margin = hotbarH * 0.3f;
@@ -563,7 +558,7 @@ namespace perlin {
         } else if (InHotbar(x, y, slot)) {
             Tap(input, static_cast<Action>(static_cast<int>(Action::Hotbar1) + slot));
             f.role = Role::None;
-        } else if (stickHidden || state.hideControls) {
+        } else if (stickHidden) {
             f.role = Role::Look;
         } else if (state.dpad && !stickActive && std::fabs(x - stickCX) <= stickR && std::fabs(y - stickCY) <= stickR) {
             f.role = Role::Stick;

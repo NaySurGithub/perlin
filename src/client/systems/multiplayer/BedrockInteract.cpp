@@ -321,38 +321,9 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendMouseOverEntity(uint64_t targetRuntimeId, const float position[3]) {
-        if (state != State::InGame || runtimeId == 0)
-            return false;
-        entity::Entity entity;
-        const bool hovered = targetRuntimeId != 0 && entities.Find(targetRuntimeId, entity) && !entity.dying;
-        if (hovered && (!position || !std::isfinite(position[0]) || !std::isfinite(position[1]) ||
-                        !std::isfinite(position[2])))
-            return false;
-        decltype(lastHover) next;
-        {
-            std::lock_guard lock(statusMutex);
-            const auto& held = inventoryRaw[std::clamp(inventory.selected, 0, 8)];
-            next = {hovered ? entity.uniqueId : int64_t{-1}, held.networkId, held.metadata, held.blockRuntimeId};
-            if (next == lastHover)
-                return false;
-        }
-        InteractPacket p;
-        p.actionId = InteractPacketActionId::MouseOverEntity;
-        p.targetEntityId = hovered ? targetRuntimeId : 0;
-        p.hasPosition = hovered;
-        if (hovered)
-            p.position = V(position);
-        if (!Send(p))
-            return false;
-        std::lock_guard lock(statusMutex);
-        lastHover = next;
-        return true;
-    }
-
     bool BedrockSession::SendLeaveVehicle() {
         const int64_t uid = ridingUid.load();
-        if (state != State::InGame || runtimeId == 0 || uid == 0 || !pose.known)
+        if (uid == 0)
             return false;
         entity::Entity vehicle;
         if (!entities.FindUnique(uid, vehicle))
@@ -360,42 +331,44 @@ namespace perlin {
         InteractPacket p;
         p.actionId = InteractPacketActionId::LeaveVehicle;
         p.targetEntityId = vehicle.runtimeId;
-        p.hasPosition = true;
-        p.position = Vec3F{pose.x, pose.y, pose.z};
+        p.hasPosition = false;
         Log("interact", "leave vehicle {}", vehicle.runtimeId);
         return Send(p);
     }
 
-    bool BedrockSession::SendPickBlock(int bx, int by, int bz, bool withData) {
+    bool BedrockSession::SendPickBlock(int bx, int by, int bz) {
         BlockPickRequestPacket p;
         p.x = bx;
         p.y = by;
         p.z = bz;
-        p.addUserData = withData;
-        p.selectedSlot = 9;
+        p.addUserData = false;
+        {
+            std::lock_guard lock(statusMutex);
+            p.selectedSlot = static_cast<uint8_t>(std::clamp(inventory.selected, 0, 8));
+        }
         return Send(p);
     }
 
     bool BedrockSession::SendCreditsFinished() {
-        const uint64_t localRuntimeId = runtimeId;
-        if (localRuntimeId == 0)
-            return false;
         ShowCreditsPacket p;
-        p.runtimeEntityId = localRuntimeId;
+        p.runtimeEntityId = runtimeId;
         p.status = 1;
         return Send(p);
     }
 
-    bool BedrockSession::SendPickEntity(const entity::Entity& target, bool withData) {
+    bool BedrockSession::SendPickEntity(uint64_t runtimeId) {
         EntityPickRequestPacket p;
-        p.withData = withData;
-        p.runtimeEntityId = static_cast<uint64_t>(target.uniqueId);
-        p.selectedSlot = 9;
+        p.runtimeEntityId = runtimeId;
+        p.withData = false;
+        {
+            std::lock_guard lock(statusMutex);
+            p.selectedSlot = static_cast<uint8_t>(std::clamp(inventory.selected, 0, 8));
+        }
         return Send(p);
     }
 
     bool BedrockSession::SendDropRequest(int slot, int count, int attempt) {
-        if (state != State::InGame || runtimeId == 0 || slot < 0 || slot >= 36)
+        if (slot < 0 || slot >= 36)
             return false;
         if (legacyInventory) {
             InventoryTransactionPacket tx;
@@ -444,6 +417,7 @@ namespace perlin {
             Log("inventory", "legacy drop slot {} count {}", slot, count);
             return Send(tx);
         }
+        ItemStackRequestPacket p;
         ItemStackRequest r;
         ItemStackRequestActionsEntry a;
         {
@@ -490,16 +464,16 @@ namespace perlin {
             pendingDrops[r.requestId] = {slot, a.count, attempt};
             if (pendingDrops.size() > 64)
                 pendingDrops.erase(std::prev(pendingDrops.end()));
-            a.typeId = ItemStackRequestActionsEntryTypeId::Drop;
-            a.legacyTypeId = static_cast<uint8_t>(ItemStackRequestActionsEntryTypeId::Drop);
-            a.randomly = false;
-            r.actions.push_back(a);
-            r.cause = static_cast<ItemStackRequestCause>(-1);
-            Log("inventory", "drop request {} slot {} stack {} count {} form {}", r.requestId, slot,
-                a.source.stackId, static_cast<int>(a.count), attempt);
-            pendingStackRequests.push_back(std::move(r));
         }
-        return true;
+        a.typeId = ItemStackRequestActionsEntryTypeId::Drop;
+        a.legacyTypeId = static_cast<uint8_t>(ItemStackRequestActionsEntryTypeId::Drop);
+        a.randomly = false;
+        r.actions.push_back(a);
+        r.cause = static_cast<ItemStackRequestCause>(-1);
+        Log("inventory", "drop request {} slot {} stack {} count {} form {}", r.requestId, slot,
+            a.source.stackId, static_cast<int>(a.count), attempt);
+        p.requests.push_back(std::move(r));
+        return Send(p);
     }
 
     bool BedrockSession::SendDropSelected(int count) {
@@ -692,7 +666,13 @@ namespace perlin {
     }
 
     bool BedrockSession::OpenInventory() {
-        return SendInventoryInteract(runtimeId, true);
+        InteractPacket p;
+        p.actionId = InteractPacketActionId::OpenInventory;
+        p.targetEntityId = runtimeId;
+        p.hasPosition = false;
+        ownInventoryAskedAt = std::chrono::steady_clock::now().time_since_epoch().count();
+        Log("inventory", "open (Interact OpenInventory, runtime id {})", runtimeId);
+        return Send(p);
     }
 
     bool BedrockSession::OpenMountInventory() {
@@ -700,40 +680,16 @@ namespace perlin {
         entity::Entity mount;
         if (uid == 0 || !entities.FindUnique(uid, mount))
             return false;
-        return SendInventoryInteract(mount.runtimeId, false);
-    }
-
-    bool BedrockSession::SendInventoryInteract(uint64_t target, bool own) {
-        if (state != State::InGame || runtimeId == 0 || target == 0)
-            return false;
-        const auto now = std::chrono::steady_clock::now();
-        {
-            std::lock_guard lock(statusMutex);
-            if (inventoryOpen || now - inventoryInteractAt <= std::chrono::milliseconds(200))
-                return false;
-            inventoryInteractAt = now;
-        }
-        if (own)
-            ownInventoryAskedAt = now.time_since_epoch().count();
         InteractPacket p;
         p.actionId = InteractPacketActionId::OpenInventory;
-        p.targetEntityId = target;
+        p.targetEntityId = mount.runtimeId;
         p.hasPosition = false;
-        Log("inventory", "open (Interact OpenInventory, runtime id {})", target);
-        if (Send(p))
-            return true;
-        std::lock_guard lock(statusMutex);
-        if (inventoryInteractAt == now) {
-            inventoryInteractAt = {};
-            if (own)
-                ownInventoryAskedAt = 0;
-        }
-        return false;
+        Log("inventory", "open mount inventory (target {})", mount.runtimeId);
+        return Send(p);
     }
 
     bool BedrockSession::CloseInventory() {
         InvReturnCursor();
-        SetCursorItemDragging(false);
         {
             std::lock_guard lock(statusMutex);
             invCloseWanted = true;
@@ -750,14 +706,11 @@ namespace perlin {
         horseJustOpened = false;
         chestJustOpened = false;
         invCloseWanted = false;
-        cursorItemDragging = false;
         inventoryWindow = 0;
-        windowData.clear();
         inventoryWindowType = WindowType::Inventory;
         serverCloseWindowType = WindowType::None;
         inventory.horseOpen = false;
         horseWindow = -1;
-        horseEquipmentRules = {};
         inventory.chestOpen = false;
         inventory.furnaceKind = -1;
         chestWindow = -1;
@@ -798,31 +751,32 @@ namespace perlin {
     }
 
     bool BedrockSession::SwapInventorySlots(int a, int b) {
-        if (state != State::InGame || runtimeId == 0 || a == b || a < 0 || b < 0 || a > 35 || b > 35)
+        if (a == b || a < 0 || b < 0 || a > 35 || b > 35)
             return false;
+        ItemStackRequestPacket p;
+        ItemStackRequest r;
+        ItemStackRequestActionsEntry act;
         {
             std::lock_guard lock(statusMutex);
-            if (inventoryRaw[a].networkId == 0 && inventoryRaw[b].networkId == 0)
-                return false;
-        }
-        InvEnqueue([this, a, b](ItemStackRequest& r) {
-            if (inventoryRaw[a].networkId == 0 && inventoryRaw[b].networkId == 0)
-                return false;
-            ItemStackRequestActionsEntry act;
             FillSlot(act.source, a, inventoryRaw[a]);
             FillSlot(act.destination, b, inventoryRaw[b]);
+            if (inventoryRaw[a].networkId == 0 && inventoryRaw[b].networkId == 0)
+                return false;
             std::swap(inventoryRaw[a], inventoryRaw[b]);
             auto at = [&](int i) -> ItemStackInfo& {
                 return i < 9 ? inventory.hotbar[i] : inventory.main[i - 9];
             };
             std::swap(at(a), at(b));
-            act.typeId = ItemStackRequestActionsEntryTypeId::Swap;
-            act.legacyTypeId = static_cast<uint8_t>(ItemStackRequestActionsEntryTypeId::Swap);
-            r.actions.push_back(act);
-            Log("inventory", "swap request {} {} <-> {}", r.requestId, a, b);
-            return true;
-        });
-        return true;
+        }
+        act.typeId = ItemStackRequestActionsEntryTypeId::Swap;
+        act.legacyTypeId = static_cast<uint8_t>(ItemStackRequestActionsEntryTypeId::Swap);
+        r.requestId = nextStackRequestId;
+        nextStackRequestId -= 2;
+        r.actions.push_back(act);
+        r.cause = static_cast<ItemStackRequestCause>(-1);
+        Log("inventory", "swap request {} {} <-> {}", r.requestId, a, b);
+        p.requests.push_back(std::move(r));
+        return Send(p);
     }
 
     bool BedrockSession::DropInventorySlot(int slot, bool whole) {

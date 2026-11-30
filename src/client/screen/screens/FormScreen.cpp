@@ -481,7 +481,17 @@ namespace perlin::ui {
             text(form.content, false);
         if (form.type == FormModel::Type::Simple) {
             for (size_t i = 0; i < form.buttons.size(); i++) {
-                const std::string src = ImageSource(form.buttons[i]);
+                const FormButton& row = form.buttons[i];
+                if (!SelectableFormRow(row)) {
+                    if (row.kind == "divider") {
+                        kit::Rect(b, 10, y + 2, inner, 1, "#707070");
+                        y += 6.0f;
+                    } else if (!row.text.empty()) {
+                        text(row.text, row.kind == "header");
+                    }
+                    continue;
+                }
+                const std::string src = ImageSource(row);
                 float h = src.empty() ? 20.0f : 32.0f;
                 h = ButtonHeight(form.buttons[i].text, inner, h);
                 Button(b, "b:" + std::to_string(i), form.buttons[i].text, 10, y, inner, h, [&] {
@@ -648,20 +658,18 @@ namespace perlin::ui {
     bool FormClick(FormModel& form, const std::string& id, std::string& response) {
         if (id.size() < 2)
             return false;
-        if (id.starts_with("fb:")) {
-            const int index = std::atoi(id.c_str() + 3);
-            if (form.type == FormModel::Type::Modal) {
-                response = index == 0 ? "true" : "false";
+        if (id.starts_with("fb:") || id.starts_with("b:")) {
+            const bool authored = id.starts_with("fb:");
+            const auto index = ParseFormIndex(std::string_view(id).substr(authored ? 3 : 2));
+            if (!index) return false;
+            if (authored && form.type == FormModel::Type::Modal && *index <= 1) {
+                response = *index == 0 ? "true" : "false";
                 return true;
             }
-
-            int buttonIndex = 0;
-            for (int i = 0; i < index && i < static_cast<int>(form.buttons.size()); i++) {
-                const std::string& k = form.buttons[static_cast<size_t>(i)].kind;
-                if (k.empty() || k == "button")
-                    buttonIndex++;
-            }
-            response = std::to_string(buttonIndex);
+            if (form.type != FormModel::Type::Simple) return false;
+            const auto button = FormButtonResponse(form.buttons, *index);
+            if (!button) return false;
+            response = std::to_string(*button);
             return true;
         }
         const char kind = id[0];
@@ -673,12 +681,11 @@ namespace perlin::ui {
             return false;
         const std::string rest = id.substr(2);
         const size_t colon = rest.find(':');
-        const int index = std::atoi(rest.substr(0, colon).c_str());
-        if (kind == 'b') {
-            response = std::to_string(index);
-            return true;
-        }
+        const auto parsedIndex = ParseFormIndex(std::string_view(rest).substr(0, colon));
+        if (!parsedIndex) return false;
+        const int index = *parsedIndex;
         if (kind == 'm') {
+            if (form.type != FormModel::Type::Modal || (index != 1 && index != 2)) return false;
             response = index == 1 ? "true" : "false";
             return true;
         }
@@ -1248,19 +1255,13 @@ namespace perlin::screen {
             if (live && ddui) {
                 live->CloseDduiScreen(ddui->formId, "ClientCanceled");
                 ddui.reset();
-            } else if (live && signEditor) {
-                live->SendSignFormResponse(model.id, response);
-            } else if (live) {
-                if (!serverFormRevision || !live->ServerFormClosed(*serverFormRevision))
-                    live->SendFormResponse(model.id, response, false);
-            } else {
+            } else if (live)
+                live->SendFormResponse(model.id, response, false);
+            else
                 Log("form", "preview answer: {}", (response ? *response : std::string("closed")));
-            }
         };
         const auto beginClose = [&] {
             if (closing) return;
-            if (live && serverFormRevision)
-                live->FinishServerForm(*serverFormRevision);
             // Evaluate the actual exit event before moving the document. Never keep
             // a stale, fully opaque modal alive on a fallback timeout.
             model.focus = -1;
@@ -1289,9 +1290,7 @@ namespace perlin::screen {
             lastWarm = now;
             ui.Warm(host.serverPackDirectories());
         }
-        const bool worldClosed = live && live->TakeFormClosed();
-        const bool serverClosed = live && serverFormRevision && live->ServerFormClosed(*serverFormRevision);
-        if (IsOpen() && !ddui && (worldClosed || serverClosed))
+        if (live && live->TakeFormClosed() && IsOpen() && !ddui)
             beginClose();
         if (closing) {
             // No modal registration, hit tests, or input handling for an outgoing form.
@@ -1357,21 +1356,13 @@ namespace perlin::screen {
                 sf.id = 1;
                 sf.json = file::Read(previewForm);
             }
-            if (live && sf.serverRevision && live->ServerFormClosed(*sf.serverRevision))
-                return;
             if (!ddui && !ui::ParseForm(sf.id, sf.json, model)) {
                 Log("form", "cannot parse form {}", sf.id);
-                if (live && sf.signEditor)
-                    live->SendSignFormResponse(sf.id, nullptr);
-                else if (live && (!sf.serverRevision || !live->ServerFormClosed(*sf.serverRevision)))
+                if (live)
                     live->SendFormResponse(sf.id, nullptr, false);
-                if (live && sf.serverRevision)
-                    live->FinishServerForm(*sf.serverRevision);
                 return;
             }
-            signEditor = sf.signEditor;
 
-            serverFormRevision = sf.serverRevision;
             // A replacement form never waits for the old form's exit animation.
             closing = false;
             hud.Overlay().ClearExitOverlay();

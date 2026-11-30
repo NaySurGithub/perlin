@@ -136,18 +136,6 @@ int main() {
         CHECK(!inbox.Next(std::chrono::milliseconds(10)));
     }
 
-    {
-        SignalInbox inbox("host", "5");
-        std::vector<std::string> dispatched;
-        inbox.Receive("host", "CANDIDATEADD 5 queued");
-        inbox.DispatchTo([&](const Signal& signal) { dispatched.push_back(signal.payload); });
-        inbox.Receive("other", "CANDIDATEADD 5 wrong-host");
-        inbox.Receive("host", "CANDIDATEADD 6 wrong-connection");
-        inbox.Receive("host", "CANDIDATEADD 5 late");
-        CHECK((dispatched == std::vector<std::string>{"queued", "late"}));
-        CHECK(!inbox.Next(std::chrono::milliseconds(0)));
-    }
-
     if (failures) {
         std::fprintf(stderr, "nethernet_signal_selftest FAILED (%d)\n", failures);
         return 1;

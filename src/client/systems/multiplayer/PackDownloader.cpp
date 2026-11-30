@@ -167,18 +167,14 @@ namespace perlin {
         return out;
     }
 
-    void PackDownloader::MountStack(const std::vector<proto::ResourcePackIdVersionsEntry>& stack) {
+    void PackDownloader::MountAll() {
         const ServerPacks::Batch batch;
         std::vector<ServerPacks::PackRef> refs;
-        for (const auto& entry : stack) {
-            const std::string fileName = SafeName(str::Lower(entry.uuid) + "_" + entry.version) + ".zip";
-            const auto pack = std::ranges::find(offeredPacks, fileName, &Offered::fileName);
-            if (pack == offeredPacks.end())
-                continue;
-            const auto path = std::filesystem::path(directory) / pack->fileName;
+        for (const Offered& o : offeredPacks) {
+            const auto path = std::filesystem::path(directory) / o.fileName;
             std::error_code ec;
-            if (std::filesystem::is_regular_file(path, ec))
-                refs.push_back({path.string(), pack->uuid, pack->key});
+            if (std::filesystem::exists(path, ec))
+                refs.push_back({path.string(), o.uuid, o.key});
         }
         ServerPacks::Instance().Replace(refs);
     }
@@ -196,8 +192,7 @@ namespace perlin {
         a.packId = info.packId;
         a.chunkCount = info.chunkCount;
         if (info.maxChunkSize > 0) {
-            // The native download starts from the byte count and maximum chunk size.
-            const uint64_t computed = info.size / info.maxChunkSize + (info.size % info.maxChunkSize != 0);
+            const uint64_t computed = (info.size + info.maxChunkSize - 1) / info.maxChunkSize;
             if (computed <= 0xFFFFFFFFull)
                 a.chunkCount = static_cast<uint32_t>(computed);
         }
@@ -233,8 +228,7 @@ namespace perlin {
 
     void PackDownloader::Refill(Active& a, Result& r) {
         r.packId = a.packId;
-        // Received chunks waiting to be written no longer occupy request slots.
-        while (a.requested < a.chunkCount && a.requested - a.next < kWindow + a.held.size())
+        while (a.requested < a.chunkCount && a.requested - a.next < kWindow)
             r.chunks.push_back(a.requested++);
         if (!r.chunks.empty())
             r.step = Step::RequestChunk;
@@ -270,12 +264,11 @@ namespace perlin {
             return r;
         Active& a = it->second;
 
-        if (chunk.chunkIndex < a.next || chunk.chunkIndex >= a.requested)
+        if (chunk.chunkIndex < a.next)
             return r;
         if (chunk.chunkIndex != a.next) {
-            if (!a.held.emplace(chunk.chunkIndex, chunk.payload).second)
-                return r;
-            receivedBytes += chunk.payload.size();
+            if (chunk.chunkIndex < a.chunkCount)
+                a.held.emplace(chunk.chunkIndex, chunk.payload);
             Refill(a, r);
             return r;
         }
@@ -287,6 +280,7 @@ namespace perlin {
             if (held == a.held.end())
                 break;
             a.data.insert(a.data.end(), held->second.begin(), held->second.end());
+            receivedBytes += held->second.size();
             a.held.erase(held);
             a.next++;
         }

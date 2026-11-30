@@ -41,6 +41,12 @@ namespace perlin::session {
     PlayStatusDecision DecidePlayStatus(PlayStatusKind status, int statusCode, Phase phase,
                                         bool cacheStatusSent);
 
+    // A PlayerSpawn status begins a loading cycle even when the connection
+    // already entered the game. Coalesce repeats while its acknowledgement is pending.
+    constexpr bool BeginsSpawnCycle(bool spawnSeen, bool initialized) {
+        return !spawnSeen || initialized;
+    }
+
     std::string DescribeDisconnect(int reason, const std::string& message);
 
 }

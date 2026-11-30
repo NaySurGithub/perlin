@@ -31,8 +31,6 @@ namespace perlin::worldview {
             blockLight.Tick();
             damage.Tick();
             modHost.TickMods(live);
-            if (live)
-                live->InvPump();
             if (live || preview) {
                 tickHud();
                 {
@@ -73,8 +71,16 @@ namespace perlin::worldview {
                 handIn.main = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
                 handIn.off = hudState.offhand;
                 handIn.slot = std::clamp(hudState.selectedSlot, 0, 8);
-                if (live)
-                    handIn.swingTicks = live->LocalSwingTicks();
+                if (live) {
+                    int fast = -1, slow = -1;
+                    for (const auto& fx : live->GetEffects()) {
+                        if (fx.id == 3 || fx.id == 26)
+                            fast = std::max(fast, fx.amplifier);
+                        else if (fx.id == 4)
+                            slow = std::max(slow, fx.amplifier);
+                    }
+                    handIn.swingTicks = hand::SwingTicks(6, fast, slow);
+                }
                 handIn.survival = hudState.Survival();
                 handIn.sneaking = player.Sneaking();
                 handIn.useOff = offhand::UseOffhand(handIn.main, handIn.off);

@@ -1,5 +1,4 @@
 #pragma once
-#include "client/systems/input/InputLocks.hpp"
 #include "client/systems/config/Options.hpp"
 #include "client/systems/input/Input.hpp"
 #include "client/systems/bindings/KeyMapping.hpp"
@@ -66,7 +65,7 @@ namespace perlin {
             return Device() == InputDevice::Touch && input.TouchInteract() ? InputInteraction::Touch
                                                                          : InputInteraction::Crosshair;
         }
-        LookDelta Look() const { return (locks & inputlock::Camera) ? LookDelta{} : look; }
+        LookDelta Look() const { return (locks & 2u) ? LookDelta{} : look; }
         float Scroll() const { return scroll; }
 
         struct Typed {

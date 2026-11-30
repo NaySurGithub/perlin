@@ -17,16 +17,6 @@ namespace perlin::screen {
         const auto now = Clock::now();
         const bool canOpen = (live || preview) && !host.screens.IsOpen(Id::Death) && !host.screens.IsOpen(Id::Form) && !host.screens.IsOpen(Id::Inventory) &&
                              !host.chat.IsOpen() && !host.screens.IsOpen(Id::Bed);
-        if (!live)
-            optionsUi.returnFromServerSettings = false;
-        else if (optionsUi.returnFromServerSettings && canOpen) {
-            optionsUi.returnFromServerSettings = false;
-            host.screens.Open(*this);
-            this->openedAt = now;
-            this->leftDown = true;
-            optionsUi.signature.clear();
-            host.input.SetTextMode(true);
-        }
         if (services.modRequest.openView >= 0 && canOpen) {
             if (!this->IsOpen()) {
                 host.screens.Open(*this);
@@ -287,8 +277,6 @@ namespace perlin::screen {
                 optionsUi.signature.clear();
                 hud.Overlay().ClearOverlay();
             } else if (hover == ui::kPauseOptionsId) {
-                if (live)
-                    live->SendServerSettingsRequest();
                 this->view = 1;
                 optionsUi.page = 0;
                 optionsUi.sub = 0;

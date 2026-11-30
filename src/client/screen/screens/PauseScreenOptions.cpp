@@ -421,11 +421,6 @@ namespace perlin::screen {
             const auto o = optionsUi.worldOverride.find(k);
             if (o != optionsUi.worldOverride.end() && nowSec - o->second.second < 2.0)
                 return o->second.first;
-            if (k == "locatorbar") {
-                const auto waypoints = ws.rules.find("playerwaypoints");
-                if (waypoints != ws.rules.end())
-                    return waypoints->second;
-            }
             const auto it = ws.rules.find(k);
             return it == ws.rules.end() ? ruleDefault(k) : it->second;
         };
@@ -433,9 +428,9 @@ namespace perlin::screen {
             if (live)
                 live->SendCommand(cmd);
         };
-        const auto setRule = [this, live, nowSec, ruleValue](const std::string& k, int v, bool boolean) {
-            if (v != ruleValue(k) && (!live || live->SendGameRuleSetting(k, v, boolean)))
-                optionsUi.worldOverride[k] = {v, nowSec};
+        const auto setRule = [this, run, nowSec](const std::string& k, int v, bool boolean) {
+            optionsUi.worldOverride[k] = {v, nowSec};
+            run("gamerule " + k + " " + (boolean ? (v != 0 ? "true" : "false") : std::to_string(v)));
         };
         const auto head = [&](const std::string& text) { m.Header(text); };
         const auto cyc = [&](const std::string& label, const std::vector<std::string>& names, int at,
@@ -467,8 +462,6 @@ namespace perlin::screen {
                                               false);
                               }});
         };
-        if (ws.templateOptionsLocked)
-            head(i18n::TrOr("options.unlockTemplateWorldOptions.warning", "World template options are locked"));
         head("Game");
         static const char* const kDiff[] = {"peaceful", "easy", "normal", "hard"};
         cyc(i18n::TrOr("options.difficulty", "Difficulty"), {"Peaceful", "Easy", "Normal", "Hard"},
@@ -517,9 +510,10 @@ namespace perlin::screen {
         {
             const bool always = ruleValue("dodaylightcycle") == 0;
             m.rows.push_back({"Always Day", OnOff(always), -1.0f, [=, this](float, bool click) {
-                                  if (click && cheats &&
-                                      (!live || live->SendSettingsCommand(always ? "/daylock false" : "/daylock true")))
+                                  if (click && cheats) {
                                       optionsUi.worldOverride["dodaylightcycle"] = {always ? 1 : 0, nowSec};
+                                      run(always ? "alwaysday false" : "alwaysday true");
+                                  }
                               }});
             m.rows.back().locked = !cheats;
         }
@@ -579,16 +573,6 @@ namespace perlin::screen {
         m.Nav(i18n::TrOr("perlin.shaderPacks", "Shader Packs..."), 8);
         m.Nav(i18n::TrOr("perlin.options.perlin", "Perlin Settings..."), 4);
         m.Nav(i18n::TrOr("perlin.options.storage", "Storage..."), 13);
-        if (live && live->HasServerSettingsForm()) {
-            m.rows.push_back({i18n::TrOr("server_form.third_party_server_screen", "Server Settings..."),
-                              "", -1.0f, [this, live, &hud](float, bool click) {
-                                  if (click && live->QueueServerSettingsForm()) {
-                                      optionsUi.returnFromServerSettings = true;
-                                      hud.Overlay().ClearOverlay();
-                                      host.screens.Close(*this);
-                                  }
-                              }});
-        }
     }
 
     void PauseScreen::BuildChatOptions(OptionsModel& m, PauseFrame&) {
@@ -619,7 +603,6 @@ namespace perlin::screen {
         pixels("options.chat.height.focused", "Focused Height", c.focusedHeight, 160.0f, 20.0f, kChatMaxHeight);
         pixels("options.chat.height.unfocused", "Unfocused Height", c.unfocusedHeight, 160.0f, 20.0f, kChatMaxHeight);
         m.Toggle(i18n::TrOr("perlin.options.chat.bottom", "Bottom Chat"), c.bottom);
-        m.Toggle(i18n::TrOr("options.filterProfanity", "Filter Profanity"), c.filterProfanity);
         OptRow reset{i18n::TrOr("controls.reset", "Reset"), "", -1.0f, [this](float, bool click) {
                          if (click)
                              services.options.chat = ChatSettings{};

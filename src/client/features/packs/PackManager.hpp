@@ -116,7 +116,6 @@ namespace perlin::packs {
         std::string javaPackPending;
         int javaPackDimension = 0;
         bool startupChecked = false;
-        bool vibrantVisualsDisabled = false;
         bool levelUnloadPending = false;
         std::future<HotStamps> hotScan;
         TimePoint hotPollAt;

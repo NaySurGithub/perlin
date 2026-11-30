@@ -3,8 +3,6 @@
 #include "util/Log.hpp"
 #include "util/Paths.hpp"
 
-#include <array>
-#include <bit>
 #include <cstring>
 #include <filesystem>
 #include <utility>
@@ -43,52 +41,6 @@ namespace perlin {
                 v |= static_cast<uint32_t>(p[i]) << (i * 8);
             return v;
         }
-    }
-
-    uint64_t BlobCache::Hash(std::span<const uint8_t> data) {
-        // Bedrock names cache blobs by the seed-zero XXHash64 digest.
-        constexpr uint64_t prime1 = 11400714785074694791ULL;
-        constexpr uint64_t prime2 = 14029467366897019727ULL;
-        constexpr uint64_t prime3 = 1609587929392839161ULL;
-        constexpr uint64_t prime4 = 9650029242287828579ULL;
-        constexpr uint64_t prime5 = 2870177450012600261ULL;
-        const auto round = [](uint64_t value, uint64_t word) {
-            return std::rotl(value + word * prime2, 31) * prime1;
-        };
-
-        size_t offset = 0;
-        uint64_t hash = prime5;
-        if (data.size() >= 32) {
-            std::array<uint64_t, 4> accumulators{prime1 + prime2, prime2, 0, 0 - prime1};
-            do {
-                for (auto& accumulator : accumulators) {
-                    accumulator = round(accumulator, GetU64(data.data() + offset));
-                    offset += 8;
-                }
-            } while (data.size() - offset >= 32);
-            hash = std::rotl(accumulators[0], 1) + std::rotl(accumulators[1], 7) +
-                   std::rotl(accumulators[2], 12) + std::rotl(accumulators[3], 18);
-            for (const uint64_t accumulator : accumulators)
-                hash = (hash ^ round(0, accumulator)) * prime1 + prime4;
-        }
-        hash += data.size();
-        while (data.size() - offset >= 8) {
-            hash ^= round(0, GetU64(data.data() + offset));
-            hash = std::rotl(hash, 27) * prime1 + prime4;
-            offset += 8;
-        }
-        if (data.size() - offset >= 4) {
-            hash ^= static_cast<uint64_t>(GetU32(data.data() + offset)) * prime1;
-            hash = std::rotl(hash, 23) * prime2 + prime3;
-            offset += 4;
-        }
-        for (; offset < data.size(); ++offset) {
-            hash ^= static_cast<uint64_t>(data[offset]) * prime5;
-            hash = std::rotl(hash, 11) * prime1;
-        }
-        hash = (hash ^ (hash >> 33)) * prime2;
-        hash = (hash ^ (hash >> 29)) * prime3;
-        return hash ^ (hash >> 32);
     }
 
     BlobCache& BlobCache::Instance() {
@@ -172,7 +124,7 @@ namespace perlin {
         file.clear();
         file.seekg(static_cast<std::streamoff>(it->second.offset));
         if (!file.read(reinterpret_cast<char*>(out.data()), it->second.size) ||
-            Check(out.data(), out.size()) != it->second.check || Hash(out) != hash) {
+            Check(out.data(), out.size()) != it->second.check) {
             file.clear();
             index.erase(it);
             return false;

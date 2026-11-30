@@ -84,64 +84,37 @@ namespace perlin {
             return false;
         out = std::move(pendingForms.front());
         pendingForms.pop_front();
-        if (out.serverRevision && !ServerFormClosed(*out.serverRevision))
-            activeServerForm = true;
         return true;
     }
 
-    void BedrockSession::SetModalFormUiBusy(bool busy) {
-        std::vector<uint32_t> rejected;
-        {
-            std::lock_guard lock(serverUiMutex);
-            if (modalFormUiBusy == busy)
-                return;
-            modalFormUiBusy = busy;
-            if (busy) {
-                std::erase_if(pendingForms, [&](const ServerForm& form) {
-                    if (!form.modalRequest)
-                        return false;
-                    rejected.push_back(form.id);
-                    return true;
-                });
-            }
-        }
-        for (const uint32_t id : rejected)
-            SendFormResponse(id, nullptr, true);
-    }
-
-    void BedrockSession::FinishServerForm(uint32_t revision) {
-        std::lock_guard lock(serverUiMutex);
-        if (!ServerFormClosed(revision))
-            activeServerForm = false;
-    }
-
-    bool BedrockSession::SendSignFormResponse(uint32_t id, const std::string* data) {
-        SignEditRequest request;
-        {
-            std::lock_guard<std::mutex> lk(serverUiMutex);
-            const auto it = signForms.find(id);
-            if (it == signForms.end())
-                return false;
-            request = it->second;
-            signForms.erase(it);
-        }
-        if (!data)
-            return true;
-        json::Value answers;
-        std::string error;
-        if (!json::Value::Parse(*data, answers, error) || !answers.IsArray())
-            return false;
-        std::string text;
-        for (size_t i = 0; i < 4; i++) {
-            if (i > 0)
-                text += '\n';
-            if (i < answers.array.size() && answers.array[i].IsString())
-                text += answers.array[i].string;
-        }
-        return SendSignText(request.x, request.y, request.z, request.front, text);
-    }
-
     bool BedrockSession::SendFormResponse(uint32_t id, const std::string* data, bool busy) {
+        if (id >= 0xF0000000u) {
+            SignEditRequest request;
+            bool known = false;
+            {
+                std::lock_guard<std::mutex> lk(serverUiMutex);
+                const auto it = signForms.find(id);
+                if (it != signForms.end()) {
+                    request = it->second;
+                    signForms.erase(it);
+                    known = true;
+                }
+            }
+            if (!known || !data)
+                return known;
+            json::Value answers;
+            std::string error;
+            if (!json::Value::Parse(*data, answers, error) || !answers.IsArray())
+                return false;
+            std::string text;
+            for (size_t i = 0; i < 4; i++) {
+                if (i > 0)
+                    text += '\n';
+                if (i < answers.array.size() && answers.array[i].IsString())
+                    text += answers.array[i].string;
+            }
+            return SendSignText(request.x, request.y, request.z, request.front, text);
+        }
         ModalFormResponsePacket p;
         p.formId = id;
         if (data) {
@@ -158,23 +131,8 @@ namespace perlin {
     }
 
     bool BedrockSession::SendServerSettingsRequest() {
-        if (runtimeId == 0 || state != State::InGame)
-            return false;
         ServerSettingsRequestPacket p;
         return Send(p);
-    }
-
-    bool BedrockSession::HasServerSettingsForm() const {
-        std::lock_guard lock(serverUiMutex);
-        return serverSettingsForm && !serverSettingsForm->json.empty();
-    }
-
-    bool BedrockSession::QueueServerSettingsForm() {
-        std::lock_guard lock(serverUiMutex);
-        if (!serverSettingsForm || serverSettingsForm->json.empty())
-            return false;
-        pendingForms.push_front(*serverSettingsForm);
-        return true;
     }
 
     std::vector<BedrockSession::BossBar> BedrockSession::BossBars() const {
@@ -209,18 +167,11 @@ namespace perlin {
     void BedrockSession::ResetServerGui() {
         std::lock_guard lock(serverUiMutex);
         guiData.Clear();
-        serverSettingsForm.reset();
-        modalFormUiBusy = false;
         pendingDdui.clear();
         openDdui.clear();
         dduiState.Clear();
         inventoryUiOptions = {};
         furnaceUiOptions = {};
-        bossBars.clear();
-        displayObjectives.clear();
-        objectives.clear();
-        scoreValues.clear();
-        scoreIdentities.clear();
     }
 
     BedrockSession::InventoryUiOptions BedrockSession::GetInventoryUiOptions() const {
@@ -237,17 +188,16 @@ namespace perlin {
     BedrockSession::ScoreboardView BedrockSession::Scoreboard() const {
         ScoreboardView view;
         std::lock_guard<std::mutex> lk(serverUiMutex);
-        const auto sidebar = displayObjectives.find("sidebar");
-        if (sidebar == displayObjectives.end())
+        if (sidebarObjective.empty())
             return view;
-        const auto obj = objectives.find(sidebar->second.name);
+        const auto obj = objectives.find(sidebarObjective);
         if (obj == objectives.end())
             return view;
         view.visible = true;
-        view.title = obj->second;
-        view.descending = sidebar->second.sortOrder == 1;
+        view.title = obj->second.display;
+        view.descending = obj->second.sortOrder == 1;
         for (const auto& [key, value] : scoreValues) {
-            if (key.objective != obj->first)
+            if (key.objective != sidebarObjective)
                 continue;
             ScoreRow row;
             row.name = value.name;
@@ -263,13 +213,6 @@ namespace perlin {
         if (view.rows.size() > 15)
             view.rows.resize(15);
         return view;
-    }
-
-    void BedrockSession::EraseScoreboardObjective(const std::string& name) {
-        objectives.erase(name);
-        std::erase_if(scoreValues, [&](const auto& score) {
-            return score.first.objective == name;
-        });
     }
 
     void BedrockSession::RegisterServerUiHandlers() {
@@ -341,15 +284,11 @@ namespace perlin {
             } else if (p.type != PlayerLocationPacketType::TypeHide) {
                 return;
             }
-            if (GetRuntimeId() == 0)
-                return;
             std::lock_guard lock(locatorMutex);
             trackedPlayerLocations[p.entityUniqueId] = position;
         });
 
         On<GuiDataPickItemPacket>([this](const GuiDataPickItemPacket& p) {
-            if (runtimeId == 0)
-                return;
             const std::string name = i18n::Tr(p.itemName);
             std::lock_guard lock(serverUiMutex);
             guiData.Pick(name, p.itemEffects, p.hotbarSlot);
@@ -377,156 +316,99 @@ namespace perlin {
         });
 
         On<ModalFormRequestPacket>([this](const ModalFormRequestPacket& p) {
-            {
-                std::lock_guard lock(serverUiMutex);
-                if (runtimeId != 0 && state == State::InGame && !modalFormUiBusy) {
-                    pendingForms.push_back({.id = p.formId, .json = p.data,
-                                            .serverRevision = serverFormRevision.load(), .modalRequest = true});
-                    if (pendingForms.size() > 16)
-                        pendingForms.pop_front();
-                    return;
-                }
-            }
-            SendFormResponse(p.formId, nullptr, true);
+            std::lock_guard<std::mutex> lk(serverUiMutex);
+            pendingForms.push_back({p.formId, p.data});
+            if (pendingForms.size() > 16)
+                pendingForms.pop_front();
         });
 
         On<ClientboundCloseFormPacket>([this](const ClientboundCloseFormPacket&) {
-            std::lock_guard lock(serverUiMutex);
-            if (!activeServerForm)
-                return;
-            std::erase_if(pendingForms, [](const ServerForm& form) { return form.serverRevision.has_value(); });
-            activeServerForm = false;
-            ++serverFormRevision;
+            {
+                std::lock_guard<std::mutex> lk(serverUiMutex);
+                pendingForms.clear();
+            }
+            formClosed = true;
         });
 
         On<ServerSettingsResponsePacket>([this](const ServerSettingsResponsePacket& p) {
-            std::lock_guard lock(serverUiMutex);
-            serverSettingsForm = ServerForm{.id = p.formId, .json = p.data};
+            std::lock_guard<std::mutex> lk(serverUiMutex);
+            pendingForms.push_back({p.formId, p.data});
         });
 
         On<BossEventPacket>([this](const BossEventPacket& p) {
-            if (state != State::InGame || runtimeId == 0 ||
-                (!Initialized() && p.type != BossEventPacketType::HideBar))
-                return;
-            entity::Entity target;
-            if ((uniqueId == 0 || p.targetEntityId != uniqueId) && !entities.FindUnique(p.targetEntityId, target))
-                return;
-            std::optional<BossEventPacket> reply;
-            {
-                std::lock_guard<std::mutex> lk(serverUiMutex);
-                auto it = std::ranges::find(bossBars, p.targetEntityId, &BossBar::id);
-                switch (p.type) {
-                case BossEventPacketType::ShowBar: {
-                    BossBar bar;
-                    bar.id = p.targetEntityId;
-                    bar.title = p.title;
-                    bar.progress = std::clamp(p.progress, 0.0f, 1.0f);
-                    bar.color = static_cast<uint8_t>(p.color);
-                    bar.overlay = static_cast<uint8_t>(p.overlay);
-                    if (it != bossBars.end())
-                        *it = std::move(bar);
-                    else {
-                        bossBars.push_back(std::move(bar));
-                        reply.emplace();
-                        reply->type = BossEventPacketType::RegisterPlayer;
-                        reply->title = p.title;
-                        reply->filteredTitle = p.filteredTitle;
-                    }
-                    break;
-                }
-                case BossEventPacketType::HideBar:
-                    if (it != bossBars.end()) {
-                        bossBars.erase(it);
-                        reply.emplace();
-                        reply->type = BossEventPacketType::UnregisterPlayer;
-                    }
-                    break;
-                case BossEventPacketType::SetBarProgress:
-                    if (it != bossBars.end())
-                        it->progress = std::clamp(p.progress, 0.0f, 1.0f);
-                    break;
-                case BossEventPacketType::SetBarTitle:
-                    if (it != bossBars.end())
-                        it->title = p.title;
-                    break;
-                case BossEventPacketType::UpdateProperties:
-                    if (it != bossBars.end()) {
-                        it->progress = std::clamp(p.progress, 0.0f, 1.0f);
-                        it->color = static_cast<uint8_t>(p.color);
-                        it->overlay = static_cast<uint8_t>(p.overlay);
-                    }
-                    break;
-                case BossEventPacketType::Texture:
-                    if (it != bossBars.end()) {
-                        it->color = static_cast<uint8_t>(p.color);
-                        it->overlay = static_cast<uint8_t>(p.overlay);
-                    }
-                    break;
-                default:
-                    break;
-                }
+            std::lock_guard<std::mutex> lk(serverUiMutex);
+            auto it =
+                std::ranges::find_if(bossBars, [&](const BossBar& b) { return b.id == p.targetEntityId; });
+            switch (p.type) {
+            case BossEventPacketType::ShowBar: {
+                BossBar bar;
+                bar.id = p.targetEntityId;
+                bar.title = p.title;
+                bar.progress = std::clamp(p.progress, 0.0f, 1.0f);
+                bar.color = static_cast<uint8_t>(p.color);
+                bar.overlay = static_cast<uint8_t>(p.overlay);
+                if (it != bossBars.end())
+                    *it = bar;
+                else
+                    bossBars.push_back(bar);
+                break;
             }
-            if (reply) {
-                reply->targetEntityId = p.targetEntityId;
-                reply->color = BossEventPacketColor::Blue;
-                Send(*reply);
+            case BossEventPacketType::HideBar:
+                if (it != bossBars.end())
+                    bossBars.erase(it);
+                break;
+            case BossEventPacketType::SetBarProgress:
+                if (it != bossBars.end())
+                    it->progress = std::clamp(p.progress, 0.0f, 1.0f);
+                break;
+            case BossEventPacketType::SetBarTitle:
+                if (it != bossBars.end())
+                    it->title = p.title;
+                break;
+            case BossEventPacketType::UpdateProperties:
+                if (it != bossBars.end()) {
+                    it->progress = std::clamp(p.progress, 0.0f, 1.0f);
+                    it->color = static_cast<uint8_t>(p.color);
+                    it->overlay = static_cast<uint8_t>(p.overlay);
+                }
+                break;
+            case BossEventPacketType::Texture:
+                if (it != bossBars.end()) {
+                    it->color = static_cast<uint8_t>(p.color);
+                    it->overlay = static_cast<uint8_t>(p.overlay);
+                }
+                break;
+            default:
+                break;
             }
         });
 
         On<SetDisplayObjectivePacket>([this](const SetDisplayObjectivePacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            if (!p.objectiveName.empty()) {
-                if (!objectives.contains(p.objectiveName) && p.criteriaName != "dummy")
-                    return;
-                objectives.try_emplace(p.objectiveName, p.displayName);
-                displayObjectives.insert_or_assign(p.displaySlot, DisplayObjective{p.objectiveName, p.sortOrder});
-                return;
-            }
-            const auto display = displayObjectives.find(p.displaySlot);
-            if (display == displayObjectives.end())
-                return;
-            const std::string name = std::move(display->second.name);
-            displayObjectives.erase(display);
-            if (std::ranges::none_of(displayObjectives, [&](const auto& slot) {
-                    return slot.second.name == name;
-                })) {
-                EraseScoreboardObjective(name);
-            }
+            Objective& o = objectives[p.objectiveName];
+            o.name = p.objectiveName;
+            o.display = p.displayName;
+            o.sortOrder = p.sortOrder;
+            if (p.displaySlot == "sidebar")
+                sidebarObjective = p.objectiveName;
         });
 
         On<RemoveObjectivePacket>([this](const RemoveObjectivePacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            std::erase_if(displayObjectives, [&](const auto& slot) {
-                return slot.second.name == p.objectiveName;
-            });
-            EraseScoreboardObjective(p.objectiveName);
+            objectives.erase(p.objectiveName);
+            if (sidebarObjective == p.objectiveName)
+                sidebarObjective.clear();
+            for (auto it = scoreValues.begin(); it != scoreValues.end();)
+                it = it->first.objective == p.objectiveName ? scoreValues.erase(it) : std::next(it);
         });
 
         On<SetScoreboardIdentityPacket>([this](const SetScoreboardIdentityPacket& p) {
-            using Action = SetScoreboardIdentityPacketAction;
-            const bool valid = std::ranges::all_of(p.entries, [&](const auto& entry) {
-                if (entry.scoreboardId == 0)
-                    return false;
-                switch (p.action) {
-                case Action::RegisterIdentity:
-                    return entry.entityUniqueId && *entry.entityUniqueId != 0;
-                case Action::ClearIdentity:
-                    return !entry.entityUniqueId;
-                }
-                return false;
-            });
-            if (!valid) {
-                lastError = "Invalid SetScoreboardIdentity record";
-                SetDisconnectInfo(static_cast<int>(DisconnectFailReason::BadPacket), lastError, false);
-                state = State::Failed;
-                return;
-            }
             std::lock_guard<std::mutex> lk(serverUiMutex);
-            for (const auto& entry : p.entries) {
-                if (p.action == Action::RegisterIdentity)
-                    scoreIdentities[entry.scoreboardId] = *entry.entityUniqueId;
+            for (const auto& e : p.entries) {
+                if (p.action == SetScoreboardIdentityPacketAction::RegisterIdentity && e.entityUniqueId)
+                    scoreIdentities[e.scoreboardId] = *e.entityUniqueId;
                 else
-                    scoreIdentities.erase(entry.scoreboardId);
+                    scoreIdentities.erase(e.scoreboardId);
             }
         });
 
@@ -534,19 +416,12 @@ namespace perlin {
             const std::vector<TabPlayer> players = PlayerList();
             std::lock_guard<std::mutex> lk(serverUiMutex);
             for (const auto& e : p.entries) {
+                const std::string objective = e.objectiveName ? *e.objectiveName : e.objectiveName2;
+                ScoreKey key{objective, e.scoreboardId};
                 if (e.entryType == SetScorePacketEntriesEntryEntryType::Remove) {
-                    if (e.objectiveName) {
-                        scoreValues.erase(ScoreKey{*e.objectiveName, e.scoreboardId});
-                    } else {
-                        std::erase_if(scoreValues, [&](const auto& value) {
-                            return value.first.id == e.scoreboardId;
-                        });
-                    }
+                    scoreValues.erase(key);
                     continue;
                 }
-                const std::string& objective = e.objectiveName ? *e.objectiveName : e.objectiveName2;
-                if (!objectives.contains(objective))
-                    continue;
                 ScoreValue v;
                 v.score = e.score;
                 v.entity = e.entityUniqueId;
@@ -564,7 +439,7 @@ namespace perlin {
                     if (v.name.empty())
                         v.name = e.customName;
                 }
-                scoreValues[ScoreKey{objective, e.scoreboardId}] = std::move(v);
+                scoreValues[key] = std::move(v);
             }
         });
 
@@ -575,32 +450,20 @@ namespace perlin {
                 toasts.pop_front();
         });
 
-        On<UpdateClientInputLocksPacket>([this](const UpdateClientInputLocksPacket& p) {
-            if (GetRuntimeId() != 0)
-                inputLocks = inputlock::FromServer(p.locks);
-        });
+        On<UpdateClientInputLocksPacket>(
+            [this](const UpdateClientInputLocksPacket& p) { inputLocks = p.locks; });
 
         On<SetHealthPacket>([this](const SetHealthPacket& p) {
-            if (runtimeId == 0)
-                return;
-            std::scoped_lock lock(attrMutex, statusMutex);
-            const float health = std::clamp(static_cast<float>(p.health), 0.0f, vitals.maxHealth);
-            ownAttributes["minecraft:health"] = health;
-            vitals.health = health;
-            vitals.known = true;
+            std::lock_guard<std::mutex> lk(attrMutex);
+            ownAttributes["minecraft:health"] = static_cast<float>(p.health);
         });
 
         On<SetHudPacket>([this](const SetHudPacket& p) {
             uint32_t mask = 0;
-            for (const Element element : p.elements) {
-                const uint32_t index = static_cast<uint32_t>(element);
-                if (index <= static_cast<uint32_t>(Element::ItemTextPopup))
-                    mask |= uint32_t{1} << index;
-            }
             if (p.visibility == SetHudPacketVisibility::Hide)
-                hiddenHud.fetch_or(mask);
-            else if (p.visibility == SetHudPacketVisibility::Reset)
-                hiddenHud.fetch_and(~mask);
+                for (const auto& e : p.elements)
+                    mask |= 1u << (static_cast<uint32_t>(e) & 31);
+            hiddenHud = mask;
         });
     }
 }

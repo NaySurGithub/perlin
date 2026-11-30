@@ -19,7 +19,7 @@ std::unique_ptr<Node> Make(const char* name, const char* type, const char* props
     return n;
 }
 std::unique_ptr<Node> Button() {
-    auto button = Make("button", "button", R"({"size":[80,20],"button_mappings":[{"to_button_id":"button.form_button_click","mapping_type":"pressed"}]})");
+    auto button = Make("button", "button", R"({"size":[80,20],"collection_name":"form_buttons","collection_index":0,"button_mappings":[{"to_button_id":"button.form_button_click","mapping_type":"pressed"}]})");
     button->children.push_back(Make("text", "label", R"({"size":[80,20],"text":"Default Settings"})"));
     return button;
 }

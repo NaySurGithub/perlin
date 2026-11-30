@@ -38,7 +38,6 @@ namespace {
         Camera camera;
         TestWorld world;
         std::vector<proto::PlayerAuthInputPacket> sent;
-        std::vector<std::vector<uint8_t>> abilityRequests;
         bool decoded = true;
 
         explicit Rig(int protocol) {
@@ -47,8 +46,6 @@ namespace {
             MovementProtocolTestAccess::SettleColumn(session, 0, 0);
             Place(0);
             session.SetSentTap([this](uint32_t id, const std::vector<uint8_t>& body) {
-                if (id == proto::RequestAbilityPacket::kId)
-                    abilityRequests.push_back(body);
                 if (id != proto::PlayerAuthInputPacket::kId)
                     return;
                 proto::PlayerAuthInputPacket packet;
@@ -120,65 +117,6 @@ namespace perlin::selftest {
     int MovementEffects() {
         Checker t("movement_effects_test");
         for (int protocol : {944, 2193, kBedrockProtocol}) {
-            struct FlightCase {
-                proto::GameMode mode;
-                bool creativeWorld;
-                bool mayFly;
-                bool floor;
-                bool stop;
-            };
-            constexpr FlightCase flightCases[]{
-                {proto::GameMode::Survival, false, true, true, true},
-                {proto::GameMode::Survival, false, true, false, false},
-                {proto::GameMode::Creative, false, true, true, false},
-                {proto::GameMode::Creative, false, false, true, true},
-                {proto::GameMode::Fallback, true, true, true, false},
-            };
-            for (const auto& scenario : flightCases) {
-                Rig rig(protocol);
-                MovementProtocolTestAccess::SetUniqueId(rig.session, 23);
-                const auto inject = [&]<class P>(const P& p) {
-                    const net::context::ScopedSettings context({protocol, -1});
-                    rig.session.InjectIncoming(p.kId, net::Encode(p));
-                };
-                proto::SetPlayerGameTypePacket personal;
-                personal.gamemode = static_cast<decltype(personal.gamemode)>(scenario.mode);
-                inject(personal);
-                if (scenario.creativeWorld) {
-                    proto::SetDefaultGameTypePacket worldMode;
-                    worldMode.gamemode = static_cast<decltype(worldMode.gamemode)>(proto::GameMode::Creative);
-                    inject(worldMode);
-                }
-                proto::UpdateAbilitiesPacket abilities;
-                abilities.entityUniqueId = 23;
-                auto& flight = abilities.abilities.emplace_back();
-                flight.type = proto::AbilityLayersType::Base;
-                flight.allowed = proto::FlagsAbilitySet::Flying | proto::FlagsAbilitySet::MayFly;
-                flight.enabled = proto::FlagsAbilitySet::Flying |
-                    (scenario.mayFly ? proto::FlagsAbilitySet::MayFly : 0);
-                inject(abilities);
-
-                rig.world.floor = scenario.floor;
-                rig.Place(-0.25f, scenario.floor);
-                MovementProtocolTestAccess::SetFlying(rig.player, true);
-                const std::vector<uint8_t> stopRequest{0x12, 1, 0, 0, 0, 0, 0};
-                rig.session.InjectIncoming(proto::RequestAbilityPacket::kId, stopRequest);
-                t.Check(rig.session.IsFlying() && rig.abilityRequests.empty(),
-                        "receiving the serverbound ability request has no effect");
-                const auto& movement = rig.Step(t);
-                t.Check(rig.player.Flying() == !scenario.stop && rig.session.IsFlying() == !scenario.stop,
-                        "ground contact stops local flight except in authorized creative mode");
-                t.Check(rig.abilityRequests.size() == static_cast<size_t>(scenario.stop) &&
-                            !Has(movement, proto::InputData::StopFlying),
-                        "grounded automatic stop uses an ability request and ordinary movement uses its own flags");
-                if (scenario.stop) {
-                    t.Check(!rig.abilityRequests.empty() &&
-                                rig.abilityRequests.front() == stopRequest,
-                            "flight stop sends the signed ability ID, Bool type, false and zero float");
-                    rig.Step(t);
-                    t.Check(rig.abilityRequests.size() == 1, "grounded player sends only one flight-stop request");
-                }
-            }
             // These literal float bits are derived from the inspected native
             // gravity/drag operations, independently of the Perlin helpers.
             // They prove this bounded packet-to-physics path, not whole-client

@@ -1,6 +1,6 @@
 #include "util/TaskGroup.hpp"
+#include "util/Paths.hpp"
 #include "network/NetherNet.hpp"
-#include "network/NetherNetChannel.hpp"
 #include "network/NetherNetSignal.hpp"
 
 #include "network/FriendWorld.hpp"
@@ -8,8 +8,14 @@
 
 #include <rtc/rtc.hpp>
 
+#include <algorithm>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <expected>
+#include <functional>
+#include <cstring>
+#include <iostream>
 #include "util/Json.hpp"
 #include <random>
 #include <thread>
@@ -20,15 +26,6 @@ namespace perlin {
 
     namespace {
         std::atomic<bool> g_secureSignaling{false};
-        std::mutex g_iceMutex;
-        std::string g_iceServers = "stun:stun.l.google.com:19302,stun:stun.cloudflare.com:3478";
-
-        template <class Pred> bool WaitUntil(std::chrono::steady_clock::duration limit, Pred done) {
-            const auto start = std::chrono::steady_clock::now();
-            while (!done() && std::chrono::steady_clock::now() - start < limit)
-                std::this_thread::sleep_for(std::chrono::milliseconds(25));
-            return done();
-        }
 
         std::pair<int, std::string> HttpRequest(const std::string& host, uint16_t port,
                                                 const std::string& verb, const std::string& path,
@@ -40,17 +37,18 @@ namespace perlin {
         }
     }
 
-    struct NetherNet::Signals : nethernet::ChannelInbox {
+    struct NetherNet::Signals {
         std::atomic<bool> gatheringDone{false};
-        std::atomic<unsigned> channelsOpen{0};
+        std::atomic<bool> reliableOpen{false};
+        std::atomic<bool> failed{false};
     };
 
     struct NetherNet::Impl {
         std::shared_ptr<Signals> signals = std::make_shared<Signals>();
+        std::string offerSdp;
         std::shared_ptr<rtc::PeerConnection> pc;
         std::shared_ptr<rtc::DataChannel> reliable;
         std::shared_ptr<rtc::DataChannel> unreliable;
-        std::shared_ptr<friendworld::Signaling> friendSignaling;
     };
 
     void NetherNet::SetSecureSignaling(bool secure) {
@@ -61,14 +59,15 @@ namespace perlin {
         return g_secureSignaling;
     }
 
-    void NetherNet::SetIceServers(const std::string& servers) {
-        std::lock_guard lock(g_iceMutex);
-        g_iceServers = servers;
-    }
+    void NetherNet::SetIceServers(const std::string&) {}
 
     NetherNet::NetherNet() = default;
     NetherNet::~NetherNet() {
         Disconnect();
+        std::weak_ptr<int> alive = life;
+        life.reset();
+        for (int i = 0; i < 2000 && !alive.expired(); i++)
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
     bool NetherNet::Probe(const std::string& host, uint16_t port, NetherNetServerInfo& info,
@@ -97,6 +96,23 @@ namespace perlin {
         return true;
     }
 
+    void NetherNet::OnReliableMessage(const uint8_t* data, size_t size) {
+        if (size == 0)
+            return;
+        std::lock_guard<std::mutex> lk(reassemblyMutex);
+        reassembly.insert(reassembly.end(), data + 1, data + size);
+        if (data[0] == 0) {
+            inbound.enqueue(std::move(reassembly));
+            reassembly.clear();
+        }
+    }
+
+    void NetherNet::OnUnreliableMessage(const uint8_t* data, size_t size) {
+        if (size == 0)
+            return;
+        inbound.enqueue(std::vector<uint8_t>(data + 1, data + size));
+    }
+
     bool NetherNet::Connect(const std::string& host, uint16_t port, const ClientIdentity& identity) {
         Disconnect();
         lastError.clear();
@@ -117,28 +133,115 @@ namespace perlin {
         if (netId == 0)
             netId = 1;
 
-        friendworld::IceServerInfo directIce;
-        {
-            std::lock_guard lock(g_iceMutex);
-            std::string_view servers = g_iceServers;
-            while (!servers.empty()) {
-                const auto comma = servers.find(',');
-                directIce.urls.emplace_back(str::Trim(servers.substr(0, comma)));
-                if (comma == std::string_view::npos)
-                    break;
-                servers.remove_prefix(comma + 1);
-            }
-        }
-        if (auto built = BuildPeer({directIce}); !built)
-            return Fail(std::move(built.error()));
-        WirePeerCallbacks();
-        if (auto opened = OpenChannels(); !opened)
-            return Fail(std::move(opened.error()));
+        impl = std::make_unique<Impl>();
+        try {
 
-        auto localOffer = GatherOffer();
-        if (!localOffer)
-            return Fail(std::move(localOffer.error()));
-        auto offer = std::move(*localOffer);
+            rtc::Configuration config;
+            config.iceServers.emplace_back("stun.l.google.com", uint16_t(19302));
+            config.iceServers.emplace_back("stun.cloudflare.com", uint16_t(3478));
+            impl->pc = std::make_shared<rtc::PeerConnection>(config);
+        } catch (const std::exception& e) {
+            lastError = std::string("PeerConnection create failed: ") + e.what();
+            Disconnect();
+            return false;
+        }
+
+        impl->pc->onGatheringStateChange(
+            [sig = impl->signals, w = std::weak_ptr<int>(life)](rtc::PeerConnection::GatheringState state) {
+                const auto keep = w.lock();
+                if (keep && state == rtc::PeerConnection::GatheringState::Complete)
+                    sig->gatheringDone = true;
+            });
+        impl->pc->onStateChange([sig = impl->signals,
+                                 w = std::weak_ptr<int>(life)](rtc::PeerConnection::State state) {
+            const auto keep = w.lock();
+            if (!keep)
+                return;
+            if (state == rtc::PeerConnection::State::Failed || state == rtc::PeerConnection::State::Closed)
+                sig->failed = true;
+        });
+
+        try {
+            impl->reliable = impl->pc->createDataChannel("ReliableDataChannel");
+
+            rtc::DataChannelInit unrel;
+            unrel.reliability.unordered = true;
+            unrel.reliability.maxRetransmits = 0u;
+            impl->unreliable = impl->pc->createDataChannel("UnreliableDataChannel", unrel);
+        } catch (const std::exception& e) {
+            lastError = std::string("DataChannel create failed: ") + e.what();
+            Disconnect();
+            return false;
+        }
+
+        impl->reliable->onOpen([sig = impl->signals, w = std::weak_ptr<int>(life)]() {
+            if (const auto keep = w.lock())
+                sig->reliableOpen = true;
+        });
+        impl->reliable->onClosed([sig = impl->signals, w = std::weak_ptr<int>(life)]() {
+            if (const auto keep = w.lock())
+                sig->failed = true;
+        });
+        impl->reliable->onMessage([this, w = std::weak_ptr<int>(life)](rtc::message_variant msg) {
+            const auto keep = w.lock();
+            if (!keep)
+                return;
+            if (auto* b = std::get_if<rtc::binary>(&msg))
+                OnReliableMessage(reinterpret_cast<const uint8_t*>(b->data()), b->size());
+        });
+        impl->unreliable->onMessage([this, w = std::weak_ptr<int>(life)](rtc::message_variant msg) {
+            const auto keep = w.lock();
+            if (!keep)
+                return;
+            if (auto* b = std::get_if<rtc::binary>(&msg))
+                OnUnreliableMessage(reinterpret_cast<const uint8_t*>(b->data()), b->size());
+        });
+
+        impl->pc->setLocalDescription();
+        Log("nethernet", "offer requested, gathering ICE...");
+
+        bool gathered = false;
+        {
+            auto start = std::chrono::steady_clock::now();
+            while (!impl->signals->gatheringDone.load()) {
+                if (impl->signals->failed.load())
+                    break;
+                if (std::chrono::steady_clock::now() - start > std::chrono::seconds(15))
+                    break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            }
+            gathered = impl->signals->gatheringDone.load();
+        }
+        if (!gathered) {
+            lastError = "ICE gathering did not complete (no usable host candidates?)";
+            Disconnect();
+            return false;
+        }
+
+        std::string offer;
+        try {
+            auto desc = impl->pc->localDescription();
+            if (!desc) {
+                lastError = "no local description after gathering";
+                Disconnect();
+                return false;
+            }
+            offer = std::string(*desc);
+        } catch (const std::exception& e) {
+            lastError = std::string("localDescription failed: ") + e.what();
+            Disconnect();
+            return false;
+        }
+
+        std::string offerClean;
+        offerClean.reserve(offer.size());
+        for (size_t i = 0; i < offer.size(); i++) {
+            if (offer[i] == '\r' && i + 1 < offer.size() && offer[i + 1] == '\r')
+                continue;
+            offerClean.push_back(offer[i]);
+        }
+        offer.swap(offerClean);
+
         if (!identity.Valid() || identity.MultiplayerToken().empty()) {
             lastError = "no client identity for offer";
             Disconnect();
@@ -173,6 +276,17 @@ namespace perlin {
             Disconnect();
             return false;
         }
+        if (!answer.empty()) {
+            std::cout << "[nethernet] answer head: ";
+            for (size_t i = 0; i < answer.size() && i < 120; i++) {
+                unsigned char c = answer[i];
+                if (c >= 32 && c < 127)
+                    std::cout << static_cast<char>(c);
+                else
+                    std::cout << "\\x" << std::hex << static_cast<int>(c) << std::dec;
+            }
+            std::cout << std::endl;
+        }
         if (answer.size() < 16 || !answer.starts_with("v=")) {
             lastError = "signaling refused the offer (session error " + answer.substr(0, 32) + ")";
             Disconnect();
@@ -189,12 +303,28 @@ namespace perlin {
         }
 
         Log("nethernet", "remote description set, waiting for datachannel...");
-        if (!WaitUntil(std::chrono::seconds(8), [&] {
-                return impl->signals->open || impl->signals->failed;
-            }) || !impl->signals->IsOpen())
-            return Fail("NetherNet data channels did not open (check server UDP reachability)");
+        bool openFlag = false;
+        {
+            auto start = std::chrono::steady_clock::now();
+            while (!impl->signals->reliableOpen.load()) {
+                if (impl->signals->failed.load())
+                    break;
 
-        Log("nethernet", "data channels open");
+                if (std::chrono::steady_clock::now() - start > std::chrono::seconds(8))
+                    break;
+                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            }
+            openFlag = impl->signals->reliableOpen.load();
+        }
+        if (!openFlag) {
+            lastError = "ReliableDataChannel never opened (ICE/DTLS failed; "
+                        "check server UDP reachability / firewall)";
+            Disconnect();
+            return false;
+        }
+
+        connected = true;
+        Log("nethernet", "ReliableDataChannel open");
         return true;
     }
 
@@ -236,6 +366,27 @@ namespace perlin {
     }
 
     namespace {
+        class HandlerScope {
+        public:
+            HandlerScope(friendworld::Signaling& s,
+                         std::function<void(const std::string&, const std::string&)> fn)
+                : signaling(&s) {
+                signaling->SetHandler(std::move(fn));
+            }
+            ~HandlerScope() { Detach(); }
+            HandlerScope(const HandlerScope&) = delete;
+            HandlerScope& operator=(const HandlerScope&) = delete;
+
+            void Detach() {
+                if (signaling)
+                    signaling->SetHandler(nullptr);
+                signaling = nullptr;
+            }
+
+        private:
+            friendworld::Signaling* signaling;
+        };
+
         uint64_t NewConnectionId() {
             std::random_device rd;
             std::mt19937_64 rng((static_cast<uint64_t>(rd()) << 32) | rd());
@@ -243,6 +394,12 @@ namespace perlin {
             return id == 0 ? 1 : id;
         }
 
+        template <class Pred> bool WaitUntil(std::chrono::steady_clock::duration limit, Pred done) {
+            const auto start = std::chrono::steady_clock::now();
+            while (!done() && std::chrono::steady_clock::now() - start < limit)
+                std::this_thread::sleep_for(std::chrono::milliseconds(25));
+            return done();
+        }
     }
 
     bool NetherNet::Fail(std::string why) {
@@ -253,7 +410,7 @@ namespace perlin {
 
     std::expected<void, std::string>
     NetherNet::BuildPeer(const std::vector<friendworld::IceServerInfo>& relays) {
-        auto peer = std::make_unique<Impl>();
+        impl = std::make_unique<Impl>();
         try {
             rtc::Configuration config;
             for (const auto& relay : relays)
@@ -263,21 +420,20 @@ namespace perlin {
                         config.iceServers.push_back(server);
                 }
             Log("nethernet", "{} ICE servers", config.iceServers.size());
-            config.disableAutoNegotiation = true;
-            peer->pc = std::make_shared<rtc::PeerConnection>(config);
+            impl->pc = std::make_shared<rtc::PeerConnection>(config);
         } catch (const std::exception& e) {
             return std::unexpected(std::string("PeerConnection create failed: ") + e.what());
         }
-        std::lock_guard lock(channelMutex);
-        impl = std::move(peer);
         return {};
     }
 
     std::shared_ptr<nethernet::CandidateLog> NetherNet::WirePeerCallbacks() {
-        impl->pc->onGatheringStateChange([sig = impl->signals](rtc::PeerConnection::GatheringState state) {
-            if (state == rtc::PeerConnection::GatheringState::Complete)
-                sig->gatheringDone = true;
-        });
+        impl->pc->onGatheringStateChange(
+            [sig = impl->signals, w = std::weak_ptr<int>(life)](rtc::PeerConnection::GatheringState state) {
+                const auto keep = w.lock();
+                if (keep && state == rtc::PeerConnection::GatheringState::Complete)
+                    sig->gatheringDone = true;
+            });
         auto candidates = std::make_shared<nethernet::CandidateLog>();
         impl->pc->onLocalCandidate([candidates](rtc::Candidate c) {
             std::string text = std::string(c);
@@ -291,7 +447,11 @@ namespace perlin {
                 "closed)",
                 static_cast<int>(state));
         });
-        impl->pc->onStateChange([sig = impl->signals](rtc::PeerConnection::State state) {
+        impl->pc->onStateChange([sig = impl->signals,
+                                 w = std::weak_ptr<int>(life)](rtc::PeerConnection::State state) {
+            const auto keep = w.lock();
+            if (!keep)
+                return;
             Log("nethernet",
                 "peer state {} (0 new, 1 connecting, 2 connected, 3 disconnected, 4 failed, 5 closed)",
                 static_cast<int>(state));
@@ -311,47 +471,49 @@ namespace perlin {
         } catch (const std::exception& e) {
             return std::unexpected(std::string("DataChannel create failed: ") + e.what());
         }
-        const auto wire = [sig = impl->signals](rtc::DataChannel& channel, bool reliable) {
-            channel.onOpen([sig] {
-                if (++sig->channelsOpen == 2)
-                    sig->open = true;
-            });
-            channel.onClosed([sig] { sig->failed = true; });
-            channel.onError([sig](const std::string& error) {
-                Log("nethernet", "data channel error: {}", error);
+        impl->reliable->onOpen([sig = impl->signals, w = std::weak_ptr<int>(life)]() {
+            if (const auto keep = w.lock())
+                sig->reliableOpen = true;
+        });
+        impl->reliable->onClosed([sig = impl->signals, w = std::weak_ptr<int>(life)]() {
+            if (const auto keep = w.lock())
                 sig->failed = true;
-            });
-            channel.onMessage([sig, reliable](rtc::message_variant msg) {
-                if (auto* bytes = std::get_if<rtc::binary>(&msg))
-                    sig->Receive({reinterpret_cast<const uint8_t*>(bytes->data()), bytes->size()}, reliable);
-            });
-        };
-        wire(*impl->reliable, true);
-        wire(*impl->unreliable, false);
+        });
+        impl->reliable->onMessage([this, w = std::weak_ptr<int>(life)](rtc::message_variant msg) {
+            const auto keep = w.lock();
+            if (!keep)
+                return;
+            if (auto* b = std::get_if<rtc::binary>(&msg))
+                OnReliableMessage(reinterpret_cast<const uint8_t*>(b->data()), b->size());
+        });
+        impl->unreliable->onMessage([this, w = std::weak_ptr<int>(life)](rtc::message_variant msg) {
+            const auto keep = w.lock();
+            if (!keep)
+                return;
+            if (auto* b = std::get_if<rtc::binary>(&msg))
+                OnUnreliableMessage(reinterpret_cast<const uint8_t*>(b->data()), b->size());
+        });
         return {};
-    }
-
-    std::expected<std::string, std::string> NetherNet::GatherOffer() {
-        try {
-            impl->pc->setLocalDescription();
-            if (!WaitUntil(std::chrono::seconds(15), [&] {
-                    return impl->signals->gatheringDone || impl->signals->failed;
-                }) || impl->signals->failed)
-                return std::unexpected("ICE gathering did not complete (no usable candidates?)");
-            if (auto desc = impl->pc->localDescription())
-                return nethernet::CollapseDoubledCarriageReturns(std::string(*desc));
-            return std::unexpected("no local description after gathering");
-        } catch (const std::exception& e) {
-            return std::unexpected(std::string("building local offer failed: ") + e.what());
-        }
     }
 
     std::expected<std::string, std::string> NetherNet::BuildSignedOffer(const friendworld::Lease& lease,
                                                                         const ClientIdentity& identity) {
-        auto offer = GatherOffer();
-        if (!offer)
-            return offer;
-        std::string identified = identity.AssertOffer(*offer, lease.issuer);
+        impl->pc->setLocalDescription();
+        if (!WaitUntil(std::chrono::seconds(15),
+                       [&] { return impl->signals->gatheringDone.load() || impl->signals->failed.load(); }) ||
+            !impl->signals->gatheringDone.load())
+            return std::unexpected("ICE gathering did not complete (no usable candidates?)");
+        std::string offer;
+        try {
+            auto desc = impl->pc->localDescription();
+            if (!desc)
+                return std::unexpected("no local description after gathering");
+            offer = std::string(*desc);
+        } catch (const std::exception& e) {
+            return std::unexpected(std::string("localDescription failed: ") + e.what());
+        }
+        std::string identified =
+            identity.AssertOffer(nethernet::CollapseDoubledCarriageReturns(std::move(offer)), lease.issuer);
         if (identified.empty())
             return std::unexpected("failed to build offer identity assertion");
         return identified;
@@ -376,13 +538,13 @@ namespace perlin {
         return {};
     }
 
-    static void AddRemoteCandidate(rtc::PeerConnection& peer, const std::string& text) {
+    void NetherNet::AddRemoteCandidate(const std::string& text) {
         try {
             std::string mid = "0";
-            if (auto remote = peer.remoteDescription(); remote && remote->application())
-                mid = remote->application()->mid();
+            if (auto remote = impl->pc->remoteDescription(); remote && remote->mediaCount() > 0)
+                mid = std::visit([](auto* m) { return m->mid(); }, remote->media(0));
             Log("nethernet", "remote candidate: {}", text);
-            peer.addRemoteCandidate(rtc::Candidate(text, mid));
+            impl->pc->addRemoteCandidate(rtc::Candidate(text, mid));
         } catch (const std::exception& e) {
             Log("nethernet", "bad remote candidate: {}", e.what());
         }
@@ -393,7 +555,7 @@ namespace perlin {
         bool haveAnswer = false;
         std::vector<std::string> pendingCandidates;
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
-        while (!impl->signals->open) {
+        while (!impl->signals->reliableOpen.load()) {
             if (impl->signals->failed.load() || std::chrono::steady_clock::now() > deadline)
                 break;
             if (!lease.signaling->Alive() && !haveAnswer)
@@ -406,23 +568,23 @@ namespace perlin {
                     impl->pc->setRemoteDescription(rtc::Description(
                         nethernet::StripIdentityLines(signal->payload), rtc::Description::Type::Answer));
                     haveAnswer = true;
-                    Log("nethernet", "answer received");
+                    Log("nethernet", "answer received:\n{}", nethernet::StripIdentityLines(signal->payload));
                     for (const std::string& c : pendingCandidates)
-                        AddRemoteCandidate(*impl->pc, c);
+                        AddRemoteCandidate(c);
                     pendingCandidates.clear();
                 } catch (const std::exception& e) {
                     return std::unexpected(std::string("setRemoteDescription failed: ") + e.what());
                 }
             } else if (signal->command == "CANDIDATEADD") {
                 if (haveAnswer)
-                    AddRemoteCandidate(*impl->pc, signal->payload);
+                    AddRemoteCandidate(signal->payload);
                 else
                     pendingCandidates.push_back(signal->payload);
             } else if (signal->command == "CONNECTERROR") {
                 return std::unexpected("the host refused the connection (error " + signal->payload + ")");
             }
         }
-        if (!impl->signals->IsOpen())
+        if (!impl || !impl->signals->reliableOpen.load())
             return std::unexpected(haveAnswer ? "the connection to the host never opened (ICE/DTLS failed; "
                                                 "the host's network may block peer-to-peer)"
                                               : "the host did not answer");
@@ -434,8 +596,7 @@ namespace perlin {
                                                                   const nethernet::CandidateLog& candidates) {
         const std::string connectionId = std::to_string(NewConnectionId());
         auto inbox = std::make_shared<nethernet::SignalInbox>(lease.hostNetworkId, connectionId);
-        impl->friendSignaling = lease.signaling;
-        impl->friendSignaling->SetHandler([inbox](const std::string& from, const std::string& text) {
+        HandlerScope handler(*lease.signaling, [inbox](const std::string& from, const std::string& text) {
             inbox->Receive(from, text);
         });
         const auto outcome = BuildSignedOffer(lease, identity)
@@ -443,21 +604,7 @@ namespace perlin {
                                      return SendOffer(lease, connectionId, signedOffer, candidates);
                                  })
                                  .and_then([&] { return AwaitChannelOpen(lease, *inbox); });
-        if (outcome) {
-            inbox->DispatchTo([peer = std::weak_ptr(impl->pc), sig = impl->signals](const nethernet::Signal& signal) {
-                if (sig->failed)
-                    return;
-                if (signal.command == "CANDIDATEADD") {
-                    if (auto pc = peer.lock())
-                        AddRemoteCandidate(*pc, signal.payload);
-                } else if (signal.command == "CONNECTERROR") {
-                    Log("nethernet", "host closed the connection (error {})", signal.payload);
-                    sig->failed = true;
-                }
-            });
-            if (impl->signals->failed)
-                return std::unexpected("the host closed the connection during negotiation");
-        }
+        handler.Detach();
         return outcome;
     }
 
@@ -485,61 +632,78 @@ namespace perlin {
             return Fail(std::move(opened.error()));
         if (auto negotiated = NegotiateWithHost(lease, identity, *candidates); !negotiated)
             return Fail(std::move(negotiated.error()));
-        Log("nethernet", "data channels open");
+        connected = true;
+        Log("nethernet", "ReliableDataChannel open");
         return true;
     }
 
     void NetherNet::Disconnect() {
-        std::unique_ptr<Impl> previous;
-        {
-            std::lock_guard lock(channelMutex);
-            previous = std::move(impl);
+        connected = false;
+        if (impl) {
+            try {
+                if (impl->reliable) {
+                    impl->reliable->onMessage(nullptr);
+                    impl->reliable->onOpen(nullptr);
+                    impl->reliable->onClosed(nullptr);
+                }
+                if (impl->unreliable)
+                    impl->unreliable->onMessage(nullptr);
+                if (impl->pc) {
+                    impl->pc->onStateChange(nullptr);
+                    impl->pc->onGatheringStateChange(nullptr);
+                }
+            } catch (const std::exception&) {}
+            ProcessTasks().Run([owned = std::move(impl)]() mutable { owned.reset(); });
         }
-        if (previous) {
-            previous->signals->failed = true;
-            if (previous->friendSignaling)
-                previous->friendSignaling->SetHandler(nullptr);
-            ProcessTasks().Run([owned = std::move(previous)]() mutable { owned.reset(); });
-        }
+        std::vector<uint8_t> tmp;
+        while (inbound.try_dequeue(tmp)) {}
+        std::lock_guard<std::mutex> lk(reassemblyMutex);
+        reassembly.clear();
     }
 
-    bool NetherNet::IsConnected() const {
-        std::lock_guard lock(channelMutex);
-        return impl && impl->signals->IsOpen();
-    }
-
-    bool NetherNet::Send(const std::vector<uint8_t>& data, bool reliable) {
-        std::lock_guard lock(channelMutex);
-        if (!impl || !impl->signals->IsOpen())
+    static bool SendFramed(const std::shared_ptr<rtc::DataChannel>& dc, const std::vector<uint8_t>& data) {
+        if (!dc || !dc->isOpen())
             return false;
-        const auto& channel = reliable ? impl->reliable : impl->unreliable;
+        if (data.empty())
+            return true;
+        size_t total = data.size();
+        size_t fragments = (total - 1) / NetherNet::kFragmentSize + 1;
+        if (fragments > 256)
+            return false;
         try {
-            return nethernet::SendFramed(data, channel->maxMessageSize(), reliable,
-                                        [&](std::span<const uint8_t> frame) {
-                if (!channel->isOpen())
+            for (size_t i = 0; i < fragments; i++) {
+                size_t off = i * NetherNet::kFragmentSize;
+                size_t len = std::min(NetherNet::kFragmentSize, total - off);
+                rtc::binary msg;
+                msg.reserve(len + 1);
+                msg.push_back(static_cast<std::byte>(fragments - 1 - i));
+                msg.insert(msg.end(), reinterpret_cast<const std::byte*>(data.data() + off),
+                           reinterpret_cast<const std::byte*>(data.data() + off + len));
+                if (!dc->send(std::move(msg)))
                     return false;
-                // libdatachannel returns false when it queues a message for SCTP.
-                channel->send(reinterpret_cast<const std::byte*>(frame.data()), frame.size());
-                return true;
-            });
-        } catch (const std::exception& e) {
-            Log("nethernet", "data channel send failed: {}", e.what());
-            if (reliable)
-                impl->signals->failed = true;
+            }
+        } catch (const std::exception&) {
             return false;
         }
+        return true;
     }
 
     bool NetherNet::SendReliable(const std::vector<uint8_t>& data) {
-        return Send(data, true);
+        if (!connected || !impl)
+            return false;
+        return SendFramed(impl->reliable, data);
     }
 
     bool NetherNet::SendUnreliable(const std::vector<uint8_t>& data) {
-        return Send(data, false);
+        if (!connected || !impl)
+            return false;
+        if (data.size() > kFragmentSize)
+            return false;
+        return SendFramed(impl->unreliable, data);
     }
 
     bool NetherNet::TryReceive(std::vector<uint8_t>& out) {
-        std::lock_guard lock(channelMutex);
-        return impl && impl->signals->packets.try_dequeue(out);
+        return inbound.try_dequeue(out);
     }
+
 }

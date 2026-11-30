@@ -14,14 +14,6 @@ namespace perlin {
                     static_cast<uint32_t>(static_cast<int64_t>(c->NumberOr(-16777216.0))) | 0xFF000000u;
             if (const json::Value* g = node->Find("IgnoreLighting"))
                 face.glow = g->NumberOr(0) != 0 || g->BoolOr(false);
-            if (const json::Value* h = node->Find("HideGlowOutline"))
-                face.hideGlowOutline = h->NumberOr(0) != 0 || h->BoolOr(false);
-            if (const json::Value* p = node->Find("PersistFormatting"))
-                face.persistFormatting = p->NumberOr(0) != 0 || p->BoolOr(false);
-            if (const json::Value* o = node->Find("TextOwner"))
-                face.owner = o->StringOr("");
-            if (const json::Value* f = node->Find("FilteredText"); f && f->IsString())
-                face.filteredText = f->string;
         }
     }
 

@@ -326,7 +326,7 @@ namespace perlin {
         const auto dim = [&](bool hidden) { return hidden ? 0.35f : 1.0f; };
 
         const float base = std::clamp(state.opacity, 0.2f, 1.0f);
-        const bool stickShown = editing || (!stickHidden && !state.hideControls);
+        const bool stickShown = !stickHidden || editing;
         if (state.dpad && stickShown) {
             const float c = dpadCell;
             const float pitch = dpadPitch;

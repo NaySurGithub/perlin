@@ -163,6 +163,13 @@ int main() {
                     CHECK(a.cacheSends == b.cacheSends);
                 }
 
+    // Initial spawn, coalesced duplicate, and a second backend/world spawn
+    // over the same established transport. The pending cycle stays pending.
+    CHECK(BeginsSpawnCycle(false, false));
+    CHECK(!BeginsSpawnCycle(true, false));
+    CHECK(BeginsSpawnCycle(true, true));
+    CHECK(BeginsSpawnCycle(false, true));
+
     CHECK(DescribeDisconnect(0, "") == "server disconnect, reason=0");
     CHECK(DescribeDisconnect(7, "bye") == "server disconnect, reason=7 message='bye'");
     CHECK(DescribeDisconnect(44, "").ends_with("--name)"));

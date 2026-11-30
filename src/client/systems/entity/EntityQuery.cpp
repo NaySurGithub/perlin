@@ -34,26 +34,10 @@ namespace perlin::entity {
                     return e.armor[2];
                 if (s.contains("armor.feet"))
                     return e.armor[3];
-                if (s == "slot.armor.body")
-                    return e.armor[Entity::kBodyArmorSlot];
                 return e.mainHand;
             }
             (void)index;
             return e.mainHand;
-        }
-
-        int BodyArmorTexture(std::string_view item) {
-            constexpr std::string_view horse[] = {
-                "", "minecraft:leather_horse_armor", "minecraft:iron_horse_armor", "minecraft:golden_horse_armor",
-                "minecraft:diamond_horse_armor", "minecraft:copper_horse_armor", "minecraft:netherite_horse_armor"};
-            constexpr std::string_view nautilus[] = {
-                "", "minecraft:copper_nautilus_armor", "minecraft:iron_nautilus_armor", "minecraft:golden_nautilus_armor",
-                "minecraft:diamond_nautilus_armor", "minecraft:netherite_nautilus_armor"};
-            const auto indexOf = [item](const auto& textures) {
-                const auto found = std::ranges::find(textures, item);
-                return found == std::end(textures) ? 0 : static_cast<int>(found - std::begin(textures));
-            };
-            return item.ends_with("_nautilus_armor") ? indexOf(nautilus) : indexOf(horse);
         }
     }
 
@@ -281,21 +265,13 @@ namespace perlin::entity {
         if (name == "cape_flap_amount"sv)
             return num(c.capeFlap);
         if (name == "armor_texture_slot"sv)
-            return num(Axis(args) == Entity::kBodyArmorSlot ? BodyArmorTexture(e.armor[Entity::kBodyArmorSlot]) : 0);
-        if (name == "armor_color_slot"sv) {
-            const int channel = Axis(args, 1);
-            if (Axis(args) != Entity::kBodyArmorSlot || channel < 0 || channel > 2 ||
-                e.armorColor[Entity::kBodyArmorSlot] < 0)
-                return num(1);
-            const auto color = static_cast<uint32_t>(e.armorColor[Entity::kBodyArmorSlot]);
-            return num(static_cast<double>((color >> (16 - 8 * channel)) & 0xff) / 255.0);
-        }
-        if (name == "armor_damage_slot"sv)
-            return num(Axis(args) == Entity::kBodyArmorSlot ? e.bodyArmorDamage : 0);
+            return num(0);
+        if (name == "armor_color_slot"sv)
+            return num(1);
         if (name == "armor_material_slot"sv)
             return num(0);
         if (name == "has_armor_slot"sv)
-            return yes(Axis(args) >= 0 && Axis(args) < Entity::kArmorSlotCount && !e.armor[Axis(args)].empty());
+            return yes(Axis(args) >= 0 && Axis(args) < 4 && !e.armor[Axis(args)].empty());
         if (name == "equipment_count"sv) {
             int n = 0;
             for (const std::string& a : e.armor)
@@ -382,16 +358,8 @@ namespace perlin::entity {
                     return yes(true);
             return yes(false);
         }
-        if (name == "equipped_item_any_tag"sv || name == "equipped_item_all_tags"sv) {
-            if (args.size() == 2 && args[0].isString && args[0].s == "slot.armor.body" &&
-                args[1].isString && args[1].s == "minecraft:nautilus_armor") {
-                const auto& item = e.armor[Entity::kBodyArmorSlot];
-                return yes(item.starts_with("minecraft:") && item.ends_with("_nautilus_armor") &&
-                           BodyArmorTexture(item) > 0);
-            }
-            return yes(false);
-        }
-        if (name == "equipped_item_is_attachable"sv)
+        if (name == "equipped_item_any_tag"sv || name == "equipped_item_all_tags"sv ||
+            name == "equipped_item_is_attachable"sv)
             return yes(false);
 
         if (name == "get_name"sv) {

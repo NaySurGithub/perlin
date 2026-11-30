@@ -69,24 +69,6 @@ namespace perlin::selftest {
         play.volume = play.pitch = 1;
         play.handle = 0; // Zero is a valid server handle, not an absent handle.
         play.loopCount = UINT32_MAX;
-        size_t decodedContent = 0;
-        if (protocol == kBedrockProtocol) {
-            proto::ClientboundPlayAudioContentPacket content;
-            content.sharedMetadata = "{}";
-            content.playbackContent = "compat_tone";
-            content.playbackType = "sound";
-            content.sound.name = play.name;
-            content.sound.volume = play.volume;
-            content.sound.pitch = play.pitch;
-            content.sound.handle = play.handle;
-            session.On<proto::ClientboundPlayAudioContentPacket>([&](const auto& packet) {
-                if (packet.sound.name == play.name && packet.sound.handle == play.handle)
-                    ++decodedContent;
-            });
-            inject(content);
-            t.Check(decodedContent == 1 && engine.Active() == 0 && sample() == 0 && replies == 0,
-                    "packet 359 is consumed without playing its nested sound or sending a response");
-        }
         inject(play);
         t.Equal(engine.Active(), size_t{1}, "PlaySound creates a handle-addressable voice");
         t.Check(std::fabs(sample() - 0.5f) < 1e-5f, "playback reaches decoded PCM");

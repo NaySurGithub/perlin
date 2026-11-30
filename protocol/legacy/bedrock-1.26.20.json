@@ -11601,7 +11601,7 @@
       [
         {
           "name": "entity_type",
-          "type": "zigzag32"
+          "type": "varint"
         }
       ]
     ],
@@ -12087,16 +12087,16 @@
         },
         {
           "name": "entity_unique_id",
-          "type": "varint64"
+          "type": "zigzag64"
         },
         {
           "name": "transition_type",
           "type": [
             "mapper",
             {
-              "type": "varint64",
+              "type": "varint",
               "mappings": {
-                "0": "none",
+                "0": "entity",
                 "1": "create",
                 "2": "destroy"
               }
@@ -12957,8 +12957,7 @@
               "type": "lu16",
               "mappings": {
                 "0": "deflate",
-                "1": "snappy",
-                "2": "none"
+                "1": "snappy"
               }
             }
           ]
@@ -14479,7 +14478,7 @@
       [
         {
           "name": "action",
-          "type": "zigzag32"
+          "type": "u8"
         },
         {
           "name": "score",
@@ -15288,7 +15287,7 @@
           "type": [
             "mapper",
             {
-              "type": "zigzag32",
+              "type": "varint",
               "mappings": {
                 "0": "hide",
                 "1": "reset"
@@ -15301,7 +15300,7 @@
     "Element": [
       "mapper",
       {
-        "type": "zigzag32",
+        "type": "varint",
         "mappings": {
           "0": "PaperDoll",
           "1": "Armour",
@@ -15961,8 +15960,8 @@
       "container",
       [
         {
-          "name": "entity_unique_id",
-          "type": "zigzag64"
+          "name": "runtime_id",
+          "type": "varint64"
         },
         {
           "name": "property_index",

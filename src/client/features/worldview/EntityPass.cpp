@@ -128,7 +128,7 @@ namespace perlin::worldview {
         self.isPlayer = self.isSelf = true;
         if (live && live->Invisible())
             self.flags |= entity::flag::Invisible;
-        self.name = live ? live->OwnActorName() : std::string("Perlin");
+        self.name = live ? live->PlayerName() : std::string("Perlin");
         if (live)
             self.nameTag = live->OwnNameTag();
         glm::vec3 selfEye(camera.x, camera.y, camera.z);
@@ -156,11 +156,6 @@ namespace perlin::worldview {
                                      ? static_cast<int64_t>(static_cast<uint32_t>(hudState.armorItems[i].color) & 0xFFFFFFu)
                                      : -1;
         }
-        const auto& bodyArmor = hudState.bodyArmorItem;
-        self.armor[entity::Entity::kBodyArmorSlot] = bodyArmor.name;
-        self.armorColor[entity::Entity::kBodyArmorSlot] =
-            bodyArmor.hasColor ? static_cast<int64_t>(static_cast<uint32_t>(bodyArmor.color) & 0xFFFFFFu) : -1;
-        self.bodyArmorDamage = hudState.bodyArmorDamage;
         self.offHand = hudState.offhand.name;
         {
             const HandRenderer::RigState rig = handRenderer.Rig(0.0f);

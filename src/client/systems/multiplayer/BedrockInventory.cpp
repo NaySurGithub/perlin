@@ -324,69 +324,36 @@ namespace perlin {
 
     bool BedrockSession::InvBusy() const {
         std::lock_guard lock(statusMutex);
-        return !invInFlight.empty() || !invQueue.empty() || !pendingStackRequests.empty();
-    }
-
-    void BedrockSession::ResetStackRequestsLocked() {
-        invQueue.clear();
-        pendingStackRequests.clear();
-        invSnapshots.clear();
-        invSummaries.clear();
-        invInFlight.clear();
-        pendingDrops.clear();
-        invPendingRequest = 0;
-        invPendingAt = {};
+        return !invInFlight.empty() || !invQueue.empty();
     }
 
     void BedrockSession::InvEnqueue(std::function<bool(ItemStackRequest&)> op) {
         {
             std::lock_guard lock(statusMutex);
-            if (state != State::InGame || runtimeId == 0)
-                return;
             invQueue.push_back(std::move(op));
-        }
-        InvPump(false);
-    }
-
-    void BedrockSession::SetCursorItemDragging(bool dragging) {
-        // The cursor drag packet was added in 26.60 and has no older wire equivalent.
-        if (ServerProtocol() < 2225 || runtimeId == 0 || !World().known)
-            return;
-        {
-            std::lock_guard lock(statusMutex);
-            if (cursorItemDragging == dragging)
-                return;
-            cursorItemDragging = dragging;
-            using State = ServerboundCursorItemDragPacketState;
-            invQueue.emplace_back(dragging ? State::Start : State::Stop);
         }
         InvPump();
     }
 
-    void BedrockSession::InvPump(bool flush) {
-        if (state != State::InGame || runtimeId == 0)
-            return;
+    void BedrockSession::InvPump() {
         for (;;) {
-            ItemStackRequestPacket packet;
-            std::optional<ServerboundCursorItemDragPacketState> drag;
-            bool close = false;
+            ItemStackRequestPacket pkt;
+            bool send = false, close = false;
             {
                 std::lock_guard lock(statusMutex);
                 const auto now = std::chrono::steady_clock::now();
-                std::erase_if(invInFlight, [&](const auto& entry) {
-                    return entry.second <= now - std::chrono::milliseconds(1500);
+                std::erase_if(invInFlight, [&](const auto& e) {
+                    return now - e.second >= std::chrono::milliseconds(1500);
                 });
-                while (!invQueue.empty()) {
-                    if (const auto* marker = std::get_if<ServerboundCursorItemDragPacketState>(&invQueue.front())) {
-                        if (!flush)
-                            break;
-                        drag = *marker;
-                        invQueue.pop_front();
-                        break;
-                    }
-                    if (invInFlight.size() >= 8)
-                        break;
-                    auto op = std::move(std::get<std::function<bool(ItemStackRequest&)>>(invQueue.front()));
+                if (invInFlight.size() >= 8)
+                    return;
+                if (invQueue.empty()) {
+                    if (!invCloseWanted || !invInFlight.empty())
+                        return;
+                    invCloseWanted = false;
+                    close = true;
+                } else {
+                    auto op = std::move(invQueue.front());
                     invQueue.pop_front();
                     ItemStackRequest r;
                     r.requestId = nextStackRequestId;
@@ -429,31 +396,19 @@ namespace perlin {
                                 Log("inventory", "send request {}:{}", r.requestId, text);
                         }
                         invPendingRequest = r.requestId;
-                        invInFlight[r.requestId] = std::chrono::steady_clock::time_point::max();
-                        pendingStackRequests.push_back(std::move(r));
+                        invPendingAt = now;
+                        invInFlight[r.requestId] = now;
+                        pkt.requests.push_back(std::move(r));
+                        send = true;
                     }
                 }
-                if (flush) {
-                    packet.requests.swap(pendingStackRequests);
-                    for (const auto& request : packet.requests) {
-                        if (auto it = invInFlight.find(request.requestId); it != invInFlight.end())
-                            it->second = now;
-                        if (request.requestId == invPendingRequest)
-                            invPendingAt = now;
-                    }
-                }
-                close = invCloseWanted && invInFlight.empty() && invQueue.empty() &&
-                        pendingStackRequests.empty() && packet.requests.empty() && !drag;
-                if (close)
-                    invCloseWanted = false;
             }
-            if (!packet.requests.empty())
-                Send(packet);
-            if (close)
+            if (close) {
                 SendCloseNow();
-            if (!drag)
                 return;
-            Send(ServerboundCursorItemDragPacket{.state = *drag});
+            }
+            if (send)
+                Send(pkt);
         }
     }
 
@@ -580,17 +535,6 @@ namespace perlin {
         }
     }
 
-    bool BedrockSession::HorseEquipmentAllowsLocked(int slot, const ItemStackInfo& item) const {
-        if (const auto& rule = horseEquipmentRules[slot]) {
-            return rule->hasDynamicDescriptor || std::ranges::any_of(rule->items, [&](const auto& allowed) {
-                const auto& [name, aux] = allowed;
-                return name == item.name && (aux == 0x7fff || aux == item.aux);
-            });
-        }
-        return slot == 0 ? item.name.contains("saddle")
-                         : item.name.contains("horse_armor") || item.name.contains("carpet");
-    }
-
     void BedrockSession::InvClick(int addr, bool right) {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
@@ -629,8 +573,9 @@ namespace perlin {
                     return false;
                 if (addr == kInvOffhand && !OffhandAllowed(C.name))
                     return false;
-                if (addr >= kInvHorse0 && addr < kInvHorse0 + 2 &&
-                    !HorseEquipmentAllowsLocked(addr - kInvHorse0, C))
+                if (addr == kInvHorse0 && !C.name.contains("saddle"))
+                    return false;
+                if (addr == kInvHorse0 + 1 && !C.name.contains("horse_armor") && !C.name.contains("carpet"))
                     return false;
             }
             const int max = cEmpty ? 64 : MaxStack(C.name);
@@ -700,15 +645,6 @@ namespace perlin {
                 InvRecomputeOutputLocked();
                 return ok;
             }
-            int horseTarget = -1;
-            if (addr < 36 && inventory.horseOpen) {
-                for (int slot = 0; slot < 2; ++slot) {
-                    if (inventory.horse[slot].Empty() && HorseEquipmentAllowsLocked(slot, S)) {
-                        horseTarget = kInvHorse0 + slot;
-                        break;
-                    }
-                }
-            }
             if (addr >= kInvChest0) {
                 ok = QuickMove(m, addr, {{0, 8}, {9, 35}});
             } else if (addr < 36 && inventory.furnaceKind >= 0) {
@@ -722,8 +658,12 @@ namespace perlin {
                 ok = QuickMove(m, addr, {{kInvChest0, kInvChest0 + inventory.chestSlots - 1}});
             } else if (addr >= kInvHorse0) {
                 ok = QuickMove(m, addr, mainThenHotbar);
-            } else if (horseTarget >= 0) {
-                ok = QuickMove(m, addr, {{horseTarget, horseTarget}});
+            } else if (addr < 36 && inventory.horseOpen &&
+                       ((S.name.contains("saddle") && inventory.horse[0].Empty()) ||
+                        ((S.name.contains("horse_armor") || S.name.contains("carpet")) &&
+                         inventory.horse[1].Empty()))) {
+                const int target = S.name.contains("saddle") ? kInvHorse0 : kInvHorse0 + 1;
+                ok = QuickMove(m, addr, {{target, target}});
             } else if (addr < 36 && inventory.horseOpen && inventory.horseChestSlots > 0) {
                 ok = QuickMove(m, addr, {{kInvHorse0 + 2, kInvHorse0 + 1 + inventory.horseChestSlots}});
             } else if (addr < 36) {
@@ -778,8 +718,10 @@ namespace perlin {
                     return ArmorSlotOf(item.name) == addr - kInvArmor0;
                 if (addr == kInvOffhand)
                     return OffhandAllowed(item.name);
-                if (addr >= kInvHorse0 && addr < kInvHorse0 + 2)
-                    return HorseEquipmentAllowsLocked(addr - kInvHorse0, item);
+                if (addr == kInvHorse0)
+                    return item.name.contains("saddle");
+                if (addr == kInvHorse0 + 1)
+                    return item.name.contains("horse_armor") || item.name.contains("carpet");
                 if (inventory.furnaceKind >= 0 && addr == kInvChest0 + 2)
                     return false;
                 return true;
@@ -1171,13 +1113,21 @@ namespace perlin {
 
     BedrockSession::FurnaceProgress BedrockSession::Furnace() const {
         FurnaceProgress out;
-        std::lock_guard lock(statusMutex);
-        const int kind = inventory.furnaceKind;
-        if (!inventoryOpen || kind < 0 || chestWindow != inventoryWindow)
+        int window = -1, kind = -1;
+        {
+            std::lock_guard lock(statusMutex);
+            window = chestWindow;
+            kind = inventory.furnaceKind;
+        }
+        if (kind < 0 || window < 0)
+            return out;
+        std::lock_guard<std::mutex> lk(worldExtraMutex);
+        const auto it = windowData.find(window);
+        if (it == windowData.end())
             return out;
         const auto get = [&](int k) {
-            const auto value = windowData.find(k);
-            return value == windowData.end() ? 0 : value->second;
+            const auto v = it->second.find(k);
+            return v == it->second.end() ? 0 : v->second;
         };
         const float total = kind == 0 ? 200.0f : 100.0f;
         out.cook = std::clamp(static_cast<float>(get(0)) / total, 0.0f, 1.0f);

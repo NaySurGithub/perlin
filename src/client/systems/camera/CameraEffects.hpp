@@ -153,21 +153,10 @@ namespace perlin {
 
         mutable std::mutex mutex;
         TimeSource timeSource;
-        struct ShakeEntry {
-            float intensity;
-            float remaining;
-        };
-        struct ShakeChannel {
-            std::vector<ShakeEntry> entries;
-            float amplitude = 0.0f;
-        };
-        std::array<ShakeChannel, 2> shakes;
-        double shakeUpdated = 0.0;
-        float shakePhase = 0.0f;
-        double ShakeNow() const;
-        bool ShakingLocked() const;
-        void ClearShakeLocked();
-        void TickShakeLocked(double now);
+        float shakeIntensity = 0, shakeDuration = 0;
+        double shakeStart = 0;
+        int shakeType = 0;
+        bool shakeActive = false;
 
         bool fadeActive = false;
         struct FadeKey { float time, alpha; };

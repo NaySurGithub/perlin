@@ -97,13 +97,6 @@ namespace perlin::selftest {
                                  Recipe("test:wood_stick", "minecraft:oak_planks", 3),
                                  Recipe("test:table", "minecraft:oak_planks", 4, true),
                                  Recipe("test:bread", "minecraft:oak_planks", 5)};
-        {
-            BedrockSession noWorld;
-            noWorld.BeginReplayMode("recipes-before-world", 0, kBedrockProtocol);
-            Inject(noWorld, registry);
-            Inject(noWorld, data);
-            Check(noWorld.GetRecipes(2).empty(), "CraftingData leaves the catalog empty before world startup");
-        }
         Inject(session, data);
         Check(session.GetRecipes(2).size() == 3,
               "before the first unlock packet the existing recipe catalog remains visible");
@@ -155,13 +148,6 @@ namespace perlin::selftest {
         session.InvFillRecipe(1);
         Check(sends > sendsBeforeStaleSelection && session.GetInventory().craft[0].name == "minecraft:oak_planks",
               "an unlocked recipe remains usable through the normal inventory request path");
-        const int sendsBeforeReplacement = sends;
-        data.clearRecipes = true;
-        data.shapelessRecipes = {Recipe("test:replacement", "minecraft:oak_planks", 3, true)};
-        Inject(session, data);
-        const auto replaced = session.GetRecipes(2);
-        Check(replaced.size() == 1 && Has(replaced, "minecraft:stick") && sends == sendsBeforeReplacement,
-              "CraftingData clears the previous catalog before adding replacement recipes without a reply");
         session.SetSentTap({});
         if (failures == 0)
             std::puts("recipe_packets_test: ok");

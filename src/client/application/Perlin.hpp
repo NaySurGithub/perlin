@@ -316,7 +316,6 @@ namespace perlin {
         } toast;
 
         ShaderPackCache shaderPackCache;
-        uint64_t localResourcePackRevision = 0;
         packs::PackManager packManager{packs::PackManager::Deps{
             options, ui::UiAssets::Instance(), TexturePack::Instance(), ServerPacks::Instance(), ServerBlocks::Instance(),
             ui::JsonScreens::Instance(), ui::McFont::Instance(), ShaderPack::Instance(), BlockPalette::Instance(),

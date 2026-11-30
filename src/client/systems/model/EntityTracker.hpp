@@ -96,8 +96,6 @@ namespace perlin::entity {
         bool isPlayer = false;
         bool isSelf = false;
         std::string name, uuid;
-        std::vector<std::string> remoteHotbar;
-        uint8_t selectedHotbarSlot = 0;
         std::string nameTag;
         glm::dvec3 pos{0.0};
         float yaw = 0, pitch = 0, headYaw = 0;
@@ -167,22 +165,13 @@ namespace perlin::entity {
         int64_t ownerUid = 0;
         int64_t vehicleUid = 0;
         std::string mainHand, offHand;
-        static constexpr int kBodyArmorSlot = 4;
-        static constexpr int kArmorSlotCount = 5;
-        std::string armor[kArmorSlotCount];
-        int bodyArmorDamage = 0;
+        std::string armor[4];
         // Dye colour (0xRRGGBB) of each armour piece, -1 when it has none (leather then takes its
         // default brown).
-        int64_t armorColor[kArmorSlotCount] = {-1, -1, -1, -1, -1};
+        int64_t armorColor[4] = {-1, -1, -1, -1};
         std::shared_ptr<const SkinData> skin;
         std::map<std::string, float> props;
         std::map<std::string, std::string> propText;
-        struct PropertyOverride {
-            float value = 0;
-            std::optional<std::string> text;
-        };
-        using PropertyOverrides = std::map<std::string, PropertyOverride>;
-        std::shared_ptr<const PropertyOverrides> propertyOverrides;
         struct Attribute {
             float min = 0, value = 0, max = 0;
         };
@@ -205,7 +194,7 @@ namespace perlin::entity {
                        int color);
         void AddItem(uint64_t rid, int64_t uid, glm::dvec3 pos, const std::string& name, int count, int aux,
                      uint32_t blockRuntimeId, bool enchanted);
-        bool Remove(int64_t uid);
+        void Remove(int64_t uid);
         void RemoveRuntime(uint64_t rid);
         void Pickup(uint64_t rid, uint64_t collector);
         void SetViewer(uint64_t rid, glm::dvec3 feet);
@@ -238,19 +227,15 @@ namespace perlin::entity {
         void SetOwner(uint64_t rid, int64_t ownerUid);
         void SetTarget(uint64_t rid, int64_t targetUid);
         void SetHeld(uint64_t rid, const std::string& item);
-        void SetPlayerEquipment(uint64_t rid, uint8_t slot, uint8_t selected, const std::string& item);
         void SetOffHand(uint64_t rid, const std::string& item);
         void SetArmor(uint64_t rid, int slot, const std::string& item);
         void SetArmorColor(uint64_t rid, int slot, int64_t color);
-        void SetBodyArmor(uint64_t rid, const std::string& item, int64_t color, int damage);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid);
         void Hurt(uint64_t rid);
         void Die(uint64_t rid);
         void Swing(uint64_t rid);
         void SetProperty(uint64_t rid, const std::string& key, float value);
         void SetPropertyText(uint64_t rid, const std::string& key, const std::string& text);
-        void SetPropertyOverrides(uint64_t rid, Entity::PropertyOverrides overrides);
-        void ClearPropertyOverrides();
         void SetSkin(const std::string& uuid, std::shared_ptr<const SkinData> skin, bool listed = true);
         void RemoveSkin(const std::string& uuid);
         void SetSelf(uint64_t rid, const std::string& uuid);
@@ -263,8 +248,6 @@ namespace perlin::entity {
 
     private:
         void AttachSkinLocked(Entity& e);
-        static void ApplyPropertyOverrides(Entity& entity);
-        void RemoveRuntimeLocked(uint64_t rid);
         struct PickupState {
             uint64_t collector = 0;
             double startMs = 0;

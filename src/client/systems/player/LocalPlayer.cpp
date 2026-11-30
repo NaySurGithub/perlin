@@ -517,136 +517,128 @@ namespace perlin {
             }
         }
         if (motion.correction) {
-            if (history.empty() || motion.tick < history.front().tick)
-                return;
-            const auto match = std::ranges::lower_bound(history, motion.tick, {}, &Record::tick);
             if (teleportMotionBoundary && motion.tick > *teleportMotionBoundary)
                 state.hasTeleported = false;
-            session.ArmPredictionSync();
-            if (match == history.end() || match->tick != motion.tick) {
-                state.x = motion.pos[0];
-                state.y = motion.pos[1];
-                state.z = motion.pos[2];
-                state.vx = motion.velocity[0];
-                state.vy = motion.velocity[1];
-                state.vz = motion.velocity[2];
-                state.onGround = motion.onGround;
-                previous = state;
-                accumulator = 0.0;
-                history.clear();
-                session.SetCorrectedPose(static_cast<float>(state.x), static_cast<float>(state.y),
-                                         static_cast<float>(state.z), state.yaw, state.onGround);
-                return;
-            }
-            history.erase(history.begin(), match);
-            Record& r = history.front();
-            const double dx = r.after.x - motion.pos[0], dy = r.after.y - motion.pos[1],
-                         dz = r.after.z - motion.pos[2];
-            const double ex = r.after.vx - motion.velocity[0];
-            const double ey = r.after.vy - motion.velocity[1];
-            const double ez = r.after.vz - motion.velocity[2];
-            const double posErr = dx * dx + dy * dy + dz * dz;
-            const double velErr = ex * ex + ey * ey + ez * ez;
+            while (!history.empty() && history.front().tick < motion.tick)
+                history.pop_front();
+            if (PERLIN_ENV("PERLIN_CORRECTION_LOG") &&
+                (history.empty() || history.front().tick != motion.tick))
+                std::cout << "[correction] unmatched tick=" << motion.tick << " historyFront="
+                          << (history.empty() ? -1 : static_cast<long long>(history.front().tick))
+                          << " historySize=" << history.size() << " server=(" << motion.pos[0] << ","
+                          << motion.pos[1] << "," << motion.pos[2] << ") ours=(" << state.x << "," << state.y
+                          << "," << state.z << ")" << " hasTeleported=" << state.hasTeleported << std::endl;
+            if (!history.empty() && history.front().tick == motion.tick) {
+                Record& r = history.front();
+                const double dx = r.after.x - motion.pos[0], dy = r.after.y - motion.pos[1],
+                             dz = r.after.z - motion.pos[2];
+                const double ex = r.after.vx - motion.velocity[0];
+                const double ey = r.after.vy - motion.velocity[1];
+                const double ez = r.after.vz - motion.velocity[2];
+                const double posErr = dx * dx + dy * dy + dz * dz;
+                const double velErr = ex * ex + ey * ey + ez * ez;
 
-            const auto sq = [](double server, double ours) {
-                const float d = static_cast<float>(server) - static_cast<float>(ours);
-                return d * d;
-            };
-            const float posErrF = (sq(motion.pos[1], r.after.y) + sq(motion.pos[0], r.after.x)) +
-                                  sq(motion.pos[2], r.after.z);
-            const float velErrF =
-                (sq(motion.velocity[1], r.after.vy) + sq(motion.velocity[0], r.after.vx)) +
-                sq(motion.velocity[2], r.after.vz);
+                const auto sq = [](double server, double ours) {
+                    const float d = static_cast<float>(server) - static_cast<float>(ours);
+                    return d * d;
+                };
+                const float posErrF = (sq(motion.pos[1], r.after.y) + sq(motion.pos[0], r.after.x)) +
+                                      sq(motion.pos[2], r.after.z);
+                const float velErrF =
+                    (sq(motion.velocity[1], r.after.vy) + sq(motion.velocity[0], r.after.vx)) +
+                    sq(motion.velocity[2], r.after.vz);
 
-            if (PERLIN_ENV("PERLIN_CORRECTION_LOG")) {
-                std::ostringstream line;
-                line << std::setprecision(std::numeric_limits<float>::max_digits10)
-                     << "[correction] tick=" << motion.tick << " dpos=(" << dx << "," << dy << "," << dz
-                     << ") dvel=(" << ex << "," << ey << "," << ez << ") ours=(" << r.after.x << ","
-                     << r.after.y << "," << r.after.z << ") server=(" << motion.pos[0] << ","
-                     << motion.pos[1] << "," << motion.pos[2] << ") vel ours=(" << r.after.vx << ","
-                     << r.after.vy << "," << r.after.vz << ") server=(" << motion.velocity[0] << ","
-                     << motion.velocity[1] << "," << motion.velocity[2]
-                     << ") ground ours=" << r.after.onGround << " server=" << motion.onGround
-                     << " before=(" << r.before.x << "," << r.before.y << "," << r.before.z
-                     << ") beforeVel=(" << r.before.vx << "," << r.before.vy << "," << r.before.vz
-                     << ") fwd=" << r.input.forward << " strafe=" << r.input.strafe
-                     << " jump=" << r.input.jump << " sprint=" << r.input.sprint
-                     << " sneak=" << r.input.sneak << " yaw=" << r.yaw << " speed=" << r.attributes.speed;
-                std::cout << line.str() << std::endl;
+                if (PERLIN_ENV("PERLIN_CORRECTION_LOG")) {
+                    std::ostringstream line;
+                    line << std::setprecision(std::numeric_limits<float>::max_digits10)
+                         << "[correction] tick=" << motion.tick << " dpos=(" << dx << "," << dy << "," << dz
+                         << ") dvel=(" << ex << "," << ey << "," << ez << ") ours=(" << r.after.x << ","
+                         << r.after.y << "," << r.after.z << ") server=(" << motion.pos[0] << ","
+                         << motion.pos[1] << "," << motion.pos[2] << ") vel ours=(" << r.after.vx << ","
+                         << r.after.vy << "," << r.after.vz << ") server=(" << motion.velocity[0] << ","
+                         << motion.velocity[1] << "," << motion.velocity[2]
+                         << ") ground ours=" << r.after.onGround << " server=" << motion.onGround
+                         << " before=(" << r.before.x << "," << r.before.y << "," << r.before.z
+                         << ") beforeVel=(" << r.before.vx << "," << r.before.vy << "," << r.before.vz
+                         << ") fwd=" << r.input.forward << " strafe=" << r.input.strafe
+                         << " jump=" << r.input.jump << " sprint=" << r.input.sprint
+                         << " sneak=" << r.input.sneak << " yaw=" << r.yaw << " speed=" << r.attributes.speed;
+                    std::cout << line.str() << std::endl;
+                }
+                if (posErrF > 1.0e-5f || velErrF > 1.0e-5f || r.after.onGround != motion.onGround) {
+                    const physics::State shown = state;
+                    if (PERLIN_ENV("PERLIN_BLOCK_DEBUG") || correctionReplays < 40 ||
+                        correctionReplays % 100 == 0) {
+                        const Level& lv = session.NetLevel();
+                        auto name = [&](int bx, int by, int bz) {
+                            return BlockPalette::Instance().Name(lv.GetBlock(bx, by, bz));
+                        };
+                        const int fx = static_cast<int>(std::floor(r.before.x)),
+                                  fz = static_cast<int>(std::floor(r.before.z));
+                        const int fy = static_cast<int>(std::floor(r.before.y - 0.001));
+                        std::ostringstream diagnostic;
+                        diagnostic << std::setprecision(std::numeric_limits<double>::max_digits10);
+                        diagnostic << "[move] mismatch tick=" << motion.tick << " ours=(" << r.after.x << ","
+                                   << r.after.y << "," << r.after.z << ") server=(" << motion.pos[0] << ","
+                                   << motion.pos[1] << "," << motion.pos[2] << ") vel ours=(" << r.after.vx
+                                   << "," << r.after.vy << "," << r.after.vz << ") server=("
+                                   << motion.velocity[0] << "," << motion.velocity[1] << ","
+                                   << motion.velocity[2] << ") ground ours=" << r.after.onGround
+                                   << " server=" << motion.onGround << " fwd=" << r.input.forward
+                                   << " strafe=" << r.input.strafe << " jump=" << r.input.jump
+                                   << " sprint=" << r.input.sprint << " sneak=" << r.input.sneak
+                                   << " feet=" << name(fx, fy + 1, fz) << " under=" << name(fx, fy, fz)
+                                   << " east=" << name(fx + 1, fy + 1, fz)
+                                   << " west=" << name(fx - 1, fy + 1, fz)
+                                   << " north=" << name(fx, fy + 1, fz - 1)
+                                   << " south=" << name(fx, fy + 1, fz + 1) << " before=(" << r.before.x
+                                   << "," << r.before.y << "," << r.before.z << ") beforeVel=(" << r.before.vx
+                                   << "," << r.before.vy << "," << r.before.vz << ") yaw=" << r.yaw
+                                   << " speed=" << r.attributes.speed;
+                        std::cout << diagnostic.str() << std::endl;
+                    }
+                    r.after.x = motion.pos[0];
+                    r.after.y = motion.pos[1];
+                    r.after.z = motion.pos[2];
+                    r.after.vx = motion.velocity[0];
+                    r.after.vy = motion.velocity[1];
+                    r.after.vz = motion.velocity[2];
+                    r.after.onGround = motion.onGround;
+                    physics::State s = r.after;
+                    LevelCollision world(session.NetLevel(), blocksPtr);
+                    for (size_t i = 1; i < history.size(); i++) {
+                        Record& q = history[i];
+                        q.before = s;
+                        s.yaw = q.yaw;
+                        ApplyTeleport(s, q.teleport);
+                        ApplyMotion(s, q.motion);
+                        if (q.simulated)
+                            physics::Step(s, q.input, q.attributes, world);
+                        else
+                            s.vx = s.vy = s.vz = 0;
+                        q.after = s;
+                    }
+                    state = s;
+                    const double ox = shown.x - state.x, oy = shown.y - state.y, oz = shown.z - state.z;
+                    if (ox * ox + oy * oy + oz * oz < 4.0) {
+                        smoothOffset[0] += ox;
+                        smoothOffset[1] += oy;
+                        smoothOffset[2] += oz;
+                    }
+                    previous = state;
+                    if (!history.empty())
+                        previous = history.back().before;
+                    session.SetPose(static_cast<float>(state.x), static_cast<float>(state.y),
+                                    static_cast<float>(state.z), state.yaw, session.GetPose().pitch);
+                    correctionReplays++;
+                    if (correctionReplays <= 5 || correctionReplays % 100 == 0)
+                        Log("move", "replayed correction tick={} posErr={} velErr={} replayed={}",
+                            motion.tick, std::sqrt(posErr), std::sqrt(velErr), (history.size() - 1));
+                }
+                history.pop_front();
+                handled = true;
+                motion.hasVelocity = false;
             }
-            if (posErrF > 1.0e-5f || velErrF > 1.0e-5f || r.after.onGround != motion.onGround) {
-                const physics::State shown = state;
-                if (PERLIN_ENV("PERLIN_BLOCK_DEBUG") || correctionReplays < 40 ||
-                    correctionReplays % 100 == 0) {
-                    const Level& lv = session.NetLevel();
-                    auto name = [&](int bx, int by, int bz) {
-                        return BlockPalette::Instance().Name(lv.GetBlock(bx, by, bz));
-                    };
-                    const int fx = static_cast<int>(std::floor(r.before.x)),
-                              fz = static_cast<int>(std::floor(r.before.z));
-                    const int fy = static_cast<int>(std::floor(r.before.y - 0.001));
-                    std::ostringstream diagnostic;
-                    diagnostic << std::setprecision(std::numeric_limits<double>::max_digits10);
-                    diagnostic << "[move] mismatch tick=" << motion.tick << " ours=(" << r.after.x << ","
-                               << r.after.y << "," << r.after.z << ") server=(" << motion.pos[0] << ","
-                               << motion.pos[1] << "," << motion.pos[2] << ") vel ours=(" << r.after.vx
-                               << "," << r.after.vy << "," << r.after.vz << ") server=("
-                               << motion.velocity[0] << "," << motion.velocity[1] << ","
-                               << motion.velocity[2] << ") ground ours=" << r.after.onGround
-                               << " server=" << motion.onGround << " fwd=" << r.input.forward
-                               << " strafe=" << r.input.strafe << " jump=" << r.input.jump
-                               << " sprint=" << r.input.sprint << " sneak=" << r.input.sneak
-                               << " feet=" << name(fx, fy + 1, fz) << " under=" << name(fx, fy, fz)
-                               << " east=" << name(fx + 1, fy + 1, fz)
-                               << " west=" << name(fx - 1, fy + 1, fz)
-                               << " north=" << name(fx, fy + 1, fz - 1)
-                               << " south=" << name(fx, fy + 1, fz + 1) << " before=(" << r.before.x
-                               << "," << r.before.y << "," << r.before.z << ") beforeVel=(" << r.before.vx
-                               << "," << r.before.vy << "," << r.before.vz << ") yaw=" << r.yaw
-                               << " speed=" << r.attributes.speed;
-                    std::cout << diagnostic.str() << std::endl;
-                }
-                r.after.x = motion.pos[0];
-                r.after.y = motion.pos[1];
-                r.after.z = motion.pos[2];
-                r.after.vx = motion.velocity[0];
-                r.after.vy = motion.velocity[1];
-                r.after.vz = motion.velocity[2];
-                r.after.onGround = motion.onGround;
-                physics::State s = r.after;
-                LevelCollision world(session.NetLevel(), blocksPtr);
-                for (size_t i = 1; i < history.size(); i++) {
-                    Record& q = history[i];
-                    q.before = s;
-                    s.yaw = q.yaw;
-                    ApplyTeleport(s, q.teleport);
-                    ApplyMotion(s, q.motion);
-                    if (q.simulated)
-                        physics::Step(s, q.input, q.attributes, world);
-                    else
-                        s.vx = s.vy = s.vz = 0;
-                    q.after = s;
-                }
-                state = s;
-                const double ox = shown.x - state.x, oy = shown.y - state.y, oz = shown.z - state.z;
-                if (ox * ox + oy * oy + oz * oz < 4.0) {
-                    smoothOffset[0] += ox;
-                    smoothOffset[1] += oy;
-                    smoothOffset[2] += oz;
-                }
-                previous = state;
-                if (!history.empty())
-                    previous = history.back().before;
-                session.SetCorrectedPose(static_cast<float>(state.x), static_cast<float>(state.y),
-                                         static_cast<float>(state.z), state.yaw, state.onGround);
-                correctionReplays++;
-                if (correctionReplays <= 5 || correctionReplays % 100 == 0)
-                    Log("move", "replayed correction tick={} posErr={} velErr={} replayed={}",
-                        motion.tick, std::sqrt(posErr), std::sqrt(velErr), (history.size() - 1));
-            }
-            history.pop_front();
-            return;
         }
         if (motion.poseChanged && !handled) {
             state.x = motion.pos[0];
@@ -664,6 +656,8 @@ namespace perlin {
                 state.onGround = motion.onGround;
                 smoothOffset[0] = smoothOffset[1] = smoothOffset[2] = 0;
             }
+            if (motion.correction)
+                state.onGround = motion.onGround;
         }
 
         if (motion.hasVelocity) {
@@ -680,7 +674,6 @@ namespace perlin {
     void LocalPlayer::Tick(BedrockSession& session, const InputManager& input, const Camera& cameraIn,
                            const physics::World& world) {
         session.TickItemCooldowns();
-        session.TickScreenTextureAnimations();
         const bool asleep = session.Sleeping();
         const int dimension = session.DimensionId();
         const bool dimensionChanged = replayDimension && *replayDimension != dimension;
@@ -719,9 +712,8 @@ namespace perlin {
         const float strafe = asleep ? 0.0f : input.Axis(Action::Right, Action::Left);
         const bool jump = !asleep && input.IsDown(Action::Jump);
         const bool sneakHeldKey = input.IsDown(Action::Sneak);
-        const uint32_t locks = session.InputLocks();
-        const bool sneakKey = (sneakToggle ? sneakLatch : sneakHeldKey) && !(locks & inputlock::Sneak);
-        if (rideLock && sneakKey && !sneakHeld && !(locks & inputlock::Dismount))
+        const bool sneakKey = sneakToggle ? sneakLatch : sneakHeldKey;
+        if (rideLock && sneakKey && !sneakHeld && !(session.InputLocks() & 256u))
             session.SendLeaveVehicle();
         const bool sprintHeldKey = input.IsDown(Action::Sprint);
         const bool sprintKey = sprintToggle ? sprintLatch : sprintHeldKey;
@@ -1127,17 +1119,6 @@ namespace perlin {
             state.vx = state.vy = state.vz = 0;
             state.onGround = true;
             flying = false;
-        } else if (simulate && state.onGround && (flying || (!session.MayFly() && session.IsFlying()))) {
-            const int creative = static_cast<int>(proto::GameMode::Creative);
-            const int personalMode = session.GameType();
-            const int mode = personalMode == static_cast<int>(proto::GameMode::Fallback)
-                ? session.World().worldGameMode : personalMode;
-            if (mode != creative || !session.MayFly()) {
-                flying = false;
-                flyPending = false;
-                sendStopFlying = false;
-                session.RequestStopFlying();
-            }
         }
         const auto frozenBox =
             physics::BoundingBox(state, state.collisionHeight == static_cast<float>(physics::kSneakHeight));
@@ -1480,7 +1461,7 @@ namespace perlin {
         };
         while (session.TakeVehicleCorrection(c)) {
 
-            if (boatActive && boatRuntime == c.vehicleRuntimeId) {
+            if (boatActive) {
                 while (!boatHistory.empty() && boatHistory.front().tick != 0 &&
                        boatHistory.front().tick < c.tick)
                     boatHistory.pop_front();
@@ -1511,7 +1492,7 @@ namespace perlin {
                 boat = replay;
                 session.Entities().Move(boatRuntime, {boat.x, boat.y, boat.z}, boat.pitch, boat.yaw, boat.yaw,
                                         boat.onGround);
-            } else if (horseActive && horseRuntime == c.vehicleRuntimeId) {
+            } else if (horseActive) {
                 while (!horseHistory.empty() && horseHistory.front().tick != 0 &&
                        horseHistory.front().tick < c.tick)
                     horseHistory.pop_front();
@@ -1693,7 +1674,7 @@ namespace perlin {
                 break;
             }
             input.SetControlTick(tickCounter);
-            session.TickTrackedActors();
+            session.Entities().TickInterpolation();
             Tick(session, input, camera, world);
             if (forcedYaw)
                 camera.yaw = *forcedYaw;

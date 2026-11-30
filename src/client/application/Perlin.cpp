@@ -66,7 +66,6 @@ namespace perlin {
     }
 
     void Perlin::NotifyResourcesReloaded() {
-        ++localResourcePackRevision;
         mods::ModManager::Instance().Queue(abi::Event::ResourcesReloaded, {});
     }
 
@@ -252,12 +251,10 @@ namespace perlin {
     void Perlin::ConfigureSession() {
         const std::shared_ptr<friendworld::Lease>& friendLease = serverBrowser.FriendLease();
         session = std::make_unique<BedrockSession>();
-        if (pendingSingleplayer) {
-            session->TrackLocalResourcePacks(localResourcePackRevision, ServerPacks::Instance().Generation());
+        if (pendingSingleplayer)
             session->SetInjectedTransport(std::move(pendingSingleplayer));
-        } else if (!friendLease && versionOverride.protocol > 0 && versionOverride.server == options.server) {
+        else if (!friendLease && versionOverride.protocol > 0 && versionOverride.server == options.server)
             session->SetProtocolOverride(versionOverride.protocol, versionOverride.version);
-        }
         session->SetRecordTap(replayCtl.NewSessionTap());
         session->SetPacketHandler([this](uint32_t id, const std::vector<uint8_t>& body) {
             if (!modHost.modWantPackets.load() || body.size() > 65536)
@@ -271,7 +268,6 @@ namespace perlin {
         session->SetFriendLease(friendLease);
         session->SetChunkRadius(options.renderDistance);
         session->SetMaxViewDistance(std::max(32, options.renderDistance));
-        session->UpdateClientOptions(options.fancyGraphics, options.chat.filterProfanity);
 
     }
 

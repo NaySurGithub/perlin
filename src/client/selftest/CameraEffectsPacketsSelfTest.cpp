@@ -1,11 +1,7 @@
 #include "client/selftest/Check.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
-#include "client/systems/renderer/FogDefs.hpp"
-#include "util/SimClock.hpp"
 
 #include <cmath>
-#include <filesystem>
-#include <fstream>
 #include <map>
 
 namespace {
@@ -324,18 +320,6 @@ namespace perlin::selftest {
                         "each received strafe scheme requests a pitch reset, including duplicate values");
                 t.Check(!camera.TakeControlPitchReset(), "a control pitch-reset event is consumed once");
             }
-            for (uint8_t scheme : {0, 1, 2, 3, 4}) {
-                rig.session.InjectIncoming(control.kId, {scheme});
-                t.Equal(camera.ControlScheme(), static_cast<int>(scheme),
-                        "literal scheme updates the active camera controls");
-                t.Equal(camera.TakeControlPitchReset(), scheme == 2 || scheme == 4,
-                        "both strafe schemes and only those schemes request the pitch reset");
-            }
-            rig.session.InjectIncoming(control.kId, {});
-            t.Check(camera.ControlScheme() == 4 && !camera.TakeControlPitchReset(),
-                    "a truncated scheme leaves the current setting and pitch alone");
-            rig.session.InjectIncoming(control.kId, {2});
-            camera.TakeControlPitchReset();
             proto::CameraShakePacket shake;
             shake.action = proto::CameraShakePacketAction::Add;
             shake.type = 1;
@@ -390,74 +374,6 @@ namespace perlin::selftest {
                     "starting a new replay session clears prior-server camera state and registries");
         }
         {
-            SimClock::EnterVirtual();
-            Rig rig(t, kBedrockProtocol);
-            proto::CameraShakePacket shake;
-            shake.action = proto::CameraShakePacketAction::Add;
-            shake.type = 0;
-            shake.intensity = 0.5f;
-            shake.duration = 2.0f;
-            BedrockSession beforePlayer;
-            beforePlayer.InjectIncoming(shake.kId, rig.Body(shake));
-            t.Check(!beforePlayer.Camera().Shaking(), "camera shakes require the local player");
-            rig.Inject(shake);
-            shake.type = 1;
-            shake.duration = 1.0f;
-            rig.Inject(shake);
-            shake.duration = 0.0f;
-            rig.Inject(shake);
-            rig.Tick();
-            const glm::mat4 combined = rig.session.Camera().ShakeMatrix();
-            t.Check(combined[0][0] != 1.0f && glm::vec3(combined[3]) != glm::vec3(0.0f),
-                    "independent positional and rotational shakes both reach the view");
-            SimClock::Advance(1000);
-            rig.Tick();
-            t.Check(rig.session.Camera().Shaking(), "the short rotational shake does not end the positional shake");
-            SimClock::Advance(1000);
-            rig.Tick();
-            t.Check(!rig.session.Camera().Shaking() && rig.session.Camera().ShakeMatrix() == glm::mat4(1.0f),
-                    "the last expiry clears the camera effect");
-            shake.duration = 2.0f;
-            rig.Inject(shake);
-            shake.type = 0;
-            rig.Inject(shake);
-            shake.action = proto::CameraShakePacketAction::Stop;
-            rig.Inject(shake);
-            t.Check(!rig.session.Camera().Shaking() && rig.replies == 0,
-                    "Stop clears both shake channels and no camera-shake packet sends a reply");
-            SimClock::ExitVirtual();
-        }
-        {
-            namespace fs = std::filesystem;
-            const auto root = fs::temp_directory_path() / ("perlin_fog_packet_" +
-                std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-            struct Cleanup {
-                fs::path path;
-                ~Cleanup() { std::error_code error; fs::remove_all(path, error); }
-            } cleanup{root};
-            fs::create_directories(root / "fogs");
-            std::ofstream(root / "fogs/test.json") <<
-                R"({"minecraft:fog_settings":{"description":{"identifier":"test:known"},"distance":{"air":{"fog_start":1,"fog_end":8,"fog_color":"#008000"}}}})";
-            FogDefs defs;
-            defs.Configure({root.string()});
-            Rig rig(t, kBedrockProtocol);
-            proto::PlayerFogPacket fog{{"test:known", "test:unknown"}};
-            BedrockSession beforePlayer;
-            beforePlayer.InjectIncoming(fog.kId, rig.Body(fog));
-            t.Check(beforePlayer.Camera().FogStack().empty(), "player fog requires the local player");
-            rig.Inject(fog);
-            auto resolved = defs.Resolve(rig.session.Camera().FogStack(), 0);
-            t.Check(resolved && resolved->start == 1.0f && resolved->end == 8.0f && resolved->color,
-                    "a valid fog resolves even when an unknown ID follows it");
-            fog.stack = {"test:unknown"};
-            rig.Inject(fog);
-            t.Check(!defs.Resolve(rig.session.Camera().FogStack(), 0),
-                    "an all-unknown replacement falls back to dimension fog");
-            rig.session.InjectIncoming(fog.kId, {0});
-            t.Check(rig.session.Camera().FogStack().empty() && rig.replies == 0,
-                    "an empty stack clears previous fog without a reply");
-        }
-        {
             BedrockSession beforePlayer;
             proto::ClientboundControlsSchemePacket control;
             control.scheme = proto::ClientboundControlsSchemePacketScheme::CameraRelative;
@@ -465,28 +381,6 @@ namespace perlin::selftest {
             beforePlayer.InjectIncoming(control.kId, net::Encode(control));
             t.Equal(beforePlayer.Camera().ControlScheme(), -1,
                     "control-scheme packets require a local player before changing input behavior");
-        }
-        {
-            Rig rig(t, kBedrockProtocol);
-            proto::CameraSplinePacket definitions;
-            auto& spline = definitions.splines.emplace_back();
-            spline.name = "test:spline";
-            spline.totalTime = 2;
-            spline.controlPoints = {{1, 2, 3}, {2, 3, 4}};
-            const auto bytes = rig.Body(definitions);
-
-            BedrockSession beforePlayer;
-            beforePlayer.InjectIncoming(definitions.kId, bytes);
-            t.Check(!beforePlayer.Camera().FindSpline(spline.name),
-                    "a spline list without an active world does not install definitions");
-
-            rig.session.InjectIncoming(definitions.kId, bytes);
-            const auto stored = rig.session.Camera().FindSpline(spline.name);
-            t.Check(stored && stored->totalTime == 2 && stored->curve.size() == 2,
-                    "world camera registry receives the ordered spline definition");
-            rig.session.InjectIncoming(definitions.kId, {0});
-            t.Check(!rig.session.Camera().FindSpline(spline.name) && rig.replies == 0,
-                    "an empty spline list replaces the registry and sends no reply");
         }
         net::context::SetProtocol(previousProtocol);
         return t.Finish();

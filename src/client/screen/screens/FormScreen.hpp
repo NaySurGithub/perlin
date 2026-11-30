@@ -15,17 +15,13 @@
 
 #include "client/systems/input/InputManager.hpp"
 #include "client/ui/JsonUi.hpp"
+#include "client/ui/FormInteraction.hpp"
 #include "client/ui/DduiState.hpp"
 #include "client/ui/Scene.hpp"
 #include "client/ui/SceneEmit.hpp"
 #include "client/ui/UiLayout.hpp"
 
 namespace perlin::ui {
-    struct FormButton {
-        std::string text;
-        std::string imageType, imageData, kind;
-    };
-
     struct FormElement {
         enum class Kind { Label, Header, Divider, Input, Toggle, Slider, StepSlider, Dropdown, Button, Spacer };
         Kind kind = Kind::Label;
@@ -129,7 +125,6 @@ namespace perlin::screen {
         ui::FormModel model;
         ui::FormUi ui;
         bool engine = false, engineFailed = false;
-        bool signEditor = false;
         float scroll = 0.0f, contentH = 0.0f, viewH = 0.0f;
         int dragSlider = -1;
         bool dragScroll = false;
@@ -143,7 +138,6 @@ namespace perlin::screen {
 
     private:
         void UpdateForm(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
-        std::optional<uint32_t> serverFormRevision;
         const Host& host;
     };
 }

@@ -1,5 +1,4 @@
 #include "network/NetherNet.hpp"
-#include "network/NetherNetChannel.hpp"
 #include "network/NetherNetSignal.hpp"
 
 #include "network/Http.hpp"
@@ -10,54 +9,49 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
+#include <cstring>
 #include <mutex>
+#include <iostream>
 #include <random>
 #include <thread>
 #include "util/Log.hpp"
 
 extern "C" {
-void perlin_nn_js_begin(uint32_t id, const char* iceServers);
-int perlin_nn_js_state(uint32_t id);
-int perlin_nn_js_offer(uint32_t id, char* out, int capacity);
-int perlin_nn_js_error(uint32_t id, char* out, int capacity);
-void perlin_nn_js_set_answer(uint32_t id, const char* sdp);
-int perlin_nn_js_message_limit(uint32_t id);
-int perlin_nn_js_send(uint32_t id, const uint8_t* data, int size, int frameLimit, int reliable);
-void perlin_nn_js_close(uint32_t id);
+void perlin_nn_js_begin(const char* iceServers);
+int perlin_nn_js_state();
+int perlin_nn_js_offer(char* out, int capacity);
+int perlin_nn_js_error(char* out, int capacity);
+void perlin_nn_js_set_answer(const char* sdp);
+void perlin_nn_js_send(uint8_t* data, int size, int reliable);
+void perlin_nn_js_close();
 }
 
 namespace perlin {
     namespace {
         std::atomic<bool> g_secureSignaling{false};
-        std::mutex g_activeMutex;
-        uint32_t g_activeId = 0;
-        std::weak_ptr<nethernet::ChannelInbox> g_active;
+        std::atomic<NetherNet*> g_active{nullptr};
         std::mutex g_iceMutex;
         std::string g_iceServers = "stun:stun.l.google.com:19302";
 
-        enum JsState { kIdle = 0, kOfferReady = 2, kOpen = 3, kFailed = 4 };
-
-        std::shared_ptr<nethernet::ChannelInbox> FindInbox(uint32_t id) {
-            std::lock_guard lock(g_activeMutex);
-            return id == g_activeId ? g_active.lock() : nullptr;
-        }
+        enum JsState { kIdle = 0, kGathering = 1, kOfferReady = 2, kOpen = 3, kFailed = 4, kAnswered = 5 };
 
         using nethernet::StripIdentityLines;
 
-        std::string JsError(uint32_t id) {
+        std::string JsError() {
             std::string text(512, '\0');
-            const int n = perlin_nn_js_error(id, text.data(), static_cast<int>(text.size()));
+            const int n = perlin_nn_js_error(text.data(), static_cast<int>(text.size()));
             text.resize(static_cast<size_t>(std::max(0, n)));
             return text;
         }
 
-        bool WaitForState(uint32_t id, JsState wanted, int timeoutMs) {
+        bool WaitForState(int minimum, int timeoutMs) {
             const auto start = std::chrono::steady_clock::now();
             for (;;) {
-                const int state = perlin_nn_js_state(id);
-                if (state == kFailed || state == kIdle)
+                const int state = perlin_nn_js_state();
+                if (state == kFailed)
                     return false;
-                if (state == wanted)
+                if (state >= minimum)
                     return true;
                 if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(timeoutMs))
                     return false;
@@ -66,11 +60,7 @@ namespace perlin {
         }
     }
 
-    struct NetherNet::Impl {
-        std::shared_ptr<nethernet::ChannelInbox> inbox = std::make_shared<nethernet::ChannelInbox>();
-        uint32_t id = 0;
-        int messageLimit = 0;
-    };
+    struct NetherNet::Impl {};
 
     void NetherNet::SetSecureSignaling(bool secure) {
         g_secureSignaling = secure;
@@ -123,6 +113,34 @@ namespace perlin {
         return true;
     }
 
+    void NetherNet::OnReliableMessage(const uint8_t* data, size_t size) {
+        if (size == 0)
+            return;
+        std::lock_guard<std::mutex> lk(reassemblyMutex);
+        reassembly.insert(reassembly.end(), data + 1, data + size);
+        if (data[0] == 0) {
+            inbound.enqueue(std::move(reassembly));
+            reassembly.clear();
+        }
+    }
+
+    void NetherNet::OnUnreliableMessage(const uint8_t* data, size_t size) {
+        if (size == 0)
+            return;
+        inbound.enqueue(std::vector<uint8_t>(data + 1, data + size));
+    }
+
+    void NetherNet::OnWebMessage(bool reliable, const uint8_t* data, size_t size) {
+        if (reliable)
+            OnReliableMessage(data, size);
+        else
+            OnUnreliableMessage(data, size);
+    }
+
+    void NetherNet::OnWebClosed() {
+        connected = false;
+    }
+
     bool NetherNet::ConnectFriend(friendworld::Lease&, const ClientIdentity&) {
         lastError = "joining a friend's world isn't available in the browser";
         return false;
@@ -143,45 +161,33 @@ namespace perlin {
         if (netId == 0)
             netId = 1;
 
-        auto peer = std::make_unique<Impl>();
-        {
-            std::lock_guard lock(g_activeMutex);
-            if (auto previous = g_active.lock())
-                previous->failed = true;
-            if (++g_activeId == 0)
-                ++g_activeId;
-            peer->id = g_activeId;
-            g_active = peer->inbox;
-        }
-        const uint32_t id = peer->id;
-        {
-            std::lock_guard lock(channelMutex);
-            impl = std::move(peer);
-        }
+        impl = std::make_unique<Impl>();
+        g_active = this;
 
         std::string ice;
         {
             std::lock_guard lock(g_iceMutex);
             ice = g_iceServers;
         }
-        perlin_nn_js_begin(id, ice.c_str());
+        perlin_nn_js_begin(ice.c_str());
         Log("nethernet", "offer requested, gathering ICE...");
-        if (!WaitForState(id, kOfferReady, 15000)) {
-            lastError = "WebRTC offer failed: " + JsError(id);
+        if (!WaitForState(kOfferReady, 20000)) {
+            lastError = "WebRTC offer failed: " + JsError();
             Disconnect();
             return false;
         }
 
-        const int offerSize = perlin_nn_js_offer(id, nullptr, 0);
-        if (offerSize <= 0) {
-            lastError = "no local description after gathering";
-            Disconnect();
-            return false;
+        std::string offer(65536, '\0');
+        const int offerSize = perlin_nn_js_offer(offer.data(), static_cast<int>(offer.size()));
+        offer.resize(static_cast<size_t>(std::max(0, offerSize)));
+        std::string offerClean;
+        offerClean.reserve(offer.size());
+        for (size_t i = 0; i < offer.size(); i++) {
+            if (offer[i] == '\r' && i + 1 < offer.size() && offer[i + 1] == '\r')
+                continue;
+            offerClean.push_back(offer[i]);
         }
-        std::string offer(static_cast<size_t>(offerSize) + 1, '\0');
-        const int written = perlin_nn_js_offer(id, offer.data(), static_cast<int>(offer.size()));
-        offer.resize(static_cast<size_t>(std::max(0, written)));
-        offer = nethernet::CollapseDoubledCarriageReturns(std::move(offer));
+        offer.swap(offerClean);
 
         if (!identity.Valid() || identity.MultiplayerToken().empty()) {
             lastError = "no client identity for offer";
@@ -218,98 +224,81 @@ namespace perlin {
             return false;
         }
 
-        perlin_nn_js_set_answer(id, StripIdentityLines(answer.body).c_str());
+        perlin_nn_js_set_answer(StripIdentityLines(answer.body).c_str());
         Log("nethernet", "remote description set, waiting for datachannel...");
-        if (!WaitForState(id, kOpen, 25000)) {
-            const std::string detail = JsError(id);
-            lastError = "NetherNet data channels did not open (ICE/DTLS failed" +
+        if (!WaitForState(kOpen, 25000)) {
+            const std::string detail = JsError();
+            lastError = "ReliableDataChannel never opened (ICE/DTLS failed" +
                         (detail.empty() ? std::string() : ": " + detail) + "; check server UDP reachability)";
             Disconnect();
             return false;
         }
 
-        const int messageLimit = perlin_nn_js_message_limit(id);
-        if (messageLimit <= 1 || impl->inbox->failed) {
-            lastError = "WebRTC data channels became unavailable during negotiation";
-            Disconnect();
-            return false;
-        }
-        {
-            std::lock_guard lock(channelMutex);
-            impl->messageLimit = messageLimit;
-            impl->inbox->open = true;
-        }
-        Log("nethernet", "data channels open");
+        connected = true;
+        Log("nethernet", "ReliableDataChannel open");
         return true;
     }
 
     void NetherNet::Disconnect() {
-        std::unique_ptr<Impl> previous;
-        {
-            std::lock_guard lock(channelMutex);
-            previous = std::move(impl);
+        connected = false;
+        if (impl) {
+            perlin_nn_js_close();
+            g_active = nullptr;
+            impl.reset();
         }
-        if (previous) {
-            previous->inbox->failed = true;
-            {
-                std::lock_guard lock(g_activeMutex);
-                if (g_activeId == previous->id)
-                    g_active.reset();
-            }
-            perlin_nn_js_close(previous->id);
-        }
+        std::vector<uint8_t> tmp;
+        while (inbound.try_dequeue(tmp)) {}
+        std::lock_guard<std::mutex> lk(reassemblyMutex);
+        reassembly.clear();
     }
 
-    bool NetherNet::IsConnected() const {
-        std::lock_guard lock(channelMutex);
-        return impl && impl->inbox->IsOpen();
-    }
-
-    bool NetherNet::Send(const std::vector<uint8_t>& data, bool reliable) {
-        uint32_t id;
-        int messageLimit;
-        {
-            std::lock_guard lock(channelMutex);
-            if (!impl || !impl->inbox->IsOpen())
-                return false;
-            id = impl->id;
-            messageLimit = impl->messageLimit;
-        }
-
-        // Submit one batch to the browser thread so reliable fragments cannot interleave.
-        const auto frameLimit = nethernet::FrameMessageLimit(static_cast<size_t>(messageLimit));
-        std::vector<uint8_t> frames;
-        if (!nethernet::SendFramed(data, frameLimit, reliable, [&](std::span<const uint8_t> frame) {
-                frames.insert(frames.end(), frame.begin(), frame.end());
-                return true;
-            }))
+    static bool SendFramed(bool reliable, const std::vector<uint8_t>& data) {
+        if (data.empty())
+            return true;
+        const size_t total = data.size();
+        const size_t fragments = (total - 1) / NetherNet::kFragmentSize + 1;
+        if (fragments > 256)
             return false;
-        return perlin_nn_js_send(id, frames.data(), static_cast<int>(frames.size()),
-                                 static_cast<int>(frameLimit), reliable) != 0;
+        for (size_t i = 0; i < fragments; i++) {
+            const size_t off = i * NetherNet::kFragmentSize;
+            const size_t len = std::min(NetherNet::kFragmentSize, total - off);
+            uint8_t* message = static_cast<uint8_t*>(std::malloc(len + 1));
+            if (!message)
+                return false;
+            message[0] = static_cast<uint8_t>(fragments - 1 - i);
+            std::memcpy(message + 1, data.data() + off, len);
+            perlin_nn_js_send(message, static_cast<int>(len + 1), reliable ? 1 : 0);
+        }
+        return true;
     }
 
     bool NetherNet::SendReliable(const std::vector<uint8_t>& data) {
-        return Send(data, true);
+        if (!connected || !impl)
+            return false;
+        return SendFramed(true, data);
     }
 
     bool NetherNet::SendUnreliable(const std::vector<uint8_t>& data) {
-        return Send(data, false);
+        if (!connected || !impl)
+            return false;
+        if (data.size() > kFragmentSize)
+            return false;
+        return SendFramed(false, data);
     }
 
     bool NetherNet::TryReceive(std::vector<uint8_t>& out) {
-        std::lock_guard lock(channelMutex);
-        return impl && impl->inbox->packets.try_dequeue(out);
+        return inbound.try_dequeue(out);
     }
 }
 
 extern "C" {
-EMSCRIPTEN_KEEPALIVE void perlin_nn_on_message(uint32_t id, const uint8_t* data, int size, int reliable) {
-    if (auto inbox = perlin::FindInbox(id))
-        inbox->Receive({data, static_cast<size_t>(size)}, reliable != 0);
+EMSCRIPTEN_KEEPALIVE void perlin_nn_on_message(const uint8_t* data, int size, int reliable) {
+    if (perlin::NetherNet* nn = perlin::g_active.load())
+        nn->OnWebMessage(reliable != 0, data, static_cast<size_t>(size));
 }
 
-EMSCRIPTEN_KEEPALIVE void perlin_nn_on_closed(uint32_t id) {
-    if (auto inbox = perlin::FindInbox(id))
-        inbox->failed = true;
+EMSCRIPTEN_KEEPALIVE void perlin_nn_on_closed() {
+    if (perlin::NetherNet* nn = perlin::g_active.load())
+        nn->OnWebClosed();
 }
 }

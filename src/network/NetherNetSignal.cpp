@@ -58,12 +58,8 @@ namespace perlin::nethernet {
         if (!signal)
             return;
         std::lock_guard lock(m);
-        if (dispatch)
-            dispatch(*signal);
-        else {
-            items.push_back(std::move(*signal));
-            cv.notify_all();
-        }
+        items.push_back(std::move(*signal));
+        cv.notify_all();
     }
 
     std::optional<Signal> SignalInbox::Next(std::chrono::milliseconds wait) {
@@ -74,13 +70,6 @@ namespace perlin::nethernet {
         Signal s = std::move(items.front());
         items.pop_front();
         return s;
-    }
-    void SignalInbox::DispatchTo(std::function<void(const Signal&)> handler) {
-        std::lock_guard lock(m);
-        dispatch = std::move(handler);
-        for (const auto& item : items)
-            dispatch(item);
-        items.clear();
     }
 
 }

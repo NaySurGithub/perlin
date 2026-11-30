@@ -55,12 +55,12 @@ namespace perlin {
             vFlySpeed = vertical ? vertical->verticalFlySpeed : 0.0f;
             walkSpeed = walk ? walk->walkSpeed : 0.0f;
             ++abilitiesSeq;
-            Log("bedrock", "abilities mayFly={} flying={} noclip={} fly={}", mayFly, IsFlying(), noClip,
+            Log("bedrock", "abilities mayFly={} flying={} noclip={} fly={}", mayFly, isFlying, noClip,
                 flySpeed);
         });
 
         On<UpdatePlayerGameTypePacket>([this](const UpdatePlayerGameTypePacket& p) {
-            if (runtimeId == 0 || uniqueId == 0 || p.playerUniqueId != uniqueId)
+            if (uniqueId != 0 && p.playerUniqueId != uniqueId)
                 return;
             gameType = static_cast<int>(p.gamemode);
             int worldGameType;
@@ -71,12 +71,8 @@ namespace perlin {
             ApplyGameTypeAbilities(worldGameType);
         });
         On<SetDefaultGameTypePacket>([this](const SetDefaultGameTypePacket& p) {
-            if (runtimeId == 0)
-                return;
             std::lock_guard<std::mutex> lk(worldMutex);
             world.worldGameMode = static_cast<int>(p.gamemode);
-            if (gameType == static_cast<int>(GameMode::Fallback))
-                ApplyGameTypeAbilities(world.worldGameMode);
         });
 
         On<UpdateAdventureSettingsPacket>([this](const UpdateAdventureSettingsPacket& p) {
@@ -85,21 +81,16 @@ namespace perlin {
         });
 
         On<OnScreenTextureAnimationPacket>([this](const OnScreenTextureAnimationPacket& p) {
-            if (runtimeId == 0)
-                return;
             std::lock_guard<std::mutex> lk(worldMutex);
-            screenTextureAnimations.Enqueue(p.animationType);
+            screenAnimation = {static_cast<int>(p.animationType), std::chrono::steady_clock::now()};
         });
 
         On<ShowCreditsPacket>([this](const ShowCreditsPacket& p) {
-            const uint64_t localRuntimeId = runtimeId;
-            if (p.status == 0 && localRuntimeId != 0 && p.runtimeEntityId == localRuntimeId)
+            if (p.status == 0 && (runtimeId == 0 || p.runtimeEntityId == runtimeId))
                 creditsRequested = true;
         });
 
         On<SetPlayerGameTypePacket>([this](const SetPlayerGameTypePacket& p) {
-            if (runtimeId == 0)
-                return;
             gameType = static_cast<int>(p.gamemode);
             int worldGameType;
             {
@@ -110,37 +101,31 @@ namespace perlin {
         });
 
         On<NetworkStackLatencyPacket>([this](const NetworkStackLatencyPacket& p) {
-            // Echo the server's original payload, including the direction byte.
-            if (p.needsResponse == 1)
-                Send(p);
+            if (p.needsResponse)
+                SendLatencyReply(p.timestamp);
         });
 
         On<CommandOutputPacket>([this](const CommandOutputPacket& p) {
-            if (state != State::InGame || runtimeId == 0)
-                return;
-            const bool player = EqualsIgnoreCase(p.origin.type, "Player");
-            if (!player && !EqualsIgnoreCase(p.origin.type, "AutomationPlayer"))
-                return;
-            std::string output;
-            for (const auto& message : p.output) {
-                output += message.messageId;
-                for (const auto& parameter : message.parameters)
-                    output += " " + parameter;
-                output += '\n';
-                if (player) {
-                    const std::string line =
-                        ui::FormatCommandOutput(message.messageId, message.success, message.parameters);
-                    if (!line.empty())
-                        PushChat(line);
-                }
-            }
             {
                 std::lock_guard lock(commandResultMutex);
                 ++commandResult.received;
                 commandResult.success = p.successCount;
-                commandResult.output = std::move(output);
+                commandResult.output.clear();
+                for (const auto& message : p.output) {
+                    commandResult.output += message.messageId;
+                    for (const auto& parameter : message.parameters)
+                        commandResult.output += " " + parameter;
+                    commandResult.output += '\n';
+                }
             }
-            Log("bedrock", "CommandOutput success={} messages={}", p.successCount, p.output.size());
+            std::cout << "[bedrock] CommandOutput success=" << p.successCount << " msgs=" << p.output.size();
+            for (size_t i = 0; i < p.output.size() && i < 4; i++) {
+                std::cout << " [" << p.output[i].messageId;
+                for (size_t j = 0; j < p.output[i].parameters.size() && j < 4; j++)
+                    std::cout << " '" << p.output[i].parameters[j].substr(0, 40) << "'";
+                std::cout << "]";
+            }
+            std::cout << std::endl;
         });
     }
 }

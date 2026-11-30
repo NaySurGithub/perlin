@@ -207,9 +207,10 @@ namespace {
                           "reply header, signed coordinates and result are retained");
                     Check(entry.blobId == (cache ? std::optional<uint64_t>{kHash} : std::nullopt),
                           "blob ID is present only on the cached legacy variant");
-                    Check(entry.payload.has_value() == !air &&
+                    const bool payloadPresent = profile == 2168 ? !air : !(cache && air);
+                    Check(entry.payload.has_value() == payloadPresent &&
                               (air || entry.payload == sent.entries[0].payload),
-                          "all-air replies normalize mandatory empty legacy payloads to absent");
+                          "legacy payload absence is preserved separately from an empty uncached payload");
                     Check(entry.heightmap == sent.entries[0].heightmap &&
                               entry.renderHeightmap == sent.entries[0].renderHeightmap,
                           "both 256-byte maps preserve signed values, row order and optional absence");
@@ -235,16 +236,6 @@ namespace {
                 expected[13] = 0;
             }
             Encodes(empty, expected, "absent inline payload respects the target profile's required-or-optional representation");
-        }
-        if (profile != 2168) {
-            auto bytes = ReplyBytes(true, true, false);
-            for (auto byte = bytes.end() - 8; byte != bytes.end(); ++byte)
-                *byte = 0;
-            proto::SubchunkPacket received;
-            Check(Decode(bytes, received) && received.entries.size() == 1 &&
-                      !received.entries.front().payload && !received.entries.front().blobId,
-                  "the mandatory zero blob placeholder on legacy all-air replies becomes absent");
-            Encodes(received, bytes, "encoding a legacy all-air reply restores the required zero blob field");
         }
     }
 
