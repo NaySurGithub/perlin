@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/input/InputManager.hpp"
+#include "client/ui/Scrollbar.hpp"
 #include "client/systems/model/CommandInfo.hpp"
 #include "client/systems/model/HudState.hpp"
 
@@ -64,6 +65,8 @@ namespace perlin::ui {
             std::string text;
         };
         Result Type(const std::vector<InputManager::Typed>& typed, float wheel);
+        bool DragHistory(float guiH, float x, float y, bool pressed, bool down);
+        void CancelHistoryDrag() { historyDrag.Reset(); }
 
         void Fill(HudState& s, uint64_t tick, uint64_t nowMs, bool preview = false) const;
 
@@ -113,6 +116,7 @@ namespace perlin::ui {
         std::string input;
         size_t caret = 0;
         int scroll = 0;
+        ScrollbarDrag historyDrag;
         bool open = false;
         uint64_t openedAt = 0;
     };

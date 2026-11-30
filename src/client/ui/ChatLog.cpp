@@ -238,6 +238,7 @@ namespace perlin::ui {
     }
 
     void ChatLog::Close() {
+        historyDrag.Reset();
         open = false;
         input.clear();
         caret = 0;
@@ -513,6 +514,17 @@ namespace perlin::ui {
         const std::string& value = suggestions[index];
         input.replace(suggestWordStart, caret - suggestWordStart, value);
         caret = suggestWordStart + value.size();
+    }
+
+    bool ChatLog::DragHistory(float guiH, float x, float y, bool pressed, bool down) {
+        if (!open) { historyDrag.Reset(); return false; }
+        const int total = static_cast<int>(lines.size()), page = PageLines();
+        const int range = std::max(0, total - page);
+        const auto bar = ChatHistoryScrollbar(total, page, scroll, static_cast<float>(layout.lineHeight), layout.scale, guiH - 60.0f);
+        int offset = range - scroll;
+        const bool consumed = historyDrag.Update(bar, x, y, pressed, down, offset);
+        if (consumed) scroll = std::clamp(range - offset, 0, range);
+        return consumed;
     }
 
     ChatLog::Result ChatLog::Type(const std::vector<InputManager::Typed>& typed, float wheel) {

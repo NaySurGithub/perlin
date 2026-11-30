@@ -1,4 +1,5 @@
 #pragma once
+#include "client/ui/Scrollbar.hpp"
 #include "client/ui/Scene.hpp"
 
 #include <algorithm>
@@ -81,6 +82,10 @@ namespace perlin::ui {
         int visibleRows = 1;
     };
     PanelLayout ComputePanelLayout(const PanelModel& m, int guiW, int guiH);
+    inline Scrollbar PanelScrollbar(const PanelLayout& l, int total, int scroll) {
+        return MakeScrollbar(l.x + l.w - 7, l.rowsTop, l.visibleRows * l.rowH, total * l.rowH,
+                             static_cast<float>(scroll), static_cast<float>(std::max(0, total - l.visibleRows)), 8);
+    }
     SceneDoc BuildPanel(const PanelModel& m, int guiW, int guiH);
     inline constexpr const char* kPanelTabPrefix = "pn_tab";
 
@@ -109,6 +114,10 @@ namespace perlin::ui {
         float transportY = 0, rulerY = 0, rulerH = 14, tracksY = 0, trackH = 18, scrollY = 0, scrollH = 6;
         int sideVisibleRows = 1;
     };
+    inline Scrollbar EditorSideScrollbar(const EditorLayout& l, int total, int scroll) {
+        return MakeScrollbar(l.guiW - 6, l.sideTop + 8, l.sideVisibleRows * l.rowH, total * l.rowH,
+                             static_cast<float>(scroll), static_cast<float>(std::max(0, total - l.sideVisibleRows)), 8);
+    }
     struct EditorHit {
         std::string id;
         float x = 0, y = 0, w = 0, h = 0;

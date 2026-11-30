@@ -324,6 +324,8 @@ namespace perlin::screen {
     struct PackMenu {
         float scrollActive = 0.0f, scrollAvailable = 0.0f, shaderScroll = 0.0f;
         float modScroll = 0.0f, modDetailScroll = 0.0f;
+        ui::ScrollbarDrag scrollA, scrollB;
+        int scrollPage = -1;
         std::string modSelected, modSearch;
         std::string shaderPending, metaStampDir;
         bool shaderPendingEnabled = false, shaderPendingInit = false;
@@ -343,6 +345,9 @@ namespace perlin::screen {
         std::set<std::string> selected, queued;
         bool initialized = false, confirming = false;
         float scroll = 0;
+        ui::ScrollbarDrag drag;
+        std::set<std::string> iconKeys;
+        uint64_t iconRevision = 0;
         std::string status;
     } storageUi;
 

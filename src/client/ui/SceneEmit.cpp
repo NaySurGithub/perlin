@@ -724,6 +724,8 @@ namespace perlin::ui {
         if (content - n.h >= contentHeight - viewportHeight) {
             contentHeight = content;
             viewportHeight = n.h;
+            const auto bar = MakeScrollbar(n.ax + std::max(0.0f, n.w - 6), n.ay, n.h, content, scroll, content - n.h);
+            fallbackThumb = {bar.thumbY, bar.thumbH, bar.top, bar.h, bar.maxScroll, bar.x, bar.w};
         }
         const float maxScroll = std::max(0.0f, content - n.h);
         const float s = std::clamp(scroll, 0.0f, maxScroll);
@@ -769,12 +771,15 @@ namespace perlin::ui {
                 return;
             }
         }
-        if (n.type == "scrollbar_box" && n.scrollTrackHeight > 0 && n.scrollMax > 0 && n.enabled) {
-            if (n.scrollMax >= thumb.range) thumb = {n.ay, n.h, n.scrollTrackTop, n.scrollTrackHeight, n.scrollMax};
-            out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, "bt", "scrollbar", false);
-            for (const auto& kid : n.kids) Visit(*kid, out);
-            out.EndBox();
-            return;
+        if (n.scrollTrackHeight > 0 && n.scrollMax > 0 && n.enabled) {
+            if (n.scrollMax >= thumb.range) thumb = {n.ay, n.h, n.scrollTrackTop, n.scrollTrackHeight, n.scrollMax,
+                                                     n.scrollTrackX, n.scrollTrackWidth};
+            if (n.type == "scrollbar_box") {
+                out.BeginBox(n.ax, n.ay, n.w, n.h, SceneWriter::kAutoZ, "bt", "scrollbar", false);
+                for (const auto& kid : n.kids) Visit(*kid, out);
+                out.EndBox();
+                return;
+            }
         }
         if (n.type == "button") {
             VisitButton(n, out);
@@ -869,7 +874,16 @@ namespace perlin::ui {
         contentName.clear();
         contentHeight = viewportHeight = 0;
         thumb = {};
+        fallbackThumb = {};
         Visit(root, writer);
+        // Some server forms omit the optional authored scrollbar entirely.
+        // Supply one on the existing scroll viewport without changing layout.
+        if (layout == EmitLayout::Screen && thumb.range <= 0 && fallbackThumb.range > 0) {
+            thumb = fallbackThumb;
+            const auto bar = thumb.Bar();
+            writer.Rect(bar.x, bar.top, bar.w, bar.h, 100, 0.1f, 0.1f, 0.1f, 0.75f);
+            writer.Rect(bar.x, bar.thumbY, bar.w, bar.thumbH, 101, 0.65f, 0.65f, 0.65f, 1.0f);
+        }
 
         SceneDoc result;
         result.scene.theme = layout == EmitLayout::Chest ? Theme::Chest : Theme::Hud;
@@ -884,7 +898,7 @@ namespace perlin::ui {
                                   : sec.contains("chat_top")    ? kTopChatY
                                                                 : guiH - 60.0f - 180.0f;
             kit::Container(chat, "chat-lines", 0, chatTop, 328, 180, "30", std::move(sec["chat_lines"]));
-            kit::Container(chat, "chat-scroll", 0, chatTop, 2, 180, "31", std::move(sec["chat_scroll"]));
+            kit::Container(chat, "chat-scroll", 0, chatTop, 4, 180, "31", std::move(sec["chat_scroll"]));
             kit::Container(chat, "chat-input", 2, guiH - 14.0f, guiW - 4.0f, 12, "32", std::move(sec["chat_input"]));
         }
         std::vector<SceneNode> hud = std::move(writer.Nodes());

@@ -1,3 +1,4 @@
+#include "client/ui/Scrollbar.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/ui/UiExpr.hpp"
 #include "client/systems/model/EffectData.hpp"
@@ -497,14 +498,10 @@ namespace perlin::ui {
             }
             w.EndSection("chat_lines");
             w.BeginSection();
-            if (s.chatScrolled && s.chatTotalLines > 0) {
-                const int page = std::max(1, s.chatPageLines);
-                const float track = static_cast<float>(page) * lineH * sc;
-                const float thumb = std::max(4.0f, track * static_cast<float>(page) /
-                                                       static_cast<float>(std::max(page, s.chatTotalLines)));
-                const float pos = (track - thumb) * static_cast<float>(s.chatScroll) /
-                                  static_cast<float>(std::max(1, s.chatTotalLines - page));
-                w.Rect(0, s.chatAtTop ? track - pos - thumb : kBottom - pos - thumb, 2, thumb, 1, 0.8f, 0.8f, 0.8f, 0.9f);
+            if (s.chatOpen && s.chatTotalLines > s.chatPageLines) {
+                const auto bar = ChatHistoryScrollbar(s.chatTotalLines, std::max(1, s.chatPageLines), s.chatScroll, lineH, sc, kBottom);
+                w.Rect(bar.x, bar.top, bar.w, bar.h, 1, 0.15f, 0.15f, 0.15f, 0.7f);
+                w.Rect(bar.x, bar.thumbY, bar.w, bar.thumbH, 2, 0.8f, 0.8f, 0.8f, 0.9f);
             }
             w.EndSection("chat_scroll");
             if (s.chatAtTop) {

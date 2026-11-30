@@ -174,8 +174,13 @@ namespace perlin::screen {
             return UpdateKeybindPage(f);
         if (this->view == 5)
             return UpdateWardrobe(f);
-        if (this->view != 1 || optionsUi.page != 13)
+        if (this->view != 1 || optionsUi.page != 13) {
             storageUi.initialized = false;
+            storageUi.drag.Reset();
+            for (const auto& key : storageUi.iconKeys) ui::UiAssets::Instance().EraseHead(key);
+            if (!storageUi.iconKeys.empty()) ++storageUi.iconRevision;
+            storageUi.iconKeys.clear();
+        }
         if ((this->view == 1 && (optionsUi.page == 6 || optionsUi.page == 7 || optionsUi.page == 8 || optionsUi.page == 13)) ||
             this->view == 4)
             return UpdatePackMenu(f);
@@ -422,7 +427,7 @@ namespace perlin::screen {
         const float gx = mx / static_cast<float>(scale), gy = my / static_cast<float>(scale);
         if (!this->leftDown)
             optionsUi.scrollDrag = false;
-        if (optionsUi.scrollDrag && optionsUi.bindCapture < 0)
+        if (down && optionsUi.scrollDrag && optionsUi.bindCapture < 0)
             optionsUi.kbScroll =
                 ui::KeybindScrollbar(kl, optionsUi.kbScroll, guiW).ScrollFor(gy, optionsUi.scrollGrab);
         std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "k" +

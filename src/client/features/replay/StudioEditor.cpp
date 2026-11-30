@@ -473,11 +473,16 @@ namespace perlin::replay {
                 if (track == kCameraTrack)
                     AdoptCameraKey(timeline.camera[static_cast<size_t>(index)]);
             }
-        } else if (id == "thumb") {
-            e.drag = 3;
-            e.dragOffset = ui::EditorTimeAtX(f.lay, f.model, f.mx) - e.view.start;
-        } else if (id == "scroll") {
-            e.view.CentreOn(ui::EditorTimeAtX(f.lay, f.model, f.mx), f.dur);
+        } else if (id == "thumb" || id == "scroll") {
+            const double width = std::max(0.0f, f.lay.tlX1 - f.lay.tlX0);
+            const double thumb = std::min(width, std::max(14.0, width * std::min(1.0, e.view.span / f.dur)));
+            const double range = std::max(0.0, f.dur - e.view.span), travel = width - thumb;
+            if (range > 0 && travel > 0) {
+                const double tx = f.lay.tlX0 + travel * std::clamp(e.view.start / range, 0.0, 1.0);
+                e.drag = 3;
+                e.dragOffset = id == "thumb" ? std::clamp(f.mx - tx, 0.0, thumb) : thumb * 0.5;
+                e.view.start = std::clamp((f.mx - e.dragOffset - f.lay.tlX0) / travel, 0.0, 1.0) * range;
+            }
         } else {
             return false;
         }
@@ -533,8 +538,11 @@ namespace perlin::replay {
                 if (std::fabs(nt - keys.KeyTime(e.sel.track, e.sel.index)) > 0.01)
                     timelineDirty |= keys.MoveSelectedTo(nt);
             } else if (e.drag == 3) {
-                const double target = ui::EditorTimeAtX(f.lay, f.model, f.mx) - e.dragOffset;
-                e.view.DragThumb(target, f.lay.tlX1 - f.lay.tlX0, f.dur);
+                const double width = std::max(0.0f, f.lay.tlX1 - f.lay.tlX0);
+                const double thumb = std::min(width, std::max(14.0, width * std::min(1.0, e.view.span / f.dur)));
+                const double range = std::max(0.0, f.dur - e.view.span), travel = width - thumb;
+                if (range > 0 && travel > 0)
+                    e.view.start = std::clamp((f.mx - e.dragOffset - f.lay.tlX0) / travel, 0.0, 1.0) * range;
             }
             return;
         }
@@ -584,6 +592,7 @@ namespace perlin::replay {
         EditorSyncPointer(f);
         f.down = input.IsMouseDown(0);
         if (f.captured) {
+            e.sideDrag.Reset();
             if (!f.down)
                 e.drag = 0;
             e.leftDown = f.down;
@@ -591,6 +600,11 @@ namespace perlin::replay {
         }
         EditorWheel(f);
         const bool pressed = f.down && !e.leftDown && now - e.openedAt > kClickGrace;
+        const auto sideBar = ui::EditorSideScrollbar(f.lay, static_cast<int>(f.model.rows.size()), e.sideScroll);
+        if (e.sideDrag.Update(sideBar, f.mx, f.my, pressed && e.drag == 0, f.down, e.sideScroll)) {
+            e.leftDown = f.down;
+            return true;
+        }
         if (pressed) {
             const auto hit = std::ranges::find_if(
                 f.built.hits.rbegin(), f.built.hits.rend(), [&](const ui::EditorHit& it) {

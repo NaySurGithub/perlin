@@ -457,6 +457,12 @@ namespace perlin::ui {
         }
     }
 
+    static Scrollbar FallbackFormScrollbar(int guiW, float contentHeight, float viewHeight, float scroll) {
+        const float panelW = static_cast<float>(std::min(guiW - 16, 260));
+        return MakeScrollbar((guiW + panelW) / 2.0f - 8.0f, 30.0f, std::min(contentHeight, viewHeight),
+                             contentHeight, scroll, contentHeight - viewHeight);
+    }
+
     SceneDoc BuildFormScene(const FormModel& form, int guiW, int guiH, float scroll, float& contentHeight,
                             float& viewHeight) {
         const float panelW = static_cast<float>(std::min(guiW - 16, 260));
@@ -616,6 +622,11 @@ namespace perlin::ui {
         content.children = std::move(body);
         top.End();
         (void)clip;
+        const auto bar = FallbackFormScrollbar(guiW, contentHeight, viewHeight, s);
+        if (bar.maxScroll > 0) {
+            kit::Rect(top, bar.x, bar.top, bar.w, bar.h, "#191919", "20");
+            kit::Rect(top, bar.x, bar.thumbY, bar.w, bar.thumbH, "#b0b0b0", "21");
+        }
         return doc;
     }
 
@@ -1496,20 +1507,14 @@ namespace perlin::screen {
             dragSlider = -1;
             dragScroll = false;
         } else {
-            if (engine && !leftDown && hud.Overlay().OverlayHover() == "scrollbar") {
-                const auto& thumb = ui.Thumb();
-                if (thumb.range > 0 && thumb.trackHeight > thumb.height) {
-                    dragScroll = true;
-                    dragScrollOffset = gui.ToGui(host.input.MouseY()) - thumb.top;
-                }
+            const auto bar = engine ? ui.Thumb().Bar() : ui::FallbackFormScrollbar(gui.w, contentH, viewH, scroll);
+            const float gx = gui.ToGui(host.input.MouseX()), gy = gui.ToGui(host.input.MouseY());
+            if (!leftDown && bar.Contains(gx, gy)) {
+                dragScroll = true;
+                dragScrollOffset = bar.Grab(gy);
             }
-            if (dragScroll) {
-                const auto& thumb = ui.Thumb();
-                if (thumb.range > 0 && thumb.trackHeight > thumb.height) {
-                    scroll = std::clamp((gui.ToGui(host.input.MouseY()) - dragScrollOffset - thumb.trackTop) /
-                                        (thumb.trackHeight - thumb.height), 0.0f, 1.0f) * thumb.range;
-                }
-            }
+            if (dragScroll && bar.maxScroll > 0)
+                scroll = bar.ScrollFor(gy, std::clamp(dragScrollOffset, 0.0f, bar.thumbH));
             const int hoverSlider = ui::FormSliderAt(hud.Overlay().OverlayHover());
             if (!dragScroll && dragSlider < 0 && hoverSlider >= 0 && !leftDown)
                 dragSlider = hoverSlider;

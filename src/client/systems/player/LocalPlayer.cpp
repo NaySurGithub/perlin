@@ -567,6 +567,7 @@ namespace perlin {
                 }
                 if (posErrF > 1.0e-5f || velErrF > 1.0e-5f || r.after.onGround != motion.onGround) {
                     const physics::State shown = state;
+                    const physics::State shownPrevious = previous;
                     if (PERLIN_ENV("PERLIN_BLOCK_DEBUG") || correctionReplays < 40 ||
                         correctionReplays % 100 == 0) {
                         const Level& lv = session.NetLevel();
@@ -619,15 +620,11 @@ namespace perlin {
                         q.after = s;
                     }
                     state = s;
-                    const double ox = shown.x - state.x, oy = shown.y - state.y, oz = shown.z - state.z;
-                    if (ox * ox + oy * oy + oz * oz < 4.0) {
-                        smoothOffset[0] += ox;
-                        smoothOffset[1] += oy;
-                        smoothOffset[2] += oz;
-                    }
-                    previous = state;
-                    if (!history.empty())
-                        previous = history.back().before;
+                    previous = history.size() > 1 ? history.back().before : state;
+                    correctionOffset.Correct({shown.x - state.x, shown.y - state.y, shown.z - state.z},
+                                             {shownPrevious.x - previous.x, shownPrevious.y - previous.y,
+                                              shownPrevious.z - previous.z},
+                                             {state.vx, state.vy, state.vz});
                     session.SetPose(static_cast<float>(state.x), static_cast<float>(state.y),
                                     static_cast<float>(state.z), state.yaw, session.GetPose().pitch);
                     correctionReplays++;
@@ -641,12 +638,19 @@ namespace perlin {
             }
         }
         if (motion.poseChanged && !handled) {
+            if (!motion.teleport && !motion.correction) {
+                state.hasBox = false;
+                state.onGround = motion.onGround;
+                state.horizontalCollision = state.horizontalCollisionX = state.horizontalCollisionZ = false;
+                state.verticalCollision = state.collision = false;
+            }
             state.x = motion.pos[0];
             state.y = motion.pos[1];
             state.z = motion.pos[2];
             previous = state;
             accumulator = 0.0;
             history.clear();
+            correctionOffset = {};
             if (motion.teleport) {
                 teleportMotionBoundary = motion.tick ? motion.tick : session.LastAuthTick();
                 futureMotion.clear();
@@ -654,7 +658,6 @@ namespace perlin {
                 state.hasTeleported = motion.filterTravel;
                 state.vx = state.vy = state.vz = 0;
                 state.onGround = motion.onGround;
-                smoothOffset[0] = smoothOffset[1] = smoothOffset[2] = 0;
             }
             if (motion.correction)
                 state.onGround = motion.onGround;
@@ -980,6 +983,7 @@ namespace perlin {
         const bool glideLift = gliding && jump && session.Instabuild() && fallFlyTicks >= 11;
         fallFlyTicks = gliding ? fallFlyTicks + 1 : 0;
         physics::Input in;
+        in.immobile = session.IsImmobile();
         in.gliding = gliding;
         in.glideLift = glideLift;
         in.crawl = crawling;
@@ -1585,7 +1589,7 @@ namespace perlin {
             futureEffectUpdates.clear();
             futureAttributeUpdates.clear();
             accumulator = 0.0;
-            smoothOffset[0] = smoothOffset[1] = smoothOffset[2] = 0.0;
+            correctionOffset = {};
         }
         if (!initialised) {
             state = {};
@@ -1676,6 +1680,7 @@ namespace perlin {
             input.SetControlTick(tickCounter);
             session.Entities().TickInterpolation();
             Tick(session, input, camera, world);
+            correctionOffset.Tick();
             if (forcedYaw)
                 camera.yaw = *forcedYaw;
             if (forcedPitch)
@@ -1721,14 +1726,9 @@ namespace perlin {
         const double z = previous.z + (state.z - previous.z) * t;
         eyeOffset = static_cast<float>(physics::kStandEye) -
                     (eyeDropPrevious + (eyeDrop - eyeDropPrevious) * static_cast<float>(t));
-        const double offsetSize =
-            std::sqrt(smoothOffset[0] * smoothOffset[0] + smoothOffset[1] * smoothOffset[1] +
-                      smoothOffset[2] * smoothOffset[2]);
-        const double decay = std::exp(-dt * (offsetSize < 0.4 ? 7.0 : 14.0));
-        for (double& o : smoothOffset)
-            o = std::fabs(o) < 1e-4 ? 0.0 : o * decay;
-        camera.x = static_cast<float>(x + smoothOffset[0]);
-        camera.y = static_cast<float>(y + smoothOffset[1]) + eyeOffset;
-        camera.z = static_cast<float>(z + smoothOffset[2]);
+        const glm::dvec3 offset = correctionOffset.Sample(t);
+        camera.x = static_cast<float>(x + offset.x);
+        camera.y = static_cast<float>(y + offset.y) + eyeOffset;
+        camera.z = static_cast<float>(z + offset.z);
     }
 }

@@ -115,6 +115,7 @@ namespace perlin::ui {
         float ax = 0, ay = 0;
         // Populated only for a native scroll_view thumb.
         float scrollTrackTop = 0, scrollTrackHeight = 0, scrollMax = 0;
+        float scrollTrackX = 0, scrollTrackWidth = 0;
         int layer = 0;
         float alpha = 1.0f;
         float descendantAlpha = 1.0f;

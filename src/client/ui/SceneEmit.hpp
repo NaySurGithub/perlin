@@ -2,6 +2,7 @@
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/ui/Scene.hpp"
 #include "client/ui/UiLayout.hpp"
+#include "client/ui/Scrollbar.hpp"
 
 #include <cstdint>
 #include <functional>
@@ -120,7 +121,10 @@ namespace perlin::ui {
         void SetScroll(float value) { scroll = value; }
         float ContentHeight() const { return contentHeight; }
         float ViewportHeight() const { return viewportHeight; }
-        struct ScrollThumb { float top=0, height=0, trackTop=0, trackHeight=0, range=0; };
+        struct ScrollThumb {
+            float top=0, height=0, trackTop=0, trackHeight=0, range=0, x=0, width=0;
+            Scrollbar Bar() const { return {x, trackTop, width, trackHeight, top, height, range}; }
+        };
         const ScrollThumb& Thumb() const { return thumb; }
 
         void SetEditText(
@@ -150,7 +154,7 @@ namespace perlin::ui {
         std::string editTextName, editShown;
         float scroll = 0, contentHeight = 0, viewportHeight = 0;
         std::string viewportName, contentName;
-        ScrollThumb thumb;
+        ScrollThumb thumb, fallbackThumb;
         std::function<std::string(const LNode&)> slotNamer;
         bool inSlot = false;
         std::unordered_map<std::string, std::string> elements;

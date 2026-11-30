@@ -108,6 +108,7 @@ namespace perlin::physics {
         float forward = 0;
         float strafe = 0;
         bool jump = false;
+        bool immobile = false;
         bool sneak = false;
         bool sprint = false;
         bool flying = false;

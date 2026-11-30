@@ -4,6 +4,7 @@
 #include "client/ui/draw/SceneView.hpp"
 #include "client/ui/draw/Text.hpp"
 #include <algorithm>
+#include "client/ui/Scrollbar.hpp"
 #include <cmath>
 
 namespace perlin::ui {
@@ -45,10 +46,9 @@ namespace perlin::ui {
         void Bar(SceneBuilder& b, float x, float top, float h, float content, float scroll, float maxScroll) {
             if (maxScroll <= 0.0f)
                 return;
-            const float th = std::max(16.0f, h * h / content);
-            const float ty = top + (h - th) * (std::clamp(scroll, 0.0f, maxScroll) / maxScroll);
-            kit::Box(b, x, top, 6, h, "track");
-            kit::Box(b, x, ty, 6, th, "thumb");
+            const auto bar = MakeScrollbar(x, top, h, content, scroll, maxScroll);
+            kit::Box(b, bar.x, bar.top, bar.w, bar.h, "track");
+            kit::Box(b, bar.x, bar.thumbY, bar.w, bar.thumbH, "thumb");
         }
 
         const char* BadgeColor(int c) {

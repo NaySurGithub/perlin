@@ -6,6 +6,7 @@
 #include <string>
 #include <string_view>
 #include <vector>
+#include "client/systems/resources/PackInfo.hpp"
 
 namespace perlin::storage {
     namespace fs = std::filesystem;
@@ -14,6 +15,9 @@ namespace perlin::storage {
     struct Entry {
         std::string key, name, category;
         uint64_t bytes = 0;
+        PackMeta pack;
+        bool isPack = false;
+        bool metadataFromExtracted = false;
     };
     struct Inventory {
         std::vector<Entry> entries;
@@ -21,6 +25,7 @@ namespace perlin::storage {
     };
     bool ValidKey(std::string_view key);
     Inventory Scan(const fs::path& data);
+    Inventory ScanWithPackMetadata(const fs::path& data, const std::string& language);
     std::set<std::string> ReadPending(const fs::path& data);
     bool WritePending(const fs::path& data, const std::set<std::string>& keys);
     struct CleanupResult { size_t removed = 0, failed = 0; bool journalSaved = true; };

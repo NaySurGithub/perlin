@@ -240,7 +240,7 @@ namespace perlin::screen {
         const float gx = mx / static_cast<float>(scale), gy = my / static_cast<float>(scale);
         if (!this->leftDown)
             optionsUi.scrollDrag = false;
-        if (optionsUi.scrollDrag && probe.scrolling)
+        if (down && optionsUi.scrollDrag && probe.scrolling)
             optionsUi.scroll =
                 ui::OptionsScrollbar(probe, optionsUi.scroll, guiW).ScrollFor(gy, optionsUi.scrollGrab);
         const ui::OptionsLayout layout = ui::ComputeOptionsLayout(view, guiW, guiH, optionsUi.scroll, m.columns);

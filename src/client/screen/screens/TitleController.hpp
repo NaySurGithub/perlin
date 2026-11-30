@@ -56,6 +56,8 @@ namespace perlin::screen {
         void TitleEditServer(bool adding);
         void HandleTitleTyping();
         void ScrollTitleLists(int guiH);
+        ui::ScrollbarDrag listDrag;
+        ui::TitlePage dragPage = ui::TitlePage::Main;
         void SyncTitleAccounts();
         void SyncTitleServers();
         void RebuildSavedView();

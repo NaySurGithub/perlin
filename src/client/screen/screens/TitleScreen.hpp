@@ -1,6 +1,7 @@
 #pragma once
 #include "client/screen/OverlayScreen.hpp"
 #include "client/ui/Scene.hpp"
+#include "client/ui/Scrollbar.hpp"
 #include "client/ui/TitleModel.hpp"
 #include <chrono>
 
@@ -15,6 +16,7 @@ namespace perlin::ui {
     int TitleWorldRows(int guiH);
     int TitleAccountRows(int guiH);
 
+    Scrollbar TitleListScrollbar(const TitleModel& model, int guiW, int guiH);
     SceneDoc BuildTitleScene(const TitleModel& model, int guiW, int guiH);
 }
 

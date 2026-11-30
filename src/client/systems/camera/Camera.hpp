@@ -69,19 +69,26 @@ namespace perlin {
             return glm::perspective(glm::radians(fov), aspect, nearPlane, std::max(farPlane, 512.0f)) * view;
         }
 
-        void Matrices(glm::mat4& view, glm::mat4& proj) const {
-            const glm::vec3 dir = ViewDirection();
-            const glm::vec3 eye = EyePosition();
-            view = viewEffect * glm::lookAt(eye, eye + dir, Up());
-            proj = glm::perspective(glm::radians(fov), aspect, nearPlane, farPlane);
+        glm::mat4 RelativeView() const {
+            // Form the basis before translating, since adding a unit direction to
+            // large world coordinates loses the small components of the direction.
+            return viewEffect * glm::lookAt(glm::vec3(0.0f), ViewDirection(), Up());
         }
 
-        glm::mat4 ViewProjection() const {
-            const glm::vec3 dir = ViewDirection();
-            const glm::vec3 eye = EyePosition();
+        glm::mat4 Projection() const {
+            return glm::perspective(glm::radians(fov), aspect, nearPlane, farPlane);
+        }
 
-            const glm::mat4 view = viewEffect * glm::lookAt(eye, eye + dir, Up());
-            const glm::mat4 proj = glm::perspective(glm::radians(fov), aspect, nearPlane, farPlane);
+        void Matrices(glm::mat4& view, glm::mat4& proj) const {
+            view = glm::translate(RelativeView(), -EyePosition());
+            proj = Projection();
+        }
+
+        glm::mat4 RelativeViewProjection() const { return Projection() * RelativeView(); }
+
+        glm::mat4 ViewProjection() const {
+            glm::mat4 view, proj;
+            Matrices(view, proj);
             return proj * view;
         }
     };

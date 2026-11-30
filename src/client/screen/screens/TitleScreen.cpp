@@ -304,13 +304,6 @@ namespace perlin::ui {
             int y = py + 41;
             if (m.accounts.empty())
                 Plain(b, px, y + 6, pw, "No accounts yet", "ctr gray", 13);
-            if (count > rows) {
-                const int trackH = rows * rowH - 2;
-                const int thumbH = std::max(8, trackH * rows / count);
-                const int thumbY = (trackH - thumbH) * scroll / std::max(1, count - rows);
-                Fill(b, px + pw - 6, y, 2, trackH, "#1a1a1a", 13);
-                Fill(b, px + pw - 6, y + thumbY, 2, thumbH, "#a0a0a0", 13);
-            }
             for (int i = scroll; i < count && i < scroll + rows; i++, y += rowH) {
                 const AccountRow& a = m.accounts[static_cast<size_t>(i)];
                 kit::Begin(b, static_cast<float>(px + 6), static_cast<float>(y), static_cast<float>(pw - 36),
@@ -706,14 +699,6 @@ namespace perlin::ui {
                 Txt(b, 35, 23, kWorldRowW - 37, kit::Plain(Fit(e.line3, kWorldRowW - 37), kWorldGray), "", 4, true);
                 b.End();
             }
-            if (count > rows) {
-                const int trackX = rowX + kWorldRowW + 8, trackH = listBottom - listTop;
-                const int thumbH = std::clamp(trackH * trackH / std::max(1, count * kRowH + 4), 32, trackH - 8);
-                const int thumbY = listTop + (trackH - thumbH) * m.worldScroll / std::max(1, count - rows);
-                Fill(b, trackX, listTop, 6, trackH, "#000000", 3);
-                Fill(b, trackX, thumbY, 6, thumbH, "#808080", 4);
-                Fill(b, trackX, thumbY, 5, thumbH - 1, "#c0c0c0", 4);
-            }
             if (!m.worldMessage.empty())
                 Plain(b, 0, listBottom - 14, w, m.worldMessage, "ctr red");
             const bool has = m.worldSelected >= 0 && m.worldSelected < count;
@@ -919,6 +904,31 @@ namespace perlin::ui {
         return std::max(1, (TitleListBottom(guiH) - TitleListTop() - 4) / kRowH);
     }
 
+    Scrollbar TitleListScrollbar(const TitleModel& m, int w, int h) {
+        int count = 0, rows = TitleVisibleRows(h), scroll = 0;
+        float x = std::clamp(float(w / 2 + kRowW / 2 + 8), 0.0f, std::max(0.0f, float(w - 7)));
+        float top = TitleListTop(), height = TitleListBottom(h) - top;
+        switch (m.page) {
+        case TitlePage::Servers: count = static_cast<int>(m.Shown().size()); scroll = m.scroll; break;
+        case TitlePage::Replays: count = static_cast<int>(m.replays.size()); scroll = m.replayScroll; break;
+        case TitlePage::Worlds:
+            count = static_cast<int>(m.worlds.size()); rows = TitleWorldRows(h); scroll = m.worldScroll;
+            x = std::clamp(float(w / 2 + kWorldRowW / 2 + 8), 0.0f, std::max(0.0f, float(w - 7)));
+            top = TitleWorldListTop(); height = TitleWorldListBottom(h) - top; break;
+        case TitlePage::Accounts: {
+            count = static_cast<int>(m.accounts.size()); rows = std::max(1, std::min(count, TitleAccountRows(h)));
+            scroll = m.accountScroll;
+            const int ph = 46 + rows * 24 + 56;
+            x = std::clamp(float(w / 2 + 110), 0.0f, std::max(0.0f, float(w - 7)));
+            top = std::max(20, h / 2 - ph / 2 + 8) + 41;
+            height = rows * 24 - 2; break;
+        }
+        default: return {};
+        }
+        return MakeScrollbar(x, top, height, std::max(0.0f, height) * count / std::max(1, rows),
+                             static_cast<float>(scroll), static_cast<float>(std::max(0, count - rows)));
+    }
+
     SceneDoc BuildTitleScene(const TitleModel& m, int guiW, int guiH) {
         SceneDoc doc;
         doc.scene.theme = Theme::Title;
@@ -973,6 +983,11 @@ namespace perlin::ui {
         case TitlePage::SuperflatWorld:
             SuperflatWorld(b, m, guiW, guiH);
             break;
+        }
+        const auto bar = TitleListScrollbar(m, guiW, guiH);
+        if (bar.maxScroll > 0 && bar.h > 0) {
+            kit::Rect(b, bar.x, bar.top, bar.w, bar.h, "#181818", "18");
+            kit::Rect(b, bar.x, bar.thumbY, bar.w, bar.thumbH, "#b0b0b0", "19");
         }
         return doc;
     }

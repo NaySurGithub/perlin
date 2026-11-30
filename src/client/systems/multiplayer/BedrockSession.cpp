@@ -1902,13 +1902,12 @@ namespace perlin {
         return Send(p);
     }
 
-    // The answer to a server's latency ping: the same timestamp back, marked as not from the server.
-    // Servers match the echoed value exactly (inventory menus wait for it before they treat a chest
-    // window as open), so it must not be scaled or flagged as a new ping.
     bool BedrockSession::SendLatencyReply(uint64_t timestamp) {
         proto::NetworkStackLatencyPacket p;
-        p.timestamp = timestamp;
-        p.needsResponse = 0;
+        // The native reader converts milliseconds to nanoseconds in an unsigned
+        // 64-bit value. The reply writes that value and keeps the server flag.
+        p.timestamp = timestamp * uint64_t{1'000'000};
+        p.needsResponse = 1;
         ++latencyRequests;
         if (Send(p)) {
             ++latencyReplies;

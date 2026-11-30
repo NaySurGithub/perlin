@@ -7,6 +7,9 @@
 #include "util/FileIo.hpp"
 
 #include <miniz.h>
+#include <stb_image.h>
+#include <cmath>
+#include <sstream>
 
 #include <algorithm>
 #include <cstdio>
@@ -40,17 +43,26 @@ namespace perlin {
                     std::fclose(file);
             }
 
-            bool Read(const std::string& rel, std::string& out) {
+            bool Read(const std::string& rel, std::string& out, size_t limit = 1024 * 1024, bool text = true) {
                 if (!zip) {
-                    std::ifstream in(folder / rel, std::ios::binary);
+                    const fs::path path = folder / rel;
+                    std::error_code ec;
+                    if (!fs::is_regular_file(fs::symlink_status(path, ec)) || ec) return false;
+                    const auto length = fs::file_size(path, ec);
+                    if (ec || length > limit) return false;
+                    std::ifstream in(path, std::ios::binary);
                     if (!in)
                         return false;
-                    file::ReadRest(in, out);
-                    StripBom(out);
+                    out.resize(static_cast<size_t>(length) + 1);
+                    in.read(out.data(), static_cast<std::streamsize>(out.size()));
+                    out.resize(static_cast<size_t>(in.gcount()));
+                    if (in.bad() || out.size() != length) return false;
+                    if (text) StripBom(out);
                     return true;
                 }
                 const int index = mz_zip_reader_locate_file(&archive, (prefix + rel).c_str(), nullptr, 0);
-                if (index < 0)
+                mz_zip_archive_file_stat st{};
+                if (index < 0 || !mz_zip_reader_file_stat(&archive, static_cast<mz_uint>(index), &st) || st.m_uncomp_size > limit)
                     return false;
                 size_t size = 0;
                 void* data = mz_zip_reader_extract_to_heap(&archive, static_cast<mz_uint>(index), &size, 0);
@@ -58,7 +70,7 @@ namespace perlin {
                     return false;
                 out.assign(static_cast<const char*>(data), size);
                 mz_free(data);
-                StripBom(out);
+                if (text) StripBom(out);
                 return true;
             }
         };
@@ -108,14 +120,30 @@ namespace perlin {
         }
     }
 
-    PackMeta ReadPackMeta(const std::string& path) {
+    PackMeta ReadPackMeta(const fs::path& p, const std::string& language) {
         PackMeta meta;
-        const fs::path p(path);
-        meta.name = p.filename().string();
+        const auto filename = p.filename().u8string();
+        const std::string rawName(filename.begin(), filename.end());
+        meta.name = rawName;
         Source src;
         std::error_code ec;
         if (fs::is_directory(p, ec)) {
             src.folder = p;
+            // Packs can have a single wrapper folder. Never follow a marker
+            // containing an absolute path from another machine or a stale mount.
+            if (!fs::is_regular_file(p / "manifest.json", ec)) {
+                ec.clear();
+                fs::path found;
+                for (fs::directory_iterator i(p, ec), end; !ec && i != end; i.increment(ec)) {
+                    std::error_code childEc;
+                    if (fs::is_directory(i->symlink_status(childEc)) && !childEc &&
+                        fs::is_regular_file(i->path() / "manifest.json", childEc) && !childEc) {
+                        if (!found.empty()) { found.clear(); break; }
+                        found = i->path();
+                    }
+                }
+                if (!found.empty()) src.folder = found;
+            }
         } else {
             if (!OpenZipReader(src.archive, p, src.file))
                 return meta;
@@ -149,17 +177,25 @@ namespace perlin {
             json::Value json;
             std::string error;
             if (json::Value::Parse(text, json, error))
-                if (const json::Value* header = json.Find("header")) {
+                if (const json::Value* header = json.Find("header"); header && header->IsObject()) {
+                    meta.hasManifest = true;
+                    if (const json::Value* u = header->Find("uuid")) meta.uuid = u->StringOr("");
                     if (const json::Value* n = header->Find("name"))
                         meta.name = n->StringOr(meta.name);
                     if (const json::Value* d = header->Find("description"))
                         meta.description = d->StringOr("");
-                    if (const json::Value* v = header->Find("version"))
-                        if (v->IsArray()) {
-                            for (size_t i = 0; i < v->array.size(); i++)
-                                meta.version += (i ? "." : "") +
-                                                std::to_string(static_cast<int>(v->array[i].NumberOr(0)));
+                    if (const json::Value* v = header->Find("version")) {
+                        if (v->IsString()) meta.version = v->string;
+                        else if (v->IsArray()) {
+                            for (const auto& part : v->array) {
+                                const double value = part.NumberOr(-1);
+                                if (!std::isfinite(value) || value < 0 || value > 2147483647 || std::floor(value) != value) {
+                                    meta.version.clear(); break;
+                                }
+                                meta.version += (meta.version.empty() ? "" : ".") + std::to_string(static_cast<int>(value));
+                            }
                         }
+                    }
                 }
         } else if (src.Read("pack.json", text)) {
             json::Value json;
@@ -178,11 +214,36 @@ namespace perlin {
                     if (const json::Value* d = pack->Find("description"))
                         Flatten(*d, meta.description, "");
         }
-        if (meta.name.empty() || meta.name.contains("pack.name"))
-            meta.name = TrimExt(p.filename().string());
+        // Resolve manifest translation keys in the pack itself, not the active
+        // global language table (another pack may use the same keys).
+        if (meta.hasManifest) {
+            const auto resolve = [&](const std::string& lang) {
+                if (lang.empty() || lang.find_first_not_of("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-") != std::string::npos) return;
+                std::string data;
+                if (!src.Read("texts/" + lang + ".lang", data)) return;
+                std::istringstream lines(data);
+                for (std::string line; std::getline(lines, line);) {
+                    if (!line.empty() && line.back() == '\r') line.pop_back();
+                    const size_t eq = line.find('=');
+                    if (eq == std::string::npos || line.starts_with('#')) continue;
+                    const auto key = line.substr(0, eq);
+                    auto value = line.substr(eq + 1);
+                    if (const auto comment = value.find("\t#"); comment != std::string::npos) value.resize(comment);
+                    if (key == meta.name && !value.empty()) meta.name = value;
+                    if (key == meta.description && !value.empty()) meta.description = value;
+                }
+            };
+            resolve(language);
+            if (language != "en_US") resolve("en_US");
+        }
+        if (meta.name.empty() || meta.name == "pack.name")
+            meta.name = TrimExt(rawName);
         for (const char* icon : {"pack_icon.png", "pack.png", "icon.png"}) {
             std::string bytes;
-            if (src.Read(icon, bytes) &&
+            int w = 0, h = 0, channels = 0;
+            if (src.Read(icon, bytes, 8 * 1024 * 1024, false) &&
+                stbi_info_from_memory(reinterpret_cast<const unsigned char*>(bytes.data()), static_cast<int>(bytes.size()), &w, &h, &channels) &&
+                w > 0 && h > 0 && w <= 2048 && h <= 2048 &&
                 LoadTextureMemory(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size(),
                                   meta.icon)) {
                 meta.hasIcon = true;

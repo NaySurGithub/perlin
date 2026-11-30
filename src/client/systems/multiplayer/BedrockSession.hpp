@@ -223,7 +223,8 @@ namespace perlin {
         };
         InventoryUiOptions GetInventoryUiOptions() const;
         FurnaceUiOptions GetFurnaceUiOptions(int type) const;
-        uint32_t InputLocks() const { return inputLocks.load() | (immobile.load() ? 4u | 64u : 0u); }
+        uint32_t InputLocks() const { return inputLocks.load(); }
+        bool IsImmobile() const { return immobile.load(); }
         uint32_t HiddenHud() const { return hiddenHud.load(); }
         std::atomic<bool> serverAuthBreaking{true};
         mutable std::mutex brandMutex;

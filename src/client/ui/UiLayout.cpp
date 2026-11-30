@@ -980,6 +980,8 @@ namespace perlin::ui {
                         Measure(*thumb, width, height, kUnknown, kUnknown, kUnknown, kUnknown, true);
                         Place(*thumb, x, track->ay + offset);
                         thumb->scrollTrackTop = track->ay;
+                        thumb->scrollTrackX = std::min(track->ax, thumb->ax);
+                        thumb->scrollTrackWidth = std::max(track->ax + track->w, thumb->ax + thumb->w) - thumb->scrollTrackX;
                         thumb->scrollTrackHeight = track->h;
                         thumb->scrollMax = range;
                     }

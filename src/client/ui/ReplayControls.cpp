@@ -247,13 +247,9 @@ namespace perlin::ui {
             }
         }
         if (total > l.visibleRows) {
-            const float trackH = l.visibleRows * l.rowH;
-            const float thumbH =
-                std::max(8.0f, trackH * static_cast<float>(l.visibleRows) / static_cast<float>(total));
-            const float maxScroll = static_cast<float>(total - l.visibleRows);
-            const float thumbY = l.rowsTop + (trackH - thumbH) * (static_cast<float>(m.scroll) / maxScroll);
-            Rect(d, l.x + l.w - 4, l.rowsTop, 2, trackH, "#333333", 3);
-            Rect(d, l.x + l.w - 4, thumbY, 2, thumbH, "#aaaaaa", 4);
+            const auto bar = PanelScrollbar(l, total, m.scroll);
+            Rect(d, bar.x, bar.top, bar.w, bar.h, "#333333", 12);
+            Rect(d, bar.x, bar.thumbY, bar.w, bar.thumbH, "#aaaaaa", 13);
         }
         float by = l.y + l.h - 24;
         if (m.progress >= 0) {
@@ -399,14 +395,9 @@ namespace perlin::ui {
                 }
             }
             if (total > l.sideVisibleRows) {
-                const float trackH = l.sideVisibleRows * l.rowH;
-                const float thumbH = std::max(8.0f, trackH * static_cast<float>(l.sideVisibleRows) /
-                                                        static_cast<float>(total));
-                const float maxScroll = static_cast<float>(total - l.sideVisibleRows);
-                const float thumbY =
-                    l.sideTop + 8 + (trackH - thumbH) * (static_cast<float>(m.sideScroll) / maxScroll);
-                Rect(d, l.guiW - 3, l.sideTop + 8, 2, trackH, "#333333", 3);
-                Rect(d, l.guiW - 3, thumbY, 2, thumbH, "#aaaaaa", 4);
+                const auto bar = EditorSideScrollbar(l, total, m.sideScroll);
+                Rect(d, bar.x, bar.top, bar.w, bar.h, "#333333", 12);
+                Rect(d, bar.x, bar.thumbY, bar.w, bar.thumbH, "#aaaaaa", 13);
             }
         }
 
@@ -534,7 +525,7 @@ namespace perlin::ui {
         {
             const double dur = std::max(1.0, m.durationMs);
             Rect(d, l.tlX0, l.scrollY, tlW, l.scrollH, "#1d2029", 3);
-            const float tw = std::max(14.0f, tlW * static_cast<float>(std::min(1.0, m.viewSpanMs / dur)));
+            const float tw = std::min(tlW, std::max(14.0f, tlW * static_cast<float>(std::min(1.0, m.viewSpanMs / dur))));
             const float tx =
                 l.tlX0 + (tlW - tw) * static_cast<float>(std::clamp(
                                           m.viewStartMs / std::max(1.0, dur - m.viewSpanMs), 0.0, 1.0));

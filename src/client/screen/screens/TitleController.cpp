@@ -22,6 +22,7 @@ namespace perlin::screen {
     bool TitleController::Update(ui::Hud& hud, int fbW, int fbH) {
         const auto now = Clock::now();
         if (!titleScreen.active || titleScreen.options) {
+            listDrag.Reset();
             HideOverlay(hud);
             if (titleScreen.active)
                 panorama.Draw(fbW, fbH, true);
@@ -35,7 +36,15 @@ namespace perlin::screen {
             Show(now);
 
         const auto [scale, guiW, guiH] = ui::OverlayViewport(hud, fbW, fbH);
+        const int previousSelected = title.selected;
+        const int previousWorld = title.worldSelected, previousReplay = title.replaySelected;
         HandleTitleTyping();
+        if (title.page == ui::TitlePage::Worlds && previousWorld != title.worldSelected)
+            title::ScrollList(title.worldScroll, title.worldSelected, static_cast<int>(title.worlds.size()), ui::TitleWorldRows(guiH), 0);
+        if (title.page == ui::TitlePage::Replays && previousReplay != title.replaySelected)
+            title::ScrollList(title.replayScroll, title.replaySelected, static_cast<int>(title.replays.size()), ui::TitleVisibleRows(guiH), 0);
+        if (title.page == ui::TitlePage::Servers && previousSelected != title.selected)
+            title::ScrollList(title.scroll, title.selected, static_cast<int>(title.Shown().size()), ui::TitleVisibleRows(guiH), 0);
         if (!titleScreen.active)
             return false;
         ScrollTitleLists(guiH);
@@ -50,14 +59,25 @@ namespace perlin::screen {
         SyncTitleAccounts();
         SyncTitleServers();
         LoadTitleLogo(now);
-        RefreshTitleOverlay(hud, guiW, guiH);
-
         const glm::vec2 pointer = screen::PointerOrPreview(input);
+        const bool down = input.IsMouseDown(0);
+        if (dragPage != title.page) { listDrag.Reset(); dragPage = title.page; }
+        const auto bar = ui::TitleListScrollbar(title, guiW, guiH);
+        int* scroll = nullptr;
+        switch (title.page) {
+        case ui::TitlePage::Servers: scroll = &title.scroll; break;
+        case ui::TitlePage::Worlds: scroll = &title.worldScroll; break;
+        case ui::TitlePage::Replays: scroll = &title.replayScroll; break;
+        case ui::TitlePage::Accounts: scroll = &title.accountScroll; break;
+        default: listDrag.Reset(); break;
+        }
+        const bool consumed = scroll && listDrag.Update(bar, pointer.x / scale, pointer.y / scale,
+            down && !titleScreen.leftDown && now - titleScreen.openedAt > std::chrono::milliseconds(150), down, *scroll);
+        RefreshTitleOverlay(hud, guiW, guiH);
         hud.Overlay().MouseMove(pointer.x / static_cast<float>(scale), pointer.y / static_cast<float>(scale));
         hud.UpdateOverlay(fbW, fbH, options.guiScale);
 
-        const bool down = input.IsMouseDown(0);
-        if (!down && titleScreen.leftDown && now - titleScreen.openedAt > std::chrono::milliseconds(150))
+        if (!consumed && !down && titleScreen.leftDown && now - titleScreen.openedAt > std::chrono::milliseconds(150))
             HandleTitleClick(hud.Overlay().OverlayHover(), now);
         titleScreen.leftDown = down;
         return titleScreen.active || titleScreen.IsOpen();
@@ -274,15 +294,15 @@ namespace perlin::screen {
     void TitleController::ScrollTitleLists(int guiH) {
         switch (title.page) {
         case ui::TitlePage::Servers:
-            title::ScrollList(title.scroll, title.selected, static_cast<int>(title.Shown().size()),
+            title::ScrollList(title.scroll, -1, static_cast<int>(title.Shown().size()),
                        ui::TitleVisibleRows(guiH), inputManager.Scroll());
             break;
         case ui::TitlePage::Replays:
-            title::ScrollList(title.replayScroll, title.replaySelected, static_cast<int>(title.replays.size()),
+            title::ScrollList(title.replayScroll, -1, static_cast<int>(title.replays.size()),
                        ui::TitleVisibleRows(guiH), inputManager.Scroll());
             break;
         case ui::TitlePage::Worlds:
-            title::ScrollList(title.worldScroll, title.worldSelected, static_cast<int>(title.worlds.size()),
+            title::ScrollList(title.worldScroll, -1, static_cast<int>(title.worlds.size()),
                               ui::TitleWorldRows(guiH), inputManager.Scroll());
             break;
         case ui::TitlePage::Accounts:

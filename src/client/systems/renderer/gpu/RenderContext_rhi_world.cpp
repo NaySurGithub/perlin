@@ -720,6 +720,12 @@ namespace perlin {
         state.layout = terrainLayout;
 
         SetMatrix(mvp);
+        if (!javaActive) {
+            const glm::mat4 relative = frame.hasRelativeViewProjection
+                                           ? ReverseDepth(glm::make_mat4(frame.relativeViewProjection))
+                                           : glm::translate(glm::make_mat4(mvp), glm::make_vec3(frame.cameraPosition));
+            uni.Mat4("u_terrainClipFromRelative", glm::value_ptr(relative));
+        }
         BindAtlas();
         BindTexture("s_lightmap", lightmap.handle, gpu::SamplerKind::LinearClamp);
         if (cloudMapTex.used)

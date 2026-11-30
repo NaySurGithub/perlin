@@ -1,4 +1,5 @@
 #pragma once
+#include "client/ui/Scrollbar.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/features/replay/ReplayHost.hpp"
@@ -188,6 +189,7 @@ namespace perlin::replay {
             float fov = 70, roll = 0, speed = 1.0f, timeTicks = 6000;
             std::string signature;
             bool leftDown = false;
+            ui::ScrollbarDrag scrollDrag;
             TimePoint openedAt;
         } kfUi;
         struct EditorUi {
@@ -195,6 +197,7 @@ namespace perlin::replay {
             replay::TimelineViewport view;
             replay::KeySelection sel;
             int sideScroll = 0;
+            ui::ScrollbarDrag sideDrag;
             int drag = 0, dragTrack = -1;
             double dragOffset = 0;
             double lastSeekMs = -1e9;
@@ -208,6 +211,7 @@ namespace perlin::replay {
         struct ExportUi {
             bool open = false, cfgLoaded = false, catQueried = false, leftDown = false;
             int tab = 0, scroll = 0;
+            ui::ScrollbarDrag scrollDrag;
             std::string focus, signature, status;
             std::map<std::string, std::string> text;
             replay::ExportConfig cfg;

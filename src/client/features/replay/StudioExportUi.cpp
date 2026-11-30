@@ -101,6 +101,7 @@ namespace perlin::replay {
                                : replay::ffmpeg::Query(replay::ffmpeg::FindExecutable());
         }
         exportUi.open = true;
+        exportUi.scrollDrag.Reset();
         exportUi.tab = 0;
         exportUi.scroll = 0;
         exportUi.focus.clear();
@@ -418,6 +419,10 @@ namespace perlin::replay {
                      {"ex_close", "Close", true}};
         const ui::PanelLayout layout = ui::ComputePanelLayout(m, guiW, guiH);
         u.scroll = std::clamp(u.scroll, 0, std::max(0, static_cast<int>(m.rows.size()) - layout.visibleRows));
+        const bool down = input.IsMouseDown(0);
+        const bool scrollConsumed = u.scrollDrag.Update(ui::PanelScrollbar(layout, static_cast<int>(m.rows.size()), u.scroll),
+            input.MouseX() / static_cast<float>(scale), input.MouseY() / static_cast<float>(scale),
+            down && !u.leftDown && now - u.openedAt > kClickGrace, down, u.scroll);
         m.scroll = u.scroll;
         const ui::SceneDoc doc = ui::BuildPanel(m, guiW, guiH);
         if (const std::string dump = ui::DumpScene(doc); dump != u.signature || !h.Overlay().HasOverlay()) {
@@ -430,8 +435,7 @@ namespace perlin::replay {
                               input.MouseY() / static_cast<float>(scale));
         h.UpdateOverlay(fbW, fbH, options.guiScale);
 
-        const bool down = input.IsMouseDown(0);
-        if (!down && u.leftDown && now - u.openedAt > kClickGrace &&
+        if (!scrollConsumed && !down && u.leftDown && now - u.openedAt > kClickGrace &&
             ExportClick(h, h.Overlay().OverlayHover(), d, now))
             return true;
         u.leftDown = down;
@@ -521,6 +525,10 @@ namespace perlin::replay {
         m.buttons = {{"kf_clear", "Clear all", !timeline.Empty()}, {"kf_close", "Close", true}};
         const ui::PanelLayout layout = ui::ComputePanelLayout(m, guiW, guiH);
         k.scroll = std::clamp(k.scroll, 0, std::max(0, static_cast<int>(m.rows.size()) - layout.visibleRows));
+        const bool down = input.IsMouseDown(0);
+        const bool scrollConsumed = k.scrollDrag.Update(ui::PanelScrollbar(layout, static_cast<int>(m.rows.size()), k.scroll),
+            input.MouseX() / static_cast<float>(scale), input.MouseY() / static_cast<float>(scale),
+            down && !k.leftDown && now - k.openedAt > std::chrono::milliseconds(150), down, k.scroll);
         m.scroll = k.scroll;
         const ui::SceneDoc doc = ui::BuildPanel(m, guiW, guiH);
         if (const std::string dump = ui::DumpScene(doc); dump != k.signature || !h.Overlay().HasOverlay()) {
@@ -534,8 +542,7 @@ namespace perlin::replay {
         h.Overlay().MouseMove(mx, my);
         h.UpdateOverlay(fbW, fbH, options.guiScale);
 
-        const bool down = input.IsMouseDown(0);
-        if (!down && k.leftDown && now - k.openedAt > std::chrono::milliseconds(150)) {
+        if (!scrollConsumed && !down && k.leftDown && now - k.openedAt > std::chrono::milliseconds(150)) {
             const std::string hover = h.Overlay().OverlayHover();
             std::string base;
             int dir = 0;

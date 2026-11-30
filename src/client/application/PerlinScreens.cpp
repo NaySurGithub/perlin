@@ -90,6 +90,7 @@ namespace perlin {
     void Perlin::UpdateChatClicks(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
         if (!chat.IsOpen() || (!live && !PERLIN_ENV("PERLIN_PREVIEW_MOUSE"))) {
             chatLeftDown = false;
+            chat.CancelHistoryDrag();
             return;
         }
         const ui::GuiViewport gui = ui::OverlayViewport(hud, fbW, fbH);
@@ -97,7 +98,8 @@ namespace perlin {
         hud.Overlay().MouseMove(gui.ToGui(pointer.x), gui.ToGui(pointer.y));
         hud.UpdateOverlay(fbW, fbH, options.guiScale);
         const bool down = input.IsMouseDown(0);
-        if (down && !chatLeftDown) {
+        const bool scrollConsumed = chat.DragHistory(static_cast<float>(gui.h), gui.ToGui(pointer.x), gui.ToGui(pointer.y), down && !chatLeftDown, down);
+        if (!scrollConsumed && down && !chatLeftDown) {
             const std::string link = hud.Overlay().HoverLink();
             if (link.starts_with("link:url:")) {
                 const std::string url = link.substr(9);

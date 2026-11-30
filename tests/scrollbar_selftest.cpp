@@ -50,6 +50,25 @@ int main() {
     const ui::Scrollbar tiny = ui::MakeScrollbar(400, 40, 200, 100000, 0, 99800);
     Check(Near(tiny.thumbH, 16.0f), "a very long list keeps a thumb large enough to grab");
 
+    ui::ScrollbarDrag drag;
+    float scroll = 0;
+    Check(drag.Update(bar, 403, 50, true, true, scroll) && Near(scroll, 0), "thumb captured without jumping");
+    Check(drag.Update(bar, -200, 125, false, true, scroll) && Near(scroll, 300), "drag continues outside track");
+    Check(drag.Update(bar, 500, 500, false, true, scroll) && Near(scroll, 600), "drag clamps at end");
+    Check(drag.Update(bar, 200, 20, false, false, scroll) && Near(scroll, 600), "release consumed without jumping");
+    Check(!drag.Update(bar, 200, 20, false, false, scroll), "next click is not captured");
+    Check(drag.Update(bar, 403, 140, true, true, scroll) && Near(scroll, 300), "track press jumps to pointer");
+    Check(drag.Update(idle, 500, 500, false, true, scroll), "capture retained when content disappears");
+    Check(drag.Update(idle, 500, 500, false, false, scroll), "release consumed even when content disappeared");
+    int rows = 0;
+    const auto rowBar = ui::MakeScrollbar(5, 0, 100, 500, 0, 20);
+    Check(drag.Update(rowBar, 6, 50, true, true, rows) && rows == 10, "integer row scrollbar tracks correctly");
+    drag.Reset();
+    const auto chat = ui::ChatHistoryScrollbar(100, 10, 0, 9, 1, 200);
+    Check(Near(chat.thumbY + chat.thumbH, 200), "newest chat is at the bottom");
+    const auto oldChat = ui::ChatHistoryScrollbar(100, 10, 90, 9, 1, 200);
+    Check(Near(oldChat.thumbY, oldChat.top), "oldest chat is at the top");
+
     std::printf(failures ? "%d failure(s)\n" : "scrollbar_selftest ok\n", failures);
     return failures ? 1 : 0;
 }
