@@ -344,7 +344,10 @@ namespace perlin {
                 cameraEffects.Shake(p.intensity, p.duration, p.type);
         });
 
-        On<PlayerFogPacket>([this](const PlayerFogPacket& p) { cameraEffects.SetFog(p.stack); });
+        On<PlayerFogPacket>([this](const PlayerFogPacket& p) {
+            if (runtimeId != 0)
+                cameraEffects.SetFog(p.stack);
+        });
 
         On<ClientboundControlsSchemePacket>([this](const ClientboundControlsSchemePacket& p) {
             if (runtimeId != 0)
