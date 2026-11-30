@@ -11138,7 +11138,7 @@
       [
         {
           "name": "entity_type",
-          "type": "varint"
+          "type": "zigzag32"
         }
       ]
     ],
@@ -14015,7 +14015,7 @@
       [
         {
           "name": "action",
-          "type": "u8"
+          "type": "zigzag32"
         },
         {
           "name": "score",

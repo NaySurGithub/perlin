@@ -286,6 +286,12 @@ namespace perlin::selftest {
             proto::ContainerOpenPacket open;
             open.windowId = static_cast<proto::WindowID>(1);
             open.windowType = proto::WindowType::Horse;
+            proto::AddEntityPacket horse;
+            horse.runtimeId = 2;
+            horse.uniqueId = 12;
+            horse.entityType = "minecraft:horse";
+            rig.Inject(horse);
+            open.runtimeEntityId = horse.uniqueId;
             rig.Inject(open);
             const auto saddle = Item(11, 1, 51);
             rig.Slot(1, 0, saddle, proto::ContainerSlotType::HorseEquip);

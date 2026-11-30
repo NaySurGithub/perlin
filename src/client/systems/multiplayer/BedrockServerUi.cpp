@@ -216,6 +216,7 @@ namespace perlin {
         dduiState.Clear();
         inventoryUiOptions = {};
         furnaceUiOptions = {};
+        bossBars.clear();
         displayObjectives.clear();
         objectives.clear();
         scoreValues.clear();
@@ -404,50 +405,71 @@ namespace perlin {
         });
 
         On<BossEventPacket>([this](const BossEventPacket& p) {
-            std::lock_guard<std::mutex> lk(serverUiMutex);
-            auto it =
-                std::ranges::find_if(bossBars, [&](const BossBar& b) { return b.id == p.targetEntityId; });
-            switch (p.type) {
-            case BossEventPacketType::ShowBar: {
-                BossBar bar;
-                bar.id = p.targetEntityId;
-                bar.title = p.title;
-                bar.progress = std::clamp(p.progress, 0.0f, 1.0f);
-                bar.color = static_cast<uint8_t>(p.color);
-                bar.overlay = static_cast<uint8_t>(p.overlay);
-                if (it != bossBars.end())
-                    *it = bar;
-                else
-                    bossBars.push_back(bar);
-                break;
+            if (state != State::InGame || runtimeId == 0 ||
+                (!Initialized() && p.type != BossEventPacketType::HideBar))
+                return;
+            entity::Entity target;
+            if ((uniqueId == 0 || p.targetEntityId != uniqueId) && !entities.FindUnique(p.targetEntityId, target))
+                return;
+            std::optional<BossEventPacket> reply;
+            {
+                std::lock_guard<std::mutex> lk(serverUiMutex);
+                auto it = std::ranges::find(bossBars, p.targetEntityId, &BossBar::id);
+                switch (p.type) {
+                case BossEventPacketType::ShowBar: {
+                    BossBar bar;
+                    bar.id = p.targetEntityId;
+                    bar.title = p.title;
+                    bar.progress = std::clamp(p.progress, 0.0f, 1.0f);
+                    bar.color = static_cast<uint8_t>(p.color);
+                    bar.overlay = static_cast<uint8_t>(p.overlay);
+                    if (it != bossBars.end())
+                        *it = std::move(bar);
+                    else {
+                        bossBars.push_back(std::move(bar));
+                        reply.emplace();
+                        reply->type = BossEventPacketType::RegisterPlayer;
+                        reply->title = p.title;
+                        reply->filteredTitle = p.filteredTitle;
+                    }
+                    break;
+                }
+                case BossEventPacketType::HideBar:
+                    if (it != bossBars.end()) {
+                        bossBars.erase(it);
+                        reply.emplace();
+                        reply->type = BossEventPacketType::UnregisterPlayer;
+                    }
+                    break;
+                case BossEventPacketType::SetBarProgress:
+                    if (it != bossBars.end())
+                        it->progress = std::clamp(p.progress, 0.0f, 1.0f);
+                    break;
+                case BossEventPacketType::SetBarTitle:
+                    if (it != bossBars.end())
+                        it->title = p.title;
+                    break;
+                case BossEventPacketType::UpdateProperties:
+                    if (it != bossBars.end()) {
+                        it->progress = std::clamp(p.progress, 0.0f, 1.0f);
+                        it->color = static_cast<uint8_t>(p.color);
+                        it->overlay = static_cast<uint8_t>(p.overlay);
+                    }
+                    break;
+                case BossEventPacketType::Texture:
+                    if (it != bossBars.end()) {
+                        it->color = static_cast<uint8_t>(p.color);
+                        it->overlay = static_cast<uint8_t>(p.overlay);
+                    }
+                    break;
+                default:
+                    break;
+                }
             }
-            case BossEventPacketType::HideBar:
-                if (it != bossBars.end())
-                    bossBars.erase(it);
-                break;
-            case BossEventPacketType::SetBarProgress:
-                if (it != bossBars.end())
-                    it->progress = std::clamp(p.progress, 0.0f, 1.0f);
-                break;
-            case BossEventPacketType::SetBarTitle:
-                if (it != bossBars.end())
-                    it->title = p.title;
-                break;
-            case BossEventPacketType::UpdateProperties:
-                if (it != bossBars.end()) {
-                    it->progress = std::clamp(p.progress, 0.0f, 1.0f);
-                    it->color = static_cast<uint8_t>(p.color);
-                    it->overlay = static_cast<uint8_t>(p.overlay);
-                }
-                break;
-            case BossEventPacketType::Texture:
-                if (it != bossBars.end()) {
-                    it->color = static_cast<uint8_t>(p.color);
-                    it->overlay = static_cast<uint8_t>(p.overlay);
-                }
-                break;
-            default:
-                break;
+            if (reply) {
+                reply->targetEntityId = p.targetEntityId;
+                reply->color = BossEventPacketColor::Blue;
+                Send(*reply);
             }
         });
 

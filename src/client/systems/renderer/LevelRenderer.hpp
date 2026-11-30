@@ -45,6 +45,7 @@ namespace perlin {
         void SetFastBuild(bool fast) { fastBuild = fast; }
         bool ServerBlocksSettled();
         bool AssetsBusy() const;
+        bool ResourcePacksLoaded(uint32_t generation) const;
         struct LoadStatus {
             std::string message, detail;
             float progress = -1.0f;
