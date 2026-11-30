@@ -47,6 +47,9 @@ namespace perlin::ui {
         float distance = 0.0f;
         int pitch = 0;
         uint32_t color = 0xFFFFFFu;
+        std::string texture;
+        float scaleX = 1.0f;
+        float scaleY = 1.0f;
     };
 
     struct HudSidebarRow {
