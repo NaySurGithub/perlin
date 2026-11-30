@@ -60,7 +60,7 @@ namespace perlin {
         });
 
         On<UpdatePlayerGameTypePacket>([this](const UpdatePlayerGameTypePacket& p) {
-            if (uniqueId != 0 && p.playerUniqueId != uniqueId)
+            if (runtimeId == 0 || uniqueId == 0 || p.playerUniqueId != uniqueId)
                 return;
             gameType = static_cast<int>(p.gamemode);
             int worldGameType;
