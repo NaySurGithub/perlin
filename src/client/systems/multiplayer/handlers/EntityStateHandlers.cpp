@@ -35,6 +35,13 @@ namespace perlin {
     }
 
     void BedrockSession::RegisterEntityStateHandlers() {
+        On<SetLastHurtByPacket>([this](const SetLastHurtByPacket& p) {
+            if (runtimeId == 0)
+                return;
+            std::lock_guard lock(statusMutex);
+            vitals.lastHurtByType = p.entityType;
+        });
+
         On<PlayerListPacket>([this](const PlayerListPacket& p) {
             if (state != State::InGame || runtimeId == 0)
                 return;

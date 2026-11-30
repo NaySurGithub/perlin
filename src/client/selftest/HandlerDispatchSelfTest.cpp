@@ -1167,6 +1167,25 @@ int HandlerDispatch() {
     }
     {
         BedrockSession session;
+        unsigned sent = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++sent; });
+        const std::vector<uint8_t> skeleton{0xC4, 0xAC, 0x88, 0x01};
+        session.InjectIncoming(proto::SetLastHurtByPacket::kId, skeleton);
+        Check(!session.GetVitals().lastHurtByType, "SetLastHurtBy waits for a local player");
+        session.BeginReplayMode("last-hurt-by", 7, kBedrockProtocol);
+        const auto before = session.GetVitals();
+        const auto damageEvents = session.HurtCount();
+        session.InjectIncoming(proto::SetLastHurtByPacket::kId, skeleton);
+        Check(session.GetVitals().lastHurtByType == 1116962 &&
+                  session.GetVitals().health == before.health && session.HurtCount() == damageEvents && sent == 0,
+              "SetLastHurtBy remembers the attacker type without applying damage or sending a reply");
+        session.InjectIncoming(proto::SetLastHurtByPacket::kId, {2});
+        Check(session.GetVitals().lastHurtByType == 1, "SetLastHurtBy replaces the last attacker type");
+        session.BeginReplayMode("last-hurt-by-reset", 7, kBedrockProtocol);
+        Check(!session.GetVitals().lastHurtByType, "SetLastHurtBy state is reset for a fresh replay world");
+    }
+    {
+        BedrockSession session;
         session.BeginReplayMode("change-mob-property", 7, kBedrockProtocol);
         unsigned replies = 0;
         session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });

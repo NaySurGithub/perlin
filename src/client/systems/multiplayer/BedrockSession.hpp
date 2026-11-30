@@ -667,6 +667,7 @@ namespace perlin {
             serverUsingItem = -1;
             {
                 std::lock_guard lock(statusMutex);
+                vitals.lastHurtByType.reset();
                 ++itemStateRevision;
                 itemSlotRevisions.fill(0);
                 itemCooldownRevisions.clear();
@@ -875,6 +876,7 @@ namespace perlin {
             bool poison = false, wither = false, regeneration = false, hungerEffect = false;
             bool onFire = false;
             bool known = false;
+            std::optional<int32_t> lastHurtByType;
         };
         struct InventoryView {
             ItemStackInfo hotbar[9];
