@@ -676,10 +676,11 @@ int HandlerDispatch() {
         BedrockSession session;
         session.BeginReplayMode("pack-client-response", 0, kBedrockProtocol);
         std::vector<std::vector<uint8_t>> responses;
-        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+        const auto capture = [&](uint32_t id, const std::vector<uint8_t>& body) {
             if (id == proto::ResourcePackClientResponsePacket::kId)
                 responses.push_back(body);
-        });
+        };
+        session.SetSentTap(capture);
         proto::ResourcePacksInfoPacket offers;
         proto::TexturePackInfosEntry first;
         first.uuid.bytes[0] = 30;
@@ -696,9 +697,11 @@ int HandlerDispatch() {
         wire::WriteString(downloading, PackDownloader::UuidString(second.uuid) + "_1.7.3");
         Check(responses == std::vector{downloading}, "pack requests write a sorted set of UUID/version IDs");
 
-        offers.texturePacks.clear();
-        Inject(session, offers);
-        Inject(session, proto::ResourcePackStackPacket{});
+        BedrockSession noDownload;
+        noDownload.BeginReplayMode("pack-client-response-empty", 0, kBedrockProtocol);
+        noDownload.SetSentTap(capture);
+        Inject(noDownload, proto::ResourcePacksInfoPacket{});
+        Inject(noDownload, proto::ResourcePackStackPacket{});
         std::vector<uint8_t> downloaded{2};
         wire::WriteString(downloaded, "downloadingfinished");
         std::vector<uint8_t> completed{3};
