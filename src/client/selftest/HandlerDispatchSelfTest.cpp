@@ -26,6 +26,69 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void UpdateEquipmentInventory() {
+        using namespace perlin;
+        BedrockSession session;
+        unsigned replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        proto::UpdateEquipmentPacket equipment;
+        equipment.windowId = static_cast<proto::WindowID>(9);
+        equipment.windowType = proto::WindowType::Horse;
+        equipment.size = 2;
+        equipment.entityId = -39;
+        equipment.inventory.bytes = {
+            10, 0, 9, 5, 's', 'l', 'o', 't', 's', 10, 2,
+            3, 10, 's', 'l', 'o', 't', 'N', 'u', 'm', 'b', 'e', 'r', 0,
+            9, 13, 'a', 'c', 'c', 'e', 'p', 't', 'e', 'd', 'I', 't', 'e', 'm', 's', 10, 2,
+            10, 8, 's', 'l', 'o', 't', 'I', 't', 'e', 'm',
+            8, 4, 'N', 'a', 'm', 'e', 15, 'm', 'i', 'n', 'e', 'c', 'r', 'a', 'f', 't', ':', 's', 't', 'i', 'c', 'k',
+            0, 0, 0, 0,
+        };
+        Inject(session, equipment);
+        Check(!session.TakeHorseOpened(), "equipment cannot open a window without an active local player");
+        session.BeginReplayMode("mount-equipment", 7, kBedrockProtocol);
+        Inject(session, equipment);
+        Check(!session.TakeHorseOpened(), "equipment cannot open a window for a missing unique actor ID");
+
+        proto::AddEntityPacket horse;
+        horse.uniqueId = equipment.entityId;
+        horse.runtimeId = 44;
+        horse.entityType = "minecraft:horse";
+        Inject(session, horse);
+        Inject(session, equipment);
+        const auto view = session.GetInventory();
+        Check(session.TakeHorseOpened() && view.horseOpen && view.horseEntity == 44 && replies == 0,
+              "equipment opens the native mount window for the resolved runtime actor without replying");
+        Check(!session.TakeHorseOpened(), "the window event is consumed once by the inventory screen");
+
+        proto::ItemRegistryPacket registry;
+        auto& stick = registry.itemstates.emplace_back();
+        stick.name = "minecraft:stick";
+        stick.runtimeId = 5;
+        auto& saddle = registry.itemstates.emplace_back();
+        saddle.name = "minecraft:saddle";
+        saddle.runtimeId = 6;
+        Inject(session, registry);
+        proto::InventoryContentPacket inventory;
+        inventory.windowId = proto::WindowIDVarint::Inventory;
+        for (int id : {5, 6}) {
+            auto& item = inventory.input.emplace_back();
+            item.networkId = static_cast<int16_t>(id);
+            item.count = 1;
+            item.hasStackId = true;
+            item.stackId = id;
+            item.extra = proto::ItemExtraDataWithoutBlockingTick{};
+        }
+        Inject(session, inventory);
+        session.InvHotbarKey(BedrockSession::kInvHorse0, 1);
+        Check(replies == 0 && session.GetInventory().horse[0].Empty(),
+              "the advertised slot rejects an item outside the named equipment list");
+        session.InvHotbarKey(BedrockSession::kInvHorse0, 0);
+        Check(replies == 1 && session.GetInventory().horse[0].name == "minecraft:stick",
+              "the advertised slot accepts the named item through normal inventory input");
+        session.SetSentTap({});
+    }
+
     void AddPlayerSpawn() {
         using namespace perlin;
         BedrockSession session;
@@ -846,6 +909,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    UpdateEquipmentInventory();
     AddPlayerSpawn();
     RemoveActorRiders();
     MoveActorDelta();
