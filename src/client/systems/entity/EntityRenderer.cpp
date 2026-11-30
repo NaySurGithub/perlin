@@ -2485,7 +2485,7 @@ namespace perlin::entity {
                 if (!text.empty() && (debug ? debug->background != 0 : in.nametagBackground))
                     quad(bgV, bgI, left - 1.0f, rowY - 1.0f, left + width + 1.0f, rowY + (joinsNext ? 9.0f : 8.0f),
                          0, 0, 0, 0, debug ? debug->background : PackColor(glm::vec3(0.0f), 0.25f));
-                if (backface && !debug->showBackfaceText)
+                if (debug && backface && !debug->showBackfaceText)
                     continue;
                 float pen = left + (badge ? kBadge + kBadgeGap : 0.0f);
                 for (size_t i = 0; i < text.size();) {

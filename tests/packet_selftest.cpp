@@ -203,7 +203,10 @@ static void PrimitiveShapes() {
     }
     for (int protocol : {975, 1001, 2168, 2193}) {
         const net::context::ScopedSettings context({protocol, -1});
-        std::vector<uint8_t> legacy{1, 1, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 'A', 1, 0};
+        std::vector<uint8_t> legacy{1, 1, 1, 4, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 'A'};
+        if (protocol == 975)
+            legacy.push_back(1);
+        legacy.insert(legacy.end(), {1, 0});
         if (protocol == 975) {
             const std::vector<uint8_t> optionalFlags{1, 1, 1, 1, 1, 1};
             legacy.insert(legacy.end(), optionalFlags.begin(), optionalFlags.end());
