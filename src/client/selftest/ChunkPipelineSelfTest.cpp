@@ -39,6 +39,13 @@ namespace perlin {
             std::lock_guard lock(session.blobMutex);
             return session.blobWaits.size();
         }
+        static void QueueBlobStatus(BedrockSession& session, const std::vector<uint64_t>& misses,
+                                    const std::vector<uint64_t>& hits) {
+            session.QueueBlobStatus(misses, hits);
+        }
+        static void PollBlobStatus(BedrockSession& session, std::chrono::steady_clock::time_point now) {
+            session.FlushBlobStatus(now);
+        }
         static void ExpireBlobs(BedrockSession& session) {
             {
                 std::lock_guard lock(session.blobMutex);
@@ -379,9 +386,8 @@ namespace {
     void CheckReentrantReaderCancellation(selftest::Checker& check) {
         Rig rig(check, 2193);
         std::atomic<bool> entered{false}, returned{false};
-        rig.session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>&) {
-            if (id != proto::ClientCacheBlobStatusPacket::kId || entered.exchange(true))
-                return;
+        rig.session.On<proto::LevelChunkPacket>([&](const proto::LevelChunkPacket&) {
+            entered = true;
             proto::ContainerOpenPacket open;
             open.windowId = static_cast<proto::WindowID>(7);
             open.windowType = proto::WindowType::Container;
@@ -389,16 +395,53 @@ namespace {
             rig.Send(open, true, false);
             returned = true;
         });
-        auto packet = Column(0, 0, {}, 1);
-        packet.cacheEnabled = true;
-        packet.blobs.push_back(UINT64_C(0x43504c54fffffffe));
-        rig.Send(packet, true);
+        rig.Send(Column(0, 0), true);
         ChunkPipelineTestAccess::StartWorker(rig.session);
         rig.session.WaitChunkWorkIdle();
         ChunkPipelineTestAccess::StopWorker(rig.session);
-        rig.session.SetSentTap({});
         check.Check(entered && returned && !ChunkPipelineTestAccess::InventoryOpen(rig.session),
                     "a worker-self world reader is cancelled observably without waiting or publishing partial UI");
+    }
+
+    void CheckBlobStatusCadence(selftest::Checker& check) {
+        using namespace std::chrono_literals;
+        Rig rig(check, kBedrockProtocol);
+        std::vector<proto::ClientCacheBlobStatusPacket> sent;
+        rig.session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+            check.Check(id == proto::ClientCacheBlobStatusPacket::kId, "the cache poll only emits blob status");
+            net::ReadStream stream(bytes.data(), bytes.size());
+            proto::ClientCacheBlobStatusPacket status;
+            check.Check(proto::Read(stream, status) && stream.remaining() == 0,
+                        "the emitted blob status is a complete packet");
+            sent.push_back(std::move(status));
+        });
+
+        const auto now = SimClock::Now();
+        ChunkPipelineTestAccess::PollBlobStatus(rig.session, now);
+        rig.Send(Column(0, 0));
+        rig.PendingSlot(0, -4, 0, 1);
+        check.Check(sent.empty(), "the chunk handler queues its cache miss without sending immediately");
+        const std::vector<uint64_t> hits{10001, 10002, 10003};
+        ChunkPipelineTestAccess::QueueBlobStatus(rig.session, {}, hits);
+        std::vector<uint64_t> misses;
+        for (uint64_t hash = 2; hash <= 4094; ++hash)
+            misses.push_back(hash);
+        ChunkPipelineTestAccess::QueueBlobStatus(rig.session, misses, {});
+        misses.insert(misses.begin(), 1);
+        ChunkPipelineTestAccess::PollBlobStatus(rig.session, now + 5ms);
+        check.Check(sent.empty(), "a cache tick emits no empty packet and waits past its five-millisecond deadline");
+
+        ChunkPipelineTestAccess::PollBlobStatus(rig.session, now + 5ms + 1ns);
+        check.Check(sent.size() == 1 && sent.front().missing == misses &&
+                        sent.front().have == std::vector<uint64_t>{10001},
+                    "misses take priority and both lists share a 4095-hash budget");
+        ChunkPipelineTestAccess::PollBlobStatus(rig.session, now + 10ms + 1ns);
+        check.Check(sent.size() == 1, "the remainder waits for the next eligible poll");
+        ChunkPipelineTestAccess::PollBlobStatus(rig.session, now + 10ms + 2ns);
+        check.Check(sent.size() == 2 && sent.back().missing.empty() &&
+                        sent.back().have == std::vector<uint64_t>{10002, 10003},
+                    "the following poll preserves the order of the remaining hits");
+        rig.session.SetSentTap({});
     }
 }
 
@@ -736,6 +779,7 @@ namespace perlin::selftest {
         CheckResetDuringDecode(check);
         CheckBarrierPrefixAndStop(check);
         CheckReentrantReaderCancellation(check);
+        CheckBlobStatusCadence(check);
         palette.SetSequential(wasSequential);
         return check.Finish();
     }

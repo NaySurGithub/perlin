@@ -1111,6 +1111,8 @@ namespace perlin {
                 break;
             }
         }
+        if (state == State::InGame)
+            FlushBlobStatus(SimClock::Now());
     }
 
     void BedrockSession::HandleBatch(const std::vector<uint8_t>& received) {
@@ -2399,7 +2401,7 @@ namespace perlin {
                 bodies.push_back(std::move(body));
             }
         }
-        SendBlobStatus(missing, have);
+        QueueBlobStatus(missing, have);
         DecodeSubChunkBodies(bodies);
     }
 
@@ -2534,48 +2536,64 @@ namespace perlin {
         std::lock_guard lock(blobMutex);
         requestedBlobs.clear();
         blobRequestsTrimAt = {};
+        queuedBlobMisses.clear();
+        queuedBlobHits.clear();
+        nextBlobStatusPoll = {};
         ++blobRequestEpoch;
     }
 
-    void BedrockSession::SendBlobStatus(const std::vector<uint64_t>& missing, const std::vector<uint64_t>& have) {
-        constexpr size_t kMaxPerList = 0xFFF;
-        size_t m = 0, h = 0;
-        while (m < missing.size() || h < have.size()) {
-            ClientCacheBlobStatusPacket status;
-            const size_t mn = std::min(kMaxPerList, missing.size() - m), hn = std::min(kMaxPerList, have.size() - h);
-            status.missing.assign(missing.begin() + static_cast<std::ptrdiff_t>(m),
-                                  missing.begin() + static_cast<std::ptrdiff_t>(m + mn));
-            status.have.assign(have.begin() + static_cast<std::ptrdiff_t>(h),
-                               have.begin() + static_cast<std::ptrdiff_t>(h + hn));
-            m += mn;
-            h += hn;
-            uint64_t epoch;
-            {
-                std::lock_guard lock(blobMutex);
-                epoch = blobRequestEpoch;
-                const auto now = SimClock::Now();
-                for (const uint64_t hash : status.missing) {
-                    auto& request = requestedBlobs[hash];
-                    if (request.answered && now - *request.answered >= kRecentBlobLifetime)
-                        request = {};
-                    ++request.sendsInFlight;
-                }
-            }
-            const bool sent = Send(status);
+    void BedrockSession::QueueBlobStatus(const std::vector<uint64_t>& missing, const std::vector<uint64_t>& have) {
+        if (missing.empty() && have.empty())
+            return;
+        std::lock_guard lock(blobMutex);
+        queuedBlobMisses.insert(queuedBlobMisses.end(), missing.begin(), missing.end());
+        queuedBlobHits.insert(queuedBlobHits.end(), have.begin(), have.end());
+    }
+
+    bool BedrockSession::FlushBlobStatus(std::chrono::steady_clock::time_point now, bool reconstructingReplay) {
+        constexpr size_t kMaxBlobs = 0xFFF;
+        ClientCacheBlobStatusPacket status;
+        uint64_t epoch;
+        {
             std::lock_guard lock(blobMutex);
-            if (epoch != blobRequestEpoch)
-                continue;
+            if (!reconstructingReplay) {
+                if (now <= nextBlobStatusPoll)
+                    return false;
+                nextBlobStatusPoll = now + std::chrono::milliseconds(5);
+            }
+            if (queuedBlobMisses.empty() && queuedBlobHits.empty())
+                return false;
+            const size_t missingCount = std::min(kMaxBlobs, queuedBlobMisses.size());
+            const size_t hitCount = std::min(kMaxBlobs - missingCount, queuedBlobHits.size());
+            const auto missEnd = queuedBlobMisses.begin() + static_cast<std::ptrdiff_t>(missingCount);
+            const auto hitEnd = queuedBlobHits.begin() + static_cast<std::ptrdiff_t>(hitCount);
+            status.missing.assign(queuedBlobMisses.begin(), missEnd);
+            status.have.assign(queuedBlobHits.begin(), hitEnd);
+            queuedBlobMisses.erase(queuedBlobMisses.begin(), missEnd);
+            queuedBlobHits.erase(queuedBlobHits.begin(), hitEnd);
+            epoch = blobRequestEpoch;
             for (const uint64_t hash : status.missing) {
-                const auto it = requestedBlobs.find(hash);
-                if (it == requestedBlobs.end() || it->second.sendsInFlight == 0)
-                    continue;
-                auto& request = it->second;
-                --request.sendsInFlight;
-                request.announced |= sent;
-                if (!request.announced && !request.answered && request.sendsInFlight == 0)
-                    requestedBlobs.erase(it);
+                auto& request = requestedBlobs[hash];
+                if (request.answered && now - *request.answered >= kRecentBlobLifetime)
+                    request = {};
+                ++request.sendsInFlight;
             }
         }
+        const bool sent = Send(status);
+        std::lock_guard lock(blobMutex);
+        if (epoch != blobRequestEpoch)
+            return true;
+        for (const uint64_t hash : status.missing) {
+            const auto it = requestedBlobs.find(hash);
+            if (it == requestedBlobs.end() || it->second.sendsInFlight == 0)
+                continue;
+            auto& request = it->second;
+            --request.sendsInFlight;
+            request.announced |= sent;
+            if (!request.announced && !request.answered && request.sendsInFlight == 0)
+                requestedBlobs.erase(it);
+        }
+        return true;
     }
 
     void BedrockSession::HandleCachedColumn(const LevelChunkPacket& pkt, const ChunkLoadContext& context) {
@@ -2589,7 +2607,7 @@ namespace perlin {
         wait.column->payload.clear();
         std::vector<uint64_t> missing, have;
         const bool ready = LoadBlobs(wait, missing, have);
-        SendBlobStatus(missing, have);
+        QueueBlobStatus(missing, have);
         if (!ready)
             return;
         LevelChunkPacket full = std::move(*wait.column);
@@ -2601,6 +2619,10 @@ namespace perlin {
         const uint64_t generation = ReceivedChunkGeneration(netLevel);
         if (runtimeId == 0 || generation != netLevel.IngestGeneration())
             return;
+        // Playback can deliver several network ticks together. Recreate the local
+        // request records before consuming the recorded responses.
+        if (replayMode)
+            while (FlushBlobStatus(SimClock::Now(), true)) {}
         const bool digestsValid = std::ranges::all_of(pkt.blobs, [](const Blob& blob) {
             return BlobCache::Hash(blob.payload) == blob.hash;
         });
@@ -2755,7 +2777,7 @@ namespace perlin {
         }
         std::sort(missing.begin(), missing.end());
         missing.erase(std::unique(missing.begin(), missing.end()), missing.end());
-        SendBlobStatus(missing, {});
+        QueueBlobStatus(missing, {});
     }
 
     bool BedrockSession::PrepareSubChunk(int cx, int cz, int absSubY, const SubChunkData& sc,
