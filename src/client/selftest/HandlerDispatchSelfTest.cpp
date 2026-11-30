@@ -220,6 +220,84 @@ namespace {
         session.SetSentTap({});
     }
 
+    void EquipmentHandSelection() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("equipment-hands", 0, kBedrockProtocol);
+        std::vector<std::vector<uint8_t>> sent;
+        session.SetSentTap([&](uint32_t id, const auto& body) {
+            Check(id == proto::MobEquipmentPacket::kId, "equipment sends only MobEquipment");
+            sent.push_back(body);
+        });
+        Check(!session.SelectHotbarSlot(2) && sent.empty(), "hotbar selection needs a local player");
+        session.BeginReplayMode("equipment-hands", 7, kBedrockProtocol);
+        proto::ItemRegistryPacket registry;
+        proto::ItemstatesEntry bow, apple;
+        bow.name = "minecraft:bow";
+        bow.runtimeId = 21;
+        apple.name = "minecraft:apple";
+        apple.runtimeId = 22;
+        registry.itemstates = {bow, apple};
+        Inject(session, registry);
+        session.Entities().AddPlayer(8, 80, "remote", "Remote", {}, 0, 0, 0, 0, bow.name);
+        session.Entities().AddEntity(9, 90, "minecraft:zombie", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+
+        proto::MobEquipmentPacket equipment;
+        equipment.runtimeEntityId = 8;
+        equipment.item.networkId = apple.runtimeId;
+        equipment.item.count = 1;
+        equipment.slot = 2;
+        equipment.selectedSlot = 0;
+        equipment.windowId = proto::WindowID::Inventory;
+        Inject(session, equipment);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.mainHand == bow.name,
+              "remote player equipment updates the inventory slot, preserving another selected slot");
+        equipment.slot = 3;
+        equipment.selectedSlot = 2;
+        equipment.item = {};
+        Inject(session, equipment);
+        Check(session.Entities().Find(8, actor) && actor.mainHand == apple.name,
+              "remote player holds the item in the newly selected slot");
+        equipment.windowId = proto::WindowID::First;
+        equipment.slot = 2;
+        Inject(session, equipment);
+        Check(session.Entities().Find(8, actor) && actor.mainHand == apple.name,
+              "remote player ignores equipment from an unrelated window");
+
+        equipment.runtimeEntityId = 9;
+        equipment.item.networkId = bow.runtimeId;
+        equipment.item.count = 1;
+        equipment.slot = 1;
+        Inject(session, equipment);
+        Check(session.Entities().Find(9, actor) && actor.offHand == bow.name && actor.mainHand.empty(),
+              "mob equipment uses the transmitted hand slot");
+        equipment.windowId = proto::WindowID::Offhand;
+        equipment.slot = 0;
+        equipment.item = {};
+        Inject(session, equipment);
+        Check(session.Entities().Find(9, actor) && actor.offHand.empty() && sent.empty(),
+              "the offhand window forces offhand and received equipment sends no reply");
+
+        proto::InventorySlotPacket inventory;
+        inventory.windowId = proto::WindowIDVarint::Inventory;
+        inventory.slot = 2;
+        inventory.item.networkId = apple.runtimeId;
+        inventory.item.count = 1;
+        Inject(session, inventory);
+        Check(session.SelectHotbarSlot(2) && sent.size() == 1 && session.GetInventory().selected == 2,
+              "local hotbar selection sends one equipment update");
+        if (sent.size() == 1) {
+            net::ReadStream stream(sent.front().data(), sent.front().size());
+            proto::MobEquipmentPacket outbound;
+            Check(proto::Read(stream, outbound) && stream.remaining() == 0 && outbound.runtimeEntityId == 7 &&
+                      outbound.windowId == proto::WindowID::Inventory && outbound.slot == 2 &&
+                      outbound.selectedSlot == 2 && outbound.item.networkId == apple.runtimeId,
+                  "local selection sends the local runtime ID, actual stack and both selected slot fields");
+        }
+        session.SetSentTap({});
+    }
+
     void MotionPredictionHints() {
         using namespace perlin;
         BedrockSession session;
@@ -659,6 +737,7 @@ int HandlerDispatch() {
         session.SetSentTap({});
     }
     NetworkStackLatency();
+    EquipmentHandSelection();
     AddItemEntitySpawn();
     {
         BedrockSession session;

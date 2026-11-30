@@ -96,6 +96,8 @@ namespace perlin::entity {
         bool isPlayer = false;
         bool isSelf = false;
         std::string name, uuid;
+        std::vector<std::string> remoteHotbar;
+        uint8_t selectedHotbarSlot = 0;
         std::string nameTag;
         glm::dvec3 pos{0.0};
         float yaw = 0, pitch = 0, headYaw = 0;
@@ -227,6 +229,7 @@ namespace perlin::entity {
         void SetOwner(uint64_t rid, int64_t ownerUid);
         void SetTarget(uint64_t rid, int64_t targetUid);
         void SetHeld(uint64_t rid, const std::string& item);
+        void SetPlayerEquipment(uint64_t rid, uint8_t slot, uint8_t selected, const std::string& item);
         void SetOffHand(uint64_t rid, const std::string& item);
         void SetArmor(uint64_t rid, int slot, const std::string& item);
         void SetArmorColor(uint64_t rid, int slot, int64_t color);

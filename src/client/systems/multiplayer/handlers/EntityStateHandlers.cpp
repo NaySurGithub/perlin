@@ -52,16 +52,23 @@ namespace perlin {
         });
 
         On<MobEquipmentPacket>([this](const MobEquipmentPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId == runtimeId)
+            entity::Entity actor;
+            if (runtimeId == 0 || p.runtimeEntityId == runtimeId || !entities.Find(p.runtimeEntityId, actor))
                 return;
             std::string name;
             if (const auto it = itemNames.find(p.item.networkId);
-                p.item.networkId != 0 && it != itemNames.end())
+                p.item.networkId != 0 && p.item.count != 0 && it != itemNames.end())
                 name = it->second;
-            if (static_cast<int>(p.windowId) == 119)
+            if (p.windowId == WindowID::Offhand) {
                 entities.SetOffHand(p.runtimeEntityId, name);
-            else
+            } else if (actor.isPlayer) {
+                if (p.windowId == WindowID::Inventory)
+                    entities.SetPlayerEquipment(p.runtimeEntityId, p.slot, p.selectedSlot, name);
+            } else if (p.slot == 0) {
                 entities.SetHeld(p.runtimeEntityId, name);
+            } else if (p.slot == 1) {
+                entities.SetOffHand(p.runtimeEntityId, name);
+            }
         });
 
         On<MobArmorEquipmentPacket>([this](const MobArmorEquipmentPacket& p) {

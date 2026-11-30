@@ -517,6 +517,14 @@ namespace perlin::entity {
     PERLIN_ENTITY_SET(SetOwner(uint64_t rid, int64_t ownerUid), e.ownerUid = ownerUid)
     PERLIN_ENTITY_SET(Die(uint64_t rid), MarkDyingLocked(e))
     PERLIN_ENTITY_SET(SetHeld(uint64_t rid, const std::string& item), e.mainHand = item)
+    PERLIN_ENTITY_SET(SetPlayerEquipment(uint64_t rid, uint8_t slot, uint8_t selected, const std::string& item),
+                      if (e.remoteHotbar.empty()) {
+                          e.remoteHotbar.resize(9);
+                          e.remoteHotbar[0] = e.mainHand;
+                      }
+                      if (slot < e.remoteHotbar.size()) e.remoteHotbar[slot] = item;
+                      if (selected < e.remoteHotbar.size()) e.selectedHotbarSlot = selected;
+                      e.mainHand = e.remoteHotbar[e.selectedHotbarSlot])
     PERLIN_ENTITY_SET(SetOffHand(uint64_t rid, const std::string& item), e.offHand = item)
     PERLIN_ENTITY_SET(SetArmor(uint64_t rid, int slot, const std::string& item),
                       if (slot >= 0 && slot < 4) e.armor[slot] = item)
