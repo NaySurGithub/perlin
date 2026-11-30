@@ -418,7 +418,9 @@ namespace perlin {
             pendingInputFlags.push_back(flag);
         }
         void PruneChunks(int centerChunkX, int centerChunkZ, int radiusChunks);
-        bool SendLoadingScreen(bool start, std::optional<uint32_t> id = std::nullopt);
+        void ScheduleLoadingScreenStart(std::optional<uint32_t> id = std::nullopt);
+        void FlushLoadingScreenStart();
+        void FinishLoadingScreen();
         bool SendPlayerAuthInputWithFlags(const std::vector<uint32_t>& flags, float pitchOverride,
                                           float yawOverride, uint32_t action = UINT32_MAX, int bx = 0,
                                           int by = 0, int bz = 0, int face = 1);
@@ -664,6 +666,9 @@ namespace perlin {
             ResetPlayerList();
             chargedItemUseReset = false;
             waitingForTickingAreas = false;
+            dimAckPending = false;
+            pendingLoadingScreenStart.reset();
+            activeLoadingScreen.reset();
             serverUsingItem = -1;
             {
                 std::lock_guard lock(statusMutex);
@@ -1624,7 +1629,9 @@ namespace perlin {
         std::chrono::steady_clock::time_point knockAt;
         std::atomic<bool> dimAckPending{false};
         std::chrono::steady_clock::time_point dimAckSince;
-        std::optional<uint32_t> dimLoadingId;
+        // The outer optional distinguishes no event from a screen with no ID.
+        std::optional<std::optional<uint32_t>> pendingLoadingScreenStart;
+        std::optional<std::optional<uint32_t>> activeLoadingScreen;
         void ResetWorldForDimension();
         void DropFormsForWorldChange();
         void FinishDimensionChange();

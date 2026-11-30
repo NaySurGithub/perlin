@@ -80,6 +80,10 @@ namespace perlin {
             }
         });
 
+        On<ServerboundLoadingScreenPacket>([](const ServerboundLoadingScreenPacket&) {
+            // The Windows client callback does not open or close a loading screen.
+        });
+
         On<TickingAreasLoadStatusPacket>([this](const TickingAreasLoadStatusPacket& p) {
             if (startGameSeen && !initializedSent && state == State::InGame)
                 waitingForTickingAreas = p.preload;
@@ -360,7 +364,7 @@ namespace perlin {
             Log("bedrock", "time: dayCycleStopTime={} currentTick={}", p.dayCycleStopTime, p.currentTick);
             StartWorldTime(p.currentTick);
             SendRequestChunkRadius();
-            SendLoadingScreen(true);
+            ScheduleLoadingScreenStart();
             waitingForTickingAreas = false;
             startGameSeen = true;
             startGameAt = std::chrono::steady_clock::now();
