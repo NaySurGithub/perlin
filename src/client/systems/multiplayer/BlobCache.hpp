@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <fstream>
 #include <mutex>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -12,6 +13,7 @@ namespace perlin {
     class BlobCache {
     public:
         static BlobCache& Instance();
+        static uint64_t Hash(std::span<const uint8_t> data);
         explicit BlobCache(std::string path);
 
         bool Usable();
