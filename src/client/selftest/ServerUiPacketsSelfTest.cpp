@@ -815,6 +815,22 @@ namespace perlin::selftest {
                     "recreating a removed objective starts empty and sends no acknowledgement");
         }
 
+        {
+            BedrockSession retail;
+            retail.BeginReplayMode("retail-game-test-request", 7, kBedrockProtocol);
+            std::vector<uint32_t> sent;
+            retail.SetSentTap([&](uint32_t id, const std::vector<uint8_t>&) { sent.push_back(id); });
+            retail.InjectIncoming(proto::GameTestRequestPacket::kId,
+                                  {0x0e, 0x06, 0x02, 0x01, 0x03, 0x7f, 0x0c, 0x08, 1, 'x'});
+            BedrockSession::ServerForm form;
+            t.Check(sent.empty() && retail.TakeChat().empty() && !retail.TakeServerForm(form),
+                    "an incoming internal game test request has no effect in a retail session");
+            t.Check(retail.SendCommand("/gametest run test:basic") &&
+                        sent == std::vector<uint32_t>{proto::CommandRequestPacket::kId},
+                    "a player command uses CommandRequest instead of the internal game test packet");
+            retail.SetSentTap({});
+        }
+
         return t.Finish();
     }
 }

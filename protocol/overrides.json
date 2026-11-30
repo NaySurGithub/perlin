@@ -148,6 +148,9 @@
     ]
   },
   "retype": {
+    "packet_game_test_request.max_tests_per_batch": "zigzag32",
+    "packet_game_test_request.repetitions": "zigzag32",
+    "packet_game_test_request.tests_per_row": "zigzag32",
     "packet_move_player.runtime_id": "varint64",
     "packet_move_player.ridden_runtime_id": "varint64",
     "packet_move_player.teleport": [
