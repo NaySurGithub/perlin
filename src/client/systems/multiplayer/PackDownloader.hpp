@@ -30,7 +30,7 @@ namespace perlin {
         Result OnDataInfo(const proto::ResourcePackDataInfoPacket& info);
         Result OnChunk(const proto::ResourcePackChunkDataPacket& chunk);
 
-        void MountAll();
+        void MountStack(const std::vector<proto::ResourcePackIdVersionsEntry>& stack);
         struct PackFile {
             std::string path, fileName, uuid, key;
         };
