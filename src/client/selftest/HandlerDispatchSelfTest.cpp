@@ -1,6 +1,8 @@
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
+#include "network/FriendWorld.hpp"
 #include "network/Stream.hpp"
+#include "util/Json.hpp"
 #include "util/SimClock.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/ItemFixtures.hpp"
@@ -361,14 +363,20 @@ namespace {
             int protocol;
             uint16_t algorithm;
             bool compressionHeader;
+            std::string_view nonce;
         };
         const std::array cases{
-            Negotiation{2193, 2, false}, Negotiation{2193, 0, true},
-            Negotiation{2225, 65535, false}, Negotiation{2225, 0, true},
+            Negotiation{2193, 2, false, {}}, Negotiation{2193, 0, true, {}},
+            Negotiation{2225, 65535, false, {}}, Negotiation{2225, 0, true, "fixture-friend-nonce"},
         };
-        for (auto [protocol, algorithm, compressionHeader] : cases) {
+        for (const auto& [protocol, algorithm, compressionHeader, nonce] : cases) {
             BedrockSession session;
             session.BeginReplayMode("network-settings-compression", 0, protocol);
+            if (!nonce.empty()) {
+                auto lease = std::make_shared<friendworld::Lease>();
+                lease->nonce = nonce;
+                session.SetFriendLease(std::move(lease));
+            }
             auto capture = std::make_unique<CaptureTransport>();
             auto& transport = *capture;
             MovementProtocolTestAccess::NetworkSettingsTransport(session, std::move(capture));
@@ -387,10 +395,25 @@ namespace {
                 if (batch.size() > envelope) {
                     wire::Reader frame(batch.data() + envelope, batch.size() - envelope);
                     uint32_t payloadSize = 0, packetId = 0;
-                    Check((!compressionHeader || batch[0] == 0xff) && frame.ReadVarUint32(payloadSize) &&
-                              payloadSize == frame.Remaining() && frame.ReadVarUint32(packetId) &&
-                              packetId == proto::LoginPacket::kId,
-                          "network settings: login uses the negotiated batch framing");
+                    const bool framed = (!compressionHeader || batch[0] == 0xff) &&
+                        frame.ReadVarUint32(payloadSize) && payloadSize == frame.Remaining() &&
+                        frame.ReadVarUint32(packetId) && packetId == proto::LoginPacket::kId;
+                    Check(framed, "network settings: login uses the negotiated batch framing");
+                    if (framed) {
+                        net::ReadStream content(frame.Cursor(), frame.Remaining());
+                        proto::LoginPacket login;
+                        Check(proto::Read(content, login) && content.remaining() == 0 &&
+                                  login.protocolVersion == protocol && !login.tokens.identity.empty(),
+                              "Login contains the negotiated protocol and the complete identity token");
+                        const auto& jwt = login.tokens.client;
+                        const size_t start = jwt.find('.');
+                        const size_t end = start == std::string::npos ? start : jwt.find('.', start + 1);
+                        auto claims = end == std::string::npos ? std::nullopt
+                            : json::Document::Parse(B64UrlDecode(jwt.substr(start + 1, end - start - 1)));
+                        Check(claims && (nonce.empty() ? !claims->root().contains("Nonce")
+                                                       : claims->root()["Nonce"].str() == nonce),
+                              "Login includes the join nonce only when supplied by the connection");
+                    }
                 } else {
                     Check(false, "network settings: login has a framed payload");
                 }

@@ -521,7 +521,8 @@ namespace perlin {
             skin.SkinId = brand::MarkSkinId(std::string("default_") + (loadedSkin.slimArms ? "CustomSlim" : "Custom"));
             skin.SkinColor = "#b37b62";
             skin.ServerAddress = serverAddress;
-            skin.Nonce = nonce;
+            if (!nonce.empty())
+                skin.Nonce = nonce;
             skin.SkinData = B64Standard(skinData);
             skin.ThirdPartyName = playerName;
             if (loadedSkin.hasSkin()) {
