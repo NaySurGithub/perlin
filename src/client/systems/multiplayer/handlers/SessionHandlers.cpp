@@ -187,6 +187,11 @@ namespace perlin {
         });
 
         OnPartial<TextPacket>([this](const TextPacket& t) {
+            constexpr size_t maxChatBytes = 512;
+            if (t.type == TextPacketType::Chat &&
+                (t.message.size() > maxChatBytes ||
+                 (t.filteredMessage && t.filteredMessage->size() > maxChatBytes)))
+                return;
             const int type = static_cast<int>(t.type);
             if (type == 3 || type == 4 || type == 5)
                 return;
