@@ -443,6 +443,33 @@ namespace {
                     "the following poll preserves the order of the remaining hits");
         rig.session.SetSentTap({});
     }
+
+    void CheckSubchunkBlockSynchronization(selftest::Checker& check) {
+        Rig rig(check, kBedrockProtocol);
+        unsigned replies = 0;
+        rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        rig.Send(Column(0, 0));
+        proto::UpdateSubchunkBlocksPacket edits;
+        edits.blocks.push_back({.position = {0, 0, 0}, .runtimeId = 300, .flags = 2,
+                                .entityUniqueId = UINT64_C(0x800000000000007d),
+                                .transitionType = proto::BlockUpdateTransitionType::Destroy});
+        edits.extra.push_back({.position = {0, 0, 0}, .runtimeId = 301, .flags = 2,
+                               .entityUniqueId = 257,
+                               .transitionType = proto::BlockUpdateTransitionType::Create});
+        rig.Send(edits);
+        check.Check(rig.At(0, 0, 0) == Rig::Local(300) &&
+                        rig.session.NetLevel().GetLiquid(0, 0, 0) == Rig::Local(301),
+                    "subchunk sync writes an active world's standard and extra layers independently");
+
+        rig.session.Disconnect();
+        edits.blocks.front().runtimeId = 302;
+        edits.extra.front().runtimeId = 303;
+        rig.Send(edits);
+        check.Check(rig.At(0, 0, 0) == Rig::Local(300) &&
+                        rig.session.NetLevel().GetLiquid(0, 0, 0) == Rig::Local(301) && replies == 0,
+                    "subchunk sync leaves disconnected terrain and outgoing packets alone");
+        rig.session.SetSentTap({});
+    }
 }
 
 namespace perlin::selftest {
@@ -780,6 +807,7 @@ namespace perlin::selftest {
         CheckBarrierPrefixAndStop(check);
         CheckReentrantReaderCancellation(check);
         CheckBlobStatusCadence(check);
+        CheckSubchunkBlockSynchronization(check);
         palette.SetSequential(wasSequential);
         return check.Finish();
     }

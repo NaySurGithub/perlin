@@ -272,7 +272,7 @@ namespace perlin {
 
         On<UpdateSubchunkBlocksPacket>([this](const UpdateSubchunkBlocksPacket& p) {
             std::lock_guard commitLock(chunkCommitMutex);
-            if (!ChunkInputCurrent())
+            if (state != State::InGame || !ChunkInputCurrent())
                 return;
             const auto sane = [&](const BlockUpdate& b) {
                 const int32_t y = static_cast<int32_t>(b.position.y);

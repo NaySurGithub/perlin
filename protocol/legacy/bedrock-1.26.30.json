@@ -3714,7 +3714,7 @@
         },
         {
           "name": "entity_unique_id",
-          "type": "zigzag64"
+          "type": "varint64"
         },
         {
           "name": "transition_type",
@@ -3723,7 +3723,7 @@
             {
               "type": "varint",
               "mappings": {
-                "0": "entity",
+                "0": "none",
                 "1": "create",
                 "2": "destroy"
               }

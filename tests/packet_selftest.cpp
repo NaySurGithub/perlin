@@ -69,6 +69,31 @@ static void UpdateBlockSynced() {
     }
 }
 
+static void UpdateSubchunkBlocks() {
+    const std::vector<uint8_t> bytes{
+        0, 0, 0, 1,
+        0, 0, 0, 0xac, 2, 2, 0xfd, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 1, 2,
+        1,
+        2, 0, 2, 9, 2, 0x81, 2, 1,
+    };
+    for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+        const net::context::ScopedSettings context({protocol, -1});
+        UpdateSubchunkBlocksPacket packet;
+        net::ReadStream input(bytes.data(), bytes.size());
+        CHECK(Read(input, packet) && input.remaining() == 0);
+        CHECK(packet.blocks.size() == 1 && packet.extra.size() == 1);
+        if (packet.blocks.size() == 1 && packet.extra.size() == 1) {
+            const auto& block = packet.blocks.front();
+            const auto& liquid = packet.extra.front();
+            CHECK(block.entityUniqueId == UINT64_C(0x800000000000007d));
+            CHECK(block.transitionType == BlockUpdateTransitionType::Destroy && block.runtimeId == 300);
+            CHECK(liquid.entityUniqueId == 257 && liquid.transitionType == BlockUpdateTransitionType::Create &&
+                  liquid.runtimeId == 9);
+        }
+        CHECK(net::Encode(packet) == bytes);
+    }
+}
+
 static void LegacyRequestSwitch() {
     using Legacy = proto944::TransactionLegacy;
     Legacy value;
@@ -177,6 +202,7 @@ static void SharedDefaultSwitch() {
 int main() {
     GameTestRequest();
     UpdateBlockSynced();
+    UpdateSubchunkBlocks();
     LegacyRequestSwitch();
     SharedDefaultSwitch();
     {
