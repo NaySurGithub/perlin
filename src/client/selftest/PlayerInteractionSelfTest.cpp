@@ -1001,7 +1001,9 @@ namespace perlin::selftest {
             slot.item.count = 3;
             session.InjectIncoming(proto::InventorySlotPacket::kId, net::Encode(slot));
             r.interactionPlayer.DropSelected(session, false);
-            t.Check(dropSent, "dropping a held item sends the drop");
+            t.Check(!dropSent, "dropping a held item waits for the inventory tick");
+            session.InvPump();
+            t.Check(dropSent, "the inventory tick sends the queued drop");
             t.Equal(r.interactionPlayer.selfSwing, before + 1, "dropping swings the local arm");
             t.Check(swings.size() == 1 && swings[0] == "dropitem", "dropping tells the server the arm swung");
             session.SetSentTap({});

@@ -175,6 +175,7 @@ namespace {
             Update();
             input.OnMouseUp(button);
             Update();
+            session.InvPump();
             Update();
         }
     };
@@ -247,6 +248,7 @@ namespace perlin::selftest {
                         rig.session.GetInventory().cursor.count == 1,
                     "creative selection installs the chosen metadata variant on the cursor");
             rig.session.InvClick(0, false);
+            rig.session.InvPump();
             const float eye[]{0, 65, 0};
             rig.session.SendUseItemInAir(eye, false);
             t.Check(rig.decoded && rig.uses.size() == 1, "the selected creative stack reaches a real use transaction");

@@ -207,11 +207,8 @@ namespace perlin {
             raw = ItemV4{};
         for (ItemV4& raw : extraRaw)
             raw = ItemV4{};
-        invQueue.clear();
-        invSnapshots.clear();
+        ResetStackRequestsLocked();
         ridingUid = 0;
-        invPendingRequest = 0;
-        invInFlight.clear();
         immobile = false;
         recipes.clear();
         recipeUnlocks.Clear();
@@ -927,6 +924,10 @@ namespace perlin {
                     // or release a pending ordinary request.
                     if (r.requestId >= 0 || (static_cast<uint32_t>(r.requestId) & 1u) == 0)
                         continue;
+                    if (std::ranges::any_of(pendingStackRequests, [&](const auto& request) {
+                            return request.requestId == r.requestId;
+                        }))
+                        continue;
                     if (!invSnapshots.contains(r.requestId) &&
                         !pendingDrops.contains(r.requestId) && !invInFlight.contains(r.requestId))
                         continue;
@@ -1022,7 +1023,7 @@ namespace perlin {
                 return;
             for (const auto& r : retries)
                 SendDropRequest(r[0], r[1], r[2]);
-            InvPump();
+            InvPump(false);
         });
 
         On<CreativeContentPacket>([this](const CreativeContentPacket& p) {

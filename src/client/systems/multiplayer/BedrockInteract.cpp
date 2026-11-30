@@ -395,7 +395,7 @@ namespace perlin {
     }
 
     bool BedrockSession::SendDropRequest(int slot, int count, int attempt) {
-        if (slot < 0 || slot >= 36)
+        if (state != State::InGame || runtimeId == 0 || slot < 0 || slot >= 36)
             return false;
         if (legacyInventory) {
             InventoryTransactionPacket tx;
@@ -444,7 +444,6 @@ namespace perlin {
             Log("inventory", "legacy drop slot {} count {}", slot, count);
             return Send(tx);
         }
-        ItemStackRequestPacket p;
         ItemStackRequest r;
         ItemStackRequestActionsEntry a;
         {
@@ -491,16 +490,16 @@ namespace perlin {
             pendingDrops[r.requestId] = {slot, a.count, attempt};
             if (pendingDrops.size() > 64)
                 pendingDrops.erase(std::prev(pendingDrops.end()));
+            a.typeId = ItemStackRequestActionsEntryTypeId::Drop;
+            a.legacyTypeId = static_cast<uint8_t>(ItemStackRequestActionsEntryTypeId::Drop);
+            a.randomly = false;
+            r.actions.push_back(a);
+            r.cause = static_cast<ItemStackRequestCause>(-1);
+            Log("inventory", "drop request {} slot {} stack {} count {} form {}", r.requestId, slot,
+                a.source.stackId, static_cast<int>(a.count), attempt);
+            pendingStackRequests.push_back(std::move(r));
         }
-        a.typeId = ItemStackRequestActionsEntryTypeId::Drop;
-        a.legacyTypeId = static_cast<uint8_t>(ItemStackRequestActionsEntryTypeId::Drop);
-        a.randomly = false;
-        r.actions.push_back(a);
-        r.cause = static_cast<ItemStackRequestCause>(-1);
-        Log("inventory", "drop request {} slot {} stack {} count {} form {}", r.requestId, slot,
-            a.source.stackId, static_cast<int>(a.count), attempt);
-        p.requests.push_back(std::move(r));
-        return Send(p);
+        return true;
     }
 
     bool BedrockSession::SendDropSelected(int count) {
@@ -798,32 +797,31 @@ namespace perlin {
     }
 
     bool BedrockSession::SwapInventorySlots(int a, int b) {
-        if (a == b || a < 0 || b < 0 || a > 35 || b > 35)
+        if (state != State::InGame || runtimeId == 0 || a == b || a < 0 || b < 0 || a > 35 || b > 35)
             return false;
-        ItemStackRequestPacket p;
-        ItemStackRequest r;
-        ItemStackRequestActionsEntry act;
         {
             std::lock_guard lock(statusMutex);
-            FillSlot(act.source, a, inventoryRaw[a]);
-            FillSlot(act.destination, b, inventoryRaw[b]);
             if (inventoryRaw[a].networkId == 0 && inventoryRaw[b].networkId == 0)
                 return false;
+        }
+        InvEnqueue([this, a, b](ItemStackRequest& r) {
+            if (inventoryRaw[a].networkId == 0 && inventoryRaw[b].networkId == 0)
+                return false;
+            ItemStackRequestActionsEntry act;
+            FillSlot(act.source, a, inventoryRaw[a]);
+            FillSlot(act.destination, b, inventoryRaw[b]);
             std::swap(inventoryRaw[a], inventoryRaw[b]);
             auto at = [&](int i) -> ItemStackInfo& {
                 return i < 9 ? inventory.hotbar[i] : inventory.main[i - 9];
             };
             std::swap(at(a), at(b));
-        }
-        act.typeId = ItemStackRequestActionsEntryTypeId::Swap;
-        act.legacyTypeId = static_cast<uint8_t>(ItemStackRequestActionsEntryTypeId::Swap);
-        r.requestId = nextStackRequestId;
-        nextStackRequestId -= 2;
-        r.actions.push_back(act);
-        r.cause = static_cast<ItemStackRequestCause>(-1);
-        Log("inventory", "swap request {} {} <-> {}", r.requestId, a, b);
-        p.requests.push_back(std::move(r));
-        return Send(p);
+            act.typeId = ItemStackRequestActionsEntryTypeId::Swap;
+            act.legacyTypeId = static_cast<uint8_t>(ItemStackRequestActionsEntryTypeId::Swap);
+            r.actions.push_back(act);
+            Log("inventory", "swap request {} {} <-> {}", r.requestId, a, b);
+            return true;
+        });
+        return true;
     }
 
     bool BedrockSession::DropInventorySlot(int slot, bool whole) {
