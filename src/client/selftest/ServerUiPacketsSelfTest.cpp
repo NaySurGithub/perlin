@@ -317,6 +317,47 @@ namespace perlin::selftest {
             dispatch({2, 0}, false);          // Empty entry list has nothing to validate.
         }
 
+        {
+            BedrockSession modal;
+            modal.BeginReplayMode("modal-form-busy", 0, kBedrockProtocol);
+            std::vector<std::vector<uint8_t>> replies;
+            modal.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id == proto::ModalFormResponsePacket::kId)
+                    replies.push_back(body);
+            });
+            const auto receive = [&](uint32_t id) {
+                proto::ModalFormRequestPacket request;
+                request.formId = id;
+                request.data = R"({"type":"form","title":"Ready","content":"","buttons":[]})";
+                modal.InjectIncoming(request.kId, net::Encode(request));
+            };
+            BedrockSession::ServerForm accepted;
+            receive(std::numeric_limits<uint32_t>::max());
+            t.Check(!modal.TakeServerForm(accepted) && replies ==
+                        std::vector<std::vector<uint8_t>>{{255, 255, 255, 255, 15, 0, 1, 1}},
+                    "a request before a world replies immediately with its unsigned ID and Busy");
+            replies.clear();
+            modal.BeginReplayMode("modal-form-busy", 7, kBedrockProtocol);
+            modal.SetModalFormUiBusy(true);
+            receive(8);
+            t.Check(!modal.TakeServerForm(accepted) && replies == std::vector<std::vector<uint8_t>>{{8, 0, 1, 1}},
+                    "a blocked UI responds Busy immediately without queuing the request");
+            replies.clear();
+            modal.SetModalFormUiBusy(false);
+            receive(9);
+            t.Check(modal.TakeServerForm(accepted) && accepted.id == 9 && replies.empty(),
+                    "an eligible world presents the request and waits for a user response");
+            receive(10);
+            proto::ServerSettingsResponsePacket settings;
+            settings.formId = 11;
+            settings.data = "settings";
+            modal.InjectIncoming(settings.kId, net::Encode(settings));
+            modal.SetModalFormUiBusy(true);
+            t.Check(modal.TakeServerForm(accepted) && accepted.id == 11 && !modal.TakeServerForm(accepted) &&
+                        replies == std::vector<std::vector<uint8_t>>{{10, 0, 1, 1}},
+                    "a newly blocked UI rejects the waiting modal without consuming server settings");
+        }
+
         proto::GuiDataPickItemPacket pick;
         pick.itemName = "first item";
         pick.itemEffects = "first effect";

@@ -176,6 +176,7 @@ namespace perlin {
             bool signEditor = false;
             std::string json;
             std::optional<uint32_t> serverRevision;
+            bool modalRequest = false;
         };
         struct BossBar {
             int64_t id = 0;
@@ -199,6 +200,7 @@ namespace perlin {
             std::string title, message;
         };
         bool TakeServerForm(ServerForm& out);
+        void SetModalFormUiBusy(bool busy);
         bool TakeDduiScreen(ui::DduiScreen& out);
         bool ReadDduiScreen(const ui::DduiScreen& screen, json::Value& out, uint64_t& revision) const;
         bool DduiScreenIsOpen(uint32_t id) const;
@@ -1105,6 +1107,7 @@ namespace perlin {
         std::atomic<int> controlsScheme{0};
         mutable std::mutex serverUiMutex;
         std::deque<ServerForm> pendingForms;
+        bool modalFormUiBusy = false;
         ui::DduiState dduiState;
         std::deque<ui::DduiScreen> pendingDdui;
         std::set<uint32_t> openDdui;
