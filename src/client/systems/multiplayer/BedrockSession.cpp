@@ -124,6 +124,8 @@ namespace perlin {
     using proto::SubchunkRequestPacket;
 
     namespace {
+        constexpr auto kRecentBlobLifetime = std::chrono::minutes(5);
+
         bool IsRequestMode(const LevelChunkPacket& p) {
             return p.highestSubchunkCount.has_value();
         }
@@ -886,6 +888,7 @@ namespace perlin {
         if (transferThread.joinable() && std::this_thread::get_id() != transferThreadId)
             transferThread.join();
         state = State::Disconnected;
+        ResetBlobRequests();
         if (net)
             net->Disconnect();
         compressEnabled = false;
@@ -1434,6 +1437,7 @@ namespace perlin {
                 net->Disconnect();
         }
         ResetWorldForDimension();
+        ResetBlobRequests();
         compressEnabled = false;
         cacheStatusSent = false;
         packsCompletedSent = false;
@@ -2525,6 +2529,13 @@ namespace perlin {
         return out;
     }
 
+    void BedrockSession::ResetBlobRequests() {
+        std::lock_guard lock(blobMutex);
+        requestedBlobs.clear();
+        blobRequestsTrimAt = {};
+        ++blobRequestEpoch;
+    }
+
     void BedrockSession::SendBlobStatus(const std::vector<uint64_t>& missing, const std::vector<uint64_t>& have) {
         constexpr size_t kMaxPerList = 0xFFF;
         size_t m = 0, h = 0;
@@ -2537,7 +2548,32 @@ namespace perlin {
                                have.begin() + static_cast<std::ptrdiff_t>(h + hn));
             m += mn;
             h += hn;
-            Send(status);
+            uint64_t epoch;
+            {
+                std::lock_guard lock(blobMutex);
+                epoch = blobRequestEpoch;
+                const auto now = SimClock::Now();
+                for (const uint64_t hash : status.missing) {
+                    auto& request = requestedBlobs[hash];
+                    if (request.answered && now - *request.answered >= kRecentBlobLifetime)
+                        request = {};
+                    ++request.sendsInFlight;
+                }
+            }
+            const bool sent = Send(status);
+            std::lock_guard lock(blobMutex);
+            if (epoch != blobRequestEpoch)
+                continue;
+            for (const uint64_t hash : status.missing) {
+                const auto it = requestedBlobs.find(hash);
+                if (it == requestedBlobs.end() || it->second.sendsInFlight == 0)
+                    continue;
+                auto& request = it->second;
+                --request.sendsInFlight;
+                request.announced |= sent;
+                if (!request.announced && !request.answered && request.sendsInFlight == 0)
+                    requestedBlobs.erase(it);
+            }
         }
     }
 
@@ -2564,16 +2600,39 @@ namespace perlin {
         const uint64_t generation = ReceivedChunkGeneration(netLevel);
         if (runtimeId == 0 || generation != netLevel.IngestGeneration())
             return;
-        if (std::ranges::any_of(pkt.blobs, [](const Blob& blob) {
-                return BlobCache::Hash(blob.payload) != blob.hash;
-            })) {
+        const bool digestsValid = std::ranges::all_of(pkt.blobs, [](const Blob& blob) {
+            return BlobCache::Hash(blob.payload) == blob.hash;
+        });
+        {
             std::lock_guard commitLock(chunkCommitMutex);
             if (generation != netLevel.IngestGeneration())
                 return;
-            lastError = "Chunk cache response did not match its blob IDs";
-            SetDisconnectInfo(static_cast<int>(proto::DisconnectFailReason::UnexpectedPacket), lastError, false);
-            state = State::Failed;
-            return;
+            std::lock_guard lock(blobMutex);
+            const auto now = SimClock::Now();
+            const auto expired = [&](const BlobRequestState& request) {
+                return request.answered && now - *request.answered >= kRecentBlobLifetime;
+            };
+            if (now >= blobRequestsTrimAt) {
+                std::erase_if(requestedBlobs, [&](const auto& request) { return expired(request.second); });
+                blobRequestsTrimAt = now + std::chrono::seconds(1);
+            }
+            const bool requested = std::ranges::all_of(pkt.blobs, [&](const Blob& blob) {
+                const auto request = requestedBlobs.find(blob.hash);
+                return request != requestedBlobs.end() && !expired(request->second) &&
+                       (request->second.announced || request->second.sendsInFlight != 0);
+            });
+            if (!requested || !digestsValid) {
+                lastError = requested ? "Chunk cache response did not match its blob IDs"
+                                      : "Unexpected chunk cache blob response";
+                SetDisconnectInfo(static_cast<int>(proto::DisconnectFailReason::UnexpectedPacket), lastError, false);
+                state = State::Failed;
+                return;
+            }
+            for (const Blob& blob : pkt.blobs) {
+                auto& answered = requestedBlobs.at(blob.hash).answered;
+                if (!answered)
+                    answered = now;
+            }
         }
         std::vector<BlobWait> ready;
         for (const Blob& blob : pkt.blobs)

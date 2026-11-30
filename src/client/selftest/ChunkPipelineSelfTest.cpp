@@ -2,6 +2,7 @@
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include "client/systems/multiplayer/BlobCache.hpp"
 #include "client/systems/multiplayer/CustomBlocks.hpp"
+#include "util/SimClock.hpp"
 #include "util/VarInt.hpp"
 #include "world/level/block/BlockPalette.hpp"
 #include "world/level/chunk/ChunkCodec.hpp"
@@ -430,6 +431,35 @@ namespace perlin::selftest {
                             rig.session.GetState() == BedrockSession::State::Failed && disconnect.happened &&
                             disconnect.reason == static_cast<int>(proto::DisconnectFailReason::UnexpectedPacket),
                         "a digest mismatch rejects the entire reply before publishing any chunk data");
+        }
+        {
+            SimClock::EnterVirtual();
+            Rig rig(check, kBedrockProtocol);
+            rig.Send(Column(1, 0));
+            const auto section = Subchunk(-4, 300);
+            rig.PendingSlot(1, -4, 0, BlobCache::Hash(section));
+            rig.Blob(section);
+            check.Check(rig.At(1, -4, 0) == Rig::Local(300),
+                        "a requested response with the correct digest can publish its section");
+            SimClock::Advance(299999.0);
+            rig.Blob(section);
+            check.Check(rig.session.GetState() == BedrockSession::State::InGame,
+                        "a late duplicate is accepted inside the native five-minute window");
+            SimClock::Advance(2.0);
+            rig.Blob(section);
+            check.Check(rig.session.GetState() == BedrockSession::State::Failed &&
+                            rig.session.GetDisconnectInfo().reason ==
+                                static_cast<int>(proto::DisconnectFailReason::UnexpectedPacket),
+                        "expired request state does not admit a further duplicate");
+            SimClock::ExitVirtual();
+        }
+        {
+            Rig rig(check, kBedrockProtocol);
+            rig.Blob(Subchunk(-4, 303));
+            check.Check(rig.session.GetState() == BedrockSession::State::Failed &&
+                            rig.session.GetDisconnectInfo().reason ==
+                                static_cast<int>(proto::DisconnectFailReason::UnexpectedPacket),
+                        "a valid hash for an unrequested blob does not admit its data");
         }
         for (const int protocol : {944, 2193, kBedrockProtocol}) {
             Rig rig(check, protocol);
