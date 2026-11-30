@@ -6,6 +6,7 @@
 #include "util/Log.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <iostream>
 
 namespace perlin {
@@ -156,13 +157,17 @@ namespace perlin {
         }
         std::lock_guard<std::mutex> lk(propertyMutex);
         propertySchemas[type->string] = std::move(defs);
+        for (const auto& [uid, overrides] : entityPropertyOverrides) {
+            entity::Entity target;
+            if (entities.FindUnique(uid, target) && target.type == type->string)
+                RefreshEntityPropertyOverridesLocked(target.runtimeId, uid, target.type);
+        }
     }
 
-    void BedrockSession::ApplyEntityProperties(uint64_t rid, const std::string& type,
+    void BedrockSession::ApplyEntityProperties(uint64_t rid, int64_t uid, const std::string& type,
                                                const EntityProperties& props) {
-        if (props.ints.empty() && props.floats.empty())
-            return;
-        std::lock_guard<std::mutex> lk(propertyMutex);
+        std::lock_guard lock(propertyMutex);
+        RefreshEntityPropertyOverridesLocked(rid, uid, type);
         const auto schema = propertySchemas.find(type);
         if (schema == propertySchemas.end())
             return;
@@ -178,6 +183,36 @@ namespace perlin {
         for (const EntityPropertiesFloatsEntry& f : props.floats)
             if (f.index < defs.size() && !defs[f.index].name.empty())
                 entities.SetProperty(rid, defs[f.index].name, f.value);
+    }
+
+    void BedrockSession::ResetEntityPropertyOverrides() {
+        std::lock_guard lock(propertyMutex);
+        entityPropertyOverrides.clear();
+        entities.ClearPropertyOverrides();
+    }
+
+    void BedrockSession::RefreshEntityPropertyOverridesLocked(uint64_t rid, int64_t uid, const std::string& type) {
+        const auto schema = propertySchemas.find(type);
+        const auto raw = entityPropertyOverrides.find(uid);
+        entity::Entity::PropertyOverrides overrides;
+        if (schema != propertySchemas.end() && raw != entityPropertyOverrides.end()) {
+            const auto& defs = schema->second;
+            for (const auto& [index, value] : raw->second) {
+                if (index >= defs.size() || defs[index].name.empty())
+                    continue;
+                const PropertyDef& def = defs[index];
+                if (const auto* i = std::get_if<int32_t>(&value)) {
+                    auto& property = overrides[def.name];
+                    property.value = static_cast<float>(*i);
+                    if (def.type == 3 && *i >= 0 && static_cast<size_t>(*i) < def.values.size())
+                        property.text = def.values[static_cast<size_t>(*i)];
+                } else {
+                    overrides.insert_or_assign(def.name,
+                                               entity::Entity::PropertyOverride{std::get<float>(value), {}});
+                }
+            }
+        }
+        entities.SetPropertyOverrides(rid, std::move(overrides));
     }
 
     namespace {
@@ -222,6 +257,45 @@ namespace perlin {
     void BedrockSession::RegisterWorldExtraHandlers() {
         On<SyncEntityPropertyPacket>(
             [this](const SyncEntityPropertyPacket& p) { ParsePropertySchema(p.nbt.bytes); });
+
+        On<PlayerUpdateEntityOverridesPacket>([this](const PlayerUpdateEntityOverridesPacket& p) {
+            if (state != State::InGame || !startGameSeen)
+                return;
+
+            std::lock_guard lock(propertyMutex);
+            switch (p.type) {
+            case PlayerUpdateEntityOverridesPacketType::ClearAll:
+                entityPropertyOverrides.erase(p.entityUniqueId);
+                break;
+            case PlayerUpdateEntityOverridesPacketType::Remove:
+                if (const auto target = entityPropertyOverrides.find(p.entityUniqueId);
+                    target != entityPropertyOverrides.end()) {
+                    target->second.erase(p.propertyIndex);
+                    if (target->second.empty())
+                        entityPropertyOverrides.erase(target);
+                }
+                break;
+            case PlayerUpdateEntityOverridesPacketType::SetInt: {
+                const auto* value = std::get_if<int32_t>(&p.value);
+                if (!value)
+                    return;
+                entityPropertyOverrides[p.entityUniqueId].insert_or_assign(p.propertyIndex, *value);
+                break;
+            }
+            case PlayerUpdateEntityOverridesPacketType::SetFloat: {
+                const auto* value = std::get_if<float>(&p.value);
+                if (!value || !std::isfinite(*value))
+                    return;
+                entityPropertyOverrides[p.entityUniqueId].insert_or_assign(p.propertyIndex, *value);
+                break;
+            }
+            default:
+                return;
+            }
+            entity::Entity target;
+            if (entities.FindUnique(p.entityUniqueId, target))
+                RefreshEntityPropertyOverridesLocked(target.runtimeId, target.uniqueId, target.type);
+        });
 
         On<BlockEntityDataPacket>([this](const BlockEntityDataPacket& p) {
             json::Value json;

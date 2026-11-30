@@ -230,6 +230,26 @@ int main() {
         t.TickInterpolation();
         CHECK(Get(t, 9).pos.y - before < 0.4);
     }
+    {
+        EntityTracker tracker;
+        const std::string name = "test:variant";
+        tracker.AddEntity(8, -42, "minecraft:pig", {0, 0, 0}, 0, 0, 0, 0, 1, 0, 0, 0);
+        tracker.SetProperty(8, name, 0);
+        tracker.SetPropertyText(8, name, "base");
+        tracker.SetPropertyOverrides(8, {{name, {1.0f, "alternate"}}});
+        const auto actors = tracker.Snapshot();
+        CHECK(actors.size() == 1 && actors.front().props.at(name) == 1.0f &&
+              actors.front().propText.at(name) == "alternate");
+
+        tracker.SetProperty(8, name, 2.0f);
+        tracker.SetPropertyText(8, name, "updated");
+        tracker.SetPropertyOverrides(8, {{name, {3.0f, {}}}});
+        Entity actor;
+        CHECK(tracker.FindUnique(-42, actor) && actor.props.at(name) == 3.0f && !actor.propText.contains(name));
+
+        tracker.ClearPropertyOverrides();
+        CHECK(tracker.Find(8, actor) && actor.props.at(name) == 2.0f && actor.propText.at(name) == "updated");
+    }
     std::printf("ActorLerp: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

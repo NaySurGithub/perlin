@@ -31,7 +31,7 @@ namespace perlin {
             }
             entities.SetMotion(p.runtimeId, {p.velocity.x, p.velocity.y, p.velocity.z});
             ApplyMetadata(entities, p.runtimeId, p.metadata);
-            ApplyEntityProperties(p.runtimeId, "minecraft:player", p.properties);
+            ApplyEntityProperties(p.runtimeId, p.uniqueId, "minecraft:player", p.properties);
             for (const auto& link : p.links)
                 ApplyEntityLink(link);
         });
@@ -56,7 +56,7 @@ namespace perlin {
                                MetaFlags(p.metadata), 1.0f, 0, 0, 0);
             entities.SetMotion(p.runtimeId, {p.velocity.x, p.velocity.y, p.velocity.z});
             ApplyMetadata(entities, p.runtimeId, p.metadata);
-            ApplyEntityProperties(p.runtimeId, p.entityType, p.properties);
+            ApplyEntityProperties(p.runtimeId, p.uniqueId, p.entityType, p.properties);
             for (const EntityAttributesEntry& a : p.attributes) {
                 entities.SetAttribute(p.runtimeId, a.name, a.min, a.value, a.max);
                 if (a.name == "minecraft:health")
@@ -234,7 +234,7 @@ namespace perlin {
             ApplyMetadata(entities, p.runtimeEntityId, p.metadata);
             entity::Entity target;
             if (entities.Find(p.runtimeEntityId, target))
-                ApplyEntityProperties(p.runtimeEntityId, target.type, p.properties);
+                ApplyEntityProperties(p.runtimeEntityId, target.uniqueId, target.type, p.properties);
         });
     }
 }
