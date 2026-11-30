@@ -205,7 +205,7 @@ namespace perlin::entity {
                        int color);
         void AddItem(uint64_t rid, int64_t uid, glm::dvec3 pos, const std::string& name, int count, int aux,
                      uint32_t blockRuntimeId, bool enchanted);
-        void Remove(int64_t uid);
+        bool Remove(int64_t uid);
         void RemoveRuntime(uint64_t rid);
         void Pickup(uint64_t rid, uint64_t collector);
         void SetViewer(uint64_t rid, glm::dvec3 feet);
