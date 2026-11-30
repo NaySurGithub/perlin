@@ -35,6 +35,20 @@ template <class P> static bool Decode(const std::vector<uint8_t>& body, P& packe
     return Read(stream, packet);
 }
 
+static void LessonProgress() {
+    const std::vector<uint8_t> completed{0x02, 0xd8, 0x04, 0x03, 'l', 'a', 'b'};
+    const std::vector<uint8_t> signedValues{0x81, 0x02, 0x21, 0x03, 'l', 'a', 'b'};
+    for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+        const net::context::ScopedSettings context({protocol, -1});
+        LessonProgressPacket packet;
+        CHECK(Decode(completed, packet) && packet.action == 1 && packet.score == 300 && packet.identifier == "lab");
+        CHECK(net::Encode(packet) == completed);
+        CHECK(Decode(signedValues, packet) && packet.action == -129 && packet.score == -17 &&
+              packet.identifier == "lab");
+        CHECK(net::Encode(packet) == signedValues);
+    }
+}
+
 static void GameTestRequest() {
     const std::vector<uint8_t> bytes{0x0e, 0x06, 0x02, 0x01, 0x03, 0x7f, 0x0c, 0x08, 10,
                                      't', 'e', 's', 't', ':', 'b', 'a', 's', 'i', 'c'};
@@ -175,6 +189,7 @@ static void SharedDefaultSwitch() {
 }
 
 int main() {
+    LessonProgress();
     GameTestRequest();
     UpdateBlockSynced();
     LegacyRequestSwitch();
