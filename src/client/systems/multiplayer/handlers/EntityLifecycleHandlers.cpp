@@ -114,9 +114,27 @@ namespace perlin {
 
         On<RemoveEntityPacket>([this](const RemoveEntityPacket& p) { entities.Remove(p.entityIdSelf); });
 
-        On<MoveEntityPacket>([this](const MoveEntityPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId == runtimeId)
+        const auto placeLocalActor = [this](float x, float y, float z, bool onGround) {
+            if (!pose.known || !SaneWorldPos(x, y, z))
                 return;
+            pose.x = x;
+            pose.y = y - kPlayerEyeHeight;
+            pose.z = z;
+            pose.onGround = onGround;
+            haveLastAuthPos = false;
+            ServerMotion motion;
+            motion.poseChanged = true;
+            motion.onGround = onGround;
+            QueueServerMotion(motion);
+            Log("move", "server actor placement pos=({},{},{}) afterAuthTick={}", x, y, z, LastAuthTick());
+        };
+        On<MoveEntityPacket>([this, placeLocalActor](const MoveEntityPacket& p) {
+            if (runtimeId != 0 && p.runtimeEntityId == runtimeId) {
+                constexpr uint8_t teleport = 1u << 1, forceLocal = 1u << 2;
+                if (p.flags & (teleport | forceLocal))
+                    placeLocalActor(p.position.x, p.position.y, p.position.z, (p.flags & 1u) != 0);
+                return;
+            }
             if (p.runtimeEntityId == predictedVehicleRuntime.load())
                 return;
             constexpr float kByte = 360.0f / 256.0f;
@@ -127,9 +145,13 @@ namespace perlin {
                                              : entity::EntityTracker::MoveKind::Lerp);
         });
 
-        On<MoveEntityDeltaPacket>([this](const MoveEntityDeltaPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId == runtimeId)
+        On<MoveEntityDeltaPacket>([this, placeLocalActor](const MoveEntityDeltaPacket& p) {
+            if (runtimeId != 0 && p.runtimeEntityId == runtimeId) {
+                if ((p.forceMove || p.forceMoveLocalEntity) && (p.x || p.y || p.z))
+                    placeLocalActor(p.x.value_or(pose.x), p.y.value_or(pose.y + kPlayerEyeHeight),
+                                    p.z.value_or(pose.z), p.onGround);
                 return;
+            }
             if (p.runtimeEntityId == predictedVehicleRuntime.load())
                 return;
             constexpr float kByte = 360.0f / 256.0f;

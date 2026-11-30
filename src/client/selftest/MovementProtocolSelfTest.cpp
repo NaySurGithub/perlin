@@ -534,6 +534,32 @@ namespace perlin::selftest {
         }
         {
             Rig rig;
+            proto::MoveEntityPacket absolute;
+            absolute.runtimeEntityId = 7;
+            absolute.position = {96967.5f, 117.62001f, 35.5f};
+            BedrockSession::ServerMotion motion;
+            Inject(rig.session, absolute);
+            t.Check(!rig.session.TakeServerMotion(motion), "ordinary actor updates do not control the local player");
+            absolute.flags = 5;
+            Inject(rig.session, absolute);
+            t.Check(rig.session.TakeServerMotion(motion) && motion.poseChanged && motion.onGround &&
+                        !motion.hasVelocity && !motion.teleport && motion.pos[0] == 96967.5f &&
+                        motion.pos[1] == absolute.position.y - kPlayerEyeHeight,
+                    "a server-forced local actor update places the player without changing velocity");
+            proto::MoveEntityDeltaPacket partial;
+            partial.runtimeEntityId = 7;
+            partial.forceMoveLocalEntity = true;
+            partial.z = 36.5f;
+            Inject(rig.session, partial);
+            t.Check(rig.session.TakeServerMotion(motion) && motion.pos[0] == 96967.5f &&
+                        motion.pos[1] == absolute.position.y - kPlayerEyeHeight && motion.pos[2] == 36.5f,
+                    "a partial forced update keeps the omitted coordinates");
+            t.Check(rig.session.SendMoveInput(rig.move) &&
+                        !Has(rig.attempts.back(), proto::InputData::HandledTeleport),
+                    "local actor placements do not acknowledge a MovePlayer teleport");
+        }
+        {
+            Rig rig;
             proto::CorrectPlayerMovePredictionPacket correction;
             correction.predictionType = proto::CorrectPlayerMovePredictionPacketPredictionType::Player;
             correction.position = {150000, 20000, -150000};

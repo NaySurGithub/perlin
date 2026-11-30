@@ -641,6 +641,12 @@ namespace perlin {
             }
         }
         if (motion.poseChanged && !handled) {
+            if (!motion.teleport && !motion.correction) {
+                state.hasBox = false;
+                state.onGround = motion.onGround;
+                state.horizontalCollision = state.horizontalCollisionX = state.horizontalCollisionZ = false;
+                state.verticalCollision = state.collision = false;
+            }
             state.x = motion.pos[0];
             state.y = motion.pos[1];
             state.z = motion.pos[2];
