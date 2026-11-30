@@ -21,7 +21,7 @@ namespace perlin {
     public:
         void Configure(const std::vector<std::string>& packDirs);
         bool Has(const std::string& identifier) const { return defs.find(identifier) != defs.end(); }
-        FogMedium Resolve(const std::vector<std::string>& stack, int medium) const;
+        std::optional<FogMedium> Resolve(const std::vector<std::string>& stack, int medium) const;
 
     private:
         std::string key;

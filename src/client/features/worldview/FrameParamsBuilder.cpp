@@ -142,20 +142,17 @@ namespace perlin::worldview {
                         hud->Reload();
                 }
             }
-            const std::vector<std::string> fogStack = session->Camera().FogStack();
-            if (!fogStack.empty()) {
-                const FogMedium m = fogDefs.Resolve(fogStack, fogInput.inLava       ? 2
-                                                              : fogInput.underwater ? 1
-                                                                                    : 0);
+            const int medium = fogInput.inLava ? 2 : fogInput.underwater ? 1 : 0;
+            if (const auto m = fogDefs.Resolve(session->Camera().FogStack(), medium)) {
                 const float distance = static_cast<float>(fogInput.renderDistanceChunks * 16);
-                if (m.start && m.end) {
-                    const float scale = m.relative ? distance : 1.0f;
-                    fog.environmentalStart = *m.start * scale;
-                    fog.environmentalEnd = std::max(*m.end * scale, fog.environmentalStart + 0.01f);
+                if (m->start && m->end) {
+                    const float scale = m->relative ? distance : 1.0f;
+                    fog.environmentalStart = *m->start * scale;
+                    fog.environmentalEnd = std::max(*m->end * scale, fog.environmentalStart + 0.01f);
                     fog.skyEnd = std::min(fog.skyEnd, std::max(fog.environmentalEnd, 1.0f));
                 }
-                if (m.color)
-                    fog.color = glm::vec4(*m.color, fog.color.w);
+                if (m->color)
+                    fog.color = glm::vec4(*m->color, fog.color.w);
             } else if (live &&
                        static_cast<Dimension>(std::clamp(live->DimensionId(), 0, 2)) == Dimension::Nether) {
                 const std::string bn = eyeBiome.starts_with("minecraft:") ? eyeBiome.substr(10) : eyeBiome;
