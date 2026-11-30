@@ -2906,6 +2906,8 @@ namespace perlin {
 
     void BedrockSession::SetDayCycle(bool running) {
         std::lock_guard<std::mutex> lk(timeMutex);
+        if (dayCycleRunning == running)
+            return;
         const auto now = SimClock::Now();
         if (timeTotal >= 0 && dayCycleRunning && !clockPaused && timeAt.time_since_epoch().count() != 0)
             timeTotal += std::chrono::duration_cast<std::chrono::milliseconds>(now - timeAt).count() / 50;
