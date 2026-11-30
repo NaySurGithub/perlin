@@ -287,15 +287,18 @@ namespace perlin {
         });
 
         On<SetEntityLinkPacket>([this](const SetEntityLinkPacket& p) {
-            const int64_t rider =
-                p.link.riderEntityId == 0 ? static_cast<int64_t>(uniqueId) : p.link.riderEntityId;
-            entities.SetVehicle(rider, p.link.type == 0 ? 0 : p.link.riddenEntityId);
-            if (rider == static_cast<int64_t>(uniqueId)) {
-                ridingUid = p.link.type == 0 ? 0 : p.link.riddenEntityId;
-                ridingDriver = p.link.type == 1;
-            }
-            Log("bedrock", "link rider={} vehicle={} type={}", rider, p.link.riddenEntityId,
-                int(p.link.type));
+            ApplyEntityLink(p.link);
         });
+    }
+
+    void BedrockSession::ApplyEntityLink(const proto::Link& link) {
+        const int64_t rider = link.riderEntityId == 0 ? static_cast<int64_t>(uniqueId) : link.riderEntityId;
+        const int64_t vehicle = link.type == 0 ? 0 : link.riddenEntityId;
+        entities.SetVehicle(rider, vehicle);
+        if (rider == static_cast<int64_t>(uniqueId)) {
+            ridingUid = vehicle;
+            ridingDriver = link.type == 1;
+        }
+        Log("bedrock", "link rider={} vehicle={} type={}", rider, link.riddenEntityId, int(link.type));
     }
 }

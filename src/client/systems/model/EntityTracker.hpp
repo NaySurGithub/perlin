@@ -248,6 +248,7 @@ namespace perlin::entity {
 
     private:
         void AttachSkinLocked(Entity& e);
+        void RemoveRuntimeLocked(uint64_t rid);
         struct PickupState {
             uint64_t collector = 0;
             double startMs = 0;

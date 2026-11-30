@@ -26,6 +26,63 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void AddPlayerSpawn() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("add-player", 0, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+
+        proto::AddPlayerPacket spawn;
+        spawn.runtimeId = 8;
+        spawn.uniqueId = 42;
+        spawn.uuid.bytes[0] = 1;
+        spawn.username = "Alex";
+        spawn.position = {2.5f, 65.0f, -3.0f};
+        spawn.velocity = {0.25f, 0.5f, -0.25f};
+        spawn.pitch = 25.0f;
+        spawn.yaw = 45.0f;
+        spawn.headYaw = 35.0f;
+        spawn.links.push_back(proto::Link{.riddenEntityId = 50, .riderEntityId = 42, .type = 1});
+        Inject(session, spawn);
+        entity::Entity actor;
+        Check(!session.Entities().Find(8, actor), "AddPlayer waits for a local player");
+
+        session.BeginReplayMode("add-player", 7, kBedrockProtocol);
+        session.Entities().AddEntity(9, 50, "minecraft:boat", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        Inject(session, spawn);
+        Check(session.Entities().FindUnique(42, actor) && actor.runtimeId == 8 && actor.isPlayer &&
+                  actor.name == "Alex" && actor.pos == glm::dvec3(2.5, 65, -3) &&
+                  actor.vel == glm::dvec3(0.25, 0.5, -0.25) && actor.pitch == 25 && actor.yaw == 45 &&
+                  actor.headYaw == 35 && actor.vehicleUid == 50,
+              "AddPlayer applies spawn position, motion, facing and vehicle link");
+
+        auto second = spawn;
+        second.runtimeId = 10;
+        second.uniqueId = 43;
+        second.uuid.bytes[0] = 2;
+        second.links.clear();
+        Inject(session, second);
+        Check(session.Entities().Find(8, actor) && session.Entities().Find(10, actor),
+              "AddPlayer keeps players with different unique IDs and UUIDs");
+
+        auto replacement = spawn;
+        replacement.runtimeId = 11;
+        replacement.uuid = second.uuid;
+        replacement.links.clear();
+        Inject(session, replacement);
+        Check(!session.Entities().Find(8, actor) && !session.Entities().Find(10, actor) &&
+                  !session.Entities().FindUnique(43, actor) && session.Entities().FindUnique(42, actor) &&
+                  actor.runtimeId == 11 && actor.vehicleUid == 0,
+              "AddPlayer retires prior actors identified by either unique ID or UUID");
+
+        replacement.runtimeId = 7;
+        Inject(session, replacement);
+        Check(!session.Entities().Find(7, actor) && session.Entities().Find(11, actor) && replies == 0,
+              "AddPlayer leaves the local actor alone and sends no reply");
+        session.SetSentTap({});
+    }
+
     void NetworkStackLatency() {
         using namespace perlin;
         constexpr uint32_t packetId = proto::NetworkStackLatencyPacket::kId;
@@ -524,6 +581,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    AddPlayerSpawn();
     {
         BedrockSession session;
         session.BeginReplayMode("change-mob-property", 7, kBedrockProtocol);

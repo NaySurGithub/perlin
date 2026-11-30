@@ -43,8 +43,17 @@ namespace perlin::entity {
                                   glm::dvec3 feetPos, float pitch, float yaw, float headYaw, uint64_t flags,
                                   const std::string& mainHand) {
         std::lock_guard lock(mutex);
+        if (const auto previous = byUnique.find(uid); previous != byUnique.end())
+            RemoveRuntimeLocked(previous->second);
+        if (!uuid.empty()) {
+            const auto previous = std::find_if(entities.begin(), entities.end(), [&](const auto& entry) {
+                return entry.second.isPlayer && entry.second.uuid == uuid;
+            });
+            if (previous != entities.end())
+                RemoveRuntimeLocked(previous->first);
+        }
+        RemoveRuntimeLocked(rid);
         Entity& e = entities[rid];
-        const bool fresh = e.runtimeId == 0;
         e.runtimeId = rid;
         e.uniqueId = uid;
         e.type = "minecraft:player";
@@ -59,15 +68,10 @@ namespace perlin::entity {
         e.prevPitch = e.pitch;
         e.prevYaw = e.yaw;
         e.prevHeadYaw = e.headYaw;
-        e.lerp.steps = 0;
-        e.hasQueued = false;
-        e.haveNet = false;
         e.flags = flags;
         e.mainHand = mainHand;
         e.isSelf = rid == selfRuntime && rid != 0;
-        ReviveLocked(e);
-        if (fresh)
-            e.moveSerial = 1;
+        e.moveSerial = 1;
         byUnique[uid] = rid;
         AttachSkinLocked(e);
     }
@@ -124,13 +128,20 @@ namespace perlin::entity {
 
     void EntityTracker::RemoveRuntime(uint64_t rid) {
         std::lock_guard lock(mutex);
+        RemoveRuntimeLocked(rid);
+    }
+
+    void EntityTracker::RemoveRuntimeLocked(uint64_t rid) {
         const auto it = entities.find(rid);
         if (it == entities.end())
             return;
-        byUnique.erase(it->second.uniqueId);
+        const auto indexed = byUnique.find(it->second.uniqueId);
+        if (indexed != byUnique.end() && indexed->second == rid)
+            byUnique.erase(indexed);
         entities.erase(it);
         deaths.erase(rid);
         corpses.erase(rid);
+        pickups.erase(rid);
     }
 
     void EntityTracker::Remove(int64_t uid) {
