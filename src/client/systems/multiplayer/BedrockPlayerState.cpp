@@ -533,7 +533,7 @@ namespace perlin {
     }
 
     bool BedrockSession::SelectHotbarSlot(int slot) {
-        if (slot < 0 || slot > 8)
+        if (runtimeId == 0 || slot < 0 || slot > 8)
             return false;
         MobEquipmentPacket p;
         {
