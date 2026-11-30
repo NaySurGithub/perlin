@@ -1429,10 +1429,13 @@ namespace perlin {
         std::unordered_map<uint64_t, BlobRequestState> requestedBlobs;
         std::chrono::steady_clock::time_point blobRequestsTrimAt{};
         uint64_t blobRequestEpoch = 0;
+        std::deque<uint64_t> queuedBlobMisses, queuedBlobHits;
+        std::chrono::steady_clock::time_point nextBlobStatusPoll{};
         void ResetBlobRequests();
         std::atomic<uint64_t> statBlobHit{0}, statBlobMiss{0};
         bool LoadBlobs(BlobWait& wait, std::vector<uint64_t>& missing, std::vector<uint64_t>& have);
-        void SendBlobStatus(const std::vector<uint64_t>& missing, const std::vector<uint64_t>& have);
+        void QueueBlobStatus(const std::vector<uint64_t>& missing, const std::vector<uint64_t>& have);
+        bool FlushBlobStatus(std::chrono::steady_clock::time_point now, bool reconstructingReplay = false);
         void HandleCachedColumn(const proto::LevelChunkPacket& packet, const ChunkLoadContext& context);
         void HandleCacheMiss(const proto::ClientCacheMissResponsePacket& packet);
         std::vector<uint8_t> JoinBlobs(BlobWait& wait);
