@@ -228,7 +228,8 @@ namespace perlin {
 
     void PackDownloader::Refill(Active& a, Result& r) {
         r.packId = a.packId;
-        while (a.requested < a.chunkCount && a.requested - a.next < kWindow)
+        // Received chunks waiting to be written no longer occupy request slots.
+        while (a.requested < a.chunkCount && a.requested - a.next < kWindow + a.held.size())
             r.chunks.push_back(a.requested++);
         if (!r.chunks.empty())
             r.step = Step::RequestChunk;
@@ -264,11 +265,12 @@ namespace perlin {
             return r;
         Active& a = it->second;
 
-        if (chunk.chunkIndex < a.next)
+        if (chunk.chunkIndex < a.next || chunk.chunkIndex >= a.requested)
             return r;
         if (chunk.chunkIndex != a.next) {
-            if (chunk.chunkIndex < a.chunkCount)
-                a.held.emplace(chunk.chunkIndex, chunk.payload);
+            if (!a.held.emplace(chunk.chunkIndex, chunk.payload).second)
+                return r;
+            receivedBytes += chunk.payload.size();
             Refill(a, r);
             return r;
         }
@@ -280,7 +282,6 @@ namespace perlin {
             if (held == a.held.end())
                 break;
             a.data.insert(a.data.end(), held->second.begin(), held->second.end());
-            receivedBytes += held->second.size();
             a.held.erase(held);
             a.next++;
         }
