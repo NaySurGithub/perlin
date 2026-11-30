@@ -135,7 +135,8 @@ namespace {
         entry.dy = static_cast<int8_t>(yOffset);
         entry.result = air ? proto::SubChunkEntryEntryResult::SuccessAllAir
                            : proto::SubChunkEntryEntryResult::Success;
-        entry.payload = payload;
+        if (!air)
+            entry.payload = payload;
         return entry;
     }
 
@@ -401,6 +402,54 @@ namespace {
         ChunkPipelineTestAccess::StopWorker(rig.session);
         check.Check(entered && returned && !ChunkPipelineTestAccess::InventoryOpen(rig.session),
                     "a worker-self world reader is cancelled observably without waiting or publishing partial UI");
+    }
+
+    void CheckSubchunkAdmission(selftest::Checker& check) {
+        using Height = proto::HeightMapDataType;
+        Rig rig(check, kBedrockProtocol);
+        rig.Send(Column(0, 0));
+        auto response = Reply(0, -4, 0, Subchunk(-4, 340));
+        auto& entry = response.entries.front();
+        entry.heightmapType = Height::HasData;
+        entry.renderHeightmapType = Height::AllCopied;
+        auto& rows = entry.heightmap.emplace();
+        for (auto& row : rows) {
+            row.assign(16, -1);
+            row.back() = 16;
+        }
+        rig.Send(response);
+        check.Check(rig.At(0, -64, 0) == Rig::Local(340) &&
+                        rig.session.GetState() == BedrockSession::State::InGame,
+                    "subchunk accepts height limits and a render map copied from the primary map");
+
+        response.entries.front().payload = Subchunk(-4, 341);
+        auto invalid = Entry(1, Subchunk(-3, 342));
+        invalid.renderHeightmapType = Height::AllCopied;
+        response.entries.push_back(std::move(invalid));
+        rig.Send(response);
+        check.Check(rig.At(0, -64, 0) == Rig::Local(340) && rig.At(0, -48, 0) == 0 &&
+                        rig.session.GetState() == BedrockSession::State::Failed &&
+                        rig.session.GetDisconnectInfo().reason == static_cast<int>(proto::DisconnectFailReason::BadPacket),
+                    "invalid mapped entry rejects the complete subchunk response before publishing terrain");
+
+        for (bool invalidHeight : {false, true}) {
+            Rig rejected(check, kBedrockProtocol);
+            auto badResponse = Reply(0, -4, 0, Subchunk(-4, 343));
+            auto& bad = badResponse.entries.front();
+            if (invalidHeight) {
+                bad.heightmapType = Height::HasData;
+                bad.heightmap = response.entries.front().heightmap;
+                (*bad.heightmap)[15][15] = 17;
+            } else {
+                bad.result = proto::SubChunkEntryEntryResult::SuccessAllAir;
+                bad.payload.emplace();
+            }
+            rejected.Send(badResponse);
+            check.Check(rejected.session.GetState() == BedrockSession::State::Failed &&
+                            rejected.session.GetDisconnectInfo().reason ==
+                                static_cast<int>(proto::DisconnectFailReason::BadPacket),
+                        "subchunk rejects out-of-range heights and explicit payloads on all-air entries");
+        }
     }
 
     void CheckBlobStatusCadence(selftest::Checker& check) {
@@ -778,6 +827,7 @@ namespace perlin::selftest {
         }
         CheckResetDuringDecode(check);
         CheckBarrierPrefixAndStop(check);
+        CheckSubchunkAdmission(check);
         CheckReentrantReaderCancellation(check);
         CheckBlobStatusCadence(check);
         palette.SetSequential(wasSequential);
