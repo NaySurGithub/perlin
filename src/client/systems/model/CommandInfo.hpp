@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -8,7 +9,7 @@ namespace perlin::ui {
         std::vector<std::string> values;
         bool target = false;
         bool optional = false;
-        std::string softEnum{};
+        std::optional<std::string> softEnum;
     };
     struct CommandInfo {
         std::string name, description;
