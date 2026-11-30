@@ -147,54 +147,74 @@ namespace perlin {
         TransactionUseItem u;
         const int32_t legacyId = NextLegacyItemUseId();
         const uint64_t worldAtUse = WorldSerial();
-        int selected = 0, address = 0;
-        bool offhand = false, immediate = false, consumes = false;
-        bool onCooldown = false;
-        uint64_t epoch = 0, slotRevision = 0, cooldownRevision = 0;
-        ItemV4 after;
-        std::vector<uint8_t> beforeBytes;
+        const int mode = GameType();
+        const bool creative = mode == 1 || (mode == 5 && World().worldGameMode == 1);
+        int selected = 0;
+        bool offhand = false, immediate = false, onCooldown = false;
+        int armorSlot = -1;
+        uint64_t epoch = 0, cooldownRevision = 0;
+        struct SlotChange {
+            int address;
+            uint64_t revision;
+            ItemV4 after;
+            std::vector<uint8_t> beforeBytes;
+        };
+        std::vector<SlotChange> changes;
         std::optional<itemcooldown::Definition> cooldown;
         std::string cooldownKey;
         {
             std::lock_guard lock(statusMutex);
             selected = std::clamp(inventory.selected, 0, 8);
             offhand = useOffhand;
-            address = offhand ? kInvOffhand : selected;
+            const int address = offhand ? kInvOffhand : selected;
             u.heldItem = InvRawLocked(address);
             onCooldown = ItemOnCooldownLocked(u.heldItem, itemcooldown::Type::Use);
             const auto name = itemNames.find(u.heldItem.networkId);
             immediate = !onCooldown && u.heldItem.count > 0 && u.heldItem.networkId != 0 &&
                         name != itemNames.end() &&
                         (name->second == "minecraft:ender_pearl" || name->second == "minecraft:wind_charge");
-            if (immediate) {
-                epoch = itemStateRevision;
-                slotRevision = itemSlotRevisions[address];
-                if (!net::EncodeChecked(u.heldItem, beforeBytes))
+
+            const auto recordChange = [&](int addr, WindowID window, ContainerSlotType container,
+                                          int slot, ItemV4 after, bool tagLegacy) {
+                const auto& before = InvRawLocked(addr);
+                std::vector<uint8_t> beforeBytes;
+                if (!net::EncodeChecked(before, beforeBytes))
                     return false;
-                after = u.heldItem;
-                consumes = !Instabuild();
-                if (consumes) {
-                    --after.count;
-                    if (after.count == 0) {
-                        after = ItemV4{};
-                    } else {
-                        after.hasStackId = true;
-                        after.stackId = legacyId;
-                        p.transaction.legacy.legacyRequestId = legacyId;
+                if (after.count != 0 && tagLegacy) {
+                    after.hasStackId = true;
+                    after.stackId = legacyId;
+                    p.transaction.legacy.legacyRequestId = legacyId;
+                    if (!p.transaction.legacy.legacyTransactions)
                         p.transaction.legacy.legacyTransactions.emplace();
-                        TransactionLegacyLegacyTransactionsEntry changed;
-                        changed.containerId = static_cast<uint8_t>(offhand ? ContainerSlotType::Offhand
-                                                                          : ContainerSlotType::Inventory);
-                        changed.changedSlots.push_back({static_cast<uint8_t>(offhand ? 0 : selected)});
-                        p.transaction.legacy.legacyTransactions->push_back(std::move(changed));
-                    }
-                    TransactionActionsEntry change;
-                    change.sourceType = TransactionActionsEntrySourceType::Container;
-                    change.windowId = static_cast<int8_t>(offhand ? 119 : 0);
-                    change.slot = static_cast<uint32_t>(offhand ? 0 : selected);
-                    change.oldItem = u.heldItem;
-                    change.newItem = after;
-                    p.transaction.actions.push_back(std::move(change));
+                    TransactionLegacyLegacyTransactionsEntry changed;
+                    changed.containerId = static_cast<uint8_t>(container);
+                    changed.changedSlots.push_back({static_cast<uint8_t>(slot)});
+                    p.transaction.legacy.legacyTransactions->push_back(std::move(changed));
+                }
+                TransactionActionsEntry action;
+                action.sourceType = TransactionActionsEntrySourceType::Container;
+                action.windowId = static_cast<int8_t>(window);
+                action.slot = static_cast<uint32_t>(slot);
+                action.oldItem = before;
+                action.newItem = after;
+                p.transaction.actions.push_back(std::move(action));
+                changes.push_back({addr, itemSlotRevisions[addr], std::move(after), std::move(beforeBytes)});
+                return true;
+            };
+            const auto recordHandChange = [&](ItemV4 after, bool tagLegacy) {
+                return recordChange(address, offhand ? WindowID::Offhand : WindowID::Inventory,
+                                    offhand ? ContainerSlotType::Offhand : ContainerSlotType::Inventory,
+                                    offhand ? 0 : selected, std::move(after), tagLegacy);
+            };
+            epoch = itemStateRevision;
+            if (immediate) {
+                auto after = u.heldItem;
+                if (!Instabuild()) {
+                    --after.count;
+                    if (after.count == 0)
+                        after = {};
+                    if (!recordHandChange(after, true))
+                        return false;
                 }
                 // Native use starts cooldown after consumption and only if the
                 // post-use item remains nonempty. Instabuild retains that item.
@@ -208,6 +228,15 @@ namespace perlin {
                             cooldownRevision = revision->second;
                     }
                 }
+            } else if (!onCooldown && (armorSlot = WearableSwapSlotLocked(address, creative)) >= 0) {
+                const int armorAddress = kInvArmor0 + armorSlot;
+                // The native wearable use writes the armor slot first, then
+                // returns the previous equipment to the selected hand.
+                const bool tagLegacy = !legacyInventory;
+                if (!recordChange(armorAddress, WindowID::Armor, ContainerSlotType::Armor, armorSlot,
+                                  u.heldItem, tagLegacy) ||
+                    !recordHandChange(InvRawLocked(armorAddress), tagLegacy))
+                    return false;
             }
         }
         u.actionType = TransactionUseItemActionType::ClickAir;
@@ -241,15 +270,19 @@ namespace perlin {
         p.transaction.transactionData = u;
         if (!Send(p))
             return false;
-        if (immediate) {
+        if (immediate || !changes.empty()) {
             std::lock_guard lock(statusMutex);
             if (epoch == itemStateRevision && worldAtUse == WorldSerial()) {
-                if (consumes && slotRevision == itemSlotRevisions[address]) {
-                    std::vector<uint8_t> currentBytes;
-                    if (net::EncodeChecked(InvRawLocked(address), currentBytes) && currentBytes == beforeBytes) {
-                        InvRawLocked(address) = after;
-                        InvInfoLocked(address) = ConvertItemStack(after);
-                        ++itemSlotRevisions[address];
+                const bool unchanged = std::ranges::all_of(changes, [&](const SlotChange& change) {
+                    std::vector<uint8_t> bytes;
+                    return change.revision == itemSlotRevisions[change.address] &&
+                           net::EncodeChecked(InvRawLocked(change.address), bytes) && bytes == change.beforeBytes;
+                });
+                if (unchanged) {
+                    for (auto& change : changes) {
+                        InvInfoLocked(change.address) = ConvertItemStack(change.after);
+                        InvRawLocked(change.address) = std::move(change.after);
+                        ++itemSlotRevisions[change.address];
                     }
                 }
                 const auto revision = itemCooldownRevisions.find(cooldownKey);
@@ -260,7 +293,7 @@ namespace perlin {
                 }
             }
         }
-        if (held && !onCooldown && !immediate)
+        if (held && !onCooldown && !immediate && armorSlot < 0)
             QueueInputFlag(InputFlag::StartUsingItem);
         return true;
     }

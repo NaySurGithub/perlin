@@ -12,6 +12,7 @@ namespace perlin {
         bool hasDamage = false;
         uint8_t damageTagType = 0;
         int damage = -1;
+        bool lockedInSlot = false;
         bool hasColor = false;
         int32_t color = 0;
         std::string customName;

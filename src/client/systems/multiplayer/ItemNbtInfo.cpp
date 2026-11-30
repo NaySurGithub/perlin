@@ -259,6 +259,8 @@ namespace perlin {
                         info.hasDamage = true;
                         info.damageTagType = t;
                         info.damage = r.I32();
+                    } else if (t == 1 && name == "minecraft:item_lock") {
+                        info.lockedInSlot = r.U8() == 1;
                     } else if (t == 3 && name == "customColor") {
                         info.color = r.I32();
                         info.hasColor = true;
