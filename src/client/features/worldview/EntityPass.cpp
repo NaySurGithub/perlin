@@ -156,6 +156,11 @@ namespace perlin::worldview {
                                      ? static_cast<int64_t>(static_cast<uint32_t>(hudState.armorItems[i].color) & 0xFFFFFFu)
                                      : -1;
         }
+        const auto& bodyArmor = hudState.bodyArmorItem;
+        self.armor[entity::Entity::kBodyArmorSlot] = bodyArmor.name;
+        self.armorColor[entity::Entity::kBodyArmorSlot] =
+            bodyArmor.hasColor ? static_cast<int64_t>(static_cast<uint32_t>(bodyArmor.color) & 0xFFFFFFu) : -1;
+        self.bodyArmorDamage = bodyArmor.damage;
         self.offHand = hudState.offhand.name;
         {
             const HandRenderer::RigState rig = handRenderer.Rig(0.0f);
