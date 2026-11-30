@@ -641,6 +641,7 @@ namespace perlin {
             haveWorldSpawn = false;
             cameraEffects.Reset();
             ResetScreenTextureAnimations();
+            ResetBlobRequests();
             ResetPlayerAbilities();
             ResetPlayerAttributes();
             chargedItemUseReset = false;
@@ -1419,6 +1420,15 @@ namespace perlin {
         uint64_t nextBlobWait = 0;
         std::unordered_map<uint64_t, BlobWait> blobWaits;
         std::unordered_map<uint64_t, std::vector<uint64_t>> blobWaiters;
+        struct BlobRequestState {
+            std::optional<std::chrono::steady_clock::time_point> answered;
+            size_t sendsInFlight = 0;
+            bool announced = false;
+        };
+        std::unordered_map<uint64_t, BlobRequestState> requestedBlobs;
+        std::chrono::steady_clock::time_point blobRequestsTrimAt{};
+        uint64_t blobRequestEpoch = 0;
+        void ResetBlobRequests();
         std::atomic<uint64_t> statBlobHit{0}, statBlobMiss{0};
         bool LoadBlobs(BlobWait& wait, std::vector<uint64_t>& missing, std::vector<uint64_t>& have);
         void SendBlobStatus(const std::vector<uint64_t>& missing, const std::vector<uint64_t>& have);
