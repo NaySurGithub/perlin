@@ -1019,6 +1019,8 @@ namespace perlin {
         });
 
         On<CraftingDataPacket>([this](const CraftingDataPacket& p) {
+            if (runtimeId == 0)
+                return;
             const auto ingredient = [](const RecipeIngredient& in) {
                 RecipeIngredientInfo r;
                 if (in.type == RecipeIngredientType::Valid &&

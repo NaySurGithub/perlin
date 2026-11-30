@@ -167,14 +167,18 @@ namespace perlin {
         return out;
     }
 
-    void PackDownloader::MountAll() {
+    void PackDownloader::MountStack(const std::vector<proto::ResourcePackIdVersionsEntry>& stack) {
         const ServerPacks::Batch batch;
         std::vector<ServerPacks::PackRef> refs;
-        for (const Offered& o : offeredPacks) {
-            const auto path = std::filesystem::path(directory) / o.fileName;
+        for (const auto& entry : stack) {
+            const std::string fileName = SafeName(str::Lower(entry.uuid) + "_" + entry.version) + ".zip";
+            const auto pack = std::ranges::find(offeredPacks, fileName, &Offered::fileName);
+            if (pack == offeredPacks.end())
+                continue;
+            const auto path = std::filesystem::path(directory) / pack->fileName;
             std::error_code ec;
-            if (std::filesystem::exists(path, ec))
-                refs.push_back({path.string(), o.uuid, o.key});
+            if (std::filesystem::is_regular_file(path, ec))
+                refs.push_back({path.string(), pack->uuid, pack->key});
         }
         ServerPacks::Instance().Replace(refs);
     }

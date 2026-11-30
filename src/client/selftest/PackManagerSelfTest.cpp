@@ -3,6 +3,7 @@
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/TestEnvironment.hpp"
+#include "client/systems/multiplayer/BedrockSession.hpp"
 #include "util/Paths.hpp"
 
 #include <miniz.h>
@@ -139,6 +140,51 @@ namespace perlin::selftest {
             t.Check(!selftest::G().serverPacks.HasServerPacks(), "leaving clears mounted server packs");
             t.Check(r.hudState.health != 5, "leaving resets the hud state");
             t.Check(!r.levelRenderer, "leaving without a renderer does not recreate a level renderer");
+        }
+        {
+            const std::string cache = paths::DataDir() + "/server-stack-cache";
+            auto& serverPacks = selftest::G().serverPacks;
+            serverPacks.Clear();
+            serverPacks.SetRoot(paths::DataDir() + "/server-stack-extracted");
+            const auto pinned = serverPacks.Directories();
+            BedrockSession session;
+            session.BeginReplayMode("resource-pack-stack", 0, kBedrockProtocol);
+            session.SetPackDirectory(cache);
+            proto::ResourcePacksInfoPacket offers;
+            std::vector<std::string> uuids;
+            for (uint8_t index : {uint8_t{1}, uint8_t{2}, uint8_t{3}}) {
+                proto::TexturePackInfosEntry pack;
+                pack.uuid.bytes[0] = index;
+                pack.version = "1.0.0";
+                uuids.push_back(PackDownloader::UuidString(pack.uuid));
+                const auto zip = MakeZip(cache + "/" + uuids.back() + "_1.0.0.zip");
+                pack.size = std::filesystem::file_size(zip);
+                offers.texturePacks.push_back(std::move(pack));
+            }
+            session.InjectIncoming(offers.kId, net::Encode(offers));
+            t.Equal(serverPacks.Directories(), pinned, "the download offer does not choose mounted packs");
+
+            std::vector<uint32_t> replies;
+            bool mountedBeforeReply = false;
+            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>&) {
+                replies.push_back(id);
+                if (id == proto::ResourcePackClientResponsePacket::kId)
+                    mountedBeforeReply = serverPacks.Directories().size() == pinned.size() + 2;
+            });
+            proto::ResourcePackStackPacket stack;
+            stack.resourcePacks = {{uuids[1], "1.0.0", ""}, {uuids[0], "1.0.0", ""},
+                                   {uuids[2], "2.0.0", ""}};
+            session.InjectIncoming(stack.kId, net::Encode(stack));
+            const auto mounted = serverPacks.Directories();
+            t.Check(mounted.size() == pinned.size() + 2 && mounted[pinned.size()].contains(uuids[1]) &&
+                        mounted.back().contains(uuids[0]),
+                    "only the selected UUIDs and versions mount, in packet order");
+            t.Check(mountedBeforeReply && replies == std::vector<uint32_t>{
+                        proto::ResourcePackClientResponsePacket::kId, proto::ClientCacheStatusPacket::kId},
+                    "the selected stack mounts before the completion and cache-status replies");
+            session.InjectIncoming(stack.kId, net::Encode(stack));
+            t.Equal(replies.size(), size_t{2}, "duplicate stack does not repeat the replies");
+            serverPacks.Clear();
         }
         {
             Rig r;
