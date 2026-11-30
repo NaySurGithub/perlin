@@ -49,19 +49,30 @@ namespace perlin {
         });
 
         On<AddEntityPacket>([this](const AddEntityPacket& p) {
-            if (runtimeId != 0 && p.runtimeId == runtimeId)
+            if (runtimeId == 0 || p.runtimeId == runtimeId || p.entityType.empty())
                 return;
-            entities.AddEntity(p.runtimeId, p.uniqueId, p.entityType,
-                               {p.position.x, p.position.y, p.position.z}, p.pitch, p.yaw, p.headYaw,
+            glm::dvec3 position{p.position.x, p.position.y, p.position.z};
+            glm::dvec3 velocity{p.velocity.x, p.velocity.y, p.velocity.z};
+            float yaw = p.yaw, headYaw = p.headYaw;
+            if (p.passengerOfBlock) {
+                const auto& seat = *p.passengerOfBlock;
+                position = glm::dvec3(seat.blockPosition.x, seat.blockPosition.y, seat.blockPosition.z) +
+                           glm::dvec3(seat.offset.x, seat.offset.y, seat.offset.z);
+                velocity = glm::dvec3(0.0);
+                yaw = headYaw = seat.rotation;
+            }
+            entities.AddEntity(p.runtimeId, p.uniqueId, p.entityType, position, p.pitch, yaw, headYaw,
                                MetaFlags(p.metadata), 1.0f, 0, 0, 0);
-            entities.SetMotion(p.runtimeId, {p.velocity.x, p.velocity.y, p.velocity.z});
+            entities.SetMotion(p.runtimeId, velocity);
             ApplyMetadata(entities, p.runtimeId, p.metadata);
-            ApplyEntityProperties(p.runtimeId, p.uniqueId, p.entityType, p.properties);
+            ApplyEntityProperties(p.runtimeId, p.entityType, p.properties);
             for (const EntityAttributesEntry& a : p.attributes) {
                 entities.SetAttribute(p.runtimeId, a.name, a.min, a.value, a.max);
                 if (a.name == "minecraft:health")
                     entities.SetHealth(p.runtimeId, a.value);
             }
+            for (const auto& link : p.links)
+                ApplyEntityLink(link);
         });
 
         On<VoxelShapesPacket>([](const VoxelShapesPacket& p) {
