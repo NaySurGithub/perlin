@@ -53,6 +53,22 @@ static void GameTestRequest() {
     }
 }
 
+static void UpdateBlockSynced() {
+    const std::vector<uint8_t> bytes{5,    0,    12,   0xac, 2,    2,    1,    0xfd, 0x80,
+                                     0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 1,    2};
+    for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+        const net::context::ScopedSettings context({protocol, -1});
+        UpdateBlockSyncedPacket packet;
+        net::ReadStream input(bytes.data(), bytes.size());
+        CHECK(Read(input, packet) && input.remaining() == 0);
+        CHECK(packet.position.x == -3 && packet.position.y == 0 && packet.position.z == 6);
+        CHECK(packet.blockRuntimeId == 300 && packet.flags == 2 && packet.layer == 1);
+        CHECK(packet.entityUniqueId == UINT64_C(0x800000000000007d));
+        CHECK(packet.transitionType == UpdateBlockSyncedPacketTransitionType::Destroy);
+        CHECK(net::Encode(packet) == bytes);
+    }
+}
+
 static void LegacyRequestSwitch() {
     using Legacy = proto944::TransactionLegacy;
     Legacy value;
@@ -160,6 +176,7 @@ static void SharedDefaultSwitch() {
 
 int main() {
     GameTestRequest();
+    UpdateBlockSynced();
     LegacyRequestSwitch();
     SharedDefaultSwitch();
     {
