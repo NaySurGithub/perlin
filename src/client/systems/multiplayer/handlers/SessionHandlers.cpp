@@ -177,12 +177,8 @@ namespace perlin {
                 SendResourcePackResponse(PackStatus::HaveAllPacks);
             } else {
                 packsExpected = wanted.size();
-                proto::ResourcePackClientResponsePacket ask;
-                ask.responseStatus = PackStatus::SendPacks;
-                ask.responseStatusName = "downloading";
-                ask.resourcepackids = wanted;
                 Log("bedrock", "asking the server for {} resource pack(s)", wanted.size());
-                Send(ask);
+                SendResourcePackResponse(PackStatus::SendPacks, std::move(wanted));
             }
         });
 
