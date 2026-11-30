@@ -957,6 +957,8 @@ int HandlerDispatch() {
         session.BeginReplayMode("new-spawn-position", 7, kBedrockProtocol);
         Check(!session.HaveWorldSpawn(), "a new world clears its previous compass target");
     }
+    {
+        BedrockSession session;
         session.BeginReplayMode("actor-pick", 7, kBedrockProtocol);
         session.SelectHotbarSlot(3);
         std::vector<std::vector<uint8_t>> requests;
@@ -973,8 +975,6 @@ int HandlerDispatch() {
                       {0xe0, 0xac, 0x68, 0x24, 0xdf, 0x9b, 0x57, 0x13, 9, 1}},
               "actor pick writes the unique ID, nine max slots and the requested data flag");
     }
-    {
-        BedrockSession session;
     for (int protocol : {944, 2193, kBedrockProtocol}) {
         using C = proto::ContainerSlotType;
         InventoryRig rig(protocol);
@@ -1600,6 +1600,8 @@ int HandlerDispatch() {
                   info.message == (hidden ? "" : disconnect.message) && replies == 0,
               "server disconnect preserves its reason and the message allowed by the packet");
     }
+    {
+        BedrockSession session;
         session.BeginReplayMode("pack-data-info", 0, kBedrockProtocol);
         std::vector<std::vector<uint8_t>> requests;
         session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
@@ -1628,8 +1630,6 @@ int HandlerDispatch() {
         Check(requests.size() == 3, "duplicate pack data-info does not restart a running download");
     }
 
-    {
-        BedrockSession session;
     if (failures == 0)
         std::puts("handler_dispatch_test: ok");
     return failures == 0 ? 0 : 1;
