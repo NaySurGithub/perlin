@@ -251,6 +251,7 @@ namespace perlin {
 
         struct VehicleCorrection {
             uint64_t tick = 0;
+            uint64_t vehicleRuntimeId = 0;
             float pos[3] = {0, 0, 0};
             float delta[3] = {0, 0, 0};
             float rotation[2] = {0, 0};
@@ -522,6 +523,7 @@ namespace perlin {
             return deathCause;
         }
         void SetPose(float x, float y, float z, float yaw, float pitch);
+        void SetCorrectedPose(float x, float y, float z, float yaw, bool onGround);
         bool HaveBlockPos() const { return haveBlockPos; }
         bool GetWorldTime(int64_t& outDay, int& outTicksOfDay) const;
         bool GetWorldTicks(double& outTicks) const;
