@@ -1,6 +1,7 @@
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/ui/ChatLog.hpp"
 #include <limits>
 
 namespace perlin::selftest {
@@ -920,6 +921,59 @@ namespace perlin::selftest {
                         sent == std::vector<uint32_t>{proto::CommandRequestPacket::kId},
                     "a player command uses CommandRequest instead of the internal game test packet");
             retail.SetSentTap({});
+        }
+
+        {
+            BedrockSession catalog;
+            catalog.BeginReplayMode("available-commands-aliases", 7, kBedrockProtocol);
+            unsigned replies = 0;
+            catalog.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+            proto::AvailableCommandsPacket packet;
+            packet.enumValues = {"inspect", "item", "items", "brick", "planks"};
+            packet.enums.emplace_back().values = {0, 1, 2};
+            packet.enums.emplace_back().values = {3, 4};
+            packet.enums.emplace_back().values = {1};
+            auto& command = packet.commandData.emplace_back();
+            command.name = "scan";
+            command.alias = 0;
+            command.permissionLevel = "Any";
+            auto& scanParameter = command.overloads.emplace_back().parameters.emplace_back();
+            using EnumType = proto::AvailableCommandsPacketCommandDataEntryOverloadsEntryParametersEntryEnumType;
+            scanParameter.enumType = EnumType::Enum;
+            scanParameter.valueType = static_cast<decltype(scanParameter.valueType)>(1);
+            auto& second = packet.commandData.emplace_back();
+            second.name = "open";
+            second.alias = 2;
+            second.permissionLevel = "Any";
+            second.overloads.emplace_back().parameters.emplace_back().parameterName = "location";
+            auto& canonical = packet.commandData.emplace_back();
+            canonical.name = "items";
+            canonical.alias = -1;
+            canonical.permissionLevel = "Any";
+            canonical.overloads.emplace_back().parameters.emplace_back().parameterName = "count";
+            catalog.InjectIncoming(packet.kId, net::Encode(packet));
+
+            ui::ChatLog chat;
+            chat.SetCommands(catalog.Commands());
+            ui::HudState hud;
+            chat.Open("/ins", 0);
+            chat.Fill(hud, 0, 0);
+            t.Check(hud.chatSuggestions == std::vector<std::string>{"inspect"},
+                    "the available-command alias appears in command name suggestions");
+            chat.Open("/inspect b", 0);
+            chat.Fill(hud, 0, 0);
+            t.Check(hud.chatSuggestions == std::vector<std::string>{"brick"} &&
+                        !hud.chatColors.empty() && hud.chatColors.back() != 'c',
+                    "an alias resolves to the canonical parameters and highlighting");
+            chat.Open("/item ", 0);
+            chat.Fill(hud, 0, 0);
+            t.Check(hud.chatSuggestions.empty() && hud.chatHint == "<location>",
+                    "the latest advertised association wins for duplicate aliases");
+            chat.Open("/items ", 0);
+            chat.Fill(hud, 0, 0);
+            t.Check(hud.chatSuggestions.empty() && hud.chatHint == "<count>" && replies == 0,
+                    "a canonical command name takes precedence over an alias and sends no reply");
+            catalog.SetSentTap({});
         }
 
         return t.Finish();

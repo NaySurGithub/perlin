@@ -1,6 +1,10 @@
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
 #include "util/SimClock.hpp"
 
+#include <string_view>
+#include <unordered_map>
+#include <unordered_set>
+
 namespace perlin {
     using namespace proto;
     using namespace handlers;
@@ -209,6 +213,8 @@ namespace perlin {
             using VT = AvailableCommandsPacketCommandDataEntryOverloadsEntryParametersEntryValueType;
             std::vector<ui::CommandInfo> list;
             list.reserve(p.commandData.size());
+            std::unordered_set<std::string_view> canonicalNames;
+            std::unordered_map<std::string_view, size_t> aliases;
             for (const auto& c : p.commandData) {
                 ui::CommandInfo info;
                 info.name = c.name;
@@ -241,7 +247,18 @@ namespace perlin {
                     }
                     info.overloads.push_back(std::move(params));
                 }
+                canonicalNames.insert(c.name);
+                if (c.alias >= 0 && static_cast<size_t>(c.alias) < p.enums.size()) {
+                    for (const uint32_t value : p.enums[c.alias].values) {
+                        if (value < p.enumValues.size())
+                            aliases.insert_or_assign(p.enumValues[value], list.size());
+                    }
+                }
                 list.push_back(std::move(info));
+            }
+            for (const auto& [name, index] : aliases) {
+                if (!canonicalNames.contains(name))
+                    list[index].aliases.emplace_back(name);
             }
             std::lock_guard lock(commandMutex);
             commands = std::move(list);

@@ -428,6 +428,12 @@ namespace perlin::ui {
             return colon != std::string::npos &&
                    candidateLower.compare(colon + 1, prefixLower.size(), prefixLower) == 0;
         }
+
+        bool MatchesCommandName(const CommandInfo& command, const std::string& name) {
+            return str::Lower(command.name) == name ||
+                   std::ranges::any_of(command.aliases,
+                                       [&](const std::string& alias) { return str::Lower(alias) == name; });
+        }
     }
 
     void ChatLog::Recompute() {
@@ -446,9 +452,14 @@ namespace perlin::ui {
         const std::string prefix = str::Lower(input.substr(ws, caret - ws));
         std::vector<std::string> found;
         if (ws == 1) {
-            for (const CommandInfo& c : commands)
+            for (const CommandInfo& c : commands) {
                 if (Matches(str::Lower(c.name), prefix))
                     found.push_back(c.name);
+                for (const std::string& alias : c.aliases) {
+                    if (Matches(str::Lower(alias), prefix))
+                        found.push_back(alias);
+                }
+            }
         } else {
             std::vector<std::string> tokens;
             {
@@ -469,7 +480,7 @@ namespace perlin::ui {
             const std::string name = str::Lower(tokens[0]);
             std::set<std::string> seen;
             for (const CommandInfo& c : commands) {
-                if (str::Lower(c.name) != name)
+                if (!MatchesCommandName(c, name))
                     continue;
                 for (const auto& overload : c.overloads) {
                     if (argIndex >= overload.size())
@@ -682,7 +693,7 @@ namespace perlin::ui {
             size_t maxArgs = 0;
             bool known = commands.empty();
             for (const CommandInfo& ci : commands)
-                if (str::Lower(ci.name) == name) {
+                if (MatchesCommandName(ci, name)) {
                     known = true;
                     for (const auto& o : ci.overloads)
                         maxArgs = std::max(maxArgs, o.size());
