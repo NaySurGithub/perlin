@@ -1818,12 +1818,13 @@ int HandlerDispatch() {
               "non-finite correction velocity cannot poison local prediction state");
         correction.delta.y = -0.0784f;
         Inject(session, correction);
-        Check(session.GetPose().x == 4 && session.CorrectionCount() == 1 &&
+        Check(session.GetPose().x == 1 && session.CorrectionCount() == 1 &&
                   session.TakeServerMotion(motion) && motion.correction && motion.tick == 12 &&
-                  motion.velocity[1] == -0.0784f,
-              "finite player correction still updates pose and queues velocity replay");
+                  motion.pos[0] == 4 && motion.velocity[1] == -0.0784f,
+              "finite player correction queues position and velocity for tick replay");
 
         correction.predictionType = perlin::proto::CorrectPlayerMovePredictionPacketPredictionType::Vehicle;
+        session.SetPredictedVehicle(8);
         correction.rotation = {0, 90};
         correction.angularVelocity = std::numeric_limits<float>::infinity();
         Inject(session, correction);

@@ -1834,7 +1834,7 @@ namespace perlin {
     }
 
     void BedrockSession::QueueServerMotion(ServerMotion motion) {
-        if (motion.poseChanged) {
+        if (motion.poseChanged && !motion.correction) {
             motion.pos[0] = pose.x;
             motion.pos[1] = pose.y;
             motion.pos[2] = pose.z;
@@ -1993,6 +1993,12 @@ namespace perlin {
         pose.pitch = pitch;
         pose.headYaw = yaw;
         pose.known = true;
+    }
+
+    void BedrockSession::SetCorrectedPose(float x, float y, float z, float yaw, bool onGround) {
+        SetPose(x, y, z, yaw, pose.pitch);
+        pose.onGround = onGround;
+        haveLastAuthPos = false;
     }
 
     void BedrockSession::RequestRespawn() {

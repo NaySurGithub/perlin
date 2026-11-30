@@ -552,6 +552,14 @@ namespace perlin::selftest {
         }
         {
             Rig rig;
+            int replies = 0;
+            rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            LocalPlayer player;
+            physics::State initial;
+            initial.x = 0;
+            initial.y = 64;
+            MovementProtocolTestAccess::Place(player, initial);
+
             proto::CorrectPlayerMovePredictionPacket correction;
             correction.predictionType = proto::CorrectPlayerMovePredictionPacketPredictionType::Player;
             correction.position = {150000, 20000, -150000};
@@ -563,26 +571,59 @@ namespace perlin::selftest {
                     "tick zero is ineligible for player prediction correction");
             correction.tick = 1;
             Inject(rig.session, correction);
-            t.Check(rig.session.GetPose().x == 150000 && rig.session.CorrectionCount() == 1 &&
-                        rig.session.TakeServerMotion(motion) && motion.correction &&
-                        motion.pos[1] == 20000 - kPlayerEyeHeight && motion.velocity[2] == 0.5f,
-                    "nonzero distant player corrections retain the existing replay/fallback path");
+            const bool withoutHistory = rig.session.TakeServerMotion(motion);
+            t.Check(withoutHistory && motion.correction && motion.pos[1] == 20000 - kPlayerEyeHeight &&
+                        motion.velocity[2] == 0.5f && rig.session.GetPose().x == 0,
+                    "decoding a correction preserves its coordinates without repositioning the player");
+            if (withoutHistory)
+                MovementProtocolTestAccess::ApplyCorrection(player, rig.session, motion);
+            t.Check(player.State().x == 0 && rig.session.GetPose().x == 0,
+                    "a correction before prediction starts leaves both positions unchanged");
+
+            MovementProtocolTestAccess::AttributeFrame(player, rig.session, 2, {}, 0);
+            Inject(rig.session, correction);
+            if (rig.session.TakeServerMotion(motion))
+                MovementProtocolTestAccess::ApplyCorrection(player, rig.session, motion);
+            t.Check(player.State().x == 0 && rig.session.GetPose().x == 0 &&
+                        player.PredictionHistorySize() == 1,
+                    "expired corrections preserve player position and newer history");
+
+            correction.tick = 2;
+            Inject(rig.session, correction);
+            if (rig.session.TakeServerMotion(motion))
+                MovementProtocolTestAccess::ApplyCorrection(player, rig.session, motion);
+            t.Check(player.State().x == 150000 && player.State().z == -150000 &&
+                        player.State().vz == 0.5f && rig.session.GetPose().x == 150000,
+                    "a correction for a retained tick updates the movement simulation and public pose");
             correction.position.x = movement::kPositionLimit;
             Inject(rig.session, correction);
-            t.Check(rig.session.CorrectionCount() == 1 && !rig.session.TakeServerMotion(motion),
+            t.Check(!rig.session.TakeServerMotion(motion),
                     "player corrections respect Perlin's finite simulation envelope");
+
             correction.predictionType = proto::CorrectPlayerMovePredictionPacketPredictionType::Vehicle;
             correction.position.x = -150000;
+            BedrockSession::VehicleCorrection vehicle;
+            Inject(rig.session, correction);
+            t.Check(!rig.session.TakeVehicleCorrection(vehicle), "vehicle correction requires an active prediction");
+            rig.session.SetPredictedVehicle(42);
             correction.tick = 0;
             Inject(rig.session, correction);
-            BedrockSession::VehicleCorrection vehicle;
             t.Check(!rig.session.TakeVehicleCorrection(vehicle),
                     "tick zero is also ineligible for vehicle prediction correction");
             correction.tick = 2;
             Inject(rig.session, correction);
-            t.Check(rig.session.TakeVehicleCorrection(vehicle) && vehicle.pos[0] == -150000 &&
-                        vehicle.pos[1] == 20000,
-                    "vehicle correction keeps its own position convention at distant coordinates");
+            t.Check(rig.session.TakeVehicleCorrection(vehicle) && vehicle.vehicleRuntimeId == 42 &&
+                        vehicle.pos[0] == -150000 && vehicle.pos[1] == 20000,
+                    "vehicle correction retains the predicted actor and its unshifted position");
+            Inject(rig.session, correction);
+            rig.session.SetPredictedVehicle(43);
+            MovementProtocolTestAccess::VehiclePrediction(player, 43, correction.tick);
+            t.Check(MovementProtocolTestAccess::ApplyVehicleCorrections(player, rig.session) == 0,
+                    "a correction queued for the previous vehicle cannot move the current vehicle");
+            Inject(rig.session, correction);
+            t.Check(MovementProtocolTestAccess::ApplyVehicleCorrections(player, rig.session) == -150000,
+                    "a correction for the current vehicle reaches its retained tick");
+            t.Check(replies == 0, "receiving and applying corrections sends no immediate packet");
         }
         {
             Rig rig(2193);
