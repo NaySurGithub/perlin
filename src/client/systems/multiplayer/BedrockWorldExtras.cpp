@@ -1363,6 +1363,8 @@ namespace perlin {
     }
 
     void BedrockSession::RegisterIgnoredHandlers() {
+        // The Education lesson recipient is disabled in the retail client.
+        On<LessonProgressPacket>([](const LessonProgressPacket&) {});
         // Kept for the mod host (the Perlin mod channel); only "perlin:" messages, and a bounded
         // number, so a server flooding them costs nothing.
         On<ScriptMessagePacket>([this](const ScriptMessagePacket& p) {
