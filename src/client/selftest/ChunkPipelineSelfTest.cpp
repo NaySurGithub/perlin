@@ -584,6 +584,11 @@ namespace perlin::selftest {
             proto::UpdateBlockSyncedPacket synced;
             synced.position = {97, 0, 0};
             synced.blockRuntimeId = 126;
+            synced.entityUniqueId = UINT64_C(0x800000000000007d);
+            synced.transitionType = proto::UpdateBlockSyncedPacketTransitionType::Destroy;
+            rig.Send(synced);
+            synced.layer = 1;
+            synced.blockRuntimeId = 129;
             rig.Send(synced);
             proto::UpdateSubchunkBlocksPacket edits;
             edits.x = 6;
@@ -595,12 +600,13 @@ namespace perlin::selftest {
             edits.blocks.push_back(cell);
             rig.Send(edits);
             rig.Send(SignUpdate(96, 0, 0, "cell-current"));
-            check.Check(ChunkPipelineTestAccess::Changes(rig.session, 6, 0) == std::pair<size_t, size_t>{6, 1},
+            check.Check(ChunkPipelineTestAccess::Changes(rig.session, 6, 0) == std::pair<size_t, size_t>{7, 1},
                         "pending edits coalesce repeated cells while keeping block and liquid layers separate");
             rig.Blob(deferred);
             check.Check(rig.At(6, 0, 0) == Rig::Local(122) &&
                             rig.session.NetLevel().GetLiquid(96, 0, 0) == Rig::Local(124) &&
                             rig.session.NetLevel().GetBlock(97, 0, 0) == Rig::Local(126) &&
+                            rig.session.NetLevel().GetLiquid(97, 0, 0) == Rig::Local(129) &&
                             rig.session.NetLevel().GetBlock(98, 0, 0) == Rig::Local(128) &&
                             rig.session.NetLevel().GetLiquid(98, 0, 0) == Rig::Local(127),
                         "all three authoritative block-update packets survive a delayed section base");
