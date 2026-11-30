@@ -1,5 +1,6 @@
 #include "client/selftest/Check.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
+#include "util/SimClock.hpp"
 
 #include <cmath>
 #include <map>
@@ -384,6 +385,44 @@ namespace perlin::selftest {
                         !camera.FindSpline("test:path") && camera.ControlScheme() == -1 &&
                         !camera.TakeControlPitchReset(),
                     "starting a new replay session clears prior-server camera state and registries");
+        }
+        {
+            SimClock::EnterVirtual();
+            Rig rig(t, kBedrockProtocol);
+            proto::CameraShakePacket shake;
+            shake.action = proto::CameraShakePacketAction::Add;
+            shake.type = 0;
+            shake.intensity = 0.5f;
+            shake.duration = 2.0f;
+            BedrockSession beforePlayer;
+            beforePlayer.InjectIncoming(shake.kId, rig.Body(shake));
+            t.Check(!beforePlayer.Camera().Shaking(), "camera shakes require the local player");
+            rig.Inject(shake);
+            shake.type = 1;
+            shake.duration = 1.0f;
+            rig.Inject(shake);
+            shake.duration = 0.0f;
+            rig.Inject(shake);
+            rig.Tick();
+            const glm::mat4 combined = rig.session.Camera().ShakeMatrix();
+            t.Check(combined[0][0] != 1.0f && glm::vec3(combined[3]) != glm::vec3(0.0f),
+                    "independent positional and rotational shakes both reach the view");
+            SimClock::Advance(1000);
+            rig.Tick();
+            t.Check(rig.session.Camera().Shaking(), "the short rotational shake does not end the positional shake");
+            SimClock::Advance(1000);
+            rig.Tick();
+            t.Check(!rig.session.Camera().Shaking() && rig.session.Camera().ShakeMatrix() == glm::mat4(1.0f),
+                    "the last expiry clears the camera effect");
+            shake.duration = 2.0f;
+            rig.Inject(shake);
+            shake.type = 0;
+            rig.Inject(shake);
+            shake.action = proto::CameraShakePacketAction::Stop;
+            rig.Inject(shake);
+            t.Check(!rig.session.Camera().Shaking() && rig.replies == 0,
+                    "Stop clears both shake channels and no camera-shake packet sends a reply");
+            SimClock::ExitVirtual();
         }
         {
             BedrockSession beforePlayer;
