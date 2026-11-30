@@ -143,11 +143,15 @@ namespace perlin {
         });
 
         On<SetEntityMotionPacket>([this](const SetEntityMotionPacket& p) {
-            if (runtimeId == 0 || p.runtimeEntityId != runtimeId)
+            if (state != State::InGame || runtimeId == 0)
                 return;
             if (!std::isfinite(p.velocity.x) || !std::isfinite(p.velocity.y) ||
                 !std::isfinite(p.velocity.z))
                 return;
+            if (p.runtimeEntityId != runtimeId) {
+                entities.SetMotion(p.runtimeEntityId, {p.velocity.x, p.velocity.y, p.velocity.z});
+                return;
+            }
             ServerMotion motion;
             motion.hasVelocity = true;
             motion.stampedVelocity = p.tick != 0;

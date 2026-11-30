@@ -87,10 +87,6 @@ namespace perlin {
             entities.SetMotion(p.runtimeEntityId, {p.velocity.x, p.velocity.y, p.velocity.z});
             ApplyMetadata(entities, p.runtimeEntityId, p.metadata);
         });
-        On<SetEntityMotionPacket>([this](const SetEntityMotionPacket& p) {
-            entities.SetMotion(p.runtimeEntityId, {p.velocity.x, p.velocity.y, p.velocity.z});
-        });
-
         On<TakeItemEntityPacket>([this](const TakeItemEntityPacket& p) {
             if (runtimeId == 0)
                 return;

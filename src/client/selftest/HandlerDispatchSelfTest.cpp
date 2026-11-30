@@ -713,6 +713,47 @@ namespace {
         }
     }
 
+    void SetActorMotionRouting() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("actor-motion-early", 0, kBedrockProtocol);
+        session.Entities().AddEntity(8, 18, "minecraft:pig", {}, 0, 0, 0, 0, 1.0f, 0, 0, 0);
+        proto::SetEntityMotionPacket motion;
+        motion.runtimeEntityId = 8;
+        motion.velocity = {1, 2, 3};
+        motion.tick = 23;
+        Inject(session, motion);
+        entity::Entity tracked;
+        Check(session.Entities().Find(8, tracked) && tracked.vel == glm::dvec3(0),
+              "inbound motion waits for an active local world");
+
+        session.BeginReplayMode("actor-motion", 7, kBedrockProtocol);
+        unsigned replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.Entities().AddEntity(8, 18, "minecraft:pig", {}, 0, 0, 0, 0, 1.0f, 0, 0, 0);
+        Inject(session, motion);
+        BedrockSession::ServerMotion local;
+        Check(session.Entities().Find(8, tracked) && tracked.vel == glm::dvec3(1, 2, 3) &&
+                  !session.TakeServerMotion(local),
+              "remote motion changes the matching actor directly without touching local player history");
+        motion.velocity.x = std::numeric_limits<float>::infinity();
+        Inject(session, motion);
+        Check(session.Entities().Find(8, tracked) && tracked.vel == glm::dvec3(1, 2, 3),
+              "a non-finite remote vector leaves the last actor velocity intact");
+        motion.runtimeEntityId = 7;
+        motion.velocity = {1, 2, 3};
+        Inject(session, motion);
+        Check(session.TakeServerMotion(local) && local.stampedVelocity && local.tick == 23,
+              "local prediction receives the stamped motion with the original server tick");
+        motion.tick = 0;
+        Inject(session, motion);
+        Check(session.TakeServerMotion(local) && local.hasVelocity && !local.stampedVelocity &&
+                  local.velocity[0] == 1 && local.velocity[1] == 2 && local.velocity[2] == 3,
+              "a zero tick routes to local immediate motion without entering prediction history");
+        Check(replies == 0, "SetActorMotion sends no acknowledgement");
+        session.SetSentTap({});
+    }
+
     struct InventoryRig {
         perlin::BedrockSession session;
         std::vector<perlin::proto::ItemStackRequest> requests;
@@ -806,6 +847,7 @@ int HandlerDispatch() {
     AddPlayerSpawn();
     RemoveActorRiders();
     MoveActorDelta();
+    SetActorMotionRouting();
     {
         BedrockSession session;
         session.BeginReplayMode("change-mob-property", 7, kBedrockProtocol);
