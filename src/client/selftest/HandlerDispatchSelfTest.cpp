@@ -115,6 +115,54 @@ namespace {
         }
     }
 
+    void AddItemEntitySpawn() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("add-item-entity", 0, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        proto::ItemRegistryPacket registry;
+        proto::ItemstatesEntry star;
+        star.name = "minecraft:nether_star";
+        star.runtimeId = 21;
+        registry.itemstates.push_back(star);
+        Inject(session, registry);
+
+        proto::AddItemEntityPacket spawn;
+        spawn.entityIdSelf = 42;
+        spawn.runtimeEntityId = 8;
+        spawn.item.networkId = 21;
+        spawn.item.count = 2;
+        spawn.position = {2.5f, 65, -3.0f};
+        spawn.velocity = {0.25f, 0.5f, -0.25f};
+        proto::MetadataDictionaryEntry scale;
+        scale.key = proto::MetadataDictionaryEntryKey::Scale;
+        scale.type = proto::MetadataDictionaryEntryType::Float;
+        scale.value.emplace<4>().emplace<4>(1.5f);
+        spawn.metadata = {scale};
+        Inject(session, spawn);
+        entity::Entity actor;
+        Check(!session.Entities().Find(8, actor), "AddItemEntity waits for a local player");
+
+        session.BeginReplayMode("add-item-entity", 7, kBedrockProtocol);
+        Inject(session, registry);
+        Inject(session, spawn);
+        Check(session.Entities().FindUnique(42, actor) && actor.runtimeId == 8 && actor.isItem &&
+                  actor.itemName == "minecraft:nether_star" && actor.itemCount == 2 && actor.itemEnchanted &&
+                  actor.pos == glm::dvec3(2.5, 65, -3) && actor.vel == glm::dvec3(0.25, 0.5, -0.25) &&
+                  actor.scale == 1.5f,
+              "AddItemEntity installs the item stack appearance, position, velocity and actor metadata");
+
+        spawn.runtimeEntityId = 9;
+        spawn.item.count = 1;
+        spawn.metadata.clear();
+        Inject(session, spawn);
+        Check(!session.Entities().Find(8, actor) && session.Entities().FindUnique(42, actor) &&
+                  actor.runtimeId == 9 && actor.itemCount == 1 && actor.scale == 1.0f && replies == 0,
+              "AddItemEntity retires the previous unique actor and sends no reply");
+        session.SetSentTap({});
+    }
+
     void MotionPredictionHints() {
         using namespace perlin;
         BedrockSession session;
@@ -553,6 +601,7 @@ int HandlerDispatch() {
         session.SetSentTap({});
     }
     NetworkStackLatency();
+    AddItemEntitySpawn();
     {
         BedrockSession session;
         int replies = 0;
