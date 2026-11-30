@@ -641,6 +641,7 @@ namespace perlin {
             ResetEntityPropertyOverrides();
             haveWorldSpawn = false;
             cameraEffects.Reset();
+            hiddenHud = 0;
             ResetScreenTextureAnimations();
             ResetBlobRequests();
             ResetPlayerAbilities();
