@@ -1,4 +1,5 @@
 #include "client/selftest/Check.hpp"
+#include "client/selftest/MovementProtocolFixtures.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include <limits>
@@ -14,6 +15,72 @@ namespace perlin::selftest {
         const auto inject = [&]<class P>(const P& packet) {
             session.InjectIncoming(P::kId, net::Encode(packet));
         };
+
+        {
+            BedrockSession boss;
+            boss.BeginReplayMode("boss-event", 7, kBedrockProtocol);
+            std::vector<proto::BossEventPacket> responses;
+            boss.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id != proto::BossEventPacket::kId)
+                    return;
+                proto::BossEventPacket packet;
+                net::ReadStream stream(body.data(), body.size());
+                if (proto::Read(stream, packet) && stream.remaining() == 0)
+                    responses.push_back(std::move(packet));
+            });
+            const auto deliver = [&]<class P>(const P& packet) {
+                boss.InjectIncoming(P::kId, net::Encode(packet));
+            };
+            proto::AddEntityPacket dragon;
+            dragon.runtimeId = 8;
+            dragon.uniqueId = -18;
+            dragon.entityType = "minecraft:ender_dragon";
+            deliver(dragon);
+            proto::BossEventPacket show;
+            show.targetEntityId = dragon.uniqueId;
+            show.title = "Ender Dragon";
+            show.filteredTitle = "Dragon";
+            show.progress = 0.5f;
+            show.color = proto::BossEventPacketColor::Purple;
+            show.overlay = proto::BossEventPacketOverlay::Notched10;
+            deliver(show);
+            t.Check(boss.BossBars().empty() && responses.empty(), "a boss bar waits for world loading to finish");
+            MovementProtocolTestAccess::Initialize(boss);
+            show.targetEntityId = static_cast<int64_t>(dragon.runtimeId);
+            deliver(show);
+            t.Check(boss.BossBars().empty() && responses.empty(), "a boss bar addresses the actor's unique ID");
+            show.targetEntityId = dragon.uniqueId;
+            deliver(show);
+            const auto bars = boss.BossBars();
+            t.Check(bars.size() == 1 && bars.front().progress == 0.5f && responses.size() == 1,
+                    "showing an active boss creates one bar and registers the player");
+            if (!responses.empty()) {
+                const auto& reply = responses.front();
+                t.Check(reply.type == proto::BossEventPacketType::RegisterPlayer &&
+                            reply.targetEntityId == dragon.uniqueId && reply.title == show.title &&
+                            reply.filteredTitle == show.filteredTitle && reply.progress == 0.0f &&
+                            reply.color == proto::BossEventPacketColor::Blue &&
+                            reply.overlay == proto::BossEventPacketOverlay::Progress,
+                        "the register message copies the title and uses the native default style fields");
+            }
+            deliver(show);
+            auto update = show;
+            update.type = proto::BossEventPacketType::SetBarProgress;
+            update.progress = 0.25f;
+            deliver(update);
+            const auto updated = boss.BossBars();
+            t.Check(updated.size() == 1 && updated.front().progress == 0.25f && responses.size() == 1,
+                    "repeated shows and progress updates do not register the player again");
+            update.type = proto::BossEventPacketType::HideBar;
+            deliver(update);
+            deliver(update);
+            t.Check(boss.BossBars().empty() && responses.size() == 2 &&
+                        responses.back().type == proto::BossEventPacketType::UnregisterPlayer &&
+                        responses.back().targetEntityId == dragon.uniqueId && responses.back().title.empty() &&
+                        responses.back().filteredTitle.empty(),
+                    "hiding the bar sends one unregister with the original boss ID and empty title");
+            boss.SetSentTap({});
+        }
 
         {
             BedrockSession locator;
