@@ -23,6 +23,10 @@ namespace perlin {
         static void SetFlying(LocalPlayer& player, bool flying) { player.flying = flying; }
         static void ResetPlayerState(BedrockSession& session) { session.ResetPlayerState(); }
         static void SetAuthTick(BedrockSession& session, uint64_t tick) { session.authTick = tick; }
+        static const ClientIdentity& RakHandshakeIdentity(BedrockSession& session) {
+            session.usedRak = true;
+            return *session.identity;
+        }
         static void SettleColumn(BedrockSession& session, int x, int z) {
             std::lock_guard lock(session.reqMutex);
             session.seenColumns.insert({x, z});
