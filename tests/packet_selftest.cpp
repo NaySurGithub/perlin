@@ -409,6 +409,18 @@ int main() {
               (*out.blockAction)[0].position.y == 64);
         net::context::SetProtocol(0);
     }
+    for (const int version : {944, 975, 1001, 2168, 2193, 2225}) {
+        net::context::SetProtocol(version);
+        const std::vector<uint8_t> hide{3, 0, 6, 24, 0};
+        const std::vector<uint8_t> reset{3, 0, 6, 24, 2};
+        SetHudPacket packet;
+        CHECK((Decode(hide, packet) &&
+               packet.elements == std::vector<Element>{Element::PaperDoll, Element::TouchControls,
+                                                       Element::ItemTextPopup} &&
+               packet.visibility == SetHudPacketVisibility::Hide && net::Encode(packet) == hide));
+        CHECK(Decode(reset, packet) && packet.visibility == SetHudPacketVisibility::Reset &&
+              net::Encode(packet) == reset);
+    }
     for (const int version : {0, 944, 975, 1001, 2168, 2193}) {
 
         net::context::SetProtocol(version);
