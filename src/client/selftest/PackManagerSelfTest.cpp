@@ -1,5 +1,6 @@
 #include "client/features/packs/PackManager.hpp"
 #include "client/selftest/Check.hpp"
+#include "client/systems/multiplayer/BlobCache.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/TestEnvironment.hpp"
@@ -165,9 +166,12 @@ namespace perlin::selftest {
             t.Equal(serverPacks.Directories(), pinned, "the download offer does not choose mounted packs");
 
             std::vector<uint32_t> replies;
+            std::vector<std::vector<uint8_t>> cacheStatus;
             bool mountedBeforeReply = false;
-            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>&) {
+            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
                 replies.push_back(id);
+                if (id == proto::ClientCacheStatusPacket::kId)
+                    cacheStatus.push_back(bytes);
                 if (id == proto::ResourcePackClientResponsePacket::kId)
                     mountedBeforeReply = serverPacks.Directories().size() == pinned.size() + 2;
             });
@@ -179,11 +183,18 @@ namespace perlin::selftest {
             t.Check(mounted.size() == pinned.size() + 2 && mounted[pinned.size()].contains(uuids[1]) &&
                         mounted.back().contains(uuids[0]),
                     "only the selected UUIDs and versions mount, in packet order");
-            t.Check(mountedBeforeReply && replies == std::vector<uint32_t>{
-                        proto::ResourcePackClientResponsePacket::kId, proto::ClientCacheStatusPacket::kId},
-                    "the selected stack mounts before the completion and cache-status replies");
+            t.Check(mountedBeforeReply && replies == std::vector<uint32_t>{proto::ResourcePackClientResponsePacket::kId},
+                    "the selected stack mounts before completion without sending cache status");
             session.InjectIncoming(stack.kId, net::Encode(stack));
-            t.Equal(replies.size(), size_t{2}, "duplicate stack does not repeat the replies");
+            session.InjectIncoming(proto::ResourcePacksReadyForValidationPacket::kId, {});
+            session.InjectIncoming(proto::ClientCacheStatusPacket::kId, {1});
+            t.Check(replies.size() == 1 && cacheStatus.empty(),
+                    "pack validation, a duplicate stack and an incoming cache status do not advertise cache support");
+            session.InjectIncoming(proto::PlayStatusPacket::kId, {0, 0, 0, 0});
+            session.InjectIncoming(proto::PlayStatusPacket::kId, {0, 0, 0, 0});
+            const uint8_t enabled = BlobCache::Instance().Usable() ? 1 : 0;
+            t.Check(cacheStatus == std::vector<std::vector<uint8_t>>{{enabled}} && replies.size() == 2,
+                    "login success advertises cache availability once as a single boolean byte");
             serverPacks.Clear();
         }
         {

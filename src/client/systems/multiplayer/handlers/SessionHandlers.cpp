@@ -263,10 +263,6 @@ namespace perlin {
                 SendResourcePackResponse(PackStatus::Completed);
                 packsCompletedSent = true;
             }
-            if (!cacheStatusSent) {
-                SendClientCacheStatus();
-                cacheStatusSent = true;
-            }
         });
 
         On<ResourcePacksReadyForValidationPacket>([this](const ResourcePacksReadyForValidationPacket&) {
@@ -274,10 +270,6 @@ namespace perlin {
             if (!packsCompletedSent) {
                 SendResourcePackResponse(PackStatus::Completed);
                 packsCompletedSent = true;
-            }
-            if (!cacheStatusSent) {
-                SendClientCacheStatus();
-                cacheStatusSent = true;
             }
         });
 
