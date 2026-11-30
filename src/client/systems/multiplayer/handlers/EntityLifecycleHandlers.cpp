@@ -65,7 +65,7 @@ namespace perlin {
                                MetaFlags(p.metadata), 1.0f, 0, 0, 0);
             entities.SetMotion(p.runtimeId, velocity);
             ApplyMetadata(entities, p.runtimeId, p.metadata);
-            ApplyEntityProperties(p.runtimeId, p.entityType, p.properties);
+            ApplyEntityProperties(p.runtimeId, p.uniqueId, p.entityType, p.properties);
             for (const EntityAttributesEntry& a : p.attributes) {
                 entities.SetAttribute(p.runtimeId, a.name, a.min, a.value, a.max);
                 if (a.name == "minecraft:health")
