@@ -74,7 +74,7 @@ void stageMain()
     if (S_WAVING > 0.001 && foliage > 0.5)
         position += vvWave(a_position, foliage, a_texcoord0);
     vec3 relative = position - u_camera.xyz;
-    gl_Position = mul(u_mvp, vec4(position, 1.0));
+    gl_Position = mul(u_terrainClipFromRelative, vec4(relative, 1.0));
     v_foliage = foliage;
 
     v_fog = vec2(length(relative), max(length(relative.xz), abs(relative.y)));
