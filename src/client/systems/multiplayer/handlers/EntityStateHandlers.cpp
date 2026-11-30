@@ -248,6 +248,13 @@ namespace perlin {
         });
 
         On<SpawnParticleEffectPacket>([this](const SpawnParticleEffectPacket& p) {
+            if (runtimeId == 0 || p.dimension != DimensionId())
+                return;
+            if (p.entityId != -1 && (uniqueId == 0 || p.entityId != uniqueId)) {
+                entity::Entity actor;
+                if (!entities.FindUnique(p.entityId, actor))
+                    return;
+            }
             ParticleEvent pe;
             pe.name = p.particleName;
             if (p.molangVariables)

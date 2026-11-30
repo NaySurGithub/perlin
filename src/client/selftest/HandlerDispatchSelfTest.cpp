@@ -551,6 +551,38 @@ int HandlerDispatch() {
         session.SetSentTap({});
     }
     NetworkStackLatency();
+    {
+        BedrockSession session;
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::SpawnParticleEffectPacket particle;
+        particle.entityId = -1;
+        particle.particleName = "minecraft:basic_flame_particle";
+        particle.position = {1, 64, 3};
+        particle.molangVariables = "{\"variable.alpha\":1}";
+        Inject(session, particle);
+        Check(session.TakeParticles().empty(), "particle effects require an active world");
+
+        session.BeginReplayMode("particle-effect", 7, kBedrockProtocol);
+        particle.dimension = 1;
+        Inject(session, particle);
+        Check(session.TakeParticles().empty(), "particle effects in a different dimension do not render");
+        particle.dimension = 0;
+        particle.entityId = 9;
+        Inject(session, particle);
+        Check(session.TakeParticles().empty(), "actor effects require the named actor's unique ID");
+
+        session.Entities().AddEntity(99, 9, "minecraft:pig", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        Inject(session, particle);
+        particle.entityId = -1;
+        Inject(session, particle);
+        const auto accepted = session.TakeParticles();
+        Check(accepted.size() == 2 && accepted.front().name == particle.particleName &&
+                  accepted.front().molang == *particle.molangVariables && accepted.back().x == 1 &&
+                  accepted.back().y == 64 && accepted.back().z == 3 && replies == 0,
+              "a valid actor or unattached effect is queued with its payload and no reply");
+    }
+
     NetworkSettingsCompression();
     MotionPredictionHints();
     OnScreenTextureAnimation();
@@ -642,32 +674,45 @@ int HandlerDispatch() {
     PlayerAttributeLifecycle();
     {
         BedrockSession session;
-        session.BeginReplayMode("pack-data-info", 0, kBedrockProtocol);
-        std::vector<std::vector<uint8_t>> requests;
-        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
-            if (id == proto::ResourcePackChunkRequestPacket::kId)
-                requests.push_back(body);
-        });
-        proto::TexturePackInfosEntry pack;
-        pack.uuid.bytes[0] = 28;
-        pack.version = "2.3.1";
-        pack.size = 5;
-        proto::ResourcePacksInfoPacket offered;
-        offered.texturePacks = {pack};
-        Inject(session, offered);
-        proto::ResourcePackDataInfoPacket info;
-        info.packId = PackDownloader::UuidString(pack.uuid) + "_" + pack.version;
-        info.maxChunkSize = 2;
-        info.chunkCount = 1;
-        info.size = pack.size;
-        Inject(session, info);
-        Check(requests == std::vector{
-                              net::Encode(proto::ResourcePackChunkRequestPacket{.packId = info.packId, .chunkIndex = 0}),
-                              net::Encode(proto::ResourcePackChunkRequestPacket{.packId = info.packId, .chunkIndex = 1}),
-                              net::Encode(proto::ResourcePackChunkRequestPacket{.packId = info.packId, .chunkIndex = 2})},
-              "ResourcePackDataInfo uses total bytes and maximum chunk size for the request range");
-        Inject(session, info);
-        Check(requests.size() == 3, "duplicate pack data-info does not restart a running download");
+        session.BeginReplayMode("game-rules", 0, kBedrockProtocol);
+        proto::GameRulesChangedPacket rules;
+        proto::GameRuleI32 daylight;
+        daylight.name = "DoDayLightCycle";
+        daylight.type = proto::GameRuleI32Type::Bool;
+        daylight.value = false;
+        rules.rules = {daylight};
+        Inject(session, rules);
+        Check(!session.World().rules.contains("dodaylightcycle"),
+              "GameRulesChanged ignores an update before the world exists");
+
+        session.BeginReplayMode("game-rules", 7, kBedrockProtocol);
+        SimClock::EnterVirtual();
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.currentTick = 800;
+        Inject(session, start);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        SimClock::Advance(25);
+        rules.rules[0].value = true;
+        Inject(session, rules);
+        double ticks = 0;
+        Check(session.GetWorldTicks(ticks) && ticks == 800.5,
+              "an unchanged daylight rule preserves the clock fraction");
+
+        SimClock::Advance(25);
+        rules.rules[0].value = false;
+        Inject(session, rules);
+        SimClock::Advance(100);
+        Check(session.World().rules.at("dodaylightcycle") == 0 &&
+                  session.GetWorldTicks(ticks) && ticks == 801,
+              "GameRulesChanged applies case-insensitive daylight updates and pauses the clock");
+        rules.rules[0].value = true;
+        Inject(session, rules);
+        SimClock::Advance(100);
+        Check(session.GetWorldTicks(ticks) && ticks == 803 && replies == 0,
+              "GameRulesChanged resumes the clock and produces no acknowledgement");
+        SimClock::ExitVirtual();
     }
 
     {
@@ -1037,10 +1082,17 @@ int HandlerDispatch() {
     }
     {
         perlin::BedrockSession session;
+        session.BeginReplayMode("item-pickup", 80, perlin::kBedrockProtocol);
         session.Entities().AddItem(7, 70, {1, 2, 3}, "minecraft:stone", 1, 0, 0, false);
         perlin::proto::TakeItemEntityPacket take;
         take.runtimeEntityId = 7;
         take.target = 99;
+        Inject(session, take);
+        perlin::entity::Entity item;
+        Check(session.TakeSounds().empty() && session.Entities().Find(7, item),
+              "item pickup with an unknown collector leaves the item present and silent");
+
+        session.Entities().AddEntity(99, 100, "minecraft:zombie", {1, 2, 4}, 0, 0, 0, 0, 1, 0, 0, 0);
         Inject(session, take);
         const auto sounds = session.TakeSounds();
         Check(sounds.size() == 1 && sounds[0].name == "pop" &&
@@ -1051,8 +1103,16 @@ int HandlerDispatch() {
         perlin::proto::RemoveEntityPacket remove;
         remove.entityIdSelf = 70;
         Inject(session, remove);
-        perlin::entity::Entity item;
         Check(session.Entities().Find(7, item), "a collected item outlives its removal while it flies");
+
+        session.Entities().AddItem(8, 71, {1, 2, 3}, "minecraft:stone", 1, 0, 0, false);
+        take.runtimeEntityId = 8;
+        take.target = 80;
+        Inject(session, take);
+        Check(session.TakeSounds().size() == 1, "the local collector is resolved without a remote actor");
+        take.runtimeEntityId = 999;
+        Inject(session, take);
+        Check(session.TakeSounds().empty(), "a missing pickup actor produces no sound");
     }
     {
         perlin::BedrockSession session;
@@ -1476,6 +1536,36 @@ int HandlerDispatch() {
                   info.message == (hidden ? "" : disconnect.message) && replies == 0,
               "server disconnect preserves its reason and the message allowed by the packet");
     }
+        session.BeginReplayMode("pack-data-info", 0, kBedrockProtocol);
+        std::vector<std::vector<uint8_t>> requests;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id == proto::ResourcePackChunkRequestPacket::kId)
+                requests.push_back(body);
+        });
+        proto::TexturePackInfosEntry pack;
+        pack.uuid.bytes[0] = 28;
+        pack.version = "2.3.1";
+        pack.size = 5;
+        proto::ResourcePacksInfoPacket offered;
+        offered.texturePacks = {pack};
+        Inject(session, offered);
+        proto::ResourcePackDataInfoPacket info;
+        info.packId = PackDownloader::UuidString(pack.uuid) + "_" + pack.version;
+        info.maxChunkSize = 2;
+        info.chunkCount = 1;
+        info.size = pack.size;
+        Inject(session, info);
+        Check(requests == std::vector{
+                              net::Encode(proto::ResourcePackChunkRequestPacket{.packId = info.packId, .chunkIndex = 0}),
+                              net::Encode(proto::ResourcePackChunkRequestPacket{.packId = info.packId, .chunkIndex = 1}),
+                              net::Encode(proto::ResourcePackChunkRequestPacket{.packId = info.packId, .chunkIndex = 2})},
+              "ResourcePackDataInfo uses total bytes and maximum chunk size for the request range");
+        Inject(session, info);
+        Check(requests.size() == 3, "duplicate pack data-info does not restart a running download");
+    }
+
+    {
+        BedrockSession session;
     if (failures == 0)
         std::puts("handler_dispatch_test: ok");
     return failures == 0 ? 0 : 1;

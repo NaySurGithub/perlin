@@ -83,10 +83,18 @@ namespace perlin {
         });
 
         On<TakeItemEntityPacket>([this](const TakeItemEntityPacket& p) {
-            droppedRaw.erase(p.runtimeEntityId);
+            if (runtimeId == 0)
+                return;
             entity::Entity taken;
-            const bool found = entities.Find(p.runtimeEntityId, taken);
-            if (found && taken.type != "minecraft:xp_orb") {
+            if (!entities.Find(p.runtimeEntityId, taken))
+                return;
+            if (p.target != runtimeId) {
+                entity::Entity collector;
+                if (!entities.Find(p.target, collector))
+                    return;
+            }
+            droppedRaw.erase(p.runtimeEntityId);
+            if (taken.type != "minecraft:xp_orb") {
                 // Servers send no sound for a pickup: the client plays the pop for every collector.
                 SoundRequest r;
                 r.kind = SoundRequest::Kind::Named;
@@ -95,7 +103,7 @@ namespace perlin {
                 r.y = static_cast<float>(taken.pos.y);
                 r.z = static_cast<float>(taken.pos.z);
                 PushSound(std::move(r));
-            } else if (found && runtimeId != 0 && p.target == runtimeId) {
+            } else if (p.target == runtimeId) {
                 SoundRequest r;
                 r.kind = SoundRequest::Kind::Named;
                 r.name = "random.orb";

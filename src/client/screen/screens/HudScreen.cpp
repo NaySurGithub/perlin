@@ -254,8 +254,10 @@ namespace perlin::screen {
     void HudScreen::FillHudInventory(ui::HudState& s, BedrockSession& live) {
         const auto inv = live.GetInventory();
         s.selectedSlot = std::clamp(inv.selected, 0, 8);
-        for (int i = 0; i < 9; i++)
+        for (int i = 0; i < 9; i++) {
             s.hotbar[i] = ToHudItem(inv.hotbar[i]);
+            s.hotbarCooldown[i] = s.hotbar[i].Empty() ? 0.0f : live.ItemCooldownFraction(inv.hotbar[i].name);
+        }
         s.offhand = options.hand.showOffhand || OffhandExperiment() ? ToHudItem(inv.offhand) : ui::HudItem{};
         s.offhandRight = options.hand.leftHanded;
         int armor = 0;
@@ -271,30 +273,19 @@ namespace perlin::screen {
         s.locatorActive = false;
         const ui::LocatorView view{camera.x, camera.y, camera.z, camera.yaw, camera.pitch, camera.fov};
         std::unordered_set<int64_t> waypointActors;
-        for (const BedrockSession::LocatorWaypoint& wp : live.GetLocatorWaypoints()) {
-            if (wp.hasActor)
-                waypointActors.insert(wp.actorId);
-            if (!wp.visible)
-                continue;
-            double tx = wp.x, ty = wp.y, tz = wp.z;
-            bool known = wp.hasPosition;
-            if (wp.hasActor) {
-                entity::Entity target;
-                if (live.Entities().FindUnique(wp.actorId, target)) {
-                    if (target.isSelf)
-                        continue;
-                    tx = target.pos.x;
-                    ty = target.pos.y + 1.0;
-                    tz = target.pos.z;
-                    known = true;
-                }
-            }
-            if (!known)
+        for (const BedrockSession::LocatorWaypoint& wp : live.UpdateLocatorWaypoints()) {
+            if (wp.actorId)
+                waypointActors.insert(*wp.actorId);
+            if (!wp.visible || !wp.hasPosition || wp.dimension != live.DimensionId() ||
+                (wp.actorId && *wp.actorId == live.SelfUid()))
                 continue;
             s.locatorActive = true;
-            if (auto marker = ui::ProjectLocator(view, tx, ty, tz)) {
-                marker->color =
-                    wp.hasColor ? (static_cast<uint32_t>(wp.color) & 0xFFFFFFu) : ui::LocatorColorFor(wp.id);
+            if (auto marker = ui::ProjectLocator(view, wp.x, wp.y, wp.z)) {
+                marker->color = wp.color ? (static_cast<uint32_t>(*wp.color) & 0xFFFFFFu) : 0xFFFFFFu;
+                if (wp.texture)
+                    marker->texture = *wp.texture;
+                marker->scaleX = wp.iconSize.x;
+                marker->scaleY = wp.iconSize.y;
                 s.locator.push_back(*marker);
             }
         }
@@ -421,6 +412,8 @@ namespace perlin::screen {
             s.chatOpen = false;
         }
         FillHudSidebar(s, live, preview);
+        if (!live || preview)
+            std::ranges::fill(s.hotbarCooldown, 0.0f);
         if (preview) {
             FillPreviewHud(s);
             return;

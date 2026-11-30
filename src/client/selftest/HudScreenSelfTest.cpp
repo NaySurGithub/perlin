@@ -3,6 +3,7 @@
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/SelfTests.hpp"
 #include "client/ui/ChatLog.hpp"
+#include "client/ui/HudRenderers.hpp"
 
 #include <cstdlib>
 
@@ -89,6 +90,37 @@ namespace perlin::selftest {
         Checker t(preview ? "hud_screen_preview_test" : "hud_screen_test");
         if (preview)
             return HudScreenPreview(t);
+
+        {
+            Rig r;
+            r.options.showHud = true;
+            r.session->BeginReplayMode("locator-hud", 7, kBedrockProtocol);
+            r.camera.x = r.camera.y = r.camera.z = 0.0;
+            r.camera.yaw = r.camera.pitch = 0.0f;
+            proto::LocatorBarWaypoint entry;
+            entry.action = proto::LocatorBarWaypointAction::Add;
+            entry.waypoint.updateFlags = 63;
+            entry.waypoint.visible = true;
+            entry.waypoint.worldPosition = proto::WaypointWorldPosition{{10, 0, 0}, r.session->DimensionId()};
+            entry.waypoint.texturePath = "textures/ui/custom_waypoint";
+            entry.waypoint.iconSize = proto::Vec2F{2.0f, 3.0f};
+            entry.waypoint.color = 0x56789a;
+            entry.waypoint.clientPositionAuthority = false;
+            proto::LocatorBarPacket packet{{entry}};
+            r.session->InjectIncoming(packet.kId, net::Encode(packet));
+            r.Fill();
+            const auto& markers = r.hudState.locator;
+            t.Check(r.hudState.locatorActive && markers.size() == 1 && markers.front().color == 0x56789a &&
+                        markers.front().texture == "textures/ui/custom_waypoint" &&
+                        markers.front().scaleX == 2.0f && markers.front().scaleY == 3.0f,
+                    "the locator HUD receives the active waypoint's texture, size, and color");
+            packet.waypoints.front().action = proto::LocatorBarWaypointAction::Update;
+            packet.waypoints.front().waypoint.updateFlags = 1;
+            ++packet.waypoints.front().waypoint.worldPosition->dimensionId;
+            r.session->InjectIncoming(packet.kId, net::Encode(packet));
+            r.Fill();
+            t.Check(!r.hudState.locatorActive && markers.empty(), "the locator HUD skips other dimensions");
+        }
 
         {
             Rig r;
@@ -206,6 +238,59 @@ namespace perlin::selftest {
             r.hudState.hotbar[0] = {};
             r.hudScreen.TickHud();
             t.Equal(r.hudAnim.toolTimer, 0, "an empty hand hides the name");
+        }
+        {
+            Rig r;
+            r.session->BeginReplayMode("item-cooldown", 7, kBedrockProtocol);
+            const auto inject = [&]<class Packet>(const Packet& packet) {
+                r.session->InjectIncoming(Packet::kId, net::Encode(packet));
+            };
+            proto::ItemRegistryPacket registry;
+            registry.itemstates.emplace_back().name = "minecraft:goat_horn";
+            registry.itemstates.back().runtimeId = 21;
+            inject(registry);
+            proto::InventorySlotPacket slot;
+            slot.slot = 3;
+            slot.item.networkId = 21;
+            slot.item.count = 1;
+            inject(slot);
+            int replies = 0;
+            r.session->SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+
+            // "goat_horn" followed by a ZigZag duration of four ticks.
+            r.session->InjectIncoming(proto::ClientStartItemCooldownPacket::kId,
+                                      {9, 'g', 'o', 'a', 't', '_', 'h', 'o', 'r', 'n', 8});
+            r.Fill();
+            t.Check(r.hudState.hotbarCooldown[3] == 1.0f && r.hudState.hotbarCooldown[0] == 0.0f,
+                    "a new cooldown fills the occupied hotbar slot only");
+            r.session->TickItemCooldowns();
+            r.Fill();
+            t.Equal(r.hudState.hotbarCooldown[3], 0.75f, "the hotbar fill counts down on simulation ticks");
+            inject(proto::ClientStartItemCooldownPacket{"minecraft:goat_horn", 2});
+            r.Fill();
+            t.Equal(r.hudState.hotbarCooldown[3], 1.0f, "a replacement resets the denominator and remaining ticks");
+            r.session->TickItemCooldowns();
+            r.Fill();
+            t.Equal(r.hudState.hotbarCooldown[3], 0.5f, "replacement uses its own starting duration");
+            ui::LNode control;
+            control.type = "custom";
+            control.p.Set("renderer", json::Value("hotbar_cooldown_renderer"));
+            control.ax = 3.0f;
+            control.ay = 10.0f;
+            control.w = 20.0f;
+            control.h = 22.0f;
+            control.index = 3;
+            ui::SceneEmitter emitter;
+            ui::RegisterHudRenderers(emitter, r.hudState, {});
+            const auto scene = emitter.Emit(control, 200, 100).scene;
+            t.Check(scene.nodes.size() == 1 && scene.nodes[0].src == "mc:white" &&
+                        scene.nodes[0].x == 5.0f && scene.nodes[0].y == 22.0f &&
+                        scene.nodes[0].w == 16.0f && scene.nodes[0].h == 8.0f,
+                    "the native cooldown control emits a bottom-aligned, truncated rectangle");
+            r.session->TickItemCooldowns();
+            r.Fill();
+            t.Check(r.hudState.hotbarCooldown[3] == 0.0f && replies == 0,
+                    "the fill disappears at expiry without a network reply");
         }
         {
             Rig r;
