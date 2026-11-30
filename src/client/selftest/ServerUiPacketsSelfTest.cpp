@@ -353,9 +353,33 @@ namespace perlin::selftest {
             settings.data = "settings";
             modal.InjectIncoming(settings.kId, net::Encode(settings));
             modal.SetModalFormUiBusy(true);
-            t.Check(modal.TakeServerForm(accepted) && accepted.id == 11 && !modal.TakeServerForm(accepted) &&
+            t.Check(!modal.TakeServerForm(accepted) && modal.HasServerSettingsForm() &&
                         replies == std::vector<std::vector<uint8_t>>{{10, 0, 1, 1}},
                     "a newly blocked UI rejects the waiting modal without consuming server settings");
+        }
+
+        {
+            BedrockSession settings;
+            settings.BeginReplayMode("server-settings-response", 7, kBedrockProtocol);
+            int replies = 0;
+            settings.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            constexpr auto id = proto::ServerSettingsResponsePacket::kId;
+            settings.InjectIncoming(id, {7, 1, 'a'});
+            settings.InjectIncoming(id, {255, 255, 255, 255, 15, 1, 'b'});
+            BedrockSession::ServerForm form;
+            t.Check(settings.HasServerSettingsForm() && !settings.TakeServerForm(form) && replies == 0,
+                    "receiving settings makes it available without opening a modal or sending a reply");
+            t.Check(settings.QueueServerSettingsForm() && settings.TakeServerForm(form) &&
+                        form.id == std::numeric_limits<uint32_t>::max() && form.json == "b" &&
+                        !settings.TakeServerForm(form),
+                    "opening settings uses the newest payload and preserves its unsigned ID");
+            settings.InjectIncoming(id, {8, 0});
+            t.Check(!settings.HasServerSettingsForm() && !settings.QueueServerSettingsForm(),
+                    "an empty replacement removes the settings action");
+            settings.InjectIncoming(id, {9, 1, 'c'});
+            settings.ResetServerGui();
+            t.Check(!settings.HasServerSettingsForm() && replies == 0,
+                    "reconnecting drops the previous server's settings state");
         }
 
         proto::GuiDataPickItemPacket pick;

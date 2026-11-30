@@ -301,6 +301,7 @@ namespace perlin::screen {
         std::vector<BindUndo> bindUndo;
         TimePoint bindStartedAt;
         bool touchEditing = false, touchEditHidden = false, touchEditSeen = false;
+        bool returnFromServerSettings = false;
         float kbScroll = 0.0f, scroll = 0.0f;
         bool scrollDrag = false;
         float scrollGrab = 0.0f;
