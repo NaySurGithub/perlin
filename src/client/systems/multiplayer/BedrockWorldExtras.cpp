@@ -336,6 +336,8 @@ namespace perlin {
         });
 
         On<CameraShakePacket>([this](const CameraShakePacket& p) {
+            if (runtimeId == 0)
+                return;
             if (p.action == CameraShakePacketAction::Stop)
                 cameraEffects.StopShake();
             else if (p.action == CameraShakePacketAction::Add)
