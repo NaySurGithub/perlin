@@ -81,9 +81,11 @@ namespace {
         }
         Inject(session, inventory);
         session.InvHotbarKey(BedrockSession::kInvHorse0, 1);
+        session.InvPump();
         Check(replies == 0 && session.GetInventory().horse[0].Empty(),
               "the advertised slot rejects an item outside the named equipment list");
         session.InvHotbarKey(BedrockSession::kInvHorse0, 0);
+        session.InvPump();
         Check(replies == 1 && session.GetInventory().horse[0].name == "minecraft:stick",
               "the advertised slot accepts the named item through normal inventory input");
         session.SetSentTap({});
