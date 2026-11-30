@@ -2562,8 +2562,19 @@ namespace perlin {
 
     void BedrockSession::HandleCacheMiss(const ClientCacheMissResponsePacket& pkt) {
         const uint64_t generation = ReceivedChunkGeneration(netLevel);
-        if (generation != netLevel.IngestGeneration())
+        if (runtimeId == 0 || generation != netLevel.IngestGeneration())
             return;
+        if (std::ranges::any_of(pkt.blobs, [](const Blob& blob) {
+                return BlobCache::Hash(blob.payload) != blob.hash;
+            })) {
+            std::lock_guard commitLock(chunkCommitMutex);
+            if (generation != netLevel.IngestGeneration())
+                return;
+            lastError = "Chunk cache response did not match its blob IDs";
+            SetDisconnectInfo(static_cast<int>(proto::DisconnectFailReason::UnexpectedPacket), lastError, false);
+            state = State::Failed;
+            return;
+        }
         std::vector<BlobWait> ready;
         for (const Blob& blob : pkt.blobs)
             BlobCache::Instance().Put(blob.hash, blob.payload.data(), blob.payload.size());
