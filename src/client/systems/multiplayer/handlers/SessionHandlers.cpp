@@ -155,9 +155,21 @@ namespace perlin {
         });
 
         On<ServerToClientHandshakePacket>([this](const ServerToClientHandshakePacket& p) {
+            if (state != State::WaitingPlayStatus || cacheStatusSent)
+                return;
             if (!usedRak) {
                 Log("bedrock", "ServerToClientHandshake over NetherNet -> replying without encryption");
                 Send(ClientToServerHandshakePacket{});
+                return;
+            }
+            {
+                std::lock_guard lock(txMutex);
+                if (cipher && cipher->Active())
+                    return;
+            }
+            if (!identity || !identity->Valid()) {
+                lastError = "encryption handshake has no client identity";
+                state = State::Failed;
                 return;
             }
             auto fresh = std::make_unique<PacketCipher>();
