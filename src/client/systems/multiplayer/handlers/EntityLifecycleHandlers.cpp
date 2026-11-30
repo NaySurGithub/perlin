@@ -163,11 +163,11 @@ namespace perlin {
             if (p.z)
                 z = *p.z;
             if (p.rotX)
-                pitch = *p.rotX * kByte;
+                pitch = static_cast<int8_t>(*p.rotX) * kByte;
             if (p.rotY)
-                yaw = *p.rotY * kByte;
+                yaw = static_cast<int8_t>(*p.rotY) * kByte;
             if (p.rotZ)
-                head = *p.rotZ * kByte;
+                head = static_cast<int8_t>(*p.rotZ) * kByte;
             entities.MoveDelta(p.runtimeEntityId, p.x ? &x : nullptr, p.y ? &y : nullptr, p.z ? &z : nullptr,
                                p.rotX ? &pitch : nullptr, p.rotY ? &yaw : nullptr, p.rotZ ? &head : nullptr,
                                p.onGround, p.forceMove, p.ticks, p.forceCompletion);
