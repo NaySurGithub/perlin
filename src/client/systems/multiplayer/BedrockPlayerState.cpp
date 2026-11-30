@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstring>
 #include <iostream>
+#include <limits>
 #include <string_view>
 #include "util/Log.hpp"
 
@@ -998,6 +999,13 @@ namespace perlin {
         });
 
         On<CreativeContentPacket>([this](const CreativeContentPacket& p) {
+            if (runtimeId == 0 || state != State::InGame)
+                return;
+            constexpr uint32_t ungrouped = std::numeric_limits<uint32_t>::max();
+            if (std::ranges::any_of(p.items, [&](const auto& item) {
+                    return item.groupIndex != ungrouped && item.groupIndex >= p.groups.size();
+                }))
+                return;
             std::lock_guard lock(statusMutex);
             const auto stack = [](const ItemLegacy& o) {
                 ItemV4 r;
@@ -1024,7 +1032,7 @@ namespace perlin {
                 item.entryId = i.entryId;
                 ItemV4 raw = stack(i.item);
                 item.info = ConvertItemStack(raw);
-                item.group = i.groupIndex < p.groups.size() ? static_cast<int>(i.groupIndex) : -1;
+                item.group = i.groupIndex == ungrouped ? -1 : static_cast<int>(i.groupIndex);
                 if (item.info.name.empty())
                     continue;
                 creativeRaw[i.entryId] = std::move(raw);
