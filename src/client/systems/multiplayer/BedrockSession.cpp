@@ -1920,8 +1920,16 @@ namespace perlin {
     }
 
     bool BedrockSession::SendCommand(const std::string& command) {
+        if (state != State::InGame || runtimeId == 0)
+            return false;
+
+        const bool hasSlash = command.starts_with('/');
+        constexpr size_t maxCommandBytes = 512;
+        if (command.size() > maxCommandBytes - (hasSlash ? 0 : 1))
+            return false;
+
         proto::CommandRequestPacket p;
-        p.command = !command.empty() && command[0] == '/' ? command : "/" + command;
+        p.command = hasSlash ? command : "/" + command;
         p.origin.type = "player";
         p.origin.uuid = net::RandomUuidV4();
         p.origin.requestId = std::string();

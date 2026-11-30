@@ -922,6 +922,43 @@ namespace perlin::selftest {
             retail.SetSentTap({});
         }
 
+        {
+            BedrockSession commands;
+            std::vector<proto::CommandRequestPacket> requests;
+            commands.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                net::ReadStream stream(body.data(), body.size());
+                proto::CommandRequestPacket packet;
+                if (id == packet.kId && proto::Read(stream, packet) && stream.remaining() == 0)
+                    requests.push_back(std::move(packet));
+            });
+
+            t.Check(!commands.SendCommand("help") && requests.empty(),
+                    "commands are rejected before the local world begins");
+            commands.BeginReplayMode("command-without-player", 0, kBedrockProtocol);
+            t.Check(!commands.SendCommand("help") && requests.empty(),
+                    "commands require a local player");
+            commands.BeginReplayMode("command-player", 7, kBedrockProtocol);
+            t.Check(commands.SendCommand("help") && commands.SendCommand("/help") && requests.size() == 2,
+                    "normal player commands send one complete request per submission");
+            if (requests.size() == 2) {
+                const auto& first = requests[0];
+                const auto& second = requests[1];
+                t.Check(first.command == "/help" && second.command == first.command &&
+                            first.origin.type == "player" && first.origin.requestId.empty() &&
+                            first.origin.playerEntityId == 0 && !first.internal && first.version == "latest",
+                        "normal command requests carry the native player origin, mode and version");
+                t.Check(first.origin.uuid.bytes != second.origin.uuid.bytes,
+                        "each command creates its own origin UUID");
+            }
+            t.Check(commands.SendCommand(std::string(511, 'x')) && requests.size() == 3 &&
+                        requests.back().command.size() == 512 && requests.back().command.front() == '/',
+                    "the command limit includes the leading slash");
+            t.Check(!commands.SendCommand(std::string(512, 'x')) &&
+                        !commands.SendCommand('/' + std::string(512, 'x')) && requests.size() == 3,
+                    "oversized command requests are rejected before the network send");
+            commands.SetSentTap({});
+        }
+
         return t.Finish();
     }
 }
