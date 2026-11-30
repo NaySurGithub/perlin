@@ -270,8 +270,12 @@ namespace perlin::selftest {
         t.Check(older.Send(oldShield) && sent == oldShieldWire && tapShield == 17,
                 "shield encoding is isolated from another registry's process default");
         Registry(older, -1);
+        t.Check(older.SendRaw(play.kId, oldWire) && tapShield == 17,
+                "a duplicate registry cannot remove an installed shield ID");
+        older.BeginReplayMode("new-world-without-shield", 7, oldProtocol);
+        Registry(older, -1);
         t.Check(older.SendRaw(play.kId, oldWire) && tapShield == -1,
-                "a replacement registry without a shield removes the previous session ID");
+                "the first registry of a fresh world has its own shield ID");
         older.SetSentTap({});
 
         proto::AnimatePacket swing;
@@ -289,6 +293,7 @@ namespace perlin::selftest {
 
         // Queue a second packet while the worker is blocked in the first. A
         // profile reset must not reinterpret bytes already in its queue.
+        older.BeginReplayMode("deferred-packet-world", 7, oldProtocol);
         Registry(older, 17);
         struct Deferred {
             std::promise<void> entered, release;
