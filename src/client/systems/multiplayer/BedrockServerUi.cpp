@@ -89,6 +89,26 @@ namespace perlin {
         return true;
     }
 
+    void BedrockSession::SetModalFormUiBusy(bool busy) {
+        std::vector<uint32_t> rejected;
+        {
+            std::lock_guard lock(serverUiMutex);
+            if (modalFormUiBusy == busy)
+                return;
+            modalFormUiBusy = busy;
+            if (busy) {
+                std::erase_if(pendingForms, [&](const ServerForm& form) {
+                    if (!form.modalRequest)
+                        return false;
+                    rejected.push_back(form.id);
+                    return true;
+                });
+            }
+        }
+        for (const uint32_t id : rejected)
+            SendFormResponse(id, nullptr, true);
+    }
+
     void BedrockSession::FinishServerForm(uint32_t revision) {
         std::lock_guard lock(serverUiMutex);
         if (!ServerFormClosed(revision))
@@ -174,6 +194,7 @@ namespace perlin {
     void BedrockSession::ResetServerGui() {
         std::lock_guard lock(serverUiMutex);
         guiData.Clear();
+        modalFormUiBusy = false;
         pendingDdui.clear();
         openDdui.clear();
         dduiState.Clear();
@@ -339,10 +360,17 @@ namespace perlin {
         });
 
         On<ModalFormRequestPacket>([this](const ModalFormRequestPacket& p) {
-            std::lock_guard<std::mutex> lk(serverUiMutex);
-            pendingForms.push_back({.id = p.formId, .json = p.data, .serverRevision = serverFormRevision.load()});
-            if (pendingForms.size() > 16)
-                pendingForms.pop_front();
+            {
+                std::lock_guard lock(serverUiMutex);
+                if (runtimeId != 0 && state == State::InGame && !modalFormUiBusy) {
+                    pendingForms.push_back({.id = p.formId, .json = p.data,
+                                            .serverRevision = serverFormRevision.load(), .modalRequest = true});
+                    if (pendingForms.size() > 16)
+                        pendingForms.pop_front();
+                    return;
+                }
+            }
+            SendFormResponse(p.formId, nullptr, true);
         });
 
         On<ClientboundCloseFormPacket>([this](const ClientboundCloseFormPacket&) {

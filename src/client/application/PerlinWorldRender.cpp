@@ -12,6 +12,14 @@
 namespace perlin {
     void Perlin::UpdateHudAndScreens(FrameContext& f) {
         auto& live = f.live;
+        const auto updateModalAvailability = [&] {
+            if (live)
+                live->SetModalFormUiBusy(pause.optionsUi.touchEditing || chat.IsOpen() ||
+                    screens.AnyOpen({screen::Id::Title, screen::Id::Disconnect, screen::Id::Loading,
+                                     screen::Id::Credits, screen::Id::Death, screen::Id::Inventory,
+                                     screen::Id::Pause, screen::Id::Bed}));
+        };
+        updateModalAvailability();
         hudScreen.EnsureUi(f);
         if (hud) {
             int fbW = 0, fbH = 0;
@@ -29,6 +37,7 @@ namespace perlin {
                 UpdateServerLayer(*hud, live, fbW, fbH);
                 screen::Frame frame{*hud, live, fbW, fbH};
                 screens.Update(frame);
+                updateModalAvailability();
             }
             const bool titleUp = !pause.optionsUi.touchEditing && screens.TookFrame(screen::Id::Title);
             {
