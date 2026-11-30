@@ -6,9 +6,11 @@ namespace perlin {
 
     void BedrockSession::RegisterWorldStateHandlers() {
         On<NetworkChunkPublisherUpdatePacket>([this](const NetworkChunkPublisherUpdatePacket& p) {
-            const int cx = static_cast<int>(std::floor(static_cast<double>(p.coordinates.x) / 16.0));
-            const int cz = static_cast<int>(std::floor(static_cast<double>(p.coordinates.z) / 16.0));
-            const int radius = static_cast<int>((p.radius + 15) / 16);
+            if (runtimeId == 0)
+                return;
+            const int cx = p.coordinates.x >> 4;
+            const int cz = p.coordinates.z >> 4;
+            const int radius = static_cast<int>((uint64_t{p.radius} + 15) / 16);
             viewCenterChunk[0] = cx;
             viewCenterChunk[1] = cz;
             viewRadiusChunks = radius;
