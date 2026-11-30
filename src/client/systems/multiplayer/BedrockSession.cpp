@@ -649,6 +649,7 @@ namespace perlin {
         shieldItemId = -1;
         ResetServerGui();
         ResetWorldTime();
+        ResetEntityPropertyOverrides();
         cameraEffects.Reset();
         ResetScreenTextureAnimations();
         ResetPlayerAbilities();

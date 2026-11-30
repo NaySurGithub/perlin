@@ -638,6 +638,7 @@ namespace perlin {
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
             vibrantVisualsDisabled = false;
             ResetWorldTime();
+            ResetEntityPropertyOverrides();
             haveWorldSpawn = false;
             cameraEffects.Reset();
             ResetScreenTextureAnimations();
@@ -1099,10 +1100,13 @@ namespace perlin {
             std::vector<std::string> values;
         };
         void ParsePropertySchema(const std::vector<uint8_t>& nbt);
-        void ApplyEntityProperties(uint64_t rid, const std::string& type,
+        void ApplyEntityProperties(uint64_t rid, int64_t uid, const std::string& type,
                                    const proto::EntityProperties& props);
+        void ResetEntityPropertyOverrides();
+        void RefreshEntityPropertyOverridesLocked(uint64_t rid, int64_t uid, const std::string& type);
         mutable std::mutex propertyMutex;
         std::unordered_map<std::string, std::vector<PropertyDef>> propertySchemas;
+        std::unordered_map<int64_t, std::map<uint32_t, std::variant<int32_t, float>>> entityPropertyOverrides;
         CameraEffects cameraEffects;
         mutable std::mutex worldExtraMutex;
         std::deque<SignEditRequest> signRequests;

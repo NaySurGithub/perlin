@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <utility>
 #include <chrono>
 #include <cmath>
 #include "client/systems/model/EntityTracker.hpp"
@@ -541,6 +542,35 @@ namespace perlin::entity {
                       e.propText[key] = text)
 #undef PERLIN_ENTITY_SET
 
+    void EntityTracker::SetPropertyOverrides(uint64_t rid, Entity::PropertyOverrides overrides) {
+        std::lock_guard lock(mutex);
+        const auto actor = entities.find(rid);
+        if (actor == entities.end())
+            return;
+        if (overrides.empty())
+            actor->second.propertyOverrides.reset();
+        else
+            actor->second.propertyOverrides = std::make_shared<const Entity::PropertyOverrides>(std::move(overrides));
+    }
+
+    void EntityTracker::ClearPropertyOverrides() {
+        std::lock_guard lock(mutex);
+        for (auto& [rid, actor] : entities)
+            actor.propertyOverrides.reset();
+    }
+
+    void EntityTracker::ApplyPropertyOverrides(Entity& entity) {
+        if (const auto overrides = std::exchange(entity.propertyOverrides, {})) {
+            for (const auto& [name, property] : *overrides) {
+                entity.props.insert_or_assign(name, property.value);
+                if (property.text)
+                    entity.propText.insert_or_assign(name, *property.text);
+                else
+                    entity.propText.erase(name);
+            }
+        }
+    }
+
     void EntityTracker::SetSkin(const std::string& uuid, std::shared_ptr<const SkinData> skin, bool listed) {
         std::lock_guard lock(mutex);
         if (listed || skins.contains(uuid))
@@ -561,6 +591,7 @@ namespace perlin::entity {
         if (it == entities.end())
             return false;
         out = it->second;
+        ApplyPropertyOverrides(out);
         return true;
     }
 
@@ -573,6 +604,7 @@ namespace perlin::entity {
         if (it == entities.end())
             return false;
         out = it->second;
+        ApplyPropertyOverrides(out);
         return true;
     }
 
@@ -643,8 +675,11 @@ namespace perlin::entity {
         StepCorpsesLocked();
         out.resize(entities.size());
         size_t i = 0;
-        for (const auto& [rid, e] : entities)
-            out[i++] = e;
+        for (const auto& [rid, e] : entities) {
+            out[i] = e;
+            ApplyPropertyOverrides(out[i]);
+            ++i;
+        }
     }
 
     std::vector<Entity> EntityTracker::Snapshot() const {
