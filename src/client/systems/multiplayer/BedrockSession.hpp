@@ -109,6 +109,7 @@ namespace perlin {
         void SetNearRadius(int r) { nearRadius = r; }
         int NearRadius() const { return nearRadius; }
         void SetMaxViewDistance(int r) { maxViewDistance = r; }
+        void UpdateClientOptions(bool fancyGraphics, bool filterProfanity);
         int GrantedRadius() const { return grantedRadius.load(); }
 
         bool Connect(const std::string& host, uint16_t port);
@@ -1728,6 +1729,11 @@ namespace perlin {
         bool cacheStatusSent = false;
         bool packsCompletedSent = false;
         bool radiusSent = false;
+        struct ClientOptions {
+            proto::UpdateClientOptionsPacketGraphicsMode graphics = proto::UpdateClientOptionsPacketGraphicsMode::Fancy;
+            bool filterProfanity = false;
+        };
+        std::atomic<ClientOptions> clientOptions{};
     };
 
 }
