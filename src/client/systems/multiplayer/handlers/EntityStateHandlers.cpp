@@ -2,6 +2,8 @@
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "util/Json.hpp"
 
+#include <limits>
+
 namespace perlin {
     using namespace proto;
     using namespace handlers;
@@ -141,21 +143,44 @@ namespace perlin {
         });
 
         On<AnimatePacket>([this](const AnimatePacket& p) {
-            if (p.actionId == AnimatePacketActionId::SwingArm &&
-                !(runtimeId != 0 && p.runtimeEntityId == runtimeId))
-                entities.Swing(p.runtimeEntityId);
-            if (p.actionId == AnimatePacketActionId::CriticalHit ||
-                p.actionId == AnimatePacketActionId::MagicCriticalHit) {
-                entity::Entity e;
-                if (!entities.Find(p.runtimeEntityId, e))
-                    return;
+            if (state != State::InGame || runtimeId == 0)
+                return;
+            const bool self = p.runtimeEntityId == runtimeId;
+            entity::Entity actor;
+            if (!self && !entities.Find(p.runtimeEntityId, actor))
+                return;
+            switch (p.actionId) {
+            case AnimatePacketActionId::SwingArm:
+                if (!self && !actor.isItem && p.hand != 1)
+                    entities.Swing(p.runtimeEntityId);
+                break;
+            case AnimatePacketActionId::WakeUp:
+                if (self) {
+                    std::lock_guard lock(attrMutex);
+                    ownFlagWords[1] &= ~proto::FlagsMetadataFlags2::Sleeping;
+                    ownPlayerFlags &= ~INT64_C(2);
+                } else if (actor.isPlayer) {
+                    entities.SetSleeping(p.runtimeEntityId, false);
+                    entities.SetSleeping(p.runtimeEntityId, false, true);
+                }
+                break;
+            case AnimatePacketActionId::CriticalHit:
+            case AnimatePacketActionId::MagicCriticalHit: {
                 ParticleEvent pe;
                 pe.name = p.actionId == AnimatePacketActionId::CriticalHit ? "minecraft:critical_hit_emitter"
                                                                            : "minecraft:magic_critical_hit_emitter";
-                pe.x = e.pos.x;
-                pe.y = e.pos.y + 1.0;
-                pe.z = e.pos.z;
+                pe.x = self ? pose.x : actor.pos.x;
+                pe.y = (self ? pose.y : actor.pos.y) + 1.0;
+                pe.z = self ? pose.z : actor.pos.z;
+                const double count = p.data;
+                if (count >= std::numeric_limits<int32_t>::min() && count <= std::numeric_limits<int32_t>::max()) {
+                    pe.molang = "{\"variable.particle_count\":" + std::to_string(static_cast<int32_t>(count)) + "}";
+                }
                 PushParticle(std::move(pe));
+                break;
+            }
+            default:
+                break;
             }
         });
 

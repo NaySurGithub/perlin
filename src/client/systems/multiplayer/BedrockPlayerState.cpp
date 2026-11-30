@@ -1,4 +1,5 @@
 #include "client/systems/text/ChatFormat.hpp"
+#include "client/systems/hand/HandAnim.hpp"
 #include <set>
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "client/systems/multiplayer/ItemDamage.hpp"
@@ -548,11 +549,26 @@ namespace perlin {
         return Send(p);
     }
 
+    int BedrockSession::LocalSwingTicks() const {
+        int fast = -1, slow = -1;
+        for (const auto& effect : GetEffects()) {
+            if (effect.id == 3 || effect.id == 26)
+                fast = std::max(fast, effect.amplifier);
+            else if (effect.id == 4)
+                slow = std::max(slow, effect.amplifier);
+        }
+        return hand::SwingTicks(6, fast, slow);
+    }
+
     bool BedrockSession::SendSwingArm(const char* source) {
-        const auto now = std::chrono::steady_clock::now();
-        if (now - lastSwingAt < std::chrono::milliseconds(150))
+        if (state != State::InGame || runtimeId == 0)
             return false;
-        lastSwingAt = now;
+        const auto tick = LastAuthTick();
+        const int half = LocalSwingTicks() / 2;
+        if (lastSwingTick && tick > *lastSwingTick && half > 0 &&
+            tick - *lastSwingTick <= static_cast<uint64_t>(half))
+            return false;
+        lastSwingTick = tick;
         AnimatePacket p;
         p.actionId = AnimatePacketActionId::SwingArm;
         p.runtimeEntityId = runtimeId;
