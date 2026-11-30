@@ -2131,6 +2131,27 @@ int HandlerDispatch() {
               "an ignored empty registry does not discard cooldown definitions");
         session.SetSentTap({});
     }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("debug-info", 7, kBedrockProtocol);
+        session.SetPose(10, 64, -2, 90, 0);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        const std::vector<uint8_t> body{0x53, 4, 't', 'e', 's', 't'};
+        proto::DebugInfoPacket packet;
+        net::ReadStream input(body.data(), body.size());
+        Check(proto::Read(input, packet) && input.remaining() == 0 && packet.playerUniqueId == -42 &&
+                  packet.data == std::vector<uint8_t>{'t', 'e', 's', 't'},
+              "retail DebugInfo fixture has both documented fields");
+        session.InjectIncoming(proto::DebugInfoPacket::kId, body);
+        session.Update();
+        const auto pose = session.GetPose();
+        Check(session.GetState() == BedrockSession::State::InGame &&
+                  pose.x == 10 && pose.y == 64 && pose.z == -2 &&
+                  session.TakeChat().empty() && session.TakeSounds().empty() &&
+                  session.TakeParticles().empty() && replies == 0,
+              "retail DebugInfo leaves the world, visible channels and connection unchanged");
+    }
     for (bool hidden : {false, true}) {
         BedrockSession session;
         session.BeginReplayMode("disconnect-message", 7, kBedrockProtocol);
