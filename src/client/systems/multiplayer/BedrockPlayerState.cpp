@@ -827,7 +827,8 @@ namespace perlin {
             const bool fixedLayout = p.windowId == WindowIDVarint::Inventory ||
                                      p.windowId == WindowIDVarint::Armor || p.windowId == WindowIDVarint::Offhand ||
                                      p.windowId == WindowIDVarint::Ui;
-            StoreInventoryItems(p.windowId, fixedLayout ? std::nullopt : p.container, 0, p.input, true);
+            StoreInventoryItems(p.windowId, fixedLayout ? std::nullopt : std::optional{p.container}, 0, p.input,
+                                true);
         });
         On<InventorySlotPacket>([this](const InventorySlotPacket& p) {
             StoreInventoryItems(p.windowId, p.container, static_cast<int>(p.slot),

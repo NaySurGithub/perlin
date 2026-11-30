@@ -825,7 +825,7 @@ int HandlerDispatch() {
 
         content.windowId = proto::WindowIDVarint::Armor;
         content.container = proto::FullContainerName{};
-        content.container->containerId = proto::ContainerSlotType::Offhand;
+        content.container.containerId = proto::ContainerSlotType::Offhand;
         content.input = {{}, {}, {}, {}, item};
         Inject(session, content);
         Check(session.GetInventory().bodyArmor.count == 3 && session.GetInventory().offhand.Empty(),
@@ -835,7 +835,7 @@ int HandlerDispatch() {
         Check(session.GetInventory().bodyArmor.Empty(), "an empty body stack clears the fifth armor slot");
 
         content.windowId = proto::WindowIDVarint::Ui;
-        content.container->containerId = proto::ContainerSlotType::Cursor;
+        content.container.containerId = proto::ContainerSlotType::Cursor;
         content.input = {item};
         Inject(session, content);
         Check(session.GetInventory().cursor.Empty(), "a partial UI inventory snapshot is ignored");
