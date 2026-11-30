@@ -19,6 +19,7 @@ namespace perlin {
         }
         static const auto& WorldClocks(const BedrockSession& session) { return session.worldClocks; }
         static void SetUniqueId(BedrockSession& session, int64_t id) { session.uniqueId = id; }
+        static void SetRidingUid(BedrockSession& session, int64_t id) { session.ridingUid = id; }
         static void SetFlying(LocalPlayer& player, bool flying) { player.flying = flying; }
         static void ResetPlayerState(BedrockSession& session) { session.ResetPlayerState(); }
         static void SetAuthTick(BedrockSession& session, uint64_t tick) { session.authTick = tick; }
