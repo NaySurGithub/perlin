@@ -83,6 +83,39 @@ namespace {
         session.SetSentTap({});
     }
 
+    void MoveActorDelta() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("move-actor-delta", 7, kBedrockProtocol);
+        session.Entities().AddEntity(8, 42, "minecraft:zombie", {0, 5, -3}, 0, 0, 0, 0, 1, 0, 0, 0);
+        session.Entities().TickInterpolation();
+        unsigned replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        constexpr uint32_t id = proto::MoveEntityDeltaPacket::kId;
+        const std::vector<uint8_t> forced{8, 1, 0, 0, 0x80, 0x40, 0, 0, 1, 0xe0, 1, 0xc0,
+                                          1, 0xa0, 1, 1, 0, 0, 0};
+        session.InjectIncoming(id, forced);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.pos == glm::dvec3(4, 5, -3) &&
+                  actor.pitch == -45 && actor.yaw == -90 && actor.headYaw == -135 && actor.onGround,
+              "MoveActorDelta snaps a forced remote actor and uses signed packed angles");
+
+        const std::vector<uint8_t> partial{8, 1, 0, 0, 0, 0x41, 0, 0, 0, 0, 0, 1, 0, 0, 0, 4};
+        session.InjectIncoming(id, partial);
+        session.Entities().TickInterpolation();
+        Check(session.Entities().Find(8, actor) && actor.pos == glm::dvec3(5, 5, -3) &&
+                  actor.netPos == glm::dvec3(8, 5, -3) &&
+                  actor.pitch == -45 && actor.yaw == -90 && actor.headYaw == -135,
+              "MoveActorDelta retains omitted axes and advances one tick of the supplied duration");
+
+        auto unknown = forced;
+        unknown.front() = 9;
+        session.InjectIncoming(id, unknown);
+        Check(!session.Entities().Find(9, actor) && replies == 0,
+              "MoveActorDelta ignores an unknown actor and sends no reply");
+        session.SetSentTap({});
+    }
+
     void NetworkStackLatency() {
         using namespace perlin;
         constexpr uint32_t packetId = proto::NetworkStackLatencyPacket::kId;
@@ -630,6 +663,7 @@ namespace {
 namespace perlin::selftest {
 int HandlerDispatch() {
     AddPlayerSpawn();
+    MoveActorDelta();
     {
         BedrockSession session;
         session.BeginReplayMode("change-mob-property", 7, kBedrockProtocol);
