@@ -4,6 +4,7 @@
 #include "client/systems/multiplayer/NbtJson.hpp"
 #include "util/Env.hpp"
 #include "util/Log.hpp"
+#include "util/Utf8.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -43,36 +44,40 @@ namespace perlin {
             o.push_back(v);
         }
 
+        std::string SignTextLimit(const std::string& text) {
+            size_t end = 0;
+            for (unsigned chars = 0; chars < 256 && end < text.size(); ++chars) {
+                ++end;
+                while (end < text.size() && (static_cast<unsigned char>(text[end]) & 0xC0) == 0x80)
+                    ++end;
+            }
+            return text.substr(0, end);
+        }
+
         std::vector<uint8_t> SignNbt(int x, int y, int z, bool front, const std::string& text,
-                                     const BlockEntity* old) {
+                                     const BlockEntity& old) {
             std::vector<uint8_t> o;
             PutName(o, 10, "");
-            PutString(o, "id", "Sign");
+            PutString(o, "id", old.id);
             PutInt(o, "x", x);
             PutInt(o, "y", y);
             PutInt(o, "z", z);
             PutByte(o, "isMovable", 1);
-            PutByte(o, "IsWaxed", 0);
-            auto face = [&](const char* key, const std::string& t, uint32_t color, bool glow) {
+            PutByte(o, "IsWaxed", old.waxed ? 1 : 0);
+            auto face = [&](const char* key, const SignFace& oldFace, bool edited) {
                 PutName(o, 10, key);
-                PutString(o, "Text", t);
-                PutInt(o, "SignTextColor", static_cast<int32_t>(color));
-                PutByte(o, "IgnoreLighting", glow ? 1 : 0);
-                PutByte(o, "HideGlowOutline", 0);
-                PutString(o, "TextOwner", "");
-                PutByte(o, "PersistFormatting", 1);
+                PutString(o, "Text", edited ? text : oldFace.text);
+                PutInt(o, "SignTextColor", static_cast<int32_t>(oldFace.color));
+                PutByte(o, "IgnoreLighting", oldFace.glow ? 1 : 0);
+                PutByte(o, "HideGlowOutline", oldFace.hideGlowOutline ? 1 : 0);
+                PutString(o, "TextOwner", oldFace.owner);
+                PutByte(o, "PersistFormatting", oldFace.persistFormatting ? 1 : 0);
+                if (!edited && oldFace.filteredText)
+                    PutString(o, "FilteredText", *oldFace.filteredText);
                 o.push_back(0);
             };
-            const SignFace empty;
-            const SignFace& f = old ? old->front : empty;
-            const SignFace& b = old ? old->back : empty;
-            if (front) {
-                face("FrontText", text, f.color, f.glow);
-                face("BackText", b.text, b.color, b.glow);
-            } else {
-                face("FrontText", f.text, f.color, f.glow);
-                face("BackText", text, b.color, b.glow);
-            }
+            face("FrontText", old.front, front);
+            face("BackText", old.back, !front);
             o.push_back(0);
             return o;
         }
@@ -88,14 +93,23 @@ namespace perlin {
     }
 
     bool BedrockSession::SendSignText(int x, int y, int z, bool front, const std::string& text) {
-        const BlockEntity* old = nullptr;
-        BlockEntity copy;
-        if (blockEntities.Get(x, y, z, copy)) {
-            old = &copy;
-        }
+        if (state != State::InGame || GetRuntimeId() == 0 || !IsValidUtf8(text))
+            return false;
         BlockEntityDataPacket p;
         p.position = {x, y, z};
-        p.nbt.bytes = SignNbt(x, y, z, front, text, old);
+        {
+            std::lock_guard commitLock(chunkCommitMutex);
+            BlockEntity existing;
+            if (!netLevel.GetBlock(x, y, z) || !blockEntities.Get(x, y, z, existing) ||
+                (existing.id != "Sign" && existing.id != "HangingSign"))
+                return false;
+            p.nbt.bytes = SignNbt(x, y, z, front, SignTextLimit(text), existing);
+            json::Value data;
+            if (NetworkNbtToJson(p.nbt.bytes, data)) {
+                blockEntities.Set(x, y, z, data);
+                RecordChunkBlockEntityUpdate(x, y, z, data);
+            }
+        }
         return Send(p);
     }
 
@@ -298,6 +312,8 @@ namespace perlin {
         });
 
         On<BlockEntityDataPacket>([this](const BlockEntityDataPacket& p) {
+            if (state != State::InGame || GetRuntimeId() == 0)
+                return;
             json::Value json;
             if (!NetworkNbtToJson(p.nbt.bytes, json) || !json.IsObject())
                 return;
@@ -305,8 +321,15 @@ namespace perlin {
             if (!ChunkInputCurrent())
                 return;
             const int y = static_cast<int32_t>(p.position.y);
+            if (y < Chunk::MIN_Y || y >= Chunk::MIN_Y + Chunk::HEIGHT)
+                return;
+            RecordChunkBlockEntityUpdate(p.position.x, y, p.position.z, json);
+            BlockEntity existing;
+            if (!netLevel.GetBlock(p.position.x, y, p.position.z) ||
+                !blockEntities.Get(p.position.x, y, p.position.z, existing))
+                return;
+            json.Set("id", json::Value(existing.id));
             blockEntities.Set(p.position.x, y, p.position.z, json);
-            RecordChunkBlockEntityUpdate(p.position.x, y, p.position.z);
         });
 
         On<OpenSignPacket>([this](const OpenSignPacket& p) {

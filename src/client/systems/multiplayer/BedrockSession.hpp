@@ -1177,9 +1177,13 @@ namespace perlin {
                 uint64_t revision = 0;
                 uint16_t value = 0;
             };
+            struct BlockEntityEdit {
+                uint64_t revision = 0;
+                json::Value data;
+            };
             struct Section {
                 std::unordered_map<uint16_t, CellEdit> cells;
-                std::unordered_map<uint16_t, uint64_t> blockEntities;
+                std::unordered_map<uint16_t, BlockEntityEdit> blockEntities;
             };
             Level::ChunkWriteTarget target;
             std::unordered_map<int, Section> sections;
@@ -1212,10 +1216,10 @@ namespace perlin {
         bool ChunkContextCurrent(const ChunkLoadContext& context, bool requireSlot) const;
         bool ChunkInputCurrent() const;
         void RecordChunkCellUpdate(int x, int y, int z, unsigned layer, uint16_t value);
-        void RecordChunkBlockEntityUpdate(int x, int y, int z);
+        void RecordChunkBlockEntityUpdate(int x, int y, int z, const json::Value& data);
         std::shared_ptr<DeferredChunkChanges> ActiveChunkChanges(int x, int y, int z);
         void ApplyPendingChunkChanges(const ChunkLoadContext& context, PreparedSubChunk& prepared) const;
-        bool HasNewerChunkBlockEntity(const ChunkLoadContext& context, int x, int y, int z) const;
+        const json::Value* NewerChunkBlockEntity(const ChunkLoadContext& context, int x, int y, int z) const;
         void ApplyBiomeColumn(int cx, int cz, const std::vector<uint8_t>& payload);
 
         void ChunkWorkerMain();
