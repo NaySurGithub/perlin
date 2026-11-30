@@ -463,6 +463,7 @@ namespace perlin {
         o.touchLayout = stored.touchLayout;
         o.fullscreen = stored.fullscreen;
         o.chat = stored.chat;
+        o.chat.toastDuration = std::to_string(o.chat.ToastDurationSeconds());
         for (float* v : {&o.chat.textOpacity, &o.chat.backgroundOpacity, &o.chat.lineSpacing})
             *v = std::isfinite(*v) ? std::clamp(*v, 0.0f, 1.0f) : 0.0f;
         const auto limit = [](float& v, float hi) { v = std::isfinite(v) ? std::clamp(v, 0.0f, hi) : 0.0f; };

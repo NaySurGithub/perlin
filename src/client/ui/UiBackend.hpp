@@ -40,6 +40,8 @@ namespace perlin::ui {
         bool SetServerLayer(const Scene& scene, std::string& error);
         bool SetServerLayer(const SceneDoc& doc, std::string& error) { return SetServerLayer(doc.scene, error); }
         void ClearServerLayer();
+        bool SetToastLayer(const SceneDoc& doc, std::string& error);
+        void ClearToastLayer();
         bool HasPluginLayer() const;
         bool HasOverlay() const;
         void MoveOverlayElement(const char* id, int guiX, int guiY);

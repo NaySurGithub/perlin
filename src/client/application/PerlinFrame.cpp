@@ -623,6 +623,7 @@ namespace perlin {
         modHost.PumpMods(live, live ? &live->NetLevel() : previewLevel.get(), hud.get(), dt);
         if (!live)
             return;
+        live->SetToastNotificationsEnabled(options.showHud);
         live->Update();
         live->PumpRequests(256);
         UpdateRiding(*live, frameEntities);

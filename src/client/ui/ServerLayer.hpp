@@ -1,6 +1,7 @@
 #pragma once
 #include "client/ui/Scene.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -23,6 +24,17 @@ namespace perlin::ui {
         bool Empty() const { return bars.empty() && !scoreboard && !toast; }
     };
 
+    inline constexpr float kToastEnterSeconds = 0.5f;
+    inline constexpr float kToastExitSeconds = 0.4f;
+    inline constexpr int kToastOpacitySteps = 16;
+
+    inline int ToastOpacityStep(float elapsed, float displaySeconds) {
+        const float in = elapsed / kToastEnterSeconds;
+        const float out = (displaySeconds + kToastExitSeconds - elapsed) / kToastExitSeconds;
+        return static_cast<int>(std::clamp(std::min(in, out), 0.0f, 1.0f) * kToastOpacitySteps + 0.5f);
+    }
+
+    SceneDoc BuildToastLayer(const std::string& title, const std::string& message, int guiW, int opacityStep);
     SceneDoc BuildServerLayer(const ServerLayerData& data, int guiW, int guiH);
     std::string ServerLayerSignature(const ServerLayerData& data, int guiW, int guiH);
 }

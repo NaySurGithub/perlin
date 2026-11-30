@@ -547,10 +547,10 @@ namespace perlin {
         });
 
         On<ToastRequestPacket>([this](const ToastRequestPacket& p) {
-            std::lock_guard<std::mutex> lk(serverUiMutex);
+            if (!toastNotificationsEnabled)
+                return;
+            std::lock_guard lock(serverUiMutex);
             toasts.push_back({p.title, p.message});
-            if (toasts.size() > 8)
-                toasts.pop_front();
         });
 
         On<UpdateClientInputLocksPacket>([this](const UpdateClientInputLocksPacket& p) {

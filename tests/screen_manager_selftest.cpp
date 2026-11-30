@@ -1,5 +1,6 @@
 #include "client/screen/Frame.hpp"
 #include "client/ui/OverlayTransition.hpp"
+#include "client/ui/ServerLayer.hpp"
 #include "client/screen/ScreenManager.hpp"
 
 #include <array>
@@ -79,6 +80,16 @@ int main() {
         CHECK(m.Open(chat) && !m.AnyCoveringOpen());
         CHECK(std::find(kUiInputSlots.begin(), kUiInputSlots.end(), kSlotExit) == kUiInputSlots.end());
         CHECK(std::find(kUiDrawSlots.begin(), kUiDrawSlots.end(), kSlotExit) != kUiDrawSlots.end());
+        CHECK(kUiDrawSlots.back() == kSlotToast);
+        CHECK(std::find(kUiInputSlots.begin(), kUiInputSlots.end(), kSlotToast) == kUiInputSlots.end());
+        for (float seconds : {3.0f, 10.0f, 30.0f}) {
+            CHECK(ToastOpacityStep(0.0f, seconds) == 0);
+            CHECK(ToastOpacityStep(0.25f, seconds) == kToastOpacitySteps / 2);
+            CHECK(ToastOpacityStep(0.5f, seconds) == kToastOpacitySteps);
+            CHECK(ToastOpacityStep(seconds, seconds) == kToastOpacitySteps);
+            CHECK(ToastOpacityStep(seconds + 0.2f, seconds) == kToastOpacitySteps / 2);
+            CHECK(ToastOpacityStep(seconds + kToastExitSeconds, seconds) == 0);
+        }
         ExitVisualLifetime timer;
         auto start=ExitVisualLifetime::Clock::now(); timer.deadline=start+std::chrono::seconds(2);
         CHECK(timer.Active(start)); CHECK(!timer.Active(timer.deadline));

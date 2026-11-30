@@ -16,6 +16,32 @@ namespace perlin::selftest {
         };
 
         {
+            BedrockSession notifications;
+            notifications.BeginReplayMode("toast-request", 0, kBedrockProtocol);
+            constexpr auto id = proto::ToastRequestPacket::kId;
+            size_t sends = 0;
+            notifications.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++sends; });
+            for (uint8_t index = 0; index < 12; ++index)
+                notifications.InjectIncoming(id, {1, static_cast<uint8_t>('A' + index), 3, 'x', '\n', 'y'});
+            notifications.SetToastNotificationsEnabled(false);
+            notifications.InjectIncoming(id, {1, 'X', 1, 'x'});
+            notifications.SetToastNotificationsEnabled(true);
+            notifications.InjectIncoming(id, {0, 0});
+
+            for (uint8_t index = 0; index < 12; ++index) {
+                BedrockSession::ServerToast notice;
+                t.Check(notifications.TakeToast(notice) && notice.title == std::string(1, 'A' + index) &&
+                            notice.message == "x\ny",
+                        "toast queues preserve titles, messages and FIFO order during startup");
+            }
+            BedrockSession::ServerToast notice;
+            t.Check(notifications.TakeToast(notice) && notice.title.empty() && notice.message.empty(),
+                    "Hide HUD rejects newly received toasts and empty fields remain valid");
+            t.Check(!notifications.TakeToast(notice) && sends == 0, "toast delivery never sends a reply");
+            notifications.SetSentTap({});
+        }
+
+        {
             BedrockSession locator;
             locator.BeginReplayMode("locator-waypoints", 0, kBedrockProtocol);
             unsigned replies = 0;

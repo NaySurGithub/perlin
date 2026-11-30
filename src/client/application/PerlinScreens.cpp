@@ -42,23 +42,11 @@ namespace perlin {
         if (!live || !options.showHud || !hudState.visible || death.IsOpen() || WorldCovered())
             return hide();
 
-        const auto now = Clock::now();
-        if (!toast.text.empty() && now - toast.at > std::chrono::seconds(4))
-            toast.text.clear();
         ui::ServerLayerData data;
-        if (toast.text.empty()) {
-            BedrockSession::ServerToast t;
-            if (live->TakeToast(t) && !modHost.DispatchModToast(t.title, t.message)) {
-                toast.text = t.title + "\n" + t.message;
-                toast.at = now;
-                toast.title = t.title;
-                toast.message = t.message;
-            }
-        }
-        if (!toast.text.empty()) {
+        if (toast.message && !toast.fromServer) {
             data.toast = true;
-            data.toastTitle = toast.title;
-            data.toastMessage = toast.message;
+            data.toastTitle = toast.message->title;
+            data.toastMessage = toast.message->message;
         }
         if (!(hud.Ready() && hud.Overrides("hud")))
             for (const auto& b : live->BossBars())
@@ -85,6 +73,43 @@ namespace perlin {
         serverLayer.shown = hud.Overlay().SetServerLayer(ui::BuildServerLayer(data, w, h), error);
         if (!serverLayer.shown)
             Log("ui", "{}", error);
+    }
+
+    void Perlin::UpdateToastLayer(ui::Hud& hud, BedrockSession* live) {
+        const auto now = Clock::now();
+        float elapsed = std::chrono::duration<float>(now - toast.at).count();
+        const float lifetime = toast.fromServer ? toast.seconds + ui::kToastExitSeconds : 4.0f;
+        if (toast.message && elapsed >= lifetime)
+            toast.message.reset();
+        if (!toast.message && live && options.showHud && !loading.IsOpen() && !asset.IsOpen()) {
+            BedrockSession::ServerToast next;
+            if (live->TakeToast(next) && !modHost.DispatchModToast(next.title, next.message)) {
+                toast.message = std::move(next);
+                toast.at = now;
+                toast.seconds = options.chat.ToastDurationSeconds();
+                toast.fromServer = true;
+                elapsed = 0;
+            }
+        }
+
+        const int opacity = toast.message && toast.fromServer && options.showHud
+                                ? ui::ToastOpacityStep(elapsed, toast.seconds)
+                                : 0;
+        const int width = static_cast<int>(hud.GuiWidth());
+        if (opacity == toast.drawnOpacity && width == toast.drawnWidth)
+            return;
+        if (opacity == 0) {
+            hud.Overlay().ClearToastLayer();
+        } else {
+            std::string error;
+            if (!hud.Overlay().SetToastLayer(ui::BuildToastLayer(toast.message->title, toast.message->message,
+                                                               width, opacity), error)) {
+                Log("ui", "{}", error);
+                return;
+            }
+        }
+        toast.drawnOpacity = opacity;
+        toast.drawnWidth = width;
     }
 
     void Perlin::UpdateChatClicks(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {

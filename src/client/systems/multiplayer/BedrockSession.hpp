@@ -219,6 +219,7 @@ namespace perlin {
         std::vector<BossBar> BossBars() const;
         ScoreboardView Scoreboard() const;
         bool TakeToast(ServerToast& out);
+        void SetToastNotificationsEnabled(bool enabled) { toastNotificationsEnabled = enabled; }
         bool TakePickItemNotice(GuiDataState::Notice& out);
         GuiDataState::Flash PickItemFlash() const;
         void TickServerGui();
@@ -1151,6 +1152,7 @@ namespace perlin {
         std::map<ScoreKey, ScoreValue> scoreValues;
         std::map<int64_t, int64_t> scoreIdentities;
         std::deque<ServerToast> toasts;
+        std::atomic<bool> toastNotificationsEnabled{true};
         GuiDataState guiData;
         InventoryUiOptions inventoryUiOptions;
         std::array<FurnaceUiOptions, 3> furnaceUiOptions{};

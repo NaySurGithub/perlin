@@ -616,6 +616,10 @@ namespace perlin::screen {
         pixels("options.chat.height.unfocused", "Unfocused Height", c.unfocusedHeight, 160.0f, 20.0f, kChatMaxHeight);
         m.Toggle(i18n::TrOr("perlin.options.chat.bottom", "Bottom Chat"), c.bottom);
         m.Toggle(i18n::TrOr("options.filterProfanity", "Filter Profanity"), c.filterProfanity);
+        m.Choice(i18n::TrOr("options.notificationDuration.Toast", "Toast Notification Duration"), c.toastDuration,
+                 {{"3", i18n::TrOr("options.notificationDuration.toast.ThreeSec", "3 Seconds")},
+                  {"10", i18n::TrOr("options.notificationDuration.toast.TenSec", "10 Seconds")},
+                  {"30", i18n::TrOr("options.notificationDuration.toast.ThirtySec", "30 Seconds")}});
         OptRow reset{i18n::TrOr("controls.reset", "Reset"), "", -1.0f, [this](float, bool click) {
                          if (click)
                              services.options.chat = ChatSettings{};

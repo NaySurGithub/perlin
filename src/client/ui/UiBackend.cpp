@@ -61,7 +61,7 @@ namespace perlin::ui {
             std::vector<std::unique_ptr<Doc>> cache;
             Doc* current = nullptr;
         };
-        Slot slots[5];
+        Slot slots[kUiDrawSlots.size()];
         ExitVisualLifetime exitLifetime;
         std::unordered_map<std::string, draw::TexInfo> textures;
         std::unordered_map<std::string, std::pair<float, float>> moves;
@@ -351,6 +351,10 @@ namespace perlin::ui {
                     Refresh(*slots[kSlotExit].current, false, ignored);
                 }
             }
+            if (auto* toast = slots[kSlotToast].current) {
+                bool ignored = false;
+                Refresh(*toast, false, ignored);
+            }
             bool claimed = false;
             for (const int s : kUiInputSlots) {
                 Doc* d = slots[s].current;
@@ -499,6 +503,15 @@ namespace perlin::ui {
     }
     bool UiBackend::SetServerLayer(const Scene& scene, std::string& error) {
         return impl && impl->Load(kSlotServer, scene, error);
+    }
+
+    bool UiBackend::SetToastLayer(const SceneDoc& doc, std::string& error) {
+        return impl && impl->Load(kSlotToast, doc.scene, error);
+    }
+
+    void UiBackend::ClearToastLayer() {
+        if (impl)
+            impl->Clear(kSlotToast);
     }
 
     void UiBackend::ClearOverlay() {

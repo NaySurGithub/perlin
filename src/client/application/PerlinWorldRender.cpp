@@ -34,6 +34,7 @@ namespace perlin {
             } else {
                 pause.optionsUi.touchEditHidden = false;
                 modHost.UpdateModLayer(*hud);
+                UpdateToastLayer(*hud, live);
                 UpdateServerLayer(*hud, live, fbW, fbH);
                 screen::Frame frame{*hud, live, fbW, fbH};
                 screens.Update(frame);

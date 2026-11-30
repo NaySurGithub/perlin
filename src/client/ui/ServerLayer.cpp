@@ -21,6 +21,31 @@ namespace perlin::ui {
                   const char* color = "#ffffff") {
             kit::Label(out, x, y, w, std::string("t ") + cls, kit::Formatted(t, color), "3");
         }
+
+        void AppendToast(SceneBuilder& out, const std::string& title, const std::string& message,
+                         int guiW, int opacityStep) {
+            const McFont& font = McFont::Instance();
+            const float width = std::max(font.Width(StripFormatCodes(title)), font.Width(StripFormatCodes(message))) +
+                                16.0f;
+            const float x = (static_cast<float>(guiW) - width) / 2.0f;
+            const auto faded = [opacityStep](std::string color, int base = 255) {
+                char alpha[3];
+                std::snprintf(alpha, sizeof alpha, "%02x",
+                              static_cast<unsigned>(base * opacityStep / kToastOpacitySteps));
+                return color + alpha;
+            };
+            const auto line = [&](const std::string& text, float y, const char* color) {
+                auto runs = kit::Formatted(text, color);
+                for (auto& run : runs)
+                    if (run.color.size() == 7)
+                        run.color = faded(run.color);
+                kit::Label(out, x, y, width, "t c", std::move(runs), "3");
+            };
+            kit::Rect(out, x, 4, width, 26, faded("#101010", 230), "1");
+            kit::Rect(out, x, 4, width, 1, faded("#ffffff", 128), "2");
+            line(title, 8, "#ffff55");
+            line(message, 19, "#ffffff");
+        }
     }
 
     SceneDoc BuildServerLayer(const ServerLayerData& data, int guiW, int guiH) {
@@ -65,17 +90,16 @@ namespace perlin::ui {
                 ry += 9.0f;
             }
         }
-        if (data.toast) {
-            const McFont& font = McFont::Instance();
-            const float w = std::max(font.Width(StripFormatCodes(data.toastTitle)),
-                                     font.Width(StripFormatCodes(data.toastMessage))) +
-                            16.0f;
-            const float x = (static_cast<float>(guiW) - w) / 2.0f;
-            kit::Rect(out, x, 4, w, 26, "#101010e6", "1");
-            kit::Rect(out, x, 4, w, 1, "#ffffff80", "2");
-            Text(out, data.toastTitle, x, 8, w, "c", "#ffff55");
-            Text(out, data.toastMessage, x, 19, w, "c");
-        }
+        if (data.toast)
+            AppendToast(out, data.toastTitle, data.toastMessage, guiW, kToastOpacitySteps);
+        return doc;
+    }
+
+    SceneDoc BuildToastLayer(const std::string& title, const std::string& message, int guiW, int opacityStep) {
+        SceneDoc doc;
+        doc.scene.theme = Theme::Server;
+        SceneBuilder out(doc.scene.nodes);
+        AppendToast(out, title, message, guiW, opacityStep);
         return doc;
     }
 

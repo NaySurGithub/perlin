@@ -178,6 +178,7 @@ namespace perlin {
 
         void RegisterScreens();
         void UpdateServerLayer(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
+        void UpdateToastLayer(ui::Hud& hud, BedrockSession* live);
         void UpdateChatClicks(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
 
 
@@ -311,8 +312,12 @@ namespace perlin {
             std::string signature;
         } serverLayer;
         struct Toast {
-            std::string text, title, message;
+            std::optional<BedrockSession::ServerToast> message;
             TimePoint at;
+            int seconds = 3;
+            bool fromServer = false;
+            int drawnOpacity = 0;
+            int drawnWidth = 0;
         } toast;
 
         ShaderPackCache shaderPackCache;

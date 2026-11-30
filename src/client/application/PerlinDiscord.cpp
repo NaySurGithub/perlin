@@ -7,10 +7,10 @@ namespace perlin {
         services::DiscordService::Hooks hooks;
         hooks.joinServer = [this](const std::string& address) { serverBrowser.JoinServer(address); };
         hooks.notify = [this](const std::string& title, const std::string& message) {
-            toast.title = title;
-            toast.message = message;
-            toast.text = title + "\n" + message;
+            toast.message = BedrockSession::ServerToast{title, message};
             toast.at = Clock::now();
+            toast.fromServer = false;
+            toast.drawnOpacity = -1;
         };
         hooks.background = [this](std::function<void()> job) { tasks.Run(std::move(job)); };
         appServices.discord =

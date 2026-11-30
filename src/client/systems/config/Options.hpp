@@ -63,6 +63,8 @@ namespace perlin {
         // Android and iOS.
         bool bottom = !platform::kMobile;
         bool filterProfanity = false;
+        std::string toastDuration = "3";
+        int ToastDurationSeconds() const { return toastDuration == "30" ? 30 : toastDuration == "10" ? 10 : 3; }
     };
 
     struct SkinParts {

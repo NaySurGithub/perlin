@@ -4,9 +4,10 @@
 #include <utility>
 
 namespace perlin::ui {
-    inline constexpr int kSlotDocument = 0, kSlotServer = 1, kSlotPlugin = 2, kSlotExit = 3, kSlotOverlay = 4;
+    inline constexpr int kSlotDocument = 0, kSlotServer = 1, kSlotPlugin = 2, kSlotExit = 3, kSlotOverlay = 4,
+                         kSlotToast = 5;
     inline constexpr std::array<int, 4> kUiInputSlots{kSlotOverlay, kSlotPlugin, kSlotServer, kSlotDocument};
-    inline constexpr std::array<int, 5> kUiDrawSlots{kSlotDocument, kSlotServer, kSlotPlugin, kSlotExit, kSlotOverlay};
+    inline constexpr std::array<int, 6> kUiDrawSlots{kSlotDocument, kSlotServer, kSlotPlugin, kSlotExit, kSlotOverlay, kSlotToast};
 
     // An outgoing layer retains visuals only. The caller clears the previous
     // outgoing slot before moving the currently interactive document into it.
