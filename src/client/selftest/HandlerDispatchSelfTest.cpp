@@ -205,6 +205,49 @@ namespace {
         }
     }
 
+    void AddActorSpawn() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("add-actor", 0, kBedrockProtocol);
+        proto::AddEntityPacket packet;
+        packet.uniqueId = 40;
+        packet.runtimeId = 8;
+        packet.entityType = "minecraft:pig";
+        packet.position = {4.0f, 67.0f, 5.0f};
+        packet.velocity = {0.25f, -0.5f, 0.125f};
+        packet.pitch = 5;
+        packet.yaw = 35;
+        packet.headYaw = 45;
+        packet.attributes.push_back(proto::EntityAttributesEntry{.name = "minecraft:health", .min = 0,
+                                                                 .value = 8, .max = 10});
+        Inject(session, packet);
+        entity::Entity actor;
+        Check(!session.Entities().Find(8, actor), "AddEntity waits for a local player");
+
+        session.BeginReplayMode("add-actor", 7, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        session.Entities().AddEntity(9, 50, "minecraft:boat", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        packet.links.push_back(proto::Link{.riddenEntityId = 50, .riderEntityId = 40, .type = 2});
+        Inject(session, packet);
+        Check(session.Entities().FindUnique(40, actor) && actor.runtimeId == 8 && actor.type == packet.entityType &&
+                  actor.pos == glm::dvec3(4, 67, 5) && actor.vel == glm::dvec3(0.25, -0.5, 0.125) &&
+                  actor.pitch == 5 && actor.yaw == 35 && actor.headYaw == 45 && actor.health == 8 &&
+                  actor.vehicleUid == 50,
+              "AddEntity applies spawn transform, velocity, health and the embedded vehicle link");
+
+        packet.runtimeId = 10;
+        packet.links.clear();
+        packet.passengerOfBlock = proto::PassengerOfBlockData{.blockPosition = {3, -12, -5},
+                                                            .offset = {0.25f, 0.75f, -0.5f}, .rotation = 90};
+        Inject(session, packet);
+        Check(!session.Entities().Find(8, actor) && session.Entities().FindUnique(40, actor) && actor.runtimeId == 10 &&
+                  actor.pos == glm::dvec3(3.25, -11.25, -5.5) && actor.vel == glm::dvec3(0) &&
+                  actor.yaw == 90 && actor.headYaw == 90 && actor.vehicleUid == 0 && replies == 0,
+              "AddEntity replaces the old unique actor, applies the block seat and sends no reply");
+        session.SetSentTap({});
+    }
+
     void AddItemEntitySpawn() {
         using namespace perlin;
         BedrockSession session;
@@ -880,6 +923,7 @@ int HandlerDispatch() {
     NetworkStackLatency();
     EquipmentHandSelection();
     AddItemEntitySpawn();
+    AddActorSpawn();
     WorldTemplateUnlock();
     {
         BedrockSession session;

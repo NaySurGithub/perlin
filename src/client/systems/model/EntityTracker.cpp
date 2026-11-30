@@ -81,6 +81,9 @@ namespace perlin::entity {
                                   float pitch, float yaw, float headYaw, uint64_t flags, float scale,
                                   int variant, int markVariant, int color) {
         std::lock_guard lock(mutex);
+        if (const auto previous = byUnique.find(uid); previous != byUnique.end())
+            RemoveRuntimeLocked(previous->second);
+        RemoveRuntimeLocked(rid);
         Entity& e = entities[rid];
         e.runtimeId = rid;
         e.uniqueId = uid;
