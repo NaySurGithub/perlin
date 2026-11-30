@@ -358,6 +358,24 @@ namespace perlin::selftest {
                     "a newly blocked UI rejects the waiting modal without consuming server settings");
         }
 
+        {
+            BedrockSession settings;
+            std::vector<std::pair<uint32_t, std::vector<uint8_t>>> sent;
+            settings.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+                sent.emplace_back(id, bytes);
+            });
+            constexpr auto request = proto::ServerSettingsRequestPacket::kId;
+            settings.BeginReplayMode("server-settings-request", 0, kBedrockProtocol);
+            t.Check(!settings.SendServerSettingsRequest() && sent.empty(),
+                    "server settings are unavailable before joining the world");
+            settings.BeginReplayMode("server-settings-request", 7, kBedrockProtocol);
+            settings.InjectIncoming(request, {});
+            t.Check(sent.empty(), "a clientbound settings request has no effect");
+            t.Check(settings.SendServerSettingsRequest() && settings.SendServerSettingsRequest() &&
+                        sent == std::vector<std::pair<uint32_t, std::vector<uint8_t>>>{{request, {}}, {request, {}}},
+                    "each settings entry sends one empty server settings request");
+        }
+
         proto::GuiDataPickItemPacket pick;
         pick.itemName = "first item";
         pick.itemEffects = "first effect";
