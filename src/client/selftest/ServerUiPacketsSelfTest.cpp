@@ -883,6 +883,40 @@ namespace perlin::selftest {
             containers.SetSentTap({});
         }
         {
+            BedrockSession closeSession;
+            closeSession.BeginReplayMode("container-close-wire", 7, kBedrockProtocol);
+            std::vector<std::vector<uint8_t>> replies;
+            closeSession.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id == proto::ContainerClosePacket::kId)
+                    replies.push_back(body);
+            });
+            proto::ContainerOpenPacket open;
+            open.windowId = static_cast<proto::WindowID>(41);
+            open.windowType = proto::WindowType::Workbench;
+            open.runtimeEntityId = -1;
+            closeSession.InjectIncoming(open.kId, net::Encode(open));
+            const std::vector<uint8_t> serverClose = {99, 1, 1};
+            closeSession.InjectIncoming(proto::ContainerClosePacket::kId, serverClose);
+            closeSession.InjectIncoming(proto::ContainerClosePacket::kId, serverClose);
+            t.Check(replies.empty() && closeSession.TakeServerClosedInventory() &&
+                        !closeSession.TakeServerClosedInventory(),
+                    "two server close instructions schedule one screen close before any response");
+            closeSession.CloseInventory();
+            closeSession.CloseInventory();
+            t.Check(replies == std::vector<std::vector<uint8_t>>{{41, 0xf7, 0}},
+                    "screen teardown writes the manager ID, signed None type and client flag exactly once");
+
+            open.windowId = static_cast<proto::WindowID>(42);
+            closeSession.InjectIncoming(open.kId, net::Encode(open));
+            closeSession.InjectIncoming(proto::ContainerClosePacket::kId, serverClose);
+            open.windowId = static_cast<proto::WindowID>(43);
+            closeSession.InjectIncoming(open.kId, net::Encode(open));
+            t.Check(closeSession.InventoryIsOpen() && !closeSession.TakeServerClosedInventory() &&
+                        replies.size() == 1,
+                    "a replacement manager does not consume the old screen's pending close");
+            closeSession.SetSentTap({});
+        }
+        {
             const auto previousProtocol = net::context::Protocol();
             BedrockSession camera;
             camera.BeginReplayMode("camera-2193", 7, 2193);
