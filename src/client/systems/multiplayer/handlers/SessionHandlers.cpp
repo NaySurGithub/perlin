@@ -85,6 +85,10 @@ namespace perlin {
                 waitingForTickingAreas = p.preload;
         });
 
+        On<ServerStatsPacket>([this](const ServerStatsPacket& p) {
+            serverTiming.store({p.serverTime, p.networkTime});
+        });
+
         On<PlayStatusPacket>([this](const PlayStatusPacket& p) {
             Log("bedrock", "PlayStatus {}", static_cast<int>(p.status));
             if (const auto failure = PlayStatusFailure(p.status)) {
