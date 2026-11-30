@@ -573,6 +573,16 @@ namespace perlin::screen {
         m.Nav(i18n::TrOr("perlin.shaderPacks", "Shader Packs..."), 8);
         m.Nav(i18n::TrOr("perlin.options.perlin", "Perlin Settings..."), 4);
         m.Nav(i18n::TrOr("perlin.options.storage", "Storage..."), 13);
+        if (live && live->HasServerSettingsForm()) {
+            m.rows.push_back({i18n::TrOr("server_form.third_party_server_screen", "Server Settings..."),
+                              "", -1.0f, [this, live, &hud](float, bool click) {
+                                  if (click && live->QueueServerSettingsForm()) {
+                                      optionsUi.returnFromServerSettings = true;
+                                      hud.Overlay().ClearOverlay();
+                                      host.screens.Close(*this);
+                                  }
+                              }});
+        }
     }
 
     void PauseScreen::BuildChatOptions(OptionsModel& m, PauseFrame&) {

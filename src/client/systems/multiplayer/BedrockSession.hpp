@@ -213,6 +213,8 @@ namespace perlin {
         bool SendFormResponse(uint32_t id, const std::string* data, bool busy);
         bool SendSignFormResponse(uint32_t id, const std::string* data);
         bool SendServerSettingsRequest();
+        bool HasServerSettingsForm() const;
+        bool QueueServerSettingsForm();
         std::vector<BossBar> BossBars() const;
         ScoreboardView Scoreboard() const;
         bool TakeToast(ServerToast& out);
@@ -1109,6 +1111,7 @@ namespace perlin {
         std::atomic<int> controlsScheme{0};
         mutable std::mutex serverUiMutex;
         std::deque<ServerForm> pendingForms;
+        std::optional<ServerForm> serverSettingsForm;
         bool modalFormUiBusy = false;
         ui::DduiState dduiState;
         std::deque<ui::DduiScreen> pendingDdui;
