@@ -171,9 +171,9 @@ namespace perlin::selftest {
             Check(rig.session.GetInventory().armor[1].damage == 35,
                   "truncated armor update does not change equipment");
 
-            proto::InventorySlotPacket offhand;
+            proto::InventoryContentPacket offhand;
             offhand.windowId = proto::WindowIDVarint::Offhand;
-            offhand.item = ArmorItem(10, 199, 21);
+            offhand.input = {ArmorItem(10, 199, 21)};
             Inject(rig.session, offhand);
             rig.Damage(4, 70);
             rig.Damage(-1, 70);

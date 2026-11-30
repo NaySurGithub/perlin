@@ -702,8 +702,10 @@ namespace perlin {
             inventory.horseOpen && horseWindow > 0 && static_cast<int>(window) == horseWindow;
         const bool chestWin = (inventory.chestOpen || inventory.furnaceKind >= 0) && chestWindow >= 0 &&
                               static_cast<int>(window) == chestWindow;
-        // A container window (1..99) that is not open yet: keep its items for the coming open.
         const int windowNumber = static_cast<int>(window);
+        if (!whole && !chestWin && !horseWin && windowNumber > 0 && windowNumber <= 100)
+            return;
+        // Whole snapshots can arrive before the screen has opened.
         if (!chestWin && !horseWin && !uiWindow && !offhand && !armor && !playerInventory && windowNumber > 0 &&
             windowNumber < 100) {
             PendingWindow& pending = pendingWindows[windowNumber];
@@ -822,7 +824,24 @@ namespace perlin {
             StoreInventoryItems(p.windowId, p.container, 0, p.input, true);
         });
         On<InventorySlotPacket>([this](const InventorySlotPacket& p) {
-            StoreInventoryItems(p.windowId, p.container, static_cast<int>(p.slot),
+            if (runtimeId == 0)
+                return;
+            const bool fixedLayout = p.windowId == WindowIDVarint::Inventory ||
+                                     p.windowId == WindowIDVarint::Armor || p.windowId == WindowIDVarint::Ui;
+            const auto window = static_cast<uint32_t>(p.windowId);
+            if (!fixedLayout && (window < 1 || window > 100))
+                return;
+            if ((!fixedLayout && p.slot >= static_cast<uint32_t>(kInvChestCount)) ||
+                (p.windowId == WindowIDVarint::Inventory && p.slot >= 36) ||
+                (p.windowId == WindowIDVarint::Armor && p.slot > 4) ||
+                (p.windowId == WindowIDVarint::Ui && (p.slot == 50 || p.slot >= 57)))
+                return;
+            if (p.windowId == WindowIDVarint::Armor && p.slot == 4) {
+                std::lock_guard lock(statusMutex);
+                inventory.bodyArmor = ConvertItemStack(p.item);
+                return;
+            }
+            StoreInventoryItems(p.windowId, fixedLayout ? std::nullopt : p.container, static_cast<int>(p.slot),
                                 std::vector<ItemV4>{p.item}, false);
         });
 

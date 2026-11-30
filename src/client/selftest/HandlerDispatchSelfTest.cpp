@@ -808,6 +808,46 @@ int HandlerDispatch() {
     MoveActorDelta();
     {
         BedrockSession session;
+        session.BeginReplayMode("inventory-slot", 0, kBedrockProtocol);
+        proto::InventorySlotPacket slot;
+        slot.item.networkId = 5;
+        slot.item.count = 3;
+        slot.windowId = proto::WindowIDVarint::Inventory;
+        Inject(session, slot);
+        Check(session.GetInventory().hotbar[0].Empty(), "InventorySlot waits for the local player");
+
+        session.BeginReplayMode("inventory-slot", 7, kBedrockProtocol);
+        slot.windowId = static_cast<proto::WindowIDVarint>(4);
+        Inject(session, slot);
+        Check(session.GetInventory().hotbar[0].Empty(), "an inactive window cannot mutate the hotbar");
+        slot.windowId = proto::WindowIDVarint::Offhand;
+        Inject(session, slot);
+        Check(session.GetInventory().offhand.Empty(), "a single-slot packet does not address the offhand");
+
+        slot.windowId = proto::WindowIDVarint::Inventory;
+        slot.container = proto::FullContainerName{};
+        slot.container->containerId = proto::ContainerSlotType::Inventory;
+        Inject(session, slot);
+        Check(session.GetInventory().hotbar[0].count == 3 && session.GetInventory().main[0].Empty(),
+              "the fixed player inventory uses absolute positions regardless of a container hint");
+
+        slot.windowId = proto::WindowIDVarint::Armor;
+        slot.slot = 4;
+        Inject(session, slot);
+        Check(session.GetInventory().bodyArmor.count == 3 && session.GetInventory().offhand.Empty(),
+              "armor slot 4 addresses body armor independently of the offhand");
+
+        slot.windowId = proto::WindowIDVarint::Ui;
+        slot.container->containerId = proto::ContainerSlotType::Cursor;
+        slot.slot = 50;
+        Inject(session, slot);
+        Check(session.GetInventory().cursor.Empty(), "reserved UI slot 50 does not update the cursor");
+        slot.slot = 0;
+        Inject(session, slot);
+        Check(session.GetInventory().cursor.count == 3, "fixed UI slot zero updates the cursor");
+    }
+    {
+        BedrockSession session;
         session.BeginReplayMode("change-mob-property", 7, kBedrockProtocol);
         unsigned replies = 0;
         session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
@@ -2075,9 +2115,10 @@ int HandlerDispatch() {
         held.item.stackId = 9;
         Inject(session, held);
         Check(session.HeldItemUseOnCooldown(), "the selected main-hand item resolves its cooldown by network ID");
-        proto::InventorySlotPacket offhand = held;
+        proto::InventoryContentPacket offhand;
         offhand.windowId = proto::WindowIDVarint::Offhand;
-        offhand.item.networkId = 21;
+        offhand.input = {held.item};
+        offhand.input.front().networkId = 21;
         Inject(session, offhand);
         session.SetUseOffhand(true);
         Check(!session.HeldItemUseOnCooldown(), "the off-hand query does not reuse the main-hand cooldown");

@@ -112,8 +112,15 @@ namespace {
         }
 
         void Slot(uint32_t slot, const proto::ItemV4& item, bool offhand = false) {
+            if (offhand) {
+                proto::InventoryContentPacket content;
+                content.windowId = proto::WindowIDVarint::Offhand;
+                content.input.push_back(item);
+                Inject(content);
+                return;
+            }
             proto::InventorySlotPacket packet;
-            packet.windowId = offhand ? proto::WindowIDVarint::Offhand : proto::WindowIDVarint::Inventory;
+            packet.windowId = proto::WindowIDVarint::Inventory;
             packet.slot = slot;
             packet.item = item;
             Inject(packet);
