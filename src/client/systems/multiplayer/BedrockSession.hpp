@@ -489,6 +489,7 @@ namespace perlin {
         };
         bool SendCommand(const std::string& command);
         bool SendSettingsCommand(const std::string& command);
+        bool SendGameRuleSetting(std::string_view key, int value, bool boolean);
         bool SendSkinUpdate();
         std::string lastSentSkinName;
         uint64_t lastLocalOrbMs = 0;
