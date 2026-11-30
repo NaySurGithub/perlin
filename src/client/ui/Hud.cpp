@@ -264,11 +264,8 @@ namespace perlin::ui {
             crosshairTree =
                 BuildTree(library, "hud_crosshair.hud_crosshair_screen", EngineRootVariables(), crossReport, true);
             cursorEmitter.Register("cursor_renderer", [this](const LNode& n, SceneWriter&) {
-                float dx = 0, dy = 0;
-                if (!FilterHudElement("cursor_renderer", dx, dy))
-                    return;
-                cursorX = std::floor(n.ax + dx + (n.w - 15.0f) * 0.5f);
-                cursorY = std::floor(n.ay + dy + (n.h - 15.0f) * 0.5f);
+                cursorCenterX = n.ax + n.w * 0.5f;
+                cursorCenterY = n.ay + n.h * 0.5f;
                 cursorValid = true;
             });
             cursorValid = false;
@@ -359,8 +356,8 @@ namespace perlin::ui {
             cursorEmitter.Emit(*crossEvaluated, guiW, guiH);
         }
         if (!cursorValid) {
-            cursorX = std::floor((guiW - 15.0f) * 0.5f);
-            cursorY = std::floor((guiH - 15.0f) * 0.5f);
+            cursorCenterX = guiW * 0.5f;
+            cursorCenterY = guiH * 0.5f;
             cursorValid = true;
         }
 

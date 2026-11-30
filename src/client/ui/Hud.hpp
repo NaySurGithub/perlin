@@ -1,4 +1,5 @@
 #pragma once
+#include "client/ui/Crosshair.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/ui/HudData.hpp"
 #include "client/systems/model/HudState.hpp"
@@ -38,9 +39,10 @@ namespace perlin::ui {
             float dx = 0, dy = 0;
             if (!cursorValid || !FilterHudElement("cursor_renderer", dx, dy))
                 return false;
-            x = cursorX * scale;
-            y = cursorY * scale;
-            w = hgt = 15.0f * scale;
+            const auto rect = CrosshairRect(cursorCenterX + dx, cursorCenterY + dy, scale);
+            x = rect.x;
+            y = rect.y;
+            w = hgt = rect.size;
             return true;
         }
         bool Ready() const { return backend.Ready() && tree != nullptr; }
@@ -77,7 +79,7 @@ namespace perlin::ui {
         std::unique_ptr<Node> crosshairTree;
         SceneEmitter cursorEmitter;
         bool cursorValid = false;
-        float cursorX = 0, cursorY = 0;
+        float cursorCenterX = 0, cursorCenterY = 0;
         HudState state;
         std::unique_ptr<HudData> data;
         UiServices services;

@@ -12,6 +12,7 @@
 #include "client/systems/resources/ServerBlocks.hpp"
 #include "client/systems/resources/TexturePack.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
+#include "client/ui/Crosshair.hpp"
 #include <iostream>
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
 #include "util/Paths.hpp"
@@ -99,36 +100,34 @@ namespace perlin {
     void LevelRenderer::LoadSkyTextures() {
         if (skyTexturesLoaded)
             return;
-        const std::string root = options.bedrockSamplesDir + "/repo/resource_pack/textures/environment/";
+        const std::string root = options.bedrockSamplesDir + "/repo/resource_pack/";
         Texture sun, moon, clouds;
         auto load = [&](const char* file, Texture& out) {
             for (const std::string& dir : ServerPacks::Instance().Directories())
-                if (LoadTexture(dir + "/textures/environment/" + file, out) && out.width > 0)
+                if (LoadTexture(dir + "/" + file, out) && out.width > 0)
                     return true;
-            if (TexturePack::Instance().Load(std::string("textures/environment/") + file, out))
+            if (TexturePack::Instance().Load(file, out))
                 return true;
             return LoadTexture(root + file, out);
         };
         if (!crosshairLoaded) {
 
             Texture cross;
-            bool found = TexturePack::Instance().Load("textures/ui/cross_hair.png", cross) && cross.width > 0;
-            if (!found)
-                found = LoadTexture(options.bedrockSamplesDir + "/repo/resource_pack/textures/ui/cross_hair.png",
-                                    cross) &&
-                        cross.width > 0;
+            bool found = load("textures/ui/cross_hair.png", cross) && cross.width > 0;
             if (!found) {
                 Texture icons;
-                const std::string guiRoot = options.bedrockSamplesDir + "/repo/resource_pack/textures/gui/";
-                if (LoadTexture(guiRoot + "icons.png", icons) && icons.width >= 16) {
-                    const int size = std::max(1, icons.width * 15 / 256);
-                    cross.width = cross.height = size;
-                    cross.pixels.resize(static_cast<size_t>(size) * size * 4);
-                    for (int y = 0; y < size; y++)
-                        std::copy_n(icons.pixels.data() + static_cast<size_t>(y) * icons.width * 4,
-                                    static_cast<size_t>(size) * 4,
-                                    cross.pixels.data() + static_cast<size_t>(y) * size * 4);
-                    found = true;
+                const int atlasWidth = 256;
+                if (LoadTexture(root + "textures/gui/icons.png", icons) && icons.width >= ui::kCrosshairSize) {
+                    const int size = std::max(1, icons.width * ui::kCrosshairSize / atlasWidth);
+                    if (size <= icons.height) {
+                        cross.width = cross.height = size;
+                        cross.pixels.resize(static_cast<size_t>(size) * size * 4);
+                        for (int y = 0; y < size; y++)
+                            std::copy_n(icons.pixels.data() + static_cast<size_t>(y) * icons.width * 4,
+                                        static_cast<size_t>(size) * 4,
+                                        cross.pixels.data() + static_cast<size_t>(y) * size * 4);
+                        found = true;
+                    }
                 }
             }
             if (found) {
@@ -136,7 +135,8 @@ namespace perlin {
                 crosshairLoaded = true;
             }
         }
-        if (!load("sun.png", sun) || !load("moon_phases.png", moon) || !load("clouds.png", clouds))
+        if (!load("textures/environment/sun.png", sun) || !load("textures/environment/moon_phases.png", moon) ||
+            !load("textures/environment/clouds.png", clouds))
             return;
 
         unsigned char lowest = 255, highest = 0;
