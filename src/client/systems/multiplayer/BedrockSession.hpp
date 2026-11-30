@@ -90,6 +90,10 @@ namespace perlin {
         void SetInjectedTransport(std::unique_ptr<Transport> transport) {
             injectedTransport = std::move(transport);
         }
+        void TrackLocalResourcePacks(uint64_t textures, uint32_t serverPacks) {
+            validatedResourcePacks = std::pair{textures, serverPacks};
+        }
+        void NotifyResourcePacksLoaded(uint64_t textures, uint32_t serverPacks);
         void SetFriendLease(std::shared_ptr<friendworld::Lease> lease) { friendLease = std::move(lease); }
         void SetSkin(LoadedSkin loaded) { skin = std::move(loaded); }
         const LoadedSkin& Skin() const { return skin; }
@@ -1753,6 +1757,7 @@ namespace perlin {
         uint16_t compressAlgorithm = 0;
         bool cacheStatusSent = false;
         bool packsCompletedSent = false;
+        std::optional<std::pair<uint64_t, uint32_t>> validatedResourcePacks;
         bool radiusSent = false;
         struct ClientOptions {
             proto::UpdateClientOptionsPacketGraphicsMode graphics = proto::UpdateClientOptionsPacketGraphicsMode::Fancy;

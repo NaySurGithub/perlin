@@ -265,14 +265,6 @@ namespace perlin {
             }
         });
 
-        On<ResourcePacksReadyForValidationPacket>([this](const ResourcePacksReadyForValidationPacket&) {
-            Log("bedrock", "ResourcePacksReadyForValidation");
-            if (!packsCompletedSent) {
-                SendResourcePackResponse(PackStatus::Completed);
-                packsCompletedSent = true;
-            }
-        });
-
         On<PacketViolationWarningPacket>([](const PacketViolationWarningPacket& p) {
             // A warning is diagnostic. Disconnect state comes from the connection itself.
             Log("bedrock", "VIOLATION type={} severity={} packet={} ({}) reason='{}'",

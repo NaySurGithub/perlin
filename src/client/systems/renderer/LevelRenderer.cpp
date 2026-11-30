@@ -465,6 +465,11 @@ namespace perlin {
         return assetsStale || assetJob.valid() || serverPackReloadPending || BlockLibrary::CustomBuildTotal() > 0;
     }
 
+    bool LevelRenderer::ResourcePacksLoaded(uint32_t generation) const {
+        return generation == builtForPacks && atlasUploaded && blocks->Complete() && !AssetsBusy() &&
+               !ServerPacks::Instance().Mounting();
+    }
+
     LevelRenderer::LoadStatus LevelRenderer::AssetStatus() const {
         LoadStatus s;
         const int total = BlockLibrary::CustomBuildTotal();
