@@ -50,6 +50,7 @@ namespace {
         slot.item.networkId = 31;
         slot.item.count = 1;
         proto::ItemExtraDataWithoutBlockingTick extra;
+        extra.hasNbt = proto::ItemExtraDataWithoutBlockingTickHasNbt::True;
         extra.nbt.emplace();
         extra.nbt->version = 1;
         auto& bytes = extra.nbt->nbt.bytes;
