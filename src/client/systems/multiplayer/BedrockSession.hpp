@@ -445,6 +445,11 @@ namespace perlin {
             return out;
         }
         uint64_t PacketsReceived() const { return diagPackets; }
+        struct ServerTiming {
+            float serverTime = 0;
+            float networkTime = 0;
+        };
+        ServerTiming GetServerTiming() const { return serverTiming.load(); }
         std::vector<std::string> TakeChat();
         struct SoundRequest {
             enum class Kind { Named, Level, Stop, Control } kind = Kind::Named;
@@ -1602,6 +1607,7 @@ namespace perlin {
         std::atomic<float> thunderTarget{0.0f};
         std::atomic<bool> dayCycleRunning{true};
         std::atomic<uint64_t> diagPackets{0};
+        std::atomic<ServerTiming> serverTiming{ServerTiming{}};
         std::atomic<int64_t> lastPacketMs{0};
         std::atomic<uint64_t> txPackets{0};
         std::atomic<uint64_t> txBytes{0};
