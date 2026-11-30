@@ -46,7 +46,7 @@ namespace {
         session.Entities().AddEntity(8, 80, "minecraft:zombie", {1, 64, 2}, 0, 0, 0, 0, 1, 0, 0, 0);
         Inject(session, move);
         entity::Entity actor;
-        Check(session.Entities().Find(8, actor) && actor.netPos.x == 1 && actor.netPos.z == 2 && replies == 0,
+        Check(session.Entities().Find(8, actor) && actor.pos == glm::dvec3(1, 64, 2) && !actor.haveNet && replies == 0,
               "MovePlayer does not move a non-player actor");
         session.Entities().AddPlayer(9, 90, "remote", "Remote", {1, 64, 2}, 0, 0, 0, 0, "");
         move.runtimeId = 9;
