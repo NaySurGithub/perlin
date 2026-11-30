@@ -179,6 +179,13 @@ int main() {
     UpdateBlockSynced();
     LegacyRequestSwitch();
     SharedDefaultSwitch();
+    for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+        const net::context::ScopedSettings context({protocol, -1});
+        const std::vector<uint8_t> skeleton{0xC4, 0xAC, 0x88, 0x01};
+        SetLastHurtByPacket packet;
+        CHECK(Decode(skeleton, packet) && packet.entityType == 1116962);
+        CHECK(net::Encode(packet) == skeleton);
+    }
     {
         SetTimePacket p;
         p.time = -5000;

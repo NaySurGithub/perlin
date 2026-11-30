@@ -11782,7 +11782,7 @@
       [
         {
           "name": "entity_type",
-          "type": "varint"
+          "type": "zigzag32"
         }
       ]
     ],
