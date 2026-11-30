@@ -201,14 +201,6 @@ namespace perlin {
             Log("chat", "{}", line);
             PushChat(line);
         });
-        OnPartial<CommandOutputPacket>([this](const CommandOutputPacket& c) {
-            for (const auto& e : c.output) {
-                const std::string line = ui::FormatCommandOutput(e.messageId, e.success, e.parameters);
-                if (!line.empty())
-                    PushChat(line);
-            }
-        });
-
         On<ResourcePackDataInfoPacket>([this](const ResourcePackDataInfoPacket& info) {
             const auto step = packs.OnDataInfo(info);
             if (step.step == PackDownloader::Step::RequestChunk) {
