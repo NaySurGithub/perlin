@@ -1618,6 +1618,7 @@ namespace perlin {
         std::array<uint64_t, kInvTotal> itemSlotRevisions{};
         std::map<std::string, uint64_t, std::less<>> itemCooldownRevisions;
         bool SendLegacyInventoryLocked(const InvSnapshot& before);
+        int WearableSwapSlotLocked(int heldAddress, bool creative);
         int craftedRecipe = -1;
         std::deque<std::function<bool(proto::ItemStackRequest&)>> invQueue;
         bool invCloseWanted = false;
