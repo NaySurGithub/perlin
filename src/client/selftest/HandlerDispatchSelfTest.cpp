@@ -729,6 +729,39 @@ int HandlerDispatch() {
 
     {
         BedrockSession session;
+        session.BeginReplayMode("chat-boundary", 7, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        proto::TextPacket message;
+        message.category = proto::TextPacketCategory::Authored;
+        message.type = proto::TextPacketType::Chat;
+        message.sourceName = "Player";
+        message.message.assign(512, 'a');
+        Inject(session, message);
+        Check(session.TakeChat().size() == 1, "chat accepts a 512-byte message");
+
+        message.message.push_back('b');
+        Inject(session, message);
+        Check(session.TakeChat().empty(), "chat discards a message over 512 bytes");
+
+        message.message = "short unfiltered text";
+        message.hasFilteredMessage = true;
+        message.filteredMessage = std::string(513, 'c');
+        Inject(session, message);
+        Check(session.TakeChat().empty(), "chat also checks the length of a supplied filtered message");
+
+        message.type = proto::TextPacketType::Raw;
+        message.category = proto::TextPacketCategory::MessageOnly;
+        message.message.assign(513, 'd');
+        message.hasFilteredMessage = false;
+        message.filteredMessage.reset();
+        Inject(session, message);
+        Check(session.TakeChat().size() == 1 && replies == 0,
+              "the chat limit leaves longer Raw text available and sends no reply");
+    }
+
+    {
+        BedrockSession session;
         session.BeginReplayMode("pack-chunk-out-of-order", 0, kBedrockProtocol);
         std::vector<uint32_t> indices;
         session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
