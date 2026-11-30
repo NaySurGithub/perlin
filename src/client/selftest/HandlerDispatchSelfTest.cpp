@@ -717,6 +717,7 @@ namespace {
         using namespace perlin;
         BedrockSession session;
         session.BeginReplayMode("animate-actor", 7, kBedrockProtocol);
+        MovementProtocolTestAccess::Initialize(session);
         session.SetPose(1, 64, 2, 0, 0);
         session.Entities().AddPlayer(8, 18, "peer", "Peer", {3, 64, 4}, 0, 0, 0, 0, "");
         session.Entities().SetSleeping(8, true);
