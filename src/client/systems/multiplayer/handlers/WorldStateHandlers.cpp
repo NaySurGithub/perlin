@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
+#include "util/SimClock.hpp"
 
 namespace perlin {
     using namespace proto;
@@ -93,21 +94,49 @@ namespace perlin {
         });
 
         On<SyncWorldClocksPacket>([this](const SyncWorldClocksPacket& p) {
-            constexpr uint64_t kOverworldClockId = 0x63d7ede73c38f916ULL;
-            if (p.payloadType == SyncWorldClocksPacketPayloadType::InitializeRegistry) {
-                for (const WorldClockData& clock : p.clocks)
-                    if (clock.id == kOverworldClockId || clock.name == "minecraft:overworld") {
-                        overworldClockId = clock.id;
-                        Log("bedrock", "clock init {} time={} paused={}", clock.name, clock.time,
-                            clock.paused);
-                        NoteClock(clock.time, clock.paused);
-                    }
-            } else if (p.payloadType == SyncWorldClocksPacketPayloadType::SyncState) {
-                for (const SyncWorldClockStateData& state : p.syncStates)
-                    if (state.clockId == overworldClockId || state.clockId == kOverworldClockId) {
-                        Log("bedrock", "clock sync time={} paused={}", state.time, state.paused);
-                        NoteClock(state.time, state.paused);
-                    }
+            std::lock_guard lock(timeMutex);
+            if (worldClocks.empty())
+                return;
+
+            const auto now = SimClock::Now();
+            switch (p.payloadType) {
+            case SyncWorldClocksPacketPayloadType::SyncState:
+                for (const auto& state : p.syncStates) {
+                    const auto existing = worldClocks.find(state.clockId);
+                    if (existing == worldClocks.end())
+                        continue;
+                    WorldClock& clock = existing->second;
+                    const auto elapsed = static_cast<int64_t>(ElapsedClockTicksLocked(clock, now));
+                    if (clock.time && *clock.time + elapsed == state.time && clock.paused == state.paused)
+                        continue;
+                    clock.time = state.time;
+                    clock.paused = state.paused;
+                    clock.updatedAt = now;
+                }
+                break;
+            case SyncWorldClocksPacketPayloadType::InitializeRegistry:
+                for (const auto& incoming : p.clocks) {
+                    auto& clock = worldClocks[incoming.id];
+                    clock = {.name = incoming.name, .time = incoming.time,
+                             .paused = incoming.paused, .updatedAt = now};
+                    for (const auto& marker : incoming.timeMarkers)
+                        clock.markers.insert_or_assign(marker.id, marker);
+                }
+                break;
+            case SyncWorldClocksPacketPayloadType::AddTimeMarker: {
+                const auto clock = worldClocks.find(p.addClockId);
+                if (clock != worldClocks.end())
+                    for (const auto& marker : p.addTimeMarkers)
+                        clock->second.markers.insert_or_assign(marker.id, marker);
+                break;
+            }
+            case SyncWorldClocksPacketPayloadType::RemoveTimeMarker: {
+                const auto clock = worldClocks.find(p.removeClockId);
+                if (clock != worldClocks.end())
+                    for (const auto markerId : p.removeTimeMarkerIds)
+                        clock->second.markers.erase(markerId);
+                break;
+            }
             }
         });
 

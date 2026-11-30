@@ -6589,10 +6589,7 @@
         },
         {
           "name": "period",
-          "type": [
-            "option",
-            "li32"
-          ]
+          "type": "li32"
         }
       ]
     ],
