@@ -137,6 +137,32 @@ namespace perlin {
                 return dimensionSlots;
             return std::min(limit + 1, dimensionSlots);
         }
+
+        bool ValidSubChunkEntry(const SubChunkEntryEntry& entry, bool cacheEnabled) {
+            using Height = proto::HeightMapDataType;
+            const auto validHeights = [](const auto& heightmap) {
+                return !heightmap || std::ranges::all_of(*heightmap, [](const auto& row) {
+                    return row.size() == 16 &&
+                           std::ranges::all_of(row, [](int8_t height) { return height >= -1 && height <= 16; });
+                });
+            };
+            if (entry.heightmapType > Height::TooLow || entry.renderHeightmapType > Height::AllCopied ||
+                (entry.heightmapType == Height::HasData) != entry.heightmap.has_value() ||
+                (entry.renderHeightmapType == Height::HasData) != entry.renderHeightmap.has_value() ||
+                (entry.renderHeightmapType == Height::AllCopied && !entry.heightmap) ||
+                !validHeights(entry.heightmap) || !validHeights(entry.renderHeightmap))
+                return false;
+
+            if (entry.result == SubChunkEntryEntryResult::Success) {
+                if (entry.payload && !entry.payload->empty())
+                    return cacheEnabled || !entry.blobId;
+                return cacheEnabled && entry.blobId.has_value();
+            }
+            if (entry.payload || entry.blobId)
+                return false;
+            return entry.result == SubChunkEntryEntryResult::SuccessAllAir ||
+                   (entry.heightmapType == Height::NoData && entry.renderHeightmapType == Height::NoData);
+        }
     }
 
     BedrockSession::BedrockSession() {
@@ -2345,7 +2371,17 @@ namespace perlin {
         const uint64_t generation = ReceivedChunkGeneration(netLevel);
         {
             std::lock_guard commitLock(chunkCommitMutex);
-            if (generation != netLevel.IngestGeneration() || pkt.dimension != dimensionId)
+            if (generation != netLevel.IngestGeneration())
+                return;
+            if (!std::ranges::all_of(pkt.entries, [&](const SubChunkEntryEntry& entry) {
+                    return ValidSubChunkEntry(entry, pkt.cacheEnabled);
+                })) {
+                lastError = "Invalid subchunk response";
+                SetDisconnectInfo(static_cast<int>(proto::DisconnectFailReason::BadPacket), lastError, false);
+                state = State::Failed;
+                return;
+            }
+            if (pkt.dimension != dimensionId)
                 return;
             chunkLoadOrder.Synchronize(generation);
         }
