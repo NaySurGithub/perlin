@@ -418,7 +418,7 @@ namespace {
             row.back() = 16;
         }
         rig.Send(response);
-        check.Check(rig.At(0, -64, 0) == Rig::Local(340) &&
+        check.Check(rig.At(0, -4, 0) == Rig::Local(340) &&
                         rig.session.GetState() == BedrockSession::State::InGame,
                     "subchunk accepts height limits and a render map copied from the primary map");
 
@@ -427,7 +427,7 @@ namespace {
         invalid.renderHeightmapType = Height::AllCopied;
         response.entries.push_back(std::move(invalid));
         rig.Send(response);
-        check.Check(rig.At(0, -64, 0) == Rig::Local(340) && rig.At(0, -48, 0) == 0 &&
+        check.Check(rig.At(0, -4, 0) == Rig::Local(340) && rig.At(0, -3, 0) == 0 &&
                         rig.session.GetState() == BedrockSession::State::Failed &&
                         rig.session.GetDisconnectInfo().reason == static_cast<int>(proto::DisconnectFailReason::BadPacket),
                     "invalid mapped entry rejects the complete subchunk response before publishing terrain");
