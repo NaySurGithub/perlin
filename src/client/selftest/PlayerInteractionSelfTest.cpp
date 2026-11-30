@@ -177,7 +177,7 @@ namespace {
         std::optional<proto::PlayerAuthInputPacket> lastMovement;
         bool decoded = true;
 
-        UseRig() {
+        explicit UseRig(std::optional<proto::ItemstatesEntry> customItem = std::nullopt) {
             session.BeginReplayMode("item-use-lifecycle", 7, 2193);
             MovementProtocolTestAccess::Initialize(session);
             MovementProtocolTestAccess::SettleColumn(session, 0, 0);
@@ -193,6 +193,8 @@ namespace {
                 item.runtimeId = id++;
                 registry.itemstates.push_back(std::move(item));
             }
+            if (customItem)
+                registry.itemstates.push_back(std::move(*customItem));
             session.InjectIncoming(registry.kId, net::Encode(registry));
             proto::InventorySlotPacket ammo;
             ammo.windowId = proto::WindowIDVarint::Inventory;
@@ -617,10 +619,7 @@ namespace perlin::selftest {
                   std::tuple{true, std::optional<float>{}, 1.0f},
                   std::tuple{true, std::optional<float>{0.5f}, 0.5f},
                   std::tuple{true, std::optional<float>{0.0f}, 0.0f}}) {
-                UseRig r;
-                proto::ItemRegistryPacket registry;
-                registry.itemstates.push_back(CustomUseItem(hasComponent, configured));
-                r.session.InjectIncoming(registry.kId, net::Encode(registry));
+                UseRig r(CustomUseItem(hasComponent, configured));
                 CustomItemDef definition;
                 t.Check(selftest::G().serverBlocks.Item("test:timed_use", definition) &&
                             definition.useTicks == 40 && definition.useMovementModifier == expected,
