@@ -150,6 +150,46 @@ namespace {
         session.SetSentTap({});
     }
 
+    void AbsoluteActorMotion() {
+        using namespace perlin;
+        BedrockSession session;
+        session.Entities().AddEntity(8, 80, "minecraft:boat", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        proto::MoveEntityPacket movement;
+        movement.runtimeEntityId = 8;
+        movement.position = {1, 3, 5};
+        movement.rotation = {.pitch = 224, .yaw = 192, .headYaw = 128};
+        movement.flags = 1;
+        Inject(session, movement);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && !actor.haveNet, "MoveActorAbsolute waits for the world");
+
+        session.BeginReplayMode("actor-absolute-motion", 7, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        Inject(session, movement);
+        Check(session.Entities().Find(8, actor) && actor.netPos == glm::dvec3(1, 3, 5) &&
+                  actor.pitch == -45 && actor.yaw == -90 && actor.headYaw == -180 && actor.onGround,
+              "MoveActorAbsolute applies signed pitch, yaw, head yaw and ground state");
+
+        session.SetPredictedVehicle(8);
+        movement.position.x = 4;
+        Inject(session, movement);
+        Check(session.Entities().Find(8, actor) && actor.netPos.x == 1,
+              "a regular MoveActorAbsolute preserves vehicle prediction");
+        movement.flags = 4;
+        Inject(session, movement);
+        Check(session.Entities().Find(8, actor) && actor.netPos.x == 4 && !actor.onGround,
+              "forced MoveActorAbsolute updates a predicted vehicle");
+
+        session.Entities().TickInterpolation();
+        movement.flags = 2;
+        movement.position.x = 10;
+        Inject(session, movement);
+        Check(session.Entities().Find(8, actor) && actor.pos.x == 10 && replies == 0,
+              "MoveActorAbsolute teleports a predicted vehicle and sends no reply");
+        session.SetSentTap({});
+    }
+
     void NetworkStackLatency() {
         using namespace perlin;
         constexpr uint32_t packetId = proto::NetworkStackLatencyPacket::kId;
@@ -913,6 +953,7 @@ int HandlerDispatch() {
         session.SetSentTap({});
     }
     NetworkStackLatency();
+    AbsoluteActorMotion();
     EquipmentHandSelection();
     AddItemEntitySpawn();
     WorldTemplateUnlock();

@@ -1,5 +1,7 @@
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
 
+#include <bit>
+
 namespace perlin {
     using namespace proto;
     using namespace handlers;
@@ -146,16 +148,16 @@ namespace perlin {
         });
 
         On<MoveEntityPacket>([this](const MoveEntityPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId == runtimeId)
+            if (state != State::InGame || (runtimeId != 0 && p.runtimeEntityId == runtimeId))
                 return;
-            if (p.runtimeEntityId == predictedVehicleRuntime.load())
+            constexpr uint8_t onGround = 1, teleported = 2, forced = 4;
+            if (p.runtimeEntityId == predictedVehicleRuntime.load() && (p.flags & (teleported | forced)) == 0)
                 return;
-            constexpr float kByte = 360.0f / 256.0f;
-            entities.Move(p.runtimeEntityId, {p.position.x, p.position.y, p.position.z},
-                          p.rotation.pitch * kByte, p.rotation.yaw * kByte, p.rotation.headYaw * kByte,
-                          (p.flags & 1) != 0,
-                          (p.flags & 2) != 0 ? entity::EntityTracker::MoveKind::Teleport
-                                             : entity::EntityTracker::MoveKind::Lerp);
+            const auto degrees = [](uint8_t angle) { return std::bit_cast<int8_t>(angle) * (360.0f / 256.0f); };
+            entities.Move(p.runtimeEntityId, {p.position.x, p.position.y, p.position.z}, degrees(p.rotation.pitch),
+                          degrees(p.rotation.yaw), degrees(p.rotation.headYaw), (p.flags & onGround) != 0,
+                          (p.flags & teleported) != 0 ? entity::EntityTracker::MoveKind::Teleport
+                                                     : entity::EntityTracker::MoveKind::Lerp);
         });
 
         On<MoveEntityDeltaPacket>([this](const MoveEntityDeltaPacket& p) {
