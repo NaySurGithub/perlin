@@ -116,26 +116,31 @@ namespace perlin {
         });
 
         On<CommandOutputPacket>([this](const CommandOutputPacket& p) {
+            if (state != State::InGame || runtimeId == 0)
+                return;
+            const bool player = EqualsIgnoreCase(p.origin.type, "Player");
+            if (!player && !EqualsIgnoreCase(p.origin.type, "AutomationPlayer"))
+                return;
+            std::string output;
+            for (const auto& message : p.output) {
+                output += message.messageId;
+                for (const auto& parameter : message.parameters)
+                    output += " " + parameter;
+                output += '\n';
+                if (player) {
+                    const std::string line =
+                        ui::FormatCommandOutput(message.messageId, message.success, message.parameters);
+                    if (!line.empty())
+                        PushChat(line);
+                }
+            }
             {
                 std::lock_guard lock(commandResultMutex);
                 ++commandResult.received;
                 commandResult.success = p.successCount;
-                commandResult.output.clear();
-                for (const auto& message : p.output) {
-                    commandResult.output += message.messageId;
-                    for (const auto& parameter : message.parameters)
-                        commandResult.output += " " + parameter;
-                    commandResult.output += '\n';
-                }
+                commandResult.output = std::move(output);
             }
-            std::cout << "[bedrock] CommandOutput success=" << p.successCount << " msgs=" << p.output.size();
-            for (size_t i = 0; i < p.output.size() && i < 4; i++) {
-                std::cout << " [" << p.output[i].messageId;
-                for (size_t j = 0; j < p.output[i].parameters.size() && j < 4; j++)
-                    std::cout << " '" << p.output[i].parameters[j].substr(0, 40) << "'";
-                std::cout << "]";
-            }
-            std::cout << std::endl;
+            Log("bedrock", "CommandOutput success={} messages={}", p.successCount, p.output.size());
         });
     }
 }
