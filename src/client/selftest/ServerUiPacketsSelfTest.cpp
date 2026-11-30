@@ -230,6 +230,41 @@ namespace perlin::selftest {
         }
 
         {
+            BedrockSession command;
+            proto::CommandOutputPacket output;
+            output.origin.type = "Player";
+            output.outputType = "AllOutput";
+            output.successCount = 1;
+            output.output.push_back({.messageId = "Done", .success = true});
+            const auto deliver = [&] {
+                command.InjectIncoming(output.kId, net::Encode(output));
+            };
+            deliver();
+            t.Check(command.TakeChat().empty() && command.LastCommandResult().received == 0,
+                    "CommandOutput waits for the local world");
+            command.BeginReplayMode("command-output", 7, kBedrockProtocol);
+            unsigned replies = 0;
+            command.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+            deliver();
+            t.Check(command.TakeChat() == std::vector<std::string>{"Done"} &&
+                        command.LastCommandResult().received == 1 &&
+                        command.LastCommandResult().output == "Done\n",
+                    "a local player command result reaches chat and the command result once");
+            auto truncated = net::Encode(output);
+            truncated.pop_back();
+            command.InjectIncoming(output.kId, truncated);
+            output.origin.type = "CommandBlock";
+            deliver();
+            t.Check(command.TakeChat().empty() && command.LastCommandResult().received == 1,
+                    "partial command results and unrelated origins have no output");
+            output.origin.type = "AutomationPlayer";
+            deliver();
+            t.Check(command.TakeChat().empty() && command.LastCommandResult().received == 2 && replies == 0,
+                    "automation command results stay out of local chat and send no reply");
+            command.SetSentTap({});
+        }
+
+        {
             BedrockSession scoreboard;
             scoreboard.BeginReplayMode("display-objective", 7, kBedrockProtocol);
             int replies = 0;
