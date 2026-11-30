@@ -676,6 +676,29 @@ int HandlerDispatch() {
     PlayerAttributeLifecycle();
     {
         BedrockSession session;
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+        session.BeginReplayMode("update-player-game-type", 0, kBedrockProtocol);
+        constexpr auto update = proto::UpdatePlayerGameTypePacket::kId;
+        // Creative, actor unique ID 11, no input tick.
+        session.InjectIncoming(update, {2, 22, 0});
+        Check(session.GameType() == 0 && !session.Instabuild(), "game type update before world state has no effect");
+        session.BeginReplayMode("update-player-game-type", 7, kBedrockProtocol);
+        session.InjectIncoming(update, {2, 22, 0});
+        Check(session.GameType() == 0, "game type update never treats an unassigned local ID as a match");
+        MovementProtocolTestAccess::SetUniqueId(session, 11);
+        session.InjectIncoming(update, {2, 14, 0});
+        Check(session.GameType() == 0, "matching the local runtime ID alone cannot change its game type");
+        session.InjectIncoming(update, {2, 22, 0});
+        Check(session.GameType() == 1 && session.MayFly() && session.Instabuild(),
+              "an untimed update for the local unique ID immediately applies creative capabilities");
+        session.InjectIncoming(update, {0, 22, 0});
+        Check(session.GameType() == 0 && !session.MayFly() && !session.Instabuild() && replies == 0,
+              "local survival is restored and neither update sends a reply");
+    }
+
+    {
+        BedrockSession session;
         session.BeginReplayMode("pack-client-response", 0, kBedrockProtocol);
         std::vector<std::vector<uint8_t>> responses;
         const auto capture = [&](uint32_t id, const std::vector<uint8_t>& body) {
