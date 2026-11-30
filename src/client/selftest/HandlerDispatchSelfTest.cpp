@@ -404,6 +404,51 @@ namespace {
             Check(decodedDifficulty == 3,
                   "network settings: subsequent packets decode with the negotiated batch framing");
         }
+
+        BedrockSession session;
+        session.BeginReplayMode("encrypted-client-handshake", 0, kBedrockProtocol);
+        auto capture = std::make_unique<CaptureTransport>();
+        auto& transport = *capture;
+        MovementProtocolTestAccess::NetworkSettingsTransport(session, std::move(capture));
+        const auto& client = MovementProtocolTestAccess::RakHandshakeIdentity(session);
+        proto::NetworkSettingsPacket settings;
+        settings.compressionAlgorithm = proto::NetworkSettingsPacketCompressionAlgorithm::None;
+        Inject(session, settings);
+        Check(transport.sent.size() == 1, "the negotiated connection sends Login before the client handshake");
+        transport.sent.clear();
+
+        MovementProtocolTestAccess::HandleBatch(session, {1, 4});
+        Check(transport.sent.empty() && session.GetState() == BedrockSession::State::WaitingPlayStatus,
+              "the serverbound handshake has no effect when received from the server");
+
+        const auto signedHandshake = [](const ClientIdentity& identity) {
+            const auto header = R"({"alg":"ES384","x5u":")" + identity.PublicKeyB64() + "\"}";
+            const auto payload = R"({"salt":")" + B64Standard("test-salt-client-handshake") + "\"}";
+            const auto message = B64Url(header) + "." + B64Url(payload);
+            std::vector<uint8_t> signature;
+            if (!identity.Sign(message, signature))
+                return std::string{};
+            return message + "." + B64Url(signature.data(), signature.size());
+        };
+        ClientIdentity server;
+        const proto::ServerToClientHandshakePacket handshake{signedHandshake(server)};
+        PacketCipher serverCipher;
+        std::string error;
+        Check(!handshake.token.empty() && serverCipher.InitFromHandshake(server, signedHandshake(client), error),
+              "the fixture derives matching encryption from the two test identities");
+        if (handshake.token.empty() || !serverCipher.Active())
+            return;
+
+        const auto body = net::Encode(handshake);
+        std::vector<uint8_t> batch;
+        wire::WriteVarUint32(batch, static_cast<uint32_t>(body.size() + 1));
+        wire::WriteVarUint32(batch, handshake.kId);
+        batch.insert(batch.end(), body.begin(), body.end());
+        MovementProtocolTestAccess::HandleBatch(session, batch);
+        std::vector<uint8_t> decrypted;
+        Check(transport.sent.size() == 1 && serverCipher.Decrypt(transport.sent.front(), decrypted) &&
+                  decrypted == std::vector<uint8_t>{1, 4},
+              "the first encrypted outbound frame contains exactly one empty ClientToServerHandshake");
     }
 
     void AddActorSpawn() {
