@@ -799,6 +799,84 @@ int HandlerDispatch() {
               "retail ChangeMobProperty leaves synchronized mob properties unchanged and emits no reply");
         session.SetSentTap({});
     }
+    {
+        BedrockSession session;
+        session.BeginReplayMode("actor-property-overrides", 0, kBedrockProtocol);
+        constexpr uint32_t id = proto::PlayerUpdateEntityOverridesPacket::kId;
+        const std::vector<uint8_t> enumOverride{0x53, 0, 2, 2, 1, 0, 0, 0};
+        const std::vector<uint8_t> floatOverride{0x53, 1, 3, 3, 0, 0, 0x20, 0x40};
+        session.InjectIncoming(id, enumOverride);
+        proto::StartGamePacket start;
+        start.entityId = 1;
+        start.runtimeEntityId = 7;
+        Inject(session, start);
+        int replies = 0;
+        session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+
+        proto::SyncEntityPropertyPacket schema;
+        auto& bytes = schema.nbt.bytes;
+        auto nbtField = [&](uint8_t tag, const std::string& name) {
+            bytes.push_back(tag);
+            wire::WriteString(bytes, name);
+        };
+        nbtField(10, "");
+        nbtField(8, "type");
+        wire::WriteString(bytes, "minecraft:pig");
+        nbtField(9, "properties");
+        bytes.insert(bytes.end(), {10, 4}); // List of two compounds.
+        nbtField(8, "name");
+        wire::WriteString(bytes, "test:variant");
+        nbtField(3, "type");
+        bytes.push_back(6);
+        nbtField(9, "enum");
+        bytes.insert(bytes.end(), {8, 4});
+        wire::WriteString(bytes, "base");
+        wire::WriteString(bytes, "alternate");
+        bytes.push_back(0);
+        nbtField(8, "name");
+        wire::WriteString(bytes, "test:size");
+        nbtField(3, "type");
+        bytes.insert(bytes.end(), {2, 0, 0});
+        Inject(session, schema);
+
+        session.InjectIncoming(id, floatOverride); // The actor has no runtime ID yet.
+        proto::AddEntityPacket pig;
+        pig.uniqueId = -42;
+        pig.runtimeId = 8;
+        pig.entityType = "minecraft:pig";
+        pig.properties.ints = {{0, 0}};
+        pig.properties.floats = {{1, 1.25f}};
+        Inject(session, pig);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.propText["test:variant"] == "base" &&
+                  actor.props["test:size"] == 2.5f,
+              "entity overrides ignore pre-world packets, then follow the actor unique ID through spawn");
+
+        pig.uniqueId = 8;
+        pig.runtimeId = 9;
+        Inject(session, pig);
+        session.InjectIncoming(id, enumOverride);
+        entity::Entity unrelated;
+        Check(session.Entities().FindUnique(-42, actor) && actor.propText["test:variant"] == "alternate" &&
+                  session.Entities().FindUnique(8, unrelated) && unrelated.propText["test:variant"] == "base",
+              "an enum override reaches only the actor with the matching signed unique ID");
+        session.InjectIncoming(id, {0x53, 1, 3, 3, 0, 0, 0x80, 0x7f});
+        Check(session.Entities().Find(8, actor) && actor.props["test:size"] == 2.5f,
+              "a nonfinite float cannot overwrite an existing property override");
+
+        proto::SetEntityDataPacket properties;
+        properties.runtimeEntityId = 8;
+        properties.properties.floats = {{1, 1.75f}};
+        Inject(session, properties);
+        session.InjectIncoming(id, {0x53, 0, 1, 1});
+        Check(session.Entities().Find(8, actor) && actor.propText["test:variant"] == "base" &&
+                  actor.props["test:size"] == 2.5f,
+              "removing one property override restores its base value and preserves the others");
+        session.InjectIncoming(id, {0x53, 1, 0, 0});
+        Check(session.Entities().Find(8, actor) && actor.props["test:size"] == 1.75f && replies == 0,
+              "clearing an actor reveals subsequent normal property updates and emits no acknowledgement");
+        session.SetSentTap({});
+    }
     NetworkStackLatency();
     EquipmentHandSelection();
     AddItemEntitySpawn();

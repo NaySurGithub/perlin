@@ -177,6 +177,12 @@ namespace perlin::entity {
         std::shared_ptr<const SkinData> skin;
         std::map<std::string, float> props;
         std::map<std::string, std::string> propText;
+        struct PropertyOverride {
+            float value = 0;
+            std::optional<std::string> text;
+        };
+        using PropertyOverrides = std::map<std::string, PropertyOverride>;
+        std::shared_ptr<const PropertyOverrides> propertyOverrides;
         struct Attribute {
             float min = 0, value = 0, max = 0;
         };
@@ -243,6 +249,8 @@ namespace perlin::entity {
         void Swing(uint64_t rid);
         void SetProperty(uint64_t rid, const std::string& key, float value);
         void SetPropertyText(uint64_t rid, const std::string& key, const std::string& text);
+        void SetPropertyOverrides(uint64_t rid, Entity::PropertyOverrides overrides);
+        void ClearPropertyOverrides();
         void SetSkin(const std::string& uuid, std::shared_ptr<const SkinData> skin, bool listed = true);
         void RemoveSkin(const std::string& uuid);
         void SetSelf(uint64_t rid, const std::string& uuid);
@@ -255,6 +263,7 @@ namespace perlin::entity {
 
     private:
         void AttachSkinLocked(Entity& e);
+        static void ApplyPropertyOverrides(Entity& entity);
         void RemoveRuntimeLocked(uint64_t rid);
         struct PickupState {
             uint64_t collector = 0;

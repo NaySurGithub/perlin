@@ -94,6 +94,17 @@ int main() {
               "literal world-clock marker decodes with the period format of the negotiated profile");
         Check(net::Encode(packet) == bytes, "world-clock marker encodes the original period format");
     }
+    for (int protocol : {944, 975, 1001, 2168, 2193, 2225}) {
+        net::context::SetProtocol(protocol);
+        using Packet = proto::PlayerUpdateEntityOverridesPacket;
+        const std::vector<uint8_t> payload{0x8b, 1, 0x80, 1, 2, 2, 0xf9, 0xff, 0xff, 0xff};
+        Packet packet;
+        Check(Decode(payload, packet) && packet.entityUniqueId == -70 && packet.propertyIndex == 128 &&
+                  packet.type == proto::PlayerUpdateEntityOverridesPacketType::SetInt &&
+                  std::get_if<int32_t>(&packet.value) && std::get<int32_t>(packet.value) == -7,
+              "entity property override decodes a signed actor unique ID and fixed signed value");
+        Check(net::Encode(packet) == payload, "entity property override preserves the original signed payload");
+    }
     net::context::SetProtocol(2225);
     std::printf("bridge2193_selftest: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
