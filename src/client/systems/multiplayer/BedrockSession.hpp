@@ -1148,7 +1148,8 @@ namespace perlin {
         net::PacketDispatcher dispatcher;
         bool SendRequestNetworkSettings();
         bool SendLogin();
-        bool SendResourcePackResponse(proto::ResourcePackClientResponsePacketResponseStatus status);
+        bool SendResourcePackResponse(proto::ResourcePackClientResponsePacketResponseStatus status,
+                                      std::vector<std::string> packIds = {});
         bool SendRequestChunkRadius();
         bool SendClientCacheStatus();
         bool SendSetLocalPlayerAsInitialized();
