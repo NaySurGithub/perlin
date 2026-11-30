@@ -22,6 +22,8 @@ namespace perlin {
         float scale = 1.0f;
         float opacity = 0.85f;
         bool dpad = true;
+        bool hideControls = false;
+        bool hideHotbar = false;
         int interaction = 0;
         float circleSize = 1.0f;
         float holdDelay = 0.3f;

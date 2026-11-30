@@ -4,6 +4,7 @@
 #include "client/selftest/SelfTests.hpp"
 #include "client/ui/ChatLog.hpp"
 #include "client/ui/HudRenderers.hpp"
+#include "client/ui/HudData.hpp"
 
 #include <cstdlib>
 
@@ -156,6 +157,79 @@ namespace perlin::selftest {
             t.Check(r.hudState.visible, "closing the screens restores the hud");
             r.Fill(false);
             t.Check(!r.hudState.visible, "no session and no preview hides the hud");
+        }
+        {
+            Rig r;
+            r.options.showHud = true;
+            r.options.paperDoll = true;
+            r.options.paperDollAlways = true;
+            r.session->BeginReplayMode("set-hud", 7, kBedrockProtocol);
+            size_t replies = 0;
+            r.session->SetSentTap([&](uint32_t, const auto&) { ++replies; });
+            const auto inject = [&](std::vector<uint8_t> body) {
+                r.session->InjectIncoming(proto::SetHudPacket::kId, std::move(body));
+                r.Fill();
+            };
+            const auto renders = [&](ui::SceneEmitter& emitter, const char* renderer) {
+                ui::LNode control;
+                control.type = "custom";
+                control.p.Set("renderer", json::Value(renderer));
+                control.ax = 100.0f;
+                control.ay = 50.0f;
+                control.w = 20.0f;
+                control.h = 22.0f;
+                return !emitter.Emit(control, 200, 100).scene.nodes.empty();
+            };
+            ui::SceneEmitter emitter;
+            ui::RegisterHudRenderers(emitter, r.hudState, {});
+            ui::HudData data(r.hudState);
+            const auto visible = [&](const char* binding) {
+                json::Value value;
+                return data.Global(binding, value) && value.BoolOr(false);
+            };
+
+            inject({3, 0, 8, 12, 0}); // Hide the doll, crosshair and hearts.
+            t.Check(!visible("#paper_doll_visible") && r.hudState.Hidden(ui::HudElement::Crosshair) &&
+                        !renders(emitter, "heart_renderer") && renders(emitter, "hunger_renderer"),
+                    "SetHud hides only the requested elements at their UI consumers");
+            inject({3, 10, 14, 16, 0}); // Also hide the hotbar, progress bar and hunger.
+            t.Check(!visible("#hotbar_visible") && !visible("#hotbar_with_xp_bar") &&
+                        !renders(emitter, "heart_renderer") && !renders(emitter, "hunger_renderer"),
+                    "subsequent Hide preserves the previous hidden elements");
+            inject({2, 8, 12, 2}); // Reset only the crosshair and hearts.
+            t.Check(!r.hudState.Hidden(ui::HudElement::Crosshair) && renders(emitter, "heart_renderer") &&
+                        !visible("#hotbar_visible") && !renders(emitter, "hunger_renderer"),
+                    "Reset restores only the listed elements");
+            const uint16_t hidden = r.hudState.hiddenElements;
+            inject({0, 2});
+            t.Check(r.hudState.hiddenElements == hidden && replies == 0,
+                    "an empty Reset preserves HUD bits and sends no reply");
+
+            proto::GuiDataPickItemPacket pick;
+            pick.itemName = "Test popup";
+            r.session->InjectIncoming(pick.kId, net::Encode(pick));
+            inject({2, 4, 6, 0}); // Hide tooltips and touch controls independently of item text.
+            t.Check(!visible("#tooltip_visible") && r.hudState.Hidden(ui::HudElement::TouchControls) &&
+                        !data.Factory("item_text_factory").empty(),
+                    "tooltip and touch visibility are independent of the item text popup");
+            inject({1, 24, 0});
+            t.Check(data.Factory("item_text_factory").empty(), "hiding item text stops the item popup renderer");
+
+            r.session->Entities().AddEntity(8, 80, "minecraft:horse", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+            r.session->Entities().SetAttribute(8, "minecraft:health", 0, 17, 24);
+            proto::SetEntityLinkPacket mount{.link = {.riddenEntityId = 80, .type = 1}};
+            r.session->InjectIncoming(mount.kId, net::Encode(mount));
+            r.Fill();
+            t.Check(visible("#survival_horse_hearts") && renders(emitter, "horse_heart_renderer") &&
+                        r.hudState.vehicleHealth == 17 && r.hudState.vehicleMaxHealth == 24,
+                    "the mounted actor health reaches the vehicle hearts renderer");
+            inject({1, 20, 0});
+            t.Check(!visible("#survival_horse_hearts") && !renders(emitter, "horse_heart_renderer"),
+                    "vehicle hearts obey their own SetHud element");
+            r.session->BeginReplayMode("next-world", 7, kBedrockProtocol);
+            r.Fill();
+            t.Check(r.hudState.hiddenElements == 0 && visible("#hotbar_visible"),
+                    "new session initialization clears the previous server's HUD visibility");
         }
         {
             Rig r;
