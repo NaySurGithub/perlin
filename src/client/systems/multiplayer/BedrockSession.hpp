@@ -680,6 +680,7 @@ namespace perlin {
                 inventoryInteractAt = {};
                 ownInventoryAskedAt = 0;
                 itemCooldowns.Clear();
+                ResetStackRequestsLocked();
                 ResetContainerStateLocked();
             }
             replayMode = true;
@@ -949,7 +950,7 @@ namespace perlin {
         void InvDropCursor(bool whole);
         void InvDropSlot(int addr, bool whole);
         void InvReturnCursor();
-        void InvPump();
+        void InvPump(bool flush = true);
         bool InvBusy() const;
         using TitleText = TitleTextState;
         Vitals GetVitals() const;
@@ -1734,6 +1735,7 @@ namespace perlin {
         std::deque<std::variant<std::function<bool(proto::ItemStackRequest&)>,
                                 proto::ServerboundCursorItemDragPacketState>> invQueue;
         bool invCloseWanted = false;
+        std::vector<proto::ItemStackRequest> pendingStackRequests;
         bool cursorItemDragging = false;
         int32_t invPendingRequest = 0;
         std::map<int32_t, std::chrono::steady_clock::time_point> invInFlight;
@@ -1742,6 +1744,7 @@ namespace perlin {
         ItemStackInfo& InvInfoLocked(int addr);
         proto::ItemV4& InvRawLocked(int addr);
         void InvEnqueue(std::function<bool(proto::ItemStackRequest&)> op);
+        void ResetStackRequestsLocked();
         bool SendCloseNow();
         void ResetContainerStateLocked();
         struct ActiveEffect {

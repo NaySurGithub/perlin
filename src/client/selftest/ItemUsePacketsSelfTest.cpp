@@ -182,6 +182,7 @@ namespace perlin::selftest {
                             rig.session.InvClick(BedrockSession::kInvOffhand, false);
                         else
                             rig.session.DropInventorySlot(4, false);
+                        rig.session.InvPump();
                         t.Check(!rig.requests.empty() && !rig.requests.back().actions.empty() &&
                                     rig.requests.back().actions[0].source.stackId == requestId,
                                 "the next ordinary inventory request references the surviving legacy-predicted stack");
@@ -299,8 +300,9 @@ namespace perlin::selftest {
             t.Check(rig.session.GetInventory().horse[0].count == 1 &&
                         rig.session.GetInventory().hotbar[0].count == 3,
                     "horse equipment and held stack are present before drop prediction");
-            t.Check(rig.session.SendDropSelected(1), "dropping a selected nonempty stack sends a request");
+            t.Check(rig.session.SendDropSelected(1), "dropping a selected nonempty stack queues a request");
             for (size_t attempt = 0; attempt < 3; ++attempt) {
+                rig.session.InvPump();
                 t.Check(rig.requests.size() == attempt + 1,
                         "a rejected drop retries each supported address form once");
                 if (rig.requests.size() <= attempt)
@@ -317,6 +319,7 @@ namespace perlin::selftest {
                     "rejected drops restore the selected stack and preserve visible horse equipment");
             const size_t before = rig.requests.size();
             rig.session.InvClick(BedrockSession::kInvHorse0, false);
+            rig.session.InvPump();
             t.Check(rig.requests.size() == before + 1 && !rig.requests.back().actions.empty() &&
                         rig.requests.back().actions[0].source.stackId == 51,
                     "rejected drops preserve the horse's raw item and stack ID for its next real request");
@@ -339,6 +342,7 @@ namespace perlin::selftest {
             rig.Slot(0, 1, Item(12, 30, 72));
             rig.session.InvClick(0, false);
             rig.session.InvClick(1, false);
+            rig.session.InvPump();
             const auto view = rig.session.GetInventory();
             t.Check(view.hotbar[0].Empty() && view.hotbar[1].count == 64 && view.cursor.count == 6,
                     "wind charges merge to their native stack limit of64 and retain the excess on the cursor");
@@ -349,6 +353,7 @@ namespace perlin::selftest {
                     "wind-charge merge sends the exact count and original source/destination stack IDs");
             rig.Slot(0, 1, Item(12, 32, 99));
             rig.session.InvClick(1, true);
+            rig.session.InvPump();
             t.Check(rig.session.GetInventory().hotbar[1].count == 33 &&
                         rig.session.GetInventory().cursor.count == 5 && rig.requests.size() == 3 &&
                         rig.requests.back().actions[0].destination.stackId == 99,

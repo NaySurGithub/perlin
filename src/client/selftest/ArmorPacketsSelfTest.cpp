@@ -187,6 +187,7 @@ namespace perlin::selftest {
 
             rig.session.InvClick(BedrockSession::kInvArmor0 + 1, false);
             rig.session.InvClick(0, false);
+            rig.session.InvPump();
             Check(rig.requests.size() == 2 && rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].source.slotType.containerId == proto::ContainerSlotType::Armor &&
                       rig.requests[0].actions[0].source.slot == 1 &&
@@ -220,6 +221,7 @@ namespace perlin::selftest {
                   "armor damage: a batch repairs the targeted slot without replying or touching a third slot");
             rig.session.InvClick(BedrockSession::kInvArmor0, false);
             rig.session.InvClick(0, false);
+            rig.session.InvPump();
             const float eye[]{0, 65, 0};
             Check(rig.session.SendUseItemInAir(eye, false) && rig.uses.size() == 1,
                   "armor damage: transfer the updated helmet and read its next held-item descriptor");
@@ -248,6 +250,7 @@ namespace perlin::selftest {
             rig.Damage(0, 5);
             Check(rig.session.GetInventory().armor[0].Empty(), "damage does not populate an empty armor slot");
             rig.session.InvClick(BedrockSession::kInvArmor0, false);
+            rig.session.InvPump();
             Check(rig.requests.empty(), "clearing equipment clears its raw inventory stack too");
         }
         {

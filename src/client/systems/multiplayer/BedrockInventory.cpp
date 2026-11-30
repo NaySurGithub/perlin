@@ -324,15 +324,28 @@ namespace perlin {
 
     bool BedrockSession::InvBusy() const {
         std::lock_guard lock(statusMutex);
-        return !invInFlight.empty() || !invQueue.empty();
+        return !invInFlight.empty() || !invQueue.empty() || !pendingStackRequests.empty();
+    }
+
+    void BedrockSession::ResetStackRequestsLocked() {
+        invQueue.clear();
+        pendingStackRequests.clear();
+        invSnapshots.clear();
+        invSummaries.clear();
+        invInFlight.clear();
+        pendingDrops.clear();
+        invPendingRequest = 0;
+        invPendingAt = {};
     }
 
     void BedrockSession::InvEnqueue(std::function<bool(ItemStackRequest&)> op) {
         {
             std::lock_guard lock(statusMutex);
+            if (state != State::InGame || runtimeId == 0)
+                return;
             invQueue.push_back(std::move(op));
         }
-        InvPump();
+        InvPump(false);
     }
 
     void BedrockSession::SetCursorItemDragging(bool dragging) {
@@ -350,28 +363,29 @@ namespace perlin {
         InvPump();
     }
 
-    void BedrockSession::InvPump() {
+    void BedrockSession::InvPump(bool flush) {
+        if (state != State::InGame || runtimeId == 0)
+            return;
         for (;;) {
-            ItemStackRequestPacket pkt;
+            ItemStackRequestPacket packet;
             std::optional<ServerboundCursorItemDragPacketState> drag;
-            bool send = false, close = false;
+            bool close = false;
             {
                 std::lock_guard lock(statusMutex);
                 const auto now = std::chrono::steady_clock::now();
-                std::erase_if(invInFlight, [&](const auto& e) {
-                    return now - e.second >= std::chrono::milliseconds(1500);
+                std::erase_if(invInFlight, [&](const auto& entry) {
+                    return entry.second <= now - std::chrono::milliseconds(1500);
                 });
-                if (invQueue.empty()) {
-                    if (!invCloseWanted || !invInFlight.empty())
-                        return;
-                    invCloseWanted = false;
-                    close = true;
-                } else if (const auto* state = std::get_if<ServerboundCursorItemDragPacketState>(&invQueue.front())) {
-                    drag = *state;
-                    invQueue.pop_front();
-                } else {
+                while (!invQueue.empty()) {
+                    if (const auto* marker = std::get_if<ServerboundCursorItemDragPacketState>(&invQueue.front())) {
+                        if (!flush)
+                            break;
+                        drag = *marker;
+                        invQueue.pop_front();
+                        break;
+                    }
                     if (invInFlight.size() >= 8)
-                        return;
+                        break;
                     auto op = std::move(std::get<std::function<bool(ItemStackRequest&)>>(invQueue.front()));
                     invQueue.pop_front();
                     ItemStackRequest r;
@@ -415,21 +429,31 @@ namespace perlin {
                                 Log("inventory", "send request {}:{}", r.requestId, text);
                         }
                         invPendingRequest = r.requestId;
-                        invPendingAt = now;
-                        invInFlight[r.requestId] = now;
-                        pkt.requests.push_back(std::move(r));
-                        send = true;
+                        invInFlight[r.requestId] = std::chrono::steady_clock::time_point::max();
+                        pendingStackRequests.push_back(std::move(r));
                     }
                 }
+                if (flush) {
+                    packet.requests.swap(pendingStackRequests);
+                    for (const auto& request : packet.requests) {
+                        if (auto it = invInFlight.find(request.requestId); it != invInFlight.end())
+                            it->second = now;
+                        if (request.requestId == invPendingRequest)
+                            invPendingAt = now;
+                    }
+                }
+                close = invCloseWanted && invInFlight.empty() && invQueue.empty() &&
+                        pendingStackRequests.empty() && packet.requests.empty() && !drag;
+                if (close)
+                    invCloseWanted = false;
             }
-            if (close) {
+            if (!packet.requests.empty())
+                Send(packet);
+            if (close)
                 SendCloseNow();
+            if (!drag)
                 return;
-            }
-            if (send)
-                Send(pkt);
-            if (drag)
-                Send(ServerboundCursorItemDragPacket{.state = *drag});
+            Send(ServerboundCursorItemDragPacket{.state = *drag});
         }
     }
 
