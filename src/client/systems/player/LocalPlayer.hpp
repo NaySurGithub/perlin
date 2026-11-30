@@ -6,6 +6,7 @@
 #include "world/movement/PlayerPhysics.hpp"
 #include "world/movement/VehiclePhysics.hpp"
 #include "client/systems/player/PlayerFov.hpp"
+#include "client/systems/player/PlayerCorrectionOffset.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
 
 #include <chrono>
@@ -156,7 +157,7 @@ namespace perlin {
         std::vector<BedrockSession::AttributeUpdate> futureAttributeUpdates;
         std::optional<uint64_t> teleportMotionBoundary;
         std::optional<int> replayDimension;
-        double smoothOffset[3] = {0, 0, 0};
+        PlayerCorrectionOffset correctionOffset;
 
         const BlockLibrary* blocksPtr = nullptr;
         int correctionReplays = 0;

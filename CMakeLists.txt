@@ -1475,6 +1475,10 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(physics_selftest PRIVATE src)
     target_compile_features(physics_selftest PRIVATE cxx_std_23)
     add_test(NAME physics_selftest COMMAND physics_selftest)
+    add_executable(player_correction_offset_selftest tests/player_correction_offset_selftest.cpp)
+    target_include_directories(player_correction_offset_selftest PRIVATE src "${glm_SOURCE_DIR}")
+    target_compile_features(player_correction_offset_selftest PRIVATE cxx_std_23)
+    add_test(NAME player_correction_offset_selftest COMMAND player_correction_offset_selftest)
 
 
     add_executable(bds_numeric_selftest tests/bds_numeric_selftest.cpp)
