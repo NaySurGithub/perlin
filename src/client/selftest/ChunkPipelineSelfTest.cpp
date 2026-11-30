@@ -703,6 +703,7 @@ namespace perlin::selftest {
             openContainer.windowId = static_cast<proto::WindowID>(7);
             openContainer.windowType = proto::WindowType::Container;
             openContainer.coordinates = {112, 0, 0};
+            openContainer.runtimeEntityId = -1;
             rig.Send(openContainer, true);
             check.Check(ChunkPipelineTestAccess::ChestSlotType(rig.session) == proto::ContainerSlotType::Barrel,
                         "ContainerOpen selects its transaction slot type after earlier queued block updates");

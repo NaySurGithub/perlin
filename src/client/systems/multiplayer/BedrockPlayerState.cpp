@@ -4,6 +4,7 @@
 #include "client/systems/multiplayer/ItemDamage.hpp"
 #include <array>
 #include "util/Env.hpp"
+#include "util/Strings.hpp"
 #include <cstdlib>
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include "world/movement/PlayerPhysics.hpp"
@@ -1104,8 +1105,24 @@ namespace perlin {
 
     void BedrockSession::RegisterContainerHandlers() {
         On<ContainerOpenPacket>([this](const ContainerOpenPacket& p) {
-            if (runtimeId == 0)
+            if (state != State::InGame || runtimeId == 0)
                 return;
+            const auto wt = p.windowType;
+            const bool actorContainer = wt == WindowType::Container && p.runtimeEntityId != -1;
+            const bool requiresActor = actorContainer || wt == WindowType::Horse;
+            entity::Entity holder;
+            if (requiresActor && (p.runtimeEntityId == -1 ||
+                                  !entities.FindUnique(p.runtimeEntityId, holder) || holder.isItem))
+                return;
+            const auto& pos = p.coordinates;
+            const auto blockName = requiresActor ? std::string()
+                                                  : BlockPalette::Instance().Name(netLevel.GetBlock(pos.x, pos.y, pos.z));
+            if (wt == WindowType::Container && !actorContainer) {
+                const auto name = str::StripNamespace(blockName);
+                if (name != "chest" && name != "trapped_chest" && name != "ender_chest" && name != "barrel" &&
+                    !name.ends_with("shulker_box") && !name.ends_with("copper_chest"))
+                    return;
+            }
             Log("bedrock", "container open window {} type {}", static_cast<int>(p.windowId),
                 static_cast<int>(p.windowType));
             std::lock_guard lock(statusMutex);
@@ -1119,7 +1136,7 @@ namespace perlin {
             if (p.windowType == WindowType::Horse) {
                 inventory.horseOpen = true;
                 inventory.horseChestSlots = 0;
-                inventory.horseEntity = p.runtimeEntityId;
+                inventory.horseEntity = static_cast<int64_t>(holder.runtimeId);
                 horseWindow = static_cast<int>(p.windowId);
                 horseJustOpened = true;
                 for (int h = 0; h < kInvHorseCount; h++) {
@@ -1147,8 +1164,6 @@ namespace perlin {
                 }
             }
 
-            const auto wt = p.windowType;
-
             const auto askedNs = ownInventoryAskedAt.exchange(0);
             const bool ownInventory =
                 wt == WindowType::Inventory && askedNs != 0 &&
@@ -1159,8 +1174,7 @@ namespace perlin {
             const bool actorInventory =
                 wt == WindowType::Inventory && static_cast<int>(p.windowId) != 0 && !ownInventory;
 
-            const bool actorOwned = actorInventory || (wt == WindowType::Container &&
-                                                       p.runtimeEntityId != -1 && p.runtimeEntityId != 0);
+            const bool actorOwned = actorInventory || actorContainer;
             const bool plainContainer = wt == WindowType::Container || wt == WindowType::MinecartChest ||
                                         wt == WindowType::ChestBoat || wt == WindowType::Hopper ||
                                         wt == WindowType::Dropper || wt == WindowType::Dispenser ||
@@ -1170,13 +1184,7 @@ namespace perlin {
                 Log("bedrock", "container open window {} type {} (unhandled)", static_cast<int>(p.windowId),
                     static_cast<int>(wt));
             if (plainContainer) {
-                bool loaded = false;
-
-                const std::string name =
-                    actorOwned ? std::string()
-                               : BlockPalette::Instance().Name(netLevel.GetBlock(
-                                     p.coordinates.x, p.coordinates.y, p.coordinates.z, loaded));
-                const auto has = [&](const char* s) { return name.contains(s); };
+                const auto has = [&](const char* s) { return !actorOwned && blockName.contains(s); };
                 chestSlotType = has("shulker_box") ? ContainerSlotType::Shulker
                                 : has("barrel")    ? ContainerSlotType::Barrel
                                                    : ContainerSlotType::Container;
@@ -1186,11 +1194,7 @@ namespace perlin {
                                                             : "container.chest";
                 inventory.chestFitRows = actorOwned;
                 if (actorOwned) {
-
-                    entity::Entity holder;
-                    if ((entities.FindUnique(p.runtimeEntityId, holder) ||
-                         entities.Find(static_cast<uint64_t>(p.runtimeEntityId), holder)) &&
-                        !holder.nameTag.empty())
+                    if ((actorContainer || entities.FindUnique(p.runtimeEntityId, holder)) && !holder.nameTag.empty())
                         inventory.chestTitle = holder.nameTag.substr(0, holder.nameTag.find('\n'));
                 }
                 inventory.chestOpen = true;
