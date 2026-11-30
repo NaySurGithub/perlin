@@ -1,5 +1,6 @@
 #include "client/selftest/Check.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/BlobCache.hpp"
 #include "client/systems/multiplayer/CustomBlocks.hpp"
 #include "util/VarInt.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -179,9 +180,9 @@ namespace {
             return result == net::PacketDispatcher::Result::Handled;
         }
 
-        void Blob(uint64_t hash, const std::vector<uint8_t>& payload) {
+        void Blob(const std::vector<uint8_t>& payload) {
             proto::ClientCacheMissResponsePacket packet;
-            packet.blobs.push_back({hash, payload});
+            packet.blobs.push_back({BlobCache::Hash(payload), payload});
             Send(packet);
         }
 
@@ -411,6 +412,25 @@ namespace perlin::selftest {
         const auto airRuntimeId = static_cast<uint32_t>(BlockPalette::AirHash());
         check.Check(palette.InternRuntime(BlockPalette::AirHash()) == 0 && palette.InternRuntime(0) != 0,
                     "hashed palette fixtures use the air hash rather than runtime zero for empty liquid");
+        {
+            const std::vector<uint8_t> input{'a', 'b', 'c'};
+            check.Equal(BlobCache::Hash(input), UINT64_C(0x44bc2cf5ad770999),
+                        "seed-zero XXHash64 matches the published canonical test vector");
+            Rig rig(check, kBedrockProtocol);
+            rig.Send(Column(1, 0));
+            const auto good = Subchunk(-4, 301);
+            const auto second = Subchunk(-3, 302);
+            rig.PendingSlot(1, -4, 0, BlobCache::Hash(good));
+            rig.PendingSlot(1, -3, 0, BlobCache::Hash(second));
+            proto::ClientCacheMissResponsePacket response;
+            response.blobs = {{BlobCache::Hash(good), good}, {BlobCache::Hash(second), input}};
+            rig.Send(response);
+            const auto disconnect = rig.session.GetDisconnectInfo();
+            check.Check(rig.At(1, -4, 0) == 0 && rig.At(1, -3, 0) == 0 &&
+                            rig.session.GetState() == BedrockSession::State::Failed && disconnect.happened &&
+                            disconnect.reason == static_cast<int>(proto::DisconnectFailReason::UnexpectedPacket),
+                        "a digest mismatch rejects the entire reply before publishing any chunk data");
+        }
         for (const int protocol : {944, 2193, kBedrockProtocol}) {
             Rig rig(check, protocol);
             rig.Send(Column(0, 0));
@@ -426,55 +446,55 @@ namespace perlin::selftest {
             check.Check(rig.At(0, -4, 0) == Rig::Local(101) && rig.At(0, -3, 0) == Rig::Local(102),
                         "all-air followed by success also retains packet order");
 
-            const uint64_t hash = UINT64_C(0x43504c5400000000) + static_cast<uint64_t>(protocol) * 16;
-            rig.PendingSlot(0, -4, 0, hash + 1);
+            auto older = Subchunk(-4, 104);
+            Sign(older, 0, -64, 0, "older-slot");
+            rig.PendingSlot(0, -4, 0, BlobCache::Hash(older));
             check.Check(ChunkPipelineTestAccess::PendingBlobs(rig.session) == 1,
                         "a missing slot blob retains its original receive ticket");
             auto newer = Subchunk(-4, 103);
             Sign(newer, 0, -64, 0, "newer-slot");
             rig.Send(Reply(0, -4, 0, newer));
-            auto older = Subchunk(-4, 104);
-            Sign(older, 0, -64, 0, "older-slot");
-            rig.Blob(hash + 1, older);
+            rig.Blob(older);
             check.Check(rig.At(0, -4, 0) == Rig::Local(103) && rig.Text(0, -64, 0, "newer-slot"),
                         "late slot blobs cannot overwrite newer blocks or block entities");
             check.Check(ChunkPipelineTestAccess::PendingBlobs(rig.session) == 0,
                         "obsolete completed blob waits are removed");
 
-            rig.PendingSlot(0, -4, 0, hash + 2);
+            older = Subchunk(-3, 106);
+            Sign(older, 0, -48, 0, "redirected-old");
+            rig.PendingSlot(0, -4, 0, BlobCache::Hash(older));
             newer = Subchunk(-3, 105);
             Sign(newer, 0, -48, 0, "newer-target");
             rig.Send(Reply(0, -3, 0, newer));
-            older = Subchunk(-3, 106);
-            Sign(older, 0, -48, 0, "redirected-old");
-            rig.Blob(hash + 2, older);
+            rig.Blob(older);
             check.Check(rig.At(0, -3, 0) == Rig::Local(105) && rig.Text(0, -48, 0, "newer-target"),
                         "delayed payload Y overrides cannot overwrite a newer destination section");
 
-            rig.PendingColumn(2, 0, hash + 3, 2);
-            newer = Subchunk(-4, 107);
-            Sign(newer, 32, -64, 0, "newer-in-column");
-            // Request key differs deliberately: publication must stamp payload Y.
-            rig.Send(Reply(2, -5, 0, newer));
             auto full = Subchunk(-4, 108);
             const auto upper = Subchunk(-3, 109);
             full.insert(full.end(), upper.begin(), upper.end());
             Sign(full, 32, -64, 0, "older-in-column");
             Sign(full, 32, -48, 0, "untouched-column");
-            rig.Blob(hash + 3, full);
+            rig.PendingColumn(2, 0, BlobCache::Hash(full), 2);
+            newer = Subchunk(-4, 107);
+            Sign(newer, 32, -64, 0, "newer-in-column");
+            // Request key differs deliberately: publication must stamp payload Y.
+            rig.Send(Reply(2, -5, 0, newer));
+            rig.Blob(full);
             check.Check(rig.At(2, -4, 0) == Rig::Local(107) && rig.At(2, -3, 0) == Rig::Local(109),
                         "old column blobs fill untouched sections while retaining redirected newer writes");
             check.Check(rig.Text(32, -64, 0, "newer-in-column") &&
                             rig.Text(32, -48, 0, "untouched-column"),
                         "cached column block entities are filtered by each section's receive revision");
 
-            rig.PendingColumn(3, 0, hash + 4, 1);
+            older = Subchunk(-4, 111);
+            rig.PendingColumn(3, 0, BlobCache::Hash(older), 1);
             rig.Send(Column(3, 0, Subchunk(-4, 110), 1));
-            rig.Blob(hash + 4, Subchunk(-4, 111));
+            rig.Blob(older);
             check.Check(rig.At(3, -4, 0) == Rig::Local(110),
                         "a late cached column cannot erase a newer whole-column replacement");
 
-            rig.PendingColumn(4, 0, hash + 5, 2);
+            rig.PendingColumn(4, 0, BlobCache::Hash(Subchunk(-4, 110)), 2);
             rig.Send(Reply(4, -4, 0, Subchunk(-4, 112)));
             ChunkPipelineTestAccess::ExpireBlobs(rig.session);
             check.Check(rig.session.PendingSubChunkRequests() > 0 && rig.At(4, -4, 0) == Rig::Local(112),
@@ -492,7 +512,14 @@ namespace perlin::selftest {
                         "packed biome layers use the validated decoder with the same network axis order");
 
             rig.Send(Column(6, 0));
-            rig.PendingSlot(6, -1, 0, hash + 6);
+            auto deferred = Subchunk(0, 120);
+            deferred[1] = 2;
+            ChunkCodec::CellIds water;
+            water.fill(125);
+            ChunkCodec::WriteStorage(deferred, water);
+            Sign(deferred, 96, 0, 0, "cell-old");
+            Sign(deferred, 99, 0, 0, "neighbor-old");
+            rig.PendingSlot(6, -1, 0, BlobCache::Hash(deferred));
             rig.Send(BlockUpdate(96, 0, 0, 121));
             rig.Send(BlockUpdate(96, 0, 0, 122));
             rig.Send(BlockUpdate(96, 0, 0, 123, 1));
@@ -515,14 +542,7 @@ namespace perlin::selftest {
             rig.Send(SignUpdate(96, 0, 0, "cell-current"));
             check.Check(ChunkPipelineTestAccess::Changes(rig.session, 6, 0) == std::pair<size_t, size_t>{6, 1},
                         "pending edits coalesce repeated cells while keeping block and liquid layers separate");
-            auto deferred = Subchunk(0, 120);
-            deferred[1] = 2;
-            ChunkCodec::CellIds water;
-            water.fill(125);
-            ChunkCodec::WriteStorage(deferred, water);
-            Sign(deferred, 96, 0, 0, "cell-old");
-            Sign(deferred, 99, 0, 0, "neighbor-old");
-            rig.Blob(hash + 6, deferred);
+            rig.Blob(deferred);
             check.Check(rig.At(6, 0, 0) == Rig::Local(122) &&
                             rig.session.NetLevel().GetLiquid(96, 0, 0) == Rig::Local(124) &&
                             rig.session.NetLevel().GetBlock(97, 0, 0) == Rig::Local(126) &&
@@ -538,13 +558,13 @@ namespace perlin::selftest {
             check.Check(rig.Text(96, 0, 0, "cell-current") && rig.Text(99, 0, 0, "neighbor-old"),
                         "a newer BE position suppresses only that old tail entry, preserving untouched entries");
 
-            rig.PendingColumn(8, 0, hash + 7, 1);
+            deferred = Subchunk(0, 140);
+            Sign(deferred, 128, 0, 0, "column-cell-old");
+            rig.PendingColumn(8, 0, BlobCache::Hash(deferred), 1);
             rig.Send(BlockUpdate(128, 0, 0, 141));
             rig.Send(BlockUpdate(128, 0, 0, 142, 1));
             rig.Send(SignUpdate(128, 0, 0, "column-cell-current"));
-            deferred = Subchunk(0, 140);
-            Sign(deferred, 128, 0, 0, "column-cell-old");
-            rig.Blob(hash + 7, deferred);
+            rig.Blob(deferred);
             check.Check(rig.At(8, 0, 0) == Rig::Local(141) &&
                             rig.session.NetLevel().GetBlock(129, 0, 0) == Rig::Local(140) &&
                             rig.session.NetLevel().GetLiquid(128, 0, 0) == Rig::Local(142) &&
@@ -552,14 +572,15 @@ namespace perlin::selftest {
                         "single-cell overlays also preserve an otherwise unloaded cached column base");
 
             rig.Send(Column(9, 0));
-            rig.PendingSlot(9, 0, 0, hash + 8);
+            older = Subchunk(0, 150);
+            rig.PendingSlot(9, 0, 0, BlobCache::Hash(older));
             rig.Send(BlockUpdate(144, 0, 0, 151));
             rig.Send(SignUpdate(144, 0, 0, "before-new-base"));
-            rig.PendingSlot(9, 0, 0, hash + 9);
             deferred = Subchunk(0, 152);
             Sign(deferred, 144, 0, 0, "new-base");
-            rig.Blob(hash + 9, deferred);
-            rig.Blob(hash + 8, Subchunk(0, 150));
+            rig.PendingSlot(9, 0, 0, BlobCache::Hash(deferred));
+            rig.Blob(deferred);
+            rig.Blob(older);
             check.Check(rig.At(9, 0, 0) == Rig::Local(152) && rig.Text(144, 0, 0, "new-base"),
                         "edits older than a newer base ticket are not replayed over that authoritative base");
             rig.session.PumpRequests(0);
