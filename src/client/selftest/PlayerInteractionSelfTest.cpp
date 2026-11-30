@@ -271,8 +271,8 @@ namespace perlin::selftest {
             mount.runtimeId = 8;
             mount.uniqueId = 18;
             mount.entityType = "minecraft:horse";
-            mount.links.push_back({18, 17, 1, false, false, 0.0f});
             session.InjectIncoming(mount.kId, net::Encode(mount));
+            MovementProtocolTestAccess::SetRidingUid(session, mount.uniqueId);
             const float point[3] = {4.0f, 65.0f, -3.5f};
             t.Check(session.SendMouseOverEntity(8, point) && !session.SendMouseOverEntity(8, point) &&
                         packets.size() == 1 && packets.back().targetEntityId == 8 && packets.back().position &&
