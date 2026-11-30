@@ -674,6 +674,54 @@ int HandlerDispatch() {
     PlayerAttributeLifecycle();
     {
         BedrockSession session;
+        session.BeginReplayMode("pack-chunk-out-of-order", 0, kBedrockProtocol);
+        std::vector<uint32_t> indices;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id != proto::ResourcePackChunkRequestPacket::kId)
+                return;
+            net::ReadStream stream(body.data(), body.size());
+            proto::ResourcePackChunkRequestPacket request;
+            if (proto::Read(stream, request) && stream.remaining() == 0)
+                indices.push_back(request.chunkIndex);
+        });
+        proto::TexturePackInfosEntry pack;
+        pack.uuid.bytes[0] = 29;
+        pack.version = "1.3.1";
+        pack.size = 102;
+        proto::ResourcePacksInfoPacket offered;
+        offered.texturePacks = {pack};
+        Inject(session, offered);
+        proto::ResourcePackDataInfoPacket info;
+        info.packId = PackDownloader::UuidString(pack.uuid) + "_" + pack.version;
+        info.maxChunkSize = 1;
+        info.chunkCount = static_cast<uint32_t>(pack.size);
+        info.size = pack.size;
+        Inject(session, info);
+        Check(indices.size() == 100 && session.PackProgress().bytes == 0,
+              "chunk delivery fixture starts with the ordinary request window");
+
+        proto::ResourcePackChunkDataPacket chunk;
+        chunk.packId = info.packId;
+        chunk.chunkIndex = 1;
+        chunk.progress = 1;
+        chunk.payload = {0x71};
+        Inject(session, chunk);
+        Check(indices.size() == 101 && indices.back() == 100 && session.PackProgress().bytes == 1,
+              "an out-of-order chunk replenishes its request slot before the gap closes");
+        Inject(session, chunk);
+        Check(indices.size() == 101 && session.PackProgress().bytes == 1,
+              "repeating a buffered chunk does not count the same delivery again");
+
+        chunk.chunkIndex = 0;
+        chunk.progress = 0;
+        chunk.payload = {0x70};
+        Inject(session, chunk);
+        Check(indices.size() == 102 && indices.back() == 101 && session.PackProgress().bytes == 2,
+              "the missing first chunk advances requests without recounting buffered bytes");
+    }
+
+    {
+        BedrockSession session;
         session.BeginReplayMode("game-rules", 0, kBedrockProtocol);
         proto::GameRulesChangedPacket rules;
         proto::GameRuleI32 daylight;
