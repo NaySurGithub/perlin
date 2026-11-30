@@ -26,6 +26,64 @@ namespace {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
+    void PlayerSkinUpdate() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("player-skin", 7, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        proto::PlayerSkinPacket update;
+        update.uuid.bytes[0] = 1;
+        update.skin.skinId = "new-skin";
+        update.skin.skinData = {1, 1, {255, 0, 0, 255}};
+        update.skin.skinResourcePack = R"({"geometry":{"default":"geometry.custom"}})";
+        update.skin.geometryData = R"({"minecraft:geometry":[{"description":{"identifier":"geometry.custom"}}]})";
+
+        const std::string uuid = handlers::UuidKey(update.uuid);
+        session.Entities().AddPlayer(8, 42, uuid, "Alex", {}, 0, 0, 0, 0, "");
+        Inject(session, update);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && !actor.skin && session.PlayerList().empty(),
+              "skin updates require a UUID already present in the player list");
+
+        proto::PlayerListPacket players;
+        proto::PlayerRecord& player = players.records.emplace_back();
+        player.type = proto::PlayerRecordType::Add;
+        player.uuid = update.uuid;
+        player.entityUniqueId = 42;
+        player.username = "Alex";
+        player.skinData.skinId = "old-skin";
+        Inject(session, players);
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "old-skin",
+              "skin fixture establishes an existing roster entry and rendered actor");
+
+        update.skin.geometryData = R"({"minecraft:geometry":[{"description":{"identifier":"geometry.other"}}]})";
+        Inject(session, update);
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "old-skin",
+              "a custom skin with a missing default geometry keeps the previous skin");
+
+        update.skin.geometryData = R"({"minecraft:geometry":[{"description":{"identifier":"geometry.custom"}}]})";
+        Inject(session, update);
+        const auto roster = session.PlayerList();
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "new-skin" &&
+                  roster.size() == 1 && roster[0].skin == actor.skin,
+              "matching modern geometry updates both the roster and the live actor");
+
+        update.skin.skinId = "legacy-skin";
+        update.skin.geometryData = R"({"geometry.custom":{}})";
+        Inject(session, update);
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "legacy-skin",
+              "a matching legacy geometry key also permits the skin update");
+
+        update.skin.skinId = "classic-skin";
+        update.skin.skinResourcePack = R"({"geometry":{"default":"geometry.humanoid.customSlim"}})";
+        update.skin.geometryData.clear();
+        Inject(session, update);
+        Check(session.Entities().Find(8, actor) && actor.skin && actor.skin->skinId == "classic-skin" &&
+                  replies == 0,
+              "built-in classic geometry can use an empty definition and sends no reply");
+    }
+
     void AddPlayerSpawn() {
         using namespace perlin;
         BedrockSession session;
@@ -804,6 +862,7 @@ namespace {
 namespace perlin::selftest {
 int HandlerDispatch() {
     AddPlayerSpawn();
+    PlayerSkinUpdate();
     RemoveActorRiders();
     MoveActorDelta();
     {
