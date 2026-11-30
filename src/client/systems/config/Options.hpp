@@ -62,6 +62,7 @@ namespace perlin {
         // paper doll, the way Bedrock shows it on phones and tablets, which is where it starts on
         // Android and iOS.
         bool bottom = !platform::kMobile;
+        bool filterProfanity = false;
     };
 
     struct SkinParts {

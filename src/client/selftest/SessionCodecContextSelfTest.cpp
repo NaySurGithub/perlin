@@ -99,6 +99,31 @@ namespace perlin::selftest {
                 net::context::SetShieldItemID(shield);
             }
         } defaults;
+        for (int protocol : {944, 975, 1001, 2168, 2193, kBedrockProtocol}) {
+            BedrockSession options;
+            std::vector<std::vector<uint8_t>> changes;
+            options.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                t.Equal(id, proto::UpdateClientOptionsPacket::kId, "an option change sends packet 323");
+                changes.push_back(body);
+            });
+            options.BeginReplayMode("client-options", 0, protocol);
+            options.UpdateClientOptions(true, true);
+            t.Check(changes.empty(), "option changes without a local player send no packet");
+
+            options.BeginReplayMode("client-options", 7, protocol);
+            options.UpdateClientOptions(true, true);
+            t.Check(changes.empty(), "repeating the currently configured options sends no packet");
+            options.UpdateClientOptions(false, true);
+            options.UpdateClientOptions(false, false);
+            options.UpdateClientOptions(false, true);
+            const std::vector<std::vector<uint8_t>> expected = protocol == 944
+                ? std::vector<std::vector<uint8_t>>{{1, 0}}
+                : std::vector<std::vector<uint8_t>>{{1, 0, 0}, {0, 1, 0}, {0, 1, 1}};
+            t.Check(changes == expected, "option events carry only the changed field in the profile's wire layout");
+            options.InjectIncoming(proto::UpdateClientOptionsPacket::kId, expected.front());
+            t.Check(changes == expected, "the retail client sends no response to the serverbound packet");
+            options.SetSentTap({});
+        }
         {
             BedrockSession handshake;
             auto transport = std::make_unique<SettingsTransport>();
