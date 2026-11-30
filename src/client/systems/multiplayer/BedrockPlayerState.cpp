@@ -3,6 +3,7 @@
 #include <set>
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "client/systems/multiplayer/ItemDamage.hpp"
+#include "client/systems/multiplayer/NbtJson.hpp"
 #include <array>
 #include "util/Env.hpp"
 #include "util/Strings.hpp"
@@ -1154,7 +1155,74 @@ namespace perlin {
         });
     }
 
+    void BedrockSession::OpenHorseInventoryLocked(int window, uint64_t actor) {
+        inventory.horseOpen = true;
+        inventory.horseChestSlots = 0;
+        inventory.horseEntity = actor;
+        horseWindow = window;
+        horseJustOpened = true;
+        horseEquipmentRules = {};
+        for (int slot = 0; slot < kInvHorseCount; ++slot) {
+            inventory.horse[slot] = {};
+            horseRaw[slot] = {};
+            ++itemSlotRevisions[kInvHorse0 + slot];
+        }
+    }
+
     void BedrockSession::RegisterContainerHandlers() {
+        On<UpdateEquipmentPacket>([this](const UpdateEquipmentPacket& p) {
+            if (state != State::InGame || runtimeId == 0)
+                return;
+            entity::Entity actor;
+            if (!entities.FindUnique(p.entityId, actor))
+                return;
+
+            json::Value root;
+            if (!NetworkNbtToJson(p.inventory.bytes, root) || !root.IsObject())
+                return;
+            std::array<std::optional<HorseEquipmentRule>, 2> rules;
+            if (const auto* slots = root.Find("slots"); slots && slots->IsArray()) {
+                for (const auto& slot : slots->array) {
+                    if (!slot.IsObject())
+                        continue;
+                    const auto* index = slot.Find("slotNumber");
+                    const double number = index ? index->NumberOr(0) : 0;
+                    if (number != 0 && number != 1)
+                        continue;
+                    auto& rule = rules[static_cast<size_t>(number)].emplace();
+                    const auto addItem = [&rule](const json::Value& descriptor) {
+                        if (descriptor.Has("Tags") || descriptor.Has("ItemTag")) {
+                            rule.hasDynamicDescriptor = true;
+                            return;
+                        }
+                        const auto* name = descriptor.Find("Name");
+                        if (!name || !name->IsString() || name->string.empty())
+                            return;
+                        const auto* aux = descriptor.Find("Aux");
+                        const double value = aux ? aux->NumberOr(0x7fff) : 0x7fff;
+                        if (value >= 0 && value <= 0x7fff)
+                            rule.items.emplace_back(name->string, static_cast<int>(value));
+                    };
+                    addItem(slot);
+                    if (const auto* accepted = slot.Find("acceptedItems"); accepted && accepted->IsArray()) {
+                        for (const auto& entry : accepted->array) {
+                            if (const auto* item = entry.Find("slotItem"); item && item->IsObject())
+                                addItem(*item);
+                        }
+                    }
+                }
+            }
+
+            std::lock_guard lock(statusMutex);
+            const int window = static_cast<int>(p.windowId);
+            ResetContainerStateLocked();
+            inventoryWindow = window;
+            inventoryWindowType = WindowType::Horse;
+            inventoryOpen = true;
+            OpenHorseInventoryLocked(window, actor.runtimeId);
+            horseEquipmentRules = std::move(rules);
+        });
+
         On<ContainerOpenPacket>([this](const ContainerOpenPacket& p) {
             if (state != State::InGame || runtimeId == 0)
                 return;
@@ -1185,15 +1253,7 @@ namespace perlin {
             inventoryOpen = true;
             workbenchOpen = p.windowType == WindowType::Workbench;
             if (p.windowType == WindowType::Horse) {
-                inventory.horseOpen = true;
-                inventory.horseChestSlots = 0;
-                inventory.horseEntity = static_cast<int64_t>(holder.runtimeId);
-                horseWindow = static_cast<int>(p.windowId);
-                horseJustOpened = true;
-                for (int h = 0; h < kInvHorseCount; h++) {
-                    inventory.horse[h] = ItemStackInfo{};
-                    horseRaw[h] = ItemV4{};
-                }
+                OpenHorseInventoryLocked(static_cast<int>(p.windowId), holder.runtimeId);
             } else {
                 inventory.horseOpen = false;
             }

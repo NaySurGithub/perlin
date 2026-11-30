@@ -81,6 +81,8 @@ namespace perlin {
         touchState.riding = live && live->RidingUid() != 0;
         touchState.editing = pause.optionsUi.touchEditing || PERLIN_ENV("PERLIN_PREVIEW_TOUCH_EDIT") != nullptr;
         touchState.hudScale = hud ? hud->Scale() : 0;
+        touchState.hideControls = hudState.Hidden(ui::HudElement::TouchControls);
+        touchState.hideHotbar = hudState.Hidden(ui::HudElement::Hotbar);
         touchState.scale = options.touchScale;
         touchState.opacity = options.touchOpacity;
         touchState.dpad =

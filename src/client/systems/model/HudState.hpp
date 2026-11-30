@@ -73,6 +73,11 @@ namespace perlin::ui {
         uint32_t barColor = 0xFF55FF55u;
     };
 
+    enum class HudElement : uint8_t {
+        PaperDoll, Armor, ToolTips, TouchControls, Crosshair, Hotbar, Health,
+        ProgressBar, Hunger, AirBubbles, VehicleHealth, StatusEffects, ItemText
+    };
+
     struct HudState {
         std::vector<HudSlotOverlay> slotOverlays;
         std::vector<HudBossBar> bossBars;
@@ -83,6 +88,7 @@ namespace perlin::ui {
         bool locatorActive = false;
         std::vector<LocatorMarker> locator;
         bool visible = true;
+        uint16_t hiddenElements = 0;
         GameMode mode = GameMode::Survival;
 
         float health = 20.0f;
@@ -186,6 +192,12 @@ namespace perlin::ui {
 
         bool showPaperDoll = false;
         bool showCrosshair = true;
+        uint8_t vehicleHealth = 0;
+        uint8_t vehicleMaxHealth = 0;
+
+        bool Hidden(HudElement element) const {
+            return (hiddenElements & (1u << static_cast<uint8_t>(element))) != 0;
+        }
 
         bool Survival() const { return mode == GameMode::Survival || mode == GameMode::Adventure; }
     };

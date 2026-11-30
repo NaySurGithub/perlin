@@ -475,6 +475,7 @@ namespace perlin {
             float controlValue = 0.0f, controlDuration = 0.0f;
         };
         std::vector<SoundRequest> TakeSounds();
+        void TickTrackedActors();
         struct ParticleEvent {
             int event = 0;
             double x = 0, y = 0, z = 0;
@@ -656,9 +657,11 @@ namespace perlin {
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
             vibrantVisualsDisabled = false;
             ResetWorldTime();
+            ResetSynchronizedSounds();
             ResetEntityPropertyOverrides();
             haveWorldSpawn = false;
             cameraEffects.Reset();
+            hiddenHud = 0;
             ResetScreenTextureAnimations();
             ResetBlobRequests();
             ResetPlayerAbilities();
@@ -1682,6 +1685,13 @@ namespace perlin {
         std::mutex vehicleCorrectionMutex;
         std::deque<VehicleCorrection> vehicleCorrections;
         proto::ItemV4 extraRaw[20];
+        struct HorseEquipmentRule {
+            std::vector<std::pair<std::string, int>> items;
+            bool hasDynamicDescriptor = false;
+        };
+        std::array<std::optional<HorseEquipmentRule>, 2> horseEquipmentRules;
+        void OpenHorseInventoryLocked(int window, uint64_t actor);
+        bool HorseEquipmentAllowsLocked(int slot, const ItemStackInfo& item) const;
         proto::ItemV4 horseRaw[17];
         int horseWindow = -1;
         proto::ItemV4 chestRaw[54];
@@ -1790,8 +1800,16 @@ namespace perlin {
         std::mutex chatMutex;
         std::vector<std::string> chatInbox;
         void PushSound(SoundRequest request);
+        void ResetSynchronizedSounds();
+        struct SynchronizedSound {
+            SoundRequest request;
+            glm::dvec3 fireAt;
+            uint64_t runtimeId;
+            int ticks = -1;
+        };
         std::mutex soundMutex;
         std::vector<SoundRequest> soundInbox;
+        std::unordered_map<int64_t, std::deque<SynchronizedSound>> synchronizedSounds;
         std::mutex particleMutex;
         std::vector<ParticleEvent> particleInbox;
         void PushParticle(ParticleEvent event);
