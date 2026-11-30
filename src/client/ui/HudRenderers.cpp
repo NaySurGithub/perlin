@@ -293,6 +293,17 @@ namespace perlin::ui {
             SlotOverlays(s, n, w, false);
         }
 
+        void HotbarCooldown(const HudState& s, const LNode& n, SceneWriter& w) {
+            if (n.index < 0 || n.index > 8)
+                return;
+            const float height = std::trunc(s.hotbarCooldown[n.index] * 17.0f);
+            if (height <= 0.0f)
+                return;
+            const float bottom = std::trunc(n.ay + n.h - 2.0f);
+            w.Rect(std::trunc(n.ax + 2.0f), bottom - height, 16.0f, height,
+                   n.layer, 1.0f, 1.0f, 1.0f, n.alpha * (127.0f / 255.0f));
+        }
+
         void ProgressBar(const HudState& s, const LNode& n, SceneWriter& w) {
             const json::Value* bag = n.Get("property_bag");
             const bool durability =
@@ -761,6 +772,7 @@ namespace perlin::ui {
         Reg("hunger_renderer", [s](const LNode& n, SceneWriter& w) { Hunger(*s, n, w); });
         Reg("bubbles_renderer", [s](const LNode& n, SceneWriter& w) { Bubbles(*s, n, w); });
         Reg("hotbar_renderer", [s](const LNode& n, SceneWriter& w) { Hotbar(*s, n, w); });
+        Reg("hotbar_cooldown_renderer", [s](const LNode& n, SceneWriter& w) { HotbarCooldown(*s, n, w); });
         Reg("hotbar_slots_renderer", [s](const LNode& n, SceneWriter& w) { HotbarSlots(*s, n, w); });
         Reg("inventory_item_renderer", [s](const LNode& n, SceneWriter& w) { InventoryItem(*s, n, w); });
         Reg("debug_renderer", [s](const LNode& n, SceneWriter& w) { Debug(*s, n, w); });

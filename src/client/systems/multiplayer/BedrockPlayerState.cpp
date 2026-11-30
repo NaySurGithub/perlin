@@ -260,6 +260,12 @@ namespace perlin {
         return it == itemCooldownDefinitions.end() ? 0 : itemCooldowns.Remaining(it->second.category);
     }
 
+    float BedrockSession::ItemCooldownFraction(std::string_view itemName) const {
+        std::lock_guard lock(statusMutex);
+        const auto it = itemCooldownDefinitions.find(itemName);
+        return it == itemCooldownDefinitions.end() ? 0.0f : itemCooldowns.Fraction(it->second.category);
+    }
+
     bool BedrockSession::ItemUseOnCooldown(std::string_view itemName) const {
         std::lock_guard lock(statusMutex);
         const auto it = itemCooldownDefinitions.find(itemName);
