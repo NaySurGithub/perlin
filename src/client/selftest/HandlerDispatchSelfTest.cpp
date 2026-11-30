@@ -1347,7 +1347,7 @@ int HandlerDispatch() {
         nbtField(8, "type");
         wire::WriteString(bytes, "minecraft:pig");
         nbtField(9, "properties");
-        bytes.insert(bytes.end(), {10, 4}); // List of two compounds.
+        bytes.insert(bytes.end(), {10, 8}); // List of four compounds.
         nbtField(8, "name");
         wire::WriteString(bytes, "test:variant");
         nbtField(3, "type");
@@ -1367,7 +1367,19 @@ int HandlerDispatch() {
         const size_t minValue = bytes.size();
         bytes.insert(bytes.end(), {0, 0, 0, 0});
         nbtField(5, "max");
-        bytes.insert(bytes.end(), {0, 0, 0x20, 0x41, 0, 0});
+        bytes.insert(bytes.end(), {0, 0, 0x20, 0x41, 0});
+        nbtField(8, "name");
+        wire::WriteString(bytes, "test:count");
+        nbtField(3, "type");
+        bytes.push_back(0);
+        nbtField(3, "min");
+        bytes.push_back(4);
+        nbtField(3, "max");
+        bytes.insert(bytes.end(), {16, 0});
+        nbtField(8, "name");
+        wire::WriteString(bytes, "test:marked");
+        nbtField(3, "type");
+        bytes.insert(bytes.end(), {4, 0, 0});
         Inject(session, schema);
 
         auto invalidType = schema;
@@ -1419,6 +1431,21 @@ int HandlerDispatch() {
         session.InjectIncoming(id, {0x53, 1, 0, 0});
         Check(session.Entities().Find(8, actor) && actor.props["test:size"] == 1.75f && replies == 0,
               "clearing an actor reveals subsequent normal property updates and emits no acknowledgement");
+
+        properties.runtimeEntityId = 9;
+        properties.properties.ints = {{0, 1}, {2, 99}, {3, 1}};
+        properties.properties.floats = {{1, -10.0f}};
+        Inject(session, properties);
+        Check(session.Entities().Find(9, actor) && actor.props["test:count"] == 8 && actor.props["test:size"] == 0 &&
+                  actor.props["test:marked"] == 1 && actor.propText["test:variant"] == "alternate",
+              "SetEntityData clamps numeric properties to the schema and applies a valid boolean and enum");
+        properties.properties.ints = {{0, 2}, {1, 2}, {2, -5}, {3, 7}};
+        properties.properties.floats = {{2, 4.0f}};
+        Inject(session, properties);
+        Check(session.Entities().Find(9, actor) && actor.props["test:count"] == 2 && actor.props["test:size"] == 0 &&
+                  actor.props["test:marked"] == 1 && actor.props["test:variant"] == 1 &&
+                  actor.propText["test:variant"] == "alternate" && replies == 0,
+              "SetEntityData preserves values across mismatched types and invalid boolean and enum indices");
         session.SetSentTap({});
     }
     NetworkStackLatency();
