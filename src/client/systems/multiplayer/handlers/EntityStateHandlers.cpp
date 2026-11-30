@@ -139,6 +139,24 @@ namespace perlin {
                 entities.Swing(p.runtimeEntityId);
         });
 
+        On<MobEffectPacket>([this](const MobEffectPacket& p) {
+            if (state != State::InGame || p.runtimeEntityId == runtimeId || p.effectId <= 0 || p.effectId > 38)
+                return;
+            switch (p.eventId) {
+            case MobEffectPacketEventId::Add:
+            case MobEffectPacketEventId::Update: {
+                const uint64_t now = LastAuthTick();
+                const int32_t duration = physics::bds::StatusEffectTicksAt(p.duration, p.tick ? p.tick : now, now);
+                entities.SetStatusEffect(p.runtimeEntityId, p.effectId,
+                                         physics::bds::StatusEffectValue{p.amplifier, duration, p.ambient, p.particles});
+                break;
+            }
+            case MobEffectPacketEventId::Remove:
+                entities.SetStatusEffect(p.runtimeEntityId, p.effectId, std::nullopt);
+                break;
+            }
+        });
+
         On<UpdateAttributesPacket>([this](const UpdateAttributesPacket& p) {
             if (runtimeId == 0 || p.runtimeEntityId != runtimeId) {
                 for (const PlayerAttributesEntry& a : p.attributes) {

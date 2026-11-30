@@ -3,6 +3,7 @@
 #include <chrono>
 #include <functional>
 #include <glm/glm.hpp>
+#include "world/movement/PerlinStatusEffect.hpp"
 
 #include <cstdint>
 #include <map>
@@ -187,7 +188,12 @@ namespace perlin::entity {
             float min = 0, value = 0, max = 0;
         };
         std::map<std::string, Attribute> attributes;
-        bool Has(uint64_t f) const { return (flags & f) != 0 || (crawling && (f & flag::Swimming) != 0); }
+        std::map<int32_t, physics::bds::StatusEffectValue> effects;
+        bool Has(uint64_t f) const {
+            constexpr int32_t invisibilityEffect = 14;
+            return (flags & f) != 0 || (crawling && (f & flag::Swimming) != 0) ||
+                   ((f & flag::Invisible) != 0 && effects.contains(invisibilityEffect));
+        }
         bool Has(flag::Extended f) const { return (flagsExtended & f.bit) != 0; }
         bool AimingBow() const {
             return mainHand == "minecraft:bow" && (flagsExtended & flag::FacingTargetToRangeAttack) != 0;
@@ -244,6 +250,7 @@ namespace perlin::entity {
         void SetArmorColor(uint64_t rid, int slot, int64_t color);
         void SetBodyArmor(uint64_t rid, const std::string& item, int64_t color, int damage);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid);
+        void SetStatusEffect(uint64_t rid, int32_t id, std::optional<physics::bds::StatusEffectValue> effect);
         void Hurt(uint64_t rid);
         void Die(uint64_t rid);
         void Swing(uint64_t rid);

@@ -423,6 +423,13 @@ namespace perlin::entity {
     void EntityTracker::TickInterpolation() {
         std::lock_guard lock(mutex);
         for (auto& [rid, e] : entities) {
+            for (auto it = e.effects.begin(); it != e.effects.end();) {
+                auto& remaining = it->second.duration;
+                if (remaining > 0 && --remaining == 0)
+                    it = e.effects.erase(it);
+                else
+                    ++it;
+            }
             e.prevPos = e.pos;
             e.prevPitch = e.pitch;
             e.prevYaw = e.yaw;
@@ -491,6 +498,24 @@ namespace perlin::entity {
         const auto it = entities.find(u->second);
         if (it != entities.end())
             it->second.vehicleUid = vehicleUid;
+    }
+
+    void EntityTracker::SetStatusEffect(uint64_t rid, int32_t id,
+                                        std::optional<physics::bds::StatusEffectValue> effect) {
+        std::lock_guard lock(mutex);
+        const auto actor = entities.find(rid);
+        if (actor == entities.end() || actor->second.isItem)
+            return;
+        auto& effects = actor->second.effects;
+        if (!effect) {
+            effects.erase(id);
+            return;
+        }
+        const auto previous = effects.find(id);
+        if (previous != effects.end())
+            *effect = physics::bds::MergeStatusEffect(previous->second, *effect);
+        if (effect->duration != 0)
+            effects.insert_or_assign(id, *effect);
     }
 
 #define PERLIN_ENTITY_SET(name, body)                                                                        \

@@ -365,6 +365,62 @@ namespace {
         session.SetSentTap({});
     }
 
+    void RemoteMobEffects() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("remote-mob-effects", 7, kBedrockProtocol);
+        session.Entities().AddEntity(8, 80, "minecraft:pig", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        session.Entities().AddItem(9, 90, {}, "minecraft:stick", 1, 0, 0, false);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+
+        proto::MobEffectPacket effect;
+        effect.runtimeEntityId = 8;
+        effect.effectId = 14;
+        effect.eventId = proto::MobEffectPacketEventId::Add;
+        effect.amplifier = 1;
+        effect.duration = 3;
+        effect.ambient = true;
+        effect.particles = true;
+        Inject(session, effect);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.Has(entity::flag::Invisible) &&
+                  actor.effects.at(14).amplifier == 1 && session.GetEffects().empty(),
+              "MobEffect applies invisibility to the remote actor and keeps the local effect list clear");
+
+        effect.eventId = proto::MobEffectPacketEventId::Update;
+        effect.amplifier = 0;
+        effect.duration = 20;
+        effect.ambient = false;
+        effect.particles = false;
+        Inject(session, effect);
+        Check(session.Entities().Find(8, actor) && actor.effects.contains(14) &&
+                  actor.effects.at(14).amplifier == 1 && !actor.effects.at(14).particles && !actor.effects.at(14).ambient,
+              "a weaker remote effect update preserves strength and applies presentation flags");
+        session.Entities().TickInterpolation();
+        session.Entities().TickInterpolation();
+        Check(session.Entities().Find(8, actor) && actor.Has(entity::flag::Invisible),
+              "the stronger effect remains visible to rendering until its expiry tick");
+        session.Entities().TickInterpolation();
+        Check(session.Entities().Find(8, actor) && !actor.Has(entity::flag::Invisible) && actor.effects.empty(),
+              "remote invisibility ends at its duration");
+
+        effect.duration = -1;
+        Inject(session, effect);
+        session.Entities().TickInterpolation();
+        Check(session.Entities().Find(8, actor) && actor.Has(entity::flag::Invisible),
+              "the infinite effect survives the next simulation tick");
+        effect.eventId = proto::MobEffectPacketEventId::Remove;
+        Inject(session, effect);
+        effect.runtimeEntityId = 9;
+        effect.eventId = proto::MobEffectPacketEventId::Add;
+        Inject(session, effect);
+        Check(session.Entities().Find(8, actor) && actor.effects.empty() && session.Entities().Find(9, actor) &&
+                  actor.effects.empty() && replies == 0,
+              "MobEffect clears the mob’s effect and ignores a dropped item without replying");
+        session.SetSentTap({});
+    }
+
     void MotionPredictionHints() {
         using namespace perlin;
         BedrockSession session;
@@ -914,6 +970,7 @@ int HandlerDispatch() {
     }
     NetworkStackLatency();
     EquipmentHandSelection();
+    RemoteMobEffects();
     AddItemEntitySpawn();
     WorldTemplateUnlock();
     {

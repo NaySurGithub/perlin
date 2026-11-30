@@ -1345,7 +1345,8 @@ namespace perlin {
         });
 
         On<MobEffectPacket>([this](const MobEffectPacket& p) {
-            if (runtimeId == 0 || p.runtimeEntityId != runtimeId)
+            if (state != State::InGame || runtimeId == 0 || p.runtimeEntityId != runtimeId ||
+                p.effectId <= 0 || p.effectId > 38)
                 return;
             if (p.eventId != MobEffectPacketEventId::Add &&
                 p.eventId != MobEffectPacketEventId::Update &&
