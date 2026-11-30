@@ -955,6 +955,14 @@ namespace {
             perlin::proto::ContainerOpenPacket packet;
             packet.windowId = static_cast<perlin::proto::WindowID>(1);
             packet.windowType = type;
+            if (type == perlin::proto::WindowType::Horse) {
+                perlin::proto::AddEntityPacket horse;
+                horse.runtimeId = 2;
+                horse.uniqueId = 12;
+                horse.entityType = "minecraft:horse";
+                Inject(session, horse);
+                packet.runtimeEntityId = horse.uniqueId;
+            }
             Inject(session, packet);
         }
 
