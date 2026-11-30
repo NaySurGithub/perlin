@@ -421,6 +421,11 @@ namespace perlin::screen {
             const auto o = optionsUi.worldOverride.find(k);
             if (o != optionsUi.worldOverride.end() && nowSec - o->second.second < 2.0)
                 return o->second.first;
+            if (k == "locatorbar") {
+                const auto waypoints = ws.rules.find("playerwaypoints");
+                if (waypoints != ws.rules.end())
+                    return waypoints->second;
+            }
             const auto it = ws.rules.find(k);
             return it == ws.rules.end() ? ruleDefault(k) : it->second;
         };
@@ -428,9 +433,9 @@ namespace perlin::screen {
             if (live)
                 live->SendCommand(cmd);
         };
-        const auto setRule = [this, run, nowSec](const std::string& k, int v, bool boolean) {
-            optionsUi.worldOverride[k] = {v, nowSec};
-            run("gamerule " + k + " " + (boolean ? (v != 0 ? "true" : "false") : std::to_string(v)));
+        const auto setRule = [this, live, nowSec, ruleValue](const std::string& k, int v, bool boolean) {
+            if (v != ruleValue(k) && (!live || live->SendGameRuleSetting(k, v, boolean)))
+                optionsUi.worldOverride[k] = {v, nowSec};
         };
         const auto head = [&](const std::string& text) { m.Header(text); };
         const auto cyc = [&](const std::string& label, const std::vector<std::string>& names, int at,
@@ -512,10 +517,9 @@ namespace perlin::screen {
         {
             const bool always = ruleValue("dodaylightcycle") == 0;
             m.rows.push_back({"Always Day", OnOff(always), -1.0f, [=, this](float, bool click) {
-                                  if (click && cheats) {
+                                  if (click && cheats &&
+                                      (!live || live->SendSettingsCommand(always ? "/daylock false" : "/daylock true")))
                                       optionsUi.worldOverride["dodaylightcycle"] = {always ? 1 : 0, nowSec};
-                                      run(always ? "alwaysday false" : "alwaysday true");
-                                  }
                               }});
             m.rows.back().locked = !cheats;
         }

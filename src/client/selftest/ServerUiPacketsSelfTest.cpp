@@ -1003,6 +1003,39 @@ namespace perlin::selftest {
             retail.SetSentTap({});
         }
 
+        {
+            BedrockSession session;
+            std::vector<std::vector<uint8_t>> settings;
+            size_t ordinaryCommands = 0;
+            session.SetSentTap([&](uint32_t id, const auto& body) {
+                if (id == proto::SettingsCommandPacket::kId)
+                    settings.push_back(body);
+                else if (id == proto::CommandRequestPacket::kId)
+                    ++ordinaryCommands;
+            });
+            t.Check(!session.SendGameRuleSetting("locatorbar", 1, true) && settings.empty(),
+                    "world settings require a live local player");
+            session.BeginReplayMode("world-settings", 7, kBedrockProtocol);
+            t.Check(session.SendGameRuleSetting("locatorbar", 1, true) &&
+                        session.SendGameRuleSetting("randomtickspeed", 3, false) &&
+                        session.SendSettingsCommand("/daylock false"),
+                    "world rules and daylock send through the settings packet");
+            constexpr std::array<std::string_view, 3> commands{
+                "/gamerule playerWaypoints true", "/gamerule randomtickspeed 3", "/daylock false"};
+            bool exact = settings.size() == commands.size() && ordinaryCommands == 0;
+            for (size_t i = 0; exact && i < commands.size(); ++i) {
+                const auto& bytes = settings[i];
+                exact = bytes.size() == commands[i].size() + 2 && bytes.front() == commands[i].size() &&
+                        bytes.back() == 0 &&
+                        std::equal(commands[i].begin(), commands[i].end(), bytes.begin() + 1);
+            }
+            t.Check(exact, "settings commands preserve the exact slash command and output flag");
+            if (!settings.empty())
+                session.InjectIncoming(proto::SettingsCommandPacket::kId, settings.front());
+            t.Check(settings.size() == commands.size() && ordinaryCommands == 0,
+                    "the client does not execute or reply to a received settings command packet");
+        }
+
         return t.Finish();
     }
 }
