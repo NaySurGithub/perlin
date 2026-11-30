@@ -186,6 +186,9 @@ namespace perlin {
         std::lock_guard lock(statusMutex);
         ++itemStateRevision;
         itemSlotRevisions.fill(0);
+        lastHover = {-1, 0, 0, 0};
+        inventoryInteractAt = {};
+        ownInventoryAskedAt = 0;
         itemCooldownRevisions.clear();
         vitals = Vitals{};
         activeEffects.clear();
