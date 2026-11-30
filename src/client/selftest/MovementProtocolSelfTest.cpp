@@ -518,37 +518,117 @@ namespace perlin::selftest {
                     "ChangeDimension cannot inject a position beyond Perlin's simulation envelope");
         }
         {
+            using Loading = proto::ServerboundLoadingScreenPacket;
+            using Bytes = std::vector<uint8_t>;
+            const Bytes startWithoutId{2, 0};
+            const Bytes endWithoutId{4, 0};
+            const Bytes startWithZero{2, 1, 0, 0, 0, 0};
+            const Bytes endWithZero{4, 1, 0, 0, 0, 0};
+            const Bytes startWithId{2, 1, 0x78, 0x56, 0x34, 0x12};
+
             Rig rig;
-            std::vector<proto::ServerboundLoadingScreenPacket> screens;
+            std::vector<Bytes> screens;
             int acknowledgements = 0;
-            rig.session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
-                net::ReadStream stream(bytes.data(), bytes.size());
-                if (id == proto::ServerboundLoadingScreenPacket::kId) {
-                    proto::ServerboundLoadingScreenPacket packet;
-                    if (proto::Read(stream, packet) && stream.remaining() == 0)
-                        screens.push_back(packet);
+            rig.session.SetSentTap([&](uint32_t id, const Bytes& bytes) {
+                if (id == Loading::kId) {
+                    screens.push_back(bytes);
                 } else if (id == proto::PlayerActionPacket::kId) {
                     proto::PlayerActionPacket packet;
+                    net::ReadStream stream(bytes.data(), bytes.size());
                     if (proto::Read(stream, packet) && stream.remaining() == 0 &&
                         packet.action == proto::Action::DimensionChangeAck)
                         ++acknowledgements;
                 }
             });
+            rig.session.InjectIncoming(Loading::kId, startWithZero);
+            rig.session.InjectIncoming(Loading::kId, endWithZero);
+            rig.session.Update();
+            t.Check(screens.empty() && !rig.session.DimensionChanging(),
+                    "ServerboundLoadingScreen has no client receive effect or reply");
+
             proto::ChangeDimensionPacket dimension;
             dimension.dimension = 1;
             Inject(rig.session, dimension);
+            rig.session.Update();
+            t.Check(screens == std::vector<Bytes>{startWithoutId} && acknowledgements == 0,
+                    "a living local player starts dimension loading even without a supplied ID");
             MovementProtocolTestAccess::FinishDimensionChange(rig.session);
-            t.Check(screens.empty() && acknowledgements == 1,
-                    "ChangeDimension without a loading screen still acknowledges the dimension change");
+            rig.session.Update();
+            t.Check(screens == std::vector<Bytes>{startWithoutId, endWithoutId} && acknowledgements == 1,
+                    "completing loading closes the no-ID screen once and acknowledges the dimension");
 
             dimension.dimension = 2;
             dimension.loadingScreenId = 0;
             Inject(rig.session, dimension);
+            rig.session.Update();
             MovementProtocolTestAccess::FinishDimensionChange(rig.session);
-            t.Check(screens.size() == 2 && screens[0].type == 1 && screens[1].type == 2 &&
-                        screens[0].loadingScreenId == 0 && screens[1].loadingScreenId == 0 &&
+            t.Check(screens == std::vector<Bytes>{startWithoutId, endWithoutId, startWithZero, endWithZero} &&
                         acknowledgements == 2,
-                    "ChangeDimension reports both loading screen events with the supplied ID, even zero");
+                    "dimension loading echoes zero as a present ID and encodes both actions");
+
+            screens.clear();
+            dimension.dimension = 0;
+            Inject(rig.session, dimension);
+            dimension.loadingScreenId = 0x12345678;
+            dimension.dimension = 2;
+            Inject(rig.session, dimension);
+            rig.session.Update();
+            dimension.loadingScreenId = 0;
+            dimension.dimension = 1;
+            Inject(rig.session, dimension);
+            rig.session.Update();
+            dimension.loadingScreenId.reset();
+            dimension.dimension = 0;
+            Inject(rig.session, dimension);
+            rig.session.Update();
+            MovementProtocolTestAccess::FinishDimensionChange(rig.session);
+            t.Check(screens == std::vector<Bytes>{startWithId, endWithZero} && acknowledgements == 3,
+                    "a poll coalesces pending starts and an active screen retains the last present ID");
+
+            screens.clear();
+            proto::UpdateAttributesPacket attributes;
+            attributes.runtimeEntityId = 7;
+            attributes.attributes.push_back({.min = 0, .max = 20, .current = 0, .name = "minecraft:health"});
+            Inject(rig.session, attributes);
+            dimension.loadingScreenId = 0x12345678;
+            dimension.dimension = 2;
+            Inject(rig.session, dimension);
+            rig.session.Update();
+            MovementProtocolTestAccess::FinishDimensionChange(rig.session);
+            t.Check(screens.empty() && acknowledgements == 4,
+                    "a dead player's dimension change acknowledges without sending loading-screen events");
+        }
+        {
+            BedrockSession session;
+            session.BeginReplayMode("initial-loading", 0, kBedrockProtocol);
+            std::vector<std::vector<uint8_t>> screens;
+            int initialized = 0;
+            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+                if (id == proto::ServerboundLoadingScreenPacket::kId)
+                    screens.push_back(bytes);
+                if (id == proto::SetLocalPlayerAsInitializedPacket::kId)
+                    ++initialized;
+            });
+            proto::StartGamePacket start;
+            start.runtimeEntityId = 7;
+            start.playerPosition = {0, 64, 0};
+            Inject(session, start);
+            session.Update();
+            t.Check(screens == std::vector<std::vector<uint8_t>>{{2, 0}} && initialized == 0,
+                    "joining a world opens one loading screen without an ID when the local player is created");
+            Inject(session, proto::TickingAreasLoadStatusPacket{.preload = true});
+            Inject(session, proto::PlayStatusPacket{.status = proto::PlayStatusPacketStatus::PlayerSpawn});
+            for (int x = -1; x <= 1; ++x)
+                for (int z = -1; z <= 1; ++z)
+                    MovementProtocolTestAccess::SettleColumn(session, x, z);
+            session.Update();
+            t.Check(screens.size() == 1 && initialized == 0,
+                    "initial loading keeps the screen active during ticking-area preload");
+            Inject(session, proto::TickingAreasLoadStatusPacket{.preload = false});
+            session.Update();
+            session.Update();
+            t.Check(screens == std::vector<std::vector<uint8_t>>{{2, 0}, {4, 0}} && initialized == 1,
+                    "initial loading closes its no-ID screen once after spawn, terrain and ticking areas");
         }
         {
             Rig rig;

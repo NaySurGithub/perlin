@@ -156,11 +156,10 @@ namespace perlin {
                 motion.hasVelocity = true;
                 QueueServerMotion(motion);
             }
-            dimLoadingId = p.loadingScreenId;
             dimAckSince = std::chrono::steady_clock::now();
             dimAckPending = true;
-            if (p.loadingScreenId)
-                SendLoadingScreen(true, p.loadingScreenId);
+            if (runtimeId != 0 && !DeathPending() && GetVitals().health > 0.0f)
+                ScheduleLoadingScreenStart(p.loadingScreenId);
         });
 
         On<PlaySoundPacket>([this](const PlaySoundPacket& p) {
