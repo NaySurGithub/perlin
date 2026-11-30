@@ -207,6 +207,11 @@ namespace perlin {
         frameParams.PrepareView(f);
         frameParams.BuildFrameParams(f);
         levelPass.RenderLevel(f);
+        if (inSingleplayer && f.live) {
+            const uint32_t packGeneration = ServerPacks::Instance().Generation();
+            if (levelRenderer->ResourcePacksLoaded(packGeneration))
+                f.live->NotifyResourcePacksLoaded(localResourcePackRevision, packGeneration);
+        }
         levelPass.HandleLiveScreenshot(f);
         entityPass.RenderEntities(f);
         levelPass.RenderHand(f);
