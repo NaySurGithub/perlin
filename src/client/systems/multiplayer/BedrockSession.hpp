@@ -1546,6 +1546,7 @@ namespace perlin {
         std::vector<AttributeUpdate> pendingAttributeUpdates;
         std::vector<FreezeUpdate> freezeUpdates;
         void ApplyMovementAttribute(const proto::PlayerAttributesEntry& entry);
+        static float ClampedAttributeValue(const proto::PlayerAttributesEntry& entry);
         int64_t ownPlayerFlags = 0;
         float ownScale = 1.0f, ownWidth = 0.6f, ownHeight = 1.8f;
         int predictionSyncCountdown = -1;

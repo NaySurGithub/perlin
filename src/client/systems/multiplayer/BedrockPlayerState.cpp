@@ -463,6 +463,11 @@ namespace perlin {
         return result;
     }
 
+    float BedrockSession::ClampedAttributeValue(const PlayerAttributesEntry& entry) {
+        return physics::ClampAttribute(entry.current, std::fmin(entry.min, entry.max), entry.max,
+                                       ModifierValues(entry.modifiers));
+    }
+
     void BedrockSession::ApplyMovementAttribute(MovementAttributeState& state,
                                                 const PlayerAttributesEntry& entry) {
         state.known = true;
@@ -473,8 +478,7 @@ namespace perlin {
                         entry.defaultMax < entry.default_ ? entry.defaultMax
                                                           : std::fmax(entry.default_, baseMin)};
         state.limits = {std::fmin(entry.max, entry.min), entry.max};
-        state.value = physics::ClampAttribute(entry.current, state.limits[0], state.limits[1],
-                                                ModifierValues(state.modifiers));
+        state.value = ClampedAttributeValue(entry);
     }
 
     float BedrockSession::PredictedMovementSpeed(MovementAttributeState& state, bool sprinting,
@@ -1360,25 +1364,26 @@ namespace perlin {
         });
 
         On<UpdateAttributesPacket>([this](const UpdateAttributesPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId != runtimeId)
+            if (runtimeId == 0 || p.runtimeEntityId != runtimeId)
                 return;
             std::lock_guard lock(statusMutex);
             for (const PlayerAttributesEntry& a : p.attributes) {
                 const std::string name = a.name.starts_with("minecraft:") ? a.name.substr(10) : a.name;
+                const float value = ClampedAttributeValue(a);
                 if (name == "health") {
-                    vitals.health = a.current;
+                    vitals.health = value;
                     vitals.maxHealth = a.max > 0 ? a.max : 20.0f;
                     vitals.known = true;
                 } else if (name == "player.hunger") {
-                    vitals.hunger = a.current;
+                    vitals.hunger = value;
                 } else if (name == "player.saturation") {
-                    vitals.saturation = a.current;
+                    vitals.saturation = value;
                 } else if (name == "absorption") {
-                    vitals.absorption = a.current;
+                    vitals.absorption = value;
                 } else if (name == "player.level") {
-                    vitals.level = static_cast<int>(a.current);
+                    vitals.level = static_cast<int>(value);
                 } else if (name == "player.experience") {
-                    vitals.xpProgress = std::clamp(a.current, 0.0f, 1.0f);
+                    vitals.xpProgress = std::clamp(value, 0.0f, 1.0f);
                 }
             }
         });

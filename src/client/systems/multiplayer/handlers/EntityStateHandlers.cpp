@@ -197,11 +197,17 @@ namespace perlin {
         });
 
         On<UpdateAttributesPacket>([this](const UpdateAttributesPacket& p) {
+            if (state != State::InGame)
+                return;
             if (runtimeId == 0 || p.runtimeEntityId != runtimeId) {
+                entity::Entity actor;
+                if (!entities.Find(p.runtimeEntityId, actor) || actor.isItem)
+                    return;
                 for (const PlayerAttributesEntry& a : p.attributes) {
-                    entities.SetAttribute(p.runtimeEntityId, a.name, a.min, a.current, a.max);
+                    const float value = ClampedAttributeValue(a);
+                    entities.SetAttribute(p.runtimeEntityId, a.name, std::fmin(a.min, a.max), value, a.max);
                     if (a.name == "minecraft:health")
-                        entities.SetHealth(p.runtimeEntityId, a.current);
+                        entities.SetHealth(p.runtimeEntityId, value);
                 }
                 return;
             }
@@ -215,21 +221,22 @@ namespace perlin {
                     // should be replaced. Health and other actor data remain
                     // immediately available to their existing consumers.
                     if (!IsMovementAttribute(a.name))
-                        ownAttributes[a.name] = a.current;
+                        ownAttributes[a.name] = ClampedAttributeValue(a);
                 }
             }
             for (const PlayerAttributesEntry& a : p.attributes) {
                 if (a.name == "minecraft:health") {
+                    const float health = ClampedAttributeValue(a);
                     const bool recent =
                         std::chrono::steady_clock::now() - lastHurtAt < std::chrono::milliseconds(250);
-                    if (lastHealth >= 0.0f && a.current < lastHealth - 0.01f && a.current > 0.0f && !recent)
+                    if (lastHealth >= 0.0f && health < lastHealth - 0.01f && health > 0.0f && !recent)
                         NoteHurt();
-                    lastHealth = a.current;
+                    lastHealth = health;
                     std::lock_guard<std::mutex> lk(deathMutex);
-                    if (a.current > 0.0f && deathPending) {
+                    if (health > 0.0f && deathPending) {
                         deathPending = false;
                         deathCause.clear();
-                    } else if (a.current <= 0.0f) {
+                    } else if (health <= 0.0f) {
                         deathPending = true;
                     }
                 }
