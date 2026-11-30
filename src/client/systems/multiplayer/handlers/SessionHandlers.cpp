@@ -281,6 +281,7 @@ namespace perlin {
         });
 
         OnPartial<StartGamePacket>([this](const StartGamePacket& p) {
+            ClearEntityLinks();
             DropFormsForWorldChange();
             BlockPalette::Instance().UseProtocol(serverProtocol);
             {

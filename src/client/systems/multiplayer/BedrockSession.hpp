@@ -636,6 +636,7 @@ namespace perlin {
             sentTapActive.store(static_cast<bool>(sentTap), std::memory_order_release);
         }
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
+            ClearEntityLinks();
             vibrantVisualsDisabled = false;
             ResetWorldTime();
             ResetEntityPropertyOverrides();
@@ -1086,6 +1087,8 @@ namespace perlin {
         void RegisterEntityLifecycleHandlers();
         void RegisterEntityStateHandlers();
         void ApplyEntityLink(const proto::Link& link);
+        void ProcessEntityLinks();
+        void ClearEntityLinks();
         void RegisterPlayerRuleHandlers();
         void ParseBlockEntities(const uint8_t* data, size_t size, bool scan,
                                  const ChunkLoadContext* context = nullptr);
@@ -1633,6 +1636,8 @@ namespace perlin {
         Vitals vitals;
         InventoryView inventory;
         proto::ItemV4 inventoryRaw[36];
+        std::mutex entityLinkMutex;
+        std::vector<proto::Link> entityLinks;
         std::atomic<int64_t> ridingUid{0};
         std::atomic<bool> ridingDriver{false};
         std::atomic<uint64_t> predictedVehicleRuntime{0};

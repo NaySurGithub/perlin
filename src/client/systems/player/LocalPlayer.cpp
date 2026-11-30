@@ -1369,6 +1369,7 @@ namespace perlin {
                 boat.z = static_cast<float>(vehicle.pos.z);
                 boat.pitch = vehicle.pitch;
                 boat.yaw = vehicle.yaw;
+                boat.angularVelocity = vehicle.vehicleAngularVelocity;
                 if (vehicle.boxWidth > 0.0f && vehicle.boxHeight > 0.0f) {
                     boat.width = vehicle.boxWidth;
                     boat.height = vehicle.boxHeight;

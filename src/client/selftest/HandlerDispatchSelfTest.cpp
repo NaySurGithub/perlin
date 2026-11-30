@@ -127,9 +127,14 @@ namespace {
         Check(session.Entities().Find(8, actor), "RemoveEntity requires an active world");
 
         session.BeginReplayMode("remove-vehicle", 7, kBedrockProtocol);
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.entityId = 70;
+        Inject(session, start);
         session.Entities().AddPlayer(9, 90, "remote", "Remote", {}, 0, 0, 0, entity::flag::Riding, "");
-        Inject(session, proto::SetEntityLinkPacket{.link = {.riddenEntityId = 80, .type = 1}});
+        Inject(session, proto::SetEntityLinkPacket{.link = {.riddenEntityId = 80, .riderEntityId = 70, .type = 1}});
         Inject(session, proto::SetEntityLinkPacket{.link = {.riddenEntityId = 80, .riderEntityId = 90, .type = 2}});
+        session.Update();
         Check(session.RidingUid() == 80 && session.RidingAsDriver() && session.Entities().Find(9, actor) &&
                   actor.vehicleUid == 80,
               "local and remote riders start attached to the vehicle");
@@ -362,6 +367,54 @@ namespace {
                       outbound.selectedSlot == 2 && outbound.item.networkId == apple.runtimeId,
                   "local selection sends the local runtime ID, actual stack and both selected slot fields");
         }
+        session.SetSentTap({});
+    }
+
+    void ActorLinkQueue() {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("actor-link-queue", 7, kBedrockProtocol);
+        proto::StartGamePacket start;
+        start.runtimeEntityId = 7;
+        start.entityId = 70;
+        Inject(session, start);
+
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        proto::SetEntityLinkPacket packet;
+        packet.link = {.riddenEntityId = 80, .riderEntityId = 70, .type = 1, .angularVelocity = 2.5f};
+        Inject(session, packet);
+        Check(session.RidingUid() == 0, "SetEntityLink queues updates until the connection poll ends");
+        session.Entities().AddEntity(8, 80, "minecraft:boat", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        session.Entities().AddEntity(9, 90, "minecraft:boat", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        session.Update();
+        entity::Entity vehicle;
+        Check(session.RidingUid() == 80 && session.RidingAsDriver() && session.Entities().Find(8, vehicle) &&
+                  vehicle.vehicleAngularVelocity == 2.5f,
+              "SetEntityLink resolves the pair and stores angular velocity for vehicle prediction");
+
+        packet.link = {.riddenEntityId = 80, .riderEntityId = 70, .type = 2};
+        Inject(session, packet);
+        packet.link = {.riddenEntityId = 90, .riderEntityId = 70, .type = 0};
+        Inject(session, packet);
+        packet.link.type = 3;
+        Inject(session, packet);
+        session.Update();
+        Check(session.RidingUid() == 80 && session.RidingAsDriver(),
+              "duplicate links, unrelated removals and unsupported types preserve the current driver");
+
+        packet.link = {.riddenEntityId = 81, .riderEntityId = 70, .type = 1};
+        Inject(session, packet);
+        session.Update();
+        session.Entities().AddEntity(10, 81, "minecraft:boat", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        session.Update();
+        Check(session.RidingUid() == 80, "SetEntityLink drops an unresolved pair after processing");
+
+        packet.link = {.riddenEntityId = 80, .riderEntityId = 70, .type = 0};
+        Inject(session, packet);
+        session.Update();
+        Check(session.RidingUid() == 0 && !session.RidingAsDriver() && replies == 0,
+              "SetEntityLink removes the matching vehicle and sends no reply");
         session.SetSentTap({});
     }
 
@@ -805,6 +858,7 @@ namespace perlin::selftest {
 int HandlerDispatch() {
     AddPlayerSpawn();
     RemoveActorRiders();
+    ActorLinkQueue();
     MoveActorDelta();
     {
         BedrockSession session;

@@ -489,8 +489,11 @@ namespace perlin::entity {
         if (u == byUnique.end())
             return;
         const auto it = entities.find(u->second);
-        if (it != entities.end())
+        if (it != entities.end()) {
             it->second.vehicleUid = vehicleUid;
+            if (vehicleUid == 0)
+                it->second.flags &= ~flag::Riding;
+        }
     }
 
 #define PERLIN_ENTITY_SET(name, body)                                                                        \
@@ -502,6 +505,7 @@ namespace perlin::entity {
         Entity& e = it->second;                                                                              \
         body;                                                                                                \
     }
+    PERLIN_ENTITY_SET(SetVehicleAngularVelocity(uint64_t rid, float velocity), e.vehicleAngularVelocity = velocity)
     PERLIN_ENTITY_SET(SetFlags(uint64_t rid, uint64_t flags), e.flags = flags)
     PERLIN_ENTITY_SET(SetFlagsExtended(uint64_t rid, uint64_t flags), e.flagsExtended = flags)
     PERLIN_ENTITY_SET(SetCrawling(uint64_t rid, bool crawling), e.crawling = crawling)

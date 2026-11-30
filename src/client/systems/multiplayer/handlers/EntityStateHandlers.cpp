@@ -298,17 +298,54 @@ namespace perlin {
         });
 
         On<SetEntityLinkPacket>([this](const SetEntityLinkPacket& p) {
-            ApplyEntityLink(p.link);
+            if (state != State::InGame)
+                return;
+            std::lock_guard lock(entityLinkMutex);
+            entityLinks.push_back(p.link);
         });
     }
 
+    void BedrockSession::ProcessEntityLinks() {
+        std::lock_guard lock(entityLinkMutex);
+        if (state == State::InGame)
+            for (const auto& link : entityLinks)
+                ApplyEntityLink(link);
+        entityLinks.clear();
+    }
+
+    void BedrockSession::ClearEntityLinks() {
+        std::lock_guard lock(entityLinkMutex);
+        entityLinks.clear();
+    }
+
     void BedrockSession::ApplyEntityLink(const proto::Link& link) {
-        const int64_t rider = link.riderEntityId == 0 ? static_cast<int64_t>(uniqueId) : link.riderEntityId;
-        const int64_t vehicle = link.type == 0 ? 0 : link.riddenEntityId;
-        entities.SetVehicle(rider, vehicle);
-        if (rider == static_cast<int64_t>(uniqueId)) {
-            ridingUid = vehicle;
+        const int64_t rider = link.riderEntityId;
+        if (link.type > 2 || rider == 0 || link.riddenEntityId == 0 || rider == link.riddenEntityId)
+            return;
+        entity::Entity vehicle;
+        if (!entities.FindUnique(link.riddenEntityId, vehicle))
+            return;
+        const bool localRider = runtimeId != 0 && rider == static_cast<int64_t>(uniqueId);
+        entity::Entity actor;
+        if (!localRider && !entities.FindUnique(rider, actor))
+            return;
+        const int64_t current = localRider ? ridingUid.load() : actor.vehicleUid;
+        const bool mounting = link.type != 0;
+        const bool alreadyRiding = current == link.riddenEntityId;
+        if (mounting == alreadyRiding)
+            return;
+        const int64_t next = mounting ? link.riddenEntityId : 0;
+        entities.SetVehicle(rider, next);
+        if (mounting && std::isfinite(link.angularVelocity))
+            entities.SetVehicleAngularVelocity(vehicle.runtimeId, link.angularVelocity);
+        if (localRider) {
+            ridingUid = next;
             ridingDriver = link.type == 1;
+            if (!mounting) {
+                predictedVehicleRuntime = 0;
+                std::lock_guard lock(vehicleCorrectionMutex);
+                vehicleCorrections.clear();
+            }
         }
         Log("bedrock", "link rider={} vehicle={} type={}", rider, link.riddenEntityId, int(link.type));
     }

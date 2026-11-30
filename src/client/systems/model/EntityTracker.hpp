@@ -166,6 +166,7 @@ namespace perlin::entity {
         int64_t targetUid = 0;
         int64_t ownerUid = 0;
         int64_t vehicleUid = 0;
+        float vehicleAngularVelocity = 0.0f;
         std::string mainHand, offHand;
         static constexpr int kBodyArmorSlot = 4;
         static constexpr int kArmorSlotCount = 5;
@@ -244,6 +245,7 @@ namespace perlin::entity {
         void SetArmorColor(uint64_t rid, int slot, int64_t color);
         void SetBodyArmor(uint64_t rid, const std::string& item, int64_t color, int damage);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid);
+        void SetVehicleAngularVelocity(uint64_t runtimeId, float velocity);
         void Hurt(uint64_t rid);
         void Die(uint64_t rid);
         void Swing(uint64_t rid);

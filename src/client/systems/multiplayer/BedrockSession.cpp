@@ -889,6 +889,7 @@ namespace perlin {
         if (transferThread.joinable() && std::this_thread::get_id() != transferThreadId)
             transferThread.join();
         state = State::Disconnected;
+        ClearEntityLinks();
         ResetBlobRequests();
         if (net)
             net->Disconnect();
@@ -1062,8 +1063,10 @@ namespace perlin {
             Log("net", "CONNECTION LOST (transport closed) state={} lastError='{}' transport='{}'",
                 static_cast<int>(state.load()), lastError, net->LastError());
         }
-        if (!net || !net->IsConnected())
+        if (!net || !net->IsConnected()) {
+            ProcessEntityLinks();
             return;
+        }
         {
             auto t = std::chrono::steady_clock::now();
             if (diagAt.time_since_epoch().count() == 0) {
@@ -1112,6 +1115,7 @@ namespace perlin {
                 break;
             }
         }
+        ProcessEntityLinks();
         if (state == State::InGame)
             FlushBlobStatus(SimClock::Now());
     }
@@ -1478,6 +1482,7 @@ namespace perlin {
     }
 
     void BedrockSession::ResetWorldForDimension() {
+        ClearEntityLinks();
         std::lock_guard commitLock(chunkCommitMutex);
         DropFormsForWorldChange();
         CancelQueuedChunkWork();
