@@ -758,6 +758,7 @@ namespace perlin {
         serverCloseWindowType = WindowType::None;
         inventory.horseOpen = false;
         horseWindow = -1;
+        horseEquipmentRules = {};
         inventory.chestOpen = false;
         inventory.furnaceKind = -1;
         chestWindow = -1;

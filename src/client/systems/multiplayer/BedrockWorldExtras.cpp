@@ -1381,7 +1381,6 @@ namespace perlin {
         operator()<AnimateEntityPacket, EmotePacket, HurtArmorPacket,
                    LevelEventGenericPacket, ServerPostMovePacket,
                    SimulationTypePacket, SpawnExperienceOrbPacket, UpdateBlockPropertiesPacket,
-                   UpdateEquipmentPacket,
                    SetMovementAuthorityPacket,
                    GraphicsOverrideParameterPacket, PrimitiveShapesPacket, ServerScriptDebugDrawerPacket,
                    ClientboundAttributeLayerSyncPacket, ClientboundPlayAudioContentPacket,
