@@ -93,8 +93,13 @@ namespace perlin::screen {
             if (live->RidingUid() != 0 && !live->HorseOpen())
                 live->OpenInventory();
         }
-        if (!this->IsOpen())
+        if (!this->IsOpen()) {
+            if (this->dragButton != 0 && live)
+                live->SetCursorItemDragging(false);
+            this->dragButton = 0;
+            this->dragSlots.clear();
             return;
+        }
         bool close = false;
         this->workbench =
             live ? live->WorkbenchOpen() : (preview && PERLIN_ENV("PERLIN_PREVIEW_WORKBENCH") != nullptr);
@@ -146,6 +151,8 @@ namespace perlin::screen {
         if (close) {
             if (live)
                 live->CloseInventory();
+            this->dragButton = 0;
+            this->dragSlots.clear();
             hud.Overlay().ClearOverlay();
             host.screens.Close(*this);
             this->hoverId.clear();
@@ -420,6 +427,7 @@ namespace perlin::screen {
                 !host.input.IsKeyDown(Key::Shift)) {
                 this->dragButton = leftEdge ? 1 : 2;
                 this->dragSlots.assign(1, this->hoverAddr);
+                live->SetCursorItemDragging(true);
                 this->signature.clear();
             } else if (leftEdge || rightEdge) {
                 const int px = ui::InventoryPanelX(v, guiW), panelH = ui::InventoryPanelH(v),
@@ -470,12 +478,15 @@ namespace perlin::screen {
                         live->InvSpread(this->dragSlots, this->dragButton == 2 ? 1 : 0);
                     else if (this->dragSlots.size() == 1)
                         live->InvClick(this->dragSlots[0], this->dragButton == 2);
+                    live->SetCursorItemDragging(false);
                     this->dragButton = 0;
                     this->dragSlots.clear();
                     this->signature.clear();
                 }
             }
         } else if (!left && !right) {
+            if (live && this->dragButton != 0)
+                live->SetCursorItemDragging(false);
             this->dragButton = 0;
             this->dragSlots.clear();
         }
@@ -738,6 +749,7 @@ namespace perlin::screen {
                          this->dragButton == 0) {
                     this->dragButton = leftEdge ? 1 : 2;
                     this->dragSlots.assign(1, this->hoverAddr);
+                    live->SetCursorItemDragging(true);
                 } else
                     live->InvClick(this->hoverAddr, rightEdge);
             } else if (v.cursor.Empty() == false && (gx < px - 30 || gx > px + ui::kCreativeW + 30 ||
@@ -781,6 +793,7 @@ namespace perlin::screen {
                         live->InvSpread(this->dragSlots, this->dragButton == 2 ? 1 : 0);
                     else if (this->dragSlots.size() == 1)
                         live->InvClick(this->dragSlots[0], this->dragButton == 2);
+                    live->SetCursorItemDragging(false);
                     this->dragButton = 0;
                     this->dragSlots.clear();
                 }
