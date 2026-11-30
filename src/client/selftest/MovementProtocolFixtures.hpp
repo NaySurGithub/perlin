@@ -18,6 +18,7 @@ namespace perlin {
             session.HandleBatch(bytes);
         }
         static void SetUniqueId(BedrockSession& session, int64_t id) { session.uniqueId = id; }
+        static void SetFlying(LocalPlayer& player, bool flying) { player.flying = flying; }
         static void ResetPlayerState(BedrockSession& session) { session.ResetPlayerState(); }
         static void SetAuthTick(BedrockSession& session, uint64_t tick) { session.authTick = tick; }
         static void SettleColumn(BedrockSession& session, int x, int z) {
