@@ -860,6 +860,7 @@ namespace perlin {
             ItemStackInfo main[27];
             ItemStackInfo offhand;
             ItemStackInfo armor[4];
+            ItemStackInfo bodyArmor;
             ItemStackInfo craft[4];
             ItemStackInfo work[9];
             ItemStackInfo output;

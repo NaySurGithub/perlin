@@ -65,7 +65,8 @@ namespace perlin {
         });
 
         On<MobArmorEquipmentPacket>([this](const MobArmorEquipmentPacket& p) {
-            if (runtimeId != 0 && p.runtimeEntityId == runtimeId)
+            entity::Entity actor;
+            if (runtimeId == 0 || p.runtimeEntityId == runtimeId || !entities.Find(p.runtimeEntityId, actor))
                 return;
             const auto nameOf = [&](const auto& item) -> std::string {
                 if (const auto it = itemNames.find(item.networkId);
@@ -94,6 +95,9 @@ namespace perlin {
             entities.SetArmorColor(p.runtimeEntityId, 1, colorOf(p.chestplate));
             entities.SetArmorColor(p.runtimeEntityId, 2, colorOf(p.leggings));
             entities.SetArmorColor(p.runtimeEntityId, 3, colorOf(p.boots));
+            const auto body = ConvertItemStack(p.body);
+            const int64_t bodyColor = body.hasColor ? static_cast<uint32_t>(body.color) & 0xffffffu : -1LL;
+            entities.SetBodyArmor(p.runtimeEntityId, body.name, bodyColor, body.damage);
         });
 
         On<AnimatePacket>([this](const AnimatePacket& p) {
