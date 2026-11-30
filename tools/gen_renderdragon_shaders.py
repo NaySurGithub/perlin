@@ -44,8 +44,8 @@ TERRAIN_IO = 'v_color0, v_texcoord0, v_lightmapUV, v_ditheringAndMaskTinting, v_
 TERRAIN_ARGS = 'vec4 v_color0, vec2 v_texcoord0, vec2 v_lightmapUV, vec2 v_ditheringAndMaskTinting, vec4 v_fog, float v_layer'
 TERRAIN_VERTEX = '''void main()
 {
-    gl_Position = mul(u_mvp, vec4(a_position, 1.0));
     vec3 relative = a_position - u_camera.xyz;
+    gl_Position = mul(u_terrainClipFromRelative, vec4(relative, 1.0));
     vec2 light = floor(a_texcoord1.xy * 255.0 + 0.5);
     if (u_dynParams.x > 0.5)
         light.x = max(light.x, dynamicLevel(relative) * 16.0);

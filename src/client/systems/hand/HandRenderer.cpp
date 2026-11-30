@@ -157,8 +157,7 @@ namespace perlin {
     }
 
     glm::mat4 BobViewMatrix(const WalkBob& b, float partial, float strength) {
-        const float delta = b.walkDist - b.walkDistO;
-        const float f1 = -(b.walkDist + delta * partial);
+        const float f1 = -Lerp(partial, b.walkDistO, b.walkDist);
         const float f2 = Lerp(partial, b.oBob, b.bob) * strength;
         const float s = std::sin(f1 * kPi), c = std::cos(f1 * kPi);
         glm::mat4 m = T(s * f2 * 0.5f, -std::fabs(c * f2), 0.0f);

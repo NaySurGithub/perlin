@@ -3,6 +3,7 @@
 
 UNIFORMS_BEGIN
     mat4 u_mvp;
+    mat4 u_terrainClipFromRelative;
     vec4 u_camera;
     vec4 u_fogColor;
     vec4 u_fogEnv;

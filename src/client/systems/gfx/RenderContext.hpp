@@ -102,6 +102,8 @@ namespace perlin {
     struct FrameParams {
         float viewProjection[16];
         float skyViewProjection[16];
+        float relativeViewProjection[16]{};
+        bool hasRelativeViewProjection = false;
         float cameraPosition[3];
         float fogColor[4];
         float environmentalFogStart;

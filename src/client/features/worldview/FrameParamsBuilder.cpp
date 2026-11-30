@@ -294,6 +294,8 @@ namespace perlin::worldview {
         auto& params = f.params;
         std::copy_n(glm::value_ptr(viewProjection), 16, params.viewProjection);
         std::copy_n(glm::value_ptr(camera.SkyViewProjection()), 16, params.skyViewProjection);
+        std::copy_n(glm::value_ptr(camera.RelativeViewProjection()), 16, params.relativeViewProjection);
+        params.hasRelativeViewProjection = true;
         std::copy_n(glm::value_ptr(eye), 3, params.cameraPosition);
         std::copy_n(glm::value_ptr(fog.color), 4, params.fogColor);
         params.environmentalFogStart = fog.environmentalStart;
