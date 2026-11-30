@@ -462,6 +462,8 @@ namespace perlin::screen {
                                               false);
                               }});
         };
+        if (ws.templateOptionsLocked)
+            head(i18n::TrOr("options.unlockTemplateWorldOptions.warning", "World template options are locked"));
         head("Game");
         static const char* const kDiff[] = {"peaceful", "easy", "normal", "hard"};
         cyc(i18n::TrOr("options.difficulty", "Difficulty"), {"Peaceful", "Easy", "Normal", "Hard"},

@@ -304,6 +304,7 @@ namespace perlin {
                 world.difficulty = p.difficulty;
                 world.worldGameMode = static_cast<int>(p.worldGamemode);
                 world.commandsEnabled = p.enableCommands;
+                world.templateOptionsLocked = p.isWorldTemplateOptionLocked;
                 world.known = true;
                 for (const GameRuleI32& rule : p.gamerules) {
                     std::string name = rule.name;
