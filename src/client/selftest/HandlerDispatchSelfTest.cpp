@@ -241,16 +241,22 @@ namespace {
             locks.locks = 512;
             Inject(session, locks);
             Check(session.ActorSize() == std::array<float, 2>{2, 5} && session.OwnScale() == 2 &&
-                      session.Sleeping() && session.Invisible() && session.InputLocks() == (512u | 4u | 64u),
+                      session.Sleeping() && session.Invisible() && session.IsImmobile() && session.InputLocks() == 512u,
                   "attributes: size, sleeping, visibility and input locks are populated before reset");
             Check(session.TakeFreezeUpdates().size() == 1,
                   "attributes: server freezing update reaches the replay queue");
+            auto release = metadata;
+            flags.value.emplace<1>(1ll << 5);
+            release.metadata = {flags};
+            Inject(session, release);
+            Check(!session.IsImmobile() && session.InputLocks() == 512u,
+                  "clearing immobility leaves explicit input locks active");
             Inject(session, metadata);
             attributes.runtimeEntityId = 7;
             Inject(session, attributes);
             MovementProtocolTestAccess::ResetPlayerState(session);
             Check(session.ActorSize() == std::array<float, 2>{.6f, 1.8f} && session.OwnScale() == 1 &&
-                      !session.Sleeping() && !session.Invisible() && session.InputLocks() == 0 &&
+                      !session.Sleeping() && !session.Invisible() && !session.IsImmobile() && session.InputLocks() == 0 &&
                       !session.MovementAttribute() && !session.CaptureMovementAttribute().known &&
                       session.PredictedMovementSpeed(false) == .1f && session.TakeAttributeUpdates().empty() &&
                       session.TakeFreezeUpdates().empty() &&
@@ -261,7 +267,7 @@ namespace {
             Inject(session, locks);
             session.BeginReplayMode("replacement", 8, protocol);
             Check(session.ActorSize() == std::array<float, 2>{.6f, 1.8f} && session.InputLocks() == 0 &&
-                      !session.Sleeping() && !session.MovementAttribute() &&
+                      !session.Sleeping() && !session.IsImmobile() && !session.MovementAttribute() &&
                       session.TakeAttributeUpdates().empty() && session.TakeFreezeUpdates().empty(),
                   "attributes: replay replacement also clears previous movement metadata");
         }

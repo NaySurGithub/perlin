@@ -46,6 +46,38 @@ static BlockShape Slab(double h) {
 }
 
 int main() {
+    {
+        TestWorld cage;
+        cage.fn = [](int, int, int) { return BlockShape{}; };
+        State state;
+        state.x = 0.5;
+        state.y = 70;
+        state.z = 0.5;
+        state.vx = 0.2;
+        state.vy = -0.3;
+        state.vz = 0.1;
+        state.onGround = true;
+        state.verticalCollision = true;
+
+        Input controls;
+        controls.forward = 1;
+        controls.jump = true;
+        controls.immobile = true;
+        CHECK(!Step(state, controls, Attributes{}, cage));
+        CHECK(state.x == 0.5 && state.y == 70 && state.z == 0.5);
+        CHECK(state.vx == 0 && state.vy == 0 && state.vz == 0);
+        CHECK(state.onGround && state.verticalCollision);
+
+        state.onGround = false;
+        CHECK(!Step(state, controls, Attributes{}, cage));
+        CHECK(state.y == 70 && state.vy == 0 && !state.onGround);
+
+        controls = {};
+        Step(state, controls, Attributes{}, cage);
+        CHECK(state.vy < 0);
+        Step(state, controls, Attributes{}, cage);
+        CHECK(state.y < 70);
+    }
     CHECK(!bds::ReplaysStatusEffectAt(0, 119));
     CHECK(!bds::ReplaysStatusEffectAt(118, 118));
     {
