@@ -32,6 +32,9 @@ namespace perlin {
                                                        const std::vector<uint8_t>& bytes) {
             return session.dispatcher.Dispatch(id, bytes.data(), bytes.size());
         }
+        static std::pair<int, int> PublisherChunk(const BedrockSession& session) {
+            return {session.viewCenterChunk[0].load(), session.viewCenterChunk[1].load()};
+        }
         static size_t PendingBlobs(BedrockSession& session) {
             std::lock_guard lock(session.blobMutex);
             return session.blobWaits.size();
@@ -156,10 +159,11 @@ namespace {
         BedrockSession session;
         int protocol;
 
-        Rig(selftest::Checker& check, int protocol) : check(check), protocol(protocol) {
+        Rig(selftest::Checker& check, int protocol, uint64_t localRuntimeId = 7)
+            : check(check), protocol(protocol) {
             ChunkPipelineTestAccess::StopWorker(session);
             ChunkPipelineTestAccess::PreparationWorkers(session);
-            session.BeginReplayMode("chunk-pipeline", 7, protocol);
+            session.BeginReplayMode("chunk-pipeline", localRuntimeId, protocol);
         }
 
         template <class Packet> bool Send(const Packet& packet, bool queued = false, bool recordChecks = true) {
@@ -413,6 +417,27 @@ namespace perlin::selftest {
         const auto airRuntimeId = static_cast<uint32_t>(BlockPalette::AirHash());
         check.Check(palette.InternRuntime(BlockPalette::AirHash()) == 0 && palette.InternRuntime(0) != 0,
                     "hashed palette fixtures use the air hash rather than runtime zero for empty liquid");
+        for (const uint64_t localRuntimeId : {0, 7}) {
+            Rig rig(check, kBedrockProtocol, localRuntimeId);
+            rig.session.NetLevel().EnsureChunk(60, 60);
+            unsigned replies = 0;
+            rig.session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });
+            const net::context::ScopedSettings codec({kBedrockProtocol, -1});
+            const std::vector<uint8_t> publisher{33, 2, 62, 32, 0, 0, 0, 0};
+            check.Check(ChunkPipelineTestAccess::Dispatch(rig.session,
+                            proto::NetworkChunkPublisherUpdatePacket::kId, publisher) ==
+                            net::PacketDispatcher::Result::Handled,
+                        "publisher update with origin (-17, 1, 31) reaches the actual handler");
+            if (localRuntimeId == 0) {
+                check.Check(ChunkPipelineTestAccess::PublisherChunk(rig.session) == std::pair{0, 0} &&
+                                rig.session.NetLevel().HasChunk(60, 60),
+                            "publisher update before a local player changes neither its center nor loaded chunks");
+            } else {
+                check.Check(ChunkPipelineTestAccess::PublisherChunk(rig.session) == std::pair{-2, 1},
+                            "publisher update for the local player converts negative block positions to chunk coordinates");
+            }
+            check.Check(replies == 0, "publisher update has no immediate reply");
+        }
         {
             const std::vector<uint8_t> input{'a', 'b', 'c'};
             check.Equal(BlobCache::Hash(input), UINT64_C(0x44bc2cf5ad770999),
