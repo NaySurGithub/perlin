@@ -23,6 +23,8 @@
 #include <stb_image.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cctype>
 #include <chrono>
 #include <cmath>
@@ -3304,6 +3306,64 @@ namespace perlin::gpu {
         }
         if (vertexCount)
             centre /= static_cast<float>(vertexCount);
+        static thread_local std::vector<uint32_t> parent;
+        static thread_local std::vector<glm::vec4> partSum;
+        const auto findRoot = [](uint32_t i) {
+            while (parent[i] != i) {
+                parent[i] = parent[parent[i]];
+                i = parent[i];
+            }
+            return i;
+        };
+        if (!faceToward) {
+            using PositionKey = std::array<uint32_t, 3>;
+            static thread_local std::vector<std::pair<PositionKey, uint32_t>> positions;
+            static thread_local std::vector<uint32_t> corner;
+            static thread_local std::vector<std::array<uint32_t, 3>> edges;
+            parent.resize(vertexCount);
+            positions.clear();
+            positions.reserve(vertexCount);
+            corner.resize(vertexCount);
+            edges.clear();
+            edges.reserve(indexCount);
+            const auto bits = [](float f) { return std::bit_cast<uint32_t>(f == 0.0f ? 0.0f : f); };
+            for (size_t i = 0; i < vertexCount; i++) {
+                parent[i] = static_cast<uint32_t>(i);
+                positions.push_back({{bits(v[i].x), bits(v[i].y), bits(v[i].z)}, parent[i]});
+            }
+            std::ranges::sort(positions);
+            for (size_t i = 0; i < positions.size(); i++) {
+                const auto& [key, index] = positions[i];
+                corner[index] = i > 0 && key == positions[i - 1].first
+                                    ? corner[positions[i - 1].second] : index;
+            }
+            const auto join = [&](uint32_t a, uint32_t b) {
+                a = findRoot(a);
+                b = findRoot(b);
+                parent[std::max(a, b)] = std::min(a, b);
+            };
+            for (size_t t = 0; t + 2 < indexCount; t += 3) {
+                const uint32_t tri[] = {idx[t], idx[t + 1], idx[t + 2]};
+                if (tri[0] >= vertexCount || tri[1] >= vertexCount || tri[2] >= vertexCount)
+                    continue;
+                join(tri[0], tri[1]);
+                join(tri[0], tri[2]);
+                // Match whole edges across split UV seams, without welding at a shared corner.
+                for (int i = 0; i < 3; i++) {
+                    const uint32_t a = corner[tri[i]], b = corner[tri[(i + 1) % 3]];
+                    if (a != b)
+                        edges.push_back({std::min(a, b), std::max(a, b), tri[0]});
+                }
+            }
+            std::ranges::sort(edges);
+            for (size_t i = 1; i < edges.size(); i++)
+                if (edges[i][0] == edges[i - 1][0] && edges[i][1] == edges[i - 1][1])
+                    join(edges[i][2], edges[i - 1][2]);
+
+            partSum.assign(vertexCount, glm::vec4(0.0f));
+            for (size_t i = 0; i < vertexCount; i++)
+                partSum[findRoot(static_cast<uint32_t>(i))] += glm::vec4(world[i], 1.0f);
+        }
         const size_t tris = indexCount / 3;
         out.resize(tris * 3 * kPackVertexBytes);
         const float light[2] = {static_cast<float>(std::clamp(blockLight, 0, 15) * 16),
@@ -3325,8 +3385,15 @@ namespace perlin::gpu {
             if (faceToward) {
                 if (glm::dot(n, glm::vec3(faceToward[0], faceToward[1], faceToward[2]) - p[0]) < 0.0f)
                     n = -n;
-            } else if (glm::dot(n, (p[0] + p[1] + p[2]) / 3.0f - centre) < 0.0f) {
-                n = -n;
+            } else {
+                const glm::vec4& sum = partSum[findRoot(i0)];
+                const glm::vec3 triCentre = (p[0] + p[1] + p[2]) / 3.0f;
+                float side = glm::dot(n, triCentre - glm::vec3(sum) / sum.w);
+                // A flat component has no interior, so retain the mesh-centre fallback.
+                if (std::fabs(side) < 1e-6f)
+                    side = glm::dot(n, triCentre - centre);
+                if (side < 0.0f)
+                    n = -n;
             }
             const glm::vec2 uv0(tv[0]->u, tv[0]->v), uv1(tv[1]->u, tv[1]->v), uv2(tv[2]->u, tv[2]->v);
             const glm::vec3 e1 = p[1] - p[0], e2 = p[2] - p[0];

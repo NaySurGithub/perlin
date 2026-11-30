@@ -1,3 +1,5 @@
+#include "client/systems/renderer/gpu/JavaPack.hpp"
+#include "client/systems/renderer/gpu/PackVertex.hpp"
 #include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 
@@ -12,7 +14,52 @@
 
 using namespace perlin;
 
+static bool PackMeshNormals() {
+    // Split the cube faces as a UV-mapped mesh would. Only one corner touches the second box.
+    constexpr int faces[6][4] = {{4, 5, 6, 7}, {1, 0, 3, 2}, {0, 4, 7, 3},
+                                  {5, 1, 2, 6}, {3, 7, 6, 2}, {0, 1, 5, 4}};
+    const glm::vec3 corners[] = {{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0},
+                                 {0, 0, 1}, {1, 0, 1}, {1, 1, 1}, {0, 1, 1}};
+    std::vector<UiVertex> vertices;
+    std::vector<uint32_t> indices;
+    for (int box = 0; box < 2; box++) {
+        for (const auto& face : faces) {
+            const auto start = static_cast<uint32_t>(vertices.size());
+            for (const int corner : face) {
+                glm::vec3 p = corners[corner];
+                if (box == 1)
+                    p = p * glm::vec3(1, 1, 4) + glm::vec3(1);
+                vertices.push_back({p.x, p.y, p.z, 0xFFFFFFFFu, p.x, p.y});
+            }
+            indices.insert(indices.end(), {start, start + 1, start + 2, start, start + 2, start + 3});
+        }
+    }
+
+    const glm::mat4 identity(1.0f);
+    const auto normalZ = [&](const float* faceToward) {
+        std::vector<uint8_t> packed;
+        gpu::JavaPack::BuildVertices(vertices.data(), vertices.size(), indices.data(), indices.size(),
+                                     glm::value_ptr(identity), 0, 15, packed, nullptr, faceToward);
+        uint16_t z = 0;
+        if (packed.size() >= gpu::kPackVertexBytes)
+            std::memcpy(&z, packed.data() + gpu::kNormal + 2 * sizeof(uint16_t), sizeof(z));
+        return z;
+    };
+    constexpr uint16_t positiveOne = 0x3c00, negativeOne = 0xbc00;
+    const float behind[] = {0, 0, 0};
+    if (normalZ(nullptr) != positiveOne || normalZ(behind) != negativeOne)
+        return false;
+
+    // Leave only the first box's front quad and the second box's faces.
+    indices.erase(indices.begin() + 6, indices.begin() + 36);
+    return normalZ(nullptr) == negativeOne;
+}
+
 int main(int argc, char** argv) {
+    if (!PackMeshNormals()) {
+        std::puts("FAIL shader pack normals on split faces and planar components");
+        return 1;
+    }
     if (argc < 2)
         return 2;
     std::ifstream in(argv[1], std::ios::binary);
