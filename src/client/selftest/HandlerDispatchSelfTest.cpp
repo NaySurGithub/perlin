@@ -862,6 +862,7 @@ int HandlerDispatch() {
         nbtField(8, "name");
         wire::WriteString(bytes, "test:variant");
         nbtField(3, "type");
+        const size_t enumType = bytes.size();
         bytes.push_back(6);
         nbtField(9, "enum");
         bytes.insert(bytes.end(), {8, 4});
@@ -871,8 +872,23 @@ int HandlerDispatch() {
         nbtField(8, "name");
         wire::WriteString(bytes, "test:size");
         nbtField(3, "type");
-        bytes.insert(bytes.end(), {2, 0, 0});
+        bytes.push_back(2);
+        const size_t minTag = bytes.size();
+        nbtField(5, "min");
+        const size_t minValue = bytes.size();
+        bytes.insert(bytes.end(), {0, 0, 0, 0});
+        nbtField(5, "max");
+        bytes.insert(bytes.end(), {0, 0, 0x20, 0x41, 0, 0});
         Inject(session, schema);
+
+        auto invalidType = schema;
+        invalidType.nbt.bytes[enumType] = 8; // An unrecognized property type, still an NBT Int.
+        Inject(session, invalidType);
+        auto invalidBound = schema;
+        invalidBound.nbt.bytes[minTag] = 3;
+        invalidBound.nbt.bytes.erase(invalidBound.nbt.bytes.begin() + minValue + 1,
+                                     invalidBound.nbt.bytes.begin() + minValue + 4);
+        Inject(session, invalidBound);
 
         session.InjectIncoming(id, floatOverride); // The actor has no runtime ID yet.
         proto::AddEntityPacket pig;
@@ -890,6 +906,10 @@ int HandlerDispatch() {
         pig.uniqueId = 8;
         pig.runtimeId = 9;
         Inject(session, pig);
+        entity::Entity baseline;
+        Check(session.Entities().Find(8, baseline) && baseline.props["test:size"] == 2.5f &&
+                  baseline.propText["test:variant"] == "base" && replies == 0,
+              "invalid schema replacements preserve the valid enum and float schema without a reply");
         session.InjectIncoming(id, enumOverride);
         entity::Entity unrelated;
         Check(session.Entities().FindUnique(-42, actor) && actor.propText["test:variant"] == "alternate" &&

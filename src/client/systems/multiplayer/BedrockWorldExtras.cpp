@@ -137,22 +137,42 @@ namespace perlin {
         if (bytes.empty())
             return;
         json::Value root;
-        if (!NetworkNbtToJson(bytes, root))
+        NetworkNbtTags tags;
+        if (!NetworkNbtToJson(bytes, root, &tags))
             return;
         const json::Value* type = root.Find("type");
-        const json::Value* list = root.Find("properties");
-        if (!type || !type->IsString() || !list || !list->IsArray())
+        if (!type || !type->IsString() || type->string.empty() || tags.FieldType("properties") != 9)
             return;
+        const auto& properties = root.Find("properties")->array;
+        const auto& propertyTags = tags.fields.at("properties").items;
         std::vector<PropertyDef> defs;
-        for (const json::Value& entry : list->array) {
+        defs.reserve(properties.size());
+        for (size_t i = 0; i < properties.size(); ++i) {
+            const auto& entry = properties[i];
+            const auto& fields = propertyTags[i];
+            if (fields.type != 10)
+                return;
             PropertyDef d;
-            if (const json::Value* n = entry.Find("name"))
-                d.name = n->StringOr("");
-            if (const json::Value* t = entry.Find("type"))
-                d.type = static_cast<int>(t->NumberOr(0));
-            if (const json::Value* v = entry.Find("enum"); v && v->IsArray())
-                for (const json::Value& item : v->array)
-                    d.values.push_back(item.StringOr(""));
+            if (const auto* name = entry.Find("name"))
+                d.name = name->StringOr("");
+            if (fields.FieldType("type") == 3)
+                d.type = static_cast<int>(entry.Find("type")->number);
+            if (d.type < 0 || d.type > 3)
+                return;
+            if (d.type == 0 || d.type == 1) {
+                const uint8_t expectedTag = d.type == 0 ? 3 : 5;
+                if (fields.FieldType("min") != expectedTag || fields.FieldType("max") != expectedTag)
+                    return;
+            }
+            if (d.type == 3) {
+                if (fields.FieldType("enum") != 9)
+                    return;
+                for (const auto& item : entry.Find("enum")->array) {
+                    if (!item.IsString())
+                        return;
+                    d.values.push_back(item.string);
+                }
+            }
             defs.push_back(std::move(d));
         }
         std::lock_guard<std::mutex> lk(propertyMutex);
@@ -255,8 +275,10 @@ namespace perlin {
     }
 
     void BedrockSession::RegisterWorldExtraHandlers() {
-        On<SyncEntityPropertyPacket>(
-            [this](const SyncEntityPropertyPacket& p) { ParsePropertySchema(p.nbt.bytes); });
+        On<SyncEntityPropertyPacket>([this](const SyncEntityPropertyPacket& p) {
+            if (runtimeId != 0 && state == State::InGame)
+                ParsePropertySchema(p.nbt.bytes);
+        });
 
         On<PlayerUpdateEntityOverridesPacket>([this](const PlayerUpdateEntityOverridesPacket& p) {
             if (state != State::InGame || !startGameSeen)
