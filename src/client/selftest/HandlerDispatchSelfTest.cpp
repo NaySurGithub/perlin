@@ -150,6 +150,52 @@ namespace {
         session.SetSentTap({});
     }
 
+    void LiveAttributeLimits() {
+        using namespace perlin;
+        BedrockSession session;
+        proto::PlayerAttributesEntry health;
+        health.name = "minecraft:health";
+        health.min = 2;
+        health.max = 20;
+        health.current = 18;
+        health.defaultMax = 20;
+        health.default_ = 20;
+        health.modifiers.push_back(proto::PlayerAttributesEntryModifiersEntry{.amount = 6, .operation = 3});
+        proto::UpdateAttributesPacket packet;
+        packet.runtimeEntityId = 7;
+        packet.attributes = {health};
+        Inject(session, packet);
+        Check(!session.GetVitals().known, "UpdateAttributes waits for the local actor before updating vitals");
+
+        session.BeginReplayMode("live-attribute-limits", 7, kBedrockProtocol);
+        size_t replies = 0;
+        session.SetSentTap([&](uint32_t, const auto&) { ++replies; });
+        Inject(session, packet);
+        Check(session.GetVitals().known && session.GetVitals().health == 6,
+              "UpdateAttributes applies a maximum modifier to local health");
+
+        session.Entities().AddEntity(8, 80, "minecraft:pig", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        packet.runtimeEntityId = 8;
+        Inject(session, packet);
+        entity::Entity actor;
+        Check(session.Entities().Find(8, actor) && actor.health == 6 && actor.attributes.contains(health.name) &&
+                  actor.attributes.at(health.name).value == 6,
+              "UpdateAttributes applies the same bound to a remote mob’s health and attribute store");
+
+        packet.attributes.front().modifiers.clear();
+        packet.attributes.front().current = 1;
+        Inject(session, packet);
+        Check(session.Entities().Find(8, actor) && actor.health == 2,
+              "UpdateAttributes applies the transmitted minimum to remote health");
+
+        session.Entities().AddItem(9, 90, {}, "minecraft:stick", 1, 0, 0, false);
+        packet.runtimeEntityId = 9;
+        Inject(session, packet);
+        Check(session.Entities().Find(9, actor) && actor.attributes.empty() && replies == 0,
+              "UpdateAttributes ignores dropped items and sends no reply");
+        session.SetSentTap({});
+    }
+
     void NetworkStackLatency() {
         using namespace perlin;
         constexpr uint32_t packetId = proto::NetworkStackLatencyPacket::kId;
@@ -803,6 +849,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    LiveAttributeLimits();
     AddPlayerSpawn();
     RemoveActorRiders();
     MoveActorDelta();
