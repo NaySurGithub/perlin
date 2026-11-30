@@ -697,7 +697,8 @@ int HandlerDispatch() {
         downloading.push_back(2);
         wire::WriteString(downloading, PackDownloader::UuidString(first.uuid) + "_1.7.3");
         wire::WriteString(downloading, PackDownloader::UuidString(second.uuid) + "_1.7.3");
-        Check(responses == std::vector{downloading}, "pack requests write a sorted set of UUID/version IDs");
+        Check(responses == std::vector<std::vector<uint8_t>>{downloading},
+              "pack requests write a sorted set of UUID/version IDs");
 
         BedrockSession noDownload;
         noDownload.BeginReplayMode("pack-client-response-empty", 0, kBedrockProtocol);
