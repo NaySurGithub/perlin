@@ -1229,6 +1229,13 @@ namespace perlin::physics {
     bool Step(State& s, const Input& in, const Attributes& attr, const World& world) {
         for (const auto& effect : in.movementEffects)
             bds::ApplyMovementEffect(s.movementEffects, effect);
+        if (in.immobile) {
+            s.vx = s.vy = s.vz = 0;
+            bds::TickMovementEffects(s.movementEffects);
+            s.previousRotation = {in.pitch, s.yaw};
+            s.hasTeleported = false;
+            return false;
+        }
         if (in.riptideLevel > 0)
             StartSpinAttack(s, in, in.headInWater);
         const bool groundJumpStarted = StepMovement(s, in, attr, world);

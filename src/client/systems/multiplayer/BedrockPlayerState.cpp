@@ -1389,9 +1389,10 @@ namespace perlin {
                 int value = 0;
                 if (e.key == MetadataDictionaryEntryKey::Flags && IntegerOf(e, value)) {
                     vitals.onFire = (value & 1) != 0;
-                    immobile = (value & (1 << 16)) != 0;
-                    if (runtimeId != 0)
+                    if (runtimeId != 0) {
+                        immobile = (value & (1 << 16)) != 0;
                         serverUsingItem = (value & (1 << 4)) != 0 ? 1 : 0;
+                    }
                 } else if (e.key == MetadataDictionaryEntryKey::Air && IntegerOf(e, value))
                     vitals.air = value;
                 else if (e.key == MetadataDictionaryEntryKey::MaxAirdataMaxAir && IntegerOf(e, value) &&

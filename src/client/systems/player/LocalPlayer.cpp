@@ -980,6 +980,7 @@ namespace perlin {
         const bool glideLift = gliding && jump && session.Instabuild() && fallFlyTicks >= 11;
         fallFlyTicks = gliding ? fallFlyTicks + 1 : 0;
         physics::Input in;
+        in.immobile = session.IsImmobile();
         in.gliding = gliding;
         in.glideLift = glideLift;
         in.crawl = crawling;
