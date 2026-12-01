@@ -1,4 +1,5 @@
 #include "client/features/replay/Studio.hpp"
+#include "client/systems/replay/LibavEncoder.hpp"
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
