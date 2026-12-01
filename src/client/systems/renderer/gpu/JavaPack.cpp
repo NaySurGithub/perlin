@@ -3155,6 +3155,10 @@ namespace perlin::gpu {
                 }
             }
         }
+        // A new call may follow a different pipeline/pass, so only cache
+        // buffer bindings within this invocation.
+        conduit::buffer_handle boundVb{};
+        conduit::buffer_handle boundIb{};
         for (size_t i = 0; i < runList.size();) {
             size_t j = i + 1;
             while (j < runList.size() && runList[j].page == runList[i].page)
