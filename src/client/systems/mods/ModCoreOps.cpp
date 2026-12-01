@@ -22,6 +22,8 @@ namespace perlin::mods {
     using support::UnixMs;
 
     void ModManager::RegisterCore() {
+        RegisterBatchOps();
+        RegisterExtensionOps();
         Register(abi::Op::Log, [](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             const int32_t level = r.get<int32_t>();
             const std::string text = r.str();
@@ -305,3 +307,4 @@ namespace perlin::mods {
         RegisterSettingOps();
     }
 }
+

@@ -189,11 +189,6 @@ namespace perlin::mods {
         platform = platformName;
     }
 
-    void ModManager::Register(abi::Op op, OpHandler handler, ScopeId scope) {
-        std::unique_lock lock(opsMutex);
-        ops[static_cast<uint32_t>(op)] = {std::move(handler), abi::PermissionOf(op), scope};
-    }
-
     ScopeId ModManager::OpenScope() {
         std::lock_guard lock(mutex);
         const ScopeId id = nextScope++;
@@ -213,6 +208,7 @@ namespace perlin::mods {
         {
             std::lock_guard lock(mutex);
             liveScopes.erase(scope);
+            cleanupHooks.erase(scope);
             std::erase_if(mainQueue, [&](MainTask& t) {
                 if (t.scope != scope)
                     return false;
@@ -225,6 +221,16 @@ namespace perlin::mods {
                 imageLoaderScope = 0;
             }
         }
+    }
+
+    void ModManager::SetCleanup(ScopeId scope, std::function<void(const std::string&)> callback) {
+        std::lock_guard lock(mutex);
+        if (liveScopes.contains(scope)) cleanupHooks[scope] = std::move(callback);
+    }
+    void ModManager::NotifyCleanup(const std::string& plugin) {
+        std::vector<std::function<void(const std::string&)>> callbacks;
+        { std::lock_guard lock(mutex); for (const auto& [_, cb] : cleanupHooks) callbacks.push_back(cb); }
+        for (const auto& cb : callbacks) cb(plugin);
     }
 
     void ModManager::SetDisabled(const std::vector<std::string>& names) {
@@ -269,7 +275,7 @@ namespace perlin::mods {
 
     void ModManager::ReloadMod(const std::string& name) {
         std::lock_guard lock(mutex);
-        reloadNames.push_back(name);
+        if (std::ranges::find(reloadNames, name) == reloadNames.end()) reloadNames.push_back(name);
         lastScan = {};
     }
 
@@ -428,18 +434,6 @@ namespace perlin::mods {
         return out;
     }
 
-    void ModManager::RefreshGrabs() {
-        bool mouse = false, keyboard = false;
-        for (const auto& mod : mods)
-            if (mod->loaded && !mod->revoked && !mod->stuck) {
-                const uint8_t g = mod->reg.grab.load();
-                mouse = mouse || (g & 1);
-                keyboard = keyboard || (g & 2);
-            }
-        grabMouse = mouse;
-        grabKeyboard = keyboard;
-    }
-
     void ModManager::ReleaseGrabs() {
         std::lock_guard lock(mutex);
         for (const auto& mod : mods)
@@ -448,12 +442,15 @@ namespace perlin::mods {
     }
 
     void ModManager::ClearRegistrations(Plugin& mod) {
+        mod.reg.services.clear();
+        mod.ResetProfile();
         mod.reg.commands.clear();
         mod.reg.keys.clear();
         mod.reg.layers.clear();
         mod.reg.gfxLayers.clear();
         mod.reg.textures.clear();
         mod.reg.textureBytes = 0;
+        mod.reg.gfxAccepted = mod.reg.gfxUnchanged = 0;
         mod.reg.grab = 0;
         RefreshGrabs();
         mod.settings.clear();
@@ -492,6 +489,7 @@ namespace perlin::mods {
             std::lock_guard lock(mutex);
             ClearRegistrations(mod);
         }
+        NotifyCleanup(mod.name);
         layerVersion++;
         commandVersion++;
     }

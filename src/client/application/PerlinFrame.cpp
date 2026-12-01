@@ -2,6 +2,8 @@
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
 #include "client/application/PerlinFrame.hpp"
 #include "util/Log.hpp"
+#include "util/FileIo.hpp"
+#include "util/JsonValue.hpp"
 #include "util/GamePerformance.hpp"
 #include <filesystem>
 #include <algorithm>
@@ -29,6 +31,7 @@ namespace perlin {
 #endif
         if (!renderer->Initialize(*platform, options)) {
             Log("render", "renderer initialisation failed");
+            platform->exitCode = 1;
             platform->isRunning = false;
             return;
         }
@@ -45,7 +48,7 @@ namespace perlin {
     }
 
     void Perlin::InitRenderThread() {
-        if (args.hidden) {
+        if (args.hidden && !args.headless) {
             renderer->SetForcedSize(1280, 720);
             renderer->SetExportTarget(true);
         }
@@ -144,6 +147,9 @@ namespace perlin {
 #ifndef __EMSCRIPTEN__
         performance::SyncCriticalThread();
 #endif
+        if (!PumpBatch())
+            return;
+        replayStudio.PumpAutomation();
         FrameContext f;
         BeginFrame(f);
         ImportDroppedFiles();
@@ -213,6 +219,7 @@ namespace perlin {
         UpdateHudAndScreens(f);
         UpdateTouch(f);
         EndFrame(f);
+        replayStudio.PublishAutomation();
         if (benchmark && benchmark->Current().Current() == bench::Phase::Recording && levelRenderer) {
             benchmarkTelemetry.Observe(f.width, f.height, f.params.renderScale, levelRenderer->EffectiveDistance(),
                                        session && session.get() == f.live ? session->GrantedRadius() : 0, levelRenderer->UploadedChunks(),
@@ -970,12 +977,56 @@ namespace perlin {
         }
     }
 
+    bool Perlin::PumpBatch() {
+        const auto stop = [this](int code, const std::string& message) {
+            Log("batch", "{}", message);
+            platform->exitCode = code;
+            platform->isRunning = false;
+            return false;
+        };
+        if (!batchStarted) {
+            batchStarted = true;
+            batchStart = Clock::now();
+            if (!args.replayPath.empty()) {
+                std::string error;
+                if (!replayStudio.OpenAutomationReplay(args.replayPath, error)) return stop(1, error);
+                if (args.exportRequested) {
+                    replay::ExportConfig cfg;
+                    if (!args.exportConfig.empty()) {
+                        std::string text;
+                        json::Value value;
+                        if (!file::Read(args.exportConfig, text) || !json::Value::Parse(text, value, error) || !value.IsObject())
+                            return stop(2, "Cannot read export settings: " + args.exportConfig + " " + error);
+                        if (const auto* format = value.Find("container"); format &&
+                            (!format->IsString() || !replay::ffmpeg::FindContainer(format->string)))
+                            return stop(2, "Unknown export container");
+                        cfg = replay::ExportConfig::FromJson(text);
+                    }
+                    if (!replayStudio.StartAutomationExport(cfg, false, error)) return stop(1, error);
+                }
+                replayStudio.PublishAutomation();
+            }
+        }
+        if (args.headlessTimeout > 0 && std::chrono::duration<double>(Clock::now() - batchStart).count() >= args.headlessTimeout)
+            return stop(124, "Headless timeout expired");
+        if (args.exportRequested && !batchExportReported) {
+            const auto s = replayStudio.AutomationState();
+            if (s.exportState == abi::ReplayExportState::Succeeded) {
+                batchExportReported = true;
+                if (!args.keepRunning) return stop(0, "Export complete: " + s.exportPath);
+                Log("batch", "Export complete: {}", s.exportPath);
+            } else if (s.exportState == abi::ReplayExportState::Failed || s.exportState == abi::ReplayExportState::Cancelled) {
+                return stop(1, "Export failed or cancelled: " + s.exportError);
+            }
+        }
+        return true;
+    }
+
     void Perlin::PaceFrame(FrameContext& f) {
         auto& frameStart = f.frameStart;
         auto& appliedVsync = loop->appliedVsync;
 #ifndef __EMSCRIPTEN__
-        {
-
+        if (!args.headless) {
             int& appliedFullscreen = frameLocals.appliedFullscreen;
             Clock::time_point& fullscreenSettle = frameLocals.fullscreenSettle;
             if (inputManager.Pressed(Action::Fullscreen)) {
@@ -995,13 +1046,14 @@ namespace perlin {
                 options.Save();
             }
         }
-        const bool wantVsync = options.vsync && !replayStudio.Exporting();
+        const bool wantVsync = !args.headless && options.vsync && !replayStudio.Exporting();
         if (appliedVsync != wantVsync) {
             appliedVsync = wantVsync;
             renderer->SetVsync(appliedVsync);
         }
         {
             const auto away = [&] {
+                if (args.headless) return false;
 #if defined(_WIN32)
                 return ProcessInBackground();
 #elif defined(PERLIN_MOBILE)

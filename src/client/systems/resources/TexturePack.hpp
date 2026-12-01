@@ -1,10 +1,13 @@
 #pragma once
 #include "client/systems/resources/TextureLoader.hpp"
+#include "client/systems/resources/RuntimeAssetValidation.hpp"
 
 #include <cstdint>
+#include <atomic>
 #include <memory>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace perlin {
     class TexturePack {
@@ -16,13 +19,21 @@ namespace perlin {
                        std::string& error);
         void Close();
         bool Active() const;
-        uint64_t Generation() const { return generation; }
+        uint64_t Generation() const { return generation.load(); }
         bool Load(const std::string& rel, Texture& out) const;
         bool Has(const std::string& rel) const;
         std::vector<std::string> ReadTextLayers(const std::string& rel) const;
         std::vector<std::string> ListFiles(const std::string& dirRel, const std::string& suffix) const;
         std::string Description() const;
 
+        struct AssetLayer { std::string name; bool java; };
+        std::pair<uint64_t, std::vector<AssetLayer>> AssetLayers() const;
+        bool AssetRead(uint64_t version, uint32_t layer, const std::string& path, std::vector<uint8_t>& out) const;
+        bool AssetFiles(uint64_t version, uint32_t layer, const std::string& directory, const std::string& suffix,
+                        std::vector<std::string>& out) const;
+        bool ReplaceRuntime(const std::string& owner, runtime_assets::Files files);
+        bool RemoveRuntime(const std::string& owner);
+        std::vector<std::string> RuntimeFiles(const std::string& owner) const;
         size_t LayerCount() const;
         bool LayerJava(size_t layer) const;
         bool LayerReadText(size_t layer, const std::string& rel, std::string& out) const;
@@ -35,6 +46,6 @@ namespace perlin {
         TexturePack();
         ~TexturePack();
         std::unique_ptr<Impl> impl;
-        uint64_t generation = 0;
+        std::atomic<uint64_t> generation{0};
     };
 }

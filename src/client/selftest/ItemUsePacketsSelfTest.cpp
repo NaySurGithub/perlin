@@ -64,7 +64,8 @@ namespace {
             proto::ItemRegistryPacket registry;
             int16_t id = 10;
             for (const char* name : {"minecraft:arrow", "minecraft:saddle", "minecraft:wind_charge",
-                                     "minecraft:ender_pearl"}) {
+                                     "minecraft:ender_pearl", "minecraft:chainmail_leggings",
+                                     "minecraft:iron_leggings"}) {
                 proto::ItemstatesEntry entry;
                 entry.name = name;
                 entry.runtimeId = id++;
@@ -116,6 +117,86 @@ namespace perlin::selftest {
     int ItemUsePackets() {
         Checker t("item_use_packets_test");
         const float eye[3] = {0, 2, 0};
+        for (const bool occupied : {false, true}) {
+            Rig rig(t, kBedrockProtocol);
+            rig.Slot(0, 4, Item(14, 1, 61));
+            if (occupied)
+                rig.Slot(120, 2, Item(15, 1, 62));
+            rig.session.SelectHotbarSlot(4);
+            t.Check(rig.session.SendUseItemInAir(eye, false) && rig.transactions.size() == 1,
+                    "right-click armor produces one use transaction");
+            if (rig.transactions.empty())
+                continue;
+            const auto& transaction = rig.transactions.back();
+            const auto* use = std::get_if<proto::TransactionUseItem>(&transaction.transactionData);
+            t.Check(use && use->actionType == proto::TransactionUseItemActionType::ClickAir &&
+                        use->heldItem.networkId == 14 && use->hotbarSlot == 4,
+                    "armor use describes the held stack before the equip");
+            t.Check(transaction.actions.size() == 2, "armor use reports changes to both slots");
+            if (transaction.actions.size() == 2) {
+                const auto& armor = transaction.actions[0];
+                const auto& hand = transaction.actions[1];
+                t.Check(armor.windowId == 120 && armor.slot == 2 && armor.oldItem.networkId == (occupied ? 15 : 0) &&
+                            armor.newItem.networkId == 14 && hand.windowId == 0 && hand.slot == 4 &&
+                            hand.oldItem.networkId == 14 && hand.newItem.networkId == (occupied ? 15 : 0),
+                        "armor use moves the legs item and returns the previous equipment to the selected slot");
+            }
+            const auto& legacy = transaction.legacy;
+            t.Check(legacy.legacyRequestId < 0 && legacy.legacyRequestId % 2 == 0 &&
+                        legacy.legacyTransactions && legacy.legacyTransactions->size() == (occupied ? 2 : 1),
+                    "legacy request records the nonempty changed destinations");
+            if (legacy.legacyTransactions && !legacy.legacyTransactions->empty()) {
+                const auto& armor = legacy.legacyTransactions->front();
+                t.Check(armor.containerId == 6 && armor.changedSlots.size() == 1 &&
+                            armor.changedSlots.front().slotId == 2,
+                        "the legacy request identifies the armor container and legs slot");
+            }
+            const auto inventory = rig.session.GetInventory();
+            t.Check(inventory.armor[2].name == "minecraft:chainmail_leggings" &&
+                        inventory.hotbar[4].name == (occupied ? "minecraft:iron_leggings" : ""),
+                    "local armor and hotbar reflect the equip together");
+        }
+        {
+            Rig rig(t, kBedrockProtocol);
+            auto locked = Item(14, 1, 61);
+            auto& data = std::get<proto::ItemExtraDataWithoutBlockingTick>(locked.extra).nbt->nbt.bytes;
+            const std::string tag = "minecraft:item_lock";
+            data = {10, 0, 0, 1, static_cast<uint8_t>(tag.size()), 0};
+            data.insert(data.end(), tag.begin(), tag.end());
+            data.insert(data.end(), {1, 0});
+            rig.Slot(0, 4, locked);
+            rig.session.SelectHotbarSlot(4);
+            rig.session.SendUseItemInAir(eye, false);
+            t.Check(rig.transactions.size() == 1 && rig.transactions.back().actions.empty() &&
+                        rig.session.GetInventory().armor[2].Empty(),
+                    "a slot-locked wearable does not change armor or hotbar");
+        }
+        for (const bool creative : {false, true}) {
+            Rig rig(t, kBedrockProtocol);
+            if (creative)
+                rig.Inject(proto::SetPlayerGameTypePacket{proto::GameMode::Creative});
+            auto worn = Item(15, 1, 62);
+            std::get<proto::ItemExtraDataWithoutBlockingTick>(worn.extra).nbt->nbt.bytes = {
+                10, 0, 0, 9, 4, 0, 'e', 'n', 'c', 'h', 10, 1, 0, 0, 0,
+                2, 2, 0, 'i', 'd', 27, 0, 2, 3, 0, 'l', 'v', 'l', 1, 0, 0, 0};
+            rig.Slot(120, 2, worn);
+            rig.Slot(0, 4, Item(14, 1, 61));
+            rig.session.SelectHotbarSlot(4);
+            rig.session.SendUseItemInAir(eye, false);
+            t.Check(rig.transactions.size() == 1 && rig.transactions.back().actions.size() == (creative ? 2 : 0),
+                    "Curse of Binding blocks the wearable swap in survival and allows it in creative");
+        }
+        {
+            Rig rig(t, kBedrockProtocol);
+            rig.Slot(0, 4, Item(14, 1, 61));
+            rig.session.SelectHotbarSlot(4);
+            rig.duringUseSend = [&] { rig.Slot(120, 2, Item(15, 1, 62)); };
+            rig.session.SendUseItemInAir(eye, false);
+            const auto inventory = rig.session.GetInventory();
+            t.Check(inventory.armor[2].name == "minecraft:iron_leggings" &&
+                        inventory.hotbar[4].name == "minecraft:chainmail_leggings",
+                    "an authoritative armor update prevents partial application of the predicted swap");
+        }
         for (int protocol : {944, 2193, kBedrockProtocol}) {
             for (int16_t itemId : {int16_t{12}, int16_t{13}}) {
                 const std::string name = itemId == 12 ? "minecraft:wind_charge" : "minecraft:ender_pearl";

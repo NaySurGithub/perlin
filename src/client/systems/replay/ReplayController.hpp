@@ -79,6 +79,7 @@ namespace perlin::replay {
         Recorder recorder;
         std::vector<LiveInfo::Pack> recordingPacks;
         StateCache cache;
+        std::mutex tapGate; // Snapshot and recording start must be atomic relative to inbound/injected packets.
         std::atomic<uint64_t> generation{0};
         std::string workDir;
 

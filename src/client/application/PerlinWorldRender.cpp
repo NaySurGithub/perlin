@@ -25,10 +25,16 @@ namespace perlin {
                 }
             } else {
                 pause.optionsUi.touchEditHidden = false;
-                modHost.UpdateModLayer(*hud);
+                bool replaced = false;
                 UpdateServerLayer(*hud, live, fbW, fbH);
                 screen::Frame frame{*hud, live, fbW, fbH};
-                screens.Update(frame);
+                screens.Update(frame, [&](screen::Id id) {
+                    if (!modHost.ReplaceScreen(static_cast<abi::ScreenRoute>(id), static_cast<int>(hud->GuiWidth()), static_cast<int>(hud->GuiHeight()))) return false;
+                    if (hud->Overlay().HasOverlay()) hud->Overlay().ClearOverlay();
+                    replaced = true;
+                    return true;
+                });
+                modHost.UpdateModLayer(*hud, replaced);
             }
             const bool titleUp = !pause.optionsUi.touchEditing && screens.TookFrame(screen::Id::Title);
             {

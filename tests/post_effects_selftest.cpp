@@ -91,6 +91,16 @@ int main() {
             break;
     }
 
+    {
+        PostEffectInputs in; in.width=1280;in.height=720;in.hasPostProgram=true;
+        Check(!ChoosePostEffects(in).active, "no offscreen pass for inactive plugin effect");
+        in.modEffect=true;
+        Check(ChoosePostEffects(in).active, "plugin effect enables offscreen pass");
+        in.postFailed=true;
+        Check(!ChoosePostEffects(in).active, "failed post chain is not used");
+        in.postFailed=false;in.hasPostProgram=false;
+        Check(!ChoosePostEffects(in).active, "missing shader does not activate post chain");
+    }
     for (uint32_t frame = 0; frame < 200; frame++) {
         const uint32_t index = (frame % 16) + 1;
         const float jx = RefHalton(index, 2) - 0.5f, jy = RefHalton(index, 3) - 0.5f;

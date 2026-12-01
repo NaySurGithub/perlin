@@ -19,6 +19,7 @@ namespace perlin {
             height = 720;
         }
 
+        virtual bool IsHeadless() const { return false; }
         virtual bool WindowMinimized() const { return false; }
         virtual bool TakeSurfaceChanged() { return false; }
         virtual void RenewRenderSurface() {}

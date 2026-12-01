@@ -50,11 +50,11 @@ namespace perlin::screen {
         return byId.at(static_cast<std::size_t>(id));
     }
 
-    void Manager::Update(Frame& frame) {
+    void Manager::Update(Frame& frame, const std::function<bool(Id)>& replace) {
         owner.reset();
         for (const Id id : kUpdateOrder) {
             Screen* screen = byId[static_cast<std::size_t>(id)];
-            if (screen && screen->Update(frame) == Claim::Frame) {
+            if (screen && ((screen->IsOpen() && replace && replace(id)) || screen->Update(frame) == Claim::Frame)) {
                 owner = id;
                 break;
             }

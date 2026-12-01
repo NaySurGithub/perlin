@@ -160,8 +160,7 @@ namespace perlin {
     }
 
     abi::Screen ModHost::CurrentScreen() const {
-        if (modHooks.customOpen)
-            return abi::Screen::Custom;
+        { std::lock_guard lock(modHooks.mutex); if (modHooks.customOpen) return abi::Screen::Custom; }
         const ScreenFlags s = deps.screenFlags();
         if (s.death)
             return abi::Screen::Death;
@@ -193,8 +192,10 @@ namespace perlin {
         SetupModClientApi();
         SetupModActions();
         SetupModAdvanced();
+        SetupModAutomation();
         SetupModHooks();
         SetupModExtra();
+        SetupModExtensions();
         SetupModRev2();
         SetupModInteractionApi();
     }

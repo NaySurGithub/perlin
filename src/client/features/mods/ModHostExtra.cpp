@@ -326,14 +326,6 @@ namespace perlin {
             return Status::Ok;
         });
 
-        scope.Register(Op::PostEffect, [](CallContext&, abi::Reader& r, abi::Writer&) {
-            (void)r.read<abi::PostEffectData>();
-            if (!r.Ok())
-                return Status::BadArguments;
-            return Status::Unavailable;
-        });
-        mm.MarkDeclaredOnly(Op::PostEffect);
-
         scope.Register(Op::ClipboardRead, [this](CallContext&, abi::Reader&, abi::Writer& w) {
             if (!deps.window.Available())
                 return Status::Unavailable;

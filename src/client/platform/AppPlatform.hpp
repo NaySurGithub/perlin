@@ -79,6 +79,7 @@ public:
     }
 
     std::atomic<bool> isRunning{true};
+    std::atomic<int> exitCode{0};
 
 private:
     std::mutex dropMutex;

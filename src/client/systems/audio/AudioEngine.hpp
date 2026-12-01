@@ -91,6 +91,9 @@ namespace perlin::audio {
         int SampleRate() const { return rate; }
 
         void SetVolumes(const Volumes& volumes);
+        void SetModVolumes(const Volumes& volumes);
+        Volumes EffectiveVolumes() const;
+        bool UpdateVoice(uint64_t id, float volume, float pitch, bool paused, bool positional, const glm::dvec3& pos, float range);
         void SetListener(const glm::dvec3& position, float yawDegrees);
 
         uint64_t Start(Voice voice);
@@ -130,7 +133,7 @@ namespace perlin::audio {
         std::vector<Voice> voices;
         std::vector<Stream> streams;
         uint32_t nextStream = 1;
-        Volumes volumes;
+        Volumes volumes, modVolumes;
         glm::dvec3 listener{0.0};
         float listenerYaw = 0;
         SDL_AudioStream* stream = nullptr;

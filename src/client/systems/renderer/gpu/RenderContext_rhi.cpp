@@ -267,7 +267,7 @@ namespace perlin {
             s.adapterIndex = adapter;
             s.validation = PERLIN_ENV("PERLIN_GPU_VALIDATION") != nullptr;
 
-            s.offscreen = PERLIN_ENV("PERLIN_OFFSCREEN") != nullptr;
+            s.offscreen = surface->IsHeadless() || PERLIN_ENV("PERLIN_OFFSCREEN") != nullptr;
             s.window = {native.window, native.display, native.wayland};
             s.width = static_cast<uint32_t>(std::max(1, width));
             s.height = static_cast<uint32_t>(std::max(1, height));
@@ -1287,7 +1287,7 @@ namespace perlin {
                 ApplySwitchTo(request);
         }
         int w = 0, h = 0;
-        if (!offscreen)
+        if (!offscreen || surface->IsHeadless())
             surface->GetFramebufferSize(w, h);
         else {
             w = width;

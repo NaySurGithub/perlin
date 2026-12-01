@@ -240,7 +240,7 @@ namespace perlin {
         scope.Register(Op::PacketInject, [this](CallContext&, abi::Reader& r, abi::Writer&) {
             const uint32_t id = r.get<uint32_t>();
             std::vector<uint8_t> body = r.bytes();
-            if (!r.Ok())
+            if (!r.Ok() || r.Remaining() || id > 0x3ff || body.size() > 8u * 1024u * 1024u)
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;

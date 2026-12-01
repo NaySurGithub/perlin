@@ -159,6 +159,10 @@ namespace perlin {
         void InitRenderThread();
         void RecordFrameStats();
         void FrameStep();
+        bool PumpBatch();
+        bool batchStarted = false;
+        bool batchExportReported = false;
+        Clock::time_point batchStart{};
         void TearDownRenderThread();
         void BeginFrame(FrameContext& f);
         void ImportDroppedFiles();
@@ -444,7 +448,9 @@ namespace perlin {
             [this] { packManager.ApplyTexturePacks(); },
             [this] { packManager.ApplyShaderPack(); },
             [this](const std::string& address) { serverBrowser.JoinServer(address); },
-            [this] { return LocalBreak(); }}};
+            [this] { return LocalBreak(); },
+            [this]() -> replay::Studio& { return replayStudio; },
+            [this] { return args.headless; }}};
         struct FrameLocals {
             bool anyShotDone = false;
             int anyShotFrames = 0;

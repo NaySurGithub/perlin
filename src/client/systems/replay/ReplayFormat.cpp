@@ -11,6 +11,7 @@
 #include <miniz.h>
 
 #include "util/Paths.hpp"
+#include "client/systems/model/LocalActor.hpp"
 
 namespace perlin::replay {
     namespace fs = std::filesystem;
@@ -296,6 +297,7 @@ namespace perlin::replay {
         blockUpdates.clear();
         playerLists.clear();
         entities.clear();
+        localActors.clear();
         latest.clear();
         singletons.clear();
     }
@@ -323,6 +325,14 @@ namespace perlin::replay {
         e.seq = ++seq;
         e.id = id;
         e.body = body;
+        if (id == entity::kLocalActorRecord) {
+            uint64_t actorId = 0; bool removed = false; entity::LocalActor actor;
+            if (!entity::DecodeLocalActor(body, actorId, removed, actor)) return;
+            if (removed) localActors.erase(actorId);
+            else if (localActors.contains(actorId) || localActors.size() < entity::kLocalActorLimit)
+                localActors[actorId] = std::move(e);
+            return;
+        }
         if (!joined) {
             joinBytes += body.size();
             join.push_back(std::move(e));
@@ -339,6 +349,7 @@ namespace perlin::replay {
             chunkBytes = 0;
             blockUpdates.clear();
             entities.clear();
+            localActors.clear();
             latest.clear();
             for (size_t i = 0; i < join.size();) {
                 if (join[i].id == kLevelChunk || join[i].id == kSubChunk) {
@@ -351,10 +362,10 @@ namespace perlin::replay {
             return;
         case kLevelChunk: {
             uint64_t x = 0, z = 0, dim = 0;
-            if (!ReadZigZag(body, pos, x) || !ReadZigZag(body, pos, z) || !ReadVarU(body, pos, dim))
+            if (!ReadZigZag(body, pos, x) || !ReadZigZag(body, pos, z) || !ReadZigZag(body, pos, dim))
                 return;
-            const uint64_t key = (static_cast<uint64_t>(dim & 0xFF) << 56) ^ (x * 0x9E3779B97F4A7C15ull) ^
-                                 (z * 0xC2B2AE3D27D4EB4Full);
+            // Opposite signed coordinates could collide under the old XOR key.
+            const auto key = std::tuple{id, dim, x, z};
             auto it = chunks.find(key);
             if (it != chunks.end())
                 chunkBytes -= it->second.body.size();
@@ -363,9 +374,9 @@ namespace perlin::replay {
             break;
         }
         case kSubChunk: {
-            const uint64_t key = std::hash<std::string_view>{}(std::string_view(
-                                     reinterpret_cast<const char*>(body.data()), body.size())) |
-                                 1ull;
+            const uint64_t fingerprint = std::hash<std::string_view>{}(
+                std::string_view(reinterpret_cast<const char*>(body.data()), body.size()));
+            const auto key = std::tuple{id, fingerprint, uint64_t{0}, uint64_t{0}};
             auto it = chunks.find(key);
             if (it != chunks.end())
                 chunkBytes -= it->second.body.size();
@@ -516,6 +527,7 @@ namespace perlin::replay {
         std::ranges::sort(lat, [](const Entry* a, const Entry* b) { return a->seq < b->seq; });
         for (const Entry* e : lat)
             add(*e);
+        for (const auto& [id, e] : localActors) add(e);
         std::vector<Record> out;
         out.reserve(ordered.size());
         for (const Entry* e : ordered) {
@@ -599,8 +611,8 @@ namespace perlin::replay {
         bufferStartMs = lastMs;
     }
 
-    void Recorder::Push(Dir d, uint32_t id, const std::vector<uint8_t>& body) {
-        if (d == Dir::ToClient && IsHandshakePacket(id))
+    void Recorder::Push(Dir d, uint32_t id, const std::vector<uint8_t>& body, bool preserveInjected) {
+        if (!preserveInjected && d == Dir::ToClient && IsHandshakePacket(id))
             return;
         std::lock_guard<std::mutex> lk(mutex);
         if (!active)

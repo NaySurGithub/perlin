@@ -240,6 +240,7 @@ namespace perlin::worldview {
             params.menuBlur = static_cast<float>(options.menuBlur * std::max(1, hud->OverlayScale()));
         if (const char* mb = PERLIN_ENV("PERLIN_MOTION_BLUR"))
             params.motionBlur = std::clamp(static_cast<float>(std::atof(mb)), 0.0f, 1.0f);
+        modHost.ApplyModPostEffect(params);
         params.dynMode = dynMode;
         params.playerHealth = hudState.health;
         params.playerMaxHealth = hudState.maxHealth;

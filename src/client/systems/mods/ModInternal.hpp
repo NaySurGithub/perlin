@@ -39,7 +39,7 @@ namespace perlin::mods {
                 int w = 0, h = 0;
                 bool linear = true;
                 uint64_t version = 0;
-                std::shared_ptr<const std::vector<uint8_t>> rgba;
+                std::shared_ptr<std::vector<uint8_t>> rgba;
                 uint64_t rectFrom = 0;
                 int rx0 = 0, ry0 = 0, rx1 = 0, ry1 = 0;
             };
@@ -50,6 +50,8 @@ namespace perlin::mods {
             std::map<uint32_t, Tex> textures;
             uint32_t nextTexture = 1;
             uint64_t textureBytes = 0;
+            uint64_t gfxAccepted = 0, gfxUnchanged = 0;
+            std::map<std::string, abi::PluginService> services;
             std::atomic<uint8_t> grab{0};
         } reg;
         std::map<std::string, std::string> savedKeys;
@@ -62,6 +64,9 @@ namespace perlin::mods {
         std::atomic<bool> revoked{false};
         AtomicSubscriptions subs;
         std::atomic<double> lastEventMs{0};
+        std::atomic<bool> profileEnabled{false};
+        std::atomic<uint64_t> events{0}, eventNanos{0}, maxEventNanos{0}, hostCalls{0}, hostNanos{0}, requestBytes{0}, responseBytes{0};
+        void ResetProfile() { events=0; eventNanos=0; maxEventNanos=0; hostCalls=0; hostNanos=0; requestBytes=0; responseBytes=0; }
         Clock::time_point lastFrameAt{};
         float frameDtAccum = 0;
         uint64_t serial = 0;

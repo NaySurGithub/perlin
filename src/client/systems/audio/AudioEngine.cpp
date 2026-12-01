@@ -124,6 +124,19 @@ namespace perlin::audio {
         listenerYaw = yawDegrees;
     }
 
+    void AudioEngine::SetModVolumes(const Volumes& v) { std::lock_guard lock(mutex); modVolumes=v; }
+    Volumes AudioEngine::EffectiveVolumes() const {
+        std::lock_guard lock(mutex); Volumes out;
+        for(size_t i=0;i<out.v.size();++i) out.v[i]=volumes.v[i]*modVolumes.v[i];
+        return out;
+    }
+    bool AudioEngine::UpdateVoice(uint64_t id, float volume, float pitch, bool paused, bool positional, const glm::dvec3& pos, float range) {
+        std::lock_guard lock(mutex);
+        for(auto& v:voices) if(v.id==id && !v.stopping) {
+            v.volume=volume; v.pitch=pitch; v.scriptPaused=paused; v.positional=positional; v.position=pos; v.range=range; v.volumeFadeFrames=0; return true;
+        }
+        return false;
+    }
     uint64_t AudioEngine::Start(Voice voice) {
         if (!voice.pcm || voice.pcm->Frames() == 0 || !std::isfinite(voice.volume) ||
             !std::isfinite(voice.pitch) || voice.pitch < 0.0f || !std::isfinite(voice.cursor) || voice.cursor < 0.0)
@@ -252,7 +265,7 @@ namespace perlin::audio {
 
     void AudioEngine::Mix(float* out, int frames) {
         std::lock_guard lock(mutex);
-        const float master = volumes.Get(Category::Master);
+        const float master = volumes.Get(Category::Master) * modVolumes.Get(Category::Master);
         const double yaw = static_cast<double>(listenerYaw) * 3.14159265358979323846 / 180.0;
         const glm::dvec2 right(-std::cos(yaw), -std::sin(yaw));
         for (Voice& v : voices) {
@@ -266,7 +279,7 @@ namespace perlin::audio {
             float left = 1.0f, rightGain = 1.0f;
             float categoryGain = master;
             if (v.category != Category::Master)
-                categoryGain *= volumes.Get(v.category);
+                categoryGain *= volumes.Get(v.category) * modVolumes.Get(v.category);
             float attenuation = 1.0f;
             if (v.positional) {
                 const glm::dvec3 d = v.position - listener;
@@ -351,7 +364,7 @@ namespace perlin::audio {
             }
             float gain = st.params.volume;
             if (st.params.category != Category::Master)
-                gain *= volumes.Get(st.params.category);
+                gain *= volumes.Get(st.params.category) * modVolumes.Get(st.params.category);
             gain = std::clamp(gain * master, 0.0f, 1.0f);
             float left = 1.0f, rightGain = 1.0f;
             if (st.params.positional) {

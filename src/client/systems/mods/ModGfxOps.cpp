@@ -1,4 +1,5 @@
 #include "client/systems/mods/ModInternal.hpp"
+#include "client/systems/mods/GfxGeometry.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -8,6 +9,7 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
+#include <expected>
 #include <iostream>
 #include <random>
 #include <set>
@@ -16,47 +18,9 @@
 namespace perlin::mods {
 
     namespace {
-        bool ValidGfx(const std::vector<uint8_t>& blob) {
-            if (blob.size() < sizeof(abi::GfxHeader) || blob.size() > abi::kGfxMaxBytes)
-                return false;
-            abi::GfxHeader h;
-            std::memcpy(&h, blob.data(), sizeof(h));
-            const bool wide = (h.flags & abi::kGfxIndex32) != 0;
-            if (h.vertexCount > abi::kGfxMaxVertices || h.indexCount > 4u * abi::kGfxMaxVertices ||
-                h.commandCount > 65536)
-                return false;
-            const uint64_t need = sizeof(h) + static_cast<uint64_t>(h.vertexCount) * sizeof(abi::GfxVertex) +
-                                  static_cast<uint64_t>(h.indexCount) * (wide ? 4 : 2) +
-                                  static_cast<uint64_t>(h.commandCount) * sizeof(abi::GfxCmd);
-            if (need != blob.size())
-                return false;
-            const uint8_t* idx =
-                blob.data() + sizeof(h) + static_cast<size_t>(h.vertexCount) * sizeof(abi::GfxVertex);
-            const uint8_t* cmds = idx + static_cast<size_t>(h.indexCount) * (wide ? 4 : 2);
-            for (uint32_t i = 0; i < h.commandCount; i++) {
-                abi::GfxCmd c;
-                std::memcpy(&c, cmds + static_cast<size_t>(i) * sizeof(c), sizeof(c));
-                if (c.indexCount % 3 != 0 ||
-                    static_cast<uint64_t>(c.indexOffset) + c.indexCount > h.indexCount ||
-                    static_cast<uint64_t>(c.vertexOffset) > h.vertexCount)
-                    return false;
-                for (float v : c.clip)
-                    if (!std::isfinite(v))
-                        return false;
-                for (uint32_t k = 0; k < c.indexCount; k++) {
-                    uint32_t at = 0;
-                    if (wide) {
-                        std::memcpy(&at, idx + (static_cast<size_t>(c.indexOffset) + k) * 4, 4);
-                    } else {
-                        uint16_t s = 0;
-                        std::memcpy(&s, idx + (static_cast<size_t>(c.indexOffset) + k) * 2, 2);
-                        at = s;
-                    }
-                    if (static_cast<uint64_t>(at) + c.vertexOffset >= h.vertexCount)
-                        return false;
-                }
-            }
-            return true;
+        abi::GfxLayerInfo LayerInfo(const GfxLayer& layer) {
+            return {{layer.name, layer.z, layer.visible, layer.streaming, layer.translateX, layer.translateY,
+                     layer.scaleX, layer.scaleY}, layer.data ? layer.data->size() : 0, layer.serial};
         }
     }
 
@@ -102,9 +66,9 @@ namespace perlin::mods {
             tex.w = width;
             tex.h = height;
             tex.linear = linear;
-            tex.version = 1;
+            tex.version = ++gfxVersion;
             mod->reg.textureBytes += rgba.size();
-            tex.rgba = std::make_shared<const std::vector<uint8_t>>(std::move(rgba));
+            tex.rgba = std::make_shared<std::vector<uint8_t>>(std::move(rgba));
             mod->reg.textures[id] = std::move(tex);
             w.put<uint32_t>(id);
             return abi::Status::Ok;
@@ -128,7 +92,7 @@ namespace perlin::mods {
                 return abi::Status::BadArguments;
             std::vector<uint8_t>* target = nullptr;
             if (tex.rgba && tex.rgba.use_count() == 1) {
-                target = const_cast<std::vector<uint8_t>*>(tex.rgba.get());
+                target = tex.rgba.get();
             } else {
                 auto copy = std::make_shared<std::vector<uint8_t>>(*tex.rgba);
                 target = copy.get();
@@ -151,7 +115,7 @@ namespace perlin::mods {
                 tex.rx1 = std::max(tex.rx1, x + width);
                 tex.ry1 = std::max(tex.ry1, y + height);
             }
-            tex.version++;
+            tex.version = ++gfxVersion;
             return abi::Status::Ok;
         });
 
@@ -173,22 +137,107 @@ namespace perlin::mods {
         Register(abi::Op::GfxSubmit, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             const std::string name = r.str();
             const int32_t z = r.get<int32_t>();
-            std::vector<uint8_t> blob = r.bytes();
-            if (!r.Ok() || name.empty() || name.size() > 64 || !ValidGfx(blob))
+            const auto blob = r.bytes_view();
+            if (!r.Ok() || r.Remaining() || name.empty() || name.size() > 64 || blob.size() > abi::kGfxMaxBytes)
                 return abi::Status::BadArguments;
-            std::lock_guard lock(mutex);
             auto* mod = static_cast<Plugin*>(ctx.user);
-            if (mod->reg.gfxLayers.size() >= abi::kGfxMaxLayers && !mod->reg.gfxLayers.contains(name))
-                return abi::Status::Failed;
+            {
+                std::lock_guard lock(mutex);
+                auto& layers = mod->reg.gfxLayers;
+                const auto previous = layers.find(name);
+                if (previous == layers.end() && layers.size() >= abi::kGfxMaxLayers) return abi::Status::Failed;
+                if (previous != layers.end() && previous->second.data &&
+                    std::ranges::equal(*previous->second.data, blob)) {
+                    previous->second.z = z;
+                    ++mod->reg.gfxUnchanged;
+                    return abi::Status::Ok;
+                }
+            }
+            // The guest is suspended inside the import; this borrowed view stays
+            // valid until return. Do expensive validation outside the manager lock.
+            if (!gfx_detail::Decode(blob)) return abi::Status::BadArguments;
+            auto data = std::make_shared<const std::vector<uint8_t>>(blob.begin(), blob.end());
+            std::lock_guard lock(mutex);
             GfxLayer& layer = mod->reg.gfxLayers[name];
             layer.plugin = ctx.plugin;
             layer.name = name;
             layer.z = z;
-            if (layer.data && *layer.data == blob)
-                return abi::Status::Ok;
-            layer.data = std::make_shared<const std::vector<uint8_t>>(std::move(blob));
-            layer.serial = ++mod->serial;
+            layer.data = std::move(data);
+            layer.serial = ++gfxVersion;
+            ++mod->reg.gfxAccepted;
             return abi::Status::Ok;
+        });
+
+        // Patch requests are transactional at the layer level: invalid ranges or
+        // nonfinite vertices/clip coordinates leave the previously valid blob intact.
+        const auto patch = [this](CallContext& ctx, abi::Reader& r, bool commands) {
+            const auto name = r.str();
+            const uint32_t first = r.get<uint32_t>();
+            const uint32_t count = r.get<uint32_t>();
+            const size_t stride = commands ? sizeof(abi::GfxCmd) : sizeof(abi::GfxVertex);
+            if (!r.Ok() || name.empty() || name.size() > 64 || uint64_t(count) * stride != r.Remaining() ||
+                r.Remaining() > abi::kGfxMaxBytes) return abi::Status::BadArguments;
+            std::lock_guard lock(mutex);
+            auto& reg = static_cast<Plugin*>(ctx.user)->reg;
+            const auto it = reg.gfxLayers.find(name);
+            if (it == reg.gfxLayers.end() || !it->second.data) return abi::Status::NotFound;
+            auto& layer = it->second;
+            abi::GfxHeader h;
+            std::memcpy(&h, layer.data->data(), sizeof(h));
+            const uint32_t total = commands ? h.commandCount : h.vertexCount;
+            if (first > total || count > total - first) return abi::Status::BadArguments;
+            size_t offset = sizeof(h) + size_t(first) * stride;
+            if (commands) offset += size_t(h.vertexCount) * sizeof(abi::GfxVertex) +
+                size_t(h.indexCount) * ((h.flags & abi::kGfxIndex32) ? 4 : 2);
+            if (!count || std::memcmp(layer.data->data() + offset, r.Cursor(), r.Remaining()) == 0) {
+                ++reg.gfxUnchanged;
+                return abi::Status::Ok;
+            }
+            auto data = std::make_shared<std::vector<uint8_t>>(*layer.data);
+            std::memcpy(data->data() + offset, r.Cursor(), r.Remaining());
+            if (!gfx_detail::Decode(*data)) return abi::Status::BadArguments;
+            layer.data = std::move(data);
+            layer.serial = ++gfxVersion;
+            ++reg.gfxAccepted;
+            return abi::Status::Ok;
+        };
+        Register(abi::Op::GfxLayerPatchVertices, [patch](CallContext& ctx, abi::Reader& r, abi::Writer&) { return patch(ctx, r, false); });
+        Register(abi::Op::GfxLayerPatchCommands, [patch](CallContext& ctx, abi::Reader& r, abi::Writer&) { return patch(ctx, r, true); });
+
+        Handle<abi::Op::GfxLayerConfigure>([this](CallContext& ctx, const abi::GfxLayerConfig& cfg) {
+            if (cfg.name.empty() || cfg.name.size() > 64 || !std::isfinite(cfg.translateX) ||
+                !std::isfinite(cfg.translateY) || !std::isfinite(cfg.scaleX) || !std::isfinite(cfg.scaleY) ||
+                cfg.scaleX <= 0 || cfg.scaleY <= 0 || cfg.scaleX > 1024 || cfg.scaleY > 1024 ||
+                std::abs(cfg.translateX) > 1e7f || std::abs(cfg.translateY) > 1e7f) return abi::Status::BadArguments;
+            std::lock_guard lock(mutex);
+            auto& layers = static_cast<Plugin*>(ctx.user)->reg.gfxLayers;
+            const auto it = layers.find(cfg.name);
+            if (it == layers.end()) return abi::Status::NotFound;
+            auto& l = it->second;
+            l.z = cfg.z; l.visible = cfg.visible; l.streaming = cfg.streaming;
+            l.translateX = cfg.translateX; l.translateY = cfg.translateY; l.scaleX = cfg.scaleX; l.scaleY = cfg.scaleY;
+            return abi::Status::Ok;
+        });
+        Handle<abi::Op::GfxLayerGet>([this](CallContext& ctx, const abi::GfxLayerGetRequest& req) -> std::expected<abi::GfxLayerInfo, abi::Status> {
+            std::lock_guard lock(mutex);
+            const auto& layers = static_cast<Plugin*>(ctx.user)->reg.gfxLayers;
+            if (const auto it = layers.find(req.name); it != layers.end()) return LayerInfo(it->second);
+            return std::unexpected(abi::Status::NotFound);
+        });
+        Handle<abi::Op::GfxLayerList>([this](CallContext& ctx) {
+            std::lock_guard lock(mutex);
+            abi::GfxLayerListResponse result;
+            for (const auto& [name, layer] : static_cast<Plugin*>(ctx.user)->reg.gfxLayers) result.layers.push_back(LayerInfo(layer));
+            return result;
+        });
+        Handle<abi::Op::GfxUsageGet>([this](CallContext& ctx) {
+            std::lock_guard lock(mutex);
+            const auto& reg = static_cast<Plugin*>(ctx.user)->reg;
+            abi::GfxUsage result;
+            result.layers = static_cast<uint32_t>(reg.gfxLayers.size()); result.textures = static_cast<uint32_t>(reg.textures.size());
+            result.textureBytes = reg.textureBytes; result.acceptedSubmissions = reg.gfxAccepted; result.unchangedSubmissions = reg.gfxUnchanged;
+            for (const auto& [name, layer] : reg.gfxLayers) if (layer.data) result.geometryBytes += layer.data->size();
+            return result;
         });
 
         Register(abi::Op::GfxClear, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {

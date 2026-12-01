@@ -51,23 +51,26 @@ namespace perlin::replay {
     }
 
     ReplayController::Tap ReplayController::NewSessionTap() {
+        std::lock_guard lock(tapGate);
         const uint64_t gen = ++generation;
         cache.Reset();
         return [this, gen](int dir, uint32_t id, const std::vector<uint8_t>& body) {
+            std::lock_guard lock(tapGate);
             if (generation.load() != gen)
                 return;
-            if (dir == 0)
-                cache.OnToClient(id, body);
-            recorder.Push(dir ? Dir::ToServer : Dir::ToClient, id, body);
+            if (dir != 1) cache.OnToClient(id, body);
+            recorder.Push(dir == 1 ? Dir::ToServer : Dir::ToClient, id, body, dir == 2);
         };
     }
 
     void ReplayController::DetachSession() {
+        std::lock_guard lock(tapGate);
         generation++;
     }
 
     bool ReplayController::StartRecording(const LiveInfo& info, const std::string& perlinVersion,
                                           std::string& error) {
+        std::lock_guard lock(tapGate);
         if (recorder.Active())
             return false;
         Metadata m;
@@ -231,6 +234,10 @@ namespace perlin::replay {
         reader = std::move(r);
         meta = reader->Meta();
         path = p;
+        paused = false;
+        speed = 1.0;
+        seekTarget = -1;
+        restartRequested = false;
         chunkRecords.clear();
         chunkLoaded = false;
         Rewind();

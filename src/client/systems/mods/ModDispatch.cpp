@@ -65,38 +65,6 @@ namespace perlin::mods {
         return ::perlin::mods::CallEvent(*mod.instance, mod.exports, id, payload, flags, error);
     }
 
-    abi::Status ModManager::InvokeOp(abi::Op op, CallContext& ctx, abi::Reader& reader, abi::Writer& writer) {
-        std::shared_lock lock(opsMutex);
-        const auto it = ops.find(static_cast<uint32_t>(op));
-        if (it == ops.end())
-            return abi::Status::UnknownOp;
-        if ((ctx.permissions & it->second.permissions) != it->second.permissions)
-            return abi::Status::Denied;
-        return it->second.handler(ctx, reader, writer);
-    }
-
-    int32_t ModManager::HostCall(Plugin& mod, uint32_t op, const uint8_t* in, uint32_t inLen, uint8_t* out,
-                                 uint32_t outCap) {
-        std::lock_guard gateLock(mod.gate);
-        if (mod.revoked)
-            return INT32_MIN;
-        CallContext ctx{mod.name, mod.permissions, mod.storage, &mod, mod.apiRevision};
-        abi::Reader reader(in, inLen);
-        abi::Writer writer;
-        static const bool wireCheck = std::getenv("PERLIN_MOD_WIRE_CHECK") != nullptr;
-        const auto opId = static_cast<abi::Op>(op);
-        if (wireCheck && !abi::host::RequestMatchesSchema(opId, {in, inLen}))
-            Log("mods", "wire check: {} sent {} bytes to {} that do not match the schema", mod.name, inLen,
-                abi::NameOf(opId));
-        const abi::Status status = InvokeOp(static_cast<abi::Op>(op), ctx, reader, writer);
-        if (status != abi::Status::Ok)
-            return static_cast<int32_t>(status);
-        if (wireCheck && !abi::host::ResponseMatchesSchema(opId, {writer.Data(), writer.Size()}))
-            Log("mods", "wire check: the host answered {} with {} bytes that do not match the schema",
-                abi::NameOf(opId), writer.Size());
-        return Reply(abi::Status::Ok, writer, out, outCap);
-    }
-
     void ModManager::Revoke(Plugin& mod, const char* why) {
         {
             std::lock_guard gateLock(mod.gate);
@@ -111,6 +79,7 @@ namespace perlin::mods {
             mod.error = why;
             ClearRegistrations(mod);
         }
+        NotifyCleanup(mod.name);
         layerVersion++;
         commandVersion++;
         Log("mods", "{}: {}", mod.name, why);
@@ -230,13 +199,22 @@ namespace perlin::mods {
         }
         const double elapsed = std::chrono::duration<double, std::milli>(Clock::now() - started).count();
         mod.lastEventMs = elapsed;
+        if (mod.profileEnabled.load(std::memory_order_relaxed)) {
+            const auto ns = static_cast<uint64_t>(elapsed * 1000000.0);
+            mod.events.fetch_add(1, std::memory_order_relaxed);
+            mod.eventNanos.fetch_add(ns, std::memory_order_relaxed);
+            mod.maxEventNanos.store(std::max(mod.maxEventNanos.load(), ns), std::memory_order_relaxed);
+        }
         if (!mod.job.error.empty()) {
             const std::string message = mod.job.error;
             lock.unlock();
-            std::lock_guard guard(mutex);
-            mod.error = message;
-            mod.loaded = false;
-            ClearRegistrations(mod);
+            {
+                std::lock_guard guard(mutex);
+                mod.error = message;
+                mod.loaded = false;
+                ClearRegistrations(mod);
+            }
+            NotifyCleanup(mod.name);
             layerVersion++;
             commandVersion++;
             Log("mods", "{} stopped: {}", mod.name, message);
@@ -296,6 +274,14 @@ namespace perlin::mods {
                 cancelled = true;
         }
         return cancelled;
+    }
+
+    bool ModManager::DispatchToCancellable(const std::string& plugin, abi::Event event, const abi::Writer& payload, double budgetMs) {
+        if (tlsPlugin) return false;
+        Plugin* mod=Find(plugin);
+        if (!mod || !mod->subs.Has(event)) return false;
+        bool cancel=false;
+        return Call(*mod,event,payload,budgetMs,cancel) && cancel;
     }
 
     void ModManager::DispatchTo(const std::string& plugin, abi::Event event, const abi::Writer& payload,

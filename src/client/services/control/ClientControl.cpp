@@ -63,7 +63,7 @@ namespace perlin {
         Stop();
     }
 
-    bool ClientControl::Start(int port) {
+    bool ClientControl::Start(int port, ReplayHooks replay) {
         if (port < 1024 || port > 65535 || impl->thread.joinable())
             return false;
         auto& p = *impl;
@@ -166,6 +166,23 @@ namespace perlin {
             res.status = 202;
             res.set_content("{\"id\":" + std::to_string(c.id) + "}", "application/json");
         });
+        const auto respond = [](const ReplayReply& reply, auto& res) {
+            res.status = reply.status;
+            res.set_content(reply.body, "application/json");
+        };
+        if (replay.submit) p.server.Post("/replay/submit", [fn = std::move(replay.submit), respond](const auto& req, auto& res) {
+            if (req.get_header_value("Content-Type") != "application/json") { res.status = 415; return; }
+            respond(fn(req.body), res);
+        });
+        if (replay.result) p.server.Get("/replay/result", [fn = std::move(replay.result), respond](const auto& req, auto& res) {
+            respond(fn(req.get_param_value("ticket")), res);
+        });
+        if (replay.status) p.server.Get("/replay/status", [fn = std::move(replay.status), respond](const auto&, auto& res) {
+            respond(fn(), res);
+        });
+        if (replay.timeline) p.server.Get("/replay/timeline", [fn = std::move(replay.timeline), respond](const auto&, auto& res) {
+            respond(fn(), res);
+        });
         if (!p.server.bind_to_port("127.0.0.1", port))
             return false;
         p.stopEncoder = false;
@@ -263,7 +280,7 @@ namespace perlin {
     struct ClientControl::Impl {};
     ClientControl::ClientControl() : impl(std::make_unique<Impl>()) {}
     ClientControl::~ClientControl() = default;
-    bool ClientControl::Start(int) {
+    bool ClientControl::Start(int, ReplayHooks) {
         return false;
     }
     void ClientControl::Stop() {}

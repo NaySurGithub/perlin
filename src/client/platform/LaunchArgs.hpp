@@ -17,6 +17,12 @@ namespace perlin {
         bool acceptEula = false;
         std::string stun;
         bool hidden = false;
+        bool headless = false;
+        bool exportRequested = false;
+        bool keepRunning = false;
+        std::string replayPath;
+        std::string exportConfig;
+        double headlessTimeout = 0;
         int controlPort = 0;
         double benchmarkSeconds = 0;
         uint64_t benchmarkSeed = 0;

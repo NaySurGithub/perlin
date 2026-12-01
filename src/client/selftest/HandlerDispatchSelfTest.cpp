@@ -494,6 +494,33 @@ int HandlerDispatch() {
         Check(session.World().difficulty == 0, "later packet supersedes earlier state");
     }
     {
+        using namespace perlin;
+        BedrockSession session;
+        session.BeginReplayMode("animation", 7, kBedrockProtocol);
+        session.Entities().AddEntity(9, 90, "minecraft:zombie", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        proto::AnimateEntityPacket animation;
+        animation.animation = "animation.test.wave";
+        animation.stopCondition = "query.any_animation_finished";
+        animation.controller = "test";
+        animation.nextState = "default";
+        animation.blendOutTime = .25f;
+        animation.runtimeEntityIds = {90, 7, 9};
+        Inject(session, animation);
+        entity::Entity actor;
+        const auto local = session.Entities().LocalServerAnimations();
+        Check(session.Entities().Find(9, actor) && local.size() == 1 && actor.serverAnimations == local,
+              "AnimateEntity is delivered to local and remote actors by runtime ID");
+        Check(!local.empty() && local.front()->animation == animation.animation && local.front()->stop &&
+                  local.front()->controller == animation.controller && local.front()->nextState == animation.nextState &&
+                  local.front()->blendOutTime == animation.blendOutTime,
+              "AnimateEntity preserves the clip, transition and blend parameters");
+
+        animation.blendOutTime = std::numeric_limits<float>::infinity();
+        Inject(session, animation);
+        Check(session.Entities().LocalServerAnimations() == local,
+              "AnimateEntity with a nonfinite blend does not replace playback");
+    }
+    {
         perlin::BedrockSession session;
         session.Entities().AddItem(7, 70, {1, 2, 3}, "minecraft:stone", 1, 0, 0, false);
         perlin::proto::TakeItemEntityPacket take;

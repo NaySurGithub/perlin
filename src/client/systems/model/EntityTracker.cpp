@@ -28,7 +28,41 @@ namespace perlin::entity {
         byUnique.clear();
         deaths.clear();
         corpses.clear();
+        localServerAnimations.clear();
         pickups.clear();
+    }
+
+    void EntityTracker::PlayServerAnimation(std::span<const uint64_t> targets, uint64_t localRuntimeId,
+                                            const std::shared_ptr<const ServerAnimation>& animation) {
+        constexpr size_t maxStates = 32;
+        const auto play = [&](ServerAnimations& states) {
+            std::erase_if(states, [&](const auto& state) {
+                return state->controller == animation->controller && state->animation == animation->animation;
+            });
+            if (states.size() == maxStates)
+                states.erase(states.begin());
+            states.push_back(animation);
+        };
+
+        std::lock_guard lock(mutex);
+        for (const uint64_t id : targets) {
+            if (id != 0 && id == localRuntimeId)
+                play(localServerAnimations);
+            else if (const auto actor = entities.find(id); actor != entities.end())
+                play(actor->second.serverAnimations);
+        }
+    }
+
+    ServerAnimations EntityTracker::LocalServerAnimations() const {
+        std::lock_guard lock(mutex);
+        return localServerAnimations;
+    }
+
+    void EntityTracker::ClearServerAnimations() {
+        std::lock_guard lock(mutex);
+        localServerAnimations.clear();
+        for (auto& [id, actor] : entities)
+            actor.serverAnimations.clear();
     }
 
     void EntityTracker::AttachSkinLocked(Entity& e) {
@@ -45,6 +79,8 @@ namespace perlin::entity {
         std::lock_guard lock(mutex);
         Entity& e = entities[rid];
         const bool fresh = e.runtimeId == 0;
+        if (e.uniqueId != uid)
+            e.serverAnimations.clear();
         e.runtimeId = rid;
         e.uniqueId = uid;
         e.type = "minecraft:player";
@@ -77,6 +113,8 @@ namespace perlin::entity {
                                   int variant, int markVariant, int color) {
         std::lock_guard lock(mutex);
         Entity& e = entities[rid];
+        if (e.uniqueId != uid)
+            e.serverAnimations.clear();
         e.runtimeId = rid;
         e.uniqueId = uid;
         e.type = type;
@@ -120,6 +158,39 @@ namespace perlin::entity {
         e.moveSerial = 1;
         byUnique[uid] = rid;
         pickups.erase(rid);
+    }
+
+    bool EntityTracker::UpsertLocalActor(uint64_t rid, const LocalActor& actor) {
+        std::lock_guard lock(mutex);
+        if (!IsLocalActorId(rid) || !ValidLocalActor(actor)) return false;
+        const auto uid = static_cast<int64_t>(rid);
+        auto it = entities.find(rid);
+        if ((it != entities.end() && !it->second.localOnly) ||
+            (byUnique.contains(uid) && byUnique.at(uid) != rid)) return false;
+        const bool fresh = it == entities.end() || it->second.type != actor.type;
+        Entity& e = entities[rid];
+        if (fresh) e = Entity{};
+        e.runtimeId = rid; e.uniqueId = uid; e.type = actor.type; e.localOnly = true;
+        e.prevPos = fresh ? glm::dvec3(actor.x, actor.y, actor.z) : e.pos;
+        e.prevPitch = fresh ? actor.pitch : e.pitch; e.prevYaw = fresh ? actor.yaw : e.yaw;
+        e.prevHeadYaw = fresh ? actor.headYaw : e.headYaw;
+        e.pos = {actor.x, actor.y, actor.z}; e.yaw = actor.yaw; e.pitch = actor.pitch; e.headYaw = actor.headYaw;
+        e.variant = actor.variant; e.markVariant = actor.markVariant; e.color = actor.color;
+        e.scale = actor.scale; e.nameTag = actor.nameTag; e.onGround = actor.onGround;
+        e.molangVariables = actor.variables;
+        e.moveSerial++; e.lerp.steps = 0; e.hasQueued = false; e.haveNet = false;
+        // Local actors are visual only: they cannot be raycast, attacked or ridden on the server.
+        e.boxSent = true; e.boxWidth = e.boxHeight = 0;
+        byUnique[uid] = rid;
+        return true;
+    }
+
+    bool EntityTracker::RemoveLocalActor(uint64_t rid) {
+        std::lock_guard lock(mutex);
+        auto it = entities.find(rid);
+        if (it == entities.end() || !it->second.localOnly) return false;
+        byUnique.erase(it->second.uniqueId); entities.erase(it); deaths.erase(rid); corpses.erase(rid);
+        return true;
     }
 
     void EntityTracker::RemoveRuntime(uint64_t rid) {

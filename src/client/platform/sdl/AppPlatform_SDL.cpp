@@ -232,6 +232,7 @@ void AppPlatform_SDL::GetFramebufferSize(int& width, int& height) {
 }
 
 void AppPlatform_SDL::SetTitle(const std::string& title) {
+    if (args.headless) return;
     std::lock_guard lock(titleMutex);
     pendingTitle = title;
     titleDirty = true;
@@ -268,6 +269,7 @@ namespace {
 #endif
 
 void AppPlatform_SDL::ShowSignInCode(const std::string& url, const std::string& code) {
+    if (args.headless) { perlin::Log("login", "Open {} and enter {}", url, code); return; }
     struct Job {
         std::string url, code;
     };
@@ -291,6 +293,7 @@ void AppPlatform_SDL::CloseSignIn() {
 }
 
 void AppPlatform_SDL::SetClipboard(const std::string& text) {
+    if (args.headless) return;
     SDL_RunOnMainThread(
         [](void* data) {
             std::unique_ptr<std::string> t(static_cast<std::string*>(data));
@@ -300,6 +303,7 @@ void AppPlatform_SDL::SetClipboard(const std::string& text) {
 }
 
 std::string AppPlatform_SDL::GetClipboard() {
+    if (args.headless) return {};
     std::string text;
     SDL_RunOnMainThread(
         [](void* data) {
@@ -333,6 +337,7 @@ bool AppPlatform_SDL::WindowMinimized() const {
 }
 
 double AppPlatform_SDL::DisplayRefreshHz() {
+    if (args.headless) return 0;
     static double cached = 0.0;
     static auto checked = std::chrono::steady_clock::time_point{};
     const auto now = std::chrono::steady_clock::now();
@@ -412,6 +417,7 @@ namespace {
 #endif
 
 void AppPlatform_SDL::OpenUrl(const std::string& url) {
+    if (args.headless) { perlin::Log("headless", "URL requested: {}", url); return; }
 #ifdef __EMSCRIPTEN__
     if (url.starts_with("file://")) {
         std::string path = url.substr(7);
@@ -486,6 +492,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void perlin_web_file_picked(const char* path) {
 #endif
 
 bool AppPlatform_SDL::PickFile(const std::string& kind) {
+    if (args.headless) return false;
     const bool image = kind == "skin" || kind == "cape";
 #if defined(PERLIN_IOS)
     return perlin::ios::PickDocument(kind, [this, kind](std::vector<uint8_t> bytes, std::string ext) {
@@ -554,6 +561,7 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
 }
 
 bool AppPlatform_SDL::ConfirmDialog(const std::string& title, const std::string& message) {
+    if (args.headless) { perlin::Log("headless", "Noninteractive dialog declined: {}: {}", title, message); return false; }
 #ifdef __EMSCRIPTEN__
     return perlin_js_confirm(title.c_str(), message.c_str()) == 1;
 #else
@@ -669,6 +677,19 @@ void AppPlatform_SDL::DrawTouchOverlay(perlin::RenderContext& renderer) {
 }
 
 bool AppPlatform_SDL::Initialize() {
+    if (args.headless) {
+        // No SDL video subsystem, native window or display server.
+        if (!SDL_Init(SDL_INIT_EVENTS)) {
+            perlin::Log("sdl", "headless SDL_Init failed: {}", SDL_GetError());
+            return false;
+        }
+        perlin::Log("sdl", "headless: no native window; using an offscreen render target");
+        native = {};
+        game = createApplication(args);
+        if (!game || !game->Initialize(this)) return false;
+        if (args.controlPort) SetCursorCaptured(true);
+        return true;
+    }
 #ifdef __EMSCRIPTEN__
     SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
 #endif
@@ -1124,6 +1145,7 @@ void AppPlatform_SDL::OnFinger(const SDL_Event& e, perlin::Input* input) {
 }
 
 void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
+    if (args.headless && e.type != SDL_EVENT_QUIT) return;
     perlin::Input* input = game ? &game->GetInput() : nullptr;
     switch (e.type) {
     case SDL_EVENT_QUIT:
@@ -1337,6 +1359,7 @@ void AppPlatform_SDL::PumpFrame() {
     while (backgrounded && isRunning && SDL_WaitEvent(&e))
         HandleEvent(e);
 #endif
+    if (args.headless) return;
     perlin::performance::SetForeground(!args.hidden && WindowFocused() && !WindowMinimized());
     PumpGamepad();
 

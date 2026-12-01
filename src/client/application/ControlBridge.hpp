@@ -14,6 +14,7 @@
 class AppPlatform;
 
 namespace perlin {
+    namespace replay { class Studio; }
     class ControlBridge {
     public:
         struct Context {
@@ -28,7 +29,7 @@ namespace perlin {
             RenderContext* renderer;
         };
 
-        bool Start(uint16_t port);
+        bool Start(uint16_t port, replay::Studio& studio);
         void Stop();
         bool Running() const { return control != nullptr; }
         const std::string& Token() const;

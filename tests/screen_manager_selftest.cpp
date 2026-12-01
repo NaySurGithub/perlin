@@ -126,6 +126,19 @@ int main() {
 
     {
         Manager m;
+        auto& screen = m.Emplace<TestScreen>(Id::Pause, Traits{}, Claim::Frame, journal);
+        m.Open(screen); journal.clear();
+        m.Update(frame, [](Id id) { return id == Id::Pause; });
+        CHECK(journal.empty() && m.TookFrame(Id::Pause));
+        m.Update(frame, [](Id) { return false; });
+        CHECK(journal == std::vector<int>{static_cast<int>(Id::Pause)});
+        m.Close(screen); journal.clear();
+        int called=0; m.Update(frame, [&](Id){++called;return true;});
+        CHECK(called==0);
+    }
+
+    {
+        Manager m;
         auto& a = m.Emplace<TestScreen>(Id::Death, Traits{}, Claim::None, journal);
         auto& b = m.Emplace<TestScreen>(Id::Form, Traits{}, Claim::None, journal);
         auto& c = m.Emplace<TestScreen>(Id::Bed, Traits{}, Claim::None, journal);

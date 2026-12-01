@@ -3,6 +3,9 @@
 #include "client/systems/player/BlockCollision.hpp"
 #include "world/level/block/BlockPalette.hpp"
 #include "util/Json.hpp"
+#include "client/features/replay/Studio.hpp"
+#include "client/systems/replay/ReplayHttpCodec.hpp"
+#include <charconv>
 #include <cmath>
 #include <limits>
 
@@ -18,9 +21,27 @@ namespace perlin {
         bool inAscendableBlock, overDescendableBlock;
         float fallDistance;
     };
-    bool ControlBridge::Start(uint16_t port) {
+    bool ControlBridge::Start(uint16_t port, replay::Studio& studio) {
         control = std::make_shared<ClientControl>();
-        return control->Start(port);
+        ClientControl::ReplayHooks hooks;
+        hooks.submit = [&studio](const std::string& body) -> ClientControl::ReplayReply {
+            abi::ReplayActionData request;
+            if (!replay::http::ReadAction(body, request)) return {400, R"({"error":"invalid replay action"})"};
+            const auto ticket = studio.SubmitAutomation(request);
+            if (!ticket) return {429, R"({"error":"replay queue full or request too large"})"};
+            return {202, "{\"ticket\":" + std::to_string(ticket) + "}"};
+        };
+        hooks.result = [&studio](const std::string& text) -> ClientControl::ReplayReply {
+            uint64_t ticket = 0;
+            auto [ptr, err] = std::from_chars(text.data(), text.data()+text.size(), ticket);
+            if (err != std::errc{} || ptr != text.data()+text.size() || !ticket) return {400, R"({"error":"invalid ticket"})"};
+            auto result = studio.AutomationResult(ticket);
+            return result ? ClientControl::ReplayReply{200, replay::http::WriteResult(*result)} :
+                ClientControl::ReplayReply{404, R"({"error":"ticket not found"})"};
+        };
+        hooks.status = [&studio] { return ClientControl::ReplayReply{200, replay::http::WriteState(studio.AutomationState())}; };
+        hooks.timeline = [&studio] { return ClientControl::ReplayReply{200, replay::http::WriteTimeline(studio.AutomationTimeline())}; };
+        return control->Start(port, std::move(hooks));
     }
 
     void ControlBridge::Stop() {

@@ -204,7 +204,7 @@ namespace perlin::entity {
             bool body = true;
         };
         bool Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers, float& scale);
-        void RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, attachable::Pose& pose,
+        bool RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, attachable::Pose& pose,
                            const FrameIn& in, const attachable::Geometry* bindGeometry);
         void Draw(const Entity& e, const View& v, const std::vector<Layer>& layers, float scale,
                   const FrameIn& in);

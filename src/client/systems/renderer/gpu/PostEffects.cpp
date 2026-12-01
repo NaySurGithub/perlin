@@ -17,7 +17,7 @@ namespace perlin::gpu {
         fx.bloom = in.bloom > 0.001f && !in.disableBloom && in.hasBloomProgram;
         fx.blur = (in.motionBlur > 0.001f || in.menuBlur > 0.01f) && !in.disableBlur && in.hasPostProgram;
         fx.sceneCopy = in.packSceneCopyWanted && !in.disableSsr && !in.packRunning;
-        fx.active = !in.postFailed && (fx.blur || fx.sceneCopy || fx.bloom || fx.scaled || fx.temporal) &&
+        fx.active = !in.postFailed && (fx.blur || fx.sceneCopy || fx.bloom || fx.scaled || fx.temporal || in.modEffect) &&
                     in.hasPostProgram;
         if (in.javaActive && !in.postFailed && in.hasPostProgram)
             fx.active = true;

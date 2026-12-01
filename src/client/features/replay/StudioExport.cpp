@@ -269,6 +269,8 @@ namespace perlin::replay {
         if (!req.screenshot)
             replayCtl.Seek(j.startMs);
         j.active = true;
+        automationExportState = abi::ReplayExportState::Running;
+        lastExportError.clear();
         j.writer = std::thread([this] { ExportWriterLoop(); });
         Log("export", "{} {}x{} (render {}x{}) {} fps, {} frames -> {}",
             (req.screenshot ? "screenshot" : "video"), outW, outH, renderW, renderH, cfg.fps, j.total,
@@ -307,11 +309,15 @@ namespace perlin::replay {
             }
             j.encoder.reset();
         }
-        if (renderer)
+        if (renderer) {
             renderer->SetForcedSize(0, 0);
-        renderer->SetExportTarget(false);
+            renderer->SetExportTarget(false);
+        }
         j.offscreen = false;
         j.active = false;
+        automationExportState = !err.empty() ? abi::ReplayExportState::Failed : cancelled ?
+            abi::ReplayExportState::Cancelled : abi::ReplayExportState::Succeeded;
+        lastExportError = err;
         host.SetStatusHint("");
         replayUi.hideHud = j.savedHideHud;
         replayCtl.SetSpeed(j.savedSpeed);

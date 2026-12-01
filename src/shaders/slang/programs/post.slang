@@ -5,6 +5,10 @@ UNIFORMS_BEGIN
     vec4 u_bloom;
     vec4 u_postFx;
     vec4 u_viewRect;
+    vec4 u_modColor;
+    vec4 u_modTint;
+    vec4 u_modExtra;
+    vec4 u_modEnabled;
 UNIFORMS_END
 
 SAMPLER2D(s_cur, 28, 29);
@@ -47,6 +51,17 @@ static vec4 gl_FragColor;
 static vec4 gl_FragCoord;
 static vec2 v_texcoord0;
 
+vec3 applyModColor(vec3 color, vec2 uv) {
+    if (u_modEnabled.x < 0.5) return color;
+    color=(color-vec3_splat(0.5))*u_modColor.y+vec3_splat(0.5+u_modColor.x);
+    float gray=dot(color,vec3(0.2126,0.7152,0.0722));
+    color=mix(vec3_splat(gray),color,u_modColor.z*(1.0-u_modExtra.z));
+    color=pow(max(color,vec3_splat(0.0)),vec3_splat(1.0/u_modColor.w));
+    color=mix(color,u_modTint.rgb,u_modTint.a);
+    float radius=length((uv-vec2_splat(0.5))*2.0);
+    color*=1.0-u_modExtra.x*smoothstep(u_modExtra.y,1.5,radius);
+    return mix(color,vec3_splat(1.0)-color,u_modExtra.w);
+}
 void stageMain()
 {
     if (u_post.z > 0.01)
@@ -58,7 +73,7 @@ void stageMain()
         sum += (texture2D(s_cur, v_texcoord0 + step * 2.0).rgb + texture2D(s_cur, v_texcoord0 - step * 2.0).rgb) * 0.1216216216;
         sum += (texture2D(s_cur, v_texcoord0 + step * 3.0).rgb + texture2D(s_cur, v_texcoord0 - step * 3.0).rgb) * 0.0540540541;
         sum += (texture2D(s_cur, v_texcoord0 + step * 4.0).rgb + texture2D(s_cur, v_texcoord0 - step * 4.0).rgb) * 0.0162162162;
-        gl_FragColor = vec4(sum, 1.0);
+        gl_FragColor = vec4(applyModColor(sum,v_texcoord0), 1.0);
         return;
     }
     vec2 uv = v_texcoord0;
@@ -81,7 +96,7 @@ void stageMain()
     }
 
     color += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (1.5 / 255.0);
-    gl_FragColor = vec4(color, 1.0);
+    gl_FragColor = vec4(applyModColor(color,v_texcoord0), 1.0);
 }
 }
 

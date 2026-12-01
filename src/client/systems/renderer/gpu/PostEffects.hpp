@@ -19,6 +19,7 @@ namespace perlin::gpu {
         bool hasTemporalProgram = false;
         bool hasBloomProgram = false;
         bool postFailed = false;
+        bool modEffect = false;
         bool packSceneCopyWanted = false;
         bool packRunning = false;
         bool javaActive = false;

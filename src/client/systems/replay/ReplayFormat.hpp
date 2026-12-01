@@ -6,6 +6,7 @@
 #include <mutex>
 #include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "util/JsonValue.hpp"
@@ -78,10 +79,11 @@ namespace perlin::replay {
         bool joined = false;
         size_t chunkBytes = 0, joinBytes = 0, listBytes = 0;
         std::vector<Entry> join;
-        std::map<uint64_t, Entry> chunks;
+        std::map<std::tuple<uint32_t, uint64_t, uint64_t, uint64_t>, Entry> chunks;
         std::vector<Entry> blockUpdates;
         std::vector<Entry> playerLists;
         std::map<uint64_t, Entry> entities;
+        std::map<uint64_t, Entry> localActors;
         std::map<std::pair<uint32_t, uint64_t>, Entry> latest;
         std::map<uint32_t, Entry> singletons;
         void DropEntity(uint64_t id);
@@ -94,13 +96,13 @@ namespace perlin::replay {
         bool Start(const std::string& workDir, Metadata meta, const std::vector<Record>& snapshot,
                    std::string& error, SnapshotProvider provider = nullptr, uint32_t periodicMs = 0,
                    size_t maxSnapshotBytes = 0);
-        void Push(Dir dir, uint32_t id, const std::vector<uint8_t>& body);
+        void Push(Dir dir, uint32_t id, const std::vector<uint8_t>& body, bool preserveInjected = false);
         void AddMarker(const std::string& name);
         bool Stop(const std::string& outPath, const std::vector<uint8_t>& thumbnailPng, std::string& error);
         void Abort();
-        bool Active() const { return active; }
+        bool Active() const { std::lock_guard lock(mutex); return active; }
         uint32_t ElapsedMs() const;
-        uint64_t BytesWritten() const { return bytesTotal; }
+        uint64_t BytesWritten() const { std::lock_guard lock(mutex); return bytesTotal; }
 
     private:
         void FlushLocked();

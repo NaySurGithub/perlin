@@ -1,5 +1,6 @@
 #include "util/Env.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "world/movement/PerlinStatusEffect.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
 
@@ -320,6 +321,26 @@ namespace perlin {
                 return;
             }
         }
+    }
+
+    int BedrockSession::WearableSwapSlotLocked(int heldAddress, bool creative) {
+        const auto& held = InvRawLocked(heldAddress);
+        const int slot = ArmorSlotOf(InvInfoLocked(heldAddress).name);
+        if (slot < 0 || slot >= 4 || held.networkId == 0 || held.count == 0)
+            return -1;
+
+        const auto& worn = InvRawLocked(kInvArmor0 + slot);
+        const auto* heldNbt = NbtOf(held);
+        const auto* wornNbt = NbtOf(worn);
+        const auto wornInfo = wornNbt ? ParseItemNbt(*wornNbt) : ItemNbtInfo{};
+        constexpr int curseOfBinding = 27;
+        const bool bound = std::ranges::any_of(wornInfo.activeEnchants, [](const auto& enchant) {
+            return enchant.first == curseOfBinding && enchant.second > 0;
+        });
+        if ((heldNbt && ParseItemNbt(*heldNbt).lockedInSlot) || wornInfo.lockedInSlot ||
+            (!creative && bound) || (held.count == worn.count && SameStack(held, worn)))
+            return -1;
+        return slot;
     }
 
     bool BedrockSession::InvBusy() const {

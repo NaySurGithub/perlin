@@ -61,6 +61,8 @@ namespace perlin::mods {
         int z = 0;
         std::shared_ptr<const std::vector<uint8_t>> data;
         uint64_t serial = 0;
+        bool visible = true, streaming = false;
+        float translateX = 0, translateY = 0, scaleX = 1, scaleY = 1;
     };
     struct GfxTexture {
         std::string plugin;
@@ -105,6 +107,9 @@ namespace perlin::mods {
         void ReloadAll();
         void ReloadMod(const std::string& name);
         void SetAutoReload(bool value) { autoReload = value; }
+        // Called on the manager thread after an instance loses its registrations.
+        void SetCleanup(ScopeId scope, std::function<void(const std::string&)> callback);
+        void NotifyCleanup(const std::string& plugin);
 
         void SetEnvironment(const std::string& gameVersion, const std::string& platform);
         ScopeId OpenScope();
@@ -132,6 +137,7 @@ namespace perlin::mods {
             return Dispatch(event, abi::Writer{}, budgetMs);
         }
         bool WantsEvent(abi::Event event) const;
+        bool DispatchToCancellable(const std::string& plugin, abi::Event event, const abi::Writer& payload, double budgetMs = 50.0);
         void DispatchTo(const std::string& plugin, abi::Event event, const abi::Writer& payload,
                         double budgetMs = 250.0);
 
@@ -190,6 +196,10 @@ namespace perlin::mods {
         std::string KeysFile(const Plugin& mod) const;
         void RegisterCore();
         void RegisterGfxOps();
+        void RegisterBatchOps();
+        void RegisterExtensionOps();
+        abi::Status InvokeOpLocked(abi::Op, CallContext&, abi::Reader&, abi::Writer&);
+        uint64_t gfxVersion = 0; // guarded by mutex; never reused across plugin reloads
         void LoadKeys(Plugin& mod);
         void SaveKeys(const Plugin& mod) const;
         Plugin* Find(const std::string& name) const;
@@ -219,6 +229,7 @@ namespace perlin::mods {
         std::set<ScopeId> liveScopes;
         ScopeId nextScope = 1;
         ScopeId imageLoaderScope = 0;
+        std::map<ScopeId, std::function<void(const std::string&)>> cleanupHooks;
         std::set<uint32_t> declaredOnly;
         std::string gameVersion, platform;
         bool reloadAll = false;
@@ -237,6 +248,7 @@ namespace perlin::mods {
         std::vector<MainTask> mainQueue;
         std::chrono::steady_clock::time_point lastFlush;
         friend struct HostBridge;
+        friend struct ModApiTestAccess;
     };
 
     class OpScope {

@@ -186,7 +186,7 @@ namespace perlin {
         void SetLiquid(int x, int y, int z, uint16_t id);
         uint8_t GetBiome(int x, int y, int z) const;
         void SetBlock(int x, int y, int z, uint16_t id);
-        void EnsureChunk(int cx, int cz, bool streaming = false, bool lodOnly = false);
+        bool EnsureChunk(int cx, int cz, bool streaming = false, bool lodOnly = false);
         bool PromoteLodOnly(int cx, int cz);
         bool RemoveLodOnly(int cx, int cz);
         void MarkComplete(int cx, int cz);
@@ -194,6 +194,7 @@ namespace perlin {
         uint64_t AreaVersion(int cx, int cz) const;
         bool HasSectionAt(int x, int y, int z) const;
         bool RemoveChunk(int cx, int cz);
+        bool RemoveChunkIf(int cx, int cz, uint64_t incarnation);
         void SetSubChunk(int cx, int cz, int absSubY, const uint16_t* cells,
                          const uint16_t* liquidCells = nullptr);
         bool SetPreparedSubChunk(int cx, int cz, int absSubY, Chunk::PreparedSection&& prepared,

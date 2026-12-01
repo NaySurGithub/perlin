@@ -1,5 +1,9 @@
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
+#include "client/systems/attachable/Molang.hpp"
+#include "util/Strings.hpp"
+
+#include <cmath>
 
 namespace perlin {
     using namespace proto;
@@ -94,6 +98,28 @@ namespace perlin {
             entities.SetArmorColor(p.runtimeEntityId, 1, colorOf(p.chestplate));
             entities.SetArmorColor(p.runtimeEntityId, 2, colorOf(p.leggings));
             entities.SetArmorColor(p.runtimeEntityId, 3, colorOf(p.boots));
+        });
+
+        On<AnimateEntityPacket>([this](const AnimateEntityPacket& p) {
+            constexpr size_t maxIdentifier = 256;
+            constexpr size_t maxExpression = 1024;
+            if (p.animation.empty() || p.animation.size() > maxIdentifier || p.nextState.size() > maxIdentifier ||
+                p.controller.size() > maxIdentifier || p.stopCondition.size() > maxExpression ||
+                !std::isfinite(p.blendOutTime) || p.runtimeEntityIds.empty())
+                return;
+
+            auto animation = std::make_shared<entity::ServerAnimation>();
+            animation->animation = str::Lower(p.animation);
+            animation->controller = str::Lower(p.controller);
+            animation->nextState = str::Lower(p.nextState);
+            animation->blendOutTime = std::max(p.blendOutTime, 0.0f);
+            if (!p.stopCondition.empty()) {
+                auto expression = molang::Expr::Parse(p.stopCondition);
+                if (!expression->Ok())
+                    return;
+                animation->stop = std::move(expression);
+            }
+            entities.PlayServerAnimation(p.runtimeEntityIds, runtimeId, animation);
         });
 
         On<AnimatePacket>([this](const AnimatePacket& p) {

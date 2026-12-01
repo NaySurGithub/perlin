@@ -350,6 +350,7 @@ namespace perlin {
             if (!r.Ok() || title.size() > 128)
                 return Status::BadArguments;
             std::lock_guard lock(modHooks.mutex);
+            if (modHooks.customOpen && modHooks.customOwner != ctx.plugin) return Status::Unavailable;
             modHooks.customOpen = true;
             modHooks.customOwner = ctx.plugin;
             modHooks.customTitle = title;

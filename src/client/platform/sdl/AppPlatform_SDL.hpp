@@ -22,6 +22,7 @@ public:
         : createApplication(std::move(factory)), args(std::move(args)) {}
 
     bool Initialize() override;
+    bool IsHeadless() const override { return args.headless; }
     void Run() override;
     void Shutdown() override;
     void PumpFrame() override;

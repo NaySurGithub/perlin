@@ -328,7 +328,27 @@ namespace {
                 args.login = true;
             else if (arg == "--offline")
                 args.offline = true;
-            else if (arg == "--hidden")
+            else if (arg == "--headless") {
+                args.headless = true;
+                args.hidden = true;
+            } else if (arg == "--replay" && i + 1 < argc)
+                args.replayPath = argv[++i];
+            else if (arg == "--export-config" && i + 1 < argc) {
+                args.exportConfig = argv[++i];
+                args.exportRequested = true;
+            } else if (arg == "--export")
+                args.exportRequested = true;
+            else if (arg == "--keep-running")
+                args.keepRunning = true;
+            else if (arg == "--headless-timeout" && i + 1 < argc) {
+                char* end = nullptr;
+                args.headlessTimeout = std::strtod(argv[++i], &end);
+                if (!end || *end || !(args.headlessTimeout > 0) || args.headlessTimeout > 8640000) {
+                    std::fprintf(stderr, "Invalid headless timeout\n"); std::exit(2);
+                }
+            } else if (arg == "--replay" || arg == "--export-config" || arg == "--headless-timeout") {
+                std::fprintf(stderr, "Missing option value: %s\n", arg.c_str()); std::exit(2);
+            } else if (arg == "--hidden")
                 args.hidden = true;
             else if (arg == "--control-port" && i + 1 < argc) {
                 const std::string port = argv[++i];
@@ -373,7 +393,7 @@ namespace {
             }
             else if (arg == "--benchmark-path" && i + 1 < argc)
                 args.benchmarkStill = std::string(argv[++i]) == "still";
-            else if (arg == "--help" || arg == "-h")
+            else if (arg == "--help" || arg == "-h") {
                 std::printf(
                     "Perlin options:\n"
                     "  --join <host:port>   server to join\n"
@@ -385,6 +405,12 @@ namespace {
                     "  --offline            skip the saved Microsoft login for this run\n"
                     "  --hidden             run without showing or focusing the game window\n"
                     "  --control-port <n>   enable localhost developer HTTP controls\n"
+                    "  --headless           render offscreen without creating a window (desktop)\n"
+                    "  --replay <file>      open a replay automatically\n"
+                    "  --export             export replay with default settings and quit\n"
+                    "  --export-config <json>  export replay using a settings file and quit\n"
+                    "  --keep-running       remain running after automatic export\n"
+                    "  --headless-timeout <seconds>  quit with status 124 on timeout\n"
                     "  --logout             forget the saved Microsoft login\n"
                     "  --raknet             connect over RakNet (Lifeboat, The Hive, any public server)\n"
                     "  --nethernet          connect over NetherNet (BDS with the nethernet transport)\n"
@@ -398,7 +424,19 @@ namespace {
                     "                       rendering alone once the warm-up has loaded the world\n"
                     "  --benchmark-commands <c;c|@file>  chat commands to run once the benchmark starts\n"
                     "  --renderdoc          load RenderDoc in-process (F12 captures, attach from the RenderDoc UI)\n");
+                std::exit(0);
+            }
         }
+        if ((args.exportRequested && args.replayPath.empty()) ||
+            (!args.replayPath.empty() && !args.server.empty()) ||
+            (args.headlessTimeout > 0 && !args.headless)) {
+            std::fprintf(stderr, "Invalid replay/headless option combination\n"); std::exit(2);
+        }
+#if defined(__EMSCRIPTEN__) || defined(PERLIN_MOBILE)
+        if (args.headless || !args.replayPath.empty()) {
+            std::fprintf(stderr, "Batch launch options require a desktop build\n"); std::exit(2);
+        }
+#endif
         return args;
     }
 }
@@ -807,15 +845,18 @@ int main(int argc, char** argv) {
         else if (std::string(argv[i]) == "--meshbench")
             return perlin::RunMeshBench(i + 1 < argc ? std::atoi(argv[i + 1]) : 6, i + 2 < argc ? std::atoi(argv[i + 2]) : 3);
 #ifndef __EMSCRIPTEN__
-
-    perlin::ProcessTasks().Run([] {
+    const auto launchArgs = ParseArgs(argc, argv);
+    if (!launchArgs.headless) perlin::ProcessTasks().Run([] {
         const std::string exe = perlin::paths::ExePath();
         perlin::discord::RegisterUrlScheme("perlin", exe);
         perlin::discord::RegisterLaunch("1568359857915039784", exe);
     });
 #endif
     std::printf("[boot] embedded resources registered\n");
-    perlin::update::OnStartup();
+#ifndef __EMSCRIPTEN__
+    if (!launchArgs.headless)
+#endif
+        perlin::update::OnStartup();
     perlin::paths::EnsureDir(dataDir + "/texturepacks");
     perlin::paths::EnsureDir(dataDir + "/shaderpacks");
     {
@@ -832,7 +873,6 @@ int main(int argc, char** argv) {
         return 1;
     return 0;
 #else
-    auto launchArgs = ParseArgs(argc, argv);
     perlin::performance::Session performanceSession(!launchArgs.hidden);
     AppPlatform_SDL platform(std::move(launchArgs), MakeApplication);
     std::printf("[boot] starting the window and renderer\n");
@@ -847,7 +887,7 @@ int main(int argc, char** argv) {
     platform.Run();
     platform.Shutdown();
     perlin::ProcessTasks().Shutdown();
-    perlin::update::OnExit();
-    return 0;
+    if (!launchArgs.headless) perlin::update::OnExit();
+    return platform.exitCode.load();
 #endif
 }

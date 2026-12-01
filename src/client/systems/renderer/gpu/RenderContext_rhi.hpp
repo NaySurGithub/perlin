@@ -136,6 +136,7 @@ namespace perlin {
         void ClearJavaShaderPack() override;
         bool JavaShaderPackActive() const override { return javaActive || jpack != nullptr; }
         bool JavaPackDrawing() const override { return PackRunning(); }
+        bool SupportsModPostEffect() const override { return !javaActive && !PackRunning() && !post.failed && ProgramIndex(Program::Post)>=0; }
         void PrepareChunkMesh(Tessellator& tess) override {
             std::shared_lock lock(jpackMutex);
             if (!jpack || meshes.ExtensionBytes() == 0)
@@ -177,6 +178,7 @@ namespace perlin {
             return initialized && !offscreen && !fgenBlocked && ProgramIndex(Program::FrameGen) >= 0;
         }
         void RequestScreenshot(const std::string& path) override;
+        bool SetExportTarget(bool enabled) override { (void)enabled; return offscreen; }
         void SetForcedSize(int w, int h) override {
             forcedW = w;
             forcedH = h;
@@ -206,6 +208,8 @@ namespace perlin {
                               uint32_t indexCount) override;
         uint32_t UiCreateFrameMesh(const UiVertex* vertices, uint32_t vertexCount, const uint32_t* indices,
                                    uint32_t indexCount) override;
+        bool UiUpdateMesh(uint32_t mesh, const UiVertex* vertices, uint32_t vertexCount,
+                          const uint32_t* indices, uint32_t indexCount) override;
         void UiDestroyMesh(uint32_t mesh) override;
         uint32_t UiCreateSkin(const SkinVertex* vertices, uint32_t vertexCount) override;
         void UiDestroySkin(uint32_t skin) override;

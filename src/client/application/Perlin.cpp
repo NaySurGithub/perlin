@@ -47,6 +47,7 @@ namespace perlin {
             options.Save();
             return true;
         }
+        if (args.headless) { Log("headless", "Accept the EULA explicitly with --accept-eula before running unattended"); return false; }
         if (!platform->ConfirmDialog("Minecraft EULA",
                                      "This software uses Minecraft assets under the Mojang EULA.\n\n"
                                      "Do you accept the Minecraft EULA?"))
@@ -107,7 +108,7 @@ namespace perlin {
     bool Perlin::StartControl() {
         if (!args.controlPort)
             return true;
-        if (!controlBridge.Start(static_cast<uint16_t>(args.controlPort))) {
+        if (!controlBridge.Start(static_cast<uint16_t>(args.controlPort), replayStudio)) {
             std::cerr << "[control] could not bind localhost port " << args.controlPort << std::endl;
             return false;
         }
@@ -124,6 +125,7 @@ namespace perlin {
     }
 
     void Perlin::StartInitialScreen() {
+        if (!args.replayPath.empty()) return;
         if (!PERLIN_ENV("PERLIN_PREVIEW")) {
             if (args.server.empty())
                 titleScreen.active = true;
@@ -152,12 +154,12 @@ namespace perlin {
         const bool firstSetup = !options.eulaAccepted;
         if (!AcceptEula())
             return false;
-        if (firstSetup && !args.offline && !PERLIN_ENV("PERLIN_PREVIEW")) {
+        if (firstSetup && !args.headless && !args.offline && !PERLIN_ENV("PERLIN_PREVIEW")) {
             options.onlineLogin = true;
             onlineThisRun = true;
             options.Save();
         }
-        PrewarmSignIn();
+        if (args.replayPath.empty() && (!args.headless || args.login || !args.server.empty())) PrewarmSignIn();
 
         renderer = platform->CreateRenderContext();
         if (!renderer)
@@ -166,12 +168,12 @@ namespace perlin {
             return false;
 
         workers = std::make_unique<ThreadPool>(DefaultRenderWorkers().general, false, "perlin-work");
-        if (args.server.empty() && !PERLIN_ENV("PERLIN_PREVIEW")) {
+        if (!args.headless && args.replayPath.empty() && args.server.empty() && !PERLIN_ENV("PERLIN_PREVIEW")) {
             Accounts().BackfillGamertags(Clock::now());
             serverBrowser.RefreshFeatured(false);
         }
         StartAssetDownloads();
-        BuildDiscordService();
+        if (!args.headless) BuildDiscordService();
         RegisterScreens();
         StartInitialScreen();
         renderRunning = true;

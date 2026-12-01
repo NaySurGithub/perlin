@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -66,7 +67,13 @@ namespace perlin {
     public:
         ClientControl();
         ~ClientControl();
-        bool Start(int port);
+        // Requests run on the HTTP thread; callbacks must only enqueue or read published snapshots.
+        struct ReplayReply { int status = 200; std::string body; };
+        struct ReplayHooks {
+            std::function<ReplayReply(const std::string&)> submit, result;
+            std::function<ReplayReply()> status, timeline;
+        };
+        bool Start(int port, ReplayHooks replay = {});
         void Stop();
         const std::string& Token() const;
         std::vector<ControlCommand> TakeCommands();

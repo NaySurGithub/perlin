@@ -84,3 +84,11 @@ cmake --preset <preset> -DPERLIN_API_SOURCE_DIR=../perlin-api
 Plugins declare the API revision they were built for and keep working on later games: see `docs/versioning.md` in perlin-api. The prebuilt plugin binaries in `tests/data/plugins` are loaded by `mod_selftest` (part of `PERLIN_BUILD_TESTS`).
 
 How Perlin hosts plugins (lifecycle, states, permissions, engines) is in `docs/plugin-host.md`.
+
+For windowless clients, replay automation and the MCP bridge, see [Headless developer mode](docs/HEADLESS.md).
+
+## Mod API revision 4
+
+See [revision 4 graphics and host changes](docs/MOD_API_GRAPHICS.md) for the matching SDK, build instructions, batching, retained graphics and verification.
+
+See [expanded revision 4 subsystem support](docs/MOD_API_EXTENSIONS.md) for new host functionality and test limits.

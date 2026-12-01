@@ -599,7 +599,14 @@ namespace perlin {
             droppedOut.assign(ids.begin(), ids.end());
             dropOutActive.store(!droppedOut.empty(), std::memory_order_release);
         }
-        void InjectIncoming(uint32_t id, const std::vector<uint8_t>& body) { OnGamePacket(id, body); }
+        void InjectIncoming(uint32_t id, const std::vector<uint8_t>& body);
+        uint64_t SpawnLocalActor(const std::string& owner, const entity::LocalActor& actor);
+        bool UpdateLocalActor(const std::string& owner, uint64_t id, const entity::LocalActor& actor);
+        bool RemoveLocalActor(const std::string& owner, uint64_t id);
+        std::vector<std::pair<uint64_t, entity::LocalActor>> LocalActors(const std::string& owner) const;
+        std::optional<entity::LocalActor> FindLocalActor(const std::string& owner, uint64_t id) const;
+        void SweepLocalActors(const std::set<std::string>& running);
+        void ClearLocalActors();
         using RecordTap = std::function<void(int dir, uint32_t id, const std::vector<uint8_t>& body)>;
         void SetRecordTap(RecordTap t) {
             std::lock_guard<std::mutex> lk(tapMutex);
@@ -1046,7 +1053,7 @@ namespace perlin {
         struct ChunkLoadContext;
         bool PredictPlaceState(int x, int y, int z, int32_t runtimeId, bool resolved);
         void HandleBatch(const std::vector<uint8_t>& msg);
-        void OnGamePacket(uint32_t id, const std::vector<uint8_t>& body);
+        void OnGamePacket(uint32_t id, const std::vector<uint8_t>& body, bool injected = false);
         void RegisterPacketHandlers();
         void RegisterSessionHandlers();
         void RegisterWorldStateHandlers();
@@ -1404,6 +1411,10 @@ namespace perlin {
         std::string worldName;
         LoadedSkin skin;
         entity::EntityTracker entities;
+        mutable std::mutex localActorMutex;
+        struct OwnedLocalActor { std::string owner; entity::LocalActor actor; };
+        std::map<uint64_t, OwnedLocalActor> localActors;
+        void RecordLocalActor(uint64_t id, bool removed, const entity::LocalActor& actor = {});
         std::shared_ptr<xbox::Account> account;
         std::shared_ptr<friendworld::Lease> friendLease;
         xbox::Credentials onlineCreds;
@@ -1618,6 +1629,7 @@ namespace perlin {
         std::array<uint64_t, kInvTotal> itemSlotRevisions{};
         std::map<std::string, uint64_t, std::less<>> itemCooldownRevisions;
         bool SendLegacyInventoryLocked(const InvSnapshot& before);
+        int WearableSwapSlotLocked(int heldAddress, bool creative);
         int craftedRecipe = -1;
         std::deque<std::function<bool(proto::ItemStackRequest&)>> invQueue;
         bool invCloseWanted = false;

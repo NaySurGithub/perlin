@@ -587,7 +587,8 @@ namespace perlin {
         inputs.upscaler = params.upscaler;
         inputs.bloom = params.bloom;
         inputs.motionBlur = params.motionBlur;
-        inputs.menuBlur = params.menuBlur;
+        inputs.menuBlur = std::max(params.menuBlur, params.modPost.enabled ? params.modPost.blur : 0.0f);
+        inputs.modEffect = params.modPost.enabled;
         inputs.disableUpscale = noUpscale;
         inputs.disableSsr = noSsr;
         inputs.disableBloom = noBloom;
@@ -907,7 +908,7 @@ namespace perlin {
         }
         const FrameParams& params = frame;
         const float intensity = std::clamp(params.motionBlur, 0.0f, 1.0f);
-        const float menuPx = std::max(0.0f, params.menuBlur);
+        const float menuPx = plan.blur ? std::max({0.0f, params.menuBlur, params.modPost.enabled ? params.modPost.blur : 0.0f}) : 0.0f;
         const uint32_t worldW = static_cast<uint32_t>(plan.w), worldH = static_cast<uint32_t>(plan.h);
         const uint32_t W = static_cast<uint32_t>(width), H = static_cast<uint32_t>(height);
 
@@ -930,6 +931,12 @@ namespace perlin {
                      0.0f);
             uni.Vec4("u_bloom", plan.bloom && view == View::BlurOut ? params.bloom * 0.55f : 0.0f, 0.0f, 0.0f,
                      0.0f);
+            const auto& fx=params.modPost;
+            const bool effect=fx.enabled && view==View::BlurOut;
+            uni.Vec4("u_modColor",effect?fx.brightness:0.0f,effect?fx.contrast:1.0f,effect?fx.saturation:1.0f,effect?fx.gamma:1.0f);
+            uni.Vec4("u_modTint",fx.tint[0],fx.tint[1],fx.tint[2],effect?fx.tintStrength:0.0f);
+            uni.Vec4("u_modExtra",effect?fx.vignette:0.0f,fx.vignetteRadius,effect?fx.grayscale:0.0f,effect?fx.invert:0.0f);
+            uni.Vec4("u_modEnabled",effect?1.0f:0.0f,0,0,0);
             BindTexture("s_cur", cur, gpu::SamplerKind::LinearClamp);
             BindTexture("s_hist", hist, gpu::SamplerKind::LinearClamp);
             if (plan.bloom)

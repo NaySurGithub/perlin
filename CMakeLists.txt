@@ -1123,6 +1123,23 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_link_libraries(replay_library_test PRIVATE miniz Threads::Threads)
     target_compile_features(replay_library_test PRIVATE cxx_std_23)
     add_test(NAME replay_library_test COMMAND replay_library_test)
+    add_executable(mod_rev4_host_test tests/mod_rev4_host_test.cpp
+        src/client/systems/mods/ModInvoke.cpp
+        src/client/systems/mods/ModBatchOps.cpp
+        src/client/systems/mods/ModGfxOps.cpp
+        src/client/systems/mods/ModExtensionOps.cpp)
+    target_include_directories(mod_rev4_host_test PRIVATE src ${PERLIN_API_INCLUDE_DIRS} "${perlin_api_SOURCE_DIR}")
+    target_compile_features(mod_rev4_host_test PRIVATE cxx_std_23)
+    target_link_libraries(mod_rev4_host_test PRIVATE Threads::Threads)
+    add_test(NAME mod_rev4_host_test COMMAND mod_rev4_host_test)
+    add_executable(local_actor_codec_test tests/local_actor_codec_test.cpp)
+    target_include_directories(local_actor_codec_test PRIVATE src)
+    target_compile_features(local_actor_codec_test PRIVATE cxx_std_23)
+    add_test(NAME local_actor_codec_test COMMAND local_actor_codec_test)
+    add_executable(replay_http_codec_test tests/replay_http_codec_test.cpp src/client/systems/replay/ReplayHttpCodec.cpp src/util/JsonValue.cpp)
+    target_include_directories(replay_http_codec_test PRIVATE src ${PERLIN_API_INCLUDE_DIRS})
+    target_compile_features(replay_http_codec_test PRIVATE cxx_std_23)
+    add_test(NAME replay_http_codec_test COMMAND replay_http_codec_test)
     add_executable(replay_selftest
         tests/replay_selftest.cpp
         src/client/systems/replay/ReplayFormat.cpp

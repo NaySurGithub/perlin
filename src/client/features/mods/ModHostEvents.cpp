@@ -466,11 +466,11 @@ namespace perlin {
         }
     }
 
-    void ModHost::UpdateModLayer(ui::Hud& hud) {
+    void ModHost::UpdateModLayer(ui::Hud& hud, bool forceScreen) {
         auto& mm = deps.manager;
 
-        const bool onScreen = CurrentScreen() != abi::Screen::None;
-        const bool want = deps.options.showHud && mm.HasPlugins() && !deps.replayHidesHud();
+        const bool onScreen = forceScreen || CurrentScreen() != abi::Screen::None;
+        const bool want = (forceScreen || deps.options.showHud) && mm.HasPlugins() && !deps.replayHidesHud();
         if (!want) {
             if (modLayerShown) {
                 hud.Overlay().ClearPluginLayer();
@@ -558,11 +558,18 @@ namespace perlin {
         auto& mm = deps.manager;
         mm.SetAutoReload(deps.options.hotReload);
         mm.SetTick(deps.hudTicks());
-        mm.Update();
-        mm.Pump();
         modLive = live;
         modLevel = level;
         modHud = hudPtr;
+        mm.Update();
+        mm.Pump();
+        PumpModExtensions();
+        if (live && Clock::now() >= nextLocalActorSweep) {
+            nextLocalActorSweep = Clock::now() + std::chrono::seconds(1);
+            std::set<std::string> running;
+            for (const auto& info : mm.List()) if (info.state == "running" || info.state == "loading") running.insert(info.name);
+            live->SweepLocalActors(running);
+        }
         modDt = dt;
         deps.inputManager.SetPluginGrab(mm.GrabsMouse(), mm.GrabsKeyboard());
         PumpModInput(mm);

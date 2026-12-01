@@ -32,6 +32,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include "client/systems/mods/GfxGeometry.hpp"
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -42,6 +43,7 @@ namespace perlin::gpu {
 
 namespace perlin {
     class BlockPalette;
+    namespace replay { class Studio; }
     struct LocalBreakState {
         bool active = false;
         int x = 0, y = 0, z = 0;
@@ -111,6 +113,8 @@ namespace perlin {
             std::function<void()> applyShaderPack;
             std::function<void(const std::string&)> joinServer;
             std::function<LocalBreakState()> localBreak;
+            std::function<replay::Studio&()> studio;
+            std::function<bool()> headless;
         };
 
         explicit ModHost(Deps d) : deps(std::move(d)) {}
@@ -127,6 +131,12 @@ namespace perlin {
         void SetupModInteractionApi();
         void SetupModActions();
         void SetupModAdvanced();
+        void SetupModAutomation();
+        void SetupModExtensions();
+        void DropModExtensions(const std::string& plugin);
+        void PumpModExtensions();
+        bool ReplaceScreen(abi::ScreenRoute route, int w, int h);
+        void ApplyModPostEffect(FrameParams& params);
         void SetupModHooks();
         void RegisterHudHooks();
         void RegisterRenderHooks();
@@ -137,7 +147,7 @@ namespace perlin {
         void TickMods(BedrockSession* live);
         bool InterceptOutgoing(BedrockSession* live, const std::string& text);
         bool FilterIncomingChat(const std::string& line);
-        void UpdateModLayer(ui::Hud& hud);
+        void UpdateModLayer(ui::Hud& hud, bool forceScreen = false);
         void ApplyModHud(ui::HudState& s);
         void NoteModSound(const std::string& name, double x, double y, double z, float volume, float pitch);
         void MergePluginCommands(BedrockSession* live);
@@ -231,7 +241,7 @@ namespace perlin {
         } modRev2;
         struct ModHooks {
             using TimePoint = std::chrono::steady_clock::time_point;
-            std::mutex mutex;
+            mutable std::mutex mutex;
             std::map<std::string, std::map<abi::HudElement, abi::HudElementState>> hud;
             std::map<std::string, abi::DebugLinesData> debug;
             std::pair<TimePoint, abi::FogOverride> fog;
@@ -274,6 +284,19 @@ namespace perlin {
             std::vector<abi::ParticleRequest> particles;
             bool windowFocused = true, windowMinimized = false;
         } modHooks;
+        struct ExtensionState {
+            std::mutex mutex;
+            bool assetsDirty=false;
+            std::map<std::string,std::set<uint64_t>> voices;
+            std::map<std::string,audio::Volumes> mixers;
+            std::map<abi::ScreenRoute,std::string> replacements;
+            std::map<std::string,std::pair<TimePoint,abi::PostEffectData>> effects;
+            struct OwnedChunk { std::string owner; uint64_t incarnation; };
+            std::map<std::pair<int,int>,OwnedChunk> chunks;
+            Level* chunkLevel=nullptr;
+            uint64_t chunkGeneration=0;
+        } extension;
+        void RefreshModMixerLocked();
         struct ModExtra {
             struct Overlay {
                 TimePoint until;
@@ -313,6 +336,7 @@ namespace perlin {
         std::vector<abi::EventSound> modSounds;
         std::map<std::string, bool> modKeyDown;
         std::atomic<bool> modWantPackets{false};
+        TimePoint nextLocalActorSweep{};
         bool modWasConnected = false, modWasDead = false;
         bool modGrabMouseWas = false, modGrabKeyboardWas = false;
         std::atomic<int> modFbW{0}, modFbH{0};
@@ -325,19 +349,14 @@ namespace perlin {
             int width = 0, height = 0;
         };
         std::unordered_map<std::string, ModGfxTexture> modGfxTextures;
-        struct ModGfxDraw {
-            uint32_t mesh = 0;
-            uint32_t texture = 0;
-            float clip[4] = {0, 0, 0, 0};
-        };
         struct ModGfxCached {
             uint64_t serial = 0;
-            const void* data = nullptr;
-            bool hudBand = false;
-            bool seen = false;
-            std::vector<ModGfxDraw> draws;
+            bool streaming = false;
+            uint32_t mesh = 0;
+            mods::gfx_detail::Geometry geometry;
         };
         std::unordered_map<std::string, ModGfxCached> modGfxCache;
+        std::vector<mods::GfxLayer> modGfxLayerSnapshot;
         int modLastDim = 0, modLastSlot = -1;
         uint32_t modLastHurt = 0, modTitleSerial = 0;
         abi::Screen modLastScreen = abi::Screen::None;

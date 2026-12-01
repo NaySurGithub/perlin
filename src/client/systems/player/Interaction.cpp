@@ -114,7 +114,7 @@ namespace perlin {
 
         for (const entity::Entity& e : entities) {
 
-            if (e.isSelf || e.isItem || e.NoBox())
+            if (e.isSelf || e.isItem || e.localOnly || e.NoBox())
                 continue;
             {
                 const double far = (entityReach >= 0.0 ? entityReach : reach) + 6.0;

@@ -609,10 +609,12 @@ namespace perlin {
         Touch(it->first, it->second);
     }
 
-    bool Level::RemoveChunk(int cx, int cz) {
+    bool Level::RemoveChunk(int cx, int cz) { return RemoveChunkIf(cx,cz,0); }
+
+    bool Level::RemoveChunkIf(int cx, int cz, uint64_t incarnation) {
         std::lock_guard lock(mutex);
         const auto found = chunks.find({cx, cz});
-        if (found == chunks.end())
+        if (found == chunks.end() || (incarnation && found->second.incarnation != incarnation))
             return false;
         LogBefore(found->first);
         if (found->second.lodOnly)
@@ -695,7 +697,7 @@ namespace perlin {
         return true;
     }
 
-    void Level::EnsureChunk(int cx, int cz, bool streaming, bool lodOnly) {
+    bool Level::EnsureChunk(int cx, int cz, bool streaming, bool lodOnly) {
         std::lock_guard lock(mutex);
         changeCounter++;
         if (chunks.find({cx, cz}) == chunks.end())
@@ -713,6 +715,7 @@ namespace perlin {
             it->second.readyAt = streaming ? 0 : it->second.firstSeen;
             Touch(it->first, it->second);
         }
+        return inserted;
     }
 
     void Level::MarkComplete(int cx, int cz) {

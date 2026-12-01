@@ -1,6 +1,8 @@
 #include "client/systems/replay/ReplayController.hpp"
+#include "client/systems/model/LocalActor.hpp"
 
 #include <chrono>
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -30,22 +32,54 @@ int main(int argc, char** argv) {
     cache.OnToClient(11, std::vector<uint8_t>(4, 1));
     cache.OnToClient(2, std::vector<uint8_t>{0, 0, 0, 3});
     cache.OnToClient(5, std::vector<uint8_t>{1});
-    cache.OnToClient(58, std::vector<uint8_t>{0, 0, 0, 1});
-    cache.OnToClient(58, std::vector<uint8_t>{2, 0, 0, 9});
-    cache.OnToClient(58, std::vector<uint8_t>{0, 0, 0, 5});
+    const std::vector<uint8_t> positiveChunk = {2, 6, 0, 5}; // (1, 3)
+    const std::vector<uint8_t> negativeChunk = {1, 5, 0, 9}; // (-1, -3)
+    cache.OnToClient(58, {2, 6, 0, 1});
+    cache.OnToClient(58, negativeChunk);
+    cache.OnToClient(58, positiveChunk);
     cache.OnToClient(13, std::vector<uint8_t>{2, 5, 1, 1});
     cache.OnToClient(13, std::vector<uint8_t>{4, 6, 1, 1});
     cache.OnToClient(14, std::vector<uint8_t>{2});
     std::vector<Record> snap = cache.Snapshot();
     CHECK(snap.size() == 5);
-    size_t chunkCount = 0, entityCount = 0;
+    std::vector<std::vector<uint8_t>> snapshotChunks;
+    size_t entityCount = 0;
     for (const Record& r : snap) {
-        chunkCount += r.id == 58;
+        if (r.id == 58)
+            snapshotChunks.push_back(r.body);
         entityCount += r.id == 13;
         CHECK(r.id != 5);
     }
-    CHECK(chunkCount == 2 && entityCount == 1);
+    CHECK((snapshotChunks == std::vector{negativeChunk, positiveChunk}));
+    CHECK(entityCount == 1);
 
+    {
+        StateCache dimensions;
+        const std::vector<uint8_t> otherDimension = {2, 6, 2, 5};
+        dimensions.OnToClient(2, {0, 0, 0, 3});
+        dimensions.OnToClient(58, positiveChunk);
+        dimensions.OnToClient(58, otherDimension);
+        const auto snapshot = dimensions.Snapshot();
+        CHECK(snapshot.size() == 3 && snapshot[1].body == positiveChunk &&
+              snapshot[2].body == otherDimension);
+    }
+
+    {
+        using namespace perlin::entity;
+        StateCache actors;
+        actors.OnToClient(11, {1,2,3,4});
+        actors.OnToClient(58, positiveChunk);
+        LocalActor a; a.type="test:actor"; a.variables["pose"]=0.5f;
+        actors.OnToClient(kLocalActorRecord, EncodeLocalActor(kLocalActorIdBase, false, a));
+        a.x=123; a.variant=2;
+        const auto updated=EncodeLocalActor(kLocalActorIdBase, false, a);
+        actors.OnToClient(kLocalActorRecord, updated);
+        auto state=actors.Snapshot();
+        CHECK(state.back().id == kLocalActorRecord && state.back().body == updated);
+        actors.OnToClient(kLocalActorRecord, EncodeLocalActor(kLocalActorIdBase, true));
+        state=actors.Snapshot();
+        CHECK(std::none_of(state.begin(),state.end(),[](const Record& r){return r.id == kLocalActorRecord;}));
+    }
     Metadata meta;
     meta.name = "selftest";
     meta.server = "127.0.0.1:19132";
@@ -89,15 +123,17 @@ int main(int argc, char** argv) {
 
     c.Seek(c.DurationMs() - 20);
     CHECK(c.NeedsRestart());
-    int afterSeek = 0, chunks = 0;
+    int afterSeek = 0;
+    std::vector<std::vector<uint8_t>> seekChunks;
     c.Advance(
         0,
         [&](const Record& r) {
             afterSeek++;
-            chunks += r.id == 58;
+            if (r.id == 58)
+                seekChunks.push_back(r.body);
         },
         0);
-    CHECK(chunks == 2);
+    CHECK((seekChunks == std::vector{negativeChunk, positiveChunk}));
     CHECK(afterSeek < injected + 20);
 
     c.AddPlaybackMarker("hello", 100);

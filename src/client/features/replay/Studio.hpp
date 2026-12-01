@@ -23,6 +23,7 @@
 #include "client/ui/ChatLog.hpp"
 #include "client/ui/Hud.hpp"
 
+#include "perlin/abi.hpp"
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -30,6 +31,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -66,6 +68,16 @@ namespace perlin::replay {
         Studio(const Studio&) = delete;
         Studio& operator=(const Studio&) = delete;
 
+        // All mutations are executed at a render-frame boundary, never inside a WASM callback.
+        uint64_t SubmitAutomation(const abi::ReplayActionData& request);
+        std::optional<abi::ReplayCommandInfo> AutomationResult(uint64_t ticket) const;
+        abi::ReplayStateInfo AutomationState() const;
+        abi::ReplayTimelineData AutomationTimeline() const;
+        void PumpAutomation();
+        void PublishAutomation();
+        bool StartAutomationExport(const ExportConfig& cfg, bool screenshot, std::string& error);
+        bool OpenAutomationReplay(const std::string& path, std::string& error);
+
         void ToggleRecording(bool start);
         void FinishRecording(const char* why);
         void StartPlayback(const std::string& path);
@@ -92,6 +104,16 @@ namespace perlin::replay {
     private:
         using Clock = std::chrono::steady_clock;
         using TimePoint = Clock::time_point;
+
+        abi::ReplayCommandInfo ExecuteAutomation(uint64_t ticket, const abi::ReplayActionData& request);
+        mutable std::mutex automationMutex;
+        uint64_t nextAutomationTicket = 1;
+        std::deque<std::pair<uint64_t, abi::ReplayActionData>> automationQueue;
+        std::map<uint64_t, abi::ReplayCommandInfo> automationResults;
+        abi::ReplayStateInfo automationState;
+        abi::ReplayTimelineData automationTimeline;
+        abi::ReplayExportState automationExportState = abi::ReplayExportState::Idle;
+        std::string lastRecordingPath, recordingError, lastExportError;
 
         void MakeSession();
         void MountPacks();
@@ -174,6 +196,7 @@ namespace perlin::replay {
             TimePoint lastScrubAt;
             double scrubMs = -1, flySpeed = 16.0, inMs = -1, outMs = -1;
             int speedIdx = 3;
+            double baseSpeed = 1.0;
             std::string signature, status;
             TimePoint openedAt, statusUntil;
             bool keyPrev[256] = {};

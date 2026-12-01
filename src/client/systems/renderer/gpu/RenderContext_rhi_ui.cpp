@@ -7,6 +7,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <type_traits>
+#include <utility>
 #include <iostream>
 #include "util/Log.hpp"
 
@@ -368,6 +370,38 @@ namespace perlin {
         return id;
     }
 
+    bool RenderContext_rhi::UiUpdateMesh(uint32_t id, const UiVertex* vertices, uint32_t vertexCount,
+                                          const uint32_t* indices, uint32_t indexCount) {
+        auto* mesh = initialized ? LookupUiMesh(id) : nullptr;
+        if (!mesh || mesh->transient || !mesh->cpuVertices || !mesh->cpuIndices || !vertices || !indices ||
+            mesh->vCount != vertexCount || mesh->iCount != indexCount) return false;
+        auto& page = uiPages[static_cast<size_t>(mesh->page)];
+        // Keep arena allocations stable. Only copy the first-through-last changed
+        // element; command-only edits cause no vertex or index upload at all.
+        const auto changed = [](const auto& old, const auto* next) {
+            using T = typename std::remove_cvref_t<decltype(old)>::value_type;
+            size_t lo = 0, hi = old.size();
+            if (std::memcmp(old.data(), next, old.size() * sizeof(T)) == 0) return std::pair{hi, hi};
+            while (lo < hi && std::memcmp(&old[lo], next + lo, sizeof(T)) == 0) ++lo;
+            while (hi > lo && std::memcmp(&old[hi - 1], next + hi - 1, sizeof(T)) == 0) --hi;
+            return std::pair{lo, hi};
+        };
+        const auto [v0, v1] = changed(*mesh->cpuVertices, vertices);
+        if (v0 < v1) {
+            gpu.WriteBuffer(page.vb, (uint64_t(mesh->vFirst) + v0) * sizeof(UiVertex), vertices + v0,
+                            (v1 - v0) * sizeof(UiVertex));
+            mesh->cpuVertices = std::make_shared<const std::vector<UiVertex>>(vertices, vertices + vertexCount);
+            SphereOf(vertices, vertexCount, mesh->bounds);
+        }
+        const auto [i0, i1] = changed(*mesh->cpuIndices, indices);
+        if (i0 < i1) {
+            gpu.WriteBuffer(page.ib, (uint64_t(mesh->iFirst) + i0) * sizeof(uint32_t), indices + i0,
+                            (i1 - i0) * sizeof(uint32_t));
+            mesh->cpuIndices = std::make_shared<const std::vector<uint32_t>>(indices, indices + indexCount);
+        }
+        return true;
+    }
+
     void RenderContext_rhi::UiDestroyMesh(uint32_t id) {
         if (LookupUiMesh(id))
             ReleaseUiMeshSlot((id & kUiMeshSlotMask) - 1);
@@ -493,7 +527,11 @@ namespace perlin {
         if (!found)
             return;
         UiMeshGpu& mesh = *found;
-        const uint32_t count = mesh.iCount;
+        const bool ranged = draw.indexCount != 0;
+        if (ranged && (layer != UiLayer::Gui && layer != UiLayer::Top)) return;
+        const uint32_t first = ranged ? draw.firstIndex : 0;
+        const uint32_t count = ranged ? draw.indexCount : mesh.iCount;
+        if (first > mesh.iCount || count > mesh.iCount - first || !count) return;
 
         const TexRec* texture = draw.texture != 0 ? LookupUiTexture(draw.texture) : nullptr;
         const TexRec* glintRec = draw.glintTexture != 0 ? LookupUiTexture(draw.glintTexture) : nullptr;
@@ -549,7 +587,7 @@ namespace perlin {
             ss.layout = gpu::VertexLayout::Ui;
             ss.cull = conduit::cull_mode::none;
             ss.mask = conduit::color_mask::all;
-            Submit(View::ShadowEntity, ss, vertices, &indices, conduit::index_type::u32, 0, count);
+            Submit(View::ShadowEntity, ss, vertices, &indices, conduit::index_type::u32, first, count);
             SetMatrix(mvp);
         }
         if (draw.shadowOnly)
@@ -639,7 +677,7 @@ namespace perlin {
 
         if (!Instanced(program)) {
             SetTransform(modelMatrix);
-            Submit(view, state, vertices, &indices, conduit::index_type::u32, 0, count, scissor);
+            Submit(view, state, vertices, &indices, conduit::index_type::u32, first, count, scissor);
             return;
         }
         state.layout = gpu::VertexLayout::UiInstanced;
@@ -676,7 +714,7 @@ namespace perlin {
         std::memcpy(slot.data, &inst, sizeof(inst));
         DrawCall dc;
         if (Prepare(view, state, dc)) {
-            Push(view, dc, vertices, &indices, conduit::index_type::u32, 0, count, scissor);
+            Push(view, dc, vertices, &indices, conduit::index_type::u32, first, count, scissor);
             DrawCall& queued = views[static_cast<size_t>(view)].draws.back();
             queued.instances = slot.buffer;
             queued.instanceOffset = slot.offset;

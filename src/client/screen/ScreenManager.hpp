@@ -2,6 +2,7 @@
 #include "client/screen/Screen.hpp"
 
 #include <initializer_list>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
@@ -33,7 +34,7 @@ namespace perlin::screen {
         bool AnyCoveringOpen() const;
         Screen* Find(Id id) const;
 
-        void Update(Frame& frame);
+        void Update(Frame& frame, const std::function<bool(Id)>& replace = {});
         std::optional<Id> FrameOwner() const { return owner; }
         bool TookFrame(Id id) const { return owner == id; }
 

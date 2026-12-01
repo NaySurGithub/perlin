@@ -97,6 +97,7 @@ namespace perlin {
         const int8_t* vertexLight = nullptr;
         enum class PackKind : uint8_t { Auto, Clouds, Lightning, BeaconBeam, Line, Glowing, BlockText };
         PackKind packKind = PackKind::Auto;
+        uint32_t firstIndex = 0, indexCount = 0; // GUI/Top: zero count means entire mesh
     };
 
     struct FrameParams {
@@ -124,6 +125,8 @@ namespace perlin {
         int cameraMedium = 0;
         float waterSurfaceAbove = 0.0f;
         float menuBlur = 0.0f;
+        struct ModPost { bool enabled=false; float brightness=0,contrast=1,saturation=1,gamma=1;
+            float tint[3]={0,0,0}; float tintStrength=0,vignette=0,vignetteRadius=.75f,blur=0,grayscale=0,invert=0; } modPost;
         float renderScale = 1.0f;
         int upscaler = 0;
         float view[16];
@@ -190,6 +193,7 @@ namespace perlin {
         virtual void ClearJavaShaderPack() {}
         virtual bool JavaShaderPackActive() const { return false; }
         virtual bool JavaPackDrawing() const { return false; }
+        virtual bool SupportsModPostEffect() const { return false; }
         struct JavaPackLoad {
             bool active = false;
             int done = 0, total = 0;
@@ -257,6 +261,7 @@ namespace perlin {
                                            const uint32_t* indices, uint32_t indexCount) {
             return UiCreateMesh(vertices, vertexCount, indices, indexCount);
         }
+        virtual bool UiUpdateMesh(uint32_t, const UiVertex*, uint32_t, const uint32_t*, uint32_t) { return false; }
         virtual void UiDestroyMesh(uint32_t mesh) = 0;
         virtual uint32_t UiCreateSkin(const SkinVertex* vertices, uint32_t vertexCount) {
             (void)vertices;

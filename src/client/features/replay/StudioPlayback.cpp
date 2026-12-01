@@ -209,7 +209,7 @@ namespace perlin::replay {
                        ? std::max(0.0, exportJob.targetMs - replayCtl.TimeMs())
                        : 0.0;
         else if (!timeline.speed.empty())
-            replayCtl.SetSpeed(kSpeeds[replayUi.speedIdx] * timeline.SpeedAt(replayCtl.TimeMs()));
+            replayCtl.SetSpeed(replayUi.baseSpeed * timeline.SpeedAt(replayCtl.TimeMs()));
         const double worldFrom = replayWorldFromMs;
         replayCtl.SetClientSink([s](const replay::Record& r) {
             if (r.id == 144 || r.id == 36 || r.id == 44 || r.id == 31)
@@ -379,7 +379,7 @@ namespace perlin::replay {
         };
         const auto setSpeed = [&](int idx) {
             replayUi.speedIdx = std::clamp(idx, 0, kSpeedCount - 1);
-            replayCtl.SetSpeed(kSpeeds[replayUi.speedIdx]);
+            replayCtl.SetSpeed(replayUi.baseSpeed = kSpeeds[replayUi.speedIdx]);
             char speedText[32];
             std::snprintf(speedText, sizeof speedText, "Speed %gx", kSpeeds[replayUi.speedIdx]);
             SetStatus(speedText);
@@ -566,8 +566,12 @@ namespace perlin::replay {
 
     void Studio::ToggleRecording(bool start) {
         if (start) {
-            if (!session || replayCtl.Recording())
+            if (!session || session->IsReplay() || session->GetState() != BedrockSession::State::InGame || replayCtl.Recording()) {
+                recordingError = "A live in-game session is required, and must not already be recording";
                 return;
+            }
+            recordingError.clear();
+            lastRecordingPath.clear();
             replay::ReplayController::LiveInfo info;
             info.server = session->ServerAddress();
             info.gameVersion = session->GameVersion();
@@ -585,6 +589,7 @@ namespace perlin::replay {
                                 hudTicks);
                 Log("replay", "recording started");
             } else {
+                recordingError = error.empty() ? "Could not start recording" : error;
                 chat.AddMessage("\xC2\xA7"
                                 "cCould not start the replay: " +
                                     error,
@@ -602,6 +607,8 @@ namespace perlin::replay {
         const uint32_t ms = replayCtl.RecordingMs();
         std::string path, error;
         if (replayCtl.StopRecording(path, error)) {
+            lastRecordingPath = path;
+            recordingError.clear();
             Log("replay", "saved {} ({}s) because {}", path, ms / 1000, why);
             chat.AddMessage("\xC2\xA7"
                             "aReplay saved: " +
@@ -609,6 +616,7 @@ namespace perlin::replay {
                                 std::to_string(ms / 1000) + "s)",
                             hudTicks);
         } else {
+            recordingError = error.empty() ? "Could not save recording" : error;
             Log("replay", "save failed: {}", error);
             chat.AddMessage("\xC2\xA7"
                             "cReplay could not be saved: " +
