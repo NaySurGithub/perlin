@@ -3295,14 +3295,26 @@ namespace perlin::gpu {
         const glm::mat4 m = glm::make_mat4(model);
         const glm::mat3 nm = glm::mat3(m);
 
+        enum class NormalMode { Reversed, Winding, Centre };
+        static const NormalMode normalMode = [] {
+            const char* setting = std::getenv("PERLIN_PACK_NORMALS");
+            if (setting && std::strcmp(setting, "centre") == 0)
+                return NormalMode::Centre;
+            if (setting && std::strcmp(setting, "winding") == 0)
+                return NormalMode::Winding;
+            return NormalMode::Reversed;
+        }();
+        const bool useCentre = !faceToward && normalMode == NormalMode::Centre;
+
         static thread_local std::vector<glm::vec3> world;
         world.resize(vertexCount);
         glm::vec3 centre(0.0f);
         for (size_t i = 0; i < vertexCount; i++) {
             world[i] = glm::vec3(m * glm::vec4(v[i].x, v[i].y, v[i].z, 1.0f));
-            centre += world[i];
+            if (useCentre)
+                centre += world[i];
         }
-        if (vertexCount)
+        if (useCentre && vertexCount)
             centre /= static_cast<float>(vertexCount);
         const size_t tris = indexCount / 3;
         out.resize(tris * 3 * kPackVertexBytes);
@@ -3325,7 +3337,9 @@ namespace perlin::gpu {
             if (faceToward) {
                 if (glm::dot(n, glm::vec3(faceToward[0], faceToward[1], faceToward[2]) - p[0]) < 0.0f)
                     n = -n;
-            } else if (glm::dot(n, (p[0] + p[1] + p[2]) / 3.0f - centre) < 0.0f) {
+            } else if (normalMode == NormalMode::Reversed ||
+                       (useCentre && glm::dot(n, (p[0] + p[1] + p[2]) / 3.0f - centre) < 0.0f)) {
+                // The mesh builder emits outward-facing triangles with clockwise winding.
                 n = -n;
             }
             const glm::vec2 uv0(tv[0]->u, tv[0]->v), uv1(tv[1]->u, tv[1]->v), uv2(tv[2]->u, tv[2]->v);

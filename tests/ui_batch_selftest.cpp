@@ -1,5 +1,6 @@
 #include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
+#include "client/systems/renderer/gpu/JavaPack.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
@@ -12,7 +13,34 @@
 
 using namespace perlin;
 
+static bool PackNormalWinding() {
+    const UiVertex triangle[] = {{0, 0, 0, 0xFFFFFFFFu, 0, 0}, {1, 0, 0, 0xFFFFFFFFu, 1, 0},
+                                 {0, 1, 0, 0xFFFFFFFFu, 0, 1}};
+    const uint32_t indices[] = {0, 1, 2};
+    const glm::mat4 identity(1.0f);
+    const auto normalZ = [&](const float* faceToward) {
+        std::vector<uint8_t> packed;
+        gpu::JavaPack::BuildVertices(triangle, 3, indices, 3, glm::value_ptr(identity), 0, 15, packed,
+                                     nullptr, faceToward);
+        uint16_t z = 0;
+        if (packed.size() >= gpu::kPackVertexBytes)
+            std::memcpy(&z, packed.data() + gpu::kNormal + 2 * sizeof(z), sizeof(z));
+        return z;
+    };
+    constexpr uint16_t positiveOne = 0x3c00, negativeOne = 0xbc00;
+    const char* setting = std::getenv("PERLIN_PACK_NORMALS");
+    const bool usesOriginalWinding =
+        setting && (std::strcmp(setting, "centre") == 0 || std::strcmp(setting, "winding") == 0);
+    const float inFront[] = {0, 0, 1};
+    return normalZ(nullptr) == (usesOriginalWinding ? positiveOne : negativeOne) &&
+           normalZ(inFront) == positiveOne;
+}
+
 int main(int argc, char** argv) {
+    if (!PackNormalWinding()) {
+        std::puts("FAIL shader pack normals follow the selected winding and explicit facing target");
+        return 1;
+    }
     if (argc < 2)
         return 2;
     std::ifstream in(argv[1], std::ios::binary);
