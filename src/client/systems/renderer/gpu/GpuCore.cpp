@@ -1,6 +1,8 @@
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "util/GraphicsDebugger.hpp"
 #include "util/FrameIdSet.hpp"
+#include "client/systems/renderer/gpu/SubmissionPlanning.hpp"
+#include <filesystem>
 
 #include "util/Log.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
@@ -177,7 +179,23 @@ namespace perlin::gpu {
         dop.state_validation = s.validation;
         dop.frames_in_flight = std::max(1u, s.framesInFlight);
         dop.hooks = s.hooks;
-        dop.pipeline_cache_data = s.pipelineCache;
+        // The adapter identity must come from this instance, not the earlier probe.
+        std::vector<uint8_t> persisted;
+        pipelineCacheKey = "perlin-pipeline-v2/" + std::to_string(submission::Digest(shaderPack));
+        savedCacheDigest = 0;
+        savedCacheSize = 0;
+        if (!s.pipelineCachePath.empty() && s.adapterIndex < instance->adapters().size() && !gfxdebug::Attached()) {
+            persisted = conduit::load_pipeline_cache(s.pipelineCachePath, instance->adapters()[s.adapterIndex],
+                                                      pipelineCacheKey);
+            savedCacheSize = persisted.size();
+            savedCacheDigest = submission::Digest(persisted);
+        }
+        dop.pipeline_cache_data = persisted.empty() ? s.pipelineCache : std::span<const uint8_t>(persisted);
+#ifndef __EMSCRIPTEN__
+        dop.cache_gles_program_binaries = !s.pipelineCachePath.empty() && !gfxdebug::Attached();
+#endif
+        // Runtime shader packs can use draw IDs, so do not enable global driver-side merging.
+        dop.merge_adjacent_indirect_draws = false;
         dop.async_pipelines = s.asyncPipelines && !s.offscreen && !gfxdebug::Attached();
         dop.allow_async_compute = s.allowAsyncCompute;
         ApplyPipelineWorkers(dop, s.pipelineThreads);
@@ -186,6 +204,19 @@ namespace perlin::gpu {
         if (!device)
             return fail("could not create a " + std::string(api_name(s.api)) + " device");
         settings.framesInFlight = dop.frames_in_flight;
+        // Cache bytes are borrowed only during create_device.
+        settings.pipelineCache = {};
+        const auto& caps = device->caps();
+        settings.asyncFreshUploads = s.asyncFreshUploads && !s.validation &&
+            caps.features.dedicated_copy_queue && caps.features.gpu_queue_waits &&
+            (s.api == api::vulkan || s.api == api::d3d12 || s.api == api::none);
+        settings.parallelUploads = s.parallelUploads && settings.asyncFreshUploads;
+        if (settings.asyncFreshUploads) {
+            transferFence = device->create_fence();
+            settings.asyncFreshUploads = static_cast<bool>(transferFence);
+            transferSlots.resize(settings.framesInFlight);
+            settings.parallelUploads &= settings.asyncFreshUploads;
+        }
 
         packBytes.assign(shaderPack.begin(), shaderPack.end());
         std::string packError;
@@ -287,10 +318,38 @@ namespace perlin::gpu {
         return true;
     }
 
+    void Gpu::SavePipelineCache() {
+        if (!device || settings.pipelineCachePath.empty() || !device->caps().features.pipeline_cache_blob ||
+            gfxdebug::Attached())
+            return;
+        const auto blob = device->serialize_pipeline_cache();
+        if (blob.empty())
+            return;
+        const uint64_t digest = submission::Digest(blob);
+        if (savedCacheSize == blob.size() && savedCacheDigest == digest)
+            return;
+        std::error_code ec;
+        const auto parent = std::filesystem::path(settings.pipelineCachePath).parent_path();
+        if (!parent.empty())
+            std::filesystem::create_directories(parent, ec);
+        if (conduit::save_pipeline_cache_blob(settings.pipelineCachePath, device->caps().adapter, pipelineCacheKey, blob)) {
+            savedCacheSize = blob.size();
+            savedCacheDigest = digest;
+        }
+    }
+
     void Gpu::Shutdown() {
         if (!device)
             return;
         device->wait_idle();
+        uploadRecorder.reset();
+        for (auto& slot : transferSlots)
+            if (slot.buffer) device->destroy(slot.buffer);
+        transferSlots.clear();
+        if (transferFence) device->destroy(transferFence);
+        transferFence = {};
+        transferValue = 0;
+        freshBuffers.clear();
         ClearPipelines();
         for (auto& [set, group] : textureGroups)
             device->destroy(group);
@@ -331,6 +390,7 @@ namespace perlin::gpu {
         pendingBytes.clear();
         bufferWrites.clear();
         imageWrites.clear();
+        frameOpen = false;
     }
 
     bool Gpu::BuildLayouts() {
@@ -616,6 +676,7 @@ namespace perlin::gpu {
             device->destroy(g);
         retiredGroups.clear();
         const uint32_t slot = FrameSlot();
+        if (slot < transferSlots.size()) transferSlots[slot].used = 0;
         auto& chunks = rings[slot];
         auto& groups = ringGroups[slot];
         constexpr uint32_t kIdleCycles = 240;
@@ -817,7 +878,13 @@ namespace perlin::gpu {
         return group;
     }
 
+    void Gpu::MarkFreshBuffer(buffer_handle buffer) {
+        if (settings.asyncFreshUploads && buffer && !bufferStates.contains(buffer.value))
+            freshBuffers.insert(buffer.value);
+    }
+
     void Gpu::ForgetBuffer(buffer_handle buffer) {
+        freshBuffers.erase(buffer.value);
         bufferStates.erase(buffer.value);
         std::erase_if(bufferWrites, [&](const BufferWrite& w) { return w.buffer == buffer; });
     }
@@ -865,7 +932,10 @@ namespace perlin::gpu {
     void* Gpu::StageBuffer(buffer_handle buffer, state resting, uint64_t byteOffset, uint64_t bytes) {
         if (!bytes || !buffer)
             return nullptr;
-        if (frameOpen && bytes >= (16u << 10) && FrameSlot() < rings.size()) {
+        // Keep fresh copy-queue uploads in ordinary CPU memory. Reading mapped
+        // write-combined graphics upload memory back on the CPU can be very slow.
+        if (frameOpen && bytes >= (16u << 10) && FrameSlot() < rings.size() &&
+            !freshBuffers.contains(buffer.value)) {
             const RingSlice slice = Ring(bytes, std::max<uint64_t>(256, Caps().limits.copy_offset_alignment));
             if (slice.data) {
                 bufferWrites.push_back({buffer, resting, byteOffset, bytes, slice.offset, slice.buffer});
@@ -885,6 +955,7 @@ namespace perlin::gpu {
         bd.memory = memory_class::gpu_only;
         bd.name = name;
         const buffer_handle h = device->create_buffer(bd);
+        MarkFreshBuffer(h);
         WriteBuffer(h, has(usage, buffer_usage::index) ? state::index_buffer : state::vertex_buffer, 0, data,
                     bytes);
         return h;
@@ -933,7 +1004,196 @@ namespace perlin::gpu {
         textureStates[texture.value] = to;
     }
 
+    void Gpu::TransitionBatch(command_list& list, std::span<const TextureTransition> transitions) {
+        std::array<texture_barrier, 64> barriers{};
+        size_t count = 0;
+        const auto flush = [&] {
+            if (count) list.barrier(std::span<const texture_barrier>(barriers.data(), count), {});
+            count = 0;
+        };
+        for (const auto& t : transitions) {
+            if (!t.texture) continue;
+            const auto it = textureStates.try_emplace(t.texture.value, state::undefined).first;
+            const state from = it->second;
+            if (from == t.to) continue;
+            if (count == barriers.size() || std::any_of(barriers.begin(), barriers.begin() + count,
+                [&](const texture_barrier& b) { return b.texture == t.texture; })) flush();
+            texture_barrier b{};
+            b.texture = t.texture; b.before = from; b.after = t.to;
+            barriers[count++] = b;
+            it->second = t.to;
+        }
+        flush();
+    }
+
+    // Exclusive staging storage is separate from the graphics ring: queue ownership
+    // never changes for a mapped upload buffer used by both graphics and copy.
+    // Only explicitly marked, never-used destinations may enter this path.
+    void Gpu::FlushFreshUploads(command_list& list) {
+        if (!frameOpen || freshBuffers.empty() || !transferFence || list.queue() != queue_type::graphics ||
+            FrameSlot() >= transferSlots.size() || transferValue == UINT64_MAX)
+            return;
+        constexpr uint64_t kMinBytes = 256ull << 10, kMaxBytes = 64ull << 20;
+        const uint64_t limit = std::min(kMaxBytes, Caps().limits.max_buffer_size);
+        auto& slot = transferSlots[FrameSlot()];
+        struct Copy {
+            const BufferWrite* write;
+            const uint8_t* data;
+            uint64_t source;
+        };
+        struct Group {
+            buffer_barrier before, after;
+            size_t first, end;
+        };
+        static thread_local std::vector<const BufferWrite*> order;
+        static thread_local std::vector<Copy> copies;
+        static thread_local std::vector<Group> groups;
+        order.clear(); copies.clear(); groups.clear();
+        for (const auto& w : bufferWrites)
+            if (freshBuffers.contains(w.buffer.value)) order.push_back(&w);
+        std::sort(order.begin(), order.end(), [](const auto* a, const auto* b) {
+            return a->buffer.value < b->buffer.value || (a->buffer == b->buffer && a->offset < b->offset);
+        });
+        const auto& chunks = rings[FrameSlot()];
+        uint64_t bytes = 0;
+        for (size_t first = 0; first < order.size();) {
+            size_t end = first + 1;
+            const auto& w0 = *order[first];
+            while (end < order.size() && order[end]->buffer == w0.buffer) ++end;
+            const buffer_desc* desc = device->get_desc(w0.buffer);
+            const size_t beginCopies = copies.size();
+            const uint64_t beginBytes = bytes;
+            bool valid = desc && desc->memory == memory_class::gpu_only && !desc->cross_queue &&
+                has(desc->usage, buffer_usage::copy_dst) && !bufferStates.contains(w0.buffer.value) &&
+                (w0.state == state::vertex_buffer || w0.state == state::index_buffer);
+            uint64_t previousEnd = 0;
+            for (size_t i = first; valid && i < end; ++i) {
+                const auto& w = *order[i];
+                if (!w.bytes || ((w.bytes | w.offset) & 3) || w.state != w0.state ||
+                    w.offset < previousEnd || w.offset > desc->size || w.bytes > desc->size - w.offset ||
+                    bytes > limit || w.bytes > limit - bytes) { valid = false; break; }
+                const uint8_t* data = nullptr;
+                if (w.staged) {
+                    const auto ring = std::find_if(chunks.begin(), chunks.end(), [&](const RingChunk& r) {
+                        return r.buffer == w.staged;
+                    });
+                    if (ring != chunks.end() && ring->data && w.source <= ring->used && w.bytes <= ring->used - w.source)
+                        data = ring->data + w.source;
+                } else if (w.source <= pendingBytes.size() && w.bytes <= pendingBytes.size() - w.source) {
+                    data = reinterpret_cast<const uint8_t*>(pendingBytes.data()) + w.source;
+                }
+                if (!data) { valid = false; break; }
+                copies.push_back({&w, data, bytes});
+                bytes += w.bytes;
+                previousEnd = w.offset + w.bytes;
+            }
+            if (valid) {
+                groups.push_back({{w0.buffer, state::undefined, state::copy_dst, queue_type::copy, queue_type::copy},
+                                  {w0.buffer, state::copy_dst, w0.state, queue_type::copy, queue_type::graphics},
+                                  beginCopies, copies.size()});
+            } else {
+                copies.resize(beginCopies);
+                bytes = beginBytes;
+            }
+            first = end;
+        }
+        if (bytes < kMinBytes || slot.used > limit || bytes > limit - slot.used) return;
+        const uint64_t needed = slot.used + bytes;
+        if (needed > slot.size) {
+            // A previous submission may still be reading this slot. Never replace it mid-frame.
+            if (slot.used) return;
+            buffer_desc bd;
+            bd.size = std::min(limit, std::max<uint64_t>(2ull << 20, AlignUp(needed, 1ull << 20)));
+            bd.usage = buffer_usage::copy_src;
+            bd.memory = memory_class::upload;
+            bd.name = "exclusive copy queue staging";
+            const auto h = device->create_buffer(bd);
+            if (!h) return;
+            uint8_t* data = device->map(h);
+            if (!data) { device->destroy(h); return; }
+            if (slot.buffer) device->destroy(slot.buffer);
+            slot = {h, data, bd.size, 0};
+        }
+        // Reserve acquisition before submission: allocation failure cannot leave resources owned by copy.
+        auto* acquire = device->acquire_command_list(queue_type::graphics);
+        if (!acquire) return;
+        for (auto& c : copies) {
+            c.source += slot.used;
+            std::memcpy(slot.data + c.source, c.data, c.write->bytes);
+        }
+        device->flush(slot.buffer, slot.used, bytes);
+        static thread_local std::vector<buffer_barrier> before, after;
+        before.clear(); after.clear();
+        for (const auto& g : groups) { before.push_back(g.before); after.push_back(g.after); }
+        struct Task {
+            const Group* group;
+            const Copy* copies;
+            buffer_handle source;
+        };
+        const auto recordGroup = [](command_list& cmd, void* context) noexcept {
+            const auto& task = *static_cast<const Task*>(context);
+            const auto& g = *task.group;
+            cmd.barrier(g.before);
+            submission::CopyRange merged{};
+            const auto emit = [&] {
+                if (merged.bytes) cmd.copy_buffer(merged.dst, merged.dstOffset, merged.src, merged.srcOffset, merged.bytes);
+            };
+            for (size_t i = g.first; i < g.end; ++i) {
+                const auto& c = task.copies[i];
+                const submission::CopyRange next{c.write->buffer, task.source, c.write->offset, c.source, c.write->bytes};
+                if (!submission::MergeCopy(merged, next)) { emit(); merged = next; }
+            }
+            emit();
+            cmd.barrier(g.after);
+        };
+        std::span<command_list* const> lists;
+        command_list* serial = nullptr;
+        // DX12 tracks resource states at recording time. Keep that path serial.
+        // Vulkan lists touch disjoint destinations and only read the shared staging allocation.
+        if (settings.parallelUploads && Api() == api::vulkan && groups.size() >= 4 && copies.size() >= 32) {
+            if (!uploadRecorder) uploadRecorder = std::make_unique<parallel_recorder>(4);
+            static thread_local std::vector<Task> tasks;
+            static thread_local std::vector<recording_job> jobs;
+            tasks.resize(groups.size()); jobs.resize(groups.size());
+            for (size_t i = 0; i < groups.size(); ++i) {
+                tasks[i] = {&groups[i], copies.data(), slot.buffer};
+                jobs[i] = {recordGroup, &tasks[i]};
+            }
+            lists = uploadRecorder->record(*device, queue_type::copy, jobs, true);
+            if (std::ranges::any_of(lists, [](auto* cmd) { return cmd == nullptr; })) lists = {};
+        }
+        if (lists.empty()) {
+            serial = device->acquire_command_list(queue_type::copy);
+            if (!serial) return;
+            serial->barrier({}, before);
+            submission::CopyRange merged{};
+            const auto emit = [&] {
+                if (merged.bytes) serial->copy_buffer(merged.dst, merged.dstOffset, merged.src, merged.srcOffset, merged.bytes);
+            };
+            for (const auto& c : copies) {
+                const submission::CopyRange next{c.write->buffer, slot.buffer, c.write->offset, c.source, c.write->bytes};
+                if (!submission::MergeCopy(merged, next)) { emit(); merged = next; }
+            }
+            emit();
+            serial->barrier({}, after);
+            lists = std::span<command_list* const>(&serial, 1);
+        }
+        acquire->barrier({}, after);
+        const fence_op completion{transferFence, ++transferValue};
+        device->submit(queue_type::copy, submit_desc{lists, {}, std::span(&completion, 1)});
+        device->submit(queue_type::graphics, submit_desc{std::span<command_list* const>(&acquire, 1), std::span(&completion, 1), {}});
+        slot.used = needed;
+        for (const auto& g : groups) bufferStates[g.after.buffer.value] = g.after.after;
+        std::erase_if(bufferWrites, [&](const BufferWrite& w) {
+            const auto it = std::lower_bound(groups.begin(), groups.end(), w.buffer.value,
+                [](const Group& g, uint32_t id) { return g.after.buffer.value < id; });
+            return it != groups.end() && it->after.buffer == w.buffer;
+        });
+    }
+
     void Gpu::Flush(command_list& list) {
+        FlushFreshUploads(list);
+        freshBuffers.clear(); // A resource can only be fresh before its first flush/use.
         if (bufferWrites.empty() && imageWrites.empty()) {
             pendingBytes.clear();
             return;
@@ -977,15 +1237,13 @@ namespace perlin::gpu {
             std::memcpy(b.slice.data, &pendingBytes[b.begin], b.end - b.begin);
         }
         const auto stagingFor = [&](uint64_t source, conduit::buffer_handle& buffer, uint64_t& offset) {
-            for (const Batch& b : batches)
-                if (source >= b.begin && source < b.end) {
-                    if (!b.slice.data)
-                        return false;
-                    buffer = b.slice.buffer;
-                    offset = b.slice.offset + (source - b.begin);
-                    return true;
-                }
-            return false;
+            const size_t index = submission::FindStagingBatch(std::span<const Batch>(batches), source);
+            if (index == batches.size() || !batches[index].slice.data)
+                return false;
+            const Batch& b = batches[index];
+            buffer = b.slice.buffer;
+            offset = b.slice.offset + (source - b.begin);
+            return true;
         };
         if (lost) {
             bufferWrites.erase(std::remove_if(bufferWrites.begin(), bufferWrites.end(),
@@ -1046,16 +1304,25 @@ namespace perlin::gpu {
             texToUse.push_back(b);
         }
         list.barrier(texToCopy, toCopy);
+        // Coalesce adjacent source AND destination ranges without changing write order.
+        submission::CopyRange pending{};
+        const auto emit = [&] {
+            if (pending.bytes)
+                list.copy_buffer(pending.dst, pending.dstOffset, pending.src, pending.srcOffset, pending.bytes);
+            pending = {};
+        };
         for (const BufferWrite& w : bufferWrites) {
-            if (w.staged) {
-                list.copy_buffer(w.buffer, w.offset, w.staged, w.source, w.bytes);
+            conduit::buffer_handle from = w.staged;
+            uint64_t at = w.source;
+            if (!from && !stagingFor(w.source, from, at))
                 continue;
+            const submission::CopyRange next{w.buffer, from, w.offset, at, w.bytes};
+            if (!submission::MergeCopy(pending, next)) {
+                emit();
+                pending = next;
             }
-            conduit::buffer_handle from;
-            uint64_t at = 0;
-            if (stagingFor(w.source, from, at))
-                list.copy_buffer(w.buffer, w.offset, from, at, w.bytes);
         }
+        emit();
         for (const ImageWrite& w : imageWrites) {
             conduit::buffer_handle from;
             uint64_t at = 0;

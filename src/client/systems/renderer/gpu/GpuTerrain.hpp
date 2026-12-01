@@ -176,7 +176,7 @@ namespace perlin::gpu {
         std::unordered_map<Key, Entry, KeyHash> entries;
         std::vector<uint32_t> caveFree;
         uint32_t caveHigh = 0;
-        std::vector<uint32_t> caveBits;
+        std::vector<uint32_t> caveBits, caveUploaded;
         uint64_t caveBuilt = ~0ull;
         bool resync = true;
         std::vector<std::pair<uint32_t, uint32_t>> dirtyRanges;

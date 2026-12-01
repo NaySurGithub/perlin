@@ -1,5 +1,6 @@
 #include "world/level/chunk/ViewDistance.hpp"
 #include "client/systems/renderer/gpu/GpuTerrain.hpp"
+#include "client/systems/renderer/gpu/SubmissionPlanning.hpp"
 
 #include "util/Env.hpp"
 
@@ -205,7 +206,7 @@ namespace perlin::gpu {
         gpu = &g;
         meshes = &store;
         const conduit::device_features& f = g.Caps().features;
-        if (!f.multi_draw_indirect || !f.draw_indirect_count)
+        if (!f.multi_draw_indirect || !f.draw_indirect_count || !f.compute_dispatch || !f.indexed_indirect)
             return false;
         if (!CreatePipelines())
             return false;
@@ -331,6 +332,7 @@ namespace perlin::gpu {
             return false;
         caveCapacity = size;
         caveBits.resize(size, ~0u);
+        caveUploaded.clear();
         caveBuilt = ~0ull;
         groupsDirty = true;
         return true;
@@ -348,7 +350,7 @@ namespace perlin::gpu {
             lw = std::max(1u, (lw + 1) / 2);
             lh = std::max(1u, (lh + 1) / 2);
         }
-        if (total > hizFloats) {
+        if (!hiz || total > hizFloats) {
             Drop(*gpu, hiz);
             hiz = MakeBuffer(*gpu, uint64_t{total} * 4, conduit::buffer_usage::storage, 4, "depth pyramid");
             if (!hiz)
@@ -364,8 +366,10 @@ namespace perlin::gpu {
 
     void GpuTerrain::RebuildGroups() {
         conduit::device& dev = gpu->Dev();
-        if (!hiz && !EnsureHiz(2, 2))
+        if (!hiz && !EnsureHiz(2, 2)) {
+            for (auto& group : groups) { dev.destroy(group); group = {}; }
             return;
+        }
         for (size_t i = 0; i < groups.size(); i++) {
             dev.destroy(groups[i]);
             const conduit::bind_group_entry entries[] = {
@@ -487,8 +491,7 @@ namespace perlin::gpu {
             } else {
                 caveSlot = caveHigh++;
             }
-            if (!EnsureCaveCapacity(caveHigh))
-                return;
+            if (!EnsureCaveCapacity(caveHigh)) { ready = false; return; }
             caveBuilt = ~0ull;
         }
         BuildRecords(g, key.lod, caveSlot, built);
@@ -497,15 +500,13 @@ namespace perlin::gpu {
         e.size = static_cast<uint32_t>(built.size());
         if (e.size) {
             e.start = AllocBlock(e.size);
-            if (!EnsureRecordCapacity(highWater))
-                return;
+            if (!EnsureRecordCapacity(highWater)) { ready = false; return; }
             const uint32_t buckets = static_cast<uint32_t>(meshes->Pages() * kLayers.size());
-            EnsureBuckets(buckets);
+            if (!EnsureBuckets(buckets)) { ready = false; return; }
             for (uint32_t i = 0; i < e.size; i++) {
                 mirror[e.start + i] = built[i];
                 const uint32_t b = built[i].bucket;
-                if (b >= bucketNeed.size())
-                    EnsureBuckets(b + 1);
+                if (b >= bucketNeed.size() && !EnsureBuckets(b + 1)) { ready = false; return; }
                 bucketNeed[b] += MaxRuns(built[i]);
                 if (bucketNeed[b] > bucketCap[b])
                     layoutDirty = true;
@@ -532,10 +533,14 @@ namespace perlin::gpu {
         if (highWater)
             dirtyRanges.push_back({0, highWater});
         highWater = 0;
-        for (const auto& [key, g] : meshes->ChunkMap())
+        for (const auto& [key, g] : meshes->ChunkMap()) {
             Place({key, false}, g);
-        for (const auto& [key, g] : meshes->LodMap())
+            if (!ready) return;
+        }
+        for (const auto& [key, g] : meshes->LodMap()) {
             Place({key, true}, g);
+            if (!ready) return;
+        }
         caveBuilt = ~0ull;
         layoutDirty = true;
         const std::vector<uint32_t> zeros(recordCapacity, 0u);
@@ -553,9 +558,11 @@ namespace perlin::gpu {
         }
         if (changes.empty())
             return;
-        std::unordered_set<Key, KeyHash> seen;
+        static thread_local std::unordered_set<Key, KeyHash> seen;
+        seen.clear();
         seen.reserve(changes.size());
-        std::vector<uint32_t> fresh;
+        static thread_local std::vector<std::pair<uint32_t, uint32_t>> fresh;
+        fresh.clear();
         for (const ChunkMeshStore::Change& c : changes) {
             const Key key{c.key, c.lod};
             if (!seen.insert(key).second)
@@ -567,9 +574,9 @@ namespace perlin::gpu {
                 continue;
             Place(key, it->second);
             const auto placed = entries.find(key);
+            if (!ready) { changes.clear(); return; }
             if (placed != entries.end() && placed->second.size)
-                for (uint32_t i = 0; i < placed->second.size; i++)
-                    fresh.push_back(placed->second.start + i);
+                fresh.emplace_back(placed->second.start, placed->second.start + placed->second.size);
         }
         changes.clear();
         if (!fresh.empty()) {
@@ -577,32 +584,36 @@ namespace perlin::gpu {
             static const uint32_t zero[256] = {};
             size_t i = 0;
             while (i < fresh.size()) {
-                size_t j = i + 1;
-                while (j < fresh.size() && fresh[j] == fresh[j - 1] + 1 && j - i < 256)
-                    j++;
-                gpu->WriteBuffer(visibility, conduit::state::shader_write, uint64_t{fresh[i]} * 4, zero,
-                                 (j - i) * 4);
-                i = j;
+                uint32_t from = fresh[i].first, to = fresh[i++].second;
+                while (i < fresh.size() && fresh[i].first <= to) to = std::max(to, fresh[i++].second);
+                while (from < to) {
+                    const uint32_t n = std::min(to - from, 256u);
+                    gpu->WriteBuffer(visibility, conduit::state::shader_write, uint64_t{from} * 4, zero, uint64_t{n} * 4);
+                    from += n;
+                }
             }
         }
     }
 
     void GpuTerrain::Layout() {
         const uint32_t buckets = static_cast<uint32_t>(meshes->Pages() * kLayers.size());
-        EnsureBuckets(std::max<uint32_t>(buckets, static_cast<uint32_t>(bucketNeed.size())));
+        if (!EnsureBuckets(std::max<uint32_t>(buckets, static_cast<uint32_t>(bucketNeed.size())))) { ready = false; return; }
         bucketCount = static_cast<uint32_t>(bucketNeed.size());
-        uint32_t total = 0;
+        const uint64_t capacityLimit = std::min<uint64_t>(UINT32_MAX, gpu->Caps().limits.max_buffer_size / kCommandBytes);
+        uint64_t total = 0;
         for (uint32_t b = 0; b < bucketCount; b++) {
-            if (bucketNeed[b] > bucketCap[b] || bucketCap[b] > 4 * std::max(bucketNeed[b], 256u)) {
-                bucketCap[b] = bucketNeed[b] ? std::bit_ceil(bucketNeed[b] + bucketNeed[b] / 4 + 64) : 0;
+            const uint64_t need = bucketNeed[b];
+            if (need > bucketCap[b] || bucketCap[b] > 4 * std::max<uint64_t>(need, 256)) {
+                const uint64_t desired = need ? std::bit_ceil(need + need / 4 + 64) : 0;
+                if (desired > capacityLimit) { ready = false; return; }
+                bucketCap[b] = static_cast<uint32_t>(desired);
             }
-            bucketBase[b] = total;
+            if (bucketCap[b] > capacityLimit - total) { ready = false; return; }
+            bucketBase[b] = static_cast<uint32_t>(total);
             total += bucketCap[b];
         }
         if (total > commandCapacity) {
-            uint32_t size = std::max(commandCapacity, 65536u);
-            while (size < total)
-                size *= 2;
+            const uint64_t size = std::min(capacityLimit, std::bit_ceil(std::max<uint64_t>(total, 65536)));
             Drop(*gpu, commandsEarly);
             Drop(*gpu, commandsLate);
             Drop(*gpu, commandsShadow);
@@ -610,7 +621,8 @@ namespace perlin::gpu {
             commandsEarly = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain draws early");
             commandsLate = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain draws late");
             commandsShadow = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain shadow casters");
-            commandCapacity = size;
+            if (!commandsEarly || !commandsLate || !commandsShadow) { ready = false; return; }
+            commandCapacity = static_cast<uint32_t>(size);
             groupsDirty = true;
         }
         std::vector<uint32_t> table(static_cast<size_t>(bucketCount) * 2);
@@ -638,7 +650,12 @@ namespace perlin::gpu {
             const auto it = meshes->ChunkMap().find(key.key);
             caveBits[e.caveSlot] = it == meshes->ChunkMap().end() ? ~0u : it->second.secVis;
         }
-        gpu->WriteBuffer(caveBuffer, conduit::state::shader_read_other, 0, caveBits.data(), uint64_t{caveHigh} * 4);
+        const std::span<const uint32_t> current(caveBits.data(), caveHigh);
+        submission::DirtySpans(current, std::span<const uint32_t>(caveUploaded), 16, [&](size_t first, size_t count) {
+            gpu->WriteBuffer(caveBuffer, conduit::state::shader_read_other, uint64_t{first} * 4,
+                             current.data() + first, uint64_t{count} * 4);
+        });
+        caveUploaded.assign(current.begin(), current.end());
     }
 
     void GpuTerrain::TryWorkGraph() {
@@ -714,8 +731,7 @@ namespace perlin::gpu {
         SyncChunks();
         if (!ready)
             return false;
-        if (highWater > recordCapacity && !EnsureRecordCapacity(highWater))
-            return false;
+        if (highWater > recordCapacity && !EnsureRecordCapacity(highWater)) { ready = false; return false; }
         if (highWater > 65536) {
             size_t freeRecords = 0;
             for (const auto& [size, list] : freeBlocks)
@@ -723,6 +739,7 @@ namespace perlin::gpu {
             if (freeRecords * 2 > highWater) {
                 resync = true;
                 SyncChunks();
+                if (!ready) return false;
             }
         }
         if (!dirtyRanges.empty()) {
@@ -741,8 +758,17 @@ namespace perlin::gpu {
             UploadRange(from, std::min(to, recordCapacity) - from);
             dirtyRanges.clear();
         }
+        // Avoid allocating oversized command buffers for counts the backend cannot consume.
+        const uint32_t hardwareLimit = gpu->Caps().limits.max_indirect_draw_count;
+        if (std::ranges::any_of(bucketNeed, [&](uint32_t n) { return n > hardwareLimit; })) return false;
         if (layoutDirty || static_cast<uint32_t>(meshes->Pages() * kLayers.size()) > bucketCount)
             Layout();
+        if (!ready || !commandsEarly || !commandsLate || !commandsShadow) return false;
+        // Counted draws cannot be split blindly: their count is a single GPU value.
+        // Fall back to CPU selection rather than clamp away visible geometry.
+        const uint32_t limit = hardwareLimit;
+        for (uint32_t b = 0; b < bucketCount; ++b)
+            if (!submission::CountFits(bucketNeed[b], bucketCap[b], limit)) return false;
         if (graphPipeline && chunkTableDirty)
             UploadChunkTable();
         if (in.caveCulling && caveBuilt != meshes->CaveEpoch()) {
@@ -831,14 +857,13 @@ namespace perlin::gpu {
             list.push_constants(&shadowPush, sizeof shadowPush);
             list.dispatch((shadowEnd - shadowFirst + 63) / 64, 1, 1);
         }
-        std::vector<conduit::buffer_barrier> toDraw = {
+        const conduit::buffer_barrier toDraw[] = {
             {counts, conduit::state::shader_write, conduit::state::indirect_argument},
             {commandsEarly, conduit::state::shader_write, conduit::state::indirect_argument},
             {commandsShadow, conduit::state::shader_write, conduit::state::indirect_argument},
+            {commandsLate, conduit::state::shader_write, conduit::state::indirect_argument},
         };
-        if (!occluding)
-            toDraw.push_back({commandsLate, conduit::state::shader_write, conduit::state::indirect_argument});
-        list.barrier({}, toDraw);
+        list.barrier({}, std::span(toDraw, occluding ? 3u : 4u));
         list.end_debug_label();
     }
 
@@ -914,7 +939,7 @@ namespace perlin::gpu {
             Draw d;
             d.page = b / static_cast<uint32_t>(kLayers.size());
             d.commandOffset = uint64_t{bucketBase[b]} * kCommandBytes;
-            d.maxDraws = bucketCap[b];
+            d.maxDraws = submission::DrawBound(bucketNeed[b], bucketCap[b]);
             d.countOffset = (uint64_t{bucketCount} * 2 + b) * 4;
             out.push_back(d);
         }
@@ -931,7 +956,7 @@ namespace perlin::gpu {
             Draw d;
             d.page = b / static_cast<uint32_t>(kLayers.size());
             d.commandOffset = uint64_t{bucketBase[b]} * kCommandBytes;
-            d.maxDraws = bucketCap[b];
+            d.maxDraws = submission::DrawBound(bucketNeed[b], bucketCap[b]);
             d.countOffset = (uint64_t{late ? bucketCount : 0u} + b) * 4;
             out.push_back(d);
         }

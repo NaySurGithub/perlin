@@ -1170,11 +1170,13 @@ namespace perlin {
         return shown;
     }
 
-    void RenderContext_rhi::ReadyForSampling(conduit::command_list& list, conduit::texture_handle except0,
-                                             conduit::texture_handle except1) {
+    void RenderContext_rhi::ReadyForSampling(conduit::command_list& list, const Target& target) {
+        static thread_local std::vector<gpu::Gpu::TextureTransition> transitions;
+        transitions.clear();
         const auto ready = [&](conduit::texture_handle t) {
-            if (t && t != except0 && t != except1 && gpu.StateOf(t) != conduit::state::undefined)
-                gpu.Transition(list, t, conduit::state::shader_read);
+            if (t && t != target.color && t != target.color1 && t != target.color2 && t != target.depth &&
+                gpu.StateOf(t) != conduit::state::undefined)
+                transitions.push_back({t, conduit::state::shader_read});
         };
         for (conduit::texture_handle t : postTextures)
             ready(t);
@@ -1183,40 +1185,15 @@ namespace perlin {
             ready(m.tint);
         }
         ready(shadow.entityColor);
+        transitions.push_back({target.color, conduit::state::color_target});
+        transitions.push_back({target.color1, conduit::state::color_target});
+        transitions.push_back({target.color2, conduit::state::color_target});
+        transitions.push_back({target.depth, conduit::state::depth_write});
+        gpu.TransitionBatch(list, transitions);
     }
 
-    void RenderContext_rhi::RunStage(conduit::command_list& list, const Stage& stage) {
-        if (stage.kind == Stage::Kind::Copy) {
-            if (!stage.copySrc || !stage.copyDst)
-                return;
-            gpu.Transition(list, stage.copySrc, conduit::state::copy_src);
-            gpu.Transition(list, stage.copyDst, conduit::state::copy_dst);
-            conduit::texture_copy c;
-            c.width = stage.copyW;
-            c.height = stage.copyH;
-            list.copy_texture(stage.copyDst, stage.copySrc, std::span<const conduit::texture_copy>(&c, 1));
-            gpu.Transition(list, stage.copyDst, conduit::state::shader_read);
-            return;
-        }
-        size_t draws = 0;
-        for (View v : stage.views)
-            draws += views[static_cast<size_t>(v)].draws.size();
-        if (!draws && !stage.clearColor && !stage.clearDepth)
-            return;
-        if (PERLIN_ENV("PERLIN_JAVA_DBG") && stage.toScreen) {
-            static int s = 0;
-            if (s++ % 60 == 0)
-                std::fprintf(stderr, "[javadbg] screen stage draws=%zu\n", draws);
-        }
+    conduit::rendering_desc RenderContext_rhi::StageDesc(const Stage& stage) {
         const Target& target = stage.target;
-        ReadyForSampling(list, target.color, target.depth);
-        gpu.Transition(list, target.color, conduit::state::color_target);
-        if (target.color1)
-            gpu.Transition(list, target.color1, conduit::state::color_target);
-        if (target.color2)
-            gpu.Transition(list, target.color2, conduit::state::color_target);
-        if (target.depth)
-            gpu.Transition(list, target.depth, conduit::state::depth_write);
         conduit::rendering_desc rd;
         rd.color_count = target.color2 ? 3 : target.color1 ? 2 : 1;
         rd.colors[0].texture = target.color;
@@ -1243,6 +1220,63 @@ namespace perlin {
             rd.depth.clear_depth = StageReversed(stage) ? 0.0f : 1.0f;
         }
         rd.name = "pass";
+        return rd;
+    }
+
+    void RenderContext_rhi::FuseStages(std::vector<Stage>& passes) {
+        const auto eligible = [&](const Stage& s) {
+            if (s.kind != Stage::Kind::Pass || s.views.empty()) return false;
+            // Never move draws across HUD capture, mod hooks, copies or occlusion.
+            if (std::ranges::any_of(s.views, [](View v) { return v == View::Hand || v == View::Gui; })) return false;
+            return s.clearColor || s.clearDepth || std::ranges::any_of(s.views, [&](View v) {
+                return !views[static_cast<size_t>(v)].draws.empty();
+            });
+        };
+        size_t out = 0;
+        for (size_t i = 0; i < passes.size(); ++i) {
+            auto& next = passes[i];
+            if (out && eligible(passes[out - 1]) && eligible(next)) {
+                auto& first = passes[out - 1];
+                if (first.target.w == next.target.w && first.target.h == next.target.h &&
+                    first.toScreen == next.toScreen && first.useScreenDepth == next.useScreenDepth &&
+                    conduit::can_fuse_render_passes(StageDesc(first), StageDesc(next))) {
+                    first.views.insert(first.views.end(), next.views.begin(), next.views.end());
+                    first.discardDepth = next.discardDepth;
+                    continue;
+                }
+            }
+            if (out != i) passes[out] = std::move(next);
+            ++out;
+        }
+        passes.resize(out);
+    }
+
+    void RenderContext_rhi::RunStage(conduit::command_list& list, const Stage& stage) {
+        if (stage.kind == Stage::Kind::Copy) {
+            if (!stage.copySrc || !stage.copyDst)
+                return;
+            gpu.Transition(list, stage.copySrc, conduit::state::copy_src);
+            gpu.Transition(list, stage.copyDst, conduit::state::copy_dst);
+            conduit::texture_copy c;
+            c.width = stage.copyW;
+            c.height = stage.copyH;
+            list.copy_texture(stage.copyDst, stage.copySrc, std::span<const conduit::texture_copy>(&c, 1));
+            gpu.Transition(list, stage.copyDst, conduit::state::shader_read);
+            return;
+        }
+        size_t draws = 0;
+        for (View v : stage.views)
+            draws += views[static_cast<size_t>(v)].draws.size();
+        if (!draws && !stage.clearColor && !stage.clearDepth)
+            return;
+        if (PERLIN_ENV("PERLIN_JAVA_DBG") && stage.toScreen) {
+            static int s = 0;
+            if (s++ % 60 == 0)
+                std::fprintf(stderr, "[javadbg] screen stage draws=%zu\n", draws);
+        }
+        const Target& target = stage.target;
+        ReadyForSampling(list, target);
+        const auto rd = StageDesc(stage);
         list.begin_rendering(rd);
         static const bool viewMarks = std::getenv("PERLIN_PROFILE_VIEWS") != nullptr;
         bool first = true;

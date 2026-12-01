@@ -1,6 +1,7 @@
 #include "client/systems/renderer/gpu/GpuChunkCull.hpp"
 
 #include <cmath>
+#include <algorithm>
 #include <cstring>
 
 namespace perlin::gpu {
@@ -15,13 +16,13 @@ namespace perlin::gpu {
     bool GpuChunkCull::Init(Gpu& g) {
         gpu = &g;
         ready = false;
-        if (!g.Caps().features.multi_draw_indirect)
+        if (!g.Caps().features.multi_draw_indirect || !g.Caps().features.compute_dispatch || !g.Caps().features.indexed_indirect)
             return false;
         const conduit::shader_library& library = g.Library();
         const conduit::program_info* info = library.find("chunk_cull");
         if (!info)
             return false;
-        const conduit::shader_target target = conduit::shader_library::target_for(g.Api());
+        const conduit::shader_target target = g.ShaderTarget();
         const auto code = library.code(*info, conduit::shader_stage::compute, target);
         if (code.empty())
             return false;
@@ -61,59 +62,54 @@ namespace perlin::gpu {
             return;
         conduit::device& dev = gpu->Dev();
         dev.destroy(group);
+        gpu->ForgetBuffer(recordBuffer);
         dev.destroy(recordBuffer);
         dev.destroy(commands);
         dev.destroy(pipeline);
         dev.destroy(pipelineLayout);
         dev.destroy(bindLayout);
         dev.destroy(shader);
-        group = {};
-        recordBuffer = commands = {};
-        pipeline = {};
-        pipelineLayout = {};
-        bindLayout = {};
-        shader = {};
-        capacity = 0;
-        ready = false;
-        builtGeneration = builtCave = ~0ull;
+        *this = GpuChunkCull{};
     }
 
     bool GpuChunkCull::Grow(uint64_t wanted) {
-        if (wanted <= capacity)
-            return true;
-        uint64_t size = capacity ? capacity : 4096;
-        while (size < wanted)
-            size *= 2;
-        conduit::device& dev = gpu->Dev();
-        dev.wait_idle();
-        dev.destroy(group);
-        dev.destroy(recordBuffer);
-        dev.destroy(commands);
+        if (wanted <= capacity) return true;
+        const uint64_t limit = std::min<uint64_t>(UINT32_MAX, gpu->Caps().limits.max_buffer_size / sizeof(ChunkMeshStore::CullRecord));
+        if (wanted > limit) return false;
+        uint64_t size = std::min<uint64_t>(capacity ? capacity : 4096, limit);
+        while (size < wanted) size = std::min(size * 2, limit);
+        auto& dev = gpu->Dev();
         conduit::buffer_desc b;
         b.size = size * sizeof(ChunkMeshStore::CullRecord);
         b.usage = conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst;
         b.memory = conduit::memory_class::gpu_only;
         b.stride = sizeof(ChunkMeshStore::CullRecord);
-        b.name = "chunk cull records";
-        recordBuffer = dev.create_buffer(b);
-        b.size = size * 5 * sizeof(uint32_t);
+        b.name = "fixed cull records";
+        const auto newRecords = dev.create_buffer(b);
+        b.size = size * sizeof(conduit::draw_indexed_indirect_command);
         b.usage = conduit::buffer_usage::storage | conduit::buffer_usage::indirect;
         b.stride = 4;
-        b.name = "chunk cull commands";
-        commands = dev.create_buffer(b);
-        if (!recordBuffer || !commands)
-            return false;
+        b.name = "fixed cull commands";
+        const auto newCommands = dev.create_buffer(b);
+        if (!newRecords || !newCommands) { dev.destroy(newRecords); dev.destroy(newCommands); return false; }
         const conduit::bind_group_entry entries[] = {
-            {0, 0, {recordBuffer, 0, 0}, {}, {}},
-            {1, 0, {commands, 0, 0}, {}, {}},
+            {0, 0, {newRecords, 0, 0}, {}, {}}, {1, 0, {newCommands, 0, 0}, {}, {}},
         };
         conduit::bind_group_desc bg;
         bg.layout = bindLayout;
         bg.entries = entries;
-        bg.name = "chunk cull group";
-        group = dev.create_bind_group(bg);
+        bg.name = "fixed cull group";
+        const auto newGroup = dev.create_bind_group(bg);
+        if (!newGroup) { dev.destroy(newRecords); dev.destroy(newCommands); return false; }
+        // Conduit retires resources after submitted work completes; no device-wide idle.
+        dev.destroy(group);
+        gpu->ForgetBuffer(recordBuffer);
+        dev.destroy(recordBuffer);
+        dev.destroy(commands);
+        group = newGroup; recordBuffer = newRecords; commands = newCommands;
         capacity = size;
-        return static_cast<bool>(group);
+        commandsInitialized = false;
+        return true;
     }
 
     const std::vector<GpuChunkCull::Bucket>& GpuChunkCull::Buckets(RenderLayer layer) const {
@@ -124,37 +120,35 @@ namespace perlin::gpu {
         return none;
     }
 
-    bool GpuChunkCull::Prepare(const ChunkMeshStore& meshes, const Frustum& frustum, float camX, float camZ, int cullRadius) {
-        if (!ready)
-            return false;
-        if (uploadPending)
+    bool GpuChunkCull::Prepare(const ChunkMeshStore& meshes, const Frustum& frustum, float camX, float camZ,
+                               int cullRadius, bool caveCulling) {
+        dispatchPending = false;
+        if (!ready) return false;
+        if (builtGeneration != meshes.MeshEpoch() || builtCaveEnabled != caveCulling ||
+            (caveCulling && builtCave != meshes.CaveEpoch())) {
             builtGeneration = ~0ull;
-        if (builtGeneration != meshes.MeshEpoch() || builtCave != meshes.CaveEpoch()) {
             records.clear();
-            std::vector<ChunkMeshStore::CullRecord> layerRecords;
-            std::vector<ChunkMeshStore::CullBucket> layerBuckets;
-            for (size_t i = 0; i < kLayers.size(); i++) {
-                meshes.BuildCullRecords(kLayers[i], layerRecords, layerBuckets);
+            static thread_local std::vector<ChunkMeshStore::CullRecord> layerRecords;
+            static thread_local std::vector<ChunkMeshStore::CullBucket> layerBuckets;
+            for (size_t i = 0; i < kLayers.size(); ++i) {
+                meshes.BuildCullRecords(kLayers[i], layerRecords, layerBuckets, caveCulling);
                 buckets[i].clear();
+                // Conservative portable dispatch limit, including DX12's 65535 workgroups.
+                if (records.size() + layerRecords.size() > 65535u * 64u) return false;
                 const uint32_t base = static_cast<uint32_t>(records.size());
-                for (const ChunkMeshStore::CullBucket& b : layerBuckets)
-                    buckets[i].push_back({b.page, base + b.first, b.count});
+                for (const auto& b : layerBuckets) buckets[i].push_back({b.page, base + b.first, b.count});
                 records.insert(records.end(), layerRecords.begin(), layerRecords.end());
             }
-            if (!Grow(std::max<uint64_t>(records.size(), 1))) {
-                ready = false;
-                return false;
-            }
-            uploadBytes = records.size() * sizeof(ChunkMeshStore::CullRecord);
-            uploadPending = uploadBytes > 0;
-            if (uploadPending) {
-                upload = gpu->Ring(uploadBytes, 16);
-                if (!upload.data)
-                    return false;
-                std::memcpy(upload.data, records.data(), uploadBytes);
+            if (!Grow(std::max<uint64_t>(records.size(), 1))) return false;
+            if (!records.empty()) {
+                const auto bytes = records.size() * sizeof(ChunkMeshStore::CullRecord);
+                void* out = gpu->StageBuffer(recordBuffer, conduit::state::shader_read_other, 0, bytes);
+                if (!out) return false;
+                std::memcpy(out, records.data(), bytes);
             }
             builtGeneration = meshes.MeshEpoch();
             builtCave = meshes.CaveEpoch();
+            builtCaveEnabled = caveCulling;
         }
         std::memcpy(params.planes, frustum.planes, sizeof(params.planes));
         params.camera[0] = camX;
@@ -164,40 +158,19 @@ namespace perlin::gpu {
         params.cameraChunkX = static_cast<int32_t>(std::floor(camX / 16.0f));
         params.cameraChunkZ = static_cast<int32_t>(std::floor(camZ / 16.0f));
         dispatchPending = !records.empty();
-        return true;
+        return dispatchPending;
     }
 
     void GpuChunkCull::Record(conduit::command_list& list) {
-        if (!ready || !dispatchPending)
-            return;
+        if (!ready || !dispatchPending) return;
         dispatchPending = false;
-        if (uploadPending) {
-            uploadPending = false;
-            conduit::buffer_barrier toCopy;
-            toCopy.buffer = recordBuffer;
-            toCopy.before = conduit::state::shader_read_other;
-            toCopy.after = conduit::state::copy_dst;
-            list.barrier(toCopy);
-            list.copy_buffer(recordBuffer, 0, upload.buffer, upload.offset, uploadBytes);
-            conduit::buffer_barrier toRead;
-            toRead.buffer = recordBuffer;
-            toRead.before = conduit::state::copy_dst;
-            toRead.after = conduit::state::shader_read_other;
-            list.barrier(toRead);
-        }
-        conduit::buffer_barrier toWrite;
-        toWrite.buffer = commands;
-        toWrite.before = conduit::state::indirect_argument;
-        toWrite.after = conduit::state::shader_write;
-        list.barrier(toWrite);
         list.set_pipeline(pipeline);
         list.set_bind_group(0, group);
         list.push_constants(&params, sizeof params);
-        list.dispatch((params.recordCount + 63) / 64, 1, 1);
-        conduit::buffer_barrier toIndirect;
-        toIndirect.buffer = commands;
-        toIndirect.before = conduit::state::shader_write;
-        toIndirect.after = conduit::state::indirect_argument;
-        list.barrier(toIndirect);
+        conduit::gpu_cull_job job;
+        job.draws = {commands, 0, params.recordCount};
+        job.args_before = commandsInitialized ? conduit::state::indirect_argument : conduit::state::undefined;
+        job.groups_x = (params.recordCount + 63) / 64;
+        commandsInitialized = conduit::record_gpu_cull(gpu->Dev(), list, job);
     }
 }

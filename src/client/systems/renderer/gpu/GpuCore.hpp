@@ -2,6 +2,8 @@
 #include <functional>
 #include <conduit/device.hpp>
 #include <conduit/shader_library.hpp>
+#include <conduit/submission.hpp>
+#include <unordered_set>
 #include "client/systems/renderer/RangeAllocator.hpp"
 #include "client/systems/renderer/gpu/SurfaceResizeState.hpp"
 
@@ -153,6 +155,9 @@ namespace perlin::gpu {
         bool offscreen = false;
         conduit::vendor_hooks hooks;
         std::span<const uint8_t> pipelineCache;
+        std::string pipelineCachePath;
+        bool asyncFreshUploads = false;
+        bool parallelUploads = false;
     };
 
     class Gpu {
@@ -185,6 +190,7 @@ namespace perlin::gpu {
         std::vector<PipelineKey> PipelineKeys() const;
 
         void ClearPipelines();
+        void SavePipelineCache();
 
         void BeginFrame();
         void EndFrame();
@@ -243,6 +249,8 @@ namespace perlin::gpu {
             return StageBuffer(arena.Buffer(), arena.BarrierState(), byteOffset, bytes);
         }
 
+        // Call only on newly allocated, not yet used GPU buffers.
+        void MarkFreshBuffer(conduit::buffer_handle buffer);
         void ForgetBuffer(conduit::buffer_handle buffer);
         conduit::buffer_handle CreateStatic(const void* data, uint64_t bytes, conduit::buffer_usage usage,
                                             const char* name);
@@ -266,6 +274,10 @@ namespace perlin::gpu {
 
         conduit::state StateOf(conduit::texture_handle texture) const;
         void Transition(conduit::command_list& list, conduit::texture_handle texture, conduit::state to);
+        struct TextureTransition { conduit::texture_handle texture; conduit::state to; };
+        // Coalesce distinct resources into a single backend barrier call. Repeated
+        // conflicting transitions are split so the original ordering is preserved.
+        void TransitionBatch(conduit::command_list& list, std::span<const TextureTransition> transitions);
         void SetState(conduit::texture_handle texture, conduit::state state);
 
         uint64_t FrameNumber() const { return device->frame_number(); }
@@ -334,6 +346,20 @@ namespace perlin::gpu {
         std::vector<RawByte> pendingBytes;
         bool frameOpen = false;
         std::vector<BufferWrite> bufferWrites;
+        std::unordered_set<uint32_t> freshBuffers;
+        struct TransferSlot {
+            conduit::buffer_handle buffer;
+            uint8_t* data = nullptr;
+            uint64_t size = 0, used = 0;
+        };
+        std::vector<TransferSlot> transferSlots;
+        conduit::fence_handle transferFence;
+        uint64_t transferValue = 0;
+        std::unique_ptr<conduit::parallel_recorder> uploadRecorder;
+        void FlushFreshUploads(conduit::command_list& list);
+        std::string pipelineCacheKey;
+        uint64_t savedCacheDigest = 0;
+        size_t savedCacheSize = 0;
         std::vector<ImageWrite> imageWrites;
         std::unordered_map<uint32_t, conduit::state> textureStates;
         std::unordered_map<uint32_t, conduit::state> bufferStates;

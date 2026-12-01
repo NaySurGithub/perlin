@@ -8,6 +8,7 @@
 #include "client/systems/gfx/MaterialDb.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include <conduit/render_profile.hpp>
+#include <conduit/submission.hpp>
 #include "util/Env.hpp"
 #include "util/RenderWorkerBudget.hpp"
 #include "util/Paths.hpp"
@@ -283,17 +284,13 @@ namespace perlin {
             s.terrainPageBytes = TerrainPageBytes(system.memory_bytes, system.logical_cores,
                                                    system.mobile() || system.browser());
             std::string error;
-            pipelineBlobPath = paths::DataDir() + "/cache/pipelines_" + std::string(conduit::api_name(api)) + "_" +
-                               std::to_string(adapter) + ".bin";
-            pipelineBlob.clear();
-            if (debugger)
-                pipelineBlobPath.clear();
-            else if (!PERLIN_ENV("PERLIN_NO_PIPELINE_CACHE")) {
-                std::ifstream in(pipelineBlobPath, std::ios::binary);
-                if (in)
-                    file::ReadRest(in, pipelineBlob);
-            }
-            s.pipelineCache = pipelineBlob;
+            if (!debugger && !PERLIN_ENV("PERLIN_NO_PIPELINE_CACHE"))
+                s.pipelineCachePath = paths::DataDir() + "/cache/pipelines_v2_" + std::string(conduit::api_id(api)) + "_" +
+                                      std::to_string(adapter) + ".bin";
+            // Copy queues and threaded recording are hardware-sensitive; opt in until tested on native drivers.
+            s.asyncFreshUploads = PERLIN_ENV("PERLIN_ASYNC_UPLOADS") != nullptr;
+            s.parallelUploads = PERLIN_ENV("PERLIN_PARALLEL_RECORDING") != nullptr;
+            s.asyncFreshUploads |= s.parallelUploads;
             settings = s;
             if (gpu.Init(s, pack, &error)) {
                 settings = gpu.Settings();
@@ -464,6 +461,10 @@ namespace perlin {
                 Log("render", "terrain culls on the cpu: the device lacks multi draw indirect with a gpu count");
             }
         }
+        if (PERLIN_ENV("PERLIN_GPU_FIXED_CULL") && !PERLIN_ENV("PERLIN_NO_GPU_CULL") && !fixedCull.Ready()) {
+            if (!fixedCull.Init(gpu)) fixedCull.Shutdown();
+            else Log("render", "fixed-slot GPU terrain culling available");
+        }
         if (!ResolvePrograms())
             return false;
 
@@ -543,6 +544,7 @@ namespace perlin {
 
     void RenderContext_rhi::DestroyStaticResources() {
         terrain.Shutdown();
+        fixedCull.Shutdown();
         auto& dev = gpu.Dev();
         features.Release(dev);
         dev.destroy(uiCull.pipeline);
@@ -996,10 +998,35 @@ namespace perlin {
         uint32_t chunk = ~0u;
         uint32_t boundOffset = ~0u;
         bool scissored = false;
+        conduit::rect lastScissor{};
+        const auto sameRect = [](const conduit::rect& a, const conduit::rect& b) {
+            return a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height;
+        };
+        const bool counted = gpu.Caps().features.draw_indirect_count && CountedIndirect();
+        const uint32_t indirectLimit = gpu.Caps().limits.max_indirect_draw_count;
+        // Built-in shaders do not consume draw ID. Runtime shader packs may do so.
+        const bool merge = !javaActive && !packActive && !PackRunning() && !counted && UseMultiDraw() &&
+                           !PERLIN_ENV("PERLIN_NO_INDIRECT_MERGE") && !PERLIN_ENV("PERLIN_PROFILE_VIEWS");
         static const char* skipPipe = std::getenv("PERLIN_SKIP_PIPE");
-        for (const DrawCall& dc : draws) {
+        for (size_t i = 0; i < draws.size(); ++i) {
+            const DrawCall& dc = draws[i];
             if (skipPipe && std::strcmp(gpu.PipelineName(dc.pipeline), skipPipe) == 0)
                 continue;
+            uint32_t drawCount = dc.indirectDraws;
+            if (merge && drawCount && !dc.countBuffer && dc.indices) {
+                conduit::indexed_draw_range range{dc.indirect, dc.indirectOffset, drawCount};
+                while (i + 1 < draws.size()) {
+                    const auto& n = draws[i + 1];
+                    if (n.countBuffer || n.pipeline != dc.pipeline || n.uniformChunk != dc.uniformChunk ||
+                        n.uniformOffset != dc.uniformOffset || n.textures != dc.textures || n.vertices != dc.vertices ||
+                        n.vertexOffset != dc.vertexOffset || n.indices != dc.indices || n.indexOffset != dc.indexOffset ||
+                        n.indexType != dc.indexType || n.instances != dc.instances || n.instanceOffset != dc.instanceOffset ||
+                        n.scissor != dc.scissor || (n.scissor && !sameRect(n.rect, dc.rect)) ||
+                        !conduit::merge_indexed_draw_ranges(range, {n.indirect, n.indirectOffset, n.indirectDraws}, indirectLimit)) break;
+                    ++i;
+                }
+                drawCount = range.count;
+            }
             bool pipelineChanged = false;
             if (dc.pipeline != pipeline) {
                 static const bool pipeMarks = std::getenv("PERLIN_PROFILE_VIEWS") != nullptr;
@@ -1038,27 +1065,28 @@ namespace perlin {
                 }
             }
             if (dc.scissor) {
-                list.set_scissor(dc.rect);
+                if (!scissored || !sameRect(lastScissor, dc.rect)) list.set_scissor(dc.rect);
+                lastScissor = dc.rect;
                 scissored = true;
             } else if (scissored) {
                 list.set_scissor({0, 0, gpu.TargetWidth(), gpu.TargetHeight()});
                 scissored = false;
             }
-            if (dc.indirectDraws && dc.countBuffer)
+            if (drawCount && dc.countBuffer)
                 list.draw_indexed_indirect_count(dc.indirect, dc.indirectOffset, dc.countBuffer, dc.countOffset,
-                                                 dc.indirectDraws, sizeof(conduit::draw_indexed_indirect_command));
-            else if (dc.indirectDraws && dc.indirectDraws > 1 && CountedIndirect()) {
+                                                 drawCount, sizeof(conduit::draw_indexed_indirect_command));
+            else if (drawCount > 1 && counted && drawCount <= indirectLimit) {
                 const gpu::RingSlice slice = gpu.Ring(sizeof(uint32_t), 4);
                 if (slice.data) {
-                    std::memcpy(slice.data, &dc.indirectDraws, sizeof(uint32_t));
+                    std::memcpy(slice.data, &drawCount, sizeof(uint32_t));
                     list.draw_indexed_indirect_count(dc.indirect, dc.indirectOffset, slice.buffer, slice.offset,
-                                                     dc.indirectDraws, sizeof(conduit::draw_indexed_indirect_command));
+                                                     drawCount, sizeof(conduit::draw_indexed_indirect_command));
                 } else {
-                    list.draw_indexed_indirect(dc.indirect, dc.indirectOffset, dc.indirectDraws,
+                    list.draw_indexed_indirect(dc.indirect, dc.indirectOffset, drawCount,
                                              sizeof(conduit::draw_indexed_indirect_command));
                 }
-            } else if (dc.indirectDraws)
-                list.draw_indexed_indirect(dc.indirect, dc.indirectOffset, dc.indirectDraws,
+            } else if (drawCount)
+                list.draw_indexed_indirect(dc.indirect, dc.indirectOffset, drawCount,
                                          sizeof(conduit::draw_indexed_indirect_command));
             else if (dc.indices)
                 list.draw_indexed(dc.count, 1, dc.first, 0, 0);
@@ -1206,30 +1234,15 @@ namespace perlin {
     }
 
     void RenderContext_rhi::SavePipelineCache() {
-        if (pipelineBlobPath.empty() || !gpu.Caps().features.pipeline_cache_blob || PERLIN_ENV("PERLIN_NO_PIPELINE_CACHE"))
-            return;
-        const std::vector<uint8_t> blob = gpu.Dev().serialize_pipeline_cache();
-        if (blob.empty() || blob.size() == savedPipelineBytes)
-            return;
-        std::error_code ec;
-        std::filesystem::create_directories(std::filesystem::path(pipelineBlobPath).parent_path(), ec);
-        const std::string tmp = pipelineBlobPath + ".tmp";
-        {
-            std::ofstream out(tmp, std::ios::binary | std::ios::trunc);
-            if (!out)
-                return;
-            out.write(reinterpret_cast<const char*>(blob.data()), static_cast<std::streamsize>(blob.size()));
-        }
-        std::filesystem::rename(tmp, pipelineBlobPath, ec);
-        if (!ec)
-            savedPipelineBytes = blob.size();
+        if (!PERLIN_ENV("PERLIN_NO_PIPELINE_CACHE"))
+            gpu.SavePipelineCache();
     }
 
     void RenderContext_rhi::BeginFrame(const FrameParams& paramsIn) {
-        if (++pipelineSaveCounter % 7200 == 1800)
-            SavePipelineCache();
         if (!initialized)
             return;
+        if (++pipelineSaveCounter % 7200 == 1800)
+            SavePipelineCache();
         if (shaderReloadPending)
             ReloadShaders();
         if (jpack && !jpackReady && jpackError.empty()) {
@@ -1323,7 +1336,7 @@ namespace perlin {
         ReleaseFrameMeshes();
         BeginSkinFrame();
         uniformCache.assign(uniformCache.size(), {});
-        gpuCullFrame = false;
+        gpuCullFrame = fixedCullFrame = false;
         frameOpen = true;
         frame = params;
         if (jpack)
@@ -1431,7 +1444,7 @@ namespace perlin {
         fgen.valid = false;
         post.histValid = false;
         cam.haveCur = cam.havePrev = cam.havePrev2 = false;
-        gpuCullFrame = false;
+        gpuCullFrame = fixedCullFrame = false;
     }
 
     void RenderContext_rhi::PresentClearImage(conduit::command_list& list, const conduit::swapchain::image& image) {
@@ -1505,6 +1518,8 @@ namespace perlin {
         modGpu->Record(*list, gpu::ModStage::Pre, &modScreen);
         if (gpuCullFrame)
             terrain.RecordEarly(*list);
+        else if (fixedCullFrame)
+            fixedCull.Record(*list);
         {
             const bool noBatch = !features.On(gpu::GpuFeatures::GpuUi);
             const bool noCull = !features.On(gpu::GpuFeatures::EntityCull);
@@ -1629,6 +1644,11 @@ namespace perlin {
                     s.discardDepth = true;
             }
         }
+        if (!javaActive && !packActive && !PackRunning() && !PERLIN_ENV("PERLIN_NO_PASS_FUSION") &&
+            !PERLIN_ENV("PERLIN_PROFILE") && !PERLIN_ENV("PERLIN_PROFILE_VIEWS")) {
+            FuseStages(shadowStages);
+            FuseStages(stages);
+        }
         const auto stageLabel = [](const Stage& s) -> const char* {
             if (s.kind == Stage::Kind::Copy)
                 return "copy";
@@ -1674,7 +1694,7 @@ namespace perlin {
             ResolveCapture(*list, screen);
         features.GpuEnd(*list);
         gpu.Transition(*list, image.texture, offscreen ? conduit::state::copy_src : conduit::state::present);
-        gpuCullFrame = false;
+        gpuCullFrame = fixedCullFrame = false;
         gpu.FlushRings();
         dev.submit(conduit::queue_type::graphics, list);
         gpu.PresentImage();

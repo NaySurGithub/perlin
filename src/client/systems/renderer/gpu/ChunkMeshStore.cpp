@@ -45,8 +45,10 @@ namespace perlin::gpu {
             : conduit::buffer_usage::index | conduit::buffer_usage::storage;
         if (want > UINT32_MAX / 6 || !next.Create(dev, want * 6, sizeof(uint32_t), usage, "terrain quad indices"))
             return false;
+        gpu->MarkFreshBuffer(next.Buffer());
         auto* data = static_cast<uint8_t*>(gpu->StageBuffer(next, 0, static_cast<uint64_t>(want) * 6 * sizeof(uint32_t)));
         if (!data) {
+            gpu->ForgetBuffer(next.Buffer());
             next.Destroy(dev);
             return false;
         }
@@ -236,6 +238,8 @@ namespace perlin::gpu {
             DestroyPage(gpu->Dev(), p);
             return -1;
         }
+        gpu->MarkFreshBuffer(p.vb.Buffer());
+        gpu->MarkFreshBuffer(p.ext.Buffer());
         p.live = true;
         if (PERLIN_ENV("PERLIN_STATS"))
             std::printf("[gpu] chunk block: %u vertices\n", p.vb.Capacity());
@@ -861,7 +865,7 @@ namespace perlin::gpu {
     }
 
     void ChunkMeshStore::BuildCullRecords(RenderLayer layer, std::vector<CullRecord>& records,
-                                          std::vector<CullBucket>& buckets) const {
+                                          std::vector<CullBucket>& buckets, bool caveCulling) const {
         records.clear();
         buckets.clear();
         const size_t slot = static_cast<size_t>(layer);
@@ -886,7 +890,7 @@ namespace perlin::gpu {
                 r.count = sec.count[slot];
                 r.chunkX = g.cx;
                 r.chunkZ = g.cz;
-                if (g.secVis != ~0u) {
+                if (caveCulling && !lod && g.secVis != ~0u) {
                     const int bit = sec.sy - g.visMin;
                     if (bit >= 0 && bit < 32 && !(g.secVis & (1u << bit)))
                         r.flags |= 1u;

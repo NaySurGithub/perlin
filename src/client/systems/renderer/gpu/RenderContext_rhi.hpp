@@ -5,6 +5,7 @@
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/gpu/ChunkMeshStore.hpp"
 #include "client/systems/renderer/gpu/GpuTerrain.hpp"
+#include "client/systems/renderer/gpu/GpuChunkCull.hpp"
 #include "client/systems/renderer/gpu/GpuFeatures.hpp"
 #include "client/systems/renderer/gpu/JavaPack.hpp"
 #include "client/systems/renderer/gpu/GpuCore.hpp"
@@ -332,9 +333,6 @@ namespace perlin {
                       const std::vector<gpu::ChunkMeshStore::Run>& list, size_t begin, size_t end);
         bool UseMultiDraw() const;
         void SavePipelineCache();
-        std::vector<uint8_t> pipelineBlob;
-        std::string pipelineBlobPath;
-        size_t savedPipelineBytes = 0;
         uint64_t pipelineSaveCounter = 0;
 
         struct DrawState {
@@ -564,7 +562,9 @@ namespace perlin {
         bool FrameGenWanted(conduit::texture_handle image) const;
         void CaptureHudless(conduit::command_list& list, const Target& screen);
         void CaptureFinal(conduit::command_list& list, const Target& screen);
-        void ReadyForSampling(conduit::command_list& list, conduit::texture_handle except0, conduit::texture_handle except1);
+        void ReadyForSampling(conduit::command_list& list, const Target& target);
+        static conduit::rendering_desc StageDesc(const Stage& stage);
+        void FuseStages(std::vector<Stage>& passes);
         std::vector<conduit::texture_handle> postTextures;
 
         struct ShadowMap {
@@ -686,6 +686,8 @@ namespace perlin {
         std::vector<gpu::ChunkMeshStore::Run> runs;
         gpu::GpuTerrain terrain;
         bool gpuCullFrame = false;
+        gpu::GpuChunkCull fixedCull;
+        bool fixedCullFrame = false;
         gpu::GpuFeatures features;
         std::vector<gpu::GpuTerrain::Draw> terrainDraws;
         gpu::PipelineKey KeyFor(const ViewData& view, const DrawState& state) const;

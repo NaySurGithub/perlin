@@ -21,7 +21,7 @@ namespace perlin::gpu {
         void Shutdown();
         bool Ready() const { return ready; }
 
-        bool Prepare(const ChunkMeshStore& meshes, const Frustum& frustum, float camX, float camZ, int cullRadius);
+        bool Prepare(const ChunkMeshStore& meshes, const Frustum& frustum, float camX, float camZ, int cullRadius, bool caveCulling);
         void Record(conduit::command_list& list);
         const std::vector<Bucket>& Buckets(RenderLayer layer) const;
         conduit::buffer_handle Commands() const { return commands; }
@@ -50,9 +50,7 @@ namespace perlin::gpu {
         std::vector<ChunkMeshStore::CullRecord> records;
         std::array<std::vector<Bucket>, 3> buckets;
         uint64_t builtGeneration = ~0ull, builtCave = ~0ull;
-        bool uploadPending = false, dispatchPending = false;
-        RingSlice upload;
-        uint64_t uploadBytes = 0;
+        bool builtCaveEnabled = false, dispatchPending = false, commandsInitialized = false;
         Params params{};
     };
 }

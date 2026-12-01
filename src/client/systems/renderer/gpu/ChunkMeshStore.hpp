@@ -68,7 +68,7 @@ namespace perlin::gpu {
             uint32_t page, first, count;
         };
         void BuildCullRecords(RenderLayer layer, std::vector<CullRecord>& records,
-                              std::vector<CullBucket>& buckets) const;
+                              std::vector<CullBucket>& buckets, bool caveCulling = true) const;
         uint64_t CaveEpoch() const { return caveEpoch; }
         uint64_t MeshEpoch() const { return meshEpoch; }
 

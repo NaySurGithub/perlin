@@ -564,6 +564,12 @@ namespace perlin::gpu {
         conduit::texture_handle lightmapTex;
         std::array<std::vector<ChunkMeshStore::Run>, kRenderLayerCount> layerRuns;
         std::array<std::vector<ChunkMeshStore::Run>, kRenderLayerCount> shadowRuns;
+        struct CachedIndirectRuns {
+            uint64_t frame = ~0ull;
+            uint32_t instances = 0;
+            RingSlice slice;
+        };
+        std::array<CachedIndirectRuns, kRenderLayerCount> layerIndirect, shadowIndirect;
         bool trace = false;
     };
 

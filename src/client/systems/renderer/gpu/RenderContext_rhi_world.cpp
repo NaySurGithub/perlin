@@ -698,7 +698,11 @@ namespace perlin {
             return;
         const bool ordered = layer == RenderLayer::Translucent || layer == RenderLayer::TranslucentCull;
         const bool onGpu = gpuCullFrame && gpu::GpuTerrain::Handles(layer);
-        if (onGpu) {
+        const bool onFixed = fixedCullFrame && gpu::GpuChunkCull::Handles(layer);
+        if (onFixed) {
+            runs.clear(); terrainDraws.clear();
+            if (late || fixedCull.Buckets(layer).empty()) return;
+        } else if (onGpu) {
             runs.clear();
             terrain.Draws(layer, late, terrainDraws);
         } else {
@@ -713,7 +717,7 @@ namespace perlin {
                 std::fprintf(stderr, "[javadbg] runs layer=%d count=%zu\n", static_cast<int>(layer),
                              runs.size());
         }
-        if (onGpu ? terrainDraws.empty() : runs.empty())
+        if (!onFixed && (onGpu ? terrainDraws.empty() : runs.empty()))
             return;
         DrawState state = PassState(layer);
         state.program = program;
@@ -779,6 +783,18 @@ namespace perlin {
                 dc.indirectDraws = d.maxDraws;
                 dc.countBuffer = terrain.Counts();
                 dc.countOffset = d.countOffset;
+                views[static_cast<size_t>(view)].draws.push_back(dc);
+            }
+        }
+        if (onFixed) {
+            for (const auto& d : fixedCull.Buckets(layer)) {
+                DrawCall dc = templ;
+                dc.vertices = meshes.Vertices(d.page);
+                dc.indices = meshes.Indices(d.page, layer);
+                dc.indexType = conduit::index_type::u32;
+                dc.indirect = fixedCull.Commands();
+                dc.indirectOffset = uint64_t{d.firstCommand} * sizeof(conduit::draw_indexed_indirect_command);
+                dc.indirectDraws = d.commands;
                 views[static_cast<size_t>(view)].draws.push_back(dc);
             }
         }
@@ -925,8 +941,10 @@ namespace perlin {
         gpu::LastFrameNote().width = static_cast<int>(post.worldW);
         gpu::LastFrameNote().height = static_cast<int>(post.worldH);
         const bool wantGpu = !pack && terrain.Ready() && UseMultiDraw() && features.On(gpu::GpuFeatures::GpuCull);
+        const bool wantFixed = !pack && !javaActive && !packActive && gpu::SafeModeLevel().load() == 0 &&
+                               fixedCull.Ready() && UseMultiDraw();
         meshes.Select(frustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, caveCulling,
-                      frame.timeSeconds, wantGpu);
+                      frame.timeSeconds, wantGpu || wantFixed);
         if (pack) {
 
             jpack->SetViewFrustum(frustum);
@@ -937,7 +955,7 @@ namespace perlin {
             DrawScreenTint();
             return;
         }
-        gpuCullFrame = false;
+        gpuCullFrame = fixedCullFrame = false;
         if (wantGpu) {
             gpu::GpuTerrain::FrameInput in;
             in.frustum = frustum;
@@ -953,12 +971,15 @@ namespace perlin {
             in.depthWidth = dw;
             in.depthHeight = dh;
             gpuCullFrame = terrain.Prepare(in);
-            if (gpuCullFrame && terrain.Occluding())
-                SplitForOcclusion();
-            if (!gpuCullFrame)
-                meshes.Select(frustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, caveCulling,
-                              frame.timeSeconds);
+            if (gpuCullFrame && terrain.Occluding() && !SplitForOcclusion()) {
+                in.occlusion = false;
+                gpuCullFrame = terrain.Prepare(in);
+            }
         }
+        if (!gpuCullFrame && wantFixed)
+            fixedCullFrame = fixedCull.Prepare(meshes, frustum, camX, camZ, chunkCullRadius, caveCulling);
+        if (!gpuCullFrame && !fixedCullFrame && (wantGpu || wantFixed))
+            meshes.Select(frustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, caveCulling, frame.timeSeconds);
         {
             ViewData& early = views[static_cast<size_t>(View::World)];
             ViewData& lateView = views[static_cast<size_t>(View::WorldLate)];

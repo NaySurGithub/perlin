@@ -2368,12 +2368,15 @@ namespace perlin::gpu {
                     return true;
             return false;
         };
+        static thread_local std::vector<Gpu::TextureTransition> transitions;
+        transitions.clear();
         for (size_t i = 0; i < kTextureSlots; i++)
             if (set.texture[i] && !stored(set.texture[i]))
-                gpu.Transition(list, set.texture[i], conduit::state::shader_read);
+                transitions.push_back({set.texture[i], conduit::state::shader_read});
         for (int slot : p.imageSlots)
             if (images[static_cast<size_t>(slot)].tex)
-                gpu.Transition(list, images[static_cast<size_t>(slot)].tex, conduit::state::shader_write);
+                transitions.push_back({images[static_cast<size_t>(slot)].tex, conduit::state::shader_write});
+        gpu.TransitionBatch(list, transitions);
         return GroupFor(set);
     }
 
@@ -2756,6 +2759,7 @@ namespace perlin::gpu {
     }
 
     void JavaPack::ClearGeometry() {
+        layerIndirect = {}; shadowIndirect = {};
         for (auto& v : layerRuns)
             v.clear();
         for (auto& v : shadowRuns)
@@ -2763,6 +2767,7 @@ namespace perlin::gpu {
     }
 
     void JavaPack::GatherGeometry(float camX, float camY, float camZ) {
+        layerIndirect = {}; shadowIndirect = {};
         // Faces turned away from the camera are left out of the main passes, as the plain renderer's culling
         // does; the shadow pass looks from the sun and gathers its own runs.
         static const bool faceCull = !std::getenv("PERLIN_PACK_NO_FACE_CULL");
@@ -2917,8 +2922,10 @@ namespace perlin::gpu {
         statPasses++;
         conduit::rendering_desc rd;
         rd.color_count = static_cast<uint32_t>(colors.size());
+        std::array<Gpu::TextureTransition, conduit::max_color_targets + 1> transitions{};
+        size_t transitionCount = 0;
         for (size_t i = 0; i < colors.size(); i++) {
-            gpu.Transition(list, colors[i], conduit::state::color_target);
+            transitions[transitionCount++] = {colors[i], conduit::state::color_target};
             rd.colors[i].texture = colors[i];
             const bool clear = clears && i < clears->size() && (*clears)[i][0] > -1e20f;
             rd.colors[i].load = clear ? conduit::load_op::clear : overwrite ? conduit::load_op::dont_care : conduit::load_op::load;
@@ -2927,13 +2934,14 @@ namespace perlin::gpu {
                 rd.colors[i].clear = (*clears)[i];
         }
         if (depthTex) {
-            gpu.Transition(list, depthTex, conduit::state::depth_write);
+            transitions[transitionCount++] = {depthTex, conduit::state::depth_write};
             rd.depth.texture = depthTex;
             rd.depth.load = clearDepth ? conduit::load_op::clear : conduit::load_op::load;
             rd.depth.store = conduit::store_op::store;
             rd.depth.clear_depth = 1.0f;
         }
         rd.name = passName;
+        gpu.TransitionBatch(list, std::span(transitions.data(), transitionCount));
         list.begin_rendering(rd);
         list.set_viewport({0.0f, 0.0f, static_cast<float>(w), static_cast<float>(h), 0.0f, 1.0f});
         list.set_scissor({0, 0, w, h});
@@ -3123,7 +3131,30 @@ namespace perlin::gpu {
     void JavaPack::DrawRunList(conduit::command_list& list, const std::vector<ChunkMeshStore::Run>& runList, RenderLayer layer) {
         static const bool noMulti = std::getenv("PERLIN_NO_MDI") != nullptr;
         const bool multi = !noMulti && gpu.Caps().features.multi_draw_indirect;
-        conduit::buffer_handle boundVb, boundIb;
+        const uint32_t instanceCount =
+            static_cast<uint32_t>(std::clamp(static_cast<int>(instance->GetDirectives().Number("countInstances", 1)), 1, 64));
+        const size_t layerIndex = static_cast<size_t>(layer);
+        auto* cache = &runList == &layerRuns[layerIndex] ? &layerIndirect[layerIndex] :
+                      &runList == &shadowRuns[layerIndex] ? &shadowIndirect[layerIndex] : nullptr;
+        // The vectors remain immutable until GatherGeometry/ClearGeometry. Keep
+        // the exact original per-page draw-ID boundaries, even for shader packs.
+        RingSlice all;
+        constexpr uint64_t stride = sizeof(conduit::draw_indexed_indirect_command);
+        if (multi && cache && runList.size() > 1 && runList.size() <= UINT32_MAX &&
+            std::adjacent_find(runList.begin(), runList.end(), [](const auto& a, const auto& b) { return a.page == b.page; }) != runList.end() &&
+            runList.size() <= gpu.Caps().limits.max_buffer_size / stride) {
+            const auto frame = gpu.FrameNumber();
+            if (cache->frame == frame && cache->instances == instanceCount) all = cache->slice;
+            else {
+                all = gpu.Ring(runList.size() * stride, 16);
+                if (all.data) {
+                    auto* cmds = reinterpret_cast<conduit::draw_indexed_indirect_command*>(all.data);
+                    for (size_t k = 0; k < runList.size(); ++k)
+                        cmds[k] = {runList[k].count, instanceCount, runList[k].first, 0, 0};
+                    *cache = {frame, instanceCount, all};
+                }
+            }
+        }
         for (size_t i = 0; i < runList.size();) {
             size_t j = i + 1;
             while (j < runList.size() && runList[j].page == runList[i].page)
@@ -3142,9 +3173,13 @@ namespace perlin::gpu {
                 list.set_index_buffer(ib, conduit::index_type::u32);
                 boundIb = ib;
             }
-            const uint32_t instanceCount =
-                static_cast<uint32_t>(std::clamp(static_cast<int>(instance->GetDirectives().Number("countInstances", 1)), 1, 64));
             const size_t n = j - i;
+            if (all.data && n > 1) {
+                list.draw_indexed_indirect(all.buffer, all.offset + i * stride, static_cast<uint32_t>(n),
+                                           sizeof(conduit::draw_indexed_indirect_command));
+                i = j;
+                continue;
+            }
             RingSlice slice;
             if (multi && n > 1)
                 slice = gpu.Ring(n * sizeof(conduit::draw_indexed_indirect_command), 16);

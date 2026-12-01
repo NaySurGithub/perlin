@@ -110,6 +110,7 @@ namespace perlin::gpu {
         p.name = adapter.name;
         p.gpuDriven = features.gpu_driven || (features.multi_draw_indirect && features.draw_indirect_count);
         p.multiDraw = features.multi_draw_indirect;
+        p.compute = features.compute_dispatch && features.indexed_indirect;
         p.firstInstance = features.draw_indirect_first_instance;
         {
             int hangs = 0;
