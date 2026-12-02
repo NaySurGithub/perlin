@@ -73,9 +73,9 @@ namespace perlin {
 
     namespace {
 
-        bool HasTextures(const fs::path& dir) {
+        bool HasPackAssets(const fs::path& dir) {
             std::error_code ec;
-            if (fs::is_directory(dir / "textures", ec))
+            if (fs::is_directory(dir / "textures", ec) || fs::is_directory(dir / "sounds", ec))
                 return true;
             return dir.parent_path().filename() == "assets" &&
                    (fs::is_directory(dir / "optifine", ec) || fs::is_directory(dir / "mcpatcher", ec));
@@ -83,14 +83,14 @@ namespace perlin {
 
         std::string FindFolderRoot(const fs::path& dir) {
             std::error_code ec;
-            if (HasTextures(dir))
+            if (HasPackAssets(dir))
                 return dir.generic_string();
             for (const auto& entry : fs::directory_iterator(dir, ec))
                 if (entry.is_directory(ec)) {
-                    if (HasTextures(entry.path()))
+                    if (HasPackAssets(entry.path()))
                         return entry.path().generic_string();
                     for (const auto& inner : fs::directory_iterator(entry.path(), ec))
-                        if (inner.is_directory(ec) && HasTextures(inner.path()))
+                        if (inner.is_directory(ec) && HasPackAssets(inner.path()))
                             return inner.path().generic_string();
                 }
             return {};
@@ -127,7 +127,7 @@ namespace perlin {
             if (fs::is_directory(source, ec)) {
                 layer.folder = FindFolderRoot(source);
                 if (layer.folder.empty()) {
-                    error = "no textures folder inside " + source.generic_string();
+                    error = "no textures or sounds folder inside " + source.generic_string();
                     return false;
                 }
                 layer.label = name;
@@ -178,8 +178,17 @@ namespace perlin {
                         prefixFound = true;
                     }
                 }
+            if (!prefixFound)
+                for (const auto& [lower, idx] : entries) {
+                    const size_t at = lower.find("sounds/");
+                    if (at != std::string::npos && (at == 0 || lower[at - 1] == '/') &&
+                        (!prefixFound || at < prefix.size())) {
+                        prefix = lower.substr(0, at);
+                        prefixFound = true;
+                    }
+                }
             if (!prefixFound) {
-                error = "no textures folder inside " + source.generic_string();
+                error = "no textures or sounds folder inside " + source.generic_string();
                 layer.Reset();
                 return false;
             }
@@ -563,8 +572,8 @@ namespace perlin {
         for (const auto& layer : impl->layers) out.push_back({layer->label, layer->java});
         return {generation.load(), std::move(out)};
     }
-    bool TexturePack::AssetRead(uint64_t version, uint32_t layer, const std::string& path, std::vector<uint8_t>& out) const {
-        constexpr size_t limit = 1u << 20;
+    bool TexturePack::AssetRead(uint64_t version, uint32_t layer, const std::string& path, std::vector<uint8_t>& out,
+                                size_t limit) const {
         if (!AssetRelative(path, false)) return false;
         std::lock_guard lock(impl->mutex);
         if (version != generation.load() || layer >= impl->layers.size()) return false;

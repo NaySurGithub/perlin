@@ -31,11 +31,19 @@ namespace perlin::audio {
     public:
         explicit SoundSystem(AudioEngine& engine) : engine(engine) {}
 
-        void Configure(const std::string& root, const std::vector<std::string>& packs = {});
+        struct PackAssets {
+            uint64_t generation = 0;
+            uint32_t layerCount = 0;
+            std::function<bool(uint32_t, const std::string&, std::vector<uint8_t>&)> read;
+        };
+        void Configure(const std::string& root, const std::vector<std::string>& packs = {}) {
+            Configure(root, packs, {});
+        }
+        void Configure(const std::string& root, const std::vector<std::string>& packs, PackAssets assets);
         void Reload() {
             const std::string r = root;
             configured = false;
-            Configure(r, packRoots);
+            Configure(r, packRoots, localAssets);
         }
         bool HasSounds() const { return !definitions.empty(); }
         size_t DefinitionCount() const { return definitions.size(); }
@@ -75,6 +83,7 @@ namespace perlin::audio {
         AudioEngine& engine;
         std::string root;
         std::vector<std::string> packRoots;
+        PackAssets localAssets;
         bool configured = false;
         std::unordered_map<std::string, SoundDefinition> definitions;
         std::unordered_map<std::string, std::unordered_map<std::string, EventSound>> blockEvents;
