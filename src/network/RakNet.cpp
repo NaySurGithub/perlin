@@ -416,6 +416,11 @@ namespace perlin {
 
         std::vector<uint32_t> acks;
         std::vector<uint32_t> naks;
+        struct MissingDatagram {
+            int64_t nextNak;
+            unsigned attempts = 0;
+        };
+        std::map<uint32_t, MissingDatagram> missingDatagrams;
         uint32_t expectedSeq = 0;
         uint32_t msgLow = 0;
         std::set<uint32_t> msgSeen;
@@ -529,7 +534,21 @@ namespace perlin {
             return SendPayload(payload.data(), payload.size(), rel);
         }
 
-        void FlushAcks() {
+        void FlushAcks(int64_t now) {
+            for (auto it = missingDatagrams.begin(); it != missingDatagrams.end();) {
+                auto& gap = it->second;
+                if (now < gap.nextNak) {
+                    ++it;
+                    continue;
+                }
+                naks.push_back(it->first);
+                if (++gap.attempts == 4) {
+                    it = missingDatagrams.erase(it);
+                } else {
+                    gap.nextNak = now + 500;
+                    ++it;
+                }
+            }
             FlushRanges(acks, 0xC0);
             FlushRanges(naks, 0xA0);
         }
@@ -632,14 +651,15 @@ namespace perlin {
             rto = std::clamp(averageRtt * 2 + 100, kMinRto, kMaxRto);
         }
 
-        void TrackDatagram(uint32_t seq) {
+        void TrackDatagram(uint32_t seq, int64_t now) {
             acks.push_back(seq);
+            missingDatagrams.erase(seq);
             const uint32_t ahead = (seq - expectedSeq) & 0xFFFFFF;
             if (ahead >= 0x800000)
                 return;
-            for (uint32_t missing = expectedSeq; missing != seq && naks.size() < 4096;
+            for (uint32_t missing = expectedSeq; missing != seq && missingDatagrams.size() < 4096;
                  missing = (missing + 1) & 0xFFFFFF)
-                naks.push_back(missing);
+                missingDatagrams.try_emplace(missing, MissingDatagram{now});
             expectedSeq = (seq + 1) & 0xFFFFFF;
         }
 
@@ -653,10 +673,10 @@ namespace perlin {
             return true;
         }
 
-        void HandleDatagram(const uint8_t* b, int n) {
+        void HandleDatagram(const uint8_t* b, int n, int64_t now) {
             if (n < 4)
                 return;
-            TrackDatagram(GetLe24(b + 1));
+            TrackDatagram(GetLe24(b + 1), now);
             int off = 4;
             while (off < n) {
                 if (n - off < 3)
@@ -851,10 +871,10 @@ namespace perlin {
                         else if (buf[0] & 0x20)
                             HandleAckOrNak(buf, n, true);
                         else
-                            HandleDatagram(buf, n);
+                            HandleDatagram(buf, n, now);
                     }
                 }
-                FlushAcks();
+                FlushAcks(now);
                 if (now - lastResendCheck >= 100) {
                     lastResendCheck = now;
                     CheckResend(now);
