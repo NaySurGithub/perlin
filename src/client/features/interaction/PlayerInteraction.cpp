@@ -733,7 +733,7 @@ namespace perlin::interaction {
         live.SetUseOffhand(offhandUse);
         const auto& held = offhandUse ? hudState.offhand : mainHeld;
         ReconcileHeldItemUse(held);
-        const std::optional<bool> serverUsing = live.TakeServerUsingItem();
+        const bool serverStopped = live.TakeServerStoppedUsingItem();
         const auto& name = held.name;
         const bool use = input.Captured() && inputManager.IsDown(Action::Use);
         if (!use) {
@@ -781,8 +781,8 @@ namespace perlin::interaction {
         // for example one that completes eating on the next air use. Like the
         // game, stop the use without a release and let the held button start
         // the next one. A clear taken in the frame of a fresh press predates it.
-        if (serverUsing == false && usingItem && !earlyItemUse) {
-            StopHeldItemUse();
+        if (serverStopped && usingItem && !earlyItemUse) {
+            usingItem = false;
             useConsumed = true;
         }
         {
@@ -811,15 +811,18 @@ namespace perlin::interaction {
                 useConsumed = false;
             }
         }
+        UpdateHeldItemMovement(use && usingItem, name, live);
+    }
+
+    void Player::UpdateHeldItemMovement(bool active, const std::string& name, BedrockSession& live) {
         const bool shieldSlow = OffhandExperiment() && live.previewOffhand && name == "minecraft:shield";
         CustomItemDef custom;
         const bool customUse = serverBlocks.Item(name, custom) && custom.useTicks > 0;
-        // Use state owns the slowdown lifetime. A timer tied only to the first
-        // physical press expires incorrectly when held food starts another use.
-        player.SetFovItemUse(use && usingItem && name == "minecraft:bow",
-                             use && usingItem && name == "minecraft:spyglass");
-        player.SetItemSlow(use && usingItem &&
-                               (customUse || ui::IsFood(name) || drink || name == "minecraft:bow" ||
+        player.SetFovItemUse(active && name == "minecraft:bow", active && name == "minecraft:spyglass");
+        player.SetItemSlow(active &&
+                               (customUse || ui::IsFood(name) || name == "minecraft:potion" ||
+                                name == "minecraft:milk_bucket" || name == "minecraft:honey_bottle" ||
+                                name == "minecraft:ominous_bottle" || name == "minecraft:bow" ||
                                 name == "minecraft:crossbow" || name == "minecraft:trident" ||
                                 name == "minecraft:spyglass" || shieldSlow),
                            0, false, customUse ? custom.useMovementModifier : 0.35f);
@@ -847,7 +850,7 @@ namespace perlin::interaction {
         useItemSlot = hudState.selectedSlot;
         useItemOffhand = offhandUse;
         player.BeginItemUse();
-        player.SetFovItemUse(held.name == "minecraft:bow", held.name == "minecraft:spyglass");
+        UpdateHeldItemMovement(true, held.name, live);
     }
 
     void Player::StopHeldItemUse() {

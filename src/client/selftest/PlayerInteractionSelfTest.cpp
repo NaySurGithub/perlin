@@ -187,7 +187,7 @@ namespace {
             int16_t id = 10;
             for (const char* name : {"minecraft:crossbow", "minecraft:arrow", "minecraft:trident",
                                      "minecraft:apple", "minecraft:stone", "minecraft:ender_pearl",
-                                     "minecraft:wind_charge"}) {
+                                     "minecraft:wind_charge", "minecraft:bow"}) {
                 proto::ItemstatesEntry item;
                 item.name = name;
                 item.runtimeId = id++;
@@ -557,6 +557,33 @@ namespace perlin::selftest {
         }
         {
             UseRig r;
+            r.Held(EnchantedUseItem(17, 0, 0), "minecraft:bow");
+            r.input.OnMouseDown(Mouse::Right);
+            r.Frame();
+            t.Check(r.interactionPlayer.usingItem && MovementProtocolTestAccess::ItemSlow(r.player),
+                    "starting a bow draw activates its slowdown immediately");
+
+            proto::SetEntityDataPacket update;
+            update.runtimeEntityId = 7;
+            proto::MetadataDictionaryEntry flags;
+            flags.key = proto::MetadataDictionaryEntryKey::Flags;
+            flags.type = proto::MetadataDictionaryEntryType::Long;
+            flags.value.emplace<1>(0);
+            update.metadata.push_back(flags);
+            for (int tick = 0; tick < 3; ++tick) {
+                r.session.InjectIncoming(update.kId, net::Encode(update));
+                r.Frame();
+            }
+            t.Check(r.attempts == 1 && r.interactionPlayer.usingItem &&
+                        MovementProtocolTestAccess::ItemSlow(r.player),
+                    "bow draw stays slow through repeated flag snapshots that omit UsingItem");
+            r.input.OnMouseUp(Mouse::Right);
+            r.Frame();
+            t.Check(r.releases == 1 && !MovementProtocolTestAccess::ItemSlow(r.player),
+                    "releasing the bow ends its movement slowdown");
+        }
+        {
+            UseRig r;
             proto::ItemRegistryPacket registry;
             proto::ItemstatesEntry definition;
             definition.name = "minecraft:golden_apple";
@@ -582,6 +609,14 @@ namespace perlin::selftest {
                 r.Frame();
             t.Check(r.attempts == 2 && r.interactionPlayer.usingItem,
                     "held golden apple: the second air use starts the next apple");
+
+            for (int tick = 0; tick < 3; ++tick) {
+                serverFlags(7, false);
+                r.Frame();
+            }
+            t.Check(r.attempts == 2 && r.interactionPlayer.usingItem &&
+                        MovementProtocolTestAccess::ItemSlow(r.player),
+                    "unrelated flag updates with UsingItem already clear preserve local slowdown");
 
             serverFlags(7, true);
             r.Frame();

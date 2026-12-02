@@ -110,6 +110,7 @@ namespace perlin::interaction {
         void UpdateBlockBreaking(FrameContext& f, const ui::HudItem& held, bool creative);
         void UpdateBlockUse(FrameContext& f, const ui::HudItem& held, bool creative);
         int HeldUseDuration(const ui::HudItem& held, BedrockSession& live) const;
+        void UpdateHeldItemMovement(bool active, const std::string& name, BedrockSession& live);
         void BeginHeldItemUse(const ui::HudItem& held, BedrockSession& live);
         void StopHeldItemUse();
         void ReconcileHeldItemUse(const ui::HudItem& held);
