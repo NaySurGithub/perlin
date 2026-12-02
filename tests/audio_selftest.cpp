@@ -324,7 +324,7 @@ static void TestSoundSystem() {
     layered.Configure(root.string());
     CHECK(!layered.PlayNamed("pack.test", {}, 1, 1, false));
     // A selected pack can replace a vanilla sound without shipping definitions.
-    const auto replacement = MakeWav(std::vector<int16_t>(2400, 12000), 48000, 1);
+    const auto replacement = MakeWav(std::vector<int16_t>(2400, 20000), 48000, 1);
     SoundSystem::PackAssets local{1, 1, [&](uint32_t layer, const std::string& path, auto& bytes) {
         if (layer != 0 || path != "sounds/step/stone1.wav")
             return false;
@@ -333,10 +333,10 @@ static void TestSoundSystem() {
     }};
     layered.Configure(root.string(), {}, local);
     CHECK(layered.PlayNamed("step.stone", {}, 1, 1, false));
-    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - 6000.0f / 32768.0f) < 1e-5f);
+    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - 10000.0f / 32768.0f) < 1e-5f);
     layered.Configure(root.string(), {}, {2, 0, {}});
     CHECK(layered.PlayNamed("step.stone", {}, 1, 1, false));
-    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - 6000.0f / 32768.0f) > 1e-3f);
+    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - 10000.0f / 32768.0f) > 1e-3f);
     fs::remove_all(root);
 }
 
