@@ -17,7 +17,7 @@ Linux: choose the executable matching your CPU and chmod +x if needed.
    terms prompt only if you agree to the game's applicable terms.
 5. Choose quick or thorough. Keep the game focused; do not resize its window.
 6. Open report.html in the newly created Perlin-Benchmark-* folder. Attach
-   report.json and the relevant run's console.log/perlin.log when reporting issues.
+   results.json and the relevant run's console.log/perlin.log when reporting issues.
 
 Quick: 25-second warmup, 20-second recording, one run per scene/backend.
 Thorough: 45-second warmup, 60-second recording, three repeats, alternating order.
@@ -26,7 +26,12 @@ scenes. Windows defaults to auto, D3D12, D3D11 and Vulkan. The runner does not
 assume that every backend is available on your device. Failed/fallback runs
 are reported and excluded from comparable aggregates. New v2 engine reports
 include actual effective distance, focus, scale, shader readiness, and raw
-frame times. Legacy v1 reports are accepted with a weaker-validation warning.
+frame times. V3 additionally reports the actual GPU-cull, occlusion, cached-cull,
+and asynchronous-cull frame counts and final allocated terrain vertex/index
+bytes (including packed-layout pages). V3 runs in GPU safe mode are rejected.
+Legacy v1 reports are accepted with a weaker-validation warning. Hardware
+capability selection is not overridden, and diagnostic environment variables
+from the caller are not inherited.
 
 Example PowerShell (from this directory):
 .\PerlinBenchmark.exe -exe 'C:\Games\Perlin\Perlin.exe' -backends auto,d3d12,d3d11,vulkan -scenes still,flight -seconds 30 -warmup 45 -rounds 2 -distance 8 -accept-terms

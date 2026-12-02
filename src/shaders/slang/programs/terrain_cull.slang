@@ -62,6 +62,8 @@ static const uint kFlagLod = 1u;
 static const uint kOptFaces = 1u;
 static const uint kOptCave = 2u;
 static const uint kOptHiz = 4u;
+static const uint kOptLocalIndices = 8u;
+static const uint kLocalIndexCount = 98298u;
 
 bool insideFrustum(SectionRecord r)
 {
@@ -144,14 +146,9 @@ bool occluded(SectionRecord r)
     uint level = 0;
     while (level + 1 < params.hizLevels && (2 << level) < extent)
         level++;
-    uint w = (params.depthWidth + 1u) >> 1;
-    uint h = (params.depthHeight + 1u) >> 1;
-    for (uint l = 0; l < level; l++)
-    {
-        w = max(1u, (w + 1u) >> 1);
-        h = max(1u, (h + 1u) >> 1);
-    }
     int shift = int(level) + 1;
+    uint w = ((params.depthWidth - 1u) >> shift) + 1u;
+    uint h = ((params.depthHeight - 1u) >> shift) + 1u;
     int x0 = min(p0.x >> shift, int(w) - 1);
     int y0 = min(p0.y >> shift, int(h) - 1);
     int x1 = min(p1.x >> shift, int(w) - 1);
@@ -214,29 +211,46 @@ void emit(SectionRecord r, bool late)
     }
     if (runs == 0u)
         return;
+    bool local = (params.options & kOptLocalIndices) != 0u;
+    uint needed = runs;
+    if (local)
+    {
+        needed = 0u;
+        for (uint i = 0; i < runs; i++)
+            needed += (runCount[i] + kLocalIndexCount - 1u) / kLocalIndexCount;
+    }
     uint2 b = buckets[r.bucket];
-    uint slot = counts[(late ? push.bucketCount : 0u) + r.bucket].add(runs);
-    if (slot + runs > b.y)
+    uint slot = counts[(late ? push.bucketCount : 0u) + r.bucket].add(needed);
+    if (slot + needed > b.y)
         return;
     for (uint i = 0; i < runs; i++)
     {
-        uint at = (b.x + slot + i) * 5u;
-        if (late)
+        uint first = runFirst[i], remaining = runCount[i];
+        do
         {
-            commandsLate[at + 0] = runCount[i];
-            commandsLate[at + 1] = 1u;
-            commandsLate[at + 2] = runFirst[i];
-            commandsLate[at + 3] = 0u;
-            commandsLate[at + 4] = 0u;
-        }
-        else
-        {
-            commandsEarly[at + 0] = runCount[i];
-            commandsEarly[at + 1] = 1u;
-            commandsEarly[at + 2] = runFirst[i];
-            commandsEarly[at + 3] = 0u;
-            commandsEarly[at + 4] = 0u;
-        }
+            uint count = local ? min(remaining, kLocalIndexCount) : remaining;
+            uint at = (b.x + slot++) * 5u;
+            uint firstIndex = local ? 0u : first;
+            uint vertexBase = local ? (first / 6u) * 4u : 0u;
+            if (late)
+            {
+                commandsLate[at + 0] = count;
+                commandsLate[at + 1] = 1u;
+                commandsLate[at + 2] = firstIndex;
+                commandsLate[at + 3] = vertexBase;
+                commandsLate[at + 4] = 0u;
+            }
+            else
+            {
+                commandsEarly[at + 0] = count;
+                commandsEarly[at + 1] = 1u;
+                commandsEarly[at + 2] = firstIndex;
+                commandsEarly[at + 3] = vertexBase;
+                commandsEarly[at + 4] = 0u;
+            }
+            first += count;
+            remaining -= count;
+        } while (remaining != 0u);
     }
 }
 
@@ -261,16 +275,25 @@ void emitShadow(SectionRecord r)
         total += r.faces[g];
     if (total == 0u)
         return;
+    bool local = (params.options & kOptLocalIndices) != 0u;
+    uint needed = local ? (total + kLocalIndexCount - 1u) / kLocalIndexCount : 1u;
     uint2 b = buckets[r.bucket];
-    uint slot = counts[push.bucketCount * 2u + r.bucket].add(1u);
-    if (slot + 1u > b.y)
+    uint slot = counts[push.bucketCount * 2u + r.bucket].add(needed);
+    if (slot + needed > b.y)
         return;
-    uint at = (b.x + slot) * 5u;
-    commandsShadow[at + 0] = total;
-    commandsShadow[at + 1] = 1u;
-    commandsShadow[at + 2] = r.first;
-    commandsShadow[at + 3] = 0u;
-    commandsShadow[at + 4] = 0u;
+    uint first = r.first;
+    do
+    {
+        uint count = local ? min(total, kLocalIndexCount) : total;
+        uint at = (b.x + slot++) * 5u;
+        commandsShadow[at + 0] = count;
+        commandsShadow[at + 1] = 1u;
+        commandsShadow[at + 2] = local ? 0u : first;
+        commandsShadow[at + 3] = local ? (first / 6u) * 4u : 0u;
+        commandsShadow[at + 4] = 0u;
+        total -= count;
+        first += count;
+    } while (total != 0u);
 }
 
 [numthreads(64, 1, 1)]

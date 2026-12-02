@@ -102,3 +102,34 @@ open(os.path.join(p,'perlin.log'),'w').write('[net] 5s: example chunks=123\n')
 		t.Fatal(e)
 	}
 }
+
+func TestGPUWorkTelemetry(t *testing.T) {
+	r := fixture()
+	r.Version = 3
+	r.Telemetry.GPUCullFrames = 300
+	r.Telemetry.ReusedCullFrames = 200
+	r.Telemetry.OcclusionFrames = 50
+	r.Telemetry.AsyncCullFrames = 100
+	r.Telemetry.TerrainVertexBytes = 1024
+	r.Telemetry.PackedVertexBytes = 512
+	r.Telemetry.LocalIndexFrames = 300
+	r.Telemetry.HizDispatches = 150
+	r.Telemetry.LateSkyFrames = 300
+	if e := valid(&r, config(), "d3d12", "still"); e != nil {
+		t.Fatal(e)
+	}
+	r.Telemetry.HizDispatches = 201
+	if valid(&r, config(), "d3d12", "still") == nil {
+		t.Fatal("accepted impossible pyramid dispatch count")
+	}
+	r.Telemetry.HizDispatches = 150
+	r.Telemetry.SafeModeFrames = 1
+	if valid(&r, config(), "d3d12", "still") == nil {
+		t.Fatal("accepted GPU safe mode")
+	}
+	r.Telemetry.SafeModeFrames = 0
+	r.Telemetry.ReusedCullFrames = 280
+	if valid(&r, config(), "d3d12", "still") == nil {
+		t.Fatal("accepted impossible GPU counters")
+	}
+}

@@ -40,6 +40,7 @@ namespace perlin::gpu {
             bool caveCulling = true;
             bool occlusion = false;
             bool faceCull = true;
+            bool adaptiveOcclusion = false;
             uint32_t depthWidth = 0, depthHeight = 0;
         };
 
@@ -52,7 +53,7 @@ namespace perlin::gpu {
 
         struct Stats {
             uint32_t records = 0, liveChunks = 0, recordCapacity = 0, buckets = 0, commandCapacity = 0;
-            uint32_t uploadedRecords = 0, rebuiltChunks = 0;
+            uint32_t uploadedRecords = 0, rebuiltChunks = 0, hizDispatches = 0;
             bool occlusion = false;
         };
 
@@ -63,8 +64,11 @@ namespace perlin::gpu {
         bool Prepare(const FrameInput& in);
         void RecordEarly(conduit::command_list& list);
         bool TryRecordEarlyAsync();
+        void CommitFrame();
+        bool ReusedEarly() const { return reusedEarly; }
         void RecordLate(conduit::command_list& list, conduit::texture_handle depth);
         bool Occluding() const { return occluding; }
+        bool LocalIndices() const { return localIndices; }
         bool UsingWorkGraph() const { return static_cast<bool>(graphPipeline); }
 
         void Draws(RenderLayer layer, bool late, std::vector<Draw>& out) const;
@@ -186,7 +190,19 @@ namespace perlin::gpu {
         std::vector<uint32_t> bucketNeed, bucketBase, bucketCap;
         bool layoutDirty = true;
 
-        bool prepared = false, occluding = false;
+        bool prepared = false, occluding = false, localIndices = false;
+        bool occlusionActive = false, occlusionReported = false;
+        struct CullCacheKey {
+            std::array<uint8_t, 272> params{};
+            uint64_t meshEpoch = 0, caveEpoch = 0;
+            conduit::buffer_handle commands, count;
+            uint32_t buckets = 0;
+            bool operator==(const CullCacheKey&) const = default;
+        };
+        CullCacheKey currentCull{}, cachedCull{};
+        bool cacheValid = false, reusedEarly = false, earlyRecorded = false;
+        uint64_t candidateIndices = 0;
+        uint32_t occlusionProbeFrames = 0;
         uint32_t frameSlot = 0;
         uint32_t depthW = 0, depthH = 0;
         std::vector<ChunkMeshStore::Change> changes;

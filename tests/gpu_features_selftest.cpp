@@ -34,8 +34,8 @@ int main() {
     p.type = conduit::adapter_type::integrated;
     p.vendor = 0x8086;
     p.name = "Intel(R) UHD Graphics 620";
-    Check(GpuFeatures::Choose(p, on) == GpuFeatures::Level::GpuDriven, "intel integrated is gpu-driven");
-    Check(on[GpuFeatures::GpuCull] && !on[GpuFeatures::Occlusion], "intel integrated skips occlusion");
+    Check(GpuFeatures::Choose(p, on) == GpuFeatures::Level::GpuDrivenOcclusion, "intel integrated is eligible for adaptive occlusion");
+    Check(on[GpuFeatures::GpuCull] && on[GpuFeatures::Occlusion], "intel integrated can use occlusion");
 
     p = Desktop();
     p.type = conduit::adapter_type::integrated;

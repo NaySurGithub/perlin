@@ -175,6 +175,7 @@ namespace perlin {
         void BeginFrame(const FrameParams& params) override;
         void EndFrame() override;
         double LastGpuMs() const override { return features.LastGpuMs(); }
+        GpuWork LastGpuWork() const override { return lastGpuWork; }
         bool PresentGenerated(int index, int total, double phase) override;
         bool CanGenerateFrames() const override {
             return initialized && !offscreen && !fgenBlocked && ProgramIndex(Program::FrameGen) >= 0;
@@ -497,7 +498,7 @@ namespace perlin {
             int w = 0, h = 0;
             bool scaled = false;
             bool temporal = false;
-            bool bloom = false;
+            bool bloom = false, bloomMasked = false;
             bool blur = false;
             bool sceneCopy = false;
             float jitter[2] = {0, 0};
@@ -633,7 +634,7 @@ namespace perlin {
                               float step, const std::array<int64_t, 6>& key, double nowSeconds);
         void CollectShadowCasters(const gpu::shadow::Basis& basis, const glm::vec3& centre,
                                   const gpu::shadow::Volume& volume);
-        bool PrimeShadowPass(int pass, const ShadowMap& map, DrawCall& templ);
+        bool PrimeShadowPass(int pass, const ShadowMap& map, DrawCall& templ, uint32_t page);
         void FlushShadowBatch(CasterBatch& batch, DrawCall& templ);
         void RecordCpuShadowCasters(const ShadowMap& map, size_t count, int& primedPass, DrawCall& templ);
         void RecordGpuShadowCasters(const ShadowMap& map, DrawCall& templ);
@@ -684,8 +685,9 @@ namespace perlin {
         bool AllocUiMesh(uint32_t vertices, uint32_t indices, UiMeshGpu& out);
         void DestroyUi();
 
-        void DrawSky();
+        void DrawSky(bool afterTerrain = false);
         View skyView = View::World;
+        bool lateSkyFrame = false;
         void DrawClouds();
         void DrawScreenTint();
         void DrawLayer(RenderLayer layer, Program program, View view, bool late = false);
@@ -700,6 +702,7 @@ namespace perlin {
         gpu::GpuChunkCull fixedCull;
         bool fixedCullFrame = false;
         gpu::GpuFeatures features;
+        GpuWork lastGpuWork{};
         std::vector<gpu::GpuTerrain::Draw> terrainDraws;
         gpu::PipelineKey KeyFor(const ViewData& view, const DrawState& state) const;
 

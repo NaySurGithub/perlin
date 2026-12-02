@@ -36,11 +36,11 @@ vec4 a_texcoord1 : TEXCOORD1;
 vec4 v_color0 : COLOR0;
 vec2 v_texcoord0 : TEXCOORD0;
 vec2 v_lightmapUV : TEXCOORD1;
-vec2 v_ditheringAndMaskTinting : TEXCOORD2;
-vec4 v_fog : COLOR2;
+float v_fogAmount : COLOR2;
 float v_layer : TEXCOORD3;
 '''
-TERRAIN_IO = 'v_color0, v_texcoord0, v_lightmapUV, v_ditheringAndMaskTinting, v_fog, v_layer'
+TERRAIN_IO = 'v_color0, v_texcoord0, v_lightmapUV, v_fogAmount, v_layer'
+TERRAIN_CALL = 'v_color0, v_texcoord0, v_lightmapUV, vec2_splat(0.0), vec4(u_fogColor.rgb, v_fogAmount), v_layer'
 TERRAIN_ARGS = 'vec4 v_color0, vec2 v_texcoord0, vec2 v_lightmapUV, vec2 v_ditheringAndMaskTinting, vec4 v_fog, float v_layer'
 TERRAIN_VERTEX = '''void main()
 {
@@ -53,9 +53,9 @@ TERRAIN_VERTEX = '''void main()
     v_texcoord0 = a_texcoord0;
     v_layer = floor(a_texcoord1.z * 255.0 + 0.5) + floor(a_texcoord1.w * 255.0 + 0.5) * 256.0;
     v_lightmapUV = clamp(light / 256.0 + vec2_splat(0.5 / 16.0), vec2_splat(0.5 / 16.0), vec2_splat(15.5 / 16.0));
-    v_ditheringAndMaskTinting = vec2_splat(0.0);
-    float visibility = mix(1.0, u_chunk.x, clamp((length(relative) - 16.0) / 16.0, 0.0, 1.0));
-    v_fog = vec4(u_fogColor.rgb, max(rdFog(relative), 1.0 - visibility));
+    float distance = length(relative);
+    float visibility = mix(1.0, u_chunk.x, clamp((distance - 16.0) / 16.0, 0.0, 1.0));
+    v_fogAmount = max(rdFogDistances(distance, max(length(relative.xz), abs(relative.y))), 1.0 - visibility);
 }
 '''
 UI_VARYING = '''vec3 a_position : POSITION;
@@ -156,7 +156,7 @@ def generate(root, out):
         body = re.sub(r'texture2D\(s_MatTexture,\s*v_texcoord0\)', 'sampleBlock(v_texcoord0, v_layer)', body)
         prefix = '#include "rd_block_sampling.slang"\nvec4 rdLightmap(vec2 uv) { return texture2D(s_lightmap, uv); }\n'
         write(name + '.sc', '$input ' + TERRAIN_IO + '\n' + COMMON + DEFINES + prefix + body +
-              '\nvoid main() { gl_FragColor = rdMain(' + TERRAIN_IO + '); }\n', 'RenderChunk.' + render_pass)
+              '\nvoid main() { gl_FragColor = rdMain(' + TERRAIN_CALL + '); }\n', 'RenderChunk.' + render_pass)
 
     write('varying_ui.def.sc', UI_VARYING)
     write('vs_ui.sc', '$input a_position, a_color0, a_texcoord0, i_data0, i_data1, i_data2, i_data3, i_data4, i_data5, i_data6, i_data7\n$output ' + UI_STAGE_IO + '\n' + COMMON + UI_UNIFORMS + '''
@@ -227,7 +227,8 @@ vec2 v_texcoord0 : TEXCOORD0;
         ('cloud', 'Clouds', 'Transparent', 'a_position, a_texcoord0', 'vec4(a_texcoord0.x * u_cloudColor.rgb, u_cloudColor.a * clamp(1.0 - max(length(a_position + u_cloudOffset.xyz) / max(u_fogSky.y, 1.0) - 0.9, 0.0), 0.0, 1.0))', 'a_position + u_cloudOffset.xyz', 'vec2_splat(0.0)'),
     ]:
         write('varying_' + base + '.def.sc', sky_varying)
-        write('vs_' + base + '.sc', '$input ' + inputs + '\n$output ' + sky_io + '\n' + COMMON + '\nvoid main() {\ngl_Position = mul(u_mvp, vec4(' + position + ', 1.0));\nv_color0 = ' + color + ';\nv_texcoord0 = ' + texcoord + ';\n}\n')
+        far_depth = '' if base == 'cloud' else '\nif (u_skyDepth.x > 0.5) gl_Position.z = 0.0;'
+        write('vs_' + base + '.sc', '$input ' + inputs + '\n$output ' + sky_io + '\n' + COMMON + '\nvoid main() {\ngl_Position = mul(u_mvp, vec4(' + position + ', 1.0));' + far_depth + '\nv_color0 = ' + color + ';\nv_texcoord0 = ' + texcoord + ';\n}\n')
         prefix = sky_uniforms
         if base == 'celestial':
             prefix += 'vec4 rdSky(vec2 uv) { return texture2D(s_sky, uv); }\n'
@@ -244,8 +245,9 @@ vec2 v_texcoord0 : TEXCOORD0;
                  samples={'s_SunMoonTexture': 'rdSky'})
     for base, inputs, color in [('sunrise', 'a_position, a_color0', 'a_color0 * u_modulator'), ('screen', 'a_position', 'u_modulator')]:
         write('varying_' + base + '.def.sc', sky_varying)
+        far_depth = ' if (u_skyDepth.x > 0.5) gl_Position.z = 0.0;' if base == 'sunrise' else ''
         write('vs_' + base + '.sc', '$input ' + inputs + '\n$output ' + sky_io + '\n' + COMMON +
-              '\nvoid main() { gl_Position = mul(u_mvp, vec4(a_position, 1.0)); v_color0 = ' + color + '; v_texcoord0 = vec2_splat(0.0); }\n')
+              '\nvoid main() { gl_Position = mul(u_mvp, vec4(a_position, 1.0));' + far_depth + ' v_color0 = ' + color + '; v_texcoord0 = vec2_splat(0.0); }\n')
         fragment('fs_' + base, 'Sky', 'Opaque', sky_io, sky_args, sky_uniforms, sky_io)
     programs = {}
     for program, (vs, fs, varying) in PROGRAMS.items():

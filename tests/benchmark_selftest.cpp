@@ -100,6 +100,7 @@ int main() {
           "json frame generation fields");
     Check(json.find("\"low_1_percent_fps\"") != std::string::npos, "json fields");
     Check(json.find("frame_times_ms") != std::string::npos && json.find("telemetry") != std::string::npos, "v2 report fields");
+    Check(json.find("hiz_dispatches") != std::string::npos && json.find("local_index_frames") != std::string::npos && json.find("late_sky_frames") != std::string::npos && json.find("bloom_masked_frames") != std::string::npos, "GPU workload counters");
     std::printf("%s\n", failures ? "benchmark selftest FAILED" : "benchmark selftest ok");
     return failures ? 1 : 0;
 }

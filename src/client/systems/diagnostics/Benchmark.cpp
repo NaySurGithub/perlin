@@ -180,7 +180,7 @@ namespace perlin::bench {
     std::string ToJson(const Report& r) {
         const Stats& s = r.stats;
         std::string j = "{\n";
-        j += "  \"version\": 2,\n";
+        j += "  \"version\": 3,\n";
         j += "  \"build\": \"" + json::Escape(r.build) + "\",\n";
         j += "  \"platform\": \"" + json::Escape(r.platform) + "\",\n";
         j += "  \"renderer\": \"" + json::Escape(r.renderer) + "\",\n";
@@ -220,7 +220,19 @@ namespace perlin::bench {
              ", \"min_scale\": " + Num(t.minScale, 4) + ", \"max_scale\": " + Num(t.maxScale, 4) +
              ", \"meshed_at_start\": " + std::to_string(t.meshedAtStart) +
              ", \"meshed_at_end\": " + std::to_string(t.meshedAtEnd) +
-             ", \"peak_pending\": " + std::to_string(t.peakPending) + "},\n";
+             ", \"peak_pending\": " + std::to_string(t.peakPending) +
+             ", \"gpu_cull_frames\": " + std::to_string(t.gpuCullFrames) +
+             ", \"occlusion_frames\": " + std::to_string(t.occlusionFrames) +
+             ", \"reused_cull_frames\": " + std::to_string(t.reusedCullFrames) +
+             ", \"async_cull_frames\": " + std::to_string(t.asyncCullFrames) +
+             ", \"safe_mode_frames\": " + std::to_string(t.safeModeFrames) +
+             ", \"local_index_frames\": " + std::to_string(t.localIndexFrames) +
+             ", \"late_sky_frames\": " + std::to_string(t.lateSkyFrames) +
+             ", \"bloom_masked_frames\": " + std::to_string(t.bloomMaskedFrames) +
+             ", \"hiz_dispatches\": " + std::to_string(t.hizDispatches) +
+             ", \"terrain_vertex_bytes\": " + std::to_string(t.terrainVertexBytes) +
+             ", \"terrain_index_bytes\": " + std::to_string(t.terrainIndexBytes) +
+             ", \"packed_vertex_bytes\": " + std::to_string(t.packedVertexBytes) + "},\n";
         j += "  \"frame_times_ms\": [";
         for (size_t i = 0; i < r.frameTimesMs.size(); ++i) {
             if (i) j += ",";

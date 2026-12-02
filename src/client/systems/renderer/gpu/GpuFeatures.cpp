@@ -86,8 +86,7 @@ namespace perlin::gpu {
         out[ShadowCull] = true;
         out[EntityCull] = p.firstInstance && !software;
         const bool desktop = p.type == conduit::adapter_type::discrete ||
-                             (p.type == conduit::adapter_type::integrated && !TileBased(p) &&
-                              (p.vendor == 0x1002 || p.vendor == 0x10DE));
+                             (p.type == conduit::adapter_type::integrated && !TileBased(p));
         out[Occlusion] = desktop && !software && !TileBased(p);
         return out[Occlusion] ? Level::GpuDrivenOcclusion : Level::GpuDriven;
     }
@@ -128,6 +127,8 @@ namespace perlin::gpu {
             summary += std::string(" ") + kNames[f] + "=" + (state[f] ? "on" : "off");
         Log("render", "feature level: {} on {}{}{}", LevelName(level), adapter.name,
             p.safeMode ? " (safe mode after a graphics driver reset)" : "", summary);
+        if (state[Occlusion] && p.type == conduit::adapter_type::integrated)
+            Log("render", "occlusion culling eligible; adaptive workload threshold on shared-memory GPU");
     }
 
     void GpuFeatures::GpuBegin(conduit::device& dev, conduit::command_list& list, uint32_t slot, uint32_t slots) {
@@ -170,7 +171,7 @@ namespace perlin::gpu {
                             if (t[i + 1] >= t[i])
                                 AddPass(p.labels[i - 1], static_cast<double>(t[i + 1] - t[i]) * period * 1e-6);
                         if (++passFrames >= 240) {
-                            std::string line = "gpu ms:";
+                            std::string line = "gpu ms:"; // graphics timeline; independent queue work is not additive
                             char buf[64];
                             for (const auto& [label, total] : passTotals) {
                                 std::snprintf(buf, sizeof(buf), " %s=%.3f", label, total / passFrames);

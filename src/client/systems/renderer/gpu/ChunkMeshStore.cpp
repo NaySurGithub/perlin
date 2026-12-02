@@ -1,6 +1,8 @@
 #include "world/level/chunk/ViewDistance.hpp"
 #include "client/systems/renderer/gpu/ChunkMeshStore.hpp"
 #include "util/Env.hpp"
+#include "client/systems/renderer/gpu/TerrainVertexPacking.hpp"
+#include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -25,7 +27,10 @@ namespace perlin::gpu {
             p.ext.Destroy(gpu->Dev());
         }
         pages.clear();
+        gpu->ForgetBuffer(pattern.Buffer());
+        gpu->ForgetBuffer(localPattern.Buffer());
         pattern.Destroy(gpu->Dev());
+        localPattern.Destroy(gpu->Dev());
         patternQuads = 0;
         for (auto& [old, frames] : retiredPatterns)
             old.Destroy(gpu->Dev());
@@ -36,7 +41,16 @@ namespace perlin::gpu {
         if (quads <= patternQuads && pattern.Buffer())
             return true;
         if (quads > UINT32_MAX - 4095u) return false;
-        const uint32_t want = std::max<uint32_t>((quads + 4095u) & ~4095u, 4096u);
+        // Grow with occupied ranges rather than the full reserved vertex page.
+        // Geometric growth prevents a fresh index upload on every chunk.
+        const uint64_t limit = UINT32_MAX / 6u;
+        const uint64_t rounded = (uint64_t{quads} + 4095u) & ~uint64_t{4095u};
+        if (rounded > limit) return false;
+        uint64_t reserved = rounded;
+        for (const Page& page : pages)
+            if (page.live) reserved = std::max(reserved, (uint64_t{page.vb.Capacity()} / 4 + 4095u) & ~uint64_t{4095u});
+        const uint32_t want = static_cast<uint32_t>(std::min({limit, reserved,
+            std::max({rounded, uint64_t{16384}, uint64_t{patternQuads} * 2})}));
         conduit::device& dev = gpu->Dev();
         // Build directly into upload staging, keeping the previous index pattern
         // valid until the replacement is successfully allocated.
@@ -65,11 +79,40 @@ namespace perlin::gpu {
         return true;
     }
 
+    bool ChunkMeshStore::EnsureLocalPattern() {
+        if (localPattern.Buffer()) return true;
+        Arena next;
+        const auto usage = conduit::buffer_usage::index;
+        if (!next.Create(gpu->Dev(), kLocalIndexCount, sizeof(uint16_t), usage, "local terrain quad indices"))
+            return false;
+        gpu->MarkFreshBuffer(next.Buffer());
+        auto* dst = static_cast<uint8_t*>(gpu->StageBuffer(next, 0, uint64_t{kLocalIndexCount} * sizeof(uint16_t)));
+        if (!dst) {
+            gpu->ForgetBuffer(next.Buffer());
+            next.Destroy(gpu->Dev());
+            return false;
+        }
+        for (uint32_t q = 0; q < kLocalQuadCount; ++q) {
+            const uint16_t b = static_cast<uint16_t>(q * 4);
+            const uint16_t indices[6] = {b, uint16_t(b+1), uint16_t(b+2), b, uint16_t(b+2), uint16_t(b+3)};
+            std::memcpy(dst + size_t{q} * sizeof(indices), indices, sizeof(indices));
+        }
+        localPattern = std::move(next);
+        return true;
+    }
+
     void ChunkMeshStore::SetVertexStride(uint32_t bytes) {
         if (bytes == vertexStride)
             return;
         DropPages();
         vertexStride = bytes;
+    }
+
+    void ChunkMeshStore::SetHalfUvPacking(bool enabled) {
+        if (halfUvPacking && !enabled && std::ranges::any_of(pages, [](const Page& page) {
+                return page.live && page.vb.ElementBytes() == kHalfUvVertexBytes;
+            })) DropPages();
+        halfUvPacking = enabled;
     }
 
     void ChunkMeshStore::SetExtension(uint32_t bytesPerVertex, ExtendFn convert) {
@@ -157,6 +200,7 @@ namespace perlin::gpu {
             gpu->Dev().destroy(pattern.Buffer());
         }
         pattern.Detach();
+        drop(localPattern);
         for (auto& [old, frames] : retiredPatterns)
             old.Destroy(gpu->Dev());
         retiredPatterns.clear();
@@ -209,7 +253,7 @@ namespace perlin::gpu {
         p.ext.Destroy(dev);
     }
 
-    int ChunkMeshStore::CreatePage(uint32_t minVerts) {
+    int ChunkMeshStore::CreatePage(uint32_t minVerts, uint32_t stride) {
         uint64_t block = std::clamp(gpu->Settings().terrainPageBytes, kMinBlockBytes, kBlockBytes);
         {
             conduit::device& dev = gpu->Dev();
@@ -225,18 +269,14 @@ namespace perlin::gpu {
         }
         Page p;
         for (;;) {
-            const uint64_t perVertex = vertexStride + extBytes;
+            const uint64_t perVertex = stride + extBytes;
             const uint32_t verts = static_cast<uint32_t>(std::min<uint64_t>(block / perVertex, 0x7ffffffcu)) & ~3u;
             const uint32_t vCap = std::max(verts, (minVerts + 3u) & ~3u);
-            if (BuildPage(gpu->Dev(), vCap, extBytes, vertexStride, p))
+            if (BuildPage(gpu->Dev(), vCap, extBytes, stride, p))
                 break;
             if (block <= kMinBlockBytes)
                 return -1;
             block /= 2;
-        }
-        if (!EnsurePattern(p.vb.Capacity() / 4)) {
-            DestroyPage(gpu->Dev(), p);
-            return -1;
         }
         gpu->MarkFreshBuffer(p.vb.Buffer());
         gpu->MarkFreshBuffer(p.ext.Buffer());
@@ -252,9 +292,9 @@ namespace perlin::gpu {
         return static_cast<int>(pages.size()) - 1;
     }
 
-    bool ChunkMeshStore::Alloc(uint32_t v, Chunk& out) {
+    bool ChunkMeshStore::Alloc(uint32_t v, Chunk& out, uint32_t stride) {
         const auto tryPage = [&](Page& pg, int index) {
-            if (!pg.live || pg.vb.LargestFree() < v)
+            if (!pg.live || pg.vb.ElementBytes() != stride || pg.vb.LargestFree() < v)
                 return false;
             uint32_t vo = 0;
             if (!pg.vb.Alloc(v, vo))
@@ -267,7 +307,7 @@ namespace perlin::gpu {
         for (size_t pi = 0; pi < pages.size(); pi++)
             if (tryPage(pages[pi], static_cast<int>(pi)))
                 return true;
-        const int created = CreatePage(v);
+        const int created = CreatePage(v, stride);
         return created >= 0 && tryPage(pages[static_cast<size_t>(created)], created);
     }
 
@@ -277,6 +317,7 @@ namespace perlin::gpu {
                 i++;
                 continue;
             }
+            gpu->ForgetBuffer(retiredPatterns[i].first.Buffer());
             retiredPatterns[i].first.Destroy(gpu->Dev());
             retiredPatterns.erase(retiredPatterns.begin() + static_cast<std::ptrdiff_t>(i));
         }
@@ -314,16 +355,15 @@ namespace perlin::gpu {
 
     void ChunkMeshStore::Update(bool lod, int cx, int cz, int size, const Tessellator& tess,
                                 uint64_t version) {
-        meshEpoch++;
         Upload(lod ? lods : chunks, lod, cx, cz, size, tess, version);
     }
 
     void ChunkMeshStore::Remove(bool lod, int cx, int cz) {
-        meshEpoch++;
         auto& target = lod ? lods : chunks;
         const auto it = target.find(Key(cx, cz));
         if (it == target.end())
             return;
+        meshEpoch++;
         Note(Key(cx, cz), lod);
         if (lod)
             LodDrop(it->second);
@@ -387,6 +427,7 @@ namespace perlin::gpu {
         auto it = target.find(key);
         if (verts.empty() || tess.Empty()) {
             if (it != target.end()) {
+                meshEpoch++;
                 Note(key, lod);
                 if (lod)
                     LodDrop(it->second);
@@ -400,6 +441,7 @@ namespace perlin::gpu {
         }
         if (it != target.end() && it->second.version == version)
             return;
+        meshEpoch++;
         Note(key, lod);
         if (it != target.end()) {
             if (lod)
@@ -418,8 +460,20 @@ namespace perlin::gpu {
         if (!quads)
             return;
         g.vCount = quads * 4;
-        if (!Alloc(g.vCount, g))
+        bool half = halfUvPacking && vertexStride == kCompactVertexBytes && !extBytes &&
+                          std::ranges::all_of(verts, HalfUv);
+        uint32_t stride = half ? kHalfUvVertexBytes : vertexStride;
+        if (!Alloc(g.vCount, g, stride)) {
+            if (!half) return;
+            // An additional vertex-layout pool may not fit the memory budget.
+            half = false;
+            stride = vertexStride;
+            if (!Alloc(g.vCount, g, stride)) return;
+        }
+        if (!EnsurePattern((g.vOff + g.vCount) / 4)) {
+            Free(g);
             return;
+        }
         Page& pg = pages[static_cast<size_t>(g.page)];
         {
             uint32_t q = g.vOff / 4;
@@ -450,6 +504,7 @@ namespace perlin::gpu {
         std::shared_ptr<SortCache> sortCache;
         if (g.layerCount[kSortLayers[0]] || g.layerCount[kSortLayers[1]]) {
             sortCache = std::make_shared<SortCache>();
+            sortCache->stride = stride;
             const auto& secs = tess.Sections();
             uint32_t cacheQuad = 0;
             for (int s = 0; s < 2; s++) {
@@ -479,8 +534,12 @@ namespace perlin::gpu {
         // StageBuffer call, so every write to the vertex buffer's range is done before the extra buffer is staged.
         const uint8_t* src = reinterpret_cast<const uint8_t*>(verts.data());
         const auto gather = [&](uint8_t* out, const uint32_t* from, uint32_t n) {
-            for (uint32_t k = 0; k < n; k++, out += vertexStride)
-                std::memcpy(out, src + static_cast<size_t>(from[k]) * sizeof(Vertex), vertexStride);
+            if (half) {
+                for (uint32_t k = 0; k < n; k++, out += stride) PackHalfUv(verts[from[k]], out);
+            } else {
+                for (uint32_t k = 0; k < n; k++, out += stride)
+                    std::memcpy(out, src + static_cast<size_t>(from[k]) * sizeof(Vertex), stride);
+            }
         };
         static thread_local std::vector<uint8_t> extra;
         extra.clear();
@@ -497,7 +556,7 @@ namespace perlin::gpu {
         if (sortCache) {
             SortCache& sc = *sortCache;
             const uint32_t cacheVerts = (sc.layerQuads[0] + sc.layerQuads[1]) * 4;
-            sc.vertices.resize(static_cast<size_t>(cacheVerts) * vertexStride);
+            sc.vertices.resize(static_cast<size_t>(cacheVerts) * stride);
             if (!extra.empty())
                 sc.ext.resize(static_cast<size_t>(cacheVerts) * extBytes);
             uint32_t at = 0;
@@ -506,7 +565,7 @@ namespace perlin::gpu {
                 const uint32_t n = sc.layerQuads[s] * 4;
                 if (!n)
                     continue;
-                gather(sc.vertices.data() + static_cast<size_t>(at) * vertexStride, order.data() + local, n);
+                gather(sc.vertices.data() + static_cast<size_t>(at) * stride, order.data() + local, n);
                 if (!sc.ext.empty())
                     gatherExt(sc.ext.data() + static_cast<size_t>(at) * extBytes, order.data() + local, n);
                 at += n;
@@ -516,7 +575,7 @@ namespace perlin::gpu {
                 float c[3] = {0, 0, 0};
                 for (uint32_t k = 0; k < 4; k++) {
                     float p[3];
-                    std::memcpy(p, sc.vertices.data() + static_cast<size_t>(q * 4 + k) * vertexStride, sizeof(p));
+                    std::memcpy(p, sc.vertices.data() + static_cast<size_t>(q * 4 + k) * stride, sizeof(p));
                     c[0] += p[0];
                     c[1] += p[1];
                     c[2] += p[2];
@@ -542,10 +601,10 @@ namespace perlin::gpu {
             }
         };
         if (uint8_t* staged = static_cast<uint8_t*>(gpu->StageBuffer(
-                pg.vb, static_cast<uint64_t>(g.vOff) * vertexStride, static_cast<size_t>(g.vCount) * vertexStride))) {
+                pg.vb, static_cast<uint64_t>(g.vOff) * stride, static_cast<size_t>(g.vCount) * stride))) {
             gather(staged, order.data(), g.vCount);
             if (sorted)
-                overlaySorted(staged, sortCache->vertices, vertexStride);
+                overlaySorted(staged, sortCache->vertices, stride);
         }
         if (!extra.empty())
             if (uint8_t* staged = static_cast<uint8_t*>(gpu->StageBuffer(
@@ -613,7 +672,7 @@ namespace perlin::gpu {
     }
 
     bool ChunkMeshStore::SortQuads(SortCache& sc, float x, float y, float z) const {
-        const size_t stride = vertexStride;
+        const size_t stride = sc.stride;
         const size_t quadBytes = stride * 4;
         const size_t extQuad = sc.ext.empty() ? 0 : static_cast<size_t>(extBytes) * 4;
         static thread_local std::vector<std::pair<float, uint32_t>> keys;
@@ -707,9 +766,9 @@ namespace perlin::gpu {
                 const uint32_t n = sc.layerQuads[s] * 4;
                 if (!n)
                     continue;
-                const size_t bytes = static_cast<size_t>(n) * vertexStride;
-                gpu->WriteBuffer(pg.vb, static_cast<uint64_t>(sc.firstVertex[s]) * vertexStride,
-                                 sc.vertices.data() + static_cast<size_t>(at) * vertexStride, bytes);
+                const size_t bytes = static_cast<size_t>(n) * sc.stride;
+                gpu->WriteBuffer(pg.vb, static_cast<uint64_t>(sc.firstVertex[s]) * sc.stride,
+                                 sc.vertices.data() + static_cast<size_t>(at) * sc.stride, bytes);
                 spent += bytes;
                 if (!sc.ext.empty() && pg.ext.Buffer()) {
                     const size_t extSize = static_cast<size_t>(n) * extBytes;
@@ -726,12 +785,20 @@ namespace perlin::gpu {
         uint64_t total = 0;
         for (const Page& p : pages)
             if (p.live)
-                total += static_cast<uint64_t>(p.vb.Capacity()) * vertexStride;
+                total += p.vb.Bytes();
+        return total;
+    }
+
+    uint64_t ChunkMeshStore::PackedVertexBytes() const {
+        uint64_t total = 0;
+        for (const Page& p : pages)
+            if (p.live && p.vb.ElementBytes() == kHalfUvVertexBytes) total += p.vb.Bytes();
         return total;
     }
 
     uint64_t ChunkMeshStore::IndexBytes() const {
-        return static_cast<uint64_t>(patternQuads) * 6 * sizeof(uint32_t);
+        return static_cast<uint64_t>(patternQuads) * 6 * sizeof(uint32_t) +
+               (localPattern.Buffer() ? uint64_t{kLocalIndexCount} * sizeof(uint16_t) : 0);
     }
 
     bool ChunkMeshStore::SectionReached(int sx, int sy, int sz, bool caveCulling) const {

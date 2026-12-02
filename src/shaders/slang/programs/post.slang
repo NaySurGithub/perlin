@@ -52,7 +52,7 @@ static vec4 gl_FragCoord;
 static vec2 v_texcoord0;
 
 vec3 applyModColor(vec3 color, vec2 uv) {
-    if (u_modEnabled.x < 0.5) return color;
+    [branch] if (u_modEnabled.x < 0.5) return color;
     color=(color-vec3_splat(0.5))*u_modColor.y+vec3_splat(0.5+u_modColor.x);
     float gray=dot(color,vec3(0.2126,0.7152,0.0722));
     color=mix(vec3_splat(gray),color,u_modColor.z*(1.0-u_modExtra.z));
@@ -64,7 +64,7 @@ vec3 applyModColor(vec3 color, vec2 uv) {
 }
 void stageMain()
 {
-    if (u_post.z > 0.01)
+    [branch] if (u_post.z > 0.01)
     {
         vec2 texel = vec2(1.0 / u_viewRect.z, 1.0 / u_viewRect.w);
         vec2 step = (u_post.w < 0.5 ? vec2(texel.x, 0.0) : vec2(0.0, texel.y)) * u_post.z * 0.25;
@@ -77,7 +77,7 @@ void stageMain()
         return;
     }
     vec2 uv = v_texcoord0;
-    if (u_postFx.x > 0.0)
+    [branch] if (u_postFx.x > 0.0)
     {
         float t = u_postFx.y;
         vec2 wobble = vec2(sin(uv.y * 23.0 + t * 1.9) + 0.6 * sin(uv.y * 41.0 - t * 2.7 + uv.x * 9.0),
@@ -89,7 +89,7 @@ void stageMain()
     vec3 color = texture2D(s_cur, uv).rgb;
     [branch] if (u_post.x > 0.0)
         color = mix(color, texture2D(s_hist, uv).rgb, u_post.x);
-    if (u_bloom.x > 0.0)
+    [branch] if (u_bloom.x > 0.0)
     {
         vec3 glow = texture2D(s_bloom, uv).rgb * u_bloom.x;
         color = vec3_splat(1.0) - (vec3_splat(1.0) - color) * (vec3_splat(1.0) - clamp(glow, 0.0, 1.0));

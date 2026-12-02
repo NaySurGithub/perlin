@@ -171,6 +171,8 @@ namespace perlin {
         Log("render", "{} on {}", rendererName, adapterName);
         features.Init(gpu.Caps().adapter, gpu.Caps().features, paths::DataDir());
         features.TimeEveryFrame(PERLIN_ENV("PERLIN_PROFILE") != nullptr);
+        if (PERLIN_ENV("PERLIN_PROFILE"))
+            Log("profile", "GPU timestamps measure graphics timeline, including queue waits; asynchronous work may overlap; fused and parallel passes are grouped");
         meshes.Init(gpu);
         if (!CreateStaticResources())
             return false;
@@ -290,7 +292,7 @@ namespace perlin {
             // Keep safe-mode/debugger behavior conservative, but no user opt-in is required.
             const bool advancedQueues = !debugger && !s.validation && gpu::SafeModeLevel().load() == 0 &&
                 (api == conduit::api::vulkan || api == conduit::api::d3d12);
-            s.allowAsyncCompute = advancedQueues;
+            s.allowAsyncCompute = advancedQueues && selected.async_compute;
             s.ringChunkBytes = std::clamp<uint64_t>(selected.upload_ring_bytes / s.framesInFlight,
                                                    1ull << 20, 8ull << 20);
             s.terrainPageBytes = TerrainPageBytes(system.memory_bytes, system.logical_cores,
@@ -302,8 +304,8 @@ namespace perlin {
             s.asyncFreshUploads = advancedQueues;
             s.asyncLiveUploads = advancedQueues;
             s.parallelUploads = advancedQueues && system.logical_cores >= 6;
-            s.parallelSceneRecording = s.parallelUploads && api == conduit::api::vulkan;
-            s.asyncTerrainCompute = advancedQueues;
+            s.parallelSceneRecording = s.parallelUploads && api == conduit::api::vulkan && !PERLIN_ENV("PERLIN_PROFILE_VIEWS");
+            s.asyncTerrainCompute = s.allowAsyncCompute && !PERLIN_ENV("PERLIN_PROFILE_VIEWS");
             settings = s;
             if (gpu.Init(s, pack, &error)) {
                 settings = gpu.Settings();
@@ -319,7 +321,7 @@ namespace perlin {
                     s.asyncPipelines);
                 Log("gpu", "upload scheduling: fresh async {}, live async {}, parallel recording {}",
                     settings.asyncFreshUploads, settings.asyncLiveUploads, settings.parallelUploads);
-                Log("gpu", "asynchronous terrain compute {}; independent copy and compute queues {}; parallel scene recording {}",
+                Log("gpu", "asynchronous terrain compute eligible {}; independent copy and compute queues {}; parallel scene recording eligible {}",
                     settings.asyncTerrainCompute, gpu.Caps().features.independent_copy_compute, settings.parallelSceneRecording);
                 break;
             }
@@ -445,6 +447,8 @@ namespace perlin {
         for (Program p : {Program::TerrainSolid, Program::TerrainCutout, Program::TerrainTranslucent})
             programLayouts[static_cast<size_t>(p)] = terrainLayout;
         meshes.SetVertexStride(compact ? gpu::kCompactVertexBytes : static_cast<uint32_t>(sizeof(Vertex)));
+        meshes.SetHalfUvPacking(compact && conduit::has(gpu.Caps().format_support(conduit::format::rg16_float),
+                                                       conduit::format_use::vertex));
     }
 
     bool RenderContext_rhi::ReloadShaders() {
@@ -470,7 +474,7 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::CreateStaticResources() {
-        if (!PERLIN_ENV("PERLIN_NO_GPU_CULL") && !terrain.Ready()) {
+        if (features.On(gpu::GpuFeatures::GpuCull) && !terrain.Ready()) {
             if (terrain.Init(gpu, meshes)) {
                 Log("render", "terrain is gpu-driven (compute culling, indirect count draws)");
             } else {
@@ -1261,6 +1265,7 @@ namespace perlin {
     void RenderContext_rhi::BeginFrame(const FrameParams& paramsIn) {
         if (!initialized)
             return;
+        lateSkyFrame = false;
         if (++pipelineSaveCounter % 7200 == 1800)
             SavePipelineCache();
         if (shaderReloadPending)
@@ -1491,6 +1496,8 @@ namespace perlin {
     }
 
     void RenderContext_rhi::ExecuteFrame() {
+        lastGpuWork = {};
+        lastGpuWork.safeMode = gpu::SafeModeLevel().load() != 0;
         conduit::swapchain::image image{};
         bool acquired = frameImageReady;
         if (acquired && frameAcquireEarly)
@@ -1531,9 +1538,10 @@ namespace perlin {
         modGpu->BeginFrame(gpu.TargetWidth(), gpu.TargetHeight());
         // Launch terrain compute before the frame upload flush, but only if its
         // inputs are stable. Transfer work on unrelated mesh/texture resources
-        // and CPU command recording can then overlap it. Native profiling keeps
-        // all cull work on graphics so timing boundaries retain their meaning.
-        const bool asyncCull = !features.TimingActive() && !PERLIN_ENV("PERLIN_PROFILE") && !PERLIN_ENV("PERLIN_PROFILE_VIEWS") &&
+        // and CPU command recording can then overlap it. Graphics timestamps
+        // describe the graphics timeline, including its waits, not the sum of
+        // time spent on independent compute/copy queues.
+        const bool asyncCull = !PERLIN_ENV("PERLIN_PROFILE_VIEWS") &&
             (gpuCullFrame ? terrain.TryRecordEarlyAsync() : fixedCullFrame && fixedCull.TryRecordAsync());
         conduit::fence_op copyReady{};
         gpu.FlushAtFrameStart(*list, &copyReady);
@@ -1675,7 +1683,7 @@ namespace perlin {
             }
         }
         if (!javaActive && !packActive && !PackRunning() && !PERLIN_ENV("PERLIN_NO_PASS_FUSION") &&
-            !PERLIN_ENV("PERLIN_PROFILE") && !PERLIN_ENV("PERLIN_PROFILE_VIEWS")) {
+            !PERLIN_ENV("PERLIN_PROFILE_VIEWS")) {
             FuseStages(shadowStages);
             FuseStages(stages);
         }
@@ -1722,7 +1730,7 @@ namespace perlin {
         // indirect commands. Release terrain after its last world/occlusion
         // consumer, so next-frame compute can overlap the graphics-only tail.
         // Avoid an additional native submit for short tails, shader packs,
-        // generated frames, or profiling. Use the conservative Vulkan path.
+        // generated frames. Use the conservative Vulkan path.
         size_t releaseAt = stages.size();
         if (asyncCull && gpu.Settings().api == conduit::api::vulkan && !generate &&
             !PackRunning() && !javaActive && !packActive && (plan.bloom || plan.temporal || plan.blur)) {
@@ -1798,13 +1806,20 @@ namespace perlin {
             ResolveCapture(*list, screen);
         features.GpuEnd(*list);
         gpu.Transition(*list, image.texture, offscreen ? conduit::state::copy_src : conduit::state::present);
-        gpuCullFrame = fixedCullFrame = false;
         gpu.FlushRings();
         if (orderedGraphics.empty()) gpu.SubmitFrameGraphics(*list, copyReady);
         else {
             orderedGraphics.push_back(list);
             gpu.SubmitFrameGraphics(orderedGraphics, copyReady);
         }
+        if (gpuCullFrame) terrain.CommitFrame();
+        lastGpuWork = {meshes.VertexBytes(), meshes.IndexBytes(), meshes.PackedVertexBytes(),
+                       gpuCullFrame, gpuCullFrame && terrain.Occluding(),
+                       gpuCullFrame && terrain.ReusedEarly(), asyncCull,
+                       gpu::SafeModeLevel().load() != 0,
+                       gpuCullFrame && terrain.LocalIndices(), lateSkyFrame, plan.bloomMasked,
+                       gpuCullFrame ? terrain.GetStats().hizDispatches : 0u};
+        gpuCullFrame = fixedCullFrame = false;
         gpu.PresentImage();
         modGpu->EndFrame();
     }

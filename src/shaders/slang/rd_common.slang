@@ -4,11 +4,10 @@
 float dynamicLevel(vec3 rel)
 {
     float best = 0.0;
-    for (int i = 0; i < 8; i++)
-    {
-        float on = step(float(i) + 0.5, u_dynParams.y);
-        best = max(best, on * (u_dynLights[i].w - length(rel - u_dynLights[i].xyz)));
-    }
+    // The count is uniform across the draw: do not evaluate inactive lights.
+    int count = clamp(int(floor(u_dynParams.y + 0.5)), 0, 8);
+    [loop] for (int i = 0; i < count; i++)
+        best = max(best, u_dynLights[i].w - length(rel - u_dynLights[i].xyz));
     return clamp(best, 0.0, 15.0);
 }
 
@@ -34,8 +33,12 @@ vec3 sampleLightmap(vec2 lightBytes)
     return texture2DLod(s_lightmap, uv, 0.0).rgb;
 }
 
+float rdFogDistances(float spherical, float cylindrical)
+{
+    return max(linearFog(spherical, u_fogEnv.x, u_fogEnv.y),
+               linearFog(cylindrical, u_fogEnv.z, u_fogEnv.w)) * u_fogColor.a;
+}
 float rdFog(vec3 relative)
 {
-    return max(linearFog(length(relative), u_fogEnv.x, u_fogEnv.y),
-               linearFog(max(length(relative.xz), abs(relative.y)), u_fogEnv.z, u_fogEnv.w)) * u_fogColor.a;
+    return rdFogDistances(length(relative), max(length(relative.xz), abs(relative.y)));
 }

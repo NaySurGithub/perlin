@@ -745,14 +745,17 @@ namespace perlin {
             uni.Vec4("u_sceneInfo", 0.0f, 0.0f, 0.0f, 0.0f);
         }
 
-        DrawCall templ;
-        if (!Prepare(view, state, templ)) {
-            if (javaActive && PERLIN_ENV("PERLIN_JAVA_DBG"))
-                std::fprintf(stderr, "[javadbg] prepare failed layer=%d prog=%d\n", static_cast<int>(layer),
-                             static_cast<int>(program));
-            ResetBindings();
-            return;
-        }
+        DrawCall templates[2];
+        bool attempted[2] = {}, valid[2] = {};
+        const auto templateFor = [&](uint32_t page) -> DrawCall* {
+            const unsigned packed = meshes.VertexStride(page) == gpu::kHalfUvVertexBytes ? 1u : 0u;
+            if (!attempted[packed]) {
+                attempted[packed] = true;
+                state.layout = packed ? gpu::VertexLayout::TerrainCompactHalfUv : terrainLayout;
+                valid[packed] = Prepare(view, state, templates[packed]);
+            }
+            return valid[packed] ? &templates[packed] : nullptr;
+        };
         if (javaActive && PERLIN_ENV("PERLIN_JAVA_DBG")) {
             static int n = 0;
             if (n++ % 300 == 0)
@@ -763,12 +766,14 @@ namespace perlin {
         const bool multi = UseMultiDraw();
         if (onGpu) {
             for (const gpu::GpuTerrain::Draw& d : terrainDraws) {
-                DrawCall dc = templ;
+                const DrawCall* selected = templateFor(d.page);
+                if (!selected) continue;
+                DrawCall dc = *selected;
                 dc.vertices = meshes.Vertices(d.page);
                 dc.vertexOffset = 0;
-                dc.indices = meshes.Indices(d.page, layer);
+                dc.indices = terrain.LocalIndices() ? meshes.LocalIndices() : meshes.Indices(d.page, layer);
                 dc.indexOffset = 0;
-                dc.indexType = conduit::index_type::u32;
+                dc.indexType = terrain.LocalIndices() ? conduit::index_type::u16 : conduit::index_type::u32;
                 dc.indirect = terrain.Commands(late);
                 dc.indirectOffset = d.commandOffset;
                 dc.indirectDraws = d.maxDraws;
@@ -779,7 +784,9 @@ namespace perlin {
         }
         if (onFixed) {
             for (const auto& d : fixedCull.Buckets(layer)) {
-                DrawCall dc = templ;
+                const DrawCall* selected = templateFor(d.page);
+                if (!selected) continue;
+                DrawCall dc = *selected;
                 dc.vertices = meshes.Vertices(d.page);
                 dc.indices = meshes.Indices(d.page, layer);
                 dc.indexType = conduit::index_type::u32;
@@ -794,11 +801,13 @@ namespace perlin {
             while (multi && j < runs.size() && runs[j].page == runs[i].page)
                 j++;
             const uint32_t page = runs[i].page;
-            if (!multi || !PushRuns(view, templ, meshes.Vertices(page), meshes.Indices(page, layer), runs, i, j)) {
+            const DrawCall* selected = templateFor(page);
+            if (!selected) { i = j; continue; }
+            if (!multi || !PushRuns(view, *selected, meshes.Vertices(page), meshes.Indices(page, layer), runs, i, j)) {
                 for (size_t k = i; k < j; k++) {
                     const Source vertices{meshes.Vertices(runs[k].page), 0};
                     const Source indices{meshes.Indices(runs[k].page, layer), 0};
-                    Push(view, templ, vertices, &indices, conduit::index_type::u32, runs[k].first, runs[k].count);
+                    Push(view, *selected, vertices, &indices, conduit::index_type::u32, runs[k].first, runs[k].count);
                 }
             }
             i = j;
@@ -881,10 +890,11 @@ namespace perlin {
             if (at == stage.views.end())
                 continue;
             Stage rest = stage;
-            rest.views.erase(rest.views.begin() + (at - stage.views.begin()));
+            const auto worldIndex = at - stage.views.begin();
+            rest.views.erase(rest.views.begin(), rest.views.begin() + worldIndex + 1);
             rest.views.insert(rest.views.begin(), View::WorldLate);
             rest.clearColor = rest.clearDepth = false;
-            stage.views = {View::World};
+            stage.views.resize(static_cast<size_t>(worldIndex + 1));
             Stage hook;
             hook.kind = Stage::Kind::Occlusion;
             stages.insert(stages.begin() + static_cast<std::ptrdiff_t>(i) + 1, {hook, rest});
@@ -897,11 +907,14 @@ namespace perlin {
         if (!initialized || !frameOpen)
             return;
         const bool pack = PackRunning();
-        // PERLIN_SKY_LATE=1 draws the sky after opaque terrain so a software rasteriser skips covered sky pixels.
-        // It relies on every sky pipeline depth testing against the terrain, which not all backends do (the sun
-        // and stars showed through the ground on Direct3D 12), so it is off by default.
-        static const bool skyLateWanted = PERLIN_ENV("PERLIN_SKY_LATE") != nullptr;
-        const bool skyLate = skyLateWanted && !javaActive && !pack && frame.sky.enabled;
+        // On native reversed-Z backends, stock sky shaders pin their depth to
+        // the clear value. Drawing after opaque terrain avoids shading sky
+        // pixels hidden by the world. Do not defer custom/pack skies.
+        uint32_t depthWidth = 0, depthHeight = 0;
+        const bool skyLate = !javaActive && !pack && !packActive && frame.sky.enabled &&
+            frame.sky.customCount == 0 && !meshes.Empty() &&
+            (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
+            gpu::SafeModeLevel().load() == 0 && OcclusionTarget(depthWidth, depthHeight);
         if (!pack && !skyLate)
             DrawSky();
         meshes.ReleaseEmptyPages();
@@ -958,6 +971,8 @@ namespace perlin {
             in.caveCulling = caveCulling;
             uint32_t dw = 0, dh = 0;
             in.occlusion = features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
+            in.adaptiveOcclusion = (gpu.Caps().features.unified_memory ||
+                gpu.Caps().adapter.type == conduit::adapter_type::integrated) && !PERLIN_ENV("PERLIN_OCCLUSION");
             in.faceCull = features.On(gpu::GpuFeatures::FaceCull);
             in.depthWidth = dw;
             in.depthHeight = dh;
@@ -988,8 +1003,11 @@ namespace perlin {
             DrawLayer(RenderLayer::CutoutCull, Program::TerrainCutout, View::WorldLate, true);
         }
         if (skyLate) {
-            skyView = View::Late;
-            DrawSky();
+            // The late occlusion pass is still opaque. Record the sky after
+            // it, but always BEFORE entities and blended terrain.
+            skyView = gpuCullFrame && terrain.Occluding() ? View::WorldLate : View::World;
+            DrawSky(true);
+            lateSkyFrame = true;
             skyView = View::World;
         }
         DrawClouds();
@@ -1006,7 +1024,7 @@ namespace perlin {
         }
     }
 
-    void RenderContext_rhi::DrawSky() {
+    void RenderContext_rhi::DrawSky(bool afterTerrain) {
         const SkyFrame& sky = frame.sky;
         if (!sky.enabled) {
             if (sky.endSky && !javaActive)
@@ -1016,9 +1034,10 @@ namespace perlin {
         const glm::mat4 view = FromArray(frame.skyViewProjection);
         constexpr float kHalfPi = 1.57079632679489661923f;
         const auto matrix = [&](const glm::mat4& m) { SetMatrix(glm::value_ptr(m)); };
-        const bool skyDepth = skyView != View::World;
+        uni.Vec4("u_skyDepth", afterTerrain ? 1.0f : 0.0f, 0.0f, 0.0f, 0.0f);
         const auto drawState = [&](Program program, gpu::VertexLayout layout) {
-            DrawState s = Base(program, skyDepth, false, conduit::compare_op::less_equal);
+            DrawState s = Base(program, afterTerrain, false,
+                               afterTerrain ? conduit::compare_op::equal : conduit::compare_op::less_equal);
             s.layout = layout;
             s.mask = kRgbA;
             return s;
@@ -1115,6 +1134,7 @@ namespace perlin {
             Submit(skyView, drawState(Program::Sky, gpu::VertexLayout::Terrain), {bottomSky, 0}, &indices,
                    conduit::index_type::u16, 0, skyFanIndexCount);
         }
+        uni.Vec4("u_skyDepth", 0.0f, 0.0f, 0.0f, 0.0f);
         SetMatrix(mvp);
     }
 

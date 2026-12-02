@@ -667,8 +667,13 @@ namespace perlin {
         }
         if (plan.sceneCopy && !EnsureSceneTargets())
             plan.sceneCopy = false;
-        plan.bloom = plan.bloom && EnsureBloomTargets();
-        TrimPostTargets(plan.blur, plan.bloom, plan.sceneCopy);
+        // The final post shader returns directly from its separable menu-blur
+        // branch: it never samples bloom, history blending or underwater wobble.
+        // Decide after history allocation because that can disable menu blur.
+        const bool menuBlurOutput = plan.blur && inputs.menuBlur > 0.01f;
+        plan.bloomMasked = plan.bloom && menuBlurOutput;
+        plan.bloom = plan.bloom && !menuBlurOutput && EnsureBloomTargets();
+        TrimPostTargets(plan.blur, plan.bloom || (menuBlurOutput && fx.bloom), plan.sceneCopy);
         if (plan.temporal)
             ApplyTemporalJitter();
         ConfigureWorldViews(colorFormat);
@@ -824,9 +829,12 @@ namespace perlin {
             uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
             uni.Vec4("u_bloomParams", mode, threshold, 0.18f, 0.0f);
             const bool fromWorld = source == post.worldColor && plan.scaled;
+            const bool exactTent = additive && mode == 2.0f && target + 1 < 4 &&
+                static_cast<float>(post.bloomW[target + 1]) * sourceScale == W &&
+                static_cast<float>(post.bloomH[target + 1]) * sourceScale == H;
             uni.Vec4(
                 "u_bloomTexel", fromWorld ? 1.0f / static_cast<float>(std::max(1, plan.w)) : sourceScale / W,
-                fromWorld ? 1.0f / static_cast<float>(std::max(1, plan.h)) : sourceScale / H, 0.0f, 0.0f);
+                fromWorld ? 1.0f / static_cast<float>(std::max(1, plan.h)) : sourceScale / H, 0.0f, exactTent ? 1.0f : 0.0f);
             BindTexture("s_cur", source, gpu::SamplerKind::LinearClamp);
             FullscreenPass(view, Program::Bloom, kPostColor, post.bloomW[target], post.bloomH[target],
                            additive);
@@ -1352,7 +1360,7 @@ namespace perlin {
         // concurrent. Never record mod hooks, occlusion, capture or shader-pack
         // callbacks on workers, and never let workers allocate uniform slices.
         if (!gpu.Settings().parallelSceneRecording || passes.size() < 2 || passes.size() > 16 ||
-            features.TimingActive() || PERLIN_ENV("PERLIN_PROFILE") || PERLIN_ENV("PERLIN_PROFILE_VIEWS") || PackRunning() ||
+            PERLIN_ENV("PERLIN_PROFILE_VIEWS") || PackRunning() ||
             CountedIndirect() || gpu.Dev().stats().pipelines_pending) return false;
         struct PlannedPass {
             const Stage* stage = nullptr;
@@ -1377,6 +1385,9 @@ namespace perlin {
         if (count < 2 || draws < 512) return false;
         auto* continuation = gpu.Dev().acquire_command_list(conduit::queue_type::graphics);
         if (!continuation) return false;
+        // Timestamp the entire ordered parallel batch on its preceding list.
+        // Do not write queries concurrently from the recording workers.
+        features.Mark(*list, "parallel_scene");
         // Plan the texture state machine in original pass order on the render
         // thread, before any worker starts. Recording failure can replay these
         // same barrier lists serially without rolling the state machine back.

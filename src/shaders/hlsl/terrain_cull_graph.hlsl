@@ -81,6 +81,8 @@ ConstantBuffer<PushData> push : register(b0, space15);
 static const uint kFlagLod = 1u;
 static const uint kOptFaces = 1u;
 static const uint kOptCave = 2u;
+static const uint kOptLocalIndices = 8u;
+static const uint kLocalIndexCount = 98298u;
 
 bool boxInFrustum(float3 lo, float3 hi)
 {
@@ -159,19 +161,34 @@ void emit(SectionRecord r)
     }
     if (runs == 0u)
         return;
+    bool local = (params.options & kOptLocalIndices) != 0u;
+    uint needed = runs;
+    if (local)
+    {
+        needed = 0u;
+        for (uint i = 0; i < runs; ++i)
+            needed += (runCount[i] + kLocalIndexCount - 1u) / kLocalIndexCount;
+    }
     uint2 b = buckets[r.bucket];
     uint slot;
-    InterlockedAdd(counts[r.bucket], runs, slot);
-    if (slot + runs > b.y)
+    InterlockedAdd(counts[r.bucket], needed, slot);
+    if (slot + needed > b.y)
         return;
-    for (uint i = 0; i < runs; i++)
+    for (uint i = 0; i < runs; ++i)
     {
-        uint at = (b.x + slot + i) * 5u;
-        commandsEarly[at + 0] = runCount[i];
-        commandsEarly[at + 1] = 1u;
-        commandsEarly[at + 2] = runFirst[i];
-        commandsEarly[at + 3] = 0u;
-        commandsEarly[at + 4] = 0u;
+        uint first = runFirst[i], remaining = runCount[i];
+        do
+        {
+            uint count = local ? min(remaining, kLocalIndexCount) : remaining;
+            uint at = (b.x + slot++) * 5u;
+            commandsEarly[at + 0] = count;
+            commandsEarly[at + 1] = 1u;
+            commandsEarly[at + 2] = local ? 0u : first;
+            commandsEarly[at + 3] = local ? (first / 6u) * 4u : 0u;
+            commandsEarly[at + 4] = 0u;
+            first += count;
+            remaining -= count;
+        } while (remaining != 0u);
     }
 }
 

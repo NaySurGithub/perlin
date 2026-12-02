@@ -229,11 +229,12 @@ namespace perlin {
             shadow.buildList.push_back({f.key, f.pass});
     }
 
-    bool RenderContext_rhi::PrimeShadowPass(int pass, const ShadowMap& m, DrawCall& templ) {
+    bool RenderContext_rhi::PrimeShadowPass(int pass, const ShadowMap& m, DrawCall& templ, uint32_t page) {
         const bool glass = pass >= 3;
         const Program program = glass ? Program::ShadowGlass : (pass == 0 ? Program::Shadow : Program::ShadowCutout);
         DrawState state = Base(program, !glass, !glass, conduit::compare_op::less);
-        state.layout = gpu::VertexLayout::Terrain;
+        state.layout = meshes.VertexStride(page) == gpu::kHalfUvVertexBytes ? gpu::VertexLayout::TerrainCompactHalfUv
+            : meshes.VertexStride(page) == gpu::kCompactVertexBytes ? gpu::VertexLayout::TerrainCompact : gpu::VertexLayout::Terrain;
         state.cull = conduit::cull_mode::none;
         state.mask = conduit::color_mask::all;
         if (glass) {
@@ -291,8 +292,8 @@ namespace perlin {
                 continue;
             if (primedPass != pass || batch.page != static_cast<uint32_t>(g.page)) {
                 FlushShadowBatch(batch, templ);
-                if (primedPass != pass) {
-                    primedOk = PrimeShadowPass(pass, m, templ);
+                if (primedPass != pass || !primedOk || meshes.VertexStride(batch.page) != meshes.VertexStride(static_cast<uint32_t>(g.page))) {
+                    primedOk = PrimeShadowPass(pass, m, templ, static_cast<uint32_t>(g.page));
                     primedPass = pass;
                 }
                 batch.pass = pass;
@@ -316,13 +317,19 @@ namespace perlin {
         for (int pass = 0; pass < 3; pass++) {
             const RenderLayer layer = kShadowLayers[pass];
             terrain.ShadowDraws(layer, terrainDraws);
-            if (terrainDraws.empty() || !PrimeShadowPass(pass, m, templ))
-                continue;
+            if (terrainDraws.empty()) continue;
+            uint32_t stride = 0;
+            bool valid = false;
             for (const gpu::GpuTerrain::Draw& d : terrainDraws) {
+                if (stride != meshes.VertexStride(d.page)) {
+                    stride = meshes.VertexStride(d.page);
+                    valid = PrimeShadowPass(pass, m, templ, d.page);
+                }
+                if (!valid) continue;
                 DrawCall dc = templ;
                 dc.vertices = meshes.Vertices(d.page);
-                dc.indices = meshes.Indices(d.page, layer);
-                dc.indexType = conduit::index_type::u32;
+                dc.indices = terrain.LocalIndices() ? meshes.LocalIndices() : meshes.Indices(d.page, layer);
+                dc.indexType = terrain.LocalIndices() ? conduit::index_type::u16 : conduit::index_type::u32;
                 dc.indirect = terrain.ShadowCommands();
                 dc.indirectOffset = d.commandOffset;
                 dc.indirectDraws = d.maxDraws;

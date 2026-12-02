@@ -223,6 +223,13 @@ namespace perlin {
         virtual void BeginFrame(const FrameParams& params) = 0;
         virtual void EndFrame() = 0;
         virtual double LastGpuMs() const { return -1.0; }
+        struct GpuWork {
+            uint64_t terrainVertexBytes = 0, terrainIndexBytes = 0, packedVertexBytes = 0;
+            bool gpuCull = false, occlusion = false, reusedCull = false, asyncCull = false, safeMode = false;
+            bool localIndices = false, lateSky = false, bloomMasked = false;
+            uint32_t hizDispatches = 0;
+        };
+        virtual GpuWork LastGpuWork() const { return {}; }
         // phase: how far past the last real frame this one is shown, in real-frame cycles (index/total when unknown)
         virtual bool PresentGenerated(int, int, double) { return false; }
         virtual bool CanGenerateFrames() const { return false; }

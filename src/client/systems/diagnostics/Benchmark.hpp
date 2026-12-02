@@ -48,6 +48,9 @@ namespace perlin::bench {
         int firstWidth = 0, firstHeight = 0, minEffectiveDistance = 0, minGrantedDistance = 0;
         float minScale = 1.0f, maxScale = 1.0f;
         size_t meshedAtStart = 0, meshedAtEnd = 0, peakPending = 0;
+        size_t gpuCullFrames = 0, occlusionFrames = 0, reusedCullFrames = 0, asyncCullFrames = 0, safeModeFrames = 0;
+        size_t localIndexFrames = 0, lateSkyFrames = 0, bloomMaskedFrames = 0, hizDispatches = 0;
+        uint64_t terrainVertexBytes = 0, terrainIndexBytes = 0, packedVertexBytes = 0;
         void Observe(int width, int height, float scale, int effective, int granted, size_t meshed,
                      size_t pending, bool focused, bool shaderReady);
     };

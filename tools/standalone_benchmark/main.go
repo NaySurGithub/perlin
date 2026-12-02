@@ -35,17 +35,29 @@ type Config struct {
 }
 type FrameMS struct{ Best, Median, P95, P99, Worst float64 }
 type Telemetry struct {
-	Samples        int     `json:"samples"`
-	Unfocused      int     `json:"unfocused_frames"`
-	Resizes        int     `json:"resolution_changes"`
-	ShaderNotReady int     `json:"shader_not_ready_frames"`
-	Effective      int     `json:"min_effective_distance"`
-	Granted        int     `json:"min_granted_distance"`
-	MinScale       float64 `json:"min_scale"`
-	MaxScale       float64 `json:"max_scale"`
-	MeshedStart    int     `json:"meshed_at_start"`
-	MeshedEnd      int     `json:"meshed_at_end"`
-	PeakPending    int     `json:"peak_pending"`
+	Samples            int     `json:"samples"`
+	Unfocused          int     `json:"unfocused_frames"`
+	Resizes            int     `json:"resolution_changes"`
+	ShaderNotReady     int     `json:"shader_not_ready_frames"`
+	Effective          int     `json:"min_effective_distance"`
+	Granted            int     `json:"min_granted_distance"`
+	MinScale           float64 `json:"min_scale"`
+	MaxScale           float64 `json:"max_scale"`
+	MeshedStart        int     `json:"meshed_at_start"`
+	MeshedEnd          int     `json:"meshed_at_end"`
+	PeakPending        int     `json:"peak_pending"`
+	GPUCullFrames      int     `json:"gpu_cull_frames"`
+	OcclusionFrames    int     `json:"occlusion_frames"`
+	ReusedCullFrames   int     `json:"reused_cull_frames"`
+	AsyncCullFrames    int     `json:"async_cull_frames"`
+	SafeModeFrames     int     `json:"safe_mode_frames"`
+	LocalIndexFrames   int     `json:"local_index_frames"`
+	LateSkyFrames      int     `json:"late_sky_frames"`
+	BloomMaskedFrames  int     `json:"bloom_masked_frames"`
+	HizDispatches      int     `json:"hiz_dispatches"`
+	TerrainVertexBytes uint64  `json:"terrain_vertex_bytes"`
+	TerrainIndexBytes  uint64  `json:"terrain_index_bytes"`
+	PackedVertexBytes  uint64  `json:"packed_vertex_bytes"`
 }
 type Report struct {
 	Version                        int
@@ -323,6 +335,20 @@ func valid(r *Report, c Config, b, p string) error {
 			return errors.New("raw frame intervals disagree with measured duration")
 		}
 	}
+	if r.Version >= 3 {
+		t := r.Telemetry
+		if t.SafeModeFrames != 0 {
+			return errors.New("GPU safe mode active during recording")
+		}
+		for _, n := range []int{t.GPUCullFrames, t.OcclusionFrames, t.ReusedCullFrames, t.AsyncCullFrames, t.LocalIndexFrames, t.LateSkyFrames, t.BloomMaskedFrames} {
+			if n < 0 || n > t.Samples {
+				return errors.New("invalid GPU workload counters")
+			}
+		}
+		if t.OcclusionFrames+t.ReusedCullFrames > t.GPUCullFrames || t.PackedVertexBytes > t.TerrainVertexBytes || t.LocalIndexFrames > t.GPUCullFrames || t.HizDispatches < 0 || int64(t.HizDispatches) > int64(t.OcclusionFrames)*4 {
+			return errors.New("inconsistent terrain work counters")
+		}
+	}
 	if b != "auto" && actualBackend(r.Renderer) != b {
 		return fmt.Errorf("backend fallback: requested %s, got %s", b, r.Renderer)
 	}
@@ -342,7 +368,7 @@ func cleanEnv(c Config, data string) []string {
 	for _, x := range os.Environ() {
 		key, _, _ := strings.Cut(x, "=")
 		k := strings.ToUpper(key)
-		if strings.HasPrefix(k, "PERLIN_") {
+		if strings.HasPrefix(k, "PERLIN_") || strings.HasPrefix(k, "JSHADER_") {
 			continue
 		}
 		env = append(env, x)
@@ -657,7 +683,7 @@ func save(res *Results, out string) error {
 		return e
 	}
 	w := csv.NewWriter(f)
-	_ = w.Write([]string{"build", "round", "requested_backend", "actual_backend", "scene", "status", "average_fps", "low_1_fps", "low_0_1_fps", "p99_ms", "peak_working_set_mib", "cpu_seconds_total", "chunks_received_log", "note"})
+	_ = w.Write([]string{"build", "round", "requested_backend", "actual_backend", "scene", "status", "average_fps", "low_1_fps", "low_0_1_fps", "p99_ms", "peak_working_set_mib", "cpu_seconds_total", "chunks_received_log", "gpu_cull_frames", "occlusion_frames", "reused_cull_frames", "async_cull_frames", "safe_mode_frames", "local_index_frames", "late_sky_frames", "bloom_masked_frames", "hiz_dispatches", "terrain_vertex_bytes", "terrain_index_bytes", "packed_vertex_bytes", "note"})
 	for _, r := range res.Runs {
 		a, l, l01, p99 := 0., 0., 0., 0.
 		if r.Report != nil {
@@ -666,7 +692,14 @@ func save(res *Results, out string) error {
 			l01 = r.Report.Low01
 			p99 = r.Report.FrameMS.P99
 		}
-		_ = w.Write([]string{r.Build, strconv.Itoa(r.Round), r.Backend, r.Actual, r.Path, r.Status, fmt.Sprintf("%.2f", a), fmt.Sprintf("%.2f", l), fmt.Sprintf("%.2f", l01), fmt.Sprintf("%.3f", p99), fmt.Sprintf("%.1f", r.PeakMiB), fmt.Sprintf("%.2f", r.CPUSeconds), strconv.Itoa(r.Chunks), r.Note})
+		line := []string{r.Build, strconv.Itoa(r.Round), r.Backend, r.Actual, r.Path, r.Status, fmt.Sprintf("%.2f", a), fmt.Sprintf("%.2f", l), fmt.Sprintf("%.2f", l01), fmt.Sprintf("%.3f", p99), fmt.Sprintf("%.1f", r.PeakMiB), fmt.Sprintf("%.2f", r.CPUSeconds), strconv.Itoa(r.Chunks)}
+		if r.Report != nil && r.Report.Version >= 3 && r.Report.Telemetry != nil {
+			t := r.Report.Telemetry
+			line = append(line, strconv.Itoa(t.GPUCullFrames), strconv.Itoa(t.OcclusionFrames), strconv.Itoa(t.ReusedCullFrames), strconv.Itoa(t.AsyncCullFrames), strconv.Itoa(t.SafeModeFrames), strconv.Itoa(t.LocalIndexFrames), strconv.Itoa(t.LateSkyFrames), strconv.Itoa(t.BloomMaskedFrames), strconv.Itoa(t.HizDispatches), strconv.FormatUint(t.TerrainVertexBytes, 10), strconv.FormatUint(t.TerrainIndexBytes, 10), strconv.FormatUint(t.PackedVertexBytes, 10))
+		} else {
+			line = append(line, make([]string, 12)...)
+		}
+		_ = w.Write(append(line, r.Note))
 	}
 	w.Flush()
 	e = w.Error()

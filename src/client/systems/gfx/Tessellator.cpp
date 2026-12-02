@@ -2,6 +2,7 @@
 #include <cstring>
 #include <cstdlib>
 #include "client/systems/gfx/Tessellator.hpp"
+#include "client/systems/gfx/GreedyRectangles.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
 #include "util/Env.hpp"
 
@@ -228,35 +229,26 @@ namespace perlin {
             const uint8_t* codes = scratch.code[plane];
             const Plane* shades = scratch.plane[plane];
             uint64_t* occupied = scratch.occupied[plane];
-            // The occupied cells in order (b, then a), as the bits of four words.
-            for (int word = 0; word < 4; word++)
-                for (uint64_t bits = occupied[word]; bits; bits &= bits - 1) {
-                    const int cell = word * 64 + std::countr_zero(bits);
-                    const int lb = cell >> 4, la = cell & 15;
-                    if (!grid[cell])
-                        continue;
-                    const size_t k = static_cast<size_t>(grid[cell] - 1);
-                    const uint32_t* idx = &group[k * 6];
+            std::array<uint16_t, 16> rows{};
+            for (unsigned y=0; y<16; ++y)
+                rows[y] = static_cast<uint16_t>(occupied[y/4] >> ((y%4)*16));
+            // Compare width-first and height-first exact partitions of this plane, before editing any
+            // source faces. The chosen plan never emits more rectangles than
+            // the original width-first greedy strategy.
+            const auto plan = mesh::GreedyRectangles(rows, [&](int cell, int other, int da, int db) {
+                if (!grid[other] || codes[other] != codes[cell]) return false;
+                const uint32_t base = group[static_cast<size_t>(grid[cell]-1)*6] & ~3u;
+                const uint32_t otherBase = group[static_cast<size_t>(grid[other]-1)*6] & ~3u;
+                return SameConstants(vertices[base], vertices[otherBase]) &&
+                       Continues(shades[cell], shades[other], da, db);
+            });
+            for (unsigned ri=0;ri<plan.count;++ri) {
+                    const auto rect = plan.rectangles[ri];
+                    const int cell = rect.cell, w = rect.width, h = rect.height;
+                    const size_t k = static_cast<size_t>(grid[cell]-1);
+                    const uint32_t* idx = &group[k*6];
                     const uint32_t base = idx[0] & ~3u;
                     const uint8_t code = codes[cell];
-                    const auto matches = [&](int other, int da, int db) {
-                        if (!grid[other] || codes[other] != code)
-                            return false;
-                        const uint32_t otherBase = group[static_cast<size_t>(grid[other] - 1) * 6] & ~3u;
-                        return SameConstants(vertices[base], vertices[otherBase]) &&
-                               Continues(shades[cell], shades[other], da, db);
-                    };
-                    int w = 1, h = 1;
-                    while (la + w < 16 && matches(cell + w, w, 0))
-                        w++;
-                    while (lb + h < 16) {
-                        bool row = true;
-                        for (int x = 0; x < w && row; x++)
-                            row = matches(cell + h * 16 + x, x, h);
-                        if (!row)
-                            break;
-                        h++;
-                    }
                     // The far corners of the merged face take their values from the faces there.
                     const auto quadAt = [&](int x, int y) -> const Vertex* {
                         return &vertices[group[static_cast<size_t>(grid[cell + y * 16 + x] - 1) * 6] & ~3u];

@@ -226,6 +226,19 @@ namespace perlin {
                                        levelRenderer->PendingChunkColumns(),
                                        platform->WindowFocused() && !platform->WindowMinimized(),
                                        options.shaderPack.empty() || renderer->JavaPackDrawing());
+            const auto work = renderer->LastGpuWork();
+            benchmarkTelemetry.gpuCullFrames += work.gpuCull;
+            benchmarkTelemetry.occlusionFrames += work.occlusion;
+            benchmarkTelemetry.reusedCullFrames += work.reusedCull;
+            benchmarkTelemetry.asyncCullFrames += work.asyncCull;
+            benchmarkTelemetry.safeModeFrames += work.safeMode;
+            benchmarkTelemetry.localIndexFrames += work.localIndices;
+            benchmarkTelemetry.lateSkyFrames += work.lateSky;
+            benchmarkTelemetry.bloomMaskedFrames += work.bloomMasked;
+            benchmarkTelemetry.hizDispatches += work.hizDispatches;
+            benchmarkTelemetry.terrainVertexBytes = work.terrainVertexBytes;
+            benchmarkTelemetry.terrainIndexBytes = work.terrainIndexBytes;
+            benchmarkTelemetry.packedVertexBytes = work.packedVertexBytes;
         }
         RecordFrameStats();
         PaceFrame(f);

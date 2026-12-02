@@ -128,6 +128,12 @@ namespace perlin::gpu {
                {4, 0, format::rg32_float, 16},
                {5, 0, format::rgba8_unorm, 24}}},
              4},
+            {kHalfUvVertexBytes,
+             {{{0, 0, format::rgb32_float, 0},
+               {2, 0, format::rgba8_unorm, 12},
+               {4, 0, format::rg16_float, 16},
+               {5, 0, format::rgba8_unorm, 20}}},
+             4},
         };
     }
 

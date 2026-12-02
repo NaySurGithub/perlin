@@ -66,16 +66,29 @@ vec3 downsample(vec2 uv, vec2 t)
     vec3 k = sampleSrc(uv + t * vec2(-2.0, 2.0));
     vec3 l = sampleSrc(uv + t * vec2(0.0, 2.0));
     vec3 m = sampleSrc(uv + t * vec2(2.0, 2.0));
-    vec3 o = (d + e + i + j) * 0.125;
-    o += (a + b + g + f) * 0.03125;
-    o += (b + c + h + g) * 0.03125;
-    o += (f + g + l + k) * 0.03125;
-    o += (g + h + m + l) * 0.03125;
-    return o;
+    // Collect repeated coefficients before the multiply-adds.
+    return (d + e + g + i + j) * 0.125 + (b + f + h + l) * 0.0625 +
+           (a + c + k + m) * 0.03125;
 }
 
 vec3 upsample(vec2 uv, vec2 t)
 {
+    // When t is exactly the source texel size, expand the original 1:2:1
+    // tent convolved with bilinear sampling into four texels per axis.
+    // Pair adjacent texels into two bilinear taps per axis, even for a
+    // fractional source position. Clamp addressing preserves edge weights.
+    [branch] if (u_bloomTexel.w > 0.5)
+    {
+        vec2 pixel = uv / t - 0.5;
+        vec2 base = floor(pixel);
+        vec2 f = pixel - base;
+        vec2 a = 3.0 - 2.0 * f;
+        vec2 b = 1.0 + 2.0 * f;
+        vec2 lo = (base - 0.5 + (2.0 - f) / a) * t;
+        vec2 hi = (base + 1.5 + f / b) * t;
+        return (sampleSrc(lo) * (a.x * a.y) + sampleSrc(vec2(hi.x, lo.y)) * (b.x * a.y) +
+                sampleSrc(vec2(lo.x, hi.y)) * (a.x * b.y) + sampleSrc(hi) * (b.x * b.y)) / 16.0;
+    }
     vec3 s = sampleSrc(uv) * 4.0;
     s += (sampleSrc(uv + t * vec2(-1.0, 0.0)) + sampleSrc(uv + t * vec2(1.0, 0.0)) + sampleSrc(uv + t * vec2(0.0, -1.0)) +
           sampleSrc(uv + t * vec2(0.0, 1.0))) * 2.0;

@@ -1,8 +1,11 @@
 #include "world/level/chunk/ViewDistance.hpp"
 #include "client/systems/renderer/gpu/GpuTerrain.hpp"
+#include "client/systems/renderer/gpu/TerrainWorkPolicy.hpp"
+#include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
 #include "client/systems/renderer/gpu/SubmissionPlanning.hpp"
 
 #include "util/Env.hpp"
+#include "util/Log.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -49,8 +52,10 @@ namespace perlin::gpu {
         };
         static_assert(sizeof(ChunkRow) == 48, "ChunkRow must match terrain_cull_graph.hlsl");
         struct HizPush {
-            uint32_t srcWidth, srcHeight, dstWidth, dstHeight, srcOffset, dstOffset, fromDepth, pad;
+            uint32_t srcWidth, srcHeight, dstWidth, dstHeight, srcOffset, fromDepth, outputLevels, pad;
+            uint32_t dstOffsets[4];
         };
+        static_assert(sizeof(HizPush) == 48);
 
         constexpr uint32_t kFlagLod = 1u;
         constexpr uint32_t kOptFaces = 1u, kOptCave = 2u, kOptHiz = 4u;
@@ -77,10 +82,13 @@ namespace perlin::gpu {
         }
 
         uint32_t MaxRuns(const GpuTerrain::Record& r) {
-            uint32_t groups = 0;
-            for (uint32_t n : r.faces)
+            uint32_t groups = 0, total = 0;
+            for (uint32_t n : r.faces) {
                 groups += n != 0;
-            return std::min(groups, 4u);
+                total += n;
+            }
+            // Include the possible subdivisions of unusually large sections.
+            return LocalRunBound(total, std::min(groups, 4u));
         }
     }
 
@@ -727,9 +735,16 @@ namespace perlin::gpu {
         prepared = false;
         occluding = false;
         shadowPending = false;
+        reusedEarly = earlyRecorded = false;
         if (!ready)
             return false;
-        stats.uploadedRecords = stats.rebuiltChunks = 0;
+        const auto api = gpu->Api();
+        // Native Vulkan and DX12 support signed baseVertex in indirect draws.
+        // The null backend uses the same layout for integration tests.
+        localIndices = (api == conduit::api::d3d12 || api == conduit::api::vulkan || api == conduit::api::none)
+                       && !meshes->Empty() && meshes->EnsureLocalPattern();
+        stats.uploadedRecords = stats.rebuiltChunks = stats.hizDispatches = 0;
+        if (resync || layoutDirty || groupsDirty || currentCull.meshEpoch != meshes->MeshEpoch()) cacheValid = false;
         SyncChunks();
         if (!ready)
             return false;
@@ -740,6 +755,7 @@ namespace perlin::gpu {
                 freeRecords += size_t{size} * list.size();
             if (freeRecords * 2 > highWater) {
                 resync = true;
+                cacheValid = false;
                 SyncChunks();
                 if (!ready) return false;
             }
@@ -777,7 +793,23 @@ namespace perlin::gpu {
             UploadCave();
             caveBuilt = meshes->CaveEpoch();
         }
-        occluding = in.occlusion && in.depthWidth >= 8 && in.depthHeight >= 8 && EnsureHiz(in.depthWidth, in.depthHeight);
+        // Estimate visible work, not the entire resident terrain (which may
+        // mostly be behind the camera). Amortize the CPU probe across frames.
+        if (in.adaptiveOcclusion && in.occlusion) {
+            if (!occlusionProbeFrames) {
+                candidateIndices = RunReference(in, in.faceCull).indices;
+                occlusionProbeFrames = 31;
+            } else --occlusionProbeFrames;
+        } else occlusionProbeFrames = 0;
+        const bool worthwhile = !in.adaptiveOcclusion || TerrainOcclusionWorthwhile(true, occlusionActive,
+            candidateIndices, in.depthWidth, in.depthHeight);
+        occluding = in.occlusion && worthwhile && in.depthWidth >= 8 && in.depthHeight >= 8 && EnsureHiz(in.depthWidth, in.depthHeight);
+        if (in.adaptiveOcclusion && in.occlusion && (!occlusionReported || occluding != occlusionActive)) {
+            Log("render", "adaptive occlusion {} ({} candidate indices, {}x{} depth)",
+                occluding ? "active" : "inactive", candidateIndices, in.depthWidth, in.depthHeight);
+            occlusionReported = true;
+        }
+        occlusionActive = occluding;
         if (groupsDirty)
             RebuildGroups();
         frameSlot = gpu->FrameSlot();
@@ -800,8 +832,18 @@ namespace perlin::gpu {
         p.hizLevels = hizLevels;
         p.depthWidth = in.depthWidth;
         p.depthHeight = in.depthHeight;
-        p.options = (in.faceCull ? kOptFaces : 0u) | (in.caveCulling ? kOptCave : 0u) | (occluding ? kOptHiz : 0u);
+        p.options = (in.faceCull ? kOptFaces : 0u) | (in.caveCulling ? kOptCave : 0u) |
+                    (occluding ? kOptHiz : 0u) | (localIndices ? kOptLocalIndices : 0u);
         std::memcpy(p.hizOffsets, hizOffsets.data(), sizeof(p.hizOffsets));
+        static_assert(sizeof(p) == sizeof(currentCull.params));
+        std::memcpy(currentCull.params.data(), &p, sizeof(p));
+        currentCull.meshEpoch = meshes->MeshEpoch();
+        currentCull.caveEpoch = meshes->CaveEpoch();
+        currentCull.commands = commandsEarly;
+        currentCull.count = counts;
+        currentCull.buckets = bucketCount;
+        // Keep the mapped constants current even if a later shadow request
+        // invalidates reuse. This is just 272 bytes, not a GPU dispatch.
         std::memcpy(paramMaps[frameSlot], &p, sizeof(p));
         gpu->Dev().flush(paramBuffers[frameSlot], 0, sizeof(p));
         depthW = in.depthWidth;
@@ -818,7 +860,8 @@ namespace perlin::gpu {
     }
 
     bool GpuTerrain::TryRecordEarlyAsync() {
-        if (!prepared || graphPipeline || frameSlot >= paramBuffers.size()) return false;
+        if (!prepared || (cacheValid && !occluding && !shadowPending && currentCull == cachedCull) ||
+            graphPipeline || frameSlot >= paramBuffers.size()) return false;
         // Include every storage resource bound to the cull shader, even those
         // only used by the later occlusion or shadow phases. The frame chain
         // orders early compute after the previous graphics/late cull and before
@@ -834,6 +877,12 @@ namespace perlin::gpu {
     void GpuTerrain::RecordEarly(conduit::command_list& list) {
         if (!prepared)
             return;
+        if (cacheValid && !occluding && !shadowPending && currentCull == cachedCull) {
+            reusedEarly = true;
+            return;
+        }
+        cacheValid = false;
+        earlyRecorded = true;
         list.begin_debug_label("terrain cull", 0xFF40C040u);
         const conduit::buffer_barrier toClear[] = {
             {counts, conduit::state::indirect_argument, conduit::state::copy_dst},
@@ -883,6 +932,14 @@ namespace perlin::gpu {
         list.end_debug_label();
     }
 
+    void GpuTerrain::CommitFrame() {
+        // Called only after the final graphics submission. Indirect buffers
+        // stay in indirect_argument state and subsequent graphics submissions
+        // are ordered. Shadow/HiZ passes may mutate the same buffers.
+        cacheValid = prepared && !occluding && !shadowPending && (earlyRecorded || reusedEarly);
+        if (cacheValid) cachedCull = currentCull;
+    }
+
     void GpuTerrain::RecordLate(conduit::command_list& list, conduit::texture_handle depth) {
         if (!prepared || !occluding)
             return;
@@ -905,15 +962,19 @@ namespace perlin::gpu {
                 list.set_pipeline(hizPipeline);
                 list.set_bind_group(0, group);
                 uint32_t sw = depthW, sh = depthH;
-                for (uint32_t level = 0; level < hizLevels; level++) {
+                for (uint32_t level = 0; level < hizLevels;) {
                     const uint32_t dw = std::max(1u, (sw + 1) / 2), dh = std::max(1u, (sh + 1) / 2);
-                    const HizPush push{sw, sh, dw, dh, level ? hizOffsets[level - 1] : 0u, hizOffsets[level],
-                                       level == 0 ? 1u : 0u, 0};
+                    const uint32_t batch = std::min(4u, hizLevels - level);
+                    HizPush push{sw, sh, dw, dh, level ? hizOffsets[level - 1] : 0u,
+                                 level == 0 ? 1u : 0u, batch, 0, {}};
+                    std::copy_n(hizOffsets.data() + level, batch, push.dstOffsets);
                     list.push_constants(&push, sizeof push);
                     list.dispatch((dw + 7) / 8, (dh + 7) / 8, 1);
+                    ++stats.hizDispatches;
                     list.uav_barrier(hiz);
-                    sw = dw;
-                    sh = dh;
+                    sw = ((sw - 1) >> batch) + 1;
+                    sh = ((sh - 1) >> batch) + 1;
+                    level += batch;
                 }
                 built = true;
             }
@@ -1017,9 +1078,10 @@ namespace perlin::gpu {
             if (!runs)
                 continue;
             out.sections++;
-            out.commands += runs;
-            for (uint32_t k = 0; k < runs; k++)
+            for (uint32_t k = 0; k < runs; k++) {
+                out.commands += localIndices ? LocalRunCount(count[k]) : 1;
                 out.indices += count[k];
+            }
         }
         return out;
     }

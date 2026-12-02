@@ -26,6 +26,7 @@ namespace perlin::gpu {
             struct Range {
                 uint32_t quad, quads;
             };
+            uint32_t stride = sizeof(Vertex);
             std::vector<uint8_t> vertices;
             std::vector<uint8_t> ext;
             std::vector<float> centers;
@@ -101,6 +102,8 @@ namespace perlin::gpu {
         uint32_t ExtensionBytes() const { return extBytes; }
         void SetVertexStride(uint32_t bytes);
         uint32_t VertexStride() const { return vertexStride; }
+        uint32_t VertexStride(uint32_t page) const { return pages[page].vb.ElementBytes(); }
+        void SetHalfUvPacking(bool enabled);
         uint64_t FormatEpoch() const { return formatEpoch; }
         conduit::buffer_handle Extension(uint32_t page) const { return pages[page].ext.Buffer(); }
 
@@ -111,6 +114,8 @@ namespace perlin::gpu {
             return pattern.Buffer();
         }
         uint32_t PatternIndices() const { return patternQuads * 6; }
+        bool EnsureLocalPattern();
+        conduit::buffer_handle LocalIndices() const { return localPattern.Buffer(); }
         void ResortTranslucent(float x, float y, float z);
         size_t Pages() const { return pages.size(); }
         size_t Chunks() const { return chunks.size(); }
@@ -139,6 +144,7 @@ namespace perlin::gpu {
         bool Empty() const { return chunks.empty() && lods.empty(); }
         uint64_t Generation() const { return generation; }
         uint64_t VertexBytes() const;
+        uint64_t PackedVertexBytes() const;
         uint64_t IndexBytes() const;
 
     private:
@@ -170,13 +176,13 @@ namespace perlin::gpu {
         static int64_t Key(int cx, int cz) {
             return (static_cast<int64_t>(cx) << 32) | static_cast<uint32_t>(cz);
         }
-        int CreatePage(uint32_t minVerts);
+        int CreatePage(uint32_t minVerts, uint32_t stride);
         bool EnsurePattern(uint32_t quads);
         bool SortQuads(SortCache& sc, float x, float y, float z) const;
         static bool BuildPage(conduit::device& dev, uint32_t vCap, uint32_t extBytes,
                               uint32_t vertexStride, Page& out);
         static void DestroyPage(conduit::device& dev, Page& p);
-        bool Alloc(uint32_t v, Chunk& out);
+        bool Alloc(uint32_t v, Chunk& out, uint32_t stride);
         void Free(Chunk& c);
         void Upload(std::unordered_map<int64_t, Chunk>& target, bool lod, int cx, int cz, int size,
                     const Tessellator& tess, uint64_t version);
@@ -206,12 +212,13 @@ namespace perlin::gpu {
 
         uint32_t extBytes = 0;
         uint32_t vertexStride = sizeof(Vertex);
+        bool halfUvPacking = false;
         uint64_t formatEpoch = 0;
         void DropPages();
         ExtendFn extConvert;
         Gpu* gpu = nullptr;
         std::vector<Page> pages;
-        Arena pattern;
+        Arena pattern, localPattern;
         float sortX = 0, sortY = 0, sortZ = 0;
         bool sortKnown = false;
         uint32_t patternQuads = 0;

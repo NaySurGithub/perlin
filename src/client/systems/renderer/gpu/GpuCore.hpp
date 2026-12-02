@@ -22,8 +22,9 @@ namespace perlin::gpu {
         return handler;
     }
 
-    enum class VertexLayout : uint8_t { Terrain, Position, Color, Texture, Ui, UiInstanced, TerrainCompact, Count };
+    enum class VertexLayout : uint8_t { Terrain, Position, Color, Texture, Ui, UiInstanced, TerrainCompact, TerrainCompactHalfUv, Count };
     constexpr uint32_t kCompactVertexBytes = 28;
+    constexpr uint32_t kHalfUvVertexBytes = 24;
 
     struct VertexLayoutInfo {
         uint32_t stride;

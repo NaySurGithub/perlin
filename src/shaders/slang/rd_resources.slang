@@ -8,6 +8,7 @@ UNIFORMS_BEGIN
     vec4 u_fogColor;
     vec4 u_fogEnv;
     vec4 u_fogSky;
+    vec4 u_skyDepth;
     vec4 u_modulator;
     vec4 u_textureInfo;
     vec4 u_chunk;
@@ -42,14 +43,33 @@ float4 perlinAtlasLod(float3 uvl, float lod)
     float tile = floor(uvl.z + 0.5);
     float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
     float3 local = float3(uvl.xy, tile - page * PERLIN_ATLAS_PAGE_LAYERS);
-    if (page < 0.5)
+    [branch] if (page < 0.5)
         return s_atlas.SampleLevel(s_atlas_s, local, lod);
-    if (page < 1.5)
+    [branch] if (page < 1.5)
         return s_atlas2.SampleLevel(s_atlas2_s, local, lod);
-    if (page < 2.5)
+    [branch] if (page < 2.5)
         return s_atlas3.SampleLevel(s_atlas3_s, local, lod);
     return s_atlas4.SampleLevel(s_atlas4_s, local, lod);
 }
+
+// Choose the atlas page once for all four rotated-grid taps. The previous
+// four helper calls could each expand to a four-page texture-selection tree.
+#define PERLIN_ROTATED_TAPS(tex, samp) (\
+    tex.SampleLevel(samp, float3(uv + float2(0.125, 0.375) * pixelSize, local), lod) + \
+    tex.SampleLevel(samp, float3(uv + float2(-0.125, -0.375) * pixelSize, local), lod) + \
+    tex.SampleLevel(samp, float3(uv + float2(0.375, -0.125) * pixelSize, local), lod) + \
+    tex.SampleLevel(samp, float3(uv + float2(-0.375, 0.125) * pixelSize, local), lod)) * 0.25
+float4 perlinAtlasRgss(float2 uv, float layer, float pixelSize, float lod)
+{
+    float tile = floor(layer + 0.5);
+    float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
+    float local = tile - page * PERLIN_ATLAS_PAGE_LAYERS;
+    [branch] if (page < 0.5) return PERLIN_ROTATED_TAPS(s_atlas, s_atlas_s);
+    [branch] if (page < 1.5) return PERLIN_ROTATED_TAPS(s_atlas2, s_atlas2_s);
+    [branch] if (page < 2.5) return PERLIN_ROTATED_TAPS(s_atlas3, s_atlas3_s);
+    return PERLIN_ROTATED_TAPS(s_atlas4, s_atlas4_s);
+}
+#undef PERLIN_ROTATED_TAPS
 
 float4 perlinAtlas(float3 uvl)
 {

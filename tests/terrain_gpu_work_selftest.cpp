@@ -1,0 +1,130 @@
+// Null-backend integration test. It validates real buffer uploads and the CPU
+// scheduling/cache decisions; null does not execute shader instructions.
+#include "client/systems/renderer/gpu/GpuTerrain.hpp"
+#include "client/systems/renderer/gpu/TerrainVertexPacking.hpp"
+#include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
+#include <cstdio>
+#include <cstring>
+using namespace perlin;
+using namespace perlin::gpu;
+namespace {
+    void Put(std::vector<uint8_t>& v, uint32_t n, unsigned bytes) {
+        for (unsigned i=0;i<bytes;++i) v.push_back(static_cast<uint8_t>(n>>(8*i)));
+    }
+    std::vector<uint8_t> Pack() {
+        std::vector<uint8_t> index;
+        Put(index,0,2); Put(index,2,4);
+        for (const char* name:{"terrain_cull","hiz_build"}) {
+            const auto n=std::strlen(name); Put(index,static_cast<uint32_t>(n),2);
+            index.insert(index.end(),name,name+n);
+            Put(index,0,4); Put(index,0,2); Put(index,1,1); Put(index,2,1); Put(index,1,1);
+            Put(index,0,1); Put(index,0,4); Put(index,4,4);
+        }
+        std::vector<uint8_t> p; Put(p,0x48534443,4); Put(p,1,4); Put(p,static_cast<uint32_t>(index.size()),4); Put(p,0,4);
+        p.insert(p.end(),index.begin(),index.end()); Put(p,0x07230203,4);
+        return p;
+    }
+    Tessellator Quad(bool exact, unsigned count = 1) {
+        Tessellator t; t.Begin(); t.EnterSection(0);
+        constexpr float p[4][3]={{0,0,0},{1,0,0},{1,0,1},{0,0,1}};
+        constexpr float c[4][3]={{1,1,1},{1,1,1},{1,1,1},{1,1,1}};
+        constexpr float lo=1.f/4096.f, hi=31.f/4096.f;
+        const float end=exact?hi:0.0031234f;
+        const float uv[4][2]={{lo,lo},{end,lo},{end,end},{lo,end}};
+        for (unsigned i=0;i<count;++i) t.AddQuad(p,c,uv,false,0.f,15.f);
+        t.End(); return t;
+    }
+}
+int main() {
+    Gpu g; GpuSettings s; s.api=conduit::api::none;s.width=s.height=64;s.offscreen=true;s.terrainPageBytes=16ull<<20;
+    const auto pack=Pack(); std::string error;
+    if(!g.Init(s,pack,&error)) {std::printf("null init: %s\n",error.c_str());return 77;}
+    ChunkMeshStore meshes; meshes.Init(g); meshes.SetVertexStride(kCompactVertexBytes); meshes.SetHalfUvPacking(true);
+    GpuTerrain terrain;
+    if(!terrain.Init(g,meshes)) return 1;
+    g.BeginFrame();
+    auto a=Quad(true), b=Quad(false);
+    if(!std::ranges::all_of(a.Vertices(),HalfUv)||std::ranges::all_of(b.Vertices(),HalfUv))return 2;
+    meshes.Update(false,0,0,16,a,1); meshes.Update(false,1,0,16,b,1);
+    if(meshes.Chunks()!=2||meshes.Pages()!=2)return 3;
+    bool packed=false,full=false;
+    for(const auto& [key,chunk]:meshes.ChunkMap()) {
+        (void)key; const auto stride=meshes.VertexStride(chunk.page);
+        packed|=stride==24; full|=stride==28;
+        if(stride!=(chunk.cx==0?24u:28u))return 4;
+    }
+    if(!packed||!full||!meshes.PackedVertexBytes())return 5;
+    // Real GPU staging and readback in the null backend, both vertex layouts.
+    for(const auto& [key,chunk]:meshes.ChunkMap()) {
+        (void)key;
+        const auto stride=meshes.VertexStride(chunk.page);
+        const auto& tess=chunk.cx==0?a:b;
+        const auto& idx=tess.Indices(RenderLayer::Solid);
+        const unsigned order[4]={idx[0],idx[1],idx[2],idx[5]};
+        const uint64_t end=uint64_t{chunk.vOff+4}*stride;
+        const std::array<Gpu::BufferSource,1> sources{{{meshes.Vertices(chunk.page),conduit::state::vertex_buffer,end}}};
+        const auto read=g.ReadBuffers(sources);
+        if(read.size()!=1||read[0].size()!=end)return 12;
+        std::array<uint8_t,28> expected{};
+        for(unsigned i=0;i<4;++i) {
+            const auto& vertex=tess.Vertices()[order[i]];
+            if(stride==24)PackHalfUv(vertex,expected.data());
+            else std::memcpy(expected.data(),&vertex,stride);
+            if(std::memcmp(read[0].data()+uint64_t{chunk.vOff+i}*stride,expected.data(),stride))return 13;
+        }
+    }
+
+    const uint64_t epoch=meshes.MeshEpoch(); meshes.Update(false,0,0,16,a,1);meshes.Remove(false,100,100);
+    if(epoch!=meshes.MeshEpoch())return 6;
+    GpuTerrain::FrameInput in{}; in.caveCulling=false; in.faceCull=false;
+    for(auto& plane:in.frustum.planes) plane[3]=1.f;
+    const auto record=[&](bool reused) {
+        if(!terrain.Prepare(in)) return false;
+        auto* list=g.Dev().acquire_command_list(conduit::queue_type::graphics); if(!list)return false;
+        conduit::fence_op ready{};g.FlushAtFrameStart(*list,&ready);
+        terrain.RecordEarly(*list);
+        const bool ok=terrain.ReusedEarly()==reused;
+        g.FlushRings();g.SubmitFrameGraphics(*list,ready);terrain.CommitFrame();return ok;
+    };
+    if(!record(false))return 7;
+    g.EndFrame();
+    for(int i=0;i<4;++i){g.BeginFrame();if(!record(true))return 8;g.EndFrame();}
+    g.BeginFrame();in.camera[0]=1.f;if(!record(false))return 9;g.EndFrame();
+    g.BeginFrame();meshes.Update(false,0,0,16,a,2);if(!record(false))return 10;g.EndFrame();
+    g.BeginFrame();if(!record(true))return 11;g.EndFrame();
+    g.BeginFrame();
+    if(!terrain.LocalIndices() || !meshes.LocalIndices())return 14;
+    const uint64_t bytes=uint64_t{kLocalIndexCount}*sizeof(uint16_t);
+    const std::array<Gpu::BufferSource,1> sources{{{meshes.LocalIndices(),conduit::state::index_buffer,bytes}}};
+    const auto read=g.ReadBuffers(sources);
+    if(read.size()!=1 || read[0].size()!=bytes)return 15;
+    constexpr unsigned corners[]={0,1,2,0,2,3};
+    for(uint32_t q=0;q<kLocalQuadCount;++q) for(unsigned i=0;i<6;++i){
+        uint16_t got=0;std::memcpy(&got,read[0].data()+(q*6+i)*2,2);
+        if(got!=q*4+corners[i])return 16;
+    }
+    const uint64_t oldPagePattern=(16ull<<20)/24/4*6*4;
+    if(meshes.IndexBytes()>=oldPagePattern)return 17;
+    std::printf("small-world index allocation: %llu bytes; old 16 MiB page would reserve at least %llu bytes\n", static_cast<unsigned long long>(meshes.IndexBytes()), static_cast<unsigned long long>(oldPagePattern));
+    auto large=Quad(true,kLocalQuadCount+19);
+    meshes.Update(false,2,0,16,large,1);
+    if(!record(false))return 18;
+    const auto tally=terrain.RunReference(in,false);
+    if(tally.indices!=uint64_t{kLocalQuadCount+21}*6 || tally.commands!=4)return 19;
+    g.EndFrame();
+    g.BeginFrame();
+    in.occlusion=true;in.depthWidth=1920;in.depthHeight=1080;
+    if(!terrain.Prepare(in)||!terrain.Occluding())return 20;
+    conduit::texture_desc td{};td.width=in.depthWidth;td.height=in.depthHeight;
+    td.format=conduit::format::d32_float;td.usage=conduit::texture_usage::depth_target|conduit::texture_usage::sampled;
+    const auto depth=g.Dev().create_texture(td);if(!depth)return 21;
+    auto* cmd=g.Dev().acquire_command_list(conduit::queue_type::graphics);if(!cmd)return 22;
+    conduit::fence_op ready{};g.FlushAtFrameStart(*cmd,&ready);terrain.RecordEarly(*cmd);
+    terrain.RecordLate(*cmd,depth);
+    if(terrain.GetStats().hizDispatches!=3)return 23;
+    g.FlushRings();g.SubmitFrameGraphics(*cmd,ready);terrain.CommitFrame();g.EndFrame();
+    g.Dev().wait_idle();g.ForgetTexture(depth);g.Dev().destroy(depth);
+    std::puts("1080p depth pyramid records three dispatches");
+    g.Dev().wait_idle(); terrain.Shutdown();meshes.Shutdown();g.Shutdown();
+    std::puts("mixed vertex layouts, unchanged chunk epochs, stationary reuse, camera/mesh invalidation, local index readback and large-section splits passed");
+}
