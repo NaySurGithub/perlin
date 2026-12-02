@@ -239,6 +239,16 @@ namespace perlin::ui {
         return handled;
     }
 
+    void TextEdit::ReplaceRange(std::string& text, size_t& externalCaret, size_t begin, size_t end, const std::string& value) {
+        Attach(text);
+        if (begin > end || end > text.size()) return;
+        if (caret != std::min(externalCaret, text.size())) caret = anchor = std::min(externalCaret, text.size());
+        Push(text, false);
+        text.replace(begin, end - begin, value);
+        externalCaret = caret = anchor = begin + value.size();
+        seen = text;
+    }
+
     void TextEdit::State(const std::string& text, size_t& outCaret, size_t& selStart, size_t& selEnd) const {
         if (target && seen == text) {
             outCaret = std::min(caret, text.size());

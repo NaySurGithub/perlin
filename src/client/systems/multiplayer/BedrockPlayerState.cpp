@@ -173,7 +173,8 @@ namespace perlin {
         ResetPlayerAbilities();
         ResetPlayerAttributes();
         chargedItemUseReset = false;
-        serverUsingItem = -1;
+        serverUsingItem = false;
+        serverStoppedUsingItem = false;
         shieldItemId = -1;
         ResetServerGui();
         cameraEffects.Reset();
@@ -1391,7 +1392,11 @@ namespace perlin {
                     vitals.onFire = (value & 1) != 0;
                     if (runtimeId != 0) {
                         immobile = (value & (1 << 16)) != 0;
-                        serverUsingItem = (value & (1 << 4)) != 0 ? 1 : 0;
+                        const bool usingItem = (value & (1 << 4)) != 0;
+                        const bool wasUsingItem = serverUsingItem.exchange(usingItem);
+                        // Flag snapshots also arrive for unrelated actor updates.
+                        if (usingItem || wasUsingItem)
+                            serverStoppedUsingItem = !usingItem;
                     }
                 } else if (e.key == MetadataDictionaryEntryKey::Air && IntegerOf(e, value))
                     vitals.air = value;

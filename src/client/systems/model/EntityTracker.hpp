@@ -112,7 +112,7 @@ namespace perlin::entity {
         std::map<std::string, float> molangVariables;
         bool isSelf = false;
         std::string name, uuid;
-        std::string nameTag;
+        std::string nameTag, scoreTag;
         glm::dvec3 pos{0.0};
         float yaw = 0, pitch = 0, headYaw = 0;
         bool onGround = true;
@@ -183,6 +183,7 @@ namespace perlin::entity {
         int64_t vehicleUid = 0;
         std::string mainHand, offHand;
         std::string armor[4];
+        bool armorEnchanted[4] = {};
         // Dye colour (0xRRGGBB) of each armour piece, -1 when it has none (leather then takes its
         // default brown).
         int64_t armorColor[4] = {-1, -1, -1, -1};
@@ -199,6 +200,35 @@ namespace perlin::entity {
             return mainHand == "minecraft:bow" && (flagsExtended & flag::FacingTargetToRangeAttack) != 0;
         }
     };
+
+    // The pre-physics pass only consumes collision metadata, never skins, animation,
+    // equipment or property maps. Keep that snapshot separate from the render snapshot.
+    struct CollisionActor {
+        uint64_t runtimeId = 0;
+        int64_t uniqueId = 0;
+        glm::dvec3 pos{0.0};
+        float boxWidth = 0, boxHeight = 0;
+        bool mob = false, stackable = false, fallingBlock = false, cushion = false;
+        std::string type; // Only needed for dimensions not supplied by the server.
+    };
+    inline bool CopyCollisionActor(const Entity& e, CollisionActor& out) {
+        const bool mob = e.isPlayer || e.attributes.contains("minecraft:health");
+        const bool stackable = e.Has(flag::Stackable);
+        const bool falling = e.type == "minecraft:falling_block", cushion = e.type == "minecraft:cushion";
+        if (!mob && !stackable && !falling && !cushion) return false;
+        out.runtimeId = e.runtimeId;
+        out.uniqueId = e.uniqueId;
+        out.pos = e.pos;
+        out.boxWidth = e.boxWidth;
+        out.boxHeight = e.boxHeight;
+        out.mob = mob;
+        out.stackable = stackable;
+        out.fallingBlock = falling;
+        out.cushion = cushion;
+        if (e.boxWidth > 0.0f && e.boxHeight > 0.0f) out.type.clear();
+        else out.type = e.type;
+        return true;
+    }
 
     class EntityTracker {
     public:
@@ -238,6 +268,7 @@ namespace perlin::entity {
         void SetScale(uint64_t rid, float scale);
         void SetBoundingBox(uint64_t rid, float width, float height);
         void SetNameTag(uint64_t rid, const std::string& nameTag);
+        void SetScoreTag(uint64_t rid, const std::string& scoreTag);
 
         void SetVariant(uint64_t rid, std::optional<int> variant, std::optional<int> markVariant,
                         std::optional<int> color);
@@ -247,8 +278,8 @@ namespace perlin::entity {
         void SetTarget(uint64_t rid, int64_t targetUid);
         void SetHeld(uint64_t rid, const std::string& item);
         void SetOffHand(uint64_t rid, const std::string& item);
-        void SetArmor(uint64_t rid, int slot, const std::string& item);
-        void SetArmorColor(uint64_t rid, int slot, int64_t color);
+        void SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color = -1,
+                      bool enchanted = false);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid);
         void Hurt(uint64_t rid);
         void Die(uint64_t rid);
@@ -265,6 +296,7 @@ namespace perlin::entity {
 
         std::vector<Entity> Snapshot() const;
         void Snapshot(std::vector<Entity>& out) const;
+        void SnapshotCollision(std::vector<CollisionActor>& out) const;
         size_t Count() const;
         bool Find(uint64_t rid, Entity& out) const;
         bool FindUnique(int64_t uid, Entity& out) const;

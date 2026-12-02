@@ -31,6 +31,8 @@ class Peer:
         self.sent = {}
         self.drop_rx = True
         self.drop_tx = True
+        self.dropped_fragment = None
+        self.dropped_nak = False
         self.probes = []
         self.large_inbound = 0
         self.large_outbound = 0
@@ -57,6 +59,7 @@ class Peer:
             self.seq += 1
             if split and self.drop_tx and i == 2:
                 self.drop_tx = False
+                self.dropped_fragment = self.seq - 1
                 continue
             self.send(datagram, addr)
             if i % 16 == 0: time.sleep(.001)
@@ -121,6 +124,9 @@ class Peer:
                         single=d[pos]; a=read24(d[pos+1:pos+4]); pos+=4
                         z=a if single else read24(d[pos:pos+3]); pos+=0 if single else 3
                         for i in range(a,z+1):
+                            if i == self.dropped_fragment and not self.dropped_nak:
+                                self.dropped_nak = True
+                                continue
                             if i in self.sent: self.send(self.sent[i], addr)
                 elif d[0] == 0xc0: pass
                 elif d[0] & 0x80: self.frame(d,addr)
@@ -135,7 +141,7 @@ if __name__ == '__main__':
             subprocess.run([sys.argv[1],str(peer.sock.getsockname()[1])],check=True,timeout=45,env=env)
             assert peer.mtu == limit, (peer.mtu, peer.probes)
             assert peer.large_inbound == peer.large_outbound == 0
-            assert not peer.drop_tx and not peer.drop_rx
+            assert not peer.drop_tx and not peer.drop_rx and peer.dropped_nak
             assert peer.error is None, peer.error
             print(f'path MTU {limit}: passed (probes={peer.probes})', flush=True)
         finally:

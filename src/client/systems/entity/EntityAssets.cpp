@@ -72,6 +72,9 @@ namespace perlin::entity {
             readMap("textures", d.textures);
             readMap("geometry", d.geometries);
             readMap("animations", d.animations);
+            d.billboard = std::ranges::any_of(d.animations, [](const auto& entry) {
+                return entry.second == "animation.actor.billboard";
+            });
             readMap("materials", d.materials);
             readMap("particle_effects", d.particleEffects);
             if (const Json* scripts = desc->Find("scripts")) {

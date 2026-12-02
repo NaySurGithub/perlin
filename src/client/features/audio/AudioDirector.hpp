@@ -40,6 +40,7 @@ namespace perlin::audio {
             std::function<std::string()> vanillaRoot;
             std::function<std::vector<std::string>()> packDirectories;
             std::function<int()> random;
+            std::function<SoundSystem::PackAssets()> packAssets;
         };
 
         explicit AudioDirector(Deps d) : deps(std::move(d)), music(deps.random) {}

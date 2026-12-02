@@ -190,12 +190,15 @@ namespace perlin::audio {
                     blockSoundType[name] = s->string;
     }
 
-    void SoundSystem::Configure(const std::string& newRoot, const std::vector<std::string>& packs) {
-        if (configured && root == newRoot && packRoots == packs)
+    void SoundSystem::Configure(const std::string& newRoot, const std::vector<std::string>& packs,
+                                PackAssets assets) {
+        if (configured && root == newRoot && packRoots == packs &&
+            localAssets.generation == assets.generation && localAssets.layerCount == assets.layerCount)
             return;
         configured = true;
         root = newRoot;
         packRoots = packs;
+        localAssets = std::move(assets);
         warned.clear();
         definitions.clear();
         blockEvents.clear();
@@ -205,21 +208,32 @@ namespace perlin::audio {
         cache.clear();
         cacheOrder.clear();
         cacheBytes = 0;
-        if (root.empty())
-            return;
-        const auto loadRoot = [&](const std::string& directory) {
+        const auto load = [&](const auto& read) {
             std::string text;
-            if (file::Read(fs::path(directory) / "sounds" / "sound_definitions.json", text))
+            if (read("sounds/sound_definitions.json", text))
                 LoadDefinitionsText(text);
-            if (file::Read(fs::path(directory) / "sounds.json", text))
+            if (read("sounds.json", text))
                 LoadSoundsText(text);
-            if (file::Read(fs::path(directory) / "blocks.json", text))
+            if (read("blocks.json", text))
                 LoadBlocksText(text);
         };
-        loadRoot(root);
-
+        const auto loadDirectory = [&](const std::string& directory) {
+            load([&](const char* path, std::string& text) { return file::Read(fs::path(directory) / path, text); });
+        };
+        if (!root.empty())
+            loadDirectory(root);
+        if (localAssets.read)
+            for (uint32_t i = localAssets.layerCount; i > 0; --i) {
+                load([&](const char* path, std::string& text) {
+                    std::vector<uint8_t> bytes;
+                    if (!localAssets.read(i - 1, path, bytes))
+                        return false;
+                    text.assign(bytes.begin(), bytes.end());
+                    return true;
+                });
+            }
         for (auto it = packRoots.rbegin(); it != packRoots.rend(); ++it)
-            loadRoot(*it);
+            loadDirectory(*it);
         Log("audio", "{} sound definitions, {} block sound types, {} entities with sounds",
             definitions.size(), blockEvents.size(), entityEvents.size());
     }
@@ -274,36 +288,48 @@ namespace perlin::audio {
         if (const auto it = cache.find(file); it != cache.end())
             return it->second;
         PcmPtr result;
-        std::vector<std::string> roots = packRoots;
-        roots.push_back(root);
-        // Packs are searched top-down. A file that will not decode (some server packs ship sounds
-        // left encrypted or corrupt) falls through to the next format, then the next pack, ending at
-        // the vanilla sound, as Bedrock does.
+        const fs::path relative(file);
+        if (file.empty() || relative.has_root_path() || file.find_first_of("\\:") != std::string::npos ||
+            std::ranges::any_of(relative, [](const fs::path& segment) { return segment == ".."; }))
+            return {};
+        // Search all formats in the current layer before falling back to the next layer.
         bool undecodable = false;
-        for (const auto& directory : roots) {
+        const auto trySource = [&](const std::string& source, const auto& read) {
             for (const char* ext : {".fsb", ".ogg", ".wav"}) {
-                const fs::path p = fs::path(directory) / (file + ext);
-                std::error_code ec;
-                if (!fs::exists(p, ec))
-                    continue;
-                std::ifstream f(p, std::ios::binary);
+                const std::string path = relative.extension() == ext ? file : file + ext;
                 std::vector<uint8_t> bytes;
-                file::ReadRest(f, bytes);
+                if (!read(path, bytes))
+                    continue;
                 auto pcm = std::make_shared<Pcm>();
                 std::string error;
                 if (DecodeSound(bytes, ext, *pcm, &error)) {
-                    result = pcm;
-                    break;
+                    result = std::move(pcm);
+                    return;
                 }
                 undecodable = true;
-                if (!warned[file + ext + directory]) {
-                    warned[file + ext + directory] = true;
-                    Log("audio", "cannot decode {}{} in {}: {}; trying the next pack", file, ext, directory, error);
+                if (!warned[path + ":" + source]) {
+                    warned[path + ":" + source] = true;
+                    Log("audio", "cannot decode {} in {}: {}; trying the next source", path, source, error);
                 }
             }
+        };
+        const auto tryDirectory = [&](const std::string& directory) {
+            trySource(directory, [&](const std::string& path, std::vector<uint8_t>& bytes) {
+                return file::ReadBytes(fs::path(directory) / path, bytes);
+            });
+        };
+        for (const auto& directory : packRoots) {
+            tryDirectory(directory);
             if (result)
                 break;
         }
+        if (localAssets.read)
+            for (uint32_t i = 0; !result && i < localAssets.layerCount; ++i)
+                trySource("resource pack " + std::to_string(i + 1), [&](const std::string& path, auto& bytes) {
+                    return localAssets.read(i, path, bytes);
+                });
+        if (!result && !root.empty())
+            tryDirectory(root);
         if (!result && !undecodable && !warned[file]) {
             warned[file] = true;
             Log("audio", "sound file {} not found", file);

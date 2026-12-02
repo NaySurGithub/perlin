@@ -192,6 +192,9 @@ namespace perlin {
             user.api = conduit::api::none;
         // The API choice is a workload decision, not an OS-specific hard override.
         // In particular Android can have faster Vulkan or GLES drivers.
+#ifdef PERLIN_UWP
+        user.api = conduit::api::d3d12;
+#endif
         user.workload = conduit::workload::draw_heavy;
         user.output_width = static_cast<uint32_t>(std::max(1, width));
         user.output_height = static_cast<uint32_t>(std::max(1, height));
@@ -2084,6 +2087,9 @@ namespace perlin {
             probeOptions.apis = {conduit::api::d3d12, conduit::api::d3d11};
         const conduit::probe probe = conduit::probe_system(probeOptions);
         conduit::user_choice user;
+#ifdef PERLIN_UWP
+        user.api = conduit::api::d3d12;
+#endif
         user.workload = conduit::workload::draw_heavy;
         user.output_width = static_cast<uint32_t>(std::max(1, width));
         user.output_height = static_cast<uint32_t>(std::max(1, height));

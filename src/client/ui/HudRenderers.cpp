@@ -523,7 +523,6 @@ namespace perlin::ui {
                         start++;
                 }
                 const std::string before = in.substr(start, caret - start);
-                const std::string after = in.substr(caret);
                 TextStyle st;
                 st.shadow = true;
                 st.r = st.g = st.b = 224.0f / 255.0f;
@@ -590,6 +589,8 @@ namespace perlin::ui {
                         ts.r = ts.g = ts.b = 170.0f / 255.0f;
                     w.Text(x + 1.0f - 1.0f + 0.0f, -rows * 12.0f + 1.0f + static_cast<float>(i) * 12.0f,
                            boxW + 1.0f, 9, 5, {s.chatSuggestions[i]}, ts);
+                    w.Link(x - 1.0f, -rows * 12.0f + static_cast<float>(i) * 12.0f, boxW + 3.0f, 12.0f, 7,
+                           "suggest:" + std::to_string(i));
                 }
                 const auto dots = [&](float y) {
                     for (float dx = 0; dx < boxW + 1.0f; dx += 2.0f)

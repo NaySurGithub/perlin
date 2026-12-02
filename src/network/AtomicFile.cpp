@@ -56,7 +56,12 @@ namespace perlin::auth {
                 return false;
             }
         }
+#ifdef PERLIN_UWP
+        fs::rename(fs::path(tmp), fs::path(path), ec);
+        if (ec) {
+#else
         if (!MoveFileExA(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+#endif
             fs::remove(tmp, ec);
             return false;
         }

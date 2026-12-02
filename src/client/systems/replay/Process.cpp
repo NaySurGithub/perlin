@@ -1,3 +1,23 @@
+#ifdef PERLIN_UWP
+#include "client/systems/replay/Process.hpp"
+namespace perlin::replay {
+    struct Process::Impl {};
+    Process::Process() = default;
+    Process::~Process() = default;
+    bool Process::Start(const std::vector<std::string>&, bool, std::string& error) {
+        error = "External processes are unavailable in Xbox UWP"; return false;
+    }
+    bool Process::Running() { return false; }
+    bool Process::WriteStdin(const void*, size_t) { return false; }
+    void Process::CloseStdin() {}
+    int Process::Wait() { return -1; }
+    void Process::Kill() {}
+    std::string Process::Output() { return {}; }
+    std::string RunCapture(const std::vector<std::string>&, int* status) {
+        if (status) *status = -1; return {};
+    }
+}
+#else
 #include "client/systems/replay/Process.hpp"
 
 #include <algorithm>
@@ -374,3 +394,5 @@ namespace perlin::replay {
         return p.Output();
     }
 }
+
+#endif // PERLIN_UWP

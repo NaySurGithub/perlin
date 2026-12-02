@@ -7,7 +7,7 @@
 #include <filesystem>
 #include <fstream>
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -45,7 +45,7 @@ namespace perlin::platform {
         return text;
     }
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
 
     namespace {
         class RegistryKey {

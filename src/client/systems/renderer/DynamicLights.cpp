@@ -1,13 +1,15 @@
 #include "client/systems/renderer/DynamicLights.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
+#include <string_view>
 
 #include "client/systems/model/EntityTracker.hpp"
 
 namespace perlin::dynlight {
     int ItemLevel(const std::string& full) {
-        static const std::unordered_map<std::string, int> kLevels = {{"torch", 14},
+        static const std::unordered_map<std::string_view, int> kLevels = {{"torch", 14},
                                                                      {"soul_torch", 10},
                                                                      {"redstone_torch", 7},
                                                                      {"copper_torch", 14},
@@ -68,10 +70,11 @@ namespace perlin::dynlight {
                                                                      {"cave_vines_head_with_berries", 14},
                                                                      {"torchflower", 0},
                                                                      {"glowstone_dust", 0}};
-        const std::string n = full.starts_with("minecraft:") ? full.substr(10) : full;
+        std::string_view n = full;
+        if (n.starts_with("minecraft:")) n.remove_prefix(10);
         if (const auto it = kLevels.find(n); it != kLevels.end())
             return it->second;
-        if (n.size() > 7 && n.compare(n.size() - 7, 7, "_candle") == 0)
+        if (n.size() > 7 && n.ends_with("_candle"))
             return 3;
         return 0;
     }
@@ -108,19 +111,24 @@ namespace perlin::dynlight {
     }
 
     void Select(std::vector<Light>& lights, const glm::dvec3& camera, size_t max) {
-        std::ranges::sort(lights, [&](const Light& a, const Light& b) {
-            const double sa = a.level - glm::distance(a.pos, camera),
-                         sb = b.level - glm::distance(b.pos, camera);
-            return sa > sb;
-        });
+        // Preserve the same comparator and full sort (including equal-score ordering),
+        // but compute the expensive distance only once per light.
+        for (Light& light : lights) light.sortScore = light.level - glm::distance(light.pos, camera);
+        std::ranges::sort(lights, [](const Light& a, const Light& b) { return a.sortScore > b.sortScore; });
         if (lights.size() > max)
             lights.resize(max);
     }
 
     float LevelAt(const std::vector<Light>& lights, const glm::dvec3& p) {
         float best = 0.0f;
-        for (const Light& l : lights)
-            best = std::max(best, l.level - static_cast<float>(glm::distance(l.pos, p)));
+        for (const Light& l : lights) {
+            const glm::dvec3 delta = l.pos - p;
+            const double squared = glm::dot(delta, delta);
+            // A distance of at least 16 cannot contribute for a level <= 15.
+            // Keep a full block of slack to avoid float rounding boundary changes.
+            if (l.level <= 15.0f && squared >= 256.0) continue;
+            best = std::max(best, l.level - static_cast<float>(std::sqrt(squared)));
+        }
         return std::clamp(best, 0.0f, 15.0f);
     }
 }

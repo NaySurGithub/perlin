@@ -92,3 +92,9 @@ For windowless clients, replay automation and the MCP bridge, see [Headless deve
 See [revision 4 graphics and host changes](docs/MOD_API_GRAPHICS.md) for the matching SDK, build instructions, batching, retained graphics and verification.
 
 See [expanded revision 4 subsystem support](docs/MOD_API_EXTENSIONS.md) for new host functionality and test limits.
+
+### Xbox Dev Mode (experimental UWP port)
+
+The `uwp` GitHub Actions workflow targets the actual x64 Perlin game for native
+AppContainer sideloading. See [Xbox build and deployment](docs/xbox-dev-mode.md).
+Windows compilation and Xbox hardware validation are still required.

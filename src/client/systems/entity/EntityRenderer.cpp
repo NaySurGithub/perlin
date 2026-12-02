@@ -15,6 +15,7 @@
 #include "client/systems/entity/JavaAnimation.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/sprites/ItemData.hpp"
+#include "client/systems/sprites/Glint.hpp"
 
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/text/FormatCodes.hpp"
@@ -391,11 +392,16 @@ namespace perlin::entity {
                     renderer->UiDestroyTexture(id);
             if (particleSheet)
                 renderer->UiDestroyTexture(particleSheet);
+            if (armorGlintTexture)
+                renderer->UiDestroyTexture(armorGlintTexture);
             for (uint32_t m : pendingMeshes)
                 renderer->UiDestroyMesh(m);
         }
         particleTiles.clear();
+        particleBatchPool.Clear();
+        particleIdleFrames = 0;
         particleSheet = 0;
+        armorGlintTexture = 0;
         particleSheetTried = false;
         textures.clear();
         skinTextures.clear();
@@ -1662,6 +1668,7 @@ namespace perlin::entity {
                 if (!shownBones || skin->vertices.empty())
                     continue;
                 Layer layer;
+                layer.glint = e.armorEnchanted[slot];
                 layer.texture = (item == "minecraft:elytra" && e.isPlayer && e.skin && e.skin->capeWidth > 0)
                                     ? std::string("#cape")
                                     : texture;
@@ -1717,13 +1724,8 @@ namespace perlin::entity {
                               const FrameIn& in, const FrameIn::ModStyle* style) {
         static const glm::vec3 l0 = glm::normalize(glm::vec3(0.2f, 1.0f, -0.7f));
         static const glm::vec3 l1 = glm::normalize(glm::vec3(-0.2f, 1.0f, 0.7f));
-        bool billboard = false;
-        if (const ClientEntityDef* bd = assets.Entity(e.type))
-            for (const auto& [shortName, id] : bd->animations)
-                if (id == "animation.actor.billboard") {
-                    billboard = true;
-                    break;
-                }
+        const ClientEntityDef* bd = assets.Entity(e.type);
+        const bool billboard = bd && bd->billboard;
         const bool faceCamera = !fpModel && (billboard || FacesCamera(e.type));
 
         float toCameraYaw = 0.0f, toCameraPitch = 0.0f;
@@ -2036,6 +2038,17 @@ namespace perlin::entity {
             draw.shadowOnly = shadowOnlyPass;
             const UiLayer target = dollModel ? dollLayer : fpModel ? UiLayer::Hand : UiLayer::World;
             renderer->UiSubmit(target, draw);
+            if (layer.glint && !shadowOnlyPass) {
+                if (!armorGlintTexture)
+                    armorGlintTexture = ui::CreateGlintTexture(*renderer);
+                if (armorGlintTexture) {
+                    UiDraw overlay = draw;
+                    overlay.glintTexture = armorGlintTexture;
+                    overlay.depthWrite = false;
+                    overlay.depthFunc = DepthFunc::Equal;
+                    renderer->UiSubmit(target, overlay);
+                }
+            }
             if (eyesTexture && !shadowOnlyPass) {
                 UiDraw eyes = draw;
                 eyes.texture = eyesTexture;
@@ -2251,8 +2264,11 @@ namespace perlin::entity {
     void EntityRenderer::DrawParticles(const FrameIn& in) {
         const bool haveCustom = in.dataParticles && in.dataParticles->Count() > 0;
         const bool haveFire = !shadowOnlyPass && (in.screenFire || (in.fire && !in.fire->empty()));
-        if (!renderer || ((!in.particles || in.particles->empty()) && !haveCustom && !haveFire))
+        if (!renderer || ((!in.particles || in.particles->empty()) && !haveCustom && !haveFire)) {
+            if (particleIdleFrames < 120 && ++particleIdleFrames == 120) particleBatchPool.Clear();
             return;
+        }
+        particleIdleFrames = 0;
         if (!particleSheet && !particleSheetTried) {
             particleSheetTried = true;
             Texture t;
@@ -2265,12 +2281,22 @@ namespace perlin::entity {
         const glm::vec3 right(-std::cos(yawR), 0.0f, -std::sin(yawR));
         const glm::vec3 up = glm::cross(right, forward);
         const glm::dvec3 base(std::floor(in.camera.x), std::floor(in.camera.y), std::floor(in.camera.z));
-        struct Batch { std::vector<ParticleQuadInstance> quads; };
+        struct Batch {
+            ParticleBatchPool& pool;
+            std::vector<ParticleQuadInstance> quads;
+            explicit Batch(ParticleBatchPool& p) : pool(p), quads(p.Acquire()) {}
+            ~Batch() { pool.Release(std::move(quads)); }
+            Batch(const Batch&) = delete;
+            Batch& operator=(const Batch&) = delete;
+        };
+        // Legacy/pack submission consumes these arrays synchronously. Reuse
+        // them across batches, instead of allocating three buffers per draw.
+        std::vector<UiVertex> vertices;
+        std::vector<uint32_t> indices;
+        std::vector<int8_t> light;
         const auto submit = [&](UiLayer layer, UiDraw& draw, const Batch& b) {
             if (renderer->UiSubmitParticleQuads(layer, draw, b.quads)) return;
-            std::vector<UiVertex> vertices;
-            std::vector<uint32_t> indices;
-            std::vector<int8_t> light;
+            vertices.clear(); indices.clear(); light.clear();
             vertices.reserve(b.quads.size()*4);
             indices.reserve(b.quads.size()*12);
             light.reserve(b.quads.size()*8);
@@ -2294,7 +2320,7 @@ namespace perlin::entity {
         std::unordered_map<int, Batch> batches;
         static const std::vector<particle::Quad> noQuads;
         for (const particle::Quad& q : in.particles ? *in.particles : noQuads) {
-            Batch& b = batches[q.terrainTile];
+            Batch& b = batches.try_emplace(q.terrainTile, particleBatchPool).first->second;
             const glm::vec3 c = glm::vec3(q.centre - base);
             const glm::vec3 r = right * q.half, u = up * q.half;
             const glm::vec3 p0 = c - r - u, p1 = c + r - u, p2 = c + r + u, p3 = c - r + u;
@@ -2393,10 +2419,12 @@ namespace perlin::entity {
                     }
                 }
             }
-            using CustomBatch = Batch;
-            std::map<std::pair<std::string, int>, CustomBatch> grouped;
+            // Views refer to the completed custom vector, which is not
+            // modified while grouping/submitting. Same lexical batch order.
+            std::map<std::pair<std::string_view, int>, Batch> grouped;
             for (const particle::CustomQuad& q : custom) {
-                CustomBatch& b = grouped[{q.texture, q.blend}];
+                Batch& b = grouped.try_emplace(std::make_pair(std::string_view(q.texture), q.blend),
+                                               particleBatchPool).first->second;
                 const glm::vec3 c = glm::vec3(q.centre - base);
                     const glm::vec3 p0 = c - q.right - q.up, p1 = c + q.right - q.up, p2 = c + q.right + q.up,
                                 p3 = c - q.right + q.up;
@@ -2404,13 +2432,14 @@ namespace perlin::entity {
                                      q.abgr, {q.u0,q.v0,q.u1,q.v1}}, q.blockLight, q.skyLight});
             }
             for (auto& [keyPair, b] : grouped) {
-                auto cached = particleTextures.find(keyPair.first);
+                std::string textureName(keyPair.first);
+                auto cached = particleTextures.find(textureName);
                 if (cached == particleTextures.end()) {
                     uint32_t id = 0;
                     Texture t;
-                    if (ui::UiAssets::Instance().Image(keyPair.first, t) && t.width > 0)
+                    if (ui::UiAssets::Instance().Image(textureName, t) && t.width > 0)
                         id = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), false);
-                    cached = particleTextures.emplace(keyPair.first, id).first;
+                    cached = particleTextures.emplace(std::move(textureName), id).first;
                 }
                 if (!cached->second || b.quads.empty())
                     continue;
@@ -2819,6 +2848,8 @@ namespace perlin::entity {
         const auto hb = HitBox(e);
         Tag t;
         t.text = label;
+        if (!e.scoreTag.empty() && (!style || style->nameTag == 0))
+            t.text += "\n§r" + e.scoreTag;
         t.at = v.pos + glm::dvec3(0.0, static_cast<double>(hb.second) + 0.5, 0.0);
         t.sneaking = e.Has(flag::Sneaking);
         if (in.perlinBadges && e.isPlayer && (e.isSelf || (e.skin && brand::IsPerlinSkinId(e.skin->skinId))))

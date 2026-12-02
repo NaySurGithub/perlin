@@ -73,6 +73,19 @@ int main() {
     }
     CHECK(packs.Tick(t + 58s).step == PackDownloader::Step::Failed);
     std::filesystem::remove_all(dir);
+    packs.Reset();
+    constexpr uint32_t largeChunk = 256 * 1024;
+    offer.size = largeChunk * 2;
+    CHECK(packs.Plan({offer}).size() == 1);
+    result = packs.OnDataInfo({.packId = id, .maxChunkSize = largeChunk,
+                               .chunkCount = 2, .size = offer.size});
+    CHECK(result.step == PackDownloader::Step::RequestChunk && result.chunks == std::vector<uint32_t>{0});
+    const std::vector<uint8_t> payload(largeChunk, 42);
+    result = packs.OnChunk({.packId = id, .chunkIndex = 0, .payload = payload});
+    CHECK(result.step == PackDownloader::Step::RequestChunk && result.chunks == std::vector<uint32_t>{1});
+    result = packs.OnChunk({.packId = id, .chunkIndex = 1, .payload = payload});
+    CHECK(result.step == PackDownloader::Step::PackDone && packs.AllReceived());
+    std::filesystem::remove_all(dir);
     if (!failures) std::puts("pack_download_retry_selftest: ok");
     return failures != 0;
 }

@@ -899,9 +899,13 @@ namespace perlin {
     }
 
     void SetEntityCollisionBoxes(std::vector<physics::Box> boxes) {
-        auto fresh = std::make_shared<const std::vector<physics::Box>>(std::move(boxes));
         std::lock_guard lock(gEntityBoxMutex);
-        gEntityBoxes = std::move(fresh);
+        if (boxes.empty() && gEntityBoxes->empty()) return;
+        // The published list is immutable; exact unchanged snapshots can be reused.
+        if (boxes.size() == gEntityBoxes->size() &&
+            std::memcmp(boxes.data(), gEntityBoxes->data(), boxes.size() * sizeof(physics::Box)) == 0)
+            return;
+        gEntityBoxes = std::make_shared<const std::vector<physics::Box>>(std::move(boxes));
     }
 
     LevelCollision::LevelCollision(const Level& l, const BlockLibrary* b) : level(l), blocks(b) {

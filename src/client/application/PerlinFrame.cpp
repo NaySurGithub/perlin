@@ -637,8 +637,11 @@ namespace perlin {
         if (live) {
             const physics::State& viewerState = player.State();
             live->Entities().SetViewer(live->GetRuntimeId(), {viewerState.x, viewerState.y, viewerState.z});
-            live->Entities().Snapshot(frameEntities);
+            live->Entities().SnapshotCollision(frameLocals.collisionActors);
         } else {
+            frameLocals.collisionActors.clear();
+            if (frameLocals.collisionActors.capacity() > 512)
+                std::vector<entity::CollisionActor>().swap(frameLocals.collisionActors);
             previewEntities.Snapshot(frameEntities);
         }
         modHost.PumpMods(live, live ? &live->NetLevel() : previewLevel.get(), hud.get(), dt);
@@ -646,7 +649,7 @@ namespace perlin {
             return;
         live->Update();
         live->PumpRequests(256);
-        UpdateRiding(*live, frameEntities);
+        UpdateRiding(*live, frameLocals.collisionActors);
         player.SetToggleModes(options.sprintMode == "toggle", options.sneakMode == "toggle");
         hudState.moveStatus.clear();
         interaction.UpdateEatingAndDrinking(f, *live);
@@ -682,7 +685,7 @@ namespace perlin {
         live->Entities().Snapshot(frameEntities);
     }
 
-    void Perlin::UpdateRiding(BedrockSession& live, const std::vector<entity::Entity>& frameEntities) {
+    void Perlin::UpdateRiding(BedrockSession& live, const std::vector<entity::CollisionActor>& frameEntities) {
         const int64_t rideUid = live.RidingUid();
         std::vector<physics::Box> solid;
         entity::Entity seatVehicle;
@@ -708,36 +711,34 @@ namespace perlin {
             player.SetRidePosition(false, 0, 0, 0);
         const double feetY = player.State().y;
         std::vector<physics::Box> mobs;
-        for (const entity::Entity& e : frameEntities) {
+        for (const entity::CollisionActor& e : frameEntities) {
             if (e.runtimeId == live.GetRuntimeId() || (seated && e.uniqueId == rideUid))
                 continue;
 
-            if (e.isPlayer || e.attributes.contains("minecraft:health")) {
+            if (e.mob) {
                 float w = 0.6f, h = 1.8f;
-                entityRenderer.CollisionBoxOf(e.type, w, h);
                 if (e.boxWidth > 0.0f && e.boxHeight > 0.0f) {
                     w = e.boxWidth;
                     h = e.boxHeight;
-                }
+                } else entityRenderer.CollisionBoxOf(e.type, w, h);
                 const float x = static_cast<float>(e.pos.x), y = static_cast<float>(e.pos.y),
                             z = static_cast<float>(e.pos.z);
                 mobs.push_back({x - w * 0.5f, y, z - w * 0.5f, x + w * 0.5f, y + h, z + w * 0.5f});
             }
 
-            const bool fallingBlock = e.type == "minecraft:falling_block";
-            if (!e.Has(entity::flag::Stackable) && !fallingBlock && e.type != "minecraft:cushion")
+            const bool fallingBlock = e.fallingBlock;
+            if (!e.stackable && !fallingBlock && !e.cushion)
                 continue;
             float w = 0.999f, h = 0.249f;
-            entityRenderer.CollisionBoxOf(e.type, w, h);
             if (e.boxWidth > 0.0f && e.boxHeight > 0.0f) {
                 w = e.boxWidth;
                 h = e.boxHeight;
-            }
+            } else entityRenderer.CollisionBoxOf(e.type, w, h);
 
             const float x = static_cast<float>(e.pos.x), y = static_cast<float>(e.pos.y),
                         z = static_cast<float>(e.pos.z);
             const float top = y + h;
-            if (fallingBlock && !e.Has(entity::flag::Stackable) && top > static_cast<float>(feetY))
+            if (fallingBlock && !e.stackable && top > static_cast<float>(feetY))
                 continue;
             solid.push_back({x - w * 0.5f, y, z - w * 0.5f, x + w * 0.5f, top, z + w * 0.5f});
         }
@@ -805,6 +806,7 @@ namespace perlin {
     void Perlin::UpdateChat(FrameContext& f) {
         auto& live = f.live;
         auto& preview = loop->preview;
+        chat.SetLocalPlayer(live ? std::string_view(live->PlayerName()) : std::string_view{});
         if (live)
             for (const std::string& line : live->TakeChat())
                 if (!modHost.FilterIncomingChat(line))
@@ -813,15 +815,17 @@ namespace perlin {
         if (live) {
             if (chat.IsOpen() && Clock::now() - playersAt > std::chrono::seconds(1)) {
                 playersAt = Clock::now();
-                std::vector<std::string> names;
-                for (const auto& p : live->PlayerList())
-                    names.push_back(p.name);
-                chat.SetPlayers(std::move(names));
+                chat.SetPlayers(live->PlayerNames());
             }
         }
         if ((live || preview) && !replayCtl.Playing()) {
             if (!chat.IsOpen()) {
                 if (inputManager.Pressed(Action::Chat) || inputManager.Pressed(Action::Command)) {
+                    // Refresh before opening: no stale names from a previous server or one-frame delay.
+                    std::vector<std::string> names;
+                    if (live) names = live->PlayerNames();
+                    chat.SetPlayers(std::move(names));
+                    playersAt = Clock::now();
                     chat.Open(inputManager.Pressed(Action::Chat) ? "" : "/", detail::MsNow());
                     chatOpenedAt = Clock::now();
                     input.SetTextMode(true);
@@ -1068,7 +1072,7 @@ namespace perlin {
         {
             const auto away = [&] {
                 if (args.headless) return false;
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
                 return ProcessInBackground();
 #elif defined(PERLIN_MOBILE)
                 return false;

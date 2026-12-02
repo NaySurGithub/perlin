@@ -216,6 +216,29 @@ namespace perlin {
         return s ? s->Block(Local(x, y, z)) : 0;
     }
 
+    int Chunk::FindBlockBelowPure(int x, int z, int fromY,
+                                  const std::function<bool(uint16_t)>& accept) const {
+        // Level supplies local x/z. Retain Get() semantics for other callers.
+        int y = std::min(fromY, MIN_Y + HEIGHT - 1);
+        if (x < 0 || x >= SIZE || z < 0 || z >= SIZE)
+            return y >= MIN_Y && accept(0) ? y : MIN_Y - 1;
+        while (y >= MIN_Y) {
+            const int section = (y - MIN_Y) >> 4;
+            const int bottom = MIN_Y + section * 16;
+            const auto& s = sections[section];
+            if (!s || s->blocks.Empty()) {
+                if (accept(s ? s->uniform : 0)) return y;
+                y = bottom - 1;
+                continue;
+            }
+            // Read only this column, stepping directly between its cells.
+            int cell = Local(x, y, z);
+            for (; y >= bottom; --y, cell -= 256)
+                if (accept(s->blocks.Get(cell))) return y;
+        }
+        return MIN_Y - 1;
+    }
+
     void Chunk::Set(int x, int y, int z, uint16_t id) {
         if (!InBounds(x, y, z))
             return;
@@ -591,6 +614,14 @@ namespace perlin {
             if (accept(chunk.Get(x & 15, y, z & 15)))
                 return y;
         return Chunk::MIN_Y - 1;
+    }
+
+    int Level::FindBlockBelowPure(int x, int z, int fromY,
+                                  const std::function<bool(uint16_t)>& accept) const {
+        std::lock_guard lock(mutex);
+        const auto it = chunks.find({x >> 4, z >> 4});
+        if (it == chunks.end()) return Chunk::MIN_Y - 1;
+        return it->second.FindBlockBelowPure(x & 15, z & 15, fromY, accept);
     }
 
     void Level::SetBlock(int x, int y, int z, uint16_t id) {

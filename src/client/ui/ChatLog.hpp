@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <deque>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace perlin::ui {
@@ -47,7 +48,9 @@ namespace perlin::ui {
             commands = std::move(list);
             Recompute();
         }
-        void SetPlayers(std::vector<std::string> names) { players = std::move(names); }
+        void SetPlayers(std::vector<std::string> names);
+        void SetLocalPlayer(std::string_view name) { if (localPlayer != name) { localPlayer = name; colorsDirty = true; } }
+        bool ChooseVisibleSuggestion(size_t row);
         struct Coordinate {
             size_t begin = 0, end = 0;
             std::string command, x, y, z;
@@ -81,6 +84,9 @@ namespace perlin::ui {
             std::string text;
             uint64_t added;
             std::vector<UrlSpan> urls;
+            mutable uint32_t fontVersion = 0;
+            mutable bool coordinateClicksReady = false;
+            mutable std::vector<HudState::ChatLine::Click> urlClicks, coordinateClicks;
         };
         int WrapWidth() const { return std::max(1, static_cast<int>(layout.width / layout.scale)); }
         int PageLines() const { return std::max(1, layout.focusedLines); }
@@ -91,15 +97,19 @@ namespace perlin::ui {
         void MoveCaret(int delta, bool word);
         void Recall(int direction);
         void Recompute();
-        void ApplySuggestion(size_t index);
+        void UpdateColors() const;
+        bool ApplySuggestion(size_t index);
         std::vector<CommandInfo> commands;
         std::vector<std::string> players;
+        std::string localPlayer;
         std::vector<std::string> suggestions;
         size_t suggestIndex = 0, suggestWordStart = 0;
         mutable size_t suggestOffset = 0;
         std::string hint;
         bool cycling = false;
-        std::string cycleBase;
+        bool mentionSuggestions = false;
+        mutable bool colorsDirty = true;
+        mutable std::string inputColors;
 
         Layout layout;
         struct Message {

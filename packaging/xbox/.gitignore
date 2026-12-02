@@ -1,0 +1,6 @@
+/obj/
+/out/
+*.pfx
+*.cer
+*.appx
+*.msix

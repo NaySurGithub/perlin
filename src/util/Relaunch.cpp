@@ -32,7 +32,7 @@ namespace perlin {
     }
 
     bool RelaunchSelf(bool requested) {
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || defined(PERLIN_UWP)
         return false;
 #else
         const int count = requested ? 0 : Count();

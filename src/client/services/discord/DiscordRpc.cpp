@@ -16,7 +16,7 @@
 #include <filesystem>
 #include <fstream>
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
 #endif
@@ -57,7 +57,7 @@ namespace perlin::discord {
         }
 
         int ProcessId() {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
             return static_cast<int>(GetCurrentProcessId());
 #elif defined(PERLIN_DISCORD_IPC)
             return static_cast<int>(getpid());
@@ -67,7 +67,7 @@ namespace perlin::discord {
         }
     }
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
     struct Client::Pipe {
         HANDLE handle = INVALID_HANDLE_VALUE;
         bool Open() {
@@ -480,7 +480,7 @@ namespace perlin::discord {
     bool RegisterUrlScheme(const std::string& scheme, const std::string& executable) {
         if (scheme.empty() || executable.empty())
             return false;
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
         return platform::RegisterWindowsProtocol("Software\\Classes\\" + scheme, "URL:Perlin", executable);
 #elif defined(PERLIN_HAS_XDG_URL_HANDLER)
         return platform::RegisterXdgHandler("perlin-url-" + scheme + ".desktop", "Game;",
@@ -493,7 +493,7 @@ namespace perlin::discord {
     bool RegisterLaunch(const std::string& applicationId, const std::string& executable) {
         if (applicationId.empty() || executable.empty())
             return false;
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
         return platform::RegisterWindowsProtocol("Software\\Classes\\discord-" + applicationId,
                                                  "URL:Run game " + applicationId + " protocol", executable);
 #elif defined(__APPLE__) && defined(PERLIN_DISCORD_UNIX)

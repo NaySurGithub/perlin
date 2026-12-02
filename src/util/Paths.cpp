@@ -12,6 +12,11 @@
 #define NOMINMAX
 #endif
 #include <Windows.h>
+#ifdef PERLIN_UWP
+#include "util/UwpApartment.hpp"
+#include <winrt/Windows.Storage.h>
+#include <winrt/Windows.ApplicationModel.h>
+#endif
 #elif defined(__APPLE__)
 #include <limits.h>
 #include <mach-o/dyld.h>
@@ -29,7 +34,11 @@ namespace fs = std::filesystem;
 
 namespace perlin::paths {
     std::string ExePath() {
-#if defined(_WIN32)
+#if defined(PERLIN_UWP)
+        uwp::EnsureApartment();
+        static const std::string path = (fs::path(winrt::Windows::ApplicationModel::Package::Current().InstalledLocation().Path().c_str()) / "Perlin.exe").generic_string();
+        return path;
+#elif defined(_WIN32)
         char buf[MAX_PATH] = {};
         DWORD n = GetModuleFileNameA(nullptr, buf, MAX_PATH);
         if (n == 0)
@@ -65,6 +74,11 @@ namespace perlin::paths {
     }
 
     std::string DataDir() {
+#ifdef PERLIN_UWP
+        uwp::EnsureApartment();
+        static const std::string local = fs::path(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path().c_str()).generic_string();
+        return local;
+#else
         if (const char* override = std::getenv("PERLIN_DATA_DIR"); override && *override)
             return fs::path(override).generic_string();
 #if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !defined(PERLIN_IOS)
@@ -103,6 +117,7 @@ namespace perlin::paths {
         const char* home = std::getenv("HOME");
         return (fs::path(home ? home : ".") / ".local" / "share" / "Perlin").generic_string();
 #endif
+#endif // PERLIN_UWP
     }
 
     void EnsureDir(const std::string& dir) {

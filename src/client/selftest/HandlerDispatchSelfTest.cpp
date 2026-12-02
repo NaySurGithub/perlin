@@ -435,6 +435,25 @@ int HandlerDispatch() {
               "hotbar: no local player means no selection mutation");
     }
     {
+        using namespace perlin;
+        BedrockSession session;
+        session.Entities().AddEntity(9, 90, "minecraft:armor_stand", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+        proto::SetEntityDataPacket packet;
+        packet.runtimeEntityId = 9;
+        auto& tag = packet.metadata.emplace_back();
+        tag.key = proto::MetadataDictionaryEntryKey::ScoreTag;
+        tag.type = proto::MetadataDictionaryEntryType::String;
+        tag.value.emplace<4>().emplace<5>("13.5 ♥\n117ms 0 CPS");
+        Inject(session, packet);
+        entity::Entity actor;
+        Check(session.Entities().Find(9, actor) && actor.scoreTag == "13.5 ♥\n117ms 0 CPS",
+              "score tag: actor metadata preserves the secondary nametag's text and newlines");
+        tag.value.emplace<4>().emplace<5>("");
+        Inject(session, packet);
+        Check(session.Entities().Find(9, actor) && actor.scoreTag.empty(),
+              "score tag: an empty update removes the previous secondary nametag");
+    }
+    {
         perlin::proto::MetadataDictionaryEntry e;
         e.value.emplace<1>(7);
         double d = 0;

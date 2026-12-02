@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstdint>
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -34,7 +34,7 @@ namespace perlin::performance {
         bool running = false;
         FocusPolicy focus;
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
         int ClassRank(DWORD value) {
             switch (value) {
             case IDLE_PRIORITY_CLASS: return 1;
@@ -110,7 +110,7 @@ namespace perlin::performance {
 
         struct ThreadPolicy {
             bool active = false, changed = false;
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
             int original = THREAD_PRIORITY_ERROR_RETURN, applied = THREAD_PRIORITY_NORMAL;
 #elif defined(__APPLE__)
             qos_class_t original = QOS_CLASS_UNSPECIFIED;
@@ -121,7 +121,7 @@ namespace perlin::performance {
             bool deniedLogged = false;
 #endif
             void Enter() {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
                 HANDLE thread = GetCurrentThread();
                 original = GetThreadPriority(thread);
                 // High class already has a base priority of 13. Do not make busy
@@ -152,7 +152,7 @@ namespace perlin::performance {
             }
             void Leave() {
                 if (changed) {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
                     if (GetThreadPriority(GetCurrentThread()) == applied && !SetThreadPriority(GetCurrentThread(), original))
                         std::printf("[performance] could not restore thread priority (Win32 %lu)\n", static_cast<unsigned long>(GetLastError()));
 #elif defined(__APPLE__)
@@ -196,7 +196,7 @@ namespace perlin::performance {
         if (!running || !focus.Update(foreground))
             return;
         if (focus.active) {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
             processPolicy.Enter(focus.mode);
 #endif
             foregroundActive.store(true, std::memory_order_release);
@@ -204,7 +204,7 @@ namespace perlin::performance {
         } else {
             foregroundActive.store(false, std::memory_order_release);
             RestoreCriticalThread();
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
             processPolicy.Leave();
 #endif
             std::printf("[performance] foreground boost released\n");
@@ -216,7 +216,7 @@ namespace perlin::performance {
     void RestoreCriticalThread() { criticalThread.Update(false); }
 
     bool TryWaitUntil(std::chrono::steady_clock::time_point deadline) {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
         using namespace std::chrono;
         if (!ForegroundActive())
             return false;
@@ -243,7 +243,7 @@ namespace perlin::performance {
     }
 
     double CurrentThreadCpuMilliseconds() noexcept {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
         FILETIME create{}, exit{}, kernel{}, user{};
         if (GetThreadTimes(GetCurrentThread(), &create, &exit, &kernel, &user)) {
             const auto ticks = [](FILETIME ft) { return (std::uint64_t(ft.dwHighDateTime) << 32) | ft.dwLowDateTime; };

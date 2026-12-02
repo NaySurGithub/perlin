@@ -78,6 +78,9 @@ private:
     bool cursorCaptured = false;
     bool textActive = false;
     bool keyboardShown = false;
+#ifdef PERLIN_UWP
+    bool keyboardRequested = false;
+#endif
     int keyboardPending = 0;
     bool editMouseDown = false;
     std::atomic<bool> surfaceChanged{false};

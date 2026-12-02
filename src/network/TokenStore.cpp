@@ -104,7 +104,7 @@ namespace perlin::auth {
         constexpr const char* kLegacySealedPrefix = "PRLNSEAL1:";
 
         bool UnsealLegacy(const std::string& stored, std::string& plain) {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(PERLIN_UWP)
             const std::string_view body = std::string_view(stored).substr(std::string_view(kLegacySealedPrefix).size());
             DATA_BLOB in{static_cast<DWORD>(body.size()), reinterpret_cast<BYTE*>(const_cast<char*>(body.data()))};
             DATA_BLOB out{};
@@ -373,9 +373,14 @@ namespace perlin::auth {
         EnsurePrivateDirectory(std::filesystem::path(lock.path).parent_path());
 #ifdef _WIN32
         if (lock.handle == INVALID_HANDLE_VALUE && !lock.openFailed) {
+#ifdef PERLIN_UWP
+            lock.handle = CreateFile2(std::filesystem::path(lock.path).c_str(), GENERIC_READ | GENERIC_WRITE,
+                                      FILE_SHARE_READ | FILE_SHARE_WRITE, OPEN_ALWAYS, nullptr);
+#else
             lock.handle = CreateFileA(lock.path.c_str(), GENERIC_READ | GENERIC_WRITE,
                                       FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
                                       FILE_ATTRIBUTE_NORMAL, nullptr);
+#endif
             lock.openFailed = lock.handle == INVALID_HANDLE_VALUE;
         }
         const bool usable = lock.handle != INVALID_HANDLE_VALUE;

@@ -1,5 +1,6 @@
 #include <cstring>
 #include "client/ui/ChatLog.hpp"
+#include "client/ui/ChatMentions.hpp"
 #include "client/ui/UiExpr.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
@@ -124,6 +125,34 @@ namespace perlin::ui {
         return out;
     }
 
+    namespace {
+        std::string ColorMentions(const std::string& text, std::string_view localPlayer) {
+            if (localPlayer.empty() || !text.contains('@')) return text;
+            std::string out;
+            FormatState state;
+            for (size_t i = 0; i < text.size();) {
+                const size_t begin = i;
+                uint32_t cp = 0;
+                if (!McFont::Next(text, i, cp)) break;
+                if (cp == 0xA7) {
+                    uint32_t code = 0;
+                    if (McFont::Next(text, i, code)) state.Apply(code);
+                } else if (cp == '@') {
+                    if (const size_t len = mentions::MatchAt(text, begin, localPlayer)) {
+                        out += "\xC2\xA7" "e";
+                        out.append(text, begin, len);
+                        out += "\xC2\xA7" "r";
+                        out += state.Codes();
+                        i = begin + len;
+                        continue;
+                    }
+                }
+                out.append(text, begin, i - begin);
+            }
+            return out;
+        }
+    }
+
     void ChatLog::AddMessage(const std::string& original, uint64_t tick) {
         std::string text = StripJunk(original);
         if (text.contains(" is at ") && !text.starts_with('<') &&
@@ -138,6 +167,7 @@ namespace perlin::ui {
                                  "]\xC2\xA7"
                                  "r");
         }
+        text = ColorMentions(text, localPlayer);
         messages.push_back({text, original, tick, ++messageId});
         while (messages.size() > kMaxLines)
             messages.pop_front();
@@ -227,7 +257,14 @@ namespace perlin::ui {
         }
     }
 
+    void ChatLog::SetPlayers(std::vector<std::string> names) {
+        if (players == names) return;
+        players = std::move(names);
+        if (open) Recompute();
+    }
+
     void ChatLog::Open(const std::string& prefill, uint64_t nowMs) {
+        TextEdit::Focused().Reset();
         open = true;
         openedAt = nowMs;
         input = prefill;
@@ -239,6 +276,9 @@ namespace perlin::ui {
 
     void ChatLog::Close() {
         historyDrag.Reset();
+        TextEdit::Focused().Reset();
+        cycling = false;
+        colorsDirty = true;
         open = false;
         input.clear();
         caret = 0;
@@ -432,13 +472,24 @@ namespace perlin::ui {
     }
 
     void ChatLog::Recompute() {
+        colorsDirty = true;
         suggestions.clear();
         hint.clear();
         suggestIndex = 0;
         suggestOffset = 0;
         suggestWordStart = caret;
-        if (!open || input.empty() || input[0] != '/' || caret == 0)
+        cycling = false;
+        mentionSuggestions = false;
+        if (!open || input.empty() || caret == 0) return;
+        if (input.front() != '/') {
+            auto found = mentions::Complete(input, caret, players);
+            if (!found.values.empty()) {
+                mentionSuggestions = true;
+                suggestWordStart = found.start;
+                suggestions = std::move(found.values);
+            }
             return;
+        }
         const size_t sp = caret > 0 ? input.find_last_of(' ', caret - 1) : std::string::npos;
         const size_t ws = sp == std::string::npos ? 1 : sp + 1;
         if (ws > caret)
@@ -508,12 +559,31 @@ namespace perlin::ui {
             hint.clear();
     }
 
-    void ChatLog::ApplySuggestion(size_t index) {
-        if (index >= suggestions.size())
-            return;
+    bool ChatLog::ApplySuggestion(size_t index) {
+        if (index >= suggestions.size() || suggestWordStart > caret || caret > input.size()) return false;
         const std::string& value = suggestions[index];
-        input.replace(suggestWordStart, caret - suggestWordStart, value);
-        caret = suggestWordStart + value.size();
+        size_t end = caret;
+        if (mentionSuggestions && !cycling) {
+            end = mentions::ReplacementEnd(input, suggestWordStart, caret, value);
+            // If the cursor is inside another complete roster name, replace that whole name.
+            for (const auto& player : players) {
+                const size_t match = mentions::MatchAt(input, suggestWordStart, player);
+                if (match) end = std::max(end, suggestWordStart + match);
+            }
+        }
+        if (mentions::CharacterCount(input) - mentions::CharacterCount(std::string_view(input).substr(suggestWordStart, end - suggestWordStart)) +
+                mentions::CharacterCount(value) > kMaxInput) return false;
+        TextEdit::Focused().ReplaceRange(input, caret, suggestWordStart, end, value);
+        colorsDirty = true;
+        return true;
+    }
+
+    bool ChatLog::ChooseVisibleSuggestion(size_t row) {
+        if (!open || row >= 10 || suggestOffset + row >= suggestions.size()) return false;
+        suggestIndex = suggestOffset + row;
+        if (!ApplySuggestion(suggestIndex)) return false;
+        cycling = true;
+        return true;
     }
 
     bool ChatLog::DragHistory(float guiH, float x, float y, bool pressed, bool down) {
@@ -537,23 +607,14 @@ namespace perlin::ui {
         for (const auto& t : typed) {
             if (!t.character && (t.key == Key::Tab) && !suggestions.empty()) {
                 if (cycling)
-                    suggestIndex = (suggestIndex + 1) % suggestions.size();
-                else
-                    cycleBase = input;
-                if (cycling) {
-                    const std::string saved = suggestions[suggestIndex];
-                    input.replace(suggestWordStart, caret - suggestWordStart, saved);
-                    caret = suggestWordStart + saved.size();
-                } else {
-                    ApplySuggestion(suggestIndex);
-                }
-                cycling = true;
+                    suggestIndex = t.shift ? (suggestIndex + suggestions.size() - 1) % suggestions.size()
+                                           : (suggestIndex + 1) % suggestions.size();
+                if (ApplySuggestion(suggestIndex)) cycling = true;
                 continue;
             }
             if (!t.character && (t.key == Key::Up || t.key == Key::Down) && suggestions.size() > 1) {
                 const size_t n = suggestions.size();
                 suggestIndex = t.key == Key::Down ? (suggestIndex + 1) % n : (suggestIndex + n - 1) % n;
-                cycling = false;
                 continue;
             }
             cycling = false;
@@ -602,73 +663,10 @@ namespace perlin::ui {
         return r;
     }
 
-    void ChatLog::Fill(HudState& s, uint64_t tick, uint64_t nowMs, bool preview) const {
-        s.chatOpen = open;
-        s.chatLines.clear();
-        s.rawChat.clear();
-        for (auto it = messages.rbegin(); it != messages.rend() && s.rawChat.size() < 50; ++it) {
-            if (it->added > tick) continue; // restored history is not a new HUD notification
-            const double age = static_cast<double>(tick - it->added) / 20.0;
-            if (age > 60.0) continue;
-            s.rawChat.push_back({it->raw, it->id, age});
-        }
-        const int maxLines = open || preview ? PageLines() : std::max(1, layout.unfocusedLines);
-        s.chatScale = layout.scale;
-        s.chatWrapWidth = WrapWidth();
-        s.chatLineHeight = layout.lineHeight;
-        s.chatPageLines = maxLines;
-        s.chatTextAlpha = layout.textAlpha;
-        s.chatBackgroundAlpha = layout.backgroundAlpha;
-        const int total = static_cast<int>(lines.size());
-        for (int i = 0; i < maxLines && i + scroll < total; i++) {
-            const Line& l = lines[static_cast<size_t>(total - 1 - (i + scroll))];
-            const double age = static_cast<double>(tick - std::min(tick, l.added));
-            float d = 1.0f;
-            if (!open && !preview) {
-                if (age >= 200.0)
-                    continue;
-                d = static_cast<float>(std::clamp((1.0 - age / 200.0) * 10.0, 0.0, 1.0));
-                d *= d;
-            }
-            HudState::ChatLine v;
-            v.text = l.text;
-            v.alpha = d;
-            v.row = i;
-            {
-                const McFont& font = McFont::Instance();
-                for (const UrlSpan& u : l.urls) {
-                    const std::string full = u.url.starts_with("www.") ? "https://" + u.url : u.url;
-                    v.clicks.push_back({font.Width(l.text.substr(0, u.begin)),
-                                        font.Width(l.text.substr(u.begin, u.end - u.begin)), "url:" + full});
-                }
-            }
-            if (open) {
-                const McFont& font = McFont::Instance();
-                for (const Coordinate& c : FindCoordinates(l.text)) {
-                    size_t b = c.begin, e = c.end;
-                    if (b > 0 && l.text[b - 1] == '[')
-                        b--;
-                    if (e < l.text.size() && l.text[e] == ']')
-                        e++;
-                    v.clicks.push_back(
-                        {font.Width(l.text.substr(0, b)), font.Width(l.text.substr(b, e - b)), c.command});
-                }
-            }
-            s.chatLines.push_back(std::move(v));
-        }
-        s.chatScrolled = scroll > 0;
-        s.chatTotalLines = total;
-        s.chatScroll = scroll;
-        s.chatInput = input;
-        s.chatCaret = static_cast<int>(caret);
-        {
-            size_t c = 0, a = 0, b = 0;
-            TextEdit::Focused().State(input, c, a, b);
-            s.chatSelStart = static_cast<int>(a);
-            s.chatSelEnd = static_cast<int>(b);
-        }
-        s.chatCaretVisible = ((nowMs - openedAt) / 300) % 2 == 0;
-        s.chatColors.assign(input.size(), 'r');
+    void ChatLog::UpdateColors() const {
+        if (!colorsDirty) return;
+        colorsDirty = false;
+        inputColors.assign(input.size(), 'r');
         if (!input.empty() && input[0] == '/') {
             size_t i = 1;
             const auto word = [&] {
@@ -702,7 +700,7 @@ namespace perlin::ui {
             static const char kCycle[5] = {'b', 'e', 'a', 'd', '6'};
             if (!known) {
                 for (size_t k = 1; k < input.size(); k++)
-                    s.chatColors[k] = 'c';
+                    inputColors[k] = 'c';
             } else {
                 size_t index = 0;
                 while (i < input.size()) {
@@ -713,11 +711,101 @@ namespace perlin::ui {
                     const auto arg = word();
                     const char col = (!commands.empty() && index >= maxArgs) ? 'c' : kCycle[index % 5];
                     for (size_t k = arg.first; k < arg.second; k++)
-                        s.chatColors[k] = col;
+                        inputColors[k] = col;
                     index++;
                 }
             }
         }
+        if (open && !input.empty() && input.front() != '/' && input.contains('@')) {
+            for (size_t i = 0; i < input.size(); ++i) {
+                if (input[i] != '@' || !mentions::Boundary(input, i)) continue;
+                size_t n = mentions::MatchAt(input, i, localPlayer);
+                for (const auto& name : players)
+                    n = std::max(n, mentions::MatchAt(input, i, name));
+                if (n) {
+                    std::fill_n(inputColors.begin() + i, n, 'e');
+                    i += n - 1;
+                }
+            }
+            if (mentionSuggestions && suggestWordStart <= caret)
+                std::fill(inputColors.begin() + suggestWordStart, inputColors.begin() + caret, 'e');
+        }
+    }
+
+    void ChatLog::Fill(HudState& s, uint64_t tick, uint64_t nowMs, bool preview) const {
+        s.chatOpen = open;
+        s.chatLines.clear();
+        s.rawChat.clear();
+        for (auto it = messages.rbegin(); it != messages.rend() && s.rawChat.size() < 50; ++it) {
+            if (it->added > tick) continue; // restored history is not a new HUD notification
+            const double age = static_cast<double>(tick - it->added) / 20.0;
+            if (age > 60.0) continue;
+            s.rawChat.push_back({it->raw, it->id, age});
+        }
+        const int maxLines = open || preview ? PageLines() : std::max(1, layout.unfocusedLines);
+        s.chatScale = layout.scale;
+        s.chatWrapWidth = WrapWidth();
+        s.chatLineHeight = layout.lineHeight;
+        s.chatPageLines = maxLines;
+        s.chatTextAlpha = layout.textAlpha;
+        s.chatBackgroundAlpha = layout.backgroundAlpha;
+        const int total = static_cast<int>(lines.size());
+        for (int i = 0; i < maxLines && i + scroll < total; i++) {
+            const Line& l = lines[static_cast<size_t>(total - 1 - (i + scroll))];
+            const double age = static_cast<double>(tick - std::min(tick, l.added));
+            float d = 1.0f;
+            if (!open && !preview) {
+                if (age >= 200.0)
+                    continue;
+                d = static_cast<float>(std::clamp((1.0 - age / 200.0) * 10.0, 0.0, 1.0));
+                d *= d;
+            }
+            HudState::ChatLine v;
+            v.text = l.text;
+            v.alpha = d;
+            v.row = i;
+            const McFont& font = McFont::Instance();
+            if (l.fontVersion != font.Version()) {
+                l.urlClicks.clear();
+                l.coordinateClicks.clear();
+                l.coordinateClicksReady = false;
+                for (const UrlSpan& u : l.urls) {
+                    const std::string full = u.url.starts_with("www.") ? "https://" + u.url : u.url;
+                    l.urlClicks.push_back({font.Width(l.text.substr(0, u.begin)),
+                                           font.Width(l.text.substr(u.begin, u.end - u.begin)), "url:" + full});
+                }
+                l.fontVersion = font.Version();
+            }
+            v.clicks = l.urlClicks;
+            if (open) {
+                if (!l.coordinateClicksReady) {
+                    for (const Coordinate& c : FindCoordinates(l.text)) {
+                        size_t b = c.begin, e = c.end;
+                        if (b > 0 && l.text[b - 1] == '[') b--;
+                        if (e < l.text.size() && l.text[e] == ']') e++;
+                        l.coordinateClicks.push_back({font.Width(l.text.substr(0, b)),
+                                                      font.Width(l.text.substr(b, e - b)), c.command});
+                    }
+                    l.coordinateClicksReady = true;
+                }
+                v.clicks.insert(v.clicks.end(), l.coordinateClicks.begin(), l.coordinateClicks.end());
+            }
+            s.chatLines.push_back(std::move(v));
+        }
+        s.chatScrolled = scroll > 0;
+        s.chatTotalLines = total;
+        s.chatScroll = scroll;
+        s.chatInput = input;
+        s.chatCaret = static_cast<int>(caret);
+        {
+            size_t c = 0, a = 0, b = 0;
+            TextEdit::Focused().State(input, c, a, b);
+            s.chatSelStart = static_cast<int>(a);
+            s.chatSelEnd = static_cast<int>(b);
+        }
+        s.chatCaretVisible = ((nowMs - openedAt) / 300) % 2 == 0;
+        UpdateColors();
+        s.chatColors = inputColors;
         s.chatSuggestions.clear();
         s.chatSuggestSelected = -1;
         s.chatSuggestStart = static_cast<int>(suggestWordStart);

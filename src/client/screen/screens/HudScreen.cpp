@@ -293,8 +293,10 @@ namespace perlin::screen {
                 s.locator.push_back(*marker);
             }
         }
+        const auto locations = live.GetTrackedPlayerLocations();
+        if (locations.empty()) return;
         const auto players = live.PlayerList();
-        for (const auto& [id, position] : live.GetTrackedPlayerLocations()) {
+        for (const auto& [id, position] : locations) {
             if (!position || id == live.SelfUid() || waypointActors.contains(id))
                 continue;
             s.locatorActive = true;

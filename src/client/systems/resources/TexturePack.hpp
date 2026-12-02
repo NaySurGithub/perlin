@@ -28,7 +28,8 @@ namespace perlin {
 
         struct AssetLayer { std::string name; bool java; };
         std::pair<uint64_t, std::vector<AssetLayer>> AssetLayers() const;
-        bool AssetRead(uint64_t version, uint32_t layer, const std::string& path, std::vector<uint8_t>& out) const;
+        bool AssetRead(uint64_t version, uint32_t layer, const std::string& path, std::vector<uint8_t>& out,
+                       size_t limit = 1u << 20) const;
         bool AssetFiles(uint64_t version, uint32_t layer, const std::string& directory, const std::string& suffix,
                         std::vector<std::string>& out) const;
         bool ReplaceRuntime(const std::string& owner, runtime_assets::Files files);

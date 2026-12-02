@@ -218,7 +218,7 @@ perlin::NativeWindowInfo AppPlatform_SDL::GetNativeWindowInfo() {
 void AppPlatform_SDL::GetFramebufferSize(int& width, int& height) {
     width = framebufferWidth;
     height = framebufferHeight;
-#if defined(SDL_PLATFORM_WIN32)
+#if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
     // SDL's last resize event can precede the native render child's resize. Use the extent
     // of the HWND the swapchain actually presents to (not the outer window bounds).
     if (native.window && !WindowMinimized()) {
@@ -322,10 +322,16 @@ void AppPlatform_SDL::Vibrate(int milliseconds) {
 }
 
 bool AppPlatform_SDL::WindowFocused() const {
+#ifdef PERLIN_UWP
+    if (backgrounded.load()) return false;
+#endif
     return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
 }
 
 bool AppPlatform_SDL::WindowMinimized() const {
+#ifdef PERLIN_UWP
+    if (backgrounded.load()) return true;
+#endif
 #ifdef SDL_PLATFORM_ANDROID
     if (backgrounded.load() || surfaceLost.load())
         return true;
@@ -732,6 +738,12 @@ bool AppPlatform_SDL::Initialize() {
     }
 #endif
 
+#ifdef PERLIN_UWP
+    virtualPointer = true;
+    adaptiveInput = true;
+    tvMode = true;
+    touchMode = false;
+#endif
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Perlin");
     int startW = 1280, startH = 720;
@@ -745,7 +757,7 @@ bool AppPlatform_SDL::Initialize() {
 #ifndef __EMSCRIPTEN__
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
 #endif
-#ifdef PERLIN_MOBILE
+#if defined(PERLIN_MOBILE) || defined(PERLIN_UWP)
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, true);
 #endif
 #ifdef SDL_PLATFORM_APPLE
@@ -776,7 +788,7 @@ bool AppPlatform_SDL::Initialize() {
             "safer rendering settings automatically.",
             nullptr);
     };
-#if defined(SDL_PLATFORM_WIN32)
+#if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
     if (HWND hwnd = static_cast<HWND>(
             SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr))) {
         using SetAttribute = HRESULT(WINAPI*)(HWND, DWORD, LPCVOID, DWORD);
@@ -810,6 +822,8 @@ bool AppPlatform_SDL::Initialize() {
     std::string drv = driver ? driver : "";
 #if defined(SDL_PLATFORM_EMSCRIPTEN)
     native.window = const_cast<char*>("#canvas");
+#elif defined(PERLIN_UWP)
+    native.window = SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_WINRT_WINDOW_POINTER, nullptr);
 #elif defined(SDL_PLATFORM_WIN32)
     native.window = SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
 #elif defined(SDL_PLATFORM_APPLE)
@@ -858,7 +872,7 @@ bool AppPlatform_SDL::Initialize() {
 }
 
 void AppPlatform_SDL::SetFullscreen(bool fullscreen) {
-#ifdef PERLIN_MOBILE
+#if defined(PERLIN_MOBILE) || defined(PERLIN_UWP)
     (void)fullscreen;
 #else
     if (!window || args.hidden || touchMode)
@@ -868,7 +882,9 @@ void AppPlatform_SDL::SetFullscreen(bool fullscreen) {
 }
 
 bool AppPlatform_SDL::IsFullscreen() const {
-#ifdef PERLIN_MOBILE
+#ifdef PERLIN_UWP
+    return window != nullptr;
+#elif defined(PERLIN_MOBILE)
     return false;
 #else
     return window && !args.hidden && (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
@@ -889,7 +905,13 @@ void AppPlatform_SDL::SetCursorCaptured(bool captured) {
     }
     if (!window || captured == cursorCaptured)
         return;
+#ifdef PERLIN_UWP
+    // Controller capture is logical even if the system cursor cannot be captured.
+    SDL_SetWindowRelativeMouseMode(window, captured);
+    {
+#else
     if (SDL_SetWindowRelativeMouseMode(window, captured)) {
+#endif
         cursorCaptured = captured;
         if (game)
             game->GetInput().SetCaptured(captured);
@@ -1175,7 +1197,7 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
     case SDL_EVENT_SCREEN_KEYBOARD_HIDDEN:
         keyboardShown = false;
         break;
-#ifdef PERLIN_IOS
+#if defined(PERLIN_IOS) || defined(PERLIN_UWP)
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
         backgrounded = true;
         if (input)
@@ -1373,7 +1395,7 @@ void AppPlatform_SDL::PumpFrame() {
                 framebufferHeight = h;
                 ResizeRenderSurface();
             }
-#if defined(SDL_PLATFORM_WIN32)
+#if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
             else if (renderSurface) {
                 // Retry native child sizing even if SDL's cached dimensions did not change.
                 ResizeRenderSurface();
@@ -1423,11 +1445,15 @@ void AppPlatform_SDL::PumpFrame() {
             if (text) {
                 recaptureAfterText = cursorCaptured;
                 SetCursorCaptured(false);
+#ifndef PERLIN_UWP
                 if (!touchMode)
                     SDL_StartTextInput(window);
+#endif
             } else {
+#ifndef PERLIN_UWP
                 if (!touchMode)
                     SDL_StopTextInput(window);
+#endif
                 if (recaptureAfterText)
                     SetCursorCaptured(true);
                 recaptureAfterText = false;
@@ -1439,6 +1465,19 @@ void AppPlatform_SDL::PumpFrame() {
             SDL_GetWindowSize(window, &w, &h);
             SDL_WarpMouseInWindow(window, static_cast<float>(w) * 0.5f, static_cast<float>(h) * 0.5f);
         }
+#ifdef PERLIN_UWP
+        // Menu navigation sets TextMode too, but only focused editable fields
+        // should request the console's on-screen keyboard.
+        if (in.Keyboard() != keyboardRequested) {
+            keyboardRequested = in.Keyboard();
+            if (keyboardRequested)
+                keyboardShown = SDL_StartTextInput(window);
+            else {
+                SDL_StopTextInput(window);
+                keyboardShown = false;
+            }
+        }
+#else
         if (touchMode) {
             const bool keyboard = in.Keyboard();
             if (!keyboard) {
@@ -1452,6 +1491,7 @@ void AppPlatform_SDL::PumpFrame() {
                 SDL_StartTextInput(window);
             }
         }
+#endif
     }
 
     if (!args.hidden && cursorCaptured && !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS))

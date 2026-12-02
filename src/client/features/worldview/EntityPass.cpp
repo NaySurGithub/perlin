@@ -156,6 +156,7 @@ namespace perlin::worldview {
         self.mainHand = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name;
         for (int i = 0; i < 4; i++) {
             self.armor[i] = hudState.armorItems[i].name;
+            self.armorEnchanted[i] = hudState.armorItems[i].enchanted;
             self.armorColor[i] = hudState.armorItems[i].hasColor
                                      ? static_cast<int64_t>(static_cast<uint32_t>(hudState.armorItems[i].color) & 0xFFFFFFu)
                                      : -1;
@@ -376,7 +377,7 @@ namespace perlin::worldview {
         auto& params = f.params;
         ein.groundY = [&](double x, double y, double z) -> double {
             const int top =
-                entityLevel.FindBlockBelow(static_cast<int>(std::floor(x)), static_cast<int>(std::floor(z)),
+                entityLevel.FindBlockBelowPure(static_cast<int>(std::floor(x)), static_cast<int>(std::floor(z)),
                                            static_cast<int>(std::floor(y)), [](uint16_t id) {
                                                if (id == 0)
                                                    return false;
@@ -388,7 +389,7 @@ namespace perlin::worldview {
                                            });
             return top <= Chunk::MIN_Y - 1 ? -1000.0 : static_cast<double>(top) + 1.0;
         };
-        ein.light = [&](const glm::dvec3& p) -> glm::vec3 {
+        const auto staticLight = [&](const glm::dvec3& p) -> const EntityLightEntry& {
             const int bx = static_cast<int>(std::floor(p.x)), by = static_cast<int>(std::floor(p.y)),
                       bz = static_cast<int>(std::floor(p.z));
             const int64_t key = (static_cast<int64_t>(bx) * 73856093) ^
@@ -414,6 +415,10 @@ namespace perlin::worldview {
                 entry.sky = sky;
                 entry.block = blk;
             }
+            return entry;
+        };
+        ein.light = [&, staticLight](const glm::dvec3& p) -> glm::vec3 {
+            const auto& entry = staticLight(p);
             if (!dyn.empty()) {
                 const int extra = static_cast<int>(dynlight::LevelAt(dyn, p + glm::dvec3(0.0, 0.5, 0.0)));
                 if (extra > entry.block) {
@@ -424,13 +429,8 @@ namespace perlin::worldview {
             }
             return entry.colour;
         };
-        ein.lightLevels = [&, lightFn = ein.light](const glm::dvec3& p) -> glm::ivec2 {
-            lightFn(p);
-            const int bx = static_cast<int>(std::floor(p.x)), by = static_cast<int>(std::floor(p.y)),
-                      bz = static_cast<int>(std::floor(p.z));
-            const int64_t key = (static_cast<int64_t>(bx) * 73856093) ^
-                                (static_cast<int64_t>(by) * 19349663) ^ (static_cast<int64_t>(bz) * 83492791);
-            const auto& entry = entityLight[key];
+        ein.lightLevels = [&, staticLight](const glm::dvec3& p) -> glm::ivec2 {
+            const auto& entry = staticLight(p);
             int block = entry.block;
             if (!dyn.empty())
                 block =

@@ -1,0 +1,101 @@
+[CmdletBinding()]
+param(
+    [string]$SdkVersion = '10.0.22621.0',
+    [string]$PackageVersion = '1.0.0.0',
+    [string]$ConduitRef = 'main',
+    [string]$BuildDir = '',
+    [string]$OutputDir = '',
+    [string]$CertificateThumbprint = '',
+    [switch]$Unsigned
+)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+if (!$BuildDir) { $BuildDir = Join-Path $root 'build\uwp' }
+if (!$OutputDir) { $OutputDir = Join-Path $root 'dist\uwp' }
+$BuildDir = [IO.Path]::GetFullPath($BuildDir)
+$OutputDir = [IO.Path]::GetFullPath($OutputDir)
+if ($PackageVersion -notmatch '^\d+\.\d+\.\d+\.\d+$' -or @($PackageVersion.Split('.') | Where-Object { [long]$_ -gt 65535 }).Count) { throw 'AppX version must contain four components between 0 and 65535.' }
+if ($SdkVersion -notmatch '^10\.0\.\d+\.0$') { throw 'Invalid Windows SDK version.' }
+$kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10'
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$vs = & $vswhere -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (!$vs) { throw 'Install Visual Studio C++ x64/UWP build tools.' }
+$vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvarsall.bat'
+$makeappx = Join-Path $kits "bin\$SdkVersion\x64\makeappx.exe"
+$sign = Join-Path $kits "bin\$SdkVersion\x64\signtool.exe"
+foreach ($p in @($vcvars, $makeappx, $sign, (Join-Path $kits "Include\$SdkVersion\cppwinrt\winrt\base.h"))) {
+    if (!(Test-Path -LiteralPath $p)) { throw "Missing UWP build prerequisite: $p" }
+}
+$vcpkg = $env:VCPKG_INSTALLATION_ROOT
+if (!$vcpkg) { $vcpkg = $env:VCPKG_ROOT }
+if (!$vcpkg -or !(Test-Path (Join-Path $vcpkg 'vcpkg.exe'))) { throw 'Set VCPKG_ROOT to a bootstrapped vcpkg checkout.' }
+$triplet = Join-Path $PSScriptRoot 'triplets'
+$deps = Join-Path $BuildDir 'vcpkg-installed'
+New-Item -ItemType Directory -Path $BuildDir,$OutputDir -Force | Out-Null
+function Check([string]$name) { if ($LASTEXITCODE -ne 0) { throw "$name failed ($LASTEXITCODE)" } }
+# Build dependencies with the WindowsStore ABI, not desktop libraries.
+& (Join-Path $vcpkg 'vcpkg.exe') install openssl:x64-perlin-uwp "--overlay-triplets=$triplet" "--x-install-root=$deps" --classic
+Check 'UWP OpenSSL installation'
+$openssl = Join-Path $deps 'x64-perlin-uwp'
+# Make a fresh, isolated checkout for the CoreWindow port. Do not alter any
+# developer's existing Conduit checkout or push changes to upstream.
+$checkout = Join-Path $BuildDir ('conduit-uwp-' + [Guid]::NewGuid().ToString('N'))
+& git clone --no-checkout https://github.com/theperlinproject/conduit.git $checkout
+Check 'Conduit clone'
+& git -C $checkout checkout --detach $ConduitRef
+Check 'Conduit checkout'
+& python (Join-Path $root 'tools\uwp\prepare_conduit.py') $checkout
+Check 'Conduit UWP preparation'
+$revision = (& git -C $checkout rev-parse HEAD).Trim()
+Check 'Conduit revision'
+$commit = (& git -C $root rev-parse HEAD 2>$null)
+if ($LASTEXITCODE -ne 0) { $commit = '' }
+# vcvarsall's store argument selects the AppContainer toolchain and libraries.
+# Keep the host shader tools on the build machine. Ninja avoids MSBuild's
+# per-executable default manifest/package generation.
+$bin = Join-Path $BuildDir 'game'
+$batch = Join-Path $BuildDir 'build-game.cmd'
+@"
+@echo off
+call "$vcvars" x64 store $SdkVersion
+if errorlevel 1 exit /b 1
+cmake -S "$root" -B "$bin" -G Ninja -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=$SdkVersion -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release -DPERLIN_USE_CLANG_CL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPERLIN_BUILD_TESTS=OFF -DPERLIN_CONDUIT_DIR="$checkout" -DOPENSSL_ROOT_DIR="$openssl" -DPERLIN_BUILD_COMMIT="$commit" -DPERLIN_COMPILER_CACHE=OFF
+if errorlevel 1 exit /b 1
+cmake --build "$bin" --target perlin_uwp_stage --parallel 4
+if errorlevel 1 exit /b 1
+"@ | Set-Content -LiteralPath $batch -Encoding ASCII
+& cmd.exe /d /c "`"$batch`""
+Check 'Full Perlin WindowsStore build'
+$stage = Join-Path $bin 'uwp-stage'
+$exe = Join-Path $stage 'Perlin.exe'
+function Assert-AppContainerX64([string]$path) {
+    $bytes = [IO.File]::ReadAllBytes($path)
+    if ($bytes.Length -lt 256 -or [BitConverter]::ToUInt16($bytes,0) -ne 0x5a4d) { throw "Invalid PE: $path" }
+    $pe = [BitConverter]::ToInt32($bytes,60)
+    if ($pe -lt 0 -or $pe -gt $bytes.Length-96 -or [BitConverter]::ToUInt32($bytes,$pe) -ne 0x4550 -or [BitConverter]::ToUInt16($bytes,$pe+4) -ne 0x8664 -or [BitConverter]::ToUInt16($bytes,$pe+24) -ne 0x20b) { throw "Not an x64 PE32+ executable: $path" }
+    if (([BitConverter]::ToUInt16($bytes,$pe+24+70) -band 0x1000) -eq 0) { throw "Not AppContainer-linked: $path" }
+}
+Assert-AppContainerX64 $exe
+if (!(Test-Path (Join-Path $stage 'SDL3.dll'))) { throw 'SDL3 UWP runtime was not staged.' }
+[xml]$manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'Package.appxmanifest') -Raw
+$manifest.Package.Identity.Version = $PackageVersion
+$manifest.Package.Identity.ProcessorArchitecture = 'x64'
+$manifest.Save((Join-Path $stage 'AppxManifest.xml'))
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Assets') -Destination $stage -Recurse -Force
+# Include the Microsoft-signed UWP runtime package, never a desktop CRT package.
+$roots = @((Join-Path ${env:ProgramFiles(x86)} 'Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs'), (Join-Path $vs 'VC\Redist\MSVC'))
+$roots = @($roots | Where-Object { Test-Path $_ })
+if (!$roots.Count) { throw 'No UWP VCLibs SDK directories found.' }
+$framework = Get-ChildItem -LiteralPath $roots -Recurse -File -Filter 'Microsoft.VCLibs.x64.14.00.appx' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notmatch '(?i)\\Debug\\|Desktop' } | Sort-Object FullName -Descending | Select-Object -First 1
+if (!$framework) { throw 'Microsoft.VCLibs.140.00 x64 Release UWP framework not found. Install the VS C++ UWP tools and VCLibs SDK.' }
+$appx = Join-Path $OutputDir 'Perlin-xbox-x64.appx'
+# Remove a stale artifact before packaging; a failed build cannot upload an old package.
+Remove-Item -LiteralPath $appx -Force -ErrorAction SilentlyContinue
+& $makeappx pack /d $stage /p $appx /o
+Check 'MakeAppx'
+Copy-Item -LiteralPath $framework.FullName -Destination (Join-Path $OutputDir $framework.Name) -Force
+@("Perlin commit: $commit", "Conduit commit: $revision", 'SDL3: XboxEmulationHub/SDL3-uwp release-uwp-3.4.18', "SDK: $SdkVersion", "Package: $PackageVersion", "Initial package unsigned: true") | Set-Content (Join-Path $OutputDir 'build-info.txt')
+if (!$Unsigned) {
+    & (Join-Path $PSScriptRoot 'Sign-Uwp.ps1') -SdkVersion $SdkVersion -OutputDir $OutputDir -CertificateThumbprint $CertificateThumbprint
+} else { Write-Warning 'Unsigned package is not installable until signed.' }
+Write-Host "Package output: $OutputDir"

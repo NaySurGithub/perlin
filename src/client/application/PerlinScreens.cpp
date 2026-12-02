@@ -101,7 +101,9 @@ namespace perlin {
         const bool scrollConsumed = chat.DragHistory(static_cast<float>(gui.h), gui.ToGui(pointer.x), gui.ToGui(pointer.y), down && !chatLeftDown, down);
         if (!scrollConsumed && down && !chatLeftDown) {
             const std::string link = hud.Overlay().HoverLink();
-            if (link.starts_with("link:url:")) {
+            if (link.starts_with("link:suggest:") && link.size() == 14 && link.back() >= '0' && link.back() <= '9') {
+                chat.ChooseVisibleSuggestion(static_cast<size_t>(link.back() - '0'));
+            } else if (link.starts_with("link:url:")) {
                 const std::string url = link.substr(9);
                 if (url.starts_with("https://") && platform)
                     platform->OpenUrl(url);

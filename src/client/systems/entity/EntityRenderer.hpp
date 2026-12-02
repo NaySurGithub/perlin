@@ -16,6 +16,7 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#include "util/BoundedVectorPool.hpp"
 
 namespace perlin {
     class HandRenderer;
@@ -203,6 +204,7 @@ namespace perlin::entity {
             uint32_t maskRgb = 0xFFFFFF;
 
             bool body = true;
+            bool glint = false;
         };
         bool Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers, float& scale);
         bool RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, attachable::Pose& pose,
@@ -255,7 +257,11 @@ namespace perlin::entity {
         void DrawPainting(const Entity& e, const FrameIn& in);
         void DrawParticles(const FrameIn& in);
         int FlipbookFrames(const std::string& name);
+        using ParticleBatchPool = BoundedVectorPool<ParticleQuadInstance, 1024 * 1024>;
+        ParticleBatchPool particleBatchPool;
+        unsigned particleIdleFrames = 0;
         uint32_t particleSheet = 0;
+        uint32_t armorGlintTexture = 0;
         bool particleSheetTried = false;
         std::unordered_map<int, uint32_t> particleTiles;
         std::unordered_map<std::string, uint32_t> particleTextures;

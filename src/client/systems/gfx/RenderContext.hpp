@@ -121,6 +121,7 @@ namespace perlin {
         float timeSeconds;
         float motionBlur = 0.0f;
         float bloom = 0.0f;
+        float glintSpeed = 1.0f, glintStrength = 1.0f;
         int shadowQuality = 2;
         int shadowDistance = 0;
         bool shadowEntities = true;

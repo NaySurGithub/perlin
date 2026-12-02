@@ -36,6 +36,7 @@ namespace perlin::http {
         std::call_once(once, [] {
             static const char kB64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
             int fromSystem = 0;
+#ifndef PERLIN_UWP
             for (const wchar_t* storeName : {L"ROOT", L"CA"}) {
                 HCERTSTORE store = CertOpenSystemStoreW(0, storeName);
                 if (!store)
@@ -62,6 +63,7 @@ namespace perlin::http {
                 }
                 CertCloseStore(store, 0);
             }
+#endif
             pem.append(kBundledCaPem, kBundledCaPemSize);
             Log("tls", "CA certificates: {} from Windows + bundled roots", fromSystem);
         });

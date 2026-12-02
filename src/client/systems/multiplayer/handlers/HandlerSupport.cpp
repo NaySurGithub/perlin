@@ -106,6 +106,12 @@ namespace perlin::handlers {
         float boxWidth = -1.0f, boxHeight = -1.0f;
         static const bool debugTags = std::getenv("PERLIN_DEBUG_NAMETAGS") != nullptr;
         for (const MetadataDictionaryEntry& m : metadata) {
+            if (m.key == MetadataDictionaryEntryKey::ScoreTag) {
+                if (const auto* inner = std::get_if<4>(&m.value))
+                    if (const auto* text = std::get_if<5>(inner))
+                        tracker.SetScoreTag(rid, *text);
+                continue;
+            }
             if (m.key == MetadataDictionaryEntryKey::Nametag) {
                 if (const auto* inner = std::get_if<4>(&m.value))
                     if (const auto* str = std::get_if<5>(inner)) {

@@ -35,6 +35,7 @@ namespace perlin::entity {
             ExprPtr condition;
         };
         std::vector<Controller> renderControllers;
+        bool billboard = false;
         bool ok = false;
     };
 

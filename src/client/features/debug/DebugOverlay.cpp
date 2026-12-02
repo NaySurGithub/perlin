@@ -197,7 +197,7 @@ namespace perlin::debug {
                 if (now - state.heightAt > std::chrono::milliseconds(500)) {
                     state.heightAt = now;
                     BlockPalette& palette = blockPalette;
-                    state.heightSurface = level->FindBlockBelow(bx, bz, 319, [&](uint16_t id) {
+                    state.heightSurface = level->FindBlockBelowPure(bx, bz, 319, [&](uint16_t id) {
                         return palette.Name(id) != "minecraft:air";
                     }) + 1;
                 }

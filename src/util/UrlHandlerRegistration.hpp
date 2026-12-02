@@ -8,7 +8,7 @@ namespace perlin::platform {
     std::string BuildDesktopEntry(std::string_view executable, std::string_view categories,
                                   std::string_view mimeType);
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
     bool RegisterWindowsProtocol(const std::string& classKey, const std::string& description,
                                  const std::string& executable);
 #elif defined(__APPLE__)

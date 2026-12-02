@@ -13,7 +13,13 @@
 #define NOMINMAX
 #define PSAPI_VERSION 2
 #include <windows.h>
+#ifdef PERLIN_UWP
+#include "util/UwpApartment.hpp"
+#include <winrt/Windows.System.h>
+#include <atomic>
+#else
 #include <psapi.h>
+#endif
 #elif defined(__APPLE__)
 #include <mach/mach.h>
 #include <sys/sysctl.h>
@@ -65,7 +71,7 @@ namespace perlin::sysinfo {
             }
         }
         return {};
-#elif defined(_WIN32)
+#elif defined(_WIN32) && !defined(PERLIN_UWP)
         char buffer[256] = {};
         DWORD size = sizeof(buffer);
         if (RegGetValueA(HKEY_LOCAL_MACHINE, "HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0",
@@ -102,6 +108,9 @@ namespace perlin::sysinfo {
             }
             return uint64_t{0};
         }();
+#elif defined(PERLIN_UWP)
+        uwp::EnsureApartment();
+        try { return winrt::Windows::System::MemoryManager::AppMemoryUsageLimit(); } catch (...) { return 0; }
 #elif defined(_WIN32)
         MEMORYSTATUSEX m{};
         m.dwLength = sizeof(m);
@@ -122,6 +131,9 @@ namespace perlin::sysinfo {
     uint64_t ProcessMemory() {
 #if defined(__linux__)
         return StatusKb("VmRSS") * 1024;
+#elif defined(PERLIN_UWP)
+        uwp::EnsureApartment();
+        try { return winrt::Windows::System::MemoryManager::AppMemoryUsage(); } catch (...) { return 0; }
 #elif defined(_WIN32)
         PROCESS_MEMORY_COUNTERS c{};
         return K32GetProcessMemoryInfo(GetCurrentProcess(), &c, sizeof(c)) ? c.WorkingSetSize : 0;
@@ -140,6 +152,12 @@ namespace perlin::sysinfo {
     uint64_t ProcessPeakMemory() {
 #if defined(__linux__)
         return StatusKb("VmHWM") * 1024;
+#elif defined(PERLIN_UWP)
+        static std::atomic<uint64_t> peak{0};
+        const uint64_t current = ProcessMemory();
+        uint64_t old = peak.load(std::memory_order_relaxed);
+        while (old < current && !peak.compare_exchange_weak(old, current, std::memory_order_relaxed)) {}
+        return std::max(old, current);
 #elif defined(_WIN32)
         PROCESS_MEMORY_COUNTERS c{};
         return K32GetProcessMemoryInfo(GetCurrentProcess(), &c, sizeof(c)) ? c.PeakWorkingSetSize : 0;
@@ -194,7 +212,7 @@ namespace perlin::sysinfo {
     }
 
     std::string GpuName(unsigned vendorId, unsigned deviceId) {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
         char want[32];
         std::snprintf(want, sizeof(want), "VEN_%04X&DEV_%04X", vendorId, deviceId);
         HKEY key = nullptr;

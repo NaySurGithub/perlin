@@ -163,6 +163,7 @@ namespace perlin {
             int backgroundFps = 30;
             ChatSettings chat;
             float paperDollScale = 1.0f;
+            float glintSpeed = 1.0f, glintStrength = 1.0f;
         };
     }
 
@@ -483,6 +484,8 @@ namespace perlin {
         o.perlinBadges = stored.perlinBadges;
         o.backgroundFps = std::clamp(stored.backgroundFps, 0, 240);
         o.paperDollScale = std::clamp(stored.paperDollScale, 0.5f, 2.5f);
+        o.glintSpeed = std::clamp(stored.glintSpeed, 0.0f, 1.0f);
+        o.glintStrength = std::clamp(stored.glintStrength, 0.0f, 1.0f);
         return o;
     }
 
@@ -591,6 +594,8 @@ namespace perlin {
         stored.perlinBadges = perlinBadges;
         stored.backgroundFps = backgroundFps;
         stored.paperDollScale = paperDollScale;
+        stored.glintSpeed = glintSpeed;
+        stored.glintStrength = glintStrength;
 
         std::string out;
         if (glz::write<glz::opts{.prettify = true}>(stored, out))

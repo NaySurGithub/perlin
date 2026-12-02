@@ -82,6 +82,8 @@ namespace perlin {
             return y >= MIN_Y && y < MIN_Y + HEIGHT && sections[(y - MIN_Y) >> 4] != nullptr;
         }
         uint16_t Get(int x, int y, int z) const;
+        // Pure predicate: uniform sections need only one classification.
+        int FindBlockBelowPure(int x, int z, int fromY, const std::function<bool(uint16_t)>& accept) const;
         void Set(int x, int y, int z, uint16_t id);
         uint16_t GetLiquid(int x, int y, int z) const;
         void SetLiquid(int x, int y, int z, uint16_t id);
@@ -240,6 +242,8 @@ namespace perlin {
 
     public:
         int FindBlockBelow(int x, int z, int fromY, const std::function<bool(uint16_t)>& accept) const;
+        // Identical search result for deterministic, side-effect-free predicates.
+        int FindBlockBelowPure(int x, int z, int fromY, const std::function<bool(uint16_t)>& accept) const;
 
         std::unordered_map<ChunkPos, Chunk, ChunkPosHash> chunks;
         std::vector<ChunkPos> dirty;

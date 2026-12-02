@@ -1,4 +1,5 @@
 #include "client/systems/audio/AudioEngine.hpp"
+#include <array>
 
 #include <SDL3/SDL.h>
 
@@ -102,7 +103,7 @@ namespace perlin::audio {
         (void)total;
         auto* self = static_cast<AudioEngine*>(user);
         constexpr int kChunk = 1024;
-        std::vector<float> buffer(static_cast<size_t>(kChunk) * 2);
+        std::array<float, static_cast<size_t>(kChunk) * 2> buffer;
         int bytes = additional;
         while (bytes > 0) {
             const int frames = std::min(kChunk, (bytes + 7) / 8);
@@ -268,6 +269,7 @@ namespace perlin::audio {
         const float master = volumes.Get(Category::Master) * modVolumes.Get(Category::Master);
         const double yaw = static_cast<double>(listenerYaw) * 3.14159265358979323846 / 180.0;
         const glm::dvec2 right(-std::cos(yaw), -std::sin(yaw));
+        const float fadeStep = 1.0f / (0.02f * static_cast<float>(rate));
         for (Voice& v : voices) {
             if (v.scriptPaused) {
                 if (v.stopping)
@@ -298,7 +300,7 @@ namespace perlin::audio {
             }
             const double step =
                 static_cast<double>(pcm.rate) * static_cast<double>(v.pitch) / static_cast<double>(rate);
-            const float fadeStep = 1.0f / (0.02f * static_cast<float>(rate));
+            float gain = std::clamp(v.volume * categoryGain, 0.0f, 1.0f) * attenuation;
             const int channels = pcm.channels;
             for (int i = 0; i < frames; i++) {
                 if (v.cursor >= static_cast<double>(total)) {
@@ -341,8 +343,8 @@ namespace perlin::audio {
                     const double fraction = std::clamp(1.0 - v.volumeFadeFrames / v.volumeFadeTotal, 0.0, 1.0);
                     v.volume = static_cast<float>(v.volumeFadeStart +
                                                    (static_cast<double>(v.volumeTarget) - v.volumeFadeStart) * fraction);
+                    gain = std::clamp(v.volume * categoryGain, 0.0f, 1.0f) * attenuation;
                 }
-                const float gain = std::clamp(v.volume * categoryGain, 0.0f, 1.0f) * attenuation;
                 const float g = gain * v.fade;
                 out[i * 2] += l * g * left;
                 out[i * 2 + 1] += r * g * rightGain;
@@ -351,7 +353,7 @@ namespace perlin::audio {
         }
         voices.erase(
             std::remove_if(voices.begin(), voices.end(),
-                           [](const Voice& v) { return v.fade <= 0.0f || (v.stopping && v.fade <= 0.0f); }),
+                           [](const Voice& v) { return v.fade <= 0.0f; }),
             voices.end());
         for (Stream& st : streams) {
             const int ch = st.params.channels;

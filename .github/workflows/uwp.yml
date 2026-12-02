@@ -1,0 +1,48 @@
+name: uwp
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      conduit_ref:
+        description: Conduit branch, tag, or commit
+        required: false
+        default: main
+permissions:
+  contents: read
+jobs:
+  xbox:
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build and validate actual Perlin x64 AppX
+        shell: powershell
+        env:
+          CONDUIT_REF: ${{ inputs.conduit_ref || 'main' }}
+        run: |
+          $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $sdk = Get-ChildItem $kits -Directory | Where-Object { $_.Name -match '^10\.0\.\d+\.0$' -and (Test-Path (Join-Path $_.FullName 'x64\makeappx.exe')) } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (!$sdk) { throw 'No Windows SDK with MakeAppx is installed.' }
+          $n = [long]$env:GITHUB_RUN_NUMBER
+          $attempt = [long]$env:GITHUB_RUN_ATTEMPT
+          $version = "1.$([math]::Floor($n / 65536)).$($n % 65536).$attempt"
+          .\packaging\xbox\Build-Uwp.ps1 -SdkVersion $sdk.Name -PackageVersion $version -ConduitRef $env:CONDUIT_REF -Unsigned
+          "PERLIN_UWP_SDK=$($sdk.Name)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Sign Xbox sideload package
+        shell: powershell
+        env:
+          PERLIN_UWP_PFX_BASE64: ${{ secrets.PERLIN_UWP_PFX_BASE64 }}
+          PERLIN_UWP_PFX_PASSWORD: ${{ secrets.PERLIN_UWP_PFX_PASSWORD }}
+        run: .\packaging\xbox\Sign-Uwp.ps1 -SdkVersion $env:PERLIN_UWP_SDK
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Perlin-xbox-x64
+          path: |
+            dist/uwp/*.appx
+            dist/uwp/*.cer
+            dist/uwp/build-info.txt
+          if-no-files-found: error

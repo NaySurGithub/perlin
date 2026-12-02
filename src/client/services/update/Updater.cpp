@@ -1,3 +1,15 @@
+#ifdef PERLIN_UWP
+#include "client/services/update/Updater.hpp"
+namespace perlin::update {
+    bool Supported() { return false; }
+    std::string BuildLabel() { return "Xbox UWP (sideload)"; }
+    void OnStartup() {}
+    void Start(bool) {}
+    Status Current() { return {State::Disabled, 0, {}, "Install a newer signed AppX through Xbox Device Portal."}; }
+    bool Act() { return false; }
+    void OnExit() {}
+}
+#else
 #include "util/TaskGroup.hpp"
 #include "client/services/update/Updater.hpp"
 
@@ -592,3 +604,5 @@ extern "C" EMSCRIPTEN_KEEPALIVE void perlin_web_version(const char* commit) {
         Set(State::Available, "A newer version is live - click to reload");
 }
 #endif
+
+#endif // PERLIN_UWP

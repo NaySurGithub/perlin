@@ -445,9 +445,13 @@ namespace perlin::jshader {
         return [](const std::string& hlsl, Stage stage, std::vector<uint8_t>& dxbc,
                   std::string& error) -> bool {
             const bool fragment = stage == Stage::Fragment;
+#ifdef PERLIN_UWP
+            static pD3DCompile compile = &D3DCompile;
+#else
             static HMODULE module = LoadLibraryA("d3dcompiler_47.dll");
             static pD3DCompile compile =
                 module ? reinterpret_cast<pD3DCompile>(GetProcAddress(module, "D3DCompile")) : nullptr;
+#endif
             if (!compile) {
                 error = "d3dcompiler_47.dll is not available";
                 return false;

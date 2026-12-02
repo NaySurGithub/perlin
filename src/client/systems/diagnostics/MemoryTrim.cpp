@@ -13,8 +13,12 @@ namespace perlin {
     void TrimMemory(bool aggressive) {
 #if defined(_WIN32)
         _heapmin();
+#ifndef PERLIN_UWP
         if (aggressive)
             SetProcessWorkingSetSize(GetCurrentProcess(), static_cast<SIZE_T>(-1), static_cast<SIZE_T>(-1));
+#else
+        (void)aggressive;
+#endif
 #elif defined(__GLIBC__)
         (void)aggressive;
         malloc_trim(0);
@@ -24,7 +28,7 @@ namespace perlin {
     }
 
     bool ProcessInBackground() {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
         const HWND foreground = GetForegroundWindow();
         if (!foreground)
             return true;

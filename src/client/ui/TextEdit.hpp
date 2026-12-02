@@ -26,6 +26,7 @@ namespace perlin::ui {
         bool Apply(const InputManager::Typed& t, std::string& text, size_t& caret,
                    const TextLimits& limits = {});
 
+        void ReplaceRange(std::string& text, size_t& externalCaret, size_t begin, size_t end, const std::string& value);
         void State(const std::string& text, size_t& caret, size_t& selStart, size_t& selEnd) const;
         void Reset() { target = nullptr; }
 

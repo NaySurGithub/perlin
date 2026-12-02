@@ -35,7 +35,7 @@
 #include <string>
 #include <vector>
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(PERLIN_UWP)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -87,12 +87,14 @@ namespace {
         }
     }
 
+#ifndef PERLIN_UWP
     struct BootMarker {
         BootMarker() { BootMark("process started"); }
     } gBootMarker;
+#endif
 
     void AttachParentConsole() {
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(PERLIN_UWP)
         HANDLE out = GetStdHandle(STD_OUTPUT_HANDLE);
         DWORD mode = 0;
         const bool isConsole = out && out != INVALID_HANDLE_VALUE && GetConsoleMode(out, &mode);
@@ -232,7 +234,7 @@ namespace {
 #endif
     }
 
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(PERLIN_UWP)
     void PrintFrame(HANDLE process, DWORD64 address) {
         char symbolBuffer[sizeof(SYMBOL_INFO) + 256] = {};
         SYMBOL_INFO* symbol = reinterpret_cast<SYMBOL_INFO*>(symbolBuffer);
@@ -808,7 +810,7 @@ int main(int argc, char** argv) {
 #if defined(__ANDROID__)
     InstallAndroidCrashHandler(dataDir);
 #endif
-#ifdef _WIN32
+#if defined(_WIN32) && !defined(PERLIN_UWP)
     SetUnhandledExceptionFilter(CrashFilter);
 #endif
 #if defined(__GLIBC__)

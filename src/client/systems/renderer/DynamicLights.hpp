@@ -17,6 +17,7 @@ namespace perlin {
         struct Light {
             glm::dvec3 pos;
             float level = 0;
+            double sortScore = 0;
         };
         void Collect(const entity::Entity& e, std::vector<Light>& out);
         void Select(std::vector<Light>& lights, const glm::dvec3& camera, size_t max);

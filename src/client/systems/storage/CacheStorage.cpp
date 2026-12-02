@@ -31,8 +31,9 @@ namespace perlin::storage {
     static bool LinkLike(const fs::path& p, const fs::file_status& st) {
         if (fs::is_symlink(st)) return true;
 #ifdef _WIN32
-        const DWORD a = GetFileAttributesW(p.c_str());
-        return a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+        WIN32_FILE_ATTRIBUTE_DATA attributes{};
+        return !GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &attributes) ||
+               (attributes.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
 #else
         (void)p;
         return false;

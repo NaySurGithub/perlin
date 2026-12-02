@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <string>
 
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -15,7 +15,7 @@
 
 namespace perlin::gfxdebug {
     const char* Attached() {
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
         if (GetModuleHandleW(L"renderdoc.dll"))
             return "RenderDoc";
         if (GetModuleHandleW(L"WinPixGpuCapturer.dll"))
@@ -44,11 +44,11 @@ namespace perlin::gfxdebug {
     }
 
     bool LoadRenderDoc(const std::string& captureDir) {
-#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(_WIN32) && !defined(PERLIN_UWP) || (defined(__linux__) && !defined(__ANDROID__))
         using GetApiFn = int (*)(int, void**);
         GetApiFn getApi = nullptr;
 #endif
-#if defined(_WIN32)
+#if defined(_WIN32) && !defined(PERLIN_UWP)
         HMODULE module = GetModuleHandleW(L"renderdoc.dll");
         if (const char* path = std::getenv("PERLIN_RENDERDOC_DLL"); !module && path && *path)
             module = LoadLibraryA(path);
@@ -76,7 +76,7 @@ namespace perlin::gfxdebug {
         (void)captureDir;
         return false;
 #endif
-#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
+#if defined(_WIN32) && !defined(PERLIN_UWP) || (defined(__linux__) && !defined(__ANDROID__))
         if (!module) {
             std::printf("[renderdoc] renderdoc could not be loaded; install it or set PERLIN_RENDERDOC_DLL\n");
             return false;

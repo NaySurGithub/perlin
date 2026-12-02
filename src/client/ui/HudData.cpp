@@ -483,6 +483,7 @@ namespace perlin::ui {
         }
         if (s.chatOpen) {
             mixs(s.chatInput);
+            mixs(s.chatColors);
             mix(static_cast<uint64_t>(s.chatCaret));
             mix(static_cast<uint64_t>(s.chatSelStart) | (static_cast<uint64_t>(s.chatSelEnd) << 32));
             mix(s.chatCaretVisible);
