@@ -112,7 +112,7 @@ namespace perlin::entity {
         std::map<std::string, float> molangVariables;
         bool isSelf = false;
         std::string name, uuid;
-        std::string nameTag;
+        std::string nameTag, scoreTag;
         glm::dvec3 pos{0.0};
         float yaw = 0, pitch = 0, headYaw = 0;
         bool onGround = true;
@@ -238,6 +238,7 @@ namespace perlin::entity {
         void SetScale(uint64_t rid, float scale);
         void SetBoundingBox(uint64_t rid, float width, float height);
         void SetNameTag(uint64_t rid, const std::string& nameTag);
+        void SetScoreTag(uint64_t rid, const std::string& scoreTag);
 
         void SetVariant(uint64_t rid, std::optional<int> variant, std::optional<int> markVariant,
                         std::optional<int> color);
