@@ -647,7 +647,8 @@ namespace perlin {
         ResetPlayerAbilities();
         ResetPlayerAttributes();
         chargedItemUseReset = false;
-        serverUsingItem = -1;
+        serverUsingItem = false;
+        serverStoppedUsingItem = false;
         ChunkCodec::ResetDimensions();
         lastError.clear();
         state = State::Connecting;
