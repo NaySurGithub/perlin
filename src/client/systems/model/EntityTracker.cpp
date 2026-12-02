@@ -563,6 +563,7 @@ namespace perlin::entity {
                       if (width >= 0.0f) e.boxWidth = width;
                       if (height >= 0.0f) e.boxHeight = height; e.boxSent = true)
     PERLIN_ENTITY_SET(SetNameTag(uint64_t rid, const std::string& nameTag), e.nameTag = nameTag)
+    PERLIN_ENTITY_SET(SetScoreTag(uint64_t rid, const std::string& scoreTag), e.scoreTag = scoreTag)
     PERLIN_ENTITY_SET(SetVariant(uint64_t rid, std::optional<int> variant, std::optional<int> markVariant,
                                  std::optional<int> color),
                       if (variant) e.variant = *variant;

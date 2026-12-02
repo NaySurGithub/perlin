@@ -2819,6 +2819,8 @@ namespace perlin::entity {
         const auto hb = HitBox(e);
         Tag t;
         t.text = label;
+        if (!e.scoreTag.empty() && (!style || style->nameTag == 0))
+            t.text += "\n§r" + e.scoreTag;
         t.at = v.pos + glm::dvec3(0.0, static_cast<double>(hb.second) + 0.5, 0.0);
         t.sneaking = e.Has(flag::Sneaking);
         if (in.perlinBadges && e.isPlayer && (e.isSelf || (e.skin && brand::IsPerlinSkinId(e.skin->skinId))))
