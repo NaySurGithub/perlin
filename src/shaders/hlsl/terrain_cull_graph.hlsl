@@ -73,7 +73,7 @@ RWStructuredBuffer<uint> visibility : register(u3, space0);
 RWStructuredBuffer<uint> commandsEarly : register(u4, space0);
 RWStructuredBuffer<uint> commandsLate : register(u5, space0);
 RWStructuredBuffer<uint> counts : register(u6, space0);
-RWStructuredBuffer<float> hiz : register(u7, space0);
+RWStructuredBuffer<uint> hiz : register(u7, space0);
 ConstantBuffer<CullParams> params : register(b8, space0);
 StructuredBuffer<ChunkRow> chunkTable : register(t9, space0);
 ConstantBuffer<PushData> push : register(b0, space15);
@@ -254,8 +254,8 @@ void sections(DispatchNodeInputRecord<SectionBatch> input, uint tid : SV_Dispatc
     SectionRecord r = records[i];
     if (r.bucket == 0xFFFFFFFFu)
         return;
-    if ((params.options & kOptCave) != 0u && r.caveSlot != 0xFFFFFFFFu && r.caveBit < 32u &&
-        (caveBits[r.caveSlot] & (1u << r.caveBit)) == 0u)
+    if ((params.options & kOptCave) != 0u && r.caveSlot != 0xFFFFFFFFu && (r.caveBit & 255u) < 32u &&
+        (caveBits[r.caveSlot] & (1u << (r.caveBit & 255u))) == 0u)
         return;
     if (!boxInFrustum(float3(r.minX, r.minY, r.minZ), float3(r.maxX, r.maxY, r.maxZ)))
         return;

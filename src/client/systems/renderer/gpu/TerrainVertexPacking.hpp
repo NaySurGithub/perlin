@@ -24,11 +24,27 @@ namespace perlin::gpu {
         }
         return true;
     }
+    inline bool NativeExactHalf(float value) noexcept {
+        uint16_t h;
+        return ExactHalf(value, h) && (!(h & 0x7fffu) || (h & 0x7c00u));
+    }
     inline bool HalfUv(const Vertex& v) noexcept {
-        uint16_t a,b;
-        if (!ExactHalf(v.u,a) || !ExactHalf(v.v,b)) return false;
-        const auto safe = [](uint16_t h) { return !(h & 0x7fffu) || (h & 0x7c00u); };
-        return safe(a) && safe(b);
+        return NativeExactHalf(v.u) && NativeExactHalf(v.v);
+    }
+    inline bool HalfPosition(const Vertex& v) noexcept {
+        return NativeExactHalf(v.x) && NativeExactHalf(v.y) && NativeExactHalf(v.z);
+    }
+    // Only call after checking all positions and UVs in the mesh. Four
+    // components use the widely supported RGBA16_FLOAT vertex format; the
+    // shader's float3 input consumes the first three unchanged values.
+    inline void PackHalfPositionUv(const Vertex& v, uint8_t* out) noexcept {
+        uint16_t pos[4]{0,0,0,0x3c00u}, uv[2]{};
+        ExactHalf(v.x,pos[0]); ExactHalf(v.y,pos[1]); ExactHalf(v.z,pos[2]);
+        ExactHalf(v.u,uv[0]); ExactHalf(v.v,uv[1]);
+        std::memcpy(out,pos,8);
+        std::memcpy(out+8,&v.rgba,4);
+        std::memcpy(out+12,uv,4);
+        std::memcpy(out+16,&v.light,4);
     }
     inline void PackHalfUv(const Vertex& v, uint8_t* out) noexcept {
         uint16_t uv[2]{};

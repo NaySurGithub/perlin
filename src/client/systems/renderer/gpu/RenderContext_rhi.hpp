@@ -480,6 +480,8 @@ namespace perlin {
             bool discardDepth = false;
             bool reuseDepth = false;
             bool overwrite = false;
+            // Known single-input built-in passes can avoid scanning unrelated attachments.
+            conduit::texture_handle sampledInput;
             uint32_t copyW = 0, copyH = 0;
         };
         std::vector<Stage> stages;

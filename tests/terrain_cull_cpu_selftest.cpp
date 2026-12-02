@@ -7,6 +7,7 @@
 
 #include <glm/gtc/matrix_transform.hpp>
 
+#include <bit>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
@@ -45,7 +46,7 @@ namespace {
         std::vector<uint32_t> visibility, early, late, shadow, counts, cave;
         float planes[6][4] = {};
         uint32_t sliceFirst = 0, sliceEnd = 0;
-        std::vector<float> hiz;
+        std::vector<uint32_t> hiz;
     };
 
     void Run(const gpu::GpuTerrain& terrain, Buffers& b, uint32_t mode, uint32_t hizValid) {
@@ -72,7 +73,7 @@ namespace {
         g.commandsShadow_0 = {b.shadow.data(), b.shadow.size()};
         g.counts_0 = {b.counts.data(), b.counts.size()};
         if (b.hiz.empty())
-            b.hiz.push_back(0.0f);
+            b.hiz.push_back(0u);
         g.hiz_0 = {b.hiz.data(), b.hiz.size()};
         CullParams_0 params;
         std::memcpy(&params, d.params, sizeof(params));
@@ -227,7 +228,7 @@ int main(int argc, char** argv) {
             for (int x = 0; x < 256; x++)
                 depth[y * 256 + x] = x < 128 ? 0.95f : 0.0f;
         uint32_t total = d.hizOffsets[d.hizLevels - 1] + 1;
-        b.hiz.assign(total + 16, 0.0f);
+        b.hiz.assign(total + 16, 0u);
         uint32_t sw = 256, sh = 256;
         for (uint32_t level = 0; level < d.hizLevels; level++) {
             const uint32_t dw = std::max(1u, (sw + 1) / 2), dh = std::max(1u, (sh + 1) / 2);
@@ -236,9 +237,9 @@ int main(int argc, char** argv) {
                     float m = 1.0f;
                     for (uint32_t k = 0; k < 4; k++) {
                         const uint32_t sx = std::min(x * 2 + (k & 1), sw - 1), sy = std::min(y * 2 + (k >> 1), sh - 1);
-                        m = std::min(m, level == 0 ? depth[sy * 256 + sx] : b.hiz[d.hizOffsets[level - 1] + sy * sw + sx]);
+                        m = std::min(m, level == 0 ? depth[sy * 256 + sx] : std::bit_cast<float>(b.hiz[d.hizOffsets[level - 1] + sy * sw + sx]));
                     }
-                    b.hiz[d.hizOffsets[level] + y * dw + x] = m;
+                    b.hiz[d.hizOffsets[level] + y * dw + x] = std::bit_cast<uint32_t>(m);
                 }
             sw = dw;
             sh = dh;

@@ -101,6 +101,26 @@ int main() {
     Check(json.find("\"low_1_percent_fps\"") != std::string::npos, "json fields");
     Check(json.find("frame_times_ms") != std::string::npos && json.find("telemetry") != std::string::npos, "v2 report fields");
     Check(json.find("hiz_dispatches") != std::string::npos && json.find("local_index_frames") != std::string::npos && json.find("late_sky_frames") != std::string::npos && json.find("bloom_masked_frames") != std::string::npos, "GPU workload counters");
+    Report work;
+    work.telemetry.groupedShadowRows = 423;
+    work.telemetry.occlusionProbes = 1;
+    work.telemetry.halfPositionVertexBytes = 128;
+    work.telemetry.sharedLayerRecordsTotal = 512;
+    work.telemetry.terrainParamUploads = 2;
+    work.telemetry.translucentUploadBytes = 160;
+    work.telemetry.translucentFullBytes = 2080;
+    work.telemetry.translucentSortScans = 1;
+    work.telemetry.translucentUploadCopies = 1;
+    const auto counters = ToJson(work);
+    Check(counters.find("\"grouped_shadow_rows\": 423") != std::string::npos &&
+          counters.find("\"occlusion_probe_runs\": 1") != std::string::npos &&
+          counters.find("\"half_position_vertex_bytes\": 128") != std::string::npos &&
+          counters.find("\"shared_layer_records_total\": 512") != std::string::npos &&
+          counters.find("\"terrain_param_uploads\": 2") != std::string::npos, "hierarchical work counters");
+    Check(counters.find("\"translucent_upload_bytes\": 160") != std::string::npos &&
+          counters.find("\"translucent_full_upload_bytes\": 2080") != std::string::npos &&
+          counters.find("\"translucent_sort_scans\": 1") != std::string::npos &&
+          counters.find("\"translucent_upload_copies\": 1") != std::string::npos, "translucent upload counters");
     std::printf("%s\n", failures ? "benchmark selftest FAILED" : "benchmark selftest ok");
     return failures ? 1 : 0;
 }

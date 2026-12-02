@@ -19,11 +19,11 @@ struct VsOut
     [[vk::location(0)]] vec4 v_color0 : TEXCOORD0;
     [[vk::location(1)]] vec2 v_texcoord0 : TEXCOORD1;
     [[vk::location(2)]] vec2 v_fog : TEXCOORD2;
-    [[vk::location(3)]] float v_layer : TEXCOORD3;
+    [[vk::location(3)]] nointerpolation float v_layer : TEXCOORD3;
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;
-    [[vk::location(7)]] float v_foliage : TEXCOORD7;
+    [[vk::location(7)]] nointerpolation float v_foliage : TEXCOORD7;
     [[vk::location(8)]] vec4 v_haze : TEXCOORD8;
 };
 struct FsIn
@@ -32,11 +32,11 @@ struct FsIn
     [[vk::location(0)]] vec4 v_color0 : TEXCOORD0;
     [[vk::location(1)]] vec2 v_texcoord0 : TEXCOORD1;
     [[vk::location(2)]] vec2 v_fog : TEXCOORD2;
-    [[vk::location(3)]] float v_layer : TEXCOORD3;
+    [[vk::location(3)]] nointerpolation float v_layer : TEXCOORD3;
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;
-    [[vk::location(7)]] float v_foliage : TEXCOORD7;
+    [[vk::location(7)]] nointerpolation float v_foliage : TEXCOORD7;
     [[vk::location(8)]] vec4 v_haze : TEXCOORD8;
 };
 
@@ -228,7 +228,6 @@ void stageMain()
 {
     vec4 tex = sampleBlock(v_texcoord0, v_layer);
     vec4 color = vec4(tex.rgb * v_color0.rgb, tex.a * v_color0.a);
-    vec3 viewDir = normalize(v_rel);
     vec3 n = faceNormal(v_rel);
     color = mix(vec4(vvFogColor(v_haze), color.a), color, v_visibility);
     if (color.a < 0.1)
@@ -251,6 +250,7 @@ void stageMain()
     }
     else
     {
+        vec3 viewDir = normalize(v_rel);
         vec3 world = v_rel + u_camera.xyz;
         float dist = v_fog.x;
         float t = u_time.x;

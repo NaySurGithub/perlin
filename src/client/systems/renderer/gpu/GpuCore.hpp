@@ -22,9 +22,15 @@ namespace perlin::gpu {
         return handler;
     }
 
-    enum class VertexLayout : uint8_t { Terrain, Position, Color, Texture, Ui, UiInstanced, TerrainCompact, TerrainCompactHalfUv, Count };
+    enum class VertexLayout : uint8_t { Terrain, Position, Color, Texture, Ui, UiInstanced, TerrainCompact, TerrainCompactHalfUv, TerrainCompactHalfPositionUv, Count };
     constexpr uint32_t kCompactVertexBytes = 28;
     constexpr uint32_t kHalfUvVertexBytes = 24;
+    constexpr uint32_t kHalfPositionUvVertexBytes = 20;
+    constexpr VertexLayout TerrainLayoutForStride(uint32_t stride) {
+        return stride == kHalfPositionUvVertexBytes ? VertexLayout::TerrainCompactHalfPositionUv :
+               stride == kHalfUvVertexBytes ? VertexLayout::TerrainCompactHalfUv :
+               stride == kCompactVertexBytes ? VertexLayout::TerrainCompact : VertexLayout::Terrain;
+    }
 
     struct VertexLayoutInfo {
         uint32_t stride;

@@ -830,15 +830,39 @@ namespace perlin {
             uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
             uni.Vec4("u_bloomParams", mode, threshold, 0.18f, 0.0f);
             const bool fromWorld = source == post.worldColor && plan.scaled;
-            const bool exactTent = additive && mode == 2.0f && target + 1 < 4 &&
-                static_cast<float>(post.bloomW[target + 1]) * sourceScale == W &&
-                static_cast<float>(post.bloomH[target + 1]) * sourceScale == H;
+            const bool tent = additive && mode == 2.0f && target + 1 < 4;
+            const float sourceW = tent ? static_cast<float>(post.bloomW[target + 1]) : 1.0f;
+            const float sourceH = tent ? static_cast<float>(post.bloomH[target + 1]) : 1.0f;
+            const bool exactTent = tent && sourceW * sourceScale == W && sourceH * sourceScale == H;
+            // Retain the original normalized sample spacing, even when the
+            // allocated source size was rounded down. Tiny or incompatible
+            // targets still use the original nine-tap filter.
+            const bool fractionalTent = tent && !exactTent && sourceW >= 2.0f && sourceH >= 2.0f &&
+                sourceW * sourceScale <= W && sourceH * sourceScale <= H;
+            if (fractionalTent)
+                uni.Vec4("u_bloomSource", sourceW, sourceH, 1.0f/sourceW, 1.0f/sourceH);
             uni.Vec4(
                 "u_bloomTexel", fromWorld ? 1.0f / static_cast<float>(std::max(1, plan.w)) : sourceScale / W,
-                fromWorld ? 1.0f / static_cast<float>(std::max(1, plan.h)) : sourceScale / H, 0.0f, exactTent ? 1.0f : 0.0f);
+                fromWorld ? 1.0f / static_cast<float>(std::max(1, plan.h)) : sourceScale / H, 0.0f, exactTent ? 1.0f : fractionalTent ? 2.0f : 0.0f);
             BindTexture("s_cur", source, gpu::SamplerKind::LinearClamp);
             FullscreenPass(view, Program::Bloom, kPostColor, post.bloomW[target], post.bloomH[target],
                            additive);
+            // A built-in bloom pass has exactly one input. Keep conservative
+            // transitions for any fused/unknown stage or external shader pack.
+            for (Stage& stage : stages) {
+                if (stage.kind != Stage::Kind::Pass || stage.views.size() != 1 || stage.views.front() != view)
+                    continue;
+                if (!javaActive && !packActive && !PackRunning()) stage.sampledInput = source;
+                // A recorded non-additive triangle writes every pixel. Keep
+                // the clear when pipeline compilation skipped the draw, or
+                // the diagnostic skip hook may suppress it during replay.
+                if (!additive && !PERLIN_ENV("PERLIN_SKIP_PIPE") &&
+                    !views[static_cast<size_t>(view)].draws.empty()) {
+                    stage.clearColor = false;
+                    stage.overwrite = true;
+                }
+                break;
+            }
             ResetBindings();
         };
         pass(View::Bloom0, 0, post.worldColor, 1.0f, 0.0f, false);
@@ -1238,13 +1262,17 @@ namespace perlin {
                 gpu.StateOf(t) != conduit::state::undefined)
                 transitions.push_back({t, conduit::state::shader_read});
         };
-        for (conduit::texture_handle t : postTextures)
-            ready(t);
-        for (const ShadowMap& m : shadow.maps) {
-            ready(m.color);
-            ready(m.tint);
+        if (stage.sampledInput && stage.views.size() == 1) {
+            ready(stage.sampledInput);
+        } else {
+            for (conduit::texture_handle t : postTextures)
+                ready(t);
+            for (const ShadowMap& m : shadow.maps) {
+                ready(m.color);
+                ready(m.tint);
+            }
+            ready(shadow.entityColor);
         }
-        ready(shadow.entityColor);
         transitions.push_back({target.color, conduit::state::color_target});
         transitions.push_back({target.color1, conduit::state::color_target});
         transitions.push_back({target.color2, conduit::state::color_target});

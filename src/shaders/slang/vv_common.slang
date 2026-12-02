@@ -48,7 +48,16 @@ float dynamicLevel(vec3 rel)
     float best = 0.0;
     int count = clamp(int(floor(u_dynParams.y + 0.5)), 0, 8);
     VV_LOOP for (int i = 0; i < count; i++)
-        best = max(best, u_dynLights[i].w - length(rel - u_dynLights[i].xyz));
+    {
+        float reach = u_dynLights[i].w - best;
+        if (reach <= 0.0) continue;
+        vec3 delta = rel - u_dynLights[i].xyz;
+        float d2 = dot(delta, delta);
+        float bound = reach + 0.0001;
+        if (d2 <= bound * bound)
+            best = max(best, u_dynLights[i].w - sqrt(d2));
+        if (best >= 15.0) return 15.0;
+    }
     return clamp(best, 0.0, 15.0);
 }
 
@@ -423,16 +432,20 @@ vec4 vvClouds(vec3 origin, vec3 dir, float maxDistance)
 
 float vvCloudShadow(vec3 world)
 {
-    vec3 L = lightDirection();
     float mid = u_skyParams.x + CLOUD_THICKNESS * 0.5;
-    float enabled = step(0.5, u_skyParams.z) * step(0.5, S_CLOUDS) * step(0.5, S_CLOUD_SHADOWS) * step(world.y, mid);
+    // The old expression multiplied all four cloud-cell samples by zero
+    // in these cases. Avoid reading the cloud texture at all.
+    VV_BRANCH if (u_skyParams.z < 0.5 || S_CLOUDS < 0.5 || S_CLOUD_SHADOWS < 0.5 ||
+                  S_CLOUD_SHADOW_STRENGTH == 0.0 || world.y > mid) return 1.0;
+    vec3 L = lightDirection();
+    VV_BRANCH if (L.y <= 0.05) return 1.0;
     vec3 p = world + L * ((mid - world.y) / max(L.y, 0.05));
     vec2 cc = cloudCoord(p.xz) - 0.5;
     vec2 i = floor(cc);
     vec2 f = smoothstep(0.0, 1.0, cc - i);
     float c = mix(mix(cloudCell(i), cloudCell(i + vec2(1.0, 0.0)), f.x),
                   mix(cloudCell(i + vec2(0.0, 1.0)), cloudCell(i + vec2(1.0, 1.0)), f.x), f.y);
-    return max(1.0 - 0.3 * c * smoothstep(0.05, 0.25, L.y) * enabled * S_CLOUD_SHADOW_STRENGTH, 0.2);
+    return max(1.0 - 0.3 * c * smoothstep(0.05, 0.25, L.y) * S_CLOUD_SHADOW_STRENGTH, 0.2);
 }
 
 vec3 vvHable(vec3 x)
@@ -443,16 +456,29 @@ vec3 vvHable(vec3 x)
 vec3 vvTonemap(vec3 hdr)
 {
     vec3 x = max(hdr, vec3_splat(0.0)) * 0.70 * exp2(S_EXPOSURE);
-    vec3 acesChannels = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
-    float lx = luma(x);
-    float acesLum = clamp((lx * (2.51 * lx + 0.03)) / (lx * (2.43 * lx + 0.59) + 0.14), 0.0, 1.0);
-    vec3 acesHue = x * (acesLum / max(lx, 1.0e-5));
-    vec3 aces = clamp(mix(acesHue, acesChannels, clamp((acesLum - 0.6) / 0.4, 0.0, 1.0)), 0.0, 1.0);
-    vec3 filmic = clamp(vvHable(x * 2.2) / 0.725, 0.0, 1.0);
-    float l = luma(x);
-    vec3 soft = clamp(x * (1.0 + l / 4.0) / (1.0 + l) * 1.25, 0.0, 1.0);
+    // Tonemap mode is uniform for the frame. Evaluate only the selected
+    // curve instead of producing three colors before selecting one.
     float mode = floor(S_TONEMAP + 0.5);
-    vec3 mapped = mode < 0.5 ? aces : (mode < 1.5 ? filmic : soft);
+    vec3 mapped;
+    VV_BRANCH if (mode < 0.5)
+    {
+        float lx = luma(x);
+        float acesLum = clamp((lx * (2.51 * lx + 0.03)) / (lx * (2.43 * lx + 0.59) + 0.14), 0.0, 1.0);
+        vec3 acesHue = x * (acesLum / max(lx, 1.0e-5));
+        float blend = clamp((acesLum - 0.6) / 0.4, 0.0, 1.0);
+        VV_BRANCH if (blend == 0.0) mapped = clamp(acesHue, 0.0, 1.0);
+        else
+        {
+            vec3 acesChannels = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+            mapped = clamp(mix(acesHue, acesChannels, blend), 0.0, 1.0);
+        }
+    }
+    else if (mode < 1.5) mapped = clamp(vvHable(x * 2.2) / 0.725, 0.0, 1.0);
+    else
+    {
+        float l = luma(x);
+        mapped = clamp(x * (1.0 + l / 4.0) / (1.0 + l) * 1.25, 0.0, 1.0);
+    }
     vec3 display = vvPow(mapped, vec3_splat(1.0 / 2.2));
     display = saturateColor(display, 1.05 * S_SATURATION);
     display = (display - 0.5) * S_CONTRAST + 0.5;
@@ -512,6 +538,7 @@ vec4 vvHaze(vec3 rel, float dist, bool needColorWithoutSky)
     float day = vvDay();
     float rain = vvRain();
     vec3 hazeColor = vvHazeColor(hazeDir);
+    VV_BRANCH if (S_FOG == 0.0) return vec4(hazeColor, 0.0);
     float falloff = mix(0.030, 0.055, tw) * mix(1.0, 0.55, rain);
     float camH = u_camera.y - 62.0;
     float k = falloff;

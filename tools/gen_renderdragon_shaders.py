@@ -53,9 +53,15 @@ TERRAIN_VERTEX = '''void main()
     v_texcoord0 = a_texcoord0;
     v_layer = floor(a_texcoord1.z * 255.0 + 0.5) + floor(a_texcoord1.w * 255.0 + 0.5) * 256.0;
     v_lightmapUV = clamp(light / 256.0 + vec2_splat(0.5 / 16.0), vec2_splat(0.5 / 16.0), vec2_splat(15.5 / 16.0));
-    float distance = length(relative);
-    float visibility = mix(1.0, u_chunk.x, clamp((distance - 16.0) / 16.0, 0.0, 1.0));
-    v_fogAmount = max(rdFogDistances(distance, max(length(relative.xz), abs(relative.y))), 1.0 - visibility);
+    if (u_chunk.x == 1.0 && u_fogColor.a == 0.0)
+        v_fogAmount = 0.0;
+    else
+    {
+        float distance = length(relative);
+        float visibility = mix(1.0, u_chunk.x, clamp((distance - 16.0) / 16.0, 0.0, 1.0));
+        v_fogAmount = u_fogColor.a == 0.0 ? max(0.0, 1.0 - visibility) :
+            max(rdFogDistances(distance, max(length(relative.xz), abs(relative.y))), 1.0 - visibility);
+    }
 }
 '''
 UI_VARYING = '''vec3 a_position : POSITION;
@@ -253,7 +259,8 @@ vec2 v_texcoord0 : TEXCOORD0;
     for program, (vs, fs, varying) in PROGRAMS.items():
         text = renderdragon_to_slang.convert(sources[vs + '.sc'], sources[fs + '.sc'], sources[varying + '.def.sc'], [],
                                      header='// Generated RenderDragon adapter; do not edit.\n',
-                                     resources='rd_resources.slang', inline=False, shared=set())
+                                     resources='rd_resources.slang', inline=False, shared=set(),
+                                     flat_varyings=('v_layer',) if varying == 'varying_terrain' else ())
         target = out / (program + '.slang')
         if not target.exists() or target.read_text() != text:
             target.write_text(text, encoding='utf-8')

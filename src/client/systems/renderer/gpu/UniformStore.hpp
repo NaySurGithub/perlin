@@ -1,6 +1,7 @@
 #pragma once
 #include <conduit/shader_library.hpp>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -23,6 +24,7 @@ namespace perlin::gpu {
             const int id = static_cast<int>(values.size());
             values.emplace_back();
             values.back().fill(0.0f);
+            revisions.push_back(0);
             ids.emplace(std::string(name), id);
             return id;
         }
@@ -32,7 +34,7 @@ namespace perlin::gpu {
             if (std::memcmp(slot.data(), v, sizeof(float) * static_cast<size_t>(count)) == 0)
                 return;
             std::memcpy(slot.data(), v, sizeof(float) * static_cast<size_t>(count));
-            version++;
+            revisions[static_cast<size_t>(id)] = ++version;
         }
 
         void SetI(int id, const int32_t* v, int count) {
@@ -40,7 +42,7 @@ namespace perlin::gpu {
             if (std::memcmp(slot.data(), v, sizeof(int32_t) * static_cast<size_t>(count)) == 0)
                 return;
             std::memcpy(slot.data(), v, sizeof(int32_t) * static_cast<size_t>(count));
-            version++;
+            revisions[static_cast<size_t>(id)] = ++version;
         }
         void SetI(std::string_view name, const int32_t* v, int count) { SetI(Id(name), v, count); }
         void SetI(std::string_view name, int32_t v) { SetI(Id(name), &v, 1); }
@@ -70,6 +72,7 @@ namespace perlin::gpu {
         struct Binder {
             std::vector<Entry> entries;
             uint32_t bytes = 0;
+            mutable uint64_t checkedGlobal = 0, effectiveRevision = 0;
         };
 
         const Binder& For(const conduit::program_info& program, int index) {
@@ -87,6 +90,20 @@ namespace perlin::gpu {
             return b;
         }
 
+        // Unrelated global uniforms must not invalidate a program's cached
+        // constant buffer. Global revisions are monotonic; the greatest
+        // revision among this program's members identifies its latest change.
+        uint64_t Revision(const Binder& b) const {
+            if (b.checkedGlobal != version) {
+                uint64_t latest = 0;
+                for (const Entry& e : b.entries)
+                    latest = std::max(latest, revisions[static_cast<size_t>(e.id)]);
+                b.effectiveRevision = latest;
+                b.checkedGlobal = version;
+            }
+            return b.effectiveRevision;
+        }
+
         void Write(const Binder& b, uint8_t* dst) const {
             std::memset(dst, 0, b.bytes);
             for (const Entry& e : b.entries)
@@ -102,6 +119,7 @@ namespace perlin::gpu {
         };
         std::unordered_map<std::string, int, NameHash, std::equal_to<>> ids;
         std::vector<std::array<float, kMaxFloats>> values;
+        std::vector<uint64_t> revisions;
         std::vector<Binder> binders;
         uint64_t version = 1;
     };

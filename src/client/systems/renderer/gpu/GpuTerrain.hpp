@@ -2,6 +2,7 @@
 #include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/renderer/gpu/ChunkMeshStore.hpp"
 #include "client/systems/renderer/gpu/GpuCore.hpp"
+#include "client/systems/renderer/gpu/TerrainRecordArena.hpp"
 
 #include <glm/glm.hpp>
 
@@ -29,8 +30,23 @@ namespace perlin::gpu {
             uint32_t flags;
             int32_t chunkX, chunkZ;
             uint32_t caveSlot, caveBit;
+            // caveBit's low byte is the cave index; high bits encode the
+            // contiguous layer count at each section's first record.
+            uint32_t CaveBit() const { return caveBit & 255u; }
+            uint32_t SectionLayers() const { return caveBit >> 8u; }
         };
         static_assert(sizeof(Record) == 80, "Record must match SectionRecord in terrain_cull.slang");
+
+        struct ChunkRow {
+            uint32_t start, count;
+            int32_t chunkX, chunkZ;
+            float minX, minY, minZ;
+            uint32_t flags;
+            float maxX, maxY, maxZ;
+            uint32_t pad;
+            bool operator==(const ChunkRow&) const = default;
+        };
+        static_assert(sizeof(ChunkRow) == 48, "ChunkRow must match both terrain shaders");
 
         struct FrameInput {
             Frustum frustum;
@@ -41,6 +57,7 @@ namespace perlin::gpu {
             bool occlusion = false;
             bool faceCull = true;
             bool adaptiveOcclusion = false;
+            bool compactOcclusion = false;
             uint32_t depthWidth = 0, depthHeight = 0;
         };
 
@@ -54,6 +71,7 @@ namespace perlin::gpu {
         struct Stats {
             uint32_t records = 0, liveChunks = 0, recordCapacity = 0, buckets = 0, commandCapacity = 0;
             uint32_t uploadedRecords = 0, rebuiltChunks = 0, hizDispatches = 0;
+            uint32_t groupedShadowRows = 0, occlusionProbes = 0, paramUploads = 0;
             bool occlusion = false;
         };
 
@@ -70,6 +88,11 @@ namespace perlin::gpu {
         bool Occluding() const { return occluding; }
         bool LocalIndices() const { return localIndices; }
         bool NearFirst() const { return nearFirst; }
+        bool GroupedCull() const { return groupedCull; }
+        uint32_t SharedLayerRecords() const { return groupedCull ? sharedLayerRecords : 0u; }
+        bool CompactOcclusion() const { return occluding && hizPacked; }
+        uint64_t HizBytes() const { return uint64_t{hizWords} * 4; }
+        const std::vector<ChunkRow>& ChunkTable() const { return chunkRowsMirror; }
         bool UsingWorkGraph() const { return static_cast<bool>(graphPipeline); }
 
         void Draws(RenderLayer layer, bool late, std::vector<Draw>& out) const;
@@ -103,7 +126,8 @@ namespace perlin::gpu {
             d.hizOffsets = hizOffsets;
             return d;
         }
-        uint32_t RecordCount() const { return highWater; }
+        uint32_t RecordCount() const { return recordArena.HighWater(); }
+        uint32_t LiveRecordCount() const { return RecordCount() - recordArena.FreeCount(); }
 
         struct Reference {
             uint64_t indices = 0;
@@ -132,11 +156,11 @@ namespace perlin::gpu {
 
         bool CreatePipelines();
         void TryWorkGraph();
-        void UploadChunkTable();
+        bool UploadChunkTable();
         bool EnsureRecordCapacity(uint32_t records);
         bool EnsureBuckets(uint32_t bucketCount);
         bool EnsureCaveCapacity(uint32_t slots);
-        bool EnsureHiz(uint32_t w, uint32_t h);
+        bool EnsureHiz(uint32_t w, uint32_t h, bool packed = false);
         void RebuildGroups();
         void SyncChunks();
         void BuildRecords(const ChunkMeshStore::Chunk& g, bool lod, uint32_t caveSlot, std::vector<Record>& out) const;
@@ -158,27 +182,33 @@ namespace perlin::gpu {
         conduit::pipeline_layout_handle cullPipelineLayout, hizPipelineLayout;
         conduit::pipeline_handle cullPipeline, hizPipeline, graphPipeline;
         conduit::buffer_handle chunkTable;
-        uint32_t chunkTableCapacity = 0, chunkRows = 0;
+        uint32_t chunkTableCapacity = 0, chunkRows = 0, sharedLayerRecords = 0;
         bool chunkTableDirty = true;
+        std::vector<ChunkRow> chunkRowsMirror;
 
         conduit::buffer_handle recordBuffer, visibility, bucketBuffer, caveBuffer, commandsEarly, commandsLate, counts,
             hiz, commandsShadow;
         bool shadowPending = false;
         float shadowPlanes[6][4] = {};
-        uint32_t shadowFirst = 0, shadowEnd = 0;
+        uint32_t shadowFirst = 0, shadowEnd = 0, shadowPartitionCount = 0;
         std::vector<conduit::buffer_handle> paramBuffers;
         std::vector<uint8_t*> paramMaps;
+        struct ParamSnapshot {
+            std::array<uint8_t, 272> bytes{};
+            bool valid = false;
+        };
+        std::vector<ParamSnapshot> paramSnapshots;
         std::vector<conduit::bind_group_handle> groups;
         bool groupsDirty = true;
 
         uint32_t recordCapacity = 0, bucketCapacity = 0, caveCapacity = 0, commandCapacity = 0;
         uint32_t hizW = 0, hizH = 0, hizLevels = 0;
         std::array<uint32_t, 16> hizOffsets{};
-        uint32_t hizFloats = 0;
+        uint32_t hizWords = 0;
+        bool hizPacked = false;
 
         std::vector<Record> mirror;
-        uint32_t highWater = 0;
-        std::unordered_map<uint32_t, std::vector<uint32_t>> freeBlocks;
+        TerrainRecordArena recordArena;
         std::unordered_map<Key, Entry, KeyHash> entries;
         std::vector<uint32_t> caveFree;
         uint32_t caveHigh = 0;
@@ -191,7 +221,7 @@ namespace perlin::gpu {
         std::vector<uint32_t> bucketNeed, bucketBase, bucketCap;
         bool layoutDirty = true;
 
-        bool prepared = false, occluding = false, localIndices = false, nearFirst = false;
+        bool prepared = false, occluding = false, localIndices = false, nearFirst = false, groupedCull = false;
         bool occlusionActive = false, occlusionReported = false;
         struct CullCacheKey {
             std::array<uint8_t, 272> params{};
@@ -202,6 +232,16 @@ namespace perlin::gpu {
         };
         CullCacheKey currentCull{}, cachedCull{};
         bool cacheValid = false, reusedEarly = false, earlyRecorded = false;
+        struct OcclusionProbeKey {
+            std::array<float, 24> planes{};
+            std::array<float, 3> camera{};
+            uint64_t meshEpoch = 0, caveEpoch = 0;
+            int radius = 0;
+            bool cave = false, faces = false;
+            bool operator==(const OcclusionProbeKey&) const = default;
+        };
+        OcclusionProbeKey lastProbe{};
+        bool probeValid = false;
         uint64_t candidateIndices = 0;
         uint32_t occlusionProbeFrames = 0;
         uint32_t frameSlot = 0;

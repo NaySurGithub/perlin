@@ -233,8 +233,7 @@ namespace perlin {
         const bool glass = pass >= 3;
         const Program program = glass ? Program::ShadowGlass : (pass == 0 ? Program::Shadow : Program::ShadowCutout);
         DrawState state = Base(program, !glass, !glass, conduit::compare_op::less);
-        state.layout = meshes.VertexStride(page) == gpu::kHalfUvVertexBytes ? gpu::VertexLayout::TerrainCompactHalfUv
-            : meshes.VertexStride(page) == gpu::kCompactVertexBytes ? gpu::VertexLayout::TerrainCompact : gpu::VertexLayout::Terrain;
+        state.layout = gpu::TerrainLayoutForStride(meshes.VertexStride(page));
         state.cull = conduit::cull_mode::none;
         state.mask = conduit::color_mask::all;
         if (glass) {

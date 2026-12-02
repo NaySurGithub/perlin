@@ -4,6 +4,7 @@
 #include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/gpu/GpuCore.hpp"
+#include "client/systems/renderer/gpu/TranslucentRanges.hpp"
 
 #include <functional>
 #include <unordered_map>
@@ -23,9 +24,7 @@ namespace perlin::gpu {
             std::array<std::array<uint32_t, kFaceGroups>, kSplitLayers> faces{};
         };
         struct SortCache {
-            struct Range {
-                uint32_t quad, quads;
-            };
+            using Range = QuadRange;
             uint32_t stride = sizeof(Vertex);
             std::vector<uint8_t> vertices;
             std::vector<uint8_t> ext;
@@ -104,6 +103,7 @@ namespace perlin::gpu {
         uint32_t VertexStride() const { return vertexStride; }
         uint32_t VertexStride(uint32_t page) const { return pages[page].vb.ElementBytes(); }
         void SetHalfUvPacking(bool enabled);
+        void SetHalfPositionPacking(bool enabled);
         uint64_t FormatEpoch() const { return formatEpoch; }
         conduit::buffer_handle Extension(uint32_t page) const { return pages[page].ext.Buffer(); }
 
@@ -117,6 +117,9 @@ namespace perlin::gpu {
         bool EnsureLocalPattern();
         conduit::buffer_handle LocalIndices() const { return localPattern.Buffer(); }
         void ResortTranslucent(float x, float y, float z);
+        struct TranslucentStats { uint64_t bytes = 0, fullBytes = 0; uint32_t scans = 0, copies = 0; };
+        TranslucentStats LastTranslucentStats() const { return translucentStats; }
+        void ResetTranslucentStats() { translucentStats = {}; }
         size_t Pages() const { return pages.size(); }
         size_t Chunks() const { return chunks.size(); }
         size_t LodTiles() const { return lods.size(); }
@@ -145,6 +148,7 @@ namespace perlin::gpu {
         uint64_t Generation() const { return generation; }
         uint64_t VertexBytes() const;
         uint64_t PackedVertexBytes() const;
+        uint64_t HalfPositionVertexBytes() const;
         uint64_t IndexBytes() const;
 
     private:
@@ -178,7 +182,7 @@ namespace perlin::gpu {
         }
         int CreatePage(uint32_t minVerts, uint32_t stride);
         bool EnsurePattern(uint32_t quads);
-        bool SortQuads(SortCache& sc, float x, float y, float z) const;
+        bool SortQuads(SortCache& sc, float x, float y, float z, std::vector<QuadRange>* dirty = nullptr) const;
         static bool BuildPage(conduit::device& dev, uint32_t vCap, uint32_t extBytes,
                               uint32_t vertexStride, Page& out);
         static void DestroyPage(conduit::device& dev, Page& p);
@@ -212,7 +216,7 @@ namespace perlin::gpu {
 
         uint32_t extBytes = 0;
         uint32_t vertexStride = sizeof(Vertex);
-        bool halfUvPacking = false;
+        bool halfUvPacking = false, halfPositionPacking = false;
         uint64_t formatEpoch = 0;
         void DropPages();
         ExtendFn extConvert;
@@ -221,6 +225,9 @@ namespace perlin::gpu {
         Arena pattern, localPattern;
         float sortX = 0, sortY = 0, sortZ = 0;
         bool sortKnown = false;
+        bool sortScanComplete = false;
+        uint64_t sortScanEpoch = 0;
+        TranslucentStats translucentStats{};
         uint32_t patternQuads = 0;
         std::vector<std::pair<Arena, int>> retiredPatterns;
         std::unordered_map<int64_t, Chunk> chunks;
@@ -232,7 +239,7 @@ namespace perlin::gpu {
         size_t selected = 0;
         uint64_t selectionBuilds = 0, runBuilds = 0;
         uint64_t generation = 1;
-        uint64_t caveGeneration = 0;
+        uint64_t caveGeneration = 0, topologyGeneration = 1;
         uint64_t caveEpoch = 0;
         uint64_t meshEpoch = 0;
         double caveLastRun = 0.0;

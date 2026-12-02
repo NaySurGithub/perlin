@@ -749,13 +749,15 @@ namespace perlin {
             uni.Vec4("u_sceneInfo", 0.0f, 0.0f, 0.0f, 0.0f);
         }
 
-        DrawCall templates[2];
-        bool attempted[2] = {}, valid[2] = {};
+        DrawCall templates[3];
+        bool attempted[3] = {}, valid[3] = {};
         const auto templateFor = [&](uint32_t page) -> DrawCall* {
-            const unsigned packed = meshes.VertexStride(page) == gpu::kHalfUvVertexBytes ? 1u : 0u;
+            const uint32_t stride = meshes.VertexStride(page);
+            const unsigned packed = stride == gpu::kHalfPositionUvVertexBytes ? 2u :
+                                    stride == gpu::kHalfUvVertexBytes ? 1u : 0u;
             if (!attempted[packed]) {
                 attempted[packed] = true;
-                state.layout = packed ? gpu::VertexLayout::TerrainCompactHalfUv : terrainLayout;
+                state.layout = gpu::TerrainLayoutForStride(stride);
                 valid[packed] = Prepare(view, state, templates[packed]);
             }
             return valid[packed] ? &templates[packed] : nullptr;
@@ -977,6 +979,8 @@ namespace perlin {
             in.occlusion = features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
             in.adaptiveOcclusion = (gpu.Caps().features.unified_memory ||
                 gpu.Caps().adapter.type == conduit::adapter_type::integrated) && !PERLIN_ENV("PERLIN_OCCLUSION");
+            in.compactOcclusion = gpu.Caps().features.unified_memory ||
+                gpu.Caps().adapter.type == conduit::adapter_type::integrated;
             in.faceCull = features.On(gpu::GpuFeatures::FaceCull);
             in.depthWidth = dw;
             in.depthHeight = dh;

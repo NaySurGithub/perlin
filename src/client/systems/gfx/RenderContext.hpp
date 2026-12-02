@@ -229,6 +229,14 @@ namespace perlin {
             bool localIndices = false, lateSky = false, bloomMasked = false;
             uint32_t hizDispatches = 0;
             bool nearFirst = false;
+            uint32_t recordSlots = 0, liveRecords = 0;
+            bool groupedCull = false, compactHiz = false;
+            uint64_t hizBytes = 0;
+            uint32_t groupedShadowRows = 0, occlusionProbes = 0;
+            uint64_t halfPositionVertexBytes = 0;
+            uint32_t sharedLayerRecords = 0, terrainParamUploads = 0;
+            uint64_t translucentUploadBytes = 0, translucentFullBytes = 0;
+            uint32_t translucentSortScans = 0, translucentUploadCopies = 0;
         };
         virtual GpuWork LastGpuWork() const { return {}; }
         // phase: how far past the last real frame this one is shown, in real-frame cycles (index/total when unknown)

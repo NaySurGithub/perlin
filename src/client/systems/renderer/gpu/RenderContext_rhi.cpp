@@ -450,6 +450,9 @@ namespace perlin {
         meshes.SetVertexStride(compact ? gpu::kCompactVertexBytes : static_cast<uint32_t>(sizeof(Vertex)));
         meshes.SetHalfUvPacking(compact && conduit::has(gpu.Caps().format_support(conduit::format::rg16_float),
                                                        conduit::format_use::vertex));
+        const auto api = gpu.Api();
+        meshes.SetHalfPositionPacking(compact && (api == conduit::api::d3d12 || api == conduit::api::vulkan) &&
+            conduit::has(gpu.Caps().format_support(conduit::format::rgba16_float), conduit::format_use::vertex));
     }
 
     bool RenderContext_rhi::ReloadShaders() {
@@ -749,30 +752,24 @@ namespace perlin {
         dc = {};
         dc.pipeline = pipeline;
         const conduit::program_info& info = gpu.ProgramInfo(program);
-        if (info.uniform_bytes) {
-            if (uniformCache.size() <= static_cast<size_t>(program))
-                uniformCache.resize(static_cast<size_t>(program) + 1);
-            UniformCache& cache = uniformCache[static_cast<size_t>(program)];
-            const uint64_t frameId = gpu.FrameNumber();
-            if (cache.valid && cache.frame == frameId && cache.version == uni.Version()) {
-                dc.uniformChunk = cache.chunk;
-                dc.uniformOffset = cache.offset;
-            } else {
-                const gpu::UniformStore::Binder& binder = uni.For(info, program);
-                const gpu::RingSlice slice = gpu.Ring(info.uniform_bytes, 256);
-                if (!slice.data)
-                    return false;
-                uni.Write(binder, slice.data);
-                dc.uniformChunk = slice.chunk;
-                dc.uniformOffset = static_cast<uint32_t>(slice.offset);
-                cache = {uni.Version(), slice.chunk, dc.uniformOffset, frameId, true};
-            }
+        if (uniformCache.size() <= static_cast<size_t>(program))
+            uniformCache.resize(static_cast<size_t>(program) + 1);
+        UniformCache& cache = uniformCache[static_cast<size_t>(program)];
+        const uint64_t frameId = gpu.FrameNumber();
+        const gpu::UniformStore::Binder& binder = uni.For(info, program);
+        const uint64_t revision = uni.Revision(binder);
+        if (cache.valid && cache.frame == frameId && cache.version == revision) {
+            dc.uniformChunk = cache.chunk;
+            dc.uniformOffset = cache.offset;
         } else {
-            const gpu::RingSlice slice = gpu.Ring(256, 256);
+            const gpu::RingSlice slice = gpu.Ring(info.uniform_bytes ? info.uniform_bytes : 256, 256);
             if (!slice.data)
                 return false;
+            if (info.uniform_bytes) uni.Write(binder, slice.data);
+            else std::memset(slice.data, 0, 256);
             dc.uniformChunk = slice.chunk;
             dc.uniformOffset = static_cast<uint32_t>(slice.offset);
+            cache = {revision, slice.chunk, dc.uniformOffset, frameId, true};
         }
         dc.textures = gpu.TextureGroup(bound);
         return true;
@@ -1370,6 +1367,7 @@ namespace perlin {
         ReleaseFrameMeshes();
         BeginSkinFrame();
         uniformCache.assign(uniformCache.size(), {});
+        meshes.ResetTranslucentStats();
         gpuCullFrame = fixedCullFrame = false;
         frameOpen = true;
         frame = params;
@@ -1822,13 +1820,25 @@ namespace perlin {
             gpu.SubmitFrameGraphics(orderedGraphics, copyReady);
         }
         if (gpuCullFrame) terrain.CommitFrame();
+        const auto sortWork = meshes.LastTranslucentStats();
         lastGpuWork = {meshes.VertexBytes(), meshes.IndexBytes(), meshes.PackedVertexBytes(),
                        gpuCullFrame, gpuCullFrame && terrain.Occluding(),
                        gpuCullFrame && terrain.ReusedEarly(), asyncCull,
                        gpu::SafeModeLevel().load() != 0,
                        gpuCullFrame && terrain.LocalIndices(), lateSkyFrame, plan.bloomMasked,
                        gpuCullFrame ? terrain.GetStats().hizDispatches : 0u,
-                       gpuCullFrame && terrain.NearFirst()};
+                       gpuCullFrame && terrain.NearFirst(),
+                       gpuCullFrame ? terrain.RecordCount() : 0u,
+                       gpuCullFrame ? terrain.LiveRecordCount() : 0u,
+                       gpuCullFrame && terrain.GroupedCull() && !terrain.ReusedEarly(),
+                       gpuCullFrame && terrain.CompactOcclusion(),
+                       gpuCullFrame ? terrain.HizBytes() : 0u,
+                       gpuCullFrame ? terrain.GetStats().groupedShadowRows : 0u,
+                       gpuCullFrame ? terrain.GetStats().occlusionProbes : 0u,
+                       meshes.HalfPositionVertexBytes(),
+                       gpuCullFrame && !terrain.ReusedEarly() ? terrain.SharedLayerRecords() : 0u,
+                       gpuCullFrame ? terrain.GetStats().paramUploads : 0u,
+                       sortWork.bytes, sortWork.fullBytes, sortWork.scans, sortWork.copies};
         gpuCullFrame = fixedCullFrame = false;
         gpu.PresentImage();
         modGpu->EndFrame();
@@ -2128,6 +2138,7 @@ namespace perlin {
         gpu.Shutdown();
         initialized = false;
         uniformCache.clear();
+        uni.ForgetBinders();
         bound = {};
         lightmapValid = false;
         atlasTiles = 0;
