@@ -12,22 +12,9 @@ This source is based on the supplied `perlin-main (3).zip`, not an older Perlin 
 - Java pack terrain commands can be uploaded once per frame and reused across passes (including the optional depth prepass); exact per-page submission boundaries and instance counts are retained.
 - Native pipeline-cache files are driver/adapter/shader-pack keyed and validated by Conduit. Content changes of equal byte size are saved; corrupt/stale files are rejected. Native GLES program binaries are enabled when persistent caching is available. Browser binaries are not enabled.
 
-## Optional native paths
+## Automatic native paths
 
-The following are opt-in because their relative speed and driver behavior depend on the device. Set environment variables to `1` before starting Perlin; **unset** them to disable (these flags follow Perlin's existing presence-based convention).
-
-| Environment flag | Behavior |
-| --- | --- |
-| `PERLIN_ASYNC_UPLOADS` | Use a dedicated copy queue when the device advertises dedicated copy and GPU-side waits (Vulkan/DX12). Only explicitly marked never-used GPU vertex/index buffers enter this path. Existing/live/overlapping destinations, unsupported states, and small total batches use the graphics queue. |
-| `PERLIN_PARALLEL_RECORDING` | Implies async uploads. Vulkan can record independent fresh destination groups on persistent Conduit workers. DX12 remains serial for resource state tracking. |
-| `PERLIN_GPU_FIXED_CULL` | Allows the existing `chunk_cull` compute shader to generate fixed-slot indirect terrain commands when compact-count culling cannot be selected. Requires compute and multi-draw support, built-in rendering, and no GPU safe mode. Translucent terrain remains CPU sorted. |
-| `PERLIN_NO_INDIRECT_MERGE` | Disables the additional built-in draw merging. |
-| `PERLIN_NO_PASS_FUSION` | Disables the additional built-in pass fusion. |
-| `PERLIN_NO_PIPELINE_CACHE` | Disables the new persistent cache path. |
-
-The fresh upload scheduler uses a separate mapped transfer allocation per frame slot, and retains at most 64 MiB of that staging storage per slot. It avoids reading write-combined graphics upload memory on the CPU by staging fresh writes in CPU memory. It acquires a graphics command list before submitting copies, signals a fence on the copy queue and submits a GPU-side graphics wait/ownership acquisition. Frame-slot reuse waits for all submitted queues via Conduit. Parallel copy recording touches disjoint destination buffers; the shared staging source is immutable. Validation-enabled devices use the normal upload path. This is not a scheduler for arbitrary texture or live-buffer updates. Graphics acquisition precedes the consuming main graphics submission, so copy work can overlap earlier GPU work, but not arbitrary independent passes within that main submission.
-
-The fixed-slot path has no GPU count readback or compact-count limit; it is an experimental alternate path, not a guarantee that it will outperform the existing CPU or compact paths on all devices. It does not replace existing Hi-Z or GPU shadow culling.
+The previous environment-variable opt-ins for asynchronous uploads, parallel recording and fixed-slot terrain culling have been replaced with automatic runtime capability and workload checks. See [automatic multi-queue rendering](rendering/MULTI_QUEUE.md) for current selection, live transfers, scene scheduling, memory reuse and fallback behavior. Existing diagnostic opt-outs for indirect merging, pass fusion and pipeline caching remain available, but no flag is needed for ordinary operation.
 
 ## Build and verify
 
@@ -45,3 +32,7 @@ If a local preset has no matching build preset, use `cmake --build` with the con
 Tested here: GCC release GPU core/submission test and feature selftest, Clang ASan/UBSan on the Perlin GPU core with the release null library, all nine Conduit CTests. Terrain compilation was syntax-checked with a test-only GLM value-type shim (not shipped). Full native configuration failed because `codeload.github.com` could not be resolved when downloading `mcbe_shaders`. Java pack and frame orchestration changes have not been compiled end-to-end here. No claim of measured FPS improvement or pixel-equivalent native output is made.
 
 For FPS testing, compare the same replay or scene, hardware/backend, render distance, shader pack, settings and frame cap, after warmup. Measure median and low-percentile frame times and compare screenshots; test the opt-in paths independently before enabling them together. Parallel scene command recording and fully asynchronous live-buffer/texture scheduling remain future integration work; existing parallel mesh generation is retained.
+
+## Live transfer follow-up
+
+The frame-start live-buffer and sampled-texture scheduler, default texture-region batching, and staging-memory reclamation are described in [LIVE_TRANSFER_OPTIMIZATION.md](LIVE_TRANSFER_OPTIMIZATION.md). This supersedes the earlier statement that all live-buffer/texture transfers are outstanding; arbitrary resource types and full multi-queue render-graph scheduling remain outside the supported path.

@@ -107,26 +107,33 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::EnsureEntityShadowMap() {
-        if (shadow.entityColor)
-            return true;
         if (shadow.entityFailed)
             return false;
         const uint32_t s = static_cast<uint32_t>(shadow.size);
-        shadow.entityColor =
-            MakeShadowTarget(gpu, s, conduit::format::r32_float, kSampledTarget, "mob shadow map");
-        shadow.entityDepth = MakeShadowTarget(gpu, s, conduit::format::d32_float, conduit::texture_usage::depth_target,
-                                              "mob shadow depth");
-        if (!shadow.entityColor || !shadow.entityDepth) {
-            for (conduit::texture_handle* t : {&shadow.entityColor, &shadow.entityDepth})
-                if (*t) {
-                    gpu.DestroyTexture(*t);
-                    *t = {};
-                }
-            shadow.entityFailed = true;
-            Log("shadows", "could not create the mob shadow map; mobs and players cast no shadows");
-            return false;
+        if (!shadow.entityColor) {
+            shadow.entityColor = MakeShadowTarget(gpu, s, conduit::format::r32_float, kSampledTarget, "mob shadow map");
+            if (!shadow.entityColor) {
+                shadow.entityFailed = true;
+                Log("shadows", "could not create the mob shadow map; mobs and players cast no shadows");
+                return false;
+            }
         }
-        return true;
+        // A completed terrain map only needs its sampled color (and tint).
+        // Its depth attachment is scratch until the next clear. A partially
+        // built terrain map, however, must preserve depth across slices.
+        if (!shadow.building) {
+            if (shadow.entityDepth && ++shadow.entityDepthIdle >= 120) {
+                gpu.DestroyTexture(shadow.entityDepth);
+                shadow.entityDepth = {};
+                shadow.entityDepthIdle = 0;
+            }
+            return bool(shadow.buildDepth);
+        }
+        shadow.entityDepthIdle = 0;
+        if (!shadow.entityDepth)
+            shadow.entityDepth = MakeShadowTarget(gpu, s, conduit::format::d32_float,
+                                                  conduit::texture_usage::depth_target, "mob shadow depth");
+        return bool(shadow.entityDepth);
     }
 
     void RenderContext_rhi::BindShadowSampling() {
@@ -335,6 +342,7 @@ namespace perlin {
         build.target.colorFormat = conduit::format::r32_float;
         build.views = {View::ShadowBuild};
         build.clearColor = build.clearDepth = firstSlice;
+        build.reuseDepth = true;
         std::memcpy(build.clear, one, sizeof(one));
         shadowStages.push_back(build);
         if (shadow.tintEnabled) {
@@ -403,7 +411,8 @@ namespace perlin {
         std::memcpy(shadow.infoE, matrices.info, sizeof(shadow.infoE));
         Stage ents;
         ents.target.color = shadow.entityColor;
-        ents.target.depth = shadow.entityDepth;
+        ents.target.depth = shadow.building ? shadow.entityDepth : shadow.buildDepth;
+        ents.reuseDepth = !shadow.building;
         ents.target.w = ents.target.h = static_cast<uint32_t>(shadow.size);
         ents.target.colorFormat = conduit::format::r32_float;
         ents.views = {View::ShadowEntity};

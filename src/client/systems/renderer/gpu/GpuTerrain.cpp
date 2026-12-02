@@ -92,6 +92,7 @@ namespace perlin::gpu {
             b.usage = usage;
             b.memory = conduit::memory_class::gpu_only;
             b.stride = stride;
+            b.cross_queue = g.Settings().asyncTerrainCompute;
             b.name = name;
             return g.Dev().create_buffer(b);
         }
@@ -217,6 +218,7 @@ namespace perlin::gpu {
             bd.size = 512;
             bd.usage = conduit::buffer_usage::uniform;
             bd.memory = conduit::memory_class::upload;
+            bd.cross_queue = g.Settings().asyncTerrainCompute;
             bd.name = "terrain cull params";
             const conduit::buffer_handle b = dev.create_buffer(bd);
             uint8_t* map = b ? dev.map(b) : nullptr;
@@ -815,6 +817,20 @@ namespace perlin::gpu {
         return prepared;
     }
 
+    bool GpuTerrain::TryRecordEarlyAsync() {
+        if (!prepared || graphPipeline || frameSlot >= paramBuffers.size()) return false;
+        // Include every storage resource bound to the cull shader, even those
+        // only used by the later occlusion or shadow phases. The frame chain
+        // orders early compute after the previous graphics/late cull and before
+        // the current indirect consumers. Never duplicate visibility history.
+        const std::array resources{recordBuffer, bucketBuffer, caveBuffer, visibility,
+            commandsEarly, commandsLate, counts, hiz, paramBuffers[frameSlot], chunkTable, commandsShadow};
+        auto* list = gpu->AcquireTerrainCompute(resources, highWater);
+        if (!list) return false;
+        RecordEarly(*list);
+        return gpu->SubmitTerrainCompute(*list);
+    }
+
     void GpuTerrain::RecordEarly(conduit::command_list& list) {
         if (!prepared)
             return;
@@ -904,8 +920,15 @@ namespace perlin::gpu {
         }
         const conduit::buffer_barrier toWrite[] = {
             {counts, conduit::state::indirect_argument, conduit::state::shader_write},
+            {commandsEarly, conduit::state::indirect_argument, conduit::state::shader_write},
+            {commandsShadow, conduit::state::indirect_argument, conduit::state::shader_write},
         };
-        list.barrier({}, toWrite);
+        // The same shader binds all output UAVs, even when late mode selects
+        // only commandsLate. Keep DX12's descriptor states valid; restore the
+        // early/shadow streams after the dispatch for subsequent consumers.
+        const bool dx12 = gpu->Api() == conduit::api::d3d12;
+        list.barrier({}, std::span(toWrite, dx12 ? 3u : 1u));
+        list.uav_barrier(visibility);
         list.set_pipeline(cullPipeline);
         list.set_bind_group(0, groups[frameSlot]);
         const CullPush push{2u, bucketCount, built ? 1u : 0u, chunkRows};
@@ -914,8 +937,10 @@ namespace perlin::gpu {
         const conduit::buffer_barrier toDraw[] = {
             {counts, conduit::state::shader_write, conduit::state::indirect_argument},
             {commandsLate, conduit::state::shader_write, conduit::state::indirect_argument},
+            {commandsEarly, conduit::state::shader_write, conduit::state::indirect_argument},
+            {commandsShadow, conduit::state::shader_write, conduit::state::indirect_argument},
         };
-        list.barrier({}, toDraw);
+        list.barrier({}, std::span(toDraw, dx12 ? 4u : 2u));
         list.end_debug_label();
     }
 

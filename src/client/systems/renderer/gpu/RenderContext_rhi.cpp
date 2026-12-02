@@ -1,6 +1,7 @@
 #include <thread>
 #include <chrono>
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
+#include "client/systems/renderer/gpu/SafeMode.hpp"
 #include "util/GraphicsDebugger.hpp"
 
 #include "client/systems/config/Options.hpp"
@@ -197,6 +198,13 @@ namespace perlin {
         constexpr bool kWindows = false;
 #endif
         const char* debugger = gfxdebug::Attached();
+        // Read the same persisted safety state before creating native queues;
+        // GpuFeatures::Init runs after device creation.
+        if (const char* reset = PERLIN_ENV("PERLIN_GPU_RESET"); !reset || !*reset || std::strcmp(reset, "0") == 0) {
+            int hangs = 0;
+            std::ifstream(paths::DataDir() + "/gpu-hang.txt") >> hangs;
+            if (hangs > 0) gpu::SafeModeLevel().store(hangs);
+        }
         const bool chosenByUser = user.api != conduit::api::none;
         if (debugger && kWindows && !chosenByUser && !strict) {
             user.api = conduit::api::d3d12;
@@ -278,7 +286,11 @@ namespace perlin {
             s.hdr = selected.hdr;
             s.asyncPipelines = selected.async_pipelines;
             s.pipelineThreads = selected.pipeline_threads;
-            s.allowAsyncCompute = selected.async_compute;
+            // Native capabilities and workload size are checked by Gpu and the schedulers.
+            // Keep safe-mode/debugger behavior conservative, but no user opt-in is required.
+            const bool advancedQueues = !debugger && !s.validation && gpu::SafeModeLevel().load() == 0 &&
+                (api == conduit::api::vulkan || api == conduit::api::d3d12);
+            s.allowAsyncCompute = advancedQueues;
             s.ringChunkBytes = std::clamp<uint64_t>(selected.upload_ring_bytes / s.framesInFlight,
                                                    1ull << 20, 8ull << 20);
             s.terrainPageBytes = TerrainPageBytes(system.memory_bytes, system.logical_cores,
@@ -287,10 +299,11 @@ namespace perlin {
             if (!debugger && !PERLIN_ENV("PERLIN_NO_PIPELINE_CACHE"))
                 s.pipelineCachePath = paths::DataDir() + "/cache/pipelines_v2_" + std::string(conduit::api_id(api)) + "_" +
                                       std::to_string(adapter) + ".bin";
-            // Copy queues and threaded recording are hardware-sensitive; opt in until tested on native drivers.
-            s.asyncFreshUploads = PERLIN_ENV("PERLIN_ASYNC_UPLOADS") != nullptr;
-            s.parallelUploads = PERLIN_ENV("PERLIN_PARALLEL_RECORDING") != nullptr;
-            s.asyncFreshUploads |= s.parallelUploads;
+            s.asyncFreshUploads = advancedQueues;
+            s.asyncLiveUploads = advancedQueues;
+            s.parallelUploads = advancedQueues && system.logical_cores >= 6;
+            s.parallelSceneRecording = s.parallelUploads && api == conduit::api::vulkan;
+            s.asyncTerrainCompute = advancedQueues;
             settings = s;
             if (gpu.Init(s, pack, &error)) {
                 settings = gpu.Settings();
@@ -304,6 +317,10 @@ namespace perlin {
                 Log("gpu", "host {} cores ({} performance), frames in flight {}, ring chunk {} MiB, async pipelines {}",
                     system.logical_cores, system.performance_cores, s.framesInFlight, s.ringChunkBytes >> 20,
                     s.asyncPipelines);
+                Log("gpu", "upload scheduling: fresh async {}, live async {}, parallel recording {}",
+                    settings.asyncFreshUploads, settings.asyncLiveUploads, settings.parallelUploads);
+                Log("gpu", "asynchronous terrain compute {}; independent copy and compute queues {}; parallel scene recording {}",
+                    settings.asyncTerrainCompute, gpu.Caps().features.independent_copy_compute, settings.parallelSceneRecording);
                 break;
             }
             Log("render", "{} could not start: {}", conduit::api_name(api), error);
@@ -461,7 +478,10 @@ namespace perlin {
                 Log("render", "terrain culls on the cpu: the device lacks multi draw indirect with a gpu count");
             }
         }
-        if (PERLIN_ENV("PERLIN_GPU_FIXED_CULL") && !PERLIN_ENV("PERLIN_NO_GPU_CULL") && !fixedCull.Ready()) {
+        // Prefer compact-count terrain. Only allocate the fixed-slot fallback when
+        // counted terrain is unavailable; do not pay for both buffers on every GPU.
+        if (!terrain.Ready() && !PERLIN_ENV("PERLIN_NO_GPU_CULL") && !fixedCull.Ready() &&
+            gpu::SafeModeLevel().load() == 0 && gpu.Caps().adapter.type != conduit::adapter_type::cpu) {
             if (!fixedCull.Init(gpu)) fixedCull.Shutdown();
             else Log("render", "fixed-slot GPU terrain culling available");
         }
@@ -1451,7 +1471,8 @@ namespace perlin {
         // An acquired image must be consumed/presented even if its size changed after pass planning.
         // A clear-only pass uses no old depth attachments, pipelines, viewports or post targets.
         gpu.SetState(image.texture, conduit::state::undefined);
-        gpu.Flush(list);
+        conduit::fence_op copyReady{};
+        gpu.FlushAtFrameStart(list, &copyReady);
         gpu.Transition(list, image.texture, conduit::state::color_target);
         conduit::rendering_desc rd{};
         rd.color_count = 1;
@@ -1464,7 +1485,7 @@ namespace perlin {
         list.end_rendering();
         gpu.Transition(list, image.texture, offscreen ? conduit::state::copy_src : conduit::state::present);
         gpu.FlushRings();
-        gpu.Dev().submit(conduit::queue_type::graphics, &list);
+        gpu.SubmitFrameGraphics(list, copyReady);
         gpu.PresentImage();
         InvalidatePresentedHistory();
     }
@@ -1508,7 +1529,14 @@ namespace perlin {
         if (!modGpu->Active())
             modGpu->Start(rendererName);
         modGpu->BeginFrame(gpu.TargetWidth(), gpu.TargetHeight());
-        gpu.Flush(*list);
+        // Launch terrain compute before the frame upload flush, but only if its
+        // inputs are stable. Transfer work on unrelated mesh/texture resources
+        // and CPU command recording can then overlap it. Native profiling keeps
+        // all cull work on graphics so timing boundaries retain their meaning.
+        const bool asyncCull = !features.TimingActive() && !PERLIN_ENV("PERLIN_PROFILE") && !PERLIN_ENV("PERLIN_PROFILE_VIEWS") &&
+            (gpuCullFrame ? terrain.TryRecordEarlyAsync() : fixedCullFrame && fixedCull.TryRecordAsync());
+        conduit::fence_op copyReady{};
+        gpu.FlushAtFrameStart(*list, &copyReady);
         RecordSkins(*list);
         gpu::ModGpu::Screen modScreen;
         modScreen.color = image.texture;
@@ -1516,10 +1544,12 @@ namespace perlin {
         modScreen.height = gpu.TargetHeight();
         modScreen.format = gpu.TargetFormat();
         modGpu->Record(*list, gpu::ModStage::Pre, &modScreen);
-        if (gpuCullFrame)
-            terrain.RecordEarly(*list);
-        else if (fixedCullFrame)
-            fixedCull.Record(*list);
+        if (!asyncCull) {
+            if (gpuCullFrame)
+                terrain.RecordEarly(*list);
+            else if (fixedCullFrame)
+                fixedCull.Record(*list);
+        }
         {
             const bool noBatch = !features.On(gpu::GpuFeatures::GpuUi);
             const bool noCull = !features.On(gpu::GpuFeatures::EntityCull);
@@ -1654,15 +1684,89 @@ namespace perlin {
                 return "copy";
             return s.views.empty() ? "pass" : ViewName(s.views.front());
         };
-        for (const Stage& stage : shadowStages) {
-            features.Mark(*list, stageLabel(stage));
-            RunStage(*list, stage);
+        std::vector<conduit::command_list*> orderedGraphics;
+        if (!RecordParallelStages(shadowStages, list, orderedGraphics)) {
+            for (const Stage& stage : shadowStages) {
+                features.Mark(*list, stageLabel(stage));
+                RunStage(*list, stage);
+            }
+        }
+        // The first graphics consumer of terrain commands is either a GPU
+        // caster shadow pass or the world pass. CPU caster/entity shadows do
+        // not read those buffers. Submit this independent prefix without
+        // waiting on cull results, then join at the world submission.
+        size_t shadowDraws = 0;
+        bool shadowNeedsCull = false;
+        for (const auto& stage : shadowStages) {
+            for (View v : stage.views) {
+                shadowNeedsCull |= v == View::ShadowBuild && shadow.gpuCasters && gpuCullFrame;
+                for (const auto& draw : views[static_cast<size_t>(v)].draws)
+                    shadowDraws += std::max(1u, draw.indirectDraws);
+            }
+        }
+        if (asyncCull && !shadowNeedsCull && shadowDraws >= 64 && !PackRunning()) {
+            if (auto* next = dev.acquire_command_list(conduit::queue_type::graphics)) {
+                orderedGraphics.push_back(list);
+                if (gpu.SubmitIndependentGraphics(orderedGraphics, copyReady)) {
+                    orderedGraphics.clear();
+                    copyReady = {};
+                    list = next;
+                } else orderedGraphics.pop_back();
+            }
         }
         fgen.valid = false;
         bool hudlessTaken = false;
         bool underHudDone = false;
         conduit::texture_handle passDepth;
-        for (const Stage& stage : stages) {
+        // Built-in post passes read image attachments, not terrain storage or
+        // indirect commands. Release terrain after its last world/occlusion
+        // consumer, so next-frame compute can overlap the graphics-only tail.
+        // Avoid an additional native submit for short tails, shader packs,
+        // generated frames, or profiling. Use the conservative Vulkan path.
+        size_t releaseAt = stages.size();
+        if (asyncCull && gpu.Settings().api == conduit::api::vulkan && !generate &&
+            !PackRunning() && !javaActive && !packActive && (plan.bloom || plan.temporal || plan.blur)) {
+            size_t lastScene = 0;
+            bool haveScene = false;
+            for (size_t i = 0; i < stages.size(); ++i) {
+                const auto& pass = stages[i];
+                if (pass.kind == Stage::Kind::Occlusion || std::ranges::any_of(pass.views, [](View v) {
+                    return v == View::World || v == View::WorldLate || v == View::Entity || v == View::Late ||
+                           v == View::ShadowBuild || v == View::ShadowGlass || v == View::ShadowEntity;
+                })) { lastScene = i; haveScene = true; }
+            }
+            if (haveScene && stages.size() - lastScene >= 4) releaseAt = lastScene + 1;
+        }
+        for (size_t stageIndex = 0; stageIndex < stages.size(); ++stageIndex) {
+            if (stageIndex == releaseAt) {
+                if (auto* next = dev.acquire_command_list(conduit::queue_type::graphics)) {
+                    orderedGraphics.push_back(list);
+                    if (gpu.SubmitTerrainReleaseGraphics(orderedGraphics, copyReady)) {
+                        orderedGraphics.clear();
+                        copyReady = {};
+                        list = next;
+                    } else orderedGraphics.pop_back();
+                }
+            }
+            const Stage& stage = stages[stageIndex];
+            // Parallelize contiguous ordinary passes only. Stop at every
+            // resource-copy/occlusion/HUD hook boundary; GPU order stays exact.
+            if (gpu.Settings().parallelSceneRecording && stage.kind == Stage::Kind::Pass) {
+                size_t end = stageIndex;
+                while (end < stages.size() && end - stageIndex < 16 &&
+                       (stageIndex >= releaseAt || end < releaseAt)) {
+                    const auto& candidate = stages[end];
+                    if (candidate.kind != Stage::Kind::Pass || std::ranges::any_of(candidate.views,
+                        [](View v) { return v == View::Hand || v == View::Gui; })) break;
+                    ++end;
+                }
+                if (end > stageIndex + 1 && RecordParallelStages(std::span<const Stage>(stages).subspan(stageIndex, end - stageIndex),
+                                                                list, orderedGraphics)) {
+                    passDepth = stages[end - 1].target.depth;
+                    stageIndex = end - 1;
+                    continue;
+                }
+            }
             if (stage.kind == Stage::Kind::Occlusion) {
                 features.Mark(*list, "occlusion");
                 terrain.RecordLate(*list, passDepth);
@@ -1696,7 +1800,11 @@ namespace perlin {
         gpu.Transition(*list, image.texture, offscreen ? conduit::state::copy_src : conduit::state::present);
         gpuCullFrame = fixedCullFrame = false;
         gpu.FlushRings();
-        dev.submit(conduit::queue_type::graphics, list);
+        if (orderedGraphics.empty()) gpu.SubmitFrameGraphics(*list, copyReady);
+        else {
+            orderedGraphics.push_back(list);
+            gpu.SubmitFrameGraphics(orderedGraphics, copyReady);
+        }
         gpu.PresentImage();
         modGpu->EndFrame();
     }

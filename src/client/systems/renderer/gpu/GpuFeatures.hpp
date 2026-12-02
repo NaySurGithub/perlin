@@ -43,6 +43,7 @@ namespace perlin::gpu {
         void Release(conduit::device& dev);
         void TimeEveryFrame(bool on) { everyFrame = on; }
         double LastGpuMs() const { return lastGpuMs; }
+        bool TimingActive() const { return frameTimed; }
 
     private:
         void ApplyEnvironment();

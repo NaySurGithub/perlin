@@ -1,5 +1,6 @@
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 #include "client/systems/renderer/gpu/PostEffects.hpp"
+#include "client/systems/renderer/gpu/SubmissionPlanning.hpp"
 
 #include "client/systems/resources/ShaderPack.hpp"
 #include "util/Env.hpp"
@@ -273,38 +274,35 @@ namespace perlin {
         return true;
     }
 
-    bool RenderContext_rhi::EnsureUpscaleTargets() {
-        if (post.up[0] && post.upW == static_cast<uint32_t>(width) &&
-            post.upH == static_cast<uint32_t>(height))
-            return true;
-        for (conduit::texture_handle& t : post.up)
-            if (t) {
-                gpu.Dev().wait_idle();
-                gpu.DestroyTexture(t);
-                t = {};
+    bool RenderContext_rhi::EnsureUpscaleTargets(uint32_t required) {
+        if (!required || required > 3) return false;
+        const uint32_t w = static_cast<uint32_t>(width), h = static_cast<uint32_t>(height);
+        if (post.upW != w || post.upH != h) {
+            if (post.up[0] || post.up[1] || post.up[2]) gpu.Dev().wait_idle();
+            for (auto& t : post.up) {
+                if (t) {
+                    std::erase(postTextures, t);
+                    gpu.DestroyTexture(t);
+                    t = {};
+                }
             }
-        postTextures.erase(std::remove_if(postTextures.begin(), postTextures.end(),
-                                          [&](conduit::texture_handle t) {
-                                              return t == post.up[0] || t == post.up[1] || t == post.up[2];
-                                          }),
-                           postTextures.end());
-        for (auto& i : post.up) {
-            i = MakeTarget(gpu, static_cast<uint32_t>(width), static_cast<uint32_t>(height), kPostColor,
-                           kColorRt, "upscaled");
-            if (!i) {
-                for (conduit::texture_handle& t : post.up)
-                    if (t) {
-                        gpu.DestroyTexture(t);
-                        t = {};
-                    }
+            post.upHistoryValid = false;
+            post.upW = w;
+            post.upH = h;
+        }
+        // Spatial scaling needs just one image; sharpening needs a second.
+        // Temporal scaling needs two history images, plus optional sharpening.
+        // Keep existing compatible targets warm until a resize or post reset.
+        for (uint32_t i = 0; i < required; ++i) {
+            if (post.up[i]) continue;
+            post.up[i] = MakeTarget(gpu, w, h, kPostColor, kColorRt, "upscaled");
+            if (!post.up[i]) {
+                post.upHistoryValid = false;
                 Log("render", "could not create the upscaler targets; using plain bilinear");
                 return false;
             }
-            postTextures.push_back(i);
+            postTextures.push_back(post.up[i]);
         }
-        post.upW = static_cast<uint32_t>(width);
-        post.upH = static_cast<uint32_t>(height);
-        post.upHistoryValid = false;
         return true;
     }
 
@@ -537,7 +535,9 @@ namespace perlin {
     void RenderContext_rhi::PlanUpscaleStages(const FrameParams& params, bool noUpscale, conduit::format colorFormat) {
         const bool spatial = !plan.temporal && plan.scaled && params.upscaler != 0 && !noUpscale &&
                              ProgramIndex(Program::Upscale) >= 0;
-        if (!((plan.temporal || spatial) && EnsureUpscaleTargets())) {
+        const bool sharpen = params.upscaleSharpness > 0.001f && ProgramIndex(Program::Upscale) >= 0;
+        const uint32_t required = (plan.temporal ? 2u : 1u) + unsigned(sharpen);
+        if (!((plan.temporal || spatial) && EnsureUpscaleTargets(required))) {
             plan.temporal = false;
             return;
         }
@@ -709,7 +709,7 @@ namespace perlin {
             postTextures.push_back(post.packLow);
         }
         const bool sharpen = params.upscaleSharpness > 0.001f;
-        if (sharpen && !EnsureUpscaleTargets())
+        if (sharpen && !EnsureUpscaleTargets(1))
             return false;
         plan.packUpscale = true;
         plan.packSharpen = sharpen;
@@ -1171,7 +1171,15 @@ namespace perlin {
     }
 
     void RenderContext_rhi::ReadyForSampling(conduit::command_list& list, const Target& target) {
+        Stage stage;
+        stage.target = target;
         static thread_local std::vector<gpu::Gpu::TextureTransition> transitions;
+        CollectStageTransitions(stage, transitions);
+        gpu.TransitionBatch(list, transitions);
+    }
+
+    void RenderContext_rhi::CollectStageTransitions(const Stage& stage, std::vector<gpu::Gpu::TextureTransition>& transitions) {
+        const auto& target = stage.target;
         transitions.clear();
         const auto ready = [&](conduit::texture_handle t) {
             if (t && t != target.color && t != target.color1 && t != target.color2 && t != target.depth &&
@@ -1188,8 +1196,7 @@ namespace perlin {
         transitions.push_back({target.color, conduit::state::color_target});
         transitions.push_back({target.color1, conduit::state::color_target});
         transitions.push_back({target.color2, conduit::state::color_target});
-        transitions.push_back({target.depth, conduit::state::depth_write});
-        gpu.TransitionBatch(list, transitions);
+        transitions.push_back({target.depth, conduit::state::depth_write, stage.reuseDepth});
     }
 
     conduit::rendering_desc RenderContext_rhi::StageDesc(const Stage& stage) {
@@ -1225,7 +1232,7 @@ namespace perlin {
 
     void RenderContext_rhi::FuseStages(std::vector<Stage>& passes) {
         const auto eligible = [&](const Stage& s) {
-            if (s.kind != Stage::Kind::Pass || s.views.empty()) return false;
+            if (s.kind != Stage::Kind::Pass || s.views.empty() || s.reuseDepth) return false;
             // Never move draws across HUD capture, mod hooks, copies or occlusion.
             if (std::ranges::any_of(s.views, [](View v) { return v == View::Hand || v == View::Gui; })) return false;
             return s.clearColor || s.clearDepth || std::ranges::any_of(s.views, [&](View v) {
@@ -1274,8 +1281,13 @@ namespace perlin {
             if (s++ % 60 == 0)
                 std::fprintf(stderr, "[javadbg] screen stage draws=%zu\n", draws);
         }
-        const Target& target = stage.target;
-        ReadyForSampling(list, target);
+        static thread_local std::vector<gpu::Gpu::TextureTransition> transitions;
+        CollectStageTransitions(stage, transitions);
+        gpu.TransitionBatch(list, transitions);
+        RecordStageDraws(list, stage);
+    }
+
+    void RenderContext_rhi::RecordStageDraws(conduit::command_list& list, const Stage& stage) {
         const auto rd = StageDesc(stage);
         list.begin_rendering(rd);
         static const bool viewMarks = std::getenv("PERLIN_PROFILE_VIEWS") != nullptr;
@@ -1293,5 +1305,73 @@ namespace perlin {
             Replay(list, vd.draws);
         }
         list.end_rendering();
+    }
+
+    bool RenderContext_rhi::RecordParallelStages(std::span<const Stage> passes, conduit::command_list*& list,
+                                                 std::vector<conduit::command_list*>& ordered) {
+        // Keep the graphics queue order unchanged. Only CPU recording is
+        // concurrent. Never record mod hooks, occlusion, capture or shader-pack
+        // callbacks on workers, and never let workers allocate uniform slices.
+        if (!gpu.Settings().parallelSceneRecording || passes.size() < 2 || passes.size() > 16 ||
+            features.TimingActive() || PERLIN_ENV("PERLIN_PROFILE") || PERLIN_ENV("PERLIN_PROFILE_VIEWS") || PackRunning() ||
+            CountedIndirect() || gpu.Dev().stats().pipelines_pending) return false;
+        struct PlannedPass {
+            const Stage* stage = nullptr;
+            std::vector<conduit::texture_barrier> barriers;
+            size_t first = 0, end = 0;
+        };
+        static thread_local std::array<PlannedPass, 16> plan;
+        size_t count = 0, draws = 0;
+        for (const auto& pass : passes) {
+            if (pass.kind != Stage::Kind::Pass ||
+                std::ranges::any_of(pass.views, [](View v) { return v == View::Hand || v == View::Gui; })) return false;
+            size_t n = 0;
+            for (View v : pass.views) n += views[static_cast<size_t>(v)].draws.size();
+            if (!n && !pass.clearColor && !pass.clearDepth) continue;
+            auto& work = plan[count++];
+            work.stage = &pass;
+            work.first = draws;
+            draws += std::max<size_t>(1, n);
+            work.end = draws;
+        }
+        // Driver/list setup overhead outweighs parallel recording for tiny scenes.
+        if (count < 2 || draws < 512) return false;
+        auto* continuation = gpu.Dev().acquire_command_list(conduit::queue_type::graphics);
+        if (!continuation) return false;
+        // Plan the texture state machine in original pass order on the render
+        // thread, before any worker starts. Recording failure can replay these
+        // same barrier lists serially without rolling the state machine back.
+        static thread_local std::vector<gpu::Gpu::TextureTransition> transitions;
+        for (size_t i = 0; i < count; ++i) {
+            CollectStageTransitions(*plan[i].stage, transitions);
+            gpu.PlanTransitions(transitions, plan[i].barriers);
+        }
+        struct Task { RenderContext_rhi* self; std::span<const PlannedPass> passes; };
+        const auto record = [](conduit::command_list& cmd, void* ptr) noexcept {
+            auto& task = *static_cast<Task*>(ptr);
+            for (const auto& pass : task.passes) {
+                cmd.barrier(pass.barriers, {});
+                task.self->RecordStageDraws(cmd, *pass.stage);
+            }
+        };
+        std::array<gpu::submission::WorkRange, 4> ranges{};
+        std::array<Task, 4> tasks{};
+        std::array<conduit::recording_job, 4> jobs{};
+        const auto work = std::span<const PlannedPass>(plan).first(count);
+        const size_t jobsCount = gpu::submission::PartitionGroups(work, ranges);
+        for (size_t i = 0; i < jobsCount; ++i) {
+            tasks[i] = {this, work.subspan(ranges[i].first, ranges[i].end - ranges[i].first)};
+            jobs[i] = {record, &tasks[i]};
+        }
+        const auto lists = gpu.RecordGraphicsJobs(std::span(jobs).first(jobsCount));
+        if (lists.size() != jobsCount || std::ranges::any_of(lists, [](auto* cmd) { return !cmd; })) {
+            Task task{this, work};
+            record(*list, &task);
+            return true;
+        }
+        ordered.push_back(list);
+        ordered.insert(ordered.end(), lists.begin(), lists.end());
+        list = continuation;
+        return true;
     }
 }

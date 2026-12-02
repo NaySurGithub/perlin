@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include <algorithm>
 #include <conduit/device.hpp>
 #include <conduit/shader_library.hpp>
 #include <conduit/submission.hpp>
@@ -156,8 +157,11 @@ namespace perlin::gpu {
         conduit::vendor_hooks hooks;
         std::span<const uint8_t> pipelineCache;
         std::string pipelineCachePath;
-        bool asyncFreshUploads = false;
-        bool parallelUploads = false;
+        bool asyncFreshUploads = true;
+        bool asyncLiveUploads = true;
+        bool parallelUploads = true;
+        bool parallelSceneRecording = true;
+        bool asyncTerrainCompute = true;
     };
 
     class Gpu {
@@ -258,7 +262,9 @@ namespace perlin::gpu {
             conduit::texture_handle texture;
             uint32_t mip = 0, layer = 0, x = 0, y = 0, width = 0, height = 0;
             uint64_t source = 0;
-            uint32_t rowBytes = 0;
+            uint32_t rowBytes = 0, blockRows = 0;
+            conduit::buffer_handle staged{};
+            uint64_t ByteSize() const { return uint64_t{rowBytes} * blockRows; }
         };
 
         void WriteTexture(conduit::texture_handle texture, uint32_t layer, uint32_t x, uint32_t y,
@@ -268,16 +274,40 @@ namespace perlin::gpu {
         conduit::texture_handle CreateSampled(conduit::texture_desc desc);
         void DestroyTexture(conduit::texture_handle texture);
         void Flush(conduit::command_list& list);
+        // Call only before recording any resource use for the current graphics submission.
+        // Previous graphics submissions can still be in flight; GPU fences synchronize them.
+        // If completion is supplied, record ownership acquisition in this list
+        // and return its copy-queue wait. Submit this list with SubmitFrameGraphics.
+        // Otherwise submit the separate acquisition list as before.
+        void FlushAtFrameStart(conduit::command_list& list, conduit::fence_op* completion = nullptr);
+        // Stable, concurrent-sharing terrain buffers may be processed on a compute
+        // queue while unrelated transfers and CPU recording proceed. The next
+        // frame graphics submission waits on both independent timelines.
+        conduit::command_list* AcquireTerrainCompute(std::span<const conduit::buffer_handle> resources,
+                                                     uint32_t workItems);
+        bool SubmitTerrainCompute(conduit::command_list& list);
+        void SubmitFrameGraphics(conduit::command_list& list, conduit::fence_op copy = {});
+        void SubmitFrameGraphics(std::span<conduit::command_list* const> lists, conduit::fence_op copy = {});
+        // Independent prefix must not consume terrain compute outputs. This
+        // submission leaves the compute dependency pending for the later join.
+        bool SubmitIndependentGraphics(std::span<conduit::command_list* const> lists, conduit::fence_op copy = {});
+        // All shared terrain buffer consumers must precede this boundary.
+        bool SubmitTerrainReleaseGraphics(std::span<conduit::command_list* const> lists, conduit::fence_op copy = {});
+        std::span<conduit::command_list* const> RecordGraphicsJobs(std::span<const conduit::recording_job> jobs);
+        void FlushRingWrites();
 
         void FlushRings();
         bool HasPendingWrites() const { return !bufferWrites.empty() || !imageWrites.empty(); }
 
         conduit::state StateOf(conduit::texture_handle texture) const;
         void Transition(conduit::command_list& list, conduit::texture_handle texture, conduit::state to);
-        struct TextureTransition { conduit::texture_handle texture; conduit::state to; };
+        struct TextureTransition { conduit::texture_handle texture; conduit::state to; bool force = false; };
         // Coalesce distinct resources into a single backend barrier call. Repeated
         // conflicting transitions are split so the original ordering is preserved.
         void TransitionBatch(conduit::command_list& list, std::span<const TextureTransition> transitions);
+        // Plan a non-conflicting batch on the submission thread. Workers only
+        // record the returned barriers; no access to the mutable texture map.
+        void PlanTransitions(std::span<const TextureTransition> transitions, std::vector<conduit::texture_barrier>& barriers);
         void SetState(conduit::texture_handle texture, conduit::state state);
 
         uint64_t FrameNumber() const { return device->frame_number(); }
@@ -299,6 +329,7 @@ namespace perlin::gpu {
             uint64_t used = 0;
             uint32_t idle = 0;
             bool indexOnly = false;
+            bool sealed = false;
         };
         struct BufferWrite {
             conduit::buffer_handle buffer;
@@ -344,19 +375,31 @@ namespace perlin::gpu {
             RawByte() {}
         };
         std::vector<RawByte> pendingBytes;
+        uint64_t pendingPeak = 0;
+        uint32_t pendingLowFrames = 0;
+        void ReclaimUploadMemory();
+        void TrackPendingPeak() { pendingPeak = std::max<uint64_t>(pendingPeak, pendingBytes.size()); }
         bool frameOpen = false;
+        bool liveUploadWindow = false;
         std::vector<BufferWrite> bufferWrites;
         std::unordered_set<uint32_t> freshBuffers;
         struct TransferSlot {
             conduit::buffer_handle buffer;
             uint8_t* data = nullptr;
             uint64_t size = 0, used = 0;
+            uint32_t lowCycles = 0;
         };
         std::vector<TransferSlot> transferSlots;
-        conduit::fence_handle transferFence;
-        uint64_t transferValue = 0;
+        // Copy completion and graphics release have independent producers.
+        conduit::fence_handle transferFence, transferReleaseFence;
+        uint64_t transferValue = 0, transferReleaseValue = 0;
         std::unique_ptr<conduit::parallel_recorder> uploadRecorder;
-        void FlushFreshUploads(conduit::command_list& list);
+        conduit::frame_compute_chain computeChain;
+        conduit::command_list* deferredTerrainCompute = nullptr;
+        void SubmitDeferredTerrainCompute();
+        void FlushImpl(conduit::command_list& list, conduit::fence_op* completion);
+        void FlushFreshUploads(conduit::command_list& list, conduit::fence_op* completion);
+        void FlushLiveUploads(conduit::command_list& list, conduit::fence_op* completion);
         std::string pipelineCacheKey;
         uint64_t savedCacheDigest = 0;
         size_t savedCacheSize = 0;

@@ -23,6 +23,7 @@ namespace perlin::gpu {
 
         bool Prepare(const ChunkMeshStore& meshes, const Frustum& frustum, float camX, float camZ, int cullRadius, bool caveCulling);
         void Record(conduit::command_list& list);
+        bool TryRecordAsync();
         const std::vector<Bucket>& Buckets(RenderLayer layer) const;
         conduit::buffer_handle Commands() const { return commands; }
         static bool Handles(RenderLayer layer);

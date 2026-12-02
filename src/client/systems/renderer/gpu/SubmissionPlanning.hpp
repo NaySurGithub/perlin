@@ -24,6 +24,35 @@ namespace perlin::gpu::submission {
         return source < prev->end ? static_cast<size_t>(prev - batches.begin()) : batches.size();
     }
 
+    struct WorkRange { size_t first = 0, end = 0; };
+    // Groups cover contiguous nonempty copy ranges. Balance the number of
+    // copies per recording job without ever splitting a destination group.
+    // Bound the number of command lists by the supplied worker budget.
+    template<class Group>
+    size_t PartitionGroups(std::span<const Group> groups, std::span<WorkRange> jobs) {
+        const size_t count = std::min(groups.size(), jobs.size());
+        if (!count) return 0;
+        size_t first = 0;
+        for (size_t lane = 0; lane < count; ++lane) {
+            const size_t left = count - lane;
+            const size_t maxEnd = groups.size() - (left - 1);
+            const size_t remaining = groups.back().end - groups[first].first;
+            const size_t target = groups[first].first + remaining / left + (remaining % left != 0);
+            size_t end = first + 1;
+            if (left == 1) end = maxEnd;
+            else while (end < maxEnd && groups[end - 1].end < target) {
+                // If the next whole group crosses the target, choose the
+                // closer boundary. Always leave one group per remaining lane.
+                if (groups[end].end >= target && target - groups[end - 1].end <= groups[end].end - target)
+                    break;
+                ++end;
+            }
+            jobs[lane] = {first, end};
+            first = end;
+        }
+        return count;
+    }
+
     struct CopyRange {
         conduit::buffer_handle dst, src;
         uint64_t dstOffset = 0, srcOffset = 0, bytes = 0;

@@ -62,6 +62,7 @@ namespace perlin::gpu {
 
         bool Prepare(const FrameInput& in);
         void RecordEarly(conduit::command_list& list);
+        bool TryRecordEarlyAsync();
         void RecordLate(conduit::command_list& list, conduit::texture_handle depth);
         bool Occluding() const { return occluding; }
         bool UsingWorkGraph() const { return static_cast<bool>(graphPipeline); }

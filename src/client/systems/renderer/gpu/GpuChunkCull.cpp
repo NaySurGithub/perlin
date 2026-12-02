@@ -84,6 +84,7 @@ namespace perlin::gpu {
         b.usage = conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst;
         b.memory = conduit::memory_class::gpu_only;
         b.stride = sizeof(ChunkMeshStore::CullRecord);
+        b.cross_queue = gpu->Settings().asyncTerrainCompute;
         b.name = "fixed cull records";
         const auto newRecords = dev.create_buffer(b);
         b.size = size * sizeof(conduit::draw_indexed_indirect_command);
@@ -159,6 +160,15 @@ namespace perlin::gpu {
         params.cameraChunkZ = static_cast<int32_t>(std::floor(camZ / 16.0f));
         dispatchPending = !records.empty();
         return dispatchPending;
+    }
+
+    bool GpuChunkCull::TryRecordAsync() {
+        if (!ready || !dispatchPending) return false;
+        const std::array resources{recordBuffer, commands};
+        auto* list = gpu->AcquireTerrainCompute(resources, params.recordCount);
+        if (!list) return false;
+        Record(*list);
+        return gpu->SubmitTerrainCompute(*list);
     }
 
     void GpuChunkCull::Record(conduit::command_list& list) {

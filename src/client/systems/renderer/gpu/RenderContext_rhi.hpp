@@ -476,6 +476,7 @@ namespace perlin {
             conduit::texture_handle copySrc, copyDst;
             bool copyDepth = false;
             bool discardDepth = false;
+            bool reuseDepth = false;
             bool overwrite = false;
             uint32_t copyW = 0, copyH = 0;
         };
@@ -534,7 +535,7 @@ namespace perlin {
         void PlanPost(const FrameParams& params);
         bool EnsureWorldTargets(uint32_t w, uint32_t h, bool sampledDepth, bool history);
         bool EnsureBloomTargets();
-        bool EnsureUpscaleTargets();
+        bool EnsureUpscaleTargets(uint32_t required);
         bool EnsureSceneTargets();
         void DestroyPostTargets();
         void RecordPost();
@@ -562,7 +563,11 @@ namespace perlin {
         bool FrameGenWanted(conduit::texture_handle image) const;
         void CaptureHudless(conduit::command_list& list, const Target& screen);
         void CaptureFinal(conduit::command_list& list, const Target& screen);
+        void CollectStageTransitions(const Stage& stage, std::vector<gpu::Gpu::TextureTransition>& transitions);
         void ReadyForSampling(conduit::command_list& list, const Target& target);
+        void RecordStageDraws(conduit::command_list& list, const Stage& stage);
+        bool RecordParallelStages(std::span<const Stage> passes, conduit::command_list*& list,
+                                  std::vector<conduit::command_list*>& ordered);
         static conduit::rendering_desc StageDesc(const Stage& stage);
         void FuseStages(std::vector<Stage>& passes);
         std::vector<conduit::texture_handle> postTextures;
@@ -581,6 +586,7 @@ namespace perlin {
             int front = -1;
             int64_t key[6] = {};
             int framesSince = 0;
+            uint32_t entityDepthIdle = 0;
             double lastTime = 0.0, lastBuildAt = -100.0;
             float fadeT = 0.0f, fadeWeight = 0.0f;
             glm::vec3 buildRight{1, 0, 0}, buildUp{0, 1, 0}, buildFwd{0, 0, 1};
