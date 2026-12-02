@@ -1,21 +1,16 @@
 #!/usr/bin/env python3
-"""Static package checks and synthetic Conduit patch/rollback regression tests.
+"""Check package layout and exercise the real Perlin CMake dependency contract.
 
-These fixtures exercise the adapter's fail-closed behavior; they are not a
-replacement for compiling the actual upstream revision on a Windows runner.
+The CMake fixtures test dependency selection and error reporting only; they are
+not a simulation of DirectX or a substitute for a WindowsStore build.
 """
-import importlib.util
 import subprocess
 import sys
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-sys.dont_write_bytecode = True
 root = Path(__file__).resolve().parents[1]
-spec = importlib.util.spec_from_file_location('prepare_conduit', root / 'tools/uwp/prepare_conduit.py')
-mod = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(mod)
 ns = {'p': 'http://schemas.microsoft.com/appx/manifest/foundation/windows10',
       'uap': 'http://schemas.microsoft.com/appx/manifest/uap/windows10'}
 manifest = ET.parse(root / 'packaging/xbox/Package.appxmanifest').getroot()
@@ -36,72 +31,48 @@ assert 'Build-Uwp.ps1' in workflow and 'Sign-Uwp.ps1' in workflow
 assert 'PERLIN_UWP_PFX_BASE64' not in workflow.split('name: Sign Xbox sideload package')[0]
 assert 'perlin_uwp_stage' in (root / 'packaging/xbox/Build-Uwp.ps1').read_text()
 assert 'add_executable(Perlin WIN32 ${PERLIN_SOURCES}' in (root / 'CMakeLists.txt').read_text()
-print('UWP manifest, assets, real game target, workflow, signing separation: passed')
+assert not (root / 'tools/uwp/prepare_conduit.py').exists()
+script = (root / 'packaging/xbox/Build-Uwp.ps1').read_text()
+assert 'prepare_conduit' not in script and '.perlin-uwp-prepared' not in script
+assert 'git apply' not in script and 'git patch' not in script
+assert '$ConduitDir' in script and '-DPERLIN_CONDUIT_DIR' in script
+integration = (root / 'cmake/PerlinConduit.cmake').read_text()
+assert 'CONDUIT_HAS_UWP=1' in integration and '.perlin-uwp-prepared' not in integration
+assert 'target_link_libraries(conduit' not in integration
+print('UWP manifest, assets, real game target, native dependency, workflow, signing separation: passed')
 
-fixtures = {
- 'src/d3d12/d3d12_swapchain.cpp': '''static_cast<HWND>(desc_.window.window)
- HWND hwnd_ = nullptr;
- tearing_ = device_.instance_info().tearing;
- DXGI_SWAP_EFFECT_FLIP_DISCARD
- CreateSwapChainForHwnd(q, hwnd_, &sd, nullptr, nullptr, sc1.put());
- CreateSwapChainForHwnd(q, hwnd_, &sd, nullptr, nullptr, sc1.put());
- device_.instance_info().factory->MakeWindowAssociation(hwnd_, DXGI_MWA_NO_ALT_ENTER);
- if (!hwnd_ || IsIconic(hwnd_)) return;
-''',
- 'src/d3d12/d3d12_instance.cpp': '''lib.d3d12 = LoadLibraryW(L"d3d12.dll");
- other_dynamic_imports();
- if (options_.hooks.dxgi_create_factory) {}
-''',
- 'src/d3d12/d3d12_device.cpp': '''CreateEventW(nullptr, FALSE, FALSE, nullptr);
- WaitForSingleObject(event.get(), left);
-''',
- 'src/render_profile.cpp': '''#include <windows.h>
-        MEMORYSTATUSEX memory{};
-        GlobalMemoryStatusEx(&memory);
-#elif defined(__APPLE__)
-''',
-}
-def git(repo, *args):
-    return subprocess.check_output(['git', '-C', str(repo), *args], stderr=subprocess.STDOUT, text=True).strip()
 
-def make_repo(path, broken=False):
-    path.mkdir()
-    git(path, 'init', '-q')
-    for name, text in fixtures.items():
-        p = path / name
-        p.parent.mkdir(parents=True, exist_ok=True)
-        if broken and name.endswith('render_profile.cpp'):
-            text = text.replace('MEMORYSTATUSEX memory{};', 'changed_upstream;')
-        p.write_text(text)
-    git(path, 'add', '.')
-    git(path, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture')
 
-def reject(path):
-    try:
-        mod.prepare(path)
-    except ValueError:
-        return
-    raise AssertionError('expected rejection')
+def check_contract(base, name, native, uwp, preexisting=False):
+    src = base / name
+    src.mkdir()
+    dep = src / 'conduit'
+    dep.mkdir()
+    implementation = 'add_library(conduit INTERFACE)\nadd_library(conduit::conduit ALIAS conduit)\n'
+    if native:
+        implementation += 'target_compile_definitions(conduit INTERFACE CONDUIT_HAS_UWP=1)\n'
+    source_file = dep / 'CMakeLists.txt'
+    source_file.write_text(implementation)
+    wrapper = (root / 'cmake/PerlinConduit.cmake').as_posix()
+    contents = 'cmake_minimum_required(VERSION 3.28)\nproject(contract LANGUAGES NONE)\n'
+    if preexisting:
+        contents += 'add_subdirectory(conduit)\n'
+    contents += f'set(PERLIN_UWP {"ON" if uwp else "OFF"})\n'
+    contents += f'set(PERLIN_CONDUIT_DIR "{dep.as_posix()}" CACHE PATH "")\n'
+    contents += f'include("{wrapper}")\n'
+    (src / 'CMakeLists.txt').write_text(contents)
+    result = subprocess.run(['cmake', '-S', str(src), '-B', str(src / 'build')],
+                            text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    expected = native or not uwp
+    assert (result.returncode == 0) == expected, result.stdout
+    if not expected:
+        assert 'Xbox requires Conduit with native WindowsStore support' in result.stdout, result.stdout
+    assert source_file.read_text() == implementation
 
-with tempfile.TemporaryDirectory() as temp:
-    path = Path(temp) / 'good'
-    make_repo(path)
-    revision = git(path, 'rev-parse', 'HEAD')
-    assert mod.prepare(path) == revision
-    assert (path / '.perlin-uwp-prepared').read_text().strip() == revision
-    s = (path / 'src/d3d12/d3d12_swapchain.cpp').read_text()
-    assert s.count('CreateSwapChainForCoreWindow(') == 2 and 'CreateSwapChainForHwnd' not in s
-    assert 'IUnknown*' in s and 'MakeWindowAssociation' not in s
-    assert 'LoadLibraryW' not in (path / 'src/d3d12/d3d12_instance.cpp').read_text()
-    assert 'CreateEventExW' in (path / 'src/d3d12/d3d12_device.cpp').read_text()
-    assert 'AppMemoryUsageLimit' in (path / 'src/render_profile.cpp').read_text()
-    reject(path)
-    broken = Path(temp) / 'broken'
-    make_repo(broken, True)
-    reject(broken)
-    assert not git(broken, 'status', '--porcelain')
-    dirty = Path(temp) / 'dirty'
-    make_repo(dirty)
-    (dirty / 'new-file').write_text('dirty')
-    reject(dirty)
-print('Conduit transformation, revision recording, dirty checkout rejection, upstream mismatch atomic preflight: passed')
+with tempfile.TemporaryDirectory(prefix='perlin-uwp-contract-') as temp:
+    base = Path(temp)
+    for preexisting in (False, True):
+        for native in (False, True):
+            for uwp in (False, True):
+                check_contract(base, f'{preexisting}-{native}-{uwp}', native, uwp, preexisting)
+print('8 actual CMake dependency-contract cases: passed; source checkout unchanged')

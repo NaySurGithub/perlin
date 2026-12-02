@@ -96,5 +96,8 @@ See [expanded revision 4 subsystem support](docs/MOD_API_EXTENSIONS.md) for new 
 ### Xbox Dev Mode (experimental UWP port)
 
 The `uwp` GitHub Actions workflow targets the actual x64 Perlin game for native
-AppContainer sideloading. See [Xbox build and deployment](docs/xbox-dev-mode.md).
+AppContainer sideloading. The companion Conduit repository must contain its
+native WindowsStore backend; Perlin does not transform its dependency sources.
+Commit Conduit first, or build locally with `-ConduitDir` pointing to the separate
+source tree. See [Xbox build and deployment](docs/xbox-dev-mode.md).
 Windows compilation and Xbox hardware validation are still required.

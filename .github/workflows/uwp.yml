@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       conduit_ref:
-        description: Conduit branch, tag, or commit
+        description: Conduit branch, tag, or commit with native WindowsStore support
         required: false
         default: main
 permissions:
@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Check native UWP dependency and packaging contract
+        run: python tests/uwp_packaging_selftest.py
       - name: Build and validate actual Perlin x64 AppX
         shell: powershell
         env:

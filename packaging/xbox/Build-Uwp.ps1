@@ -3,6 +3,7 @@ param(
     [string]$SdkVersion = '10.0.22621.0',
     [string]$PackageVersion = '1.0.0.0',
     [string]$ConduitRef = 'main',
+    [string]$ConduitDir = '',
     [string]$BuildDir = '',
     [string]$OutputDir = '',
     [string]$CertificateThumbprint = '',
@@ -37,17 +38,26 @@ function Check([string]$name) { if ($LASTEXITCODE -ne 0) { throw "$name failed (
 & (Join-Path $vcpkg 'vcpkg.exe') install openssl:x64-perlin-uwp "--overlay-triplets=$triplet" "--x-install-root=$deps" --classic
 Check 'UWP OpenSSL installation'
 $openssl = Join-Path $deps 'x64-perlin-uwp'
-# Make a fresh, isolated checkout for the CoreWindow port. Do not alter any
-# developer's existing Conduit checkout or push changes to upstream.
-$checkout = Join-Path $BuildDir ('conduit-uwp-' + [Guid]::NewGuid().ToString('N'))
-& git clone --no-checkout https://github.com/theperlinproject/conduit.git $checkout
-Check 'Conduit clone'
-& git -C $checkout checkout --detach $ConduitRef
-Check 'Conduit checkout'
-& python (Join-Path $root 'tools\uwp\prepare_conduit.py') $checkout
-Check 'Conduit UWP preparation'
-$revision = (& git -C $checkout rev-parse HEAD).Trim()
-Check 'Conduit revision'
+# Use Conduit as a normal, unmodified dependency. A local source archive or
+# checkout can be selected explicitly; otherwise fetch the requested revision.
+if ($ConduitDir) {
+    $checkout = (Resolve-Path -LiteralPath $ConduitDir).Path
+    if (!(Test-Path -LiteralPath (Join-Path $checkout 'CMakeLists.txt'))) { throw 'ConduitDir is not a Conduit source directory.' }
+    $revision = 'local source (revision unavailable)'
+    if (Test-Path -LiteralPath (Join-Path $checkout '.git')) {
+        $revision = (& git -C $checkout rev-parse HEAD).Trim()
+        Check 'Local Conduit revision'
+        if ((& git -C $checkout status --porcelain)) { $revision += ' (working tree modified)' }
+    }
+} else {
+    $checkout = Join-Path $BuildDir ('conduit-' + [Guid]::NewGuid().ToString('N'))
+    & git clone --no-checkout https://github.com/theperlinproject/conduit.git $checkout
+    Check 'Conduit clone'
+    & git -C $checkout checkout --detach $ConduitRef
+    Check 'Conduit checkout'
+    $revision = (& git -C $checkout rev-parse HEAD).Trim()
+    Check 'Conduit revision'
+}
 $commit = (& git -C $root rev-parse HEAD 2>$null)
 if ($LASTEXITCODE -ne 0) { $commit = '' }
 # vcvarsall's store argument selects the AppContainer toolchain and libraries.

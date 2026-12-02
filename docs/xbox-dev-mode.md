@@ -14,11 +14,13 @@ and renderer configuration.
 
 Push to main or manually run Actions > uwp. The optional `conduit_ref` input
 selects the Conduit source revision; the exact resolved revision is recorded in
-build-info.txt. The workflow fetches an Xbox-specific SDL3 3.4.18 fork and builds
-UWP OpenSSL via vcpkg. It clones a separate Conduit checkout and applies guarded
-CoreWindow/DXGI, fence and memory-budget adaptations. If the upstream source
-changes incompatibly, preparation deliberately fails instead of producing a
-possibly incorrect renderer. Once a known-good revision is verified, pin it.
+build-info.txt. Commit the companion Conduit source to its own repository before
+committing Perlin. Conduit owns the native WindowsStore backend, including
+CoreWindow swap chains, AppContainer synchronization and memory-budget queries.
+The workflow fetches an Xbox-specific SDL3 3.4.18 fork and builds UWP OpenSSL via
+vcpkg. Perlin consumes Conduit as an unmodified dependency and checks its public
+`CONDUIT_HAS_UWP=1` compile definition. Older Conduit revisions fail at configure
+time with an explicit message. Once a known-good revision is verified, pin it.
 
 The workflow builds the normal `Perlin` target, stages its runtime DLLs, checks
 that Perlin.exe is x64 and AppContainer-linked, then packs and signs it. Download
@@ -35,7 +37,8 @@ vcpkg. From the repository root:
 ```
 
 Use `-SdkVersion` to select an installed SDK, `-ConduitRef` for a source revision,
-and `-CertificateThumbprint` for a persistent signing certificate. Output is
+`-ConduitDir` for a separate local Conduit checkout or extracted archive (instead
+of cloning), and `-CertificateThumbprint` for a persistent signing certificate. Output is
 under `dist/uwp`. `-Unsigned` allows compiling and packaging without signing;
 run `Sign-Uwp.ps1` separately before deployment. CI normally creates an ephemeral
 self-signed development certificate. For consistent package trust on updates,
@@ -76,8 +79,8 @@ uses Windows DataProtectionProvider; do not copy desktop DPAPI blobs onto Xbox.
   entry code reuse Perlin's existing input system.
 - D3D12 device and CoreWindow swap-chain creation, shader model and resource
   binding compatibility, stock terrain/entity/UI rendering, Java shader packs,
-  and GPU memory budget behavior. The isolated renderer patch is intentionally
-  narrow; more backend adaptation may be required after actual builds.
+  and GPU memory budget behavior. Conduit now has its own `uwp` compile workflow;
+  successful compilation still does not guarantee console device compatibility.
 - Audio output, authentication (including device/browser flow), TLS, UDP, RakNet,
   ICE/NetherNet, joining multiplayer servers, storage and world saves, mods and
   suspension/resumption. No authentication or platform restrictions are bypassed.
