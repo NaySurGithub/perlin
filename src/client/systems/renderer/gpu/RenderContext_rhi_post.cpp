@@ -61,18 +61,14 @@ namespace perlin {
 
     bool RenderContext_rhi::EnsureJavaChainTargets(uint32_t w, uint32_t h) {
         const conduit::format kPostColor = javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
-        if (post.javaC1 && post.javaChainW == w && post.javaChainH == h)
+        if (post.javaC1 && post.javaC2 && post.javaC3 && post.javaC4 && post.javaC5 && post.javaC7 &&
+            post.javaTempA && post.javaTempB && post.javaTempC && post.javaChainW == w && post.javaChainH == h)
             return true;
         gpu.Dev().wait_idle();
         for (conduit::texture_handle* t : {&post.javaC1, &post.javaC2, &post.javaC3, &post.javaC4, &post.javaC5,
                                       &post.javaC7, &post.javaTempA, &post.javaTempB, &post.javaTempC}) {
-            if (*t)
-                gpu.DestroyTexture(*t);
-            *t = {};
+            ReleasePostTexture(*t);
         }
-        postTextures.erase(
-            std::remove_if(postTextures.begin(), postTextures.end(), [](conduit::texture_handle t) { return !t; }),
-            postTextures.end());
         const auto make = [&](const char* name) {
             conduit::texture_handle t = MakeTarget(gpu, w, h, kPostColor, kColorRt, name);
             if (t)
@@ -202,6 +198,39 @@ namespace perlin {
         }
     }
 
+    void RenderContext_rhi::ReleasePostTexture(conduit::texture_handle& texture) {
+        if (!texture) return;
+        std::erase(postTextures, texture);
+        gpu.DestroyTexture(texture);
+        texture = {};
+    }
+
+    void RenderContext_rhi::TrimPostTargets(bool blur, bool bloom, bool scene) {
+        // Keep frequently toggled effects (especially menu blur) warm. The
+        // renderer plans targets before recording this frame; native resources
+        // are retired by Conduit after the queues have finished using them.
+        const auto idle = [](bool used, uint32_t& age) {
+            constexpr uint32_t idleLimit = 120;
+            if (used) {
+                age = 0;
+                return false;
+            }
+            if (age >= idleLimit) return false;
+            return ++age == idleLimit;
+        };
+        if (!blur) post.histValid = false;
+        if (idle(blur, post.histIdle)) {
+            for (auto& t : post.hist) ReleasePostTexture(t);
+            post.read = 0;
+        }
+        if (idle(bloom, post.bloomIdle) && post.bloom[0]) ReleaseBloomTargets();
+        if (!scene) post.sceneValid = false;
+        if (idle(scene, post.sceneIdle)) {
+            ReleasePostTexture(post.sceneColor);
+            ReleasePostTexture(post.sceneDepth);
+        }
+    }
+
     void RenderContext_rhi::DestroyPostTargets() {
         for (conduit::texture_handle* t :
              {&post.worldColor, &post.worldDepth, &post.hist[0],    &post.hist[1], &post.bloom[0],
@@ -215,40 +244,52 @@ namespace perlin {
             }
         post.packLowW = post.packLowH = 0;
         post.worldW = post.worldH = post.upW = post.upH = 0;
+        post.worldFormat = conduit::format::unknown;
+        post.histIdle = post.bloomIdle = post.sceneIdle = post.inactiveFrames = 0;
+        post.read = post.upHistory = 0;
         post.histValid = post.upHistoryValid = post.sceneValid = false;
         postTextures.clear();
     }
 
     bool RenderContext_rhi::EnsureWorldTargets(uint32_t w, uint32_t h, bool, bool history) {
-        const conduit::format kPostColor = javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
-        if (post.worldColor && post.worldW == w && post.worldH == h && (!history || post.hist[0]))
-            return true;
-
-        gpu.Dev().wait_idle();
-        DestroyPostTargets();
-        post.worldColor = MakeTarget(gpu, w, h, kPostColor, kColorRt, "world color");
-        post.worldDepth = MakeTarget(gpu, w, h, kPostDepth,
-                                     conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
-                                         conduit::texture_usage::copy_src,
-                                     "world depth");
-        post.worldW = w;
-        post.worldH = h;
-        bool ok = post.worldColor && post.worldDepth;
-        if (history)
-            for (int i = 0; i < 2 && ok; i++) {
-                post.hist[i] = MakeTarget(gpu, w, h, kPostColor, kColorRt, "blur history");
-                ok = static_cast<bool>(post.hist[i]);
-            }
-        if (!ok) {
-            Log("render", "could not create the offscreen targets; post effects off");
+        const conduit::format format = javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
+        if (!post.worldColor || !post.worldDepth || post.worldW != w || post.worldH != h || post.worldFormat != format) {
+            // A real size/format change may temporarily require two complete
+            // sets of large targets. Keep the existing conservative resize wait
+            // to avoid GPU memory spikes. Enabling blur alone does not resize.
+            if (post.worldColor || post.worldDepth) gpu.Dev().wait_idle();
             DestroyPostTargets();
-            post.failed = true;
-            return false;
+            post.worldColor = MakeTarget(gpu, w, h, format, kColorRt, "world color");
+            post.worldDepth = MakeTarget(gpu, w, h, kPostDepth,
+                                         conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
+                                             conduit::texture_usage::copy_src,
+                                         "world depth");
+            post.worldW = w;
+            post.worldH = h;
+            post.worldFormat = format;
+            if (!post.worldColor || !post.worldDepth) {
+                Log("render", "could not create the offscreen targets; post effects off");
+                DestroyPostTargets();
+                post.failed = true;
+                return false;
+            }
+            postTextures = {post.worldColor, post.worldDepth};
         }
-        postTextures = {post.worldColor, post.worldDepth, post.hist[0], post.hist[1]};
-        postTextures.erase(
-            std::remove_if(postTextures.begin(), postTextures.end(), [](conduit::texture_handle t) { return !t; }),
-            postTextures.end());
+        if (history && (!post.hist[0] || !post.hist[1])) {
+            // Allocate the pair lazily, without recreating unrelated render targets.
+            for (auto& t : post.hist) ReleasePostTexture(t);
+            post.histValid = false;
+            post.read = 0;
+            for (auto& t : post.hist) {
+                t = MakeTarget(gpu, w, h, format, kColorRt, "blur history");
+                if (t) postTextures.push_back(t);
+            }
+            if (!post.hist[0] || !post.hist[1]) {
+                for (auto& t : post.hist) ReleasePostTexture(t);
+                Log("render", "could not create the blur history; blur off for this frame");
+                plan.blur = false;
+            }
+        }
         return true;
     }
 
@@ -262,10 +303,7 @@ namespace perlin {
             post.bloom[i] = MakeTarget(gpu, post.bloomW[i], post.bloomH[i], kPostColor, kColorRt, "bloom");
             if (!post.bloom[i]) {
                 for (int j = 0; j <= i; j++)
-                    if (post.bloom[j]) {
-                        gpu.DestroyTexture(post.bloom[j]);
-                        post.bloom[j] = {};
-                    }
+                    ReleasePostTexture(post.bloom[j]);
                 Log("bloom", "could not create the bloom targets; bloom off");
                 return false;
             }
@@ -308,8 +346,10 @@ namespace perlin {
 
     bool RenderContext_rhi::EnsureSceneTargets() {
         const conduit::format kPostColor = javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
-        if (post.sceneColor && post.sceneColor && post.worldW)
+        if (post.sceneColor && post.sceneDepth && post.worldW)
             return true;
+        ReleasePostTexture(post.sceneColor);
+        ReleasePostTexture(post.sceneDepth);
         post.sceneColor =
             MakeTarget(gpu, post.worldW, post.worldH, kPostColor,
                        conduit::texture_usage::sampled | conduit::texture_usage::copy_dst | conduit::texture_usage::copy_src,
@@ -409,12 +449,7 @@ namespace perlin {
     }
 
     void RenderContext_rhi::ReleaseBloomTargets() {
-        gpu.Dev().wait_idle();
-        for (conduit::texture_handle& t : post.bloom) {
-            postTextures.erase(std::remove(postTextures.begin(), postTextures.end(), t), postTextures.end());
-            gpu.DestroyTexture(t);
-            t = {};
-        }
+        for (conduit::texture_handle& t : post.bloom) ReleasePostTexture(t);
     }
 
     void RenderContext_rhi::ApplyTemporalJitter() {
@@ -612,24 +647,28 @@ namespace perlin {
         plan.h = fx.h;
 
         if (!plan.active) {
-            if (post.worldColor) {
-                gpu.Dev().wait_idle();
+            TrimPostTargets(false, false, false);
+            // When switching into a runtime pack, release the old built-in
+            // render targets immediately (different renderer and potentially
+            // large allocations). Otherwise keep them warm during brief menu transitions.
+            if (post.worldColor && (PackRunning() || post.inactiveFrames >= 120))
                 DestroyPostTargets();
-            }
+            else if (post.worldColor) ++post.inactiveFrames;
+            post.histValid = post.upHistoryValid = post.sceneValid = false;
             PlanPackUpscale(params);
             PlanDirectFrame(params);
             return;
         }
+        post.inactiveFrames = 0;
         if (!EnsureWorldTargets(static_cast<uint32_t>(plan.w), static_cast<uint32_t>(plan.h),
-                                plan.temporal || plan.sceneCopy, true)) {
+                                plan.temporal || plan.sceneCopy, plan.blur)) {
             PlanDirectFrame(params);
             return;
         }
         if (plan.sceneCopy && !EnsureSceneTargets())
             plan.sceneCopy = false;
         plan.bloom = plan.bloom && EnsureBloomTargets();
-        if (!plan.bloom && post.bloom[0])
-            ReleaseBloomTargets();
+        TrimPostTargets(plan.blur, plan.bloom, plan.sceneCopy);
         if (plan.temporal)
             ApplyTemporalJitter();
         ConfigureWorldViews(colorFormat);
@@ -947,8 +986,8 @@ namespace perlin {
 
         conduit::texture_handle shown = post.worldColor;
         if (plan.blur) {
-            fullscreen(View::Blur, post.worldColor, post.hist[post.read], weight, 0.0f, worldW, worldH,
-                       kPostColor);
+            fullscreen(View::Blur, post.worldColor, post.histValid ? post.hist[post.read] : post.worldColor,
+                       weight, 0.0f, worldW, worldH, kPostColor);
             shown = post.hist[write];
         }
         const bool filtered = !stages.empty() && std::ranges::any_of(stages, [](const Stage& s) {

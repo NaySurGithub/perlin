@@ -11,6 +11,7 @@
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "client/systems/renderer/gpu/ModGpu.hpp"
 #include "client/systems/renderer/gpu/UniformStore.hpp"
+#include "client/systems/renderer/gpu/AtlasMipCache.hpp"
 #include <utility>
 #include <conduit/render_profile.hpp>
 
@@ -508,9 +509,11 @@ namespace perlin {
             conduit::texture_handle worldColor, worldDepth;
             uint32_t worldW = 0, worldH = 0;
             bool worldSampledDepth = false;
+            conduit::format worldFormat = conduit::format::unknown;
             conduit::texture_handle hist[2];
             int read = 0;
             bool histValid = false;
+            uint32_t histIdle = 0, bloomIdle = 0, sceneIdle = 0, inactiveFrames = 0;
             float lastTime = 0.0f;
             conduit::texture_handle bloom[4];
             uint32_t bloomW[4] = {}, bloomH[4] = {};
@@ -538,6 +541,8 @@ namespace perlin {
         bool EnsureUpscaleTargets(uint32_t required);
         bool EnsureSceneTargets();
         void DestroyPostTargets();
+        void ReleasePostTexture(conduit::texture_handle& texture);
+        void TrimPostTargets(bool blur, bool bloom, bool scene);
         void RecordPost();
         void FullscreenPass(View view, Program program, conduit::format colorFormat, uint32_t w, uint32_t h,
                             bool additive);
@@ -811,7 +816,7 @@ namespace perlin {
         std::array<TexRec, kAtlasMaxPages - 1> atlasMore;
         int atlasPageCap = kAtlasPageLayers;
         int tileSize = 16;
-        std::unordered_map<uint64_t, std::vector<std::vector<uint8_t>>> animatedTiles;
+        gpu::AnimatedMipCache animatedTiles;
         uint8_t lastLightmap[kLightmapBytes] = {};
         bool lightmapValid = false;
         int crosshairPx = 0;

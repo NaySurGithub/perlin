@@ -1,0 +1,87 @@
+#pragma once
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <list>
+#include <unordered_map>
+#include <utility>
+#include <vector>
+
+namespace perlin::gpu {
+    using TileMips = std::vector<std::vector<uint8_t>>;
+
+    // Budget the generated mip payloads, rather than a fixed number of frames.
+    // HD packs otherwise retain hundreds of MiB after an animation has played.
+    // Oversized single entries use a temporary result instead of evicting the
+    // entire working set. Returned references live until the next cache call.
+    class AnimatedMipCache {
+    public:
+        explicit AnimatedMipCache(size_t budget = 32u << 20, size_t maxEntries = 4096)
+            : budget_(budget), maxEntries_(maxEntries) {}
+        AnimatedMipCache(const AnimatedMipCache&) = delete;
+        AnimatedMipCache& operator=(const AnimatedMipCache&) = delete;
+        template<class Build> const TileMips& Get(uint64_t key, Build&& build) {
+            if (!scratch_.empty()) TileMips{}.swap(scratch_);
+            const auto hit = entries_.find(key);
+            if (hit != entries_.end()) {
+                order_.splice(order_.begin(), order_, hit->second.position);
+                return hit->second.mips;
+            }
+            TileMips mips = build();
+            const size_t bytes = Payload(mips);
+            if (!maxEntries_ || bytes > budget_) {
+                scratch_ = std::move(mips);
+                return scratch_;
+            }
+            while (!order_.empty() && (bytes > budget_ - used_ || entries_.size() >= maxEntries_)) {
+                const auto old = entries_.find(order_.back());
+                used_ -= old->second.bytes;
+                entries_.erase(old);
+                order_.pop_back();
+            }
+            order_.push_front(key);
+            const auto it = entries_.emplace(key, Entry{std::move(mips), bytes, order_.begin()}).first;
+            used_ += bytes;
+            return it->second.mips;
+        }
+        void clear() {
+            entries_.clear(); order_.clear(); TileMips{}.swap(scratch_); used_ = 0;
+        }
+        size_t bytes() const { return used_; }
+        size_t size() const { return entries_.size(); }
+        static size_t Payload(const TileMips& mips) {
+            size_t total = mips.capacity() * sizeof(TileMips::value_type);
+            for (const auto& mip : mips) total += mip.capacity();
+            return total;
+        }
+    private:
+        struct Entry { TileMips mips; size_t bytes; std::list<uint64_t>::iterator position; };
+        size_t budget_, maxEntries_, used_ = 0;
+        std::list<uint64_t> order_;
+        std::unordered_map<uint64_t, Entry> entries_;
+        TileMips scratch_;
+    };
+
+    // Includes the trailing bytes for odd-sized tiles, which the former word
+    // hash silently ignored. Hash is a cache fingerprint, not a security hash.
+    inline uint64_t TileMipKey(const uint8_t* rgba, size_t bytes, uint32_t tileSize) {
+        uint64_t key = 1469598103934665603ull ^ tileSize;
+        size_t i = 0;
+        for (; bytes - i >= 8; i += 8) {
+            uint64_t word;
+            std::memcpy(&word, rgba + i, 8);
+            key = (key ^ word) * 1099511628211ull;
+            key ^= key >> 29;
+        }
+        for (; i < bytes; ++i) key = (key ^ rgba[i]) * 1099511628211ull;
+        return key;
+    }
+
+    // Bound temporary mip chains (not the GPU atlas or upload staging).
+    // 2x base size is a conservative upper bound for a complete mip chain.
+    inline size_t MipBatchSize(size_t tileBytes, size_t count, size_t budget = 8u << 20) {
+        if (!tileBytes || !count) return 0;
+        return std::min(count, std::max<size_t>(1, budget / 2 / tileBytes));
+    }
+}

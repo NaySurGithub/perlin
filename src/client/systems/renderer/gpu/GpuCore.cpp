@@ -73,19 +73,15 @@ namespace perlin::gpu {
             return std::tie(a->texture.value, a->mip, a->layer, a->x, a->y) <
                    std::tie(b->texture.value, b->mip, b->layer, b->x, b->y);
         }
-        // Sorted by subresource and x. Bound pathological atlas workloads; a
-        // conservative ordered fallback is preferable to quadratic frame time.
+        // Each subresource is independent. The sweep handles large disjoint
+        // atlas workloads without the old conservative 8192-comparison cutoff.
         bool TextureWritesOverlap(std::span<const Gpu::ImageWrite* const> writes) {
-            size_t comparisons = 0;
-            for (size_t i = 0; i < writes.size(); ++i) {
-                const auto& a = *writes[i];
-                const uint64_t right = uint64_t{a.x} + a.width;
-                for (size_t j = i + 1; j < writes.size(); ++j) {
-                    const auto& b = *writes[j];
-                    if (a.mip != b.mip || a.layer != b.layer || b.x >= right) break;
-                    if (++comparisons > 8192) return true;
-                    if (a.y < uint64_t{b.y} + b.height && b.y < uint64_t{a.y} + a.height) return true;
-                }
+            for (size_t first = 0; first < writes.size();) {
+                size_t end = first + 1;
+                while (end < writes.size() && writes[end]->mip == writes[first]->mip &&
+                       writes[end]->layer == writes[first]->layer) ++end;
+                if (submission::OverlappingRects(writes.subspan(first, end - first))) return true;
+                first = end;
             }
             return false;
         }
@@ -1504,9 +1500,11 @@ namespace perlin::gpu {
         bRelease.clear(); bBefore.clear(); bAfter.clear(); iRelease.clear(); iBefore.clear(); iAfter.clear();
         // Migrate an entire resource or keep all its writes on graphics.
         for (const auto& w : bufferWrites) bOrder.push_back(&w);
-        std::sort(bOrder.begin(), bOrder.end(), [](auto* a, auto* b) {
+        const auto bufferOrder = [](const BufferWrite* a, const BufferWrite* b) {
             return a->buffer.value < b->buffer.value || (a->buffer == b->buffer && a->offset < b->offset);
-        });
+        };
+        if (!std::is_sorted(bOrder.begin(), bOrder.end(), bufferOrder))
+            std::sort(bOrder.begin(), bOrder.end(), bufferOrder);
         const auto reserve = [&](uint64_t bytes, uint64_t align, uint64_t& at) {
             at = AlignUp(next, align);
             if (at > limit || bytes > limit - at) return false;
@@ -1547,7 +1545,8 @@ namespace perlin::gpu {
             first = end;
         }
         for (const auto& w : imageWrites) iOrder.push_back(&w);
-        std::sort(iOrder.begin(), iOrder.end(), TextureWriteLess);
+        if (!std::is_sorted(iOrder.begin(), iOrder.end(), TextureWriteLess))
+            std::sort(iOrder.begin(), iOrder.end(), TextureWriteLess);
         const auto& gran = Caps().limits.copy_image_granularity;
         for (size_t first = 0; first < iOrder.size();) {
             size_t end = first + 1;
@@ -1567,7 +1566,7 @@ namespace perlin::gpu {
             const auto fi = desc ? get_format_info(desc->format) : format_info{};
             valid &= !fi.depth && fi.bytes_per_block && fi.block_width && fi.block_height &&
                 (fi.bytes_per_block & (fi.bytes_per_block - 1)) == 0;
-            valid &= !TextureWritesOverlap(std::span<const ImageWrite* const>(iOrder).subspan(first, end - first));
+            if (valid) valid = !TextureWritesOverlap(std::span<const ImageWrite* const>(iOrder).subspan(first, end - first));
             // Vulkan reports granularity in compressed blocks for BC images.
             // DX12's unit granularity also respects the format block boundary.
             const uint64_t gx = uint64_t{gran[0]} * fi.block_width;

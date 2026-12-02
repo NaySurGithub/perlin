@@ -1,5 +1,6 @@
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "client/systems/renderer/gpu/SubmissionPlanning.hpp"
+#include "client/systems/renderer/gpu/AtlasMipCache.hpp"
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -83,6 +84,54 @@ namespace {
         indexed_draw_range draw{{1}, 0, 3};
         Check(merge_indexed_draw_ranges(draw, {{1}, 60, 4}, 7) && draw.count == 7 &&
               !merge_indexed_draw_ranges(draw, {{1}, 140, 1}, 7), "indirect merge preserves hardware limit");
+    }
+
+    void TexturePlanner() {
+        struct R { uint32_t x, y, width, height; };
+        std::mt19937 rng(83721);
+        bool ok = true;
+        for (size_t trial = 0; trial < 12000; ++trial) {
+            std::vector<R> rects;
+            for (unsigned j = 0, n = rng() % 150; j < n; ++j) {
+                if (trial & 1) rects.push_back({0, j * 16, 100, 16});
+                else rects.push_back({static_cast<uint32_t>(rng() % 1000u), static_cast<uint32_t>(rng() % 1000u), static_cast<uint32_t>(1 + rng() % 40u), static_cast<uint32_t>(1 + rng() % 40u)});
+            }
+            if ((trial & 3) == 1 && rects.size() > 2) rects.back().y = rects[1].y + 4;
+            std::vector<const R*> sorted;
+            for (const auto& r : rects) sorted.push_back(&r);
+            std::sort(sorted.begin(), sorted.end(), [](auto a, auto b) { return a->x < b->x; });
+            bool reference = false;
+            for (size_t i = 0; i < rects.size(); ++i) for (size_t j = i + 1; j < rects.size(); ++j) {
+                const auto& a = rects[i]; const auto& b = rects[j];
+                reference |= a.x < uint64_t{b.x} + b.width && b.x < uint64_t{a.x} + a.width &&
+                             a.y < uint64_t{b.y} + b.height && b.y < uint64_t{a.y} + a.height;
+            }
+            ok &= reference == submission::OverlappingRects(std::span<const R* const>(sorted));
+        }
+        std::vector<R> vertical(10000);
+        std::vector<const R*> sorted;
+        for (size_t i = 0; i < vertical.size(); ++i) { vertical[i] = {0, static_cast<uint32_t>(i * 2), 4, 2}; sorted.push_back(&vertical[i]); }
+        ok &= !submission::OverlappingRects(std::span<const R* const>(sorted));
+        vertical.back().y--;
+        ok &= submission::OverlappingRects(std::span<const R* const>(sorted));
+        Check(ok, "12000 randomized exact rectangle-overlap checks plus 10000 touching disjoint strips");
+        AnimatedMipCache cache(640, 3);
+        unsigned builds = 0;
+        const auto get = [&](uint64_t key, size_t size = 100) -> const TileMips& {
+            return cache.Get(key, [&] { ++builds; return TileMips{std::vector<uint8_t>(size, static_cast<uint8_t>(key))}; });
+        };
+        bool memory = get(1)[0][0] == 1 && get(2)[0][0] == 2 && get(3)[0][0] == 3;
+        memory &= get(1)[0][0] == 1 && builds == 3;
+        memory &= get(4)[0][0] == 4 && cache.size() == 3 && cache.bytes() <= 640;
+        memory &= get(1)[0][0] == 1 && builds == 4;
+        memory &= get(2)[0][0] == 2 && builds == 5;
+        memory &= get(99, 2048)[0].size() == 2048 && cache.bytes() <= 640 && cache.size() == 3;
+        cache.clear(); memory &= !cache.size() && !cache.bytes();
+        std::array<uint8_t, 12> tile{};
+        const auto h = TileMipKey(tile.data(), tile.size(), 3); tile.back() = 1;
+        memory &= TileMipKey(tile.data(), tile.size(), 3) != h;
+        memory &= MipBatchSize(256 * 256 * 4, 1024) == 16 && MipBatchSize(16 * 1024 * 1024, 8) == 1;
+        Check(memory, "byte-bounded mip cache, LRU, oversized fallback, trailing-byte hash and batch budget");
     }
 
     bool Transfers(bool async) {
@@ -251,6 +300,42 @@ namespace {
         gpu.ForgetBuffer(overlap); gpu.Dev().destroy(overlap);
         gpu.DestroyTexture(tex); gpu.DestroyTexture(overlapTex);
         gpu.Shutdown();
+        return ok;
+    }
+    bool FragmentedTexture() {
+        const std::array<uint8_t, 22> pack{0x43, 0x44, 0x53, 0x48, 1, 0, 0, 0, 6};
+        Gpu gpu;
+        GpuSettings settings;
+        settings.api = api::none; settings.offscreen = true; settings.width = 16; settings.height = 16;
+        settings.asyncTerrainCompute = false;
+        std::string error;
+        if (!gpu.Init(settings, pack, &error)) return false;
+        constexpr uint32_t width = 256, height = 512;
+        texture_desc td{}; td.width = width; td.height = height; td.format = format::rgba8_unorm;
+        const auto tex = gpu.CreateSampled(td);
+        bool ok = bool(tex) && gpu.Settings().asyncLiveUploads;
+        std::vector<uint8_t> expected(size_t{width} * height * 4);
+        std::mt19937 rng(673);
+        for (unsigned frame = 0; frame < 4; ++frame) {
+            gpu.BeginFrame();
+            for (auto& v : expected) v = static_cast<uint8_t>(rng());
+            // Same X coordinate, 512 distinct rows. The old 8192 comparison
+            // cutoff treated this non-overlapping batch as unsafe for async copy.
+            for (uint32_t y = height; y-- > 0;)
+                gpu.WriteTexture(tex, 0, 0, y, width, 1, expected.data() + size_t{y} * width * 4);
+            auto* list = gpu.Dev().acquire_command_list(queue_type::graphics);
+            const auto before = gpu.Dev().stats().submits;
+            fence_op ready{};
+            gpu.FlushAtFrameStart(*list, &ready);
+            ok &= bool(ready.fence) && gpu.Dev().stats().submits - before == (frame ? 2u : 1u);
+            gpu.FlushRings(); gpu.SubmitFrameGraphics(*list, ready);
+            const std::array textures{tex};
+            const auto read = gpu.ReadTextures(textures);
+            ok &= read.size() == 1 && read[0] == expected;
+            gpu.EndFrame();
+        }
+        gpu.DestroyTexture(tex);
+        ok &= gpu.Dev().debug_report().empty(); gpu.Shutdown();
         return ok;
     }
     bool ParallelFresh() {
@@ -606,6 +691,7 @@ namespace {
 
 int main() {
     Planner();
+    TexturePlanner();
     Check(Transfers(false), "graphics staging, ordered overlapping writes, skipped frames and texture states");
     Check(Transfers(true), "dedicated copy queue staging and GPU-side acquisition across recycled frame slots");
     Check(LiveTransfers(false), "graphics live buffer and texture writes, disjoint batching and overlapping fallback");
@@ -613,6 +699,7 @@ int main() {
     Check(LiveTransfers(true, true), "deferred acquisition saves one auxiliary graphics submission per batch");
     Check(ExtendedTransfers(false), "graphics BC edge and volume slice uploads with compute timeline");
     Check(ExtendedTransfers(true), "combined copy and compute waits, deferred shared-lane compute, BC edge and volume slice readback");
+    Check(FragmentedTexture(), "2048 fragmented disjoint texture rows stay on dedicated copy queue with exact readback");
     Check(ParallelFresh(), "480 disjoint fresh buffers across bounded parallel upload lists and reused frame slots");
     Check(MixedTransfers(false), "mixed fresh/live buffers and textures on graphics");
     Check(MixedTransfers(true), "large fresh batches split ahead of live handoffs; small batches coalesce; copy timeline monotonic");
