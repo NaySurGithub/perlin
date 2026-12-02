@@ -721,6 +721,10 @@ namespace perlin::screen {
                  : options.gamma >= 0.99f ? i18n::TrOr("options.gamma.max", "Bright")
                                           : Percent(options.gamma),
                  options.gamma, [&options](float f) { options.gamma = Snap(f, 100.0f); });
+        m.Slider(i18n::TrOr("options.glintSpeed", "Glint Speed"), Percent(options.glintSpeed),
+                 options.glintSpeed, [&options](float f) { options.glintSpeed = Snap(f, 100.0f); });
+        m.Slider(i18n::TrOr("options.glintStrength", "Glint Strength"), Percent(options.glintStrength),
+                 options.glintStrength, [&options](float f) { options.glintStrength = Snap(f, 100.0f); });
         m.Slider(i18n::TrOr("options.accessibility.menu_background_blurriness", "Menu Blur"),
                  std::to_string(options.menuBlur), static_cast<float>(options.menuBlur) / 10.0f,
                  [&options](float f) {

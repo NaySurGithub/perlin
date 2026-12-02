@@ -183,6 +183,7 @@ namespace perlin::entity {
         int64_t vehicleUid = 0;
         std::string mainHand, offHand;
         std::string armor[4];
+        bool armorEnchanted[4] = {};
         // Dye colour (0xRRGGBB) of each armour piece, -1 when it has none (leather then takes its
         // default brown).
         int64_t armorColor[4] = {-1, -1, -1, -1};
@@ -247,8 +248,8 @@ namespace perlin::entity {
         void SetTarget(uint64_t rid, int64_t targetUid);
         void SetHeld(uint64_t rid, const std::string& item);
         void SetOffHand(uint64_t rid, const std::string& item);
-        void SetArmor(uint64_t rid, int slot, const std::string& item);
-        void SetArmorColor(uint64_t rid, int slot, int64_t color);
+        void SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color = -1,
+                      bool enchanted = false);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid);
         void Hurt(uint64_t rid);
         void Die(uint64_t rid);
