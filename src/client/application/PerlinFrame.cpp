@@ -236,6 +236,7 @@ namespace perlin {
             benchmarkTelemetry.lateSkyFrames += work.lateSky;
             benchmarkTelemetry.bloomMaskedFrames += work.bloomMasked;
             benchmarkTelemetry.hizDispatches += work.hizDispatches;
+            benchmarkTelemetry.nearFirstFrames += work.nearFirst;
             benchmarkTelemetry.terrainVertexBytes = work.terrainVertexBytes;
             benchmarkTelemetry.terrainIndexBytes = work.terrainIndexBytes;
             benchmarkTelemetry.packedVertexBytes = work.packedVertexBytes;

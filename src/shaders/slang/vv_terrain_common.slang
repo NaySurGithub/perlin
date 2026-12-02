@@ -20,6 +20,44 @@ float vanillaShade(vec3 n)
     return clamp(up * 1.0 + down * 0.5 + z * 0.8 + x * 0.6, 0.4, 1.0);
 }
 
+// Golden-angle spiral from the original PCF kernel. Only its rotation
+// and global radius vary per fragment; the local tap positions are fixed.
+static const vec2 kShadowDisk[20] = {
+    vec2(0.2562377519, 0.6590464434),
+    vec2(-1.0983301866, -0.5419140164),
+    vec2(1.5181218722, -0.4419343630),
+    vec2(-0.9712941797, 1.5989332745),
+    vec2(-0.4125805720, -2.0808116858),
+    vec2(1.8902464086, 1.3881529147),
+    vec2(-2.5345997701, 0.2753252720),
+    vec2(1.8077840731, -2.0571623040),
+    vec2(0.0602441633, 2.9148534510),
+    vec2(-2.1285190419, -2.2292166086),
+    vec2(3.2331277200, 0.2165297811),
+    vec2(-2.6480207774, 2.1184867152),
+    vec2(0.5437542926, -3.4934698037),
+    vec2(2.0357044710, 3.0587427657),
+    vec2(-3.6969752946, -0.9123451490),
+    vec2(3.4556455930, -1.8864022729),
+    vec2(-1.3142883439, 3.8435200206),
+    vec2(-1.6757274247, -3.8330063394),
+    vec2(3.9325494695, 1.7421408295),
+    vec2(-4.1852655499, 1.4083864090)
+};
+
+float shadowDepth(vec2 uv, float which)
+{
+    if (which < 0.5) return texture2DLod(s_shadow, uv, 0.0).r;
+    if (which < 1.5) return texture2DLod(s_shadowB, uv, 0.0).r;
+    return texture2DLod(s_shadowEnt, uv, 0.0).r;
+}
+
+vec2 rotateShadowTap(vec2 p, vec2 rotation)
+{
+    return vec2(p.x * rotation.x - p.y * rotation.y,
+                p.x * rotation.y + p.y * rotation.x);
+}
+
 float shadowTap(vec3 p, vec3 sc, float ndl, vec4 info, float which, float taps)
 {
     float texelWorld = info.y * info.x;
@@ -29,25 +67,24 @@ float shadowTap(vec3 p, vec3 sc, float ndl, vec4 info, float which, float taps)
     VV_BRANCH if (inside > 0.0)
     {
         float bias = (texelWorld * 1.8 * (1.0 - ndl) + 0.05) / info.z;
-        float radius = clamp(0.07 * S_SHADOW_SOFTNESS / max(texelWorld, 1.0e-4), 1.0, 5.0) * info.x * step(1.5, taps);
+        // The single-tap path had zero radius. It never needed hash,
+        // trigonometry, or the PCF loop.
+        VV_BRANCH if (taps < 1.5)
+            return mix(1.0, (sc.z - bias <= shadowDepth(sc.xy, which)) ? 1.0 : 0.0, inside);
+        float radius = clamp(0.07 * S_SHADOW_SOFTNESS / max(texelWorld, 1.0e-4), 1.0, 5.0) * info.x;
         float spin = hash12(floor(p.xz * 16.0) + floor(p.y * 16.0) * 7.31) * 6.2831853;
+        vec2 rotation = vec2(cos(spin), sin(spin));
         float sum = 0.0;
         float start = 0.0;
         VV_BRANCH if (taps > 4.5)
         {
             float probe = 0.0;
+            vec2 axis = rotation * (radius * 0.85);
             VV_LOOP for (int k = 0; k < 4; k++)
             {
-                float a = spin + float(k) * 1.5707963;
-                vec2 uv = sc.xy + vec2(cos(a), sin(a)) * radius * 0.85;
-                float stored;
-                if (which < 0.5)
-                    stored = texture2DLod(s_shadow, uv, 0.0).r;
-                else if (which < 1.5)
-                    stored = texture2DLod(s_shadowB, uv, 0.0).r;
-                else
-                    stored = texture2DLod(s_shadowEnt, uv, 0.0).r;
+                float stored = shadowDepth(sc.xy + axis, which);
                 probe += (sc.z - bias <= stored) ? 1.0 : 0.0;
+                axis = vec2(-axis.y, axis.x);
             }
             if (probe < 0.5 || probe > 3.5)
                 return mix(1.0, probe * 0.25, inside);
@@ -55,21 +92,13 @@ float shadowTap(vec3 p, vec3 sc, float ndl, vec4 info, float which, float taps)
             start = 4.0;
             taps += 4.0;
         }
+        float scale = radius * inversesqrt(taps);
         VV_LOOP for (int i = 0; i < 20; i++)
         {
             if (float(i) >= taps - start)
                 break;
-            float fi = float(i) + 0.5;
-            float r = sqrt(fi / taps);
-            float a = fi * 2.3999632 + spin;
-            vec2 uv = sc.xy + vec2(cos(a), sin(a)) * r * radius;
-            float stored;
-            if (which < 0.5)
-                stored = texture2DLod(s_shadow, uv, 0.0).r;
-            else if (which < 1.5)
-                stored = texture2DLod(s_shadowB, uv, 0.0).r;
-            else
-                stored = texture2DLod(s_shadowEnt, uv, 0.0).r;
+            vec2 uv = sc.xy + rotateShadowTap(kShadowDisk[i], rotation) * scale;
+            float stored = shadowDepth(uv, which);
             sum += (sc.z - bias <= stored) ? 1.0 : 0.0;
         }
         lit = mix(1.0, sum / taps, inside);
@@ -82,9 +111,10 @@ vec3 shadowGlass(vec3 sc, float ndl, vec4 info, float second)
     float texelWorld = info.y * info.x;
     vec2 edge = min(sc.xy, vec2(1.0, 1.0) - sc.xy);
     float inside = smoothstep(0.0, 0.06, min(edge.x, edge.y));
+    VV_BRANCH if (inside <= 0.5) return vec3_splat(1.0);
     float bias = (texelWorld * 1.8 * (1.0 - ndl) + 0.05) / info.z;
     vec4 glass = second > 0.5 ? texture2DLod(s_shadowTintB, sc.xy, 0.0) : texture2DLod(s_shadowTint, sc.xy, 0.0);
-    return (sc.z - bias > glass.a && inside > 0.5) ? glass.rgb : vec3_splat(1.0);
+    return (sc.z - bias > glass.a) ? glass.rgb : vec3_splat(1.0);
 }
 
 float sunShadow(vec3 world, vec3 n, float ndl, out vec3 tint)
@@ -198,13 +228,15 @@ vec3 vvFogColor(vec4 haze)
 vec3 vvFog(vec3 color, vec2 fogDistance, vec4 haze)
 {
     color = mix(color, haze.rgb, haze.a);
+    VV_BRANCH if (vvUnderwater() > 0.5)
+    {
+        float range = max(u_fogEnv.y, 6.0);
+        vec3 trans = exp(-vec3(3.4, 1.7, 1.4) * fogDistance.x / range);
+        return color * trans + haze.rgb * (vec3_splat(1.0) - trans);
+    }
     float f = fogAmount(fogDistance.x, fogDistance.y);
     f = f * f * (3.0 - 2.0 * f);
-    vec3 fogged = mix(color, vvFogColor(haze), f);
-    float range = max(u_fogEnv.y, 6.0);
-    vec3 trans = exp(-vec3(3.4, 1.7, 1.4) * fogDistance.x / range);
-    vec3 under = color * trans + haze.rgb * (vec3_splat(1.0) - trans);
-    return mix(fogged, under, vvUnderwater());
+    return mix(color, vvFogColor(haze), f);
 }
 
 float isTile(float layer, float tile)

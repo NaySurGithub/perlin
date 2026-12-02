@@ -311,7 +311,7 @@ namespace perlin::gpu {
             bucketBuffer = MakeBuffer(*gpu, uint64_t{size} * 8,
                                       conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst, 8,
                                       "terrain buckets");
-            counts = MakeBuffer(*gpu, uint64_t{size} * 3 * 4,
+            counts = MakeBuffer(*gpu, uint64_t{size} * 4 * 4,
                                 conduit::buffer_usage::storage | conduit::buffer_usage::indirect |
                                     conduit::buffer_usage::copy_dst,
                                 4, "terrain draw counts");
@@ -609,7 +609,10 @@ namespace perlin::gpu {
         const uint32_t buckets = static_cast<uint32_t>(meshes->Pages() * kLayers.size());
         if (!EnsureBuckets(std::max<uint32_t>(buckets, static_cast<uint32_t>(bucketNeed.size())))) { ready = false; return; }
         bucketCount = static_cast<uint32_t>(bucketNeed.size());
-        const uint64_t capacityLimit = std::min<uint64_t>(UINT32_MAX, gpu->Caps().limits.max_buffer_size / kCommandBytes);
+        // Early indirect commands have two bounded regions. Keep shader word
+        // addressing within uint32 and honor the largest native buffer size.
+        const uint64_t capacityLimit = std::min<uint64_t>(UINT32_MAX / 10u,
+            gpu->Caps().limits.max_buffer_size / (2u * kCommandBytes));
         uint64_t total = 0;
         for (uint32_t b = 0; b < bucketCount; b++) {
             const uint64_t need = bucketNeed[b];
@@ -623,12 +626,12 @@ namespace perlin::gpu {
             total += bucketCap[b];
         }
         if (total > commandCapacity) {
-            const uint64_t size = std::min(capacityLimit, std::bit_ceil(std::max<uint64_t>(total, 65536)));
+            const uint64_t size = std::min(capacityLimit, std::bit_ceil(std::max<uint64_t>(total, 4096)));
             Drop(*gpu, commandsEarly);
             Drop(*gpu, commandsLate);
             Drop(*gpu, commandsShadow);
             const auto usage = conduit::buffer_usage::storage | conduit::buffer_usage::indirect;
-            commandsEarly = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain draws early");
+            commandsEarly = MakeBuffer(*gpu, uint64_t{size} * 2u * kCommandBytes, usage, 4, "terrain draws early/near");
             commandsLate = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain draws late");
             commandsShadow = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain shadow casters");
             if (!commandsEarly || !commandsLate || !commandsShadow) { ready = false; return; }
@@ -734,6 +737,7 @@ namespace perlin::gpu {
     bool GpuTerrain::Prepare(const FrameInput& in) {
         prepared = false;
         occluding = false;
+        nearFirst = false;
         shadowPending = false;
         reusedEarly = earlyRecorded = false;
         if (!ready)
@@ -810,6 +814,10 @@ namespace perlin::gpu {
             occlusionReported = true;
         }
         occlusionActive = occluding;
+        // One extra counted draw per occupied solid page is worthwhile only
+        // once there are enough records to create significant depth overdraw.
+        nearFirst = highWater >= 512 && (api == conduit::api::d3d12 || api == conduit::api::vulkan ||
+                                       api == conduit::api::none);
         if (groupsDirty)
             RebuildGroups();
         frameSlot = gpu->FrameSlot();
@@ -833,7 +841,8 @@ namespace perlin::gpu {
         p.depthWidth = in.depthWidth;
         p.depthHeight = in.depthHeight;
         p.options = (in.faceCull ? kOptFaces : 0u) | (in.caveCulling ? kOptCave : 0u) |
-                    (occluding ? kOptHiz : 0u) | (localIndices ? kOptLocalIndices : 0u);
+                    (occluding ? kOptHiz : 0u) | (localIndices ? kOptLocalIndices : 0u) |
+                    (nearFirst ? kOptNearFirst : 0u);
         std::memcpy(p.hizOffsets, hizOffsets.data(), sizeof(p.hizOffsets));
         static_assert(sizeof(p) == sizeof(currentCull.params));
         std::memcpy(currentCull.params.data(), &p, sizeof(p));
@@ -891,13 +900,14 @@ namespace perlin::gpu {
             {commandsShadow, conduit::state::indirect_argument, conduit::state::shader_write},
         };
         list.barrier({}, toClear);
-        list.fill_buffer(counts, 0, uint64_t{bucketCount} * 3 * 4, 0);
+        list.fill_buffer(counts, 0, uint64_t{bucketCount} * 4 * 4, 0);
         const conduit::buffer_barrier toWrite[] = {
             {counts, conduit::state::copy_dst, conduit::state::shader_write},
         };
         list.barrier({}, toWrite);
         list.uav_barrier(visibility);
-        const CullPush push{occluding ? 1u : 0u, bucketCount, 0u, chunkRows};
+        CullPush push{occluding ? 1u : 0u, bucketCount, 0u, chunkRows};
+        push.pad0 = commandCapacity;
         if (graphPipeline && chunkRows) {
             struct {
                 uint32_t grid, chunkCount;
@@ -1036,16 +1046,22 @@ namespace perlin::gpu {
         const int li = LayerSlot(layer);
         if (!prepared || li < 0 || (late && !occluding))
             return;
-        for (uint32_t b = static_cast<uint32_t>(li); b < bucketCount; b += static_cast<uint32_t>(kLayers.size())) {
-            if (!bucketCap[b] || !bucketNeed[b])
-                continue;
-            Draw d;
-            d.page = b / static_cast<uint32_t>(kLayers.size());
-            d.commandOffset = uint64_t{bucketBase[b]} * kCommandBytes;
-            d.maxDraws = submission::DrawBound(bucketNeed[b], bucketCap[b]);
-            d.countOffset = (uint64_t{late ? bucketCount : 0u} + b) * 4;
-            out.push_back(d);
-        }
+        const auto append = [&](bool near) {
+            for (uint32_t b = static_cast<uint32_t>(li); b < bucketCount; b += static_cast<uint32_t>(kLayers.size())) {
+                if (!bucketCap[b] || !bucketNeed[b])
+                    continue;
+                Draw d;
+                d.page = b / static_cast<uint32_t>(kLayers.size());
+                d.commandOffset = (uint64_t{bucketBase[b]} + (near ? commandCapacity : 0u)) * kCommandBytes;
+                d.maxDraws = submission::DrawBound(bucketNeed[b], bucketCap[b]);
+                d.countOffset = (uint64_t{near ? 3u * bucketCount : late ? bucketCount : 0u} + b) * 4;
+                out.push_back(d);
+            }
+        };
+        // All near opaque pages precede all far pages. Cutout and late
+        // streams retain their original ordering and counter layout.
+        if (nearFirst && !late && layer == RenderLayer::Solid) append(true);
+        append(false);
     }
 
     GpuTerrain::Reference GpuTerrain::RunReference(const FrameInput& in, bool faces) const {

@@ -19,6 +19,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -1185,10 +1186,18 @@ namespace perlin {
         const float env[4] = {params.environmentalFogStart, params.environmentalFogEnd,
                               params.renderDistanceFogStart, params.renderDistanceFogEnd};
         uni.Set("u_fogEnv", env, 4);
-        const float fogSky[4] = {params.skyFogEnd, params.cloudFogEnd, 0.0f, 0.0f};
+        const auto invFog = [](float start, float end) {
+            const float span = end - start;
+            return span >= 0.00001f && std::isfinite(span) ? 1.0f / span : 0.0f;
+        };
+        const float fogSky[4] = {params.skyFogEnd, params.cloudFogEnd,
+                                 invFog(env[0], env[1]), invFog(env[2], env[3])};
         uni.Set("u_fogSky", fogSky, 4);
-        const float texInfo[4] = {1.0f / static_cast<float>(std::max(1, tileSize)), params.rgss ? 1.0f : 0.0f,
-                                  0.0f, 0.0f};
+        const auto tile = static_cast<unsigned>(std::max(1, tileSize));
+        // Only power-of-two mip grids are nested. Zero is the conservative
+        // fallback for NPOT tiles or older render/shader combinations.
+        const float texInfo[4] = {1.0f / static_cast<float>(tile), params.rgss ? 1.0f : 0.0f,
+                                  std::has_single_bit(tile) ? static_cast<float>(std::bit_width(tile)) : 0.0f, 0.0f};
         uni.Set("u_textureInfo", texInfo, 4);
         const float sunY = std::cos(params.sky.sunAngle);
         const float sun[4] = {-std::sin(params.sky.sunAngle), sunY, 0.0f,
@@ -1818,7 +1827,8 @@ namespace perlin {
                        gpuCullFrame && terrain.ReusedEarly(), asyncCull,
                        gpu::SafeModeLevel().load() != 0,
                        gpuCullFrame && terrain.LocalIndices(), lateSkyFrame, plan.bloomMasked,
-                       gpuCullFrame ? terrain.GetStats().hizDispatches : 0u};
+                       gpuCullFrame ? terrain.GetStats().hizDispatches : 0u,
+                       gpuCullFrame && terrain.NearFirst()};
         gpuCullFrame = fixedCullFrame = false;
         gpu.PresentImage();
         modGpu->EndFrame();

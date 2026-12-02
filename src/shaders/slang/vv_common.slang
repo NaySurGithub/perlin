@@ -46,11 +46,9 @@
 float dynamicLevel(vec3 rel)
 {
     float best = 0.0;
-    VV_LOOP for (int i = 0; i < 8; i++)
-    {
-        float on = step(float(i) + 0.5, u_dynParams.y);
-        best = max(best, on * (u_dynLights[i].w - length(rel - u_dynLights[i].xyz)));
-    }
+    int count = clamp(int(floor(u_dynParams.y + 0.5)), 0, 8);
+    VV_LOOP for (int i = 0; i < count; i++)
+        best = max(best, u_dynLights[i].w - length(rel - u_dynLights[i].xyz));
     return clamp(best, 0.0, 15.0);
 }
 
@@ -60,9 +58,18 @@ float linearFog(float distance, float fogStart, float fogEnd)
     return distance >= fogEnd ? 1.0 : f;
 }
 
+// The frame supplies reciprocals for normal fog ranges. Saturating the
+// multiply preserves both range endpoints; legacy/degenerate ranges keep
+// their original evaluation and edge behavior.
+float frameFogRamp(float distance, float start, float end, float invRange)
+{
+    [branch] if (invRange > 0.0) return saturate((distance - start) * invRange);
+    return linearFog(distance, start, end);
+}
+
 float fogAmount(float spherical, float cylindrical)
 {
-    return max(linearFog(spherical, u_fogEnv.x, u_fogEnv.y), linearFog(cylindrical, u_fogEnv.z, u_fogEnv.w)) *
+    return max(frameFogRamp(spherical, u_fogEnv.x, u_fogEnv.y, u_fogSky.z), frameFogRamp(cylindrical, u_fogEnv.z, u_fogEnv.w, u_fogSky.w)) *
            u_fogColor.a;
 }
 
@@ -491,11 +498,15 @@ vec3 vvHazeColor(vec3 dir)
     return min(c * S_SKY_BRIGHTNESS, vec3_splat(1.2));
 }
 
-vec4 vvHaze(vec3 rel)
+vec4 vvHaze(vec3 rel, float dist, bool needColorWithoutSky)
 {
-    float dist = length(rel);
+    // These conditions are frame uniform. In water the old blend returned
+    // only underwater color and zero aerial density; without sky the haze
+    // value is unused by solid/cutout fog. Water reflections can still
+    // consume haze RGB in a dimension without sky.
+    VV_BRANCH if (vvUnderwater() > 0.5) return vec4(vvUnderwaterColor(), 0.0);
+    VV_BRANCH if (!needColorWithoutSky && u_skyParams.z < 0.5) return vec4_splat(0.0);
     vec3 viewDir = rel / max(dist, 1.0e-4);
-    float underwater = vvUnderwater();
     vec3 hazeDir = normalize(vec3(viewDir.x, max(viewDir.y, 0.0), viewDir.z) + vec3(0.0, 1.0e-4, 0.0));
     float tw = vvTwilight();
     float day = vvDay();
@@ -509,6 +520,6 @@ vec4 vvHaze(vec3 rel)
     float baseDensity = 0.0050 * mix(0.80, 1.0, day) * (1.0 + tw * 2.2) * (1.0 + rain * 2.5) * S_FOG;
     float optical = baseDensity * exp(-k * clamp(camH, -40.0, 400.0)) * dist * column;
     float aerial = dist * 0.00055 * S_FOG;
-    float amount = (1.0 - exp(-(optical + aerial))) * step(0.5, u_skyParams.z) * (1.0 - underwater);
-    return vec4(mix(hazeColor, vvUnderwaterColor(), underwater), clamp(amount, 0.0, 0.85));
+    float amount = (1.0 - exp(-(optical + aerial))) * step(0.5, u_skyParams.z);
+    return vec4(hazeColor, clamp(amount, 0.0, 0.85));
 }

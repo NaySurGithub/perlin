@@ -82,6 +82,7 @@ static const uint kFlagLod = 1u;
 static const uint kOptFaces = 1u;
 static const uint kOptCave = 2u;
 static const uint kOptLocalIndices = 8u;
+static const uint kOptNearFirst = 16u;
 static const uint kLocalIndexCount = 98298u;
 
 bool boxInFrustum(float3 lo, float3 hi)
@@ -170,8 +171,17 @@ void emit(SectionRecord r)
             needed += (runCount[i] + kLocalIndexCount - 1u) / kLocalIndexCount;
     }
     uint2 b = buckets[r.bucket];
+    bool isNear = false;
+    if ((params.options & kOptNearFirst) != 0u && (r.bucket % 3u) == 0u)
+    {
+        float3 camera = params.camera.xyz;
+        float3 delta = max(max(float3(r.minX, r.minY, r.minZ) - camera,
+                               camera - float3(r.maxX, r.maxY, r.maxZ)), float3(0.0, 0.0, 0.0));
+        isNear = dot(delta, delta) <= 1600.0f;
+    }
+    uint base = b.x + (isNear ? push.pad0 : 0u);
     uint slot;
-    InterlockedAdd(counts[r.bucket], needed, slot);
+    InterlockedAdd(counts[(isNear ? 3u * push.bucketCount : 0u) + r.bucket], needed, slot);
     if (slot + needed > b.y)
         return;
     for (uint i = 0; i < runs; ++i)
@@ -180,7 +190,7 @@ void emit(SectionRecord r)
         do
         {
             uint count = local ? min(remaining, kLocalIndexCount) : remaining;
-            uint at = (b.x + slot++) * 5u;
+            uint at = (base + slot++) * 5u;
             commandsEarly[at + 0] = count;
             commandsEarly[at + 1] = 1u;
             commandsEarly[at + 2] = local ? 0u : first;

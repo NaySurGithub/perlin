@@ -23,11 +23,8 @@ struct VsOut
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;
-    [[vk::location(7)]] vec3 v_tint : TEXCOORD7;
-    [[vk::location(8)]] float v_foliage : TEXCOORD8;
-    [[vk::location(9)]] vec3 v_sunLight : TEXCOORD9;
-    [[vk::location(10)]] vec3 v_skyLight : TEXCOORD10;
-    [[vk::location(11)]] vec4 v_haze : TEXCOORD11;
+    [[vk::location(7)]] float v_foliage : TEXCOORD7;
+    [[vk::location(8)]] vec4 v_haze : TEXCOORD8;
 };
 struct FsIn
 {
@@ -39,11 +36,8 @@ struct FsIn
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;
-    [[vk::location(7)]] vec3 v_tint : TEXCOORD7;
-    [[vk::location(8)]] float v_foliage : TEXCOORD8;
-    [[vk::location(9)]] vec3 v_sunLight : TEXCOORD9;
-    [[vk::location(10)]] vec3 v_skyLight : TEXCOORD10;
-    [[vk::location(11)]] vec4 v_haze : TEXCOORD11;
+    [[vk::location(7)]] float v_foliage : TEXCOORD7;
+    [[vk::location(8)]] vec4 v_haze : TEXCOORD8;
 };
 
 namespace vs_stage
@@ -60,10 +54,7 @@ static float v_layer;
 static float v_visibility;
 static vec3 v_rel;
 static vec2 v_light;
-static vec3 v_tint;
 static float v_foliage;
-static vec3 v_sunLight;
-static vec3 v_skyLight;
 static vec4 v_haze;
 
 void stageMain()
@@ -86,16 +77,13 @@ void stageMain()
     }
     v_rel = relative;
     v_light = clamp(light / 240.0, 0.0, 1.0);
-    v_tint = a_color0.rgb;
     v_color0 = vec4(a_color0.rgb, a_color0.a);
     v_texcoord0 = a_texcoord0;
     v_layer = layer;
 
-    v_sunLight = vvMainLight();
-    v_skyLight = vvSkyAmbient();
-    v_haze = vvHaze(relative);
+    v_haze = vvHaze(relative, v_fog.x, true);
 
-    float dist = length(relative);
+    float dist = v_fog.x;
     v_visibility = mix(1.0, u_chunk.x, clamp((dist - 16.0) / 16.0, 0.0, 1.0));
 }
 }
@@ -111,10 +99,7 @@ static float v_layer;
 static float v_visibility;
 static vec3 v_rel;
 static vec2 v_light;
-static vec3 v_tint;
 static float v_foliage;
-static vec3 v_sunLight;
-static vec3 v_skyLight;
 static vec4 v_haze;
 
 #define WATER_EXTINCTION (vec3(0.46, 0.075, 0.11) / max(S_WATER_CLARITY, 0.1))
@@ -251,16 +236,16 @@ void stageMain()
 
     float up = smoothstep(0.85, 0.98, abs(n.y));
     float tileWater = max(isTile(v_layer, u_tiles.x), isTile(v_layer, u_tiles.z));
-    float isWater = u_tiles.x >= 0.0 ? tileWater : up * step(v_tint.r * 1.25, v_tint.b);
+    float isWater = u_tiles.x >= 0.0 ? tileWater : up * step(v_color0.r * 1.25, v_color0.b);
 
     vec4 outColor;
     VV_BRANCH if (isWater < 0.5)
     {
 #ifndef VV_DX_NO_LIT
-        vec3 lit = vvLit(tex.rgb, v_tint, n, v_rel, v_light, 0.0, 0.0, v_sunLight, v_skyLight);
+        vec3 lit = vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, 0.0, 0.0, vvMainLight(), vvSkyAmbient());
 #else
-        vec3 litAlbedo = vvPow(clamp(tex.rgb * v_tint, 0.0, 1.0), vec3_splat(2.2));
-        vec3 lit = vvTonemap(litAlbedo * (v_sunLight * 0.5 * v_light.y + v_skyLight * v_light.y * v_light.y + vec3_splat(0.02)));
+        vec3 litAlbedo = vvPow(clamp(tex.rgb * v_color0.rgb, 0.0, 1.0), vec3_splat(2.2));
+        vec3 lit = vvTonemap(litAlbedo * (vvMainLight() * 0.5 * v_light.y + vvSkyAmbient() * v_light.y * v_light.y + vec3_splat(0.02)));
 #endif
         outColor = vec4(vvFog(lit, v_fog, v_haze), color.a);
     }
@@ -311,7 +296,7 @@ void stageMain()
 #ifndef VV_DX_NO_SKY
             reflection = vvSky(R, false) * skyVisible;
 #else
-            reflection = vvTonemap(v_skyLight * 1.6) * skyVisible;
+            reflection = vvTonemap(vvSkyAmbient() * 1.6) * skyVisible;
 #endif
 #ifndef VV_DX_NO_CLOUDS
             if (S_REFLECTED_CLOUDS > 0.5 && R.y > 0.01 && skyl > 0.3)
@@ -340,8 +325,8 @@ void stageMain()
 
         vec3 body;
         float alpha;
-        vec3 lightLevel = v_skyLight * skyl * skyl + v_sunLight * 0.25 * skyl;
-        vec3 biomeTint = clamp(v_tint, vec3_splat(0.02), vec3_splat(1.0));
+        vec3 lightLevel = vvSkyAmbient() * skyl * skyl + vvMainLight() * 0.25 * skyl;
+        vec3 biomeTint = clamp(v_color0.rgb, vec3_splat(0.02), vec3_splat(1.0));
         vec3 tintM = sqrt(biomeTint) * vec3(1.0, 0.85, 0.8);
         tintM.g = max(tintM.g, 0.39);
         vec3 biomeExtinction = WATER_EXTINCTION * clamp(log(biomeTint) / log(WATER_DEFAULT_TINT), vec3_splat(0.3), vec3_splat(3.0));
@@ -387,8 +372,8 @@ void stageMain()
         }
         else
         {
-            vec3 albedo = vvPow(clamp(tex.rgb * v_tint, 0.0, 1.0), vec3_splat(2.2));
-            vec3 base = vvTonemap(albedo * (v_sunLight * 0.5 * skyl + v_skyLight * skyl * skyl + vec3_splat(0.02)));
+            vec3 albedo = vvPow(clamp(tex.rgb * v_color0.rgb, 0.0, 1.0), vec3_splat(2.2));
+            vec3 base = vvTonemap(albedo * (vvMainLight() * 0.5 * skyl + vvSkyAmbient() * skyl * skyl + vec3_splat(0.02)));
             body = mix(saturateColor(base, 0.9), scatterColor, 0.55);
             alpha = clamp(mix(color.a, 1.0, fresnel * 0.7), 0.0, 1.0);
         }
@@ -402,7 +387,7 @@ void stageMain()
             fresnel = 0.0;
 
         vec3 result = mix(body, reflection, fresnel) + glint;
-        vec3 foamCol = vvTonemap((v_sunLight * 0.55 + v_skyLight) * skyl * 1.4) * 0.9;
+        vec3 foamCol = vvTonemap((vvMainLight() * 0.55 + vvSkyAmbient()) * skyl * 1.4) * 0.9;
         result = mix(result, foamCol, foam * 0.55);
         alpha = clamp(alpha + luma(glint), 0.0, 1.0);
         result = vvFog(result, v_fog, v_haze);
@@ -429,10 +414,7 @@ VsOut vsMain(VsIn input)
     output.v_visibility = vs_stage::v_visibility;
     output.v_rel = vs_stage::v_rel;
     output.v_light = vs_stage::v_light;
-    output.v_tint = vs_stage::v_tint;
     output.v_foliage = vs_stage::v_foliage;
-    output.v_sunLight = vs_stage::v_sunLight;
-    output.v_skyLight = vs_stage::v_skyLight;
     output.v_haze = vs_stage::v_haze;
     return output;
 }
@@ -448,10 +430,7 @@ float4 fsMain(FsIn input) : SV_Target
     fs_stage::v_visibility = input.v_visibility;
     fs_stage::v_rel = input.v_rel;
     fs_stage::v_light = input.v_light;
-    fs_stage::v_tint = input.v_tint;
     fs_stage::v_foliage = input.v_foliage;
-    fs_stage::v_sunLight = input.v_sunLight;
-    fs_stage::v_skyLight = input.v_skyLight;
     fs_stage::v_haze = input.v_haze;
     fs_stage::stageMain();
     return fs_stage::gl_FragColor;

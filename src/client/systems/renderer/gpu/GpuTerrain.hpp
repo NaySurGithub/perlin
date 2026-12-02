@@ -69,6 +69,7 @@ namespace perlin::gpu {
         void RecordLate(conduit::command_list& list, conduit::texture_handle depth);
         bool Occluding() const { return occluding; }
         bool LocalIndices() const { return localIndices; }
+        bool NearFirst() const { return nearFirst; }
         bool UsingWorkGraph() const { return static_cast<bool>(graphPipeline); }
 
         void Draws(RenderLayer layer, bool late, std::vector<Draw>& out) const;
@@ -190,7 +191,7 @@ namespace perlin::gpu {
         std::vector<uint32_t> bucketNeed, bucketBase, bucketCap;
         bool layoutDirty = true;
 
-        bool prepared = false, occluding = false, localIndices = false;
+        bool prepared = false, occluding = false, localIndices = false, nearFirst = false;
         bool occlusionActive = false, occlusionReported = false;
         struct CullCacheKey {
             std::array<uint8_t, 272> params{};

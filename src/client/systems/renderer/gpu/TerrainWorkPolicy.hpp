@@ -3,6 +3,8 @@
 #include <algorithm>
 
 namespace perlin::gpu {
+    inline constexpr uint32_t kOptNearFirst = 16u;
+
     // The pyramid touches roughly one third as many texels as the depth target.
     // Require enough candidate triangles to amortize it on a bandwidth-limited GPU.
     // This is a heuristic, not a measured hardware speedup. Hysteresis avoids

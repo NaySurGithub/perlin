@@ -63,11 +63,11 @@ namespace {
         g.caveBits_0 = {b.cave.data(), b.cave.size()};
         b.visibility.resize(terrain.RecordCount(), 0);
         g.visibility_0 = {b.visibility.data(), b.visibility.size()};
-        b.early.resize(size_t{d.commandCapacity} * 5);
+        b.early.resize(size_t{d.commandCapacity} * 10);
         b.late.resize(size_t{d.commandCapacity} * 5);
         g.commandsEarly_0 = {b.early.data(), b.early.size()};
         g.commandsLate_0 = {b.late.data(), b.late.size()};
-        b.counts.assign(size_t{d.bucketCount} * 3, 0u);
+        b.counts.assign(size_t{d.bucketCount} * 4, 0u);
         b.shadow.resize(size_t{d.commandCapacity} * 5);
         g.commandsShadow_0 = {b.shadow.data(), b.shadow.size()};
         g.counts_0 = {b.counts.data(), b.counts.size()};
@@ -81,6 +81,7 @@ namespace {
         push.mode_0 = mode;
         push.bucketCount_0 = d.bucketCount;
         push.hizValid_0 = hizValid;
+        push.pad0_0 = d.commandCapacity;
         push.sliceFirst_0 = b.sliceFirst;
         push.sliceEnd_0 = b.sliceEnd;
         for (int i = 0; i < 6; i++)
@@ -101,16 +102,19 @@ namespace {
         const gpu::GpuTerrain::DebugView d = terrain.Debug();
         Tally t;
         for (uint32_t k = 0; k < d.bucketCount; k++) {
-            const uint32_t n = b.counts[(late ? d.bucketCount : 0) + k];
-            const uint32_t base = d.buckets[k * 2], cap = d.buckets[k * 2 + 1];
-            if (n > cap)
-                t.inside = false;
-            for (uint32_t i = 0; i < std::min(n, cap); i++) {
-                const uint32_t* c = (late ? b.late.data() : b.early.data()) + size_t{base + i} * 5;
-                t.indices += c[0];
-                t.commands++;
-                t.inside &= c[1] == 1;
-            }
+            const auto tally = [&](bool near) {
+                const uint32_t n = b.counts[(near ? 3u * d.bucketCount : late ? d.bucketCount : 0u) + k];
+                const uint32_t base = d.buckets[k * 2] + (near ? d.commandCapacity : 0u), cap = d.buckets[k * 2 + 1];
+                if (n > cap) t.inside = false;
+                for (uint32_t i = 0; i < std::min(n, cap); i++) {
+                    const uint32_t* c = (late ? b.late.data() : b.early.data()) + size_t{base + i} * 5;
+                    t.indices += c[0];
+                    t.commands++;
+                    t.inside &= c[1] == 1;
+                }
+            };
+            tally(false);
+            if (!late) tally(true);
         }
         return t;
     }

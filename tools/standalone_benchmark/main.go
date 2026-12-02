@@ -55,6 +55,7 @@ type Telemetry struct {
 	LateSkyFrames      int     `json:"late_sky_frames"`
 	BloomMaskedFrames  int     `json:"bloom_masked_frames"`
 	HizDispatches      int     `json:"hiz_dispatches"`
+	NearFirstFrames    int     `json:"near_first_frames"`
 	TerrainVertexBytes uint64  `json:"terrain_vertex_bytes"`
 	TerrainIndexBytes  uint64  `json:"terrain_index_bytes"`
 	PackedVertexBytes  uint64  `json:"packed_vertex_bytes"`
@@ -683,7 +684,7 @@ func save(res *Results, out string) error {
 		return e
 	}
 	w := csv.NewWriter(f)
-	_ = w.Write([]string{"build", "round", "requested_backend", "actual_backend", "scene", "status", "average_fps", "low_1_fps", "low_0_1_fps", "p99_ms", "peak_working_set_mib", "cpu_seconds_total", "chunks_received_log", "gpu_cull_frames", "occlusion_frames", "reused_cull_frames", "async_cull_frames", "safe_mode_frames", "local_index_frames", "late_sky_frames", "bloom_masked_frames", "hiz_dispatches", "terrain_vertex_bytes", "terrain_index_bytes", "packed_vertex_bytes", "note"})
+	_ = w.Write([]string{"build", "round", "requested_backend", "actual_backend", "scene", "status", "average_fps", "low_1_fps", "low_0_1_fps", "p99_ms", "peak_working_set_mib", "cpu_seconds_total", "chunks_received_log", "gpu_cull_frames", "occlusion_frames", "reused_cull_frames", "async_cull_frames", "safe_mode_frames", "local_index_frames", "late_sky_frames", "bloom_masked_frames", "hiz_dispatches", "near_first_frames", "terrain_vertex_bytes", "terrain_index_bytes", "packed_vertex_bytes", "note"})
 	for _, r := range res.Runs {
 		a, l, l01, p99 := 0., 0., 0., 0.
 		if r.Report != nil {
@@ -695,9 +696,9 @@ func save(res *Results, out string) error {
 		line := []string{r.Build, strconv.Itoa(r.Round), r.Backend, r.Actual, r.Path, r.Status, fmt.Sprintf("%.2f", a), fmt.Sprintf("%.2f", l), fmt.Sprintf("%.2f", l01), fmt.Sprintf("%.3f", p99), fmt.Sprintf("%.1f", r.PeakMiB), fmt.Sprintf("%.2f", r.CPUSeconds), strconv.Itoa(r.Chunks)}
 		if r.Report != nil && r.Report.Version >= 3 && r.Report.Telemetry != nil {
 			t := r.Report.Telemetry
-			line = append(line, strconv.Itoa(t.GPUCullFrames), strconv.Itoa(t.OcclusionFrames), strconv.Itoa(t.ReusedCullFrames), strconv.Itoa(t.AsyncCullFrames), strconv.Itoa(t.SafeModeFrames), strconv.Itoa(t.LocalIndexFrames), strconv.Itoa(t.LateSkyFrames), strconv.Itoa(t.BloomMaskedFrames), strconv.Itoa(t.HizDispatches), strconv.FormatUint(t.TerrainVertexBytes, 10), strconv.FormatUint(t.TerrainIndexBytes, 10), strconv.FormatUint(t.PackedVertexBytes, 10))
+			line = append(line, strconv.Itoa(t.GPUCullFrames), strconv.Itoa(t.OcclusionFrames), strconv.Itoa(t.ReusedCullFrames), strconv.Itoa(t.AsyncCullFrames), strconv.Itoa(t.SafeModeFrames), strconv.Itoa(t.LocalIndexFrames), strconv.Itoa(t.LateSkyFrames), strconv.Itoa(t.BloomMaskedFrames), strconv.Itoa(t.HizDispatches), strconv.Itoa(t.NearFirstFrames), strconv.FormatUint(t.TerrainVertexBytes, 10), strconv.FormatUint(t.TerrainIndexBytes, 10), strconv.FormatUint(t.PackedVertexBytes, 10))
 		} else {
-			line = append(line, make([]string, 12)...)
+			line = append(line, make([]string, 13)...)
 		}
 		_ = w.Write(append(line, r.Note))
 	}

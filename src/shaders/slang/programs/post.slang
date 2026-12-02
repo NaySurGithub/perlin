@@ -4,6 +4,8 @@ UNIFORMS_BEGIN
     vec4 u_post;
     vec4 u_bloom;
     vec4 u_postFx;
+    vec4 u_blurOffsets;
+    vec4 u_blurWeights;
     vec4 u_viewRect;
     vec4 u_modColor;
     vec4 u_modTint;
@@ -67,7 +69,29 @@ void stageMain()
     [branch] if (u_post.z > 0.01)
     {
         vec2 texel = vec2(1.0 / u_viewRect.z, 1.0 / u_viewRect.w);
-        vec2 step = (u_post.w < 0.5 ? vec2(texel.x, 0.0) : vec2(0.0, texel.y)) * u_post.z * 0.25;
+        vec2 axis = u_post.w < 0.5 ? vec2(texel.x, 0.0) : vec2(0.0, texel.y);
+        // At matching resolutions the nine original linear samples can be
+        // expressed as a discrete symmetric kernel, then combined into up
+        // to three bilinear pairs. CPU computes weights once per frame.
+        [branch] if (u_postFx.z > 0.5)
+        {
+            vec3 fast = texture2D(s_cur, v_texcoord0).rgb * u_blurWeights.x;
+            vec2 d = axis * u_blurOffsets.y;
+            fast += (texture2D(s_cur, v_texcoord0 + d).rgb + texture2D(s_cur, v_texcoord0 - d).rgb) * u_blurWeights.y;
+            [branch] if (u_postFx.z > 1.5)
+            {
+                d = axis * u_blurOffsets.z;
+                fast += (texture2D(s_cur, v_texcoord0 + d).rgb + texture2D(s_cur, v_texcoord0 - d).rgb) * u_blurWeights.z;
+            }
+            [branch] if (u_postFx.z > 2.5)
+            {
+                d = axis * u_blurOffsets.w;
+                fast += (texture2D(s_cur, v_texcoord0 + d).rgb + texture2D(s_cur, v_texcoord0 - d).rgb) * u_blurWeights.w;
+            }
+            gl_FragColor = vec4(applyModColor(fast, v_texcoord0), 1.0);
+            return;
+        }
+        vec2 step = axis * u_post.z * 0.25;
         vec3 sum = texture2D(s_cur, v_texcoord0).rgb * 0.2270270270;
         sum += (texture2D(s_cur, v_texcoord0 + step).rgb + texture2D(s_cur, v_texcoord0 - step).rgb) * 0.1945945946;
         sum += (texture2D(s_cur, v_texcoord0 + step * 2.0).rgb + texture2D(s_cur, v_texcoord0 - step * 2.0).rgb) * 0.1216216216;

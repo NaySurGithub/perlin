@@ -1,5 +1,6 @@
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 #include "client/systems/renderer/gpu/PostEffects.hpp"
+#include "client/systems/renderer/gpu/MenuBlurKernel.hpp"
 #include "client/systems/renderer/gpu/SubmissionPlanning.hpp"
 
 #include "client/systems/resources/ShaderPack.hpp"
@@ -970,12 +971,15 @@ namespace perlin {
             weight = 0.0f;
         const int write = 1 - post.read;
 
+        const auto blurKernel = gpu::BuildMenuBlurKernel(menuPx);
         const auto fullscreen = [&](View view, conduit::texture_handle cur, conduit::texture_handle hist, float w,
-                                    float dir, uint32_t outW, uint32_t outH, conduit::format fmt) {
+                                    float dir, uint32_t outW, uint32_t outH, conduit::format fmt, bool aligned) {
             uni.Vec4("u_post", w, kOrigin, menuPx, dir);
             const bool underwater = view == View::BlurOut && packActive && params.cameraMedium == 1;
-            uni.Vec4("u_postFx", underwater ? 1.0f : 0.0f, std::fmod(params.timeSeconds, 3600.0f), 0.0f,
-                     0.0f);
+            uni.Vec4("u_postFx", underwater ? 1.0f : 0.0f, std::fmod(params.timeSeconds, 3600.0f),
+                     aligned ? static_cast<float>(blurKernel.pairs) : 0.0f, 0.0f);
+            uni.Set("u_blurOffsets", blurKernel.offsets.data(), 4);
+            uni.Set("u_blurWeights", blurKernel.weights.data(), 4);
             uni.Vec4("u_bloom", plan.bloom && view == View::BlurOut ? params.bloom * 0.55f : 0.0f, 0.0f, 0.0f,
                      0.0f);
             const auto& fx=params.modPost;
@@ -995,7 +999,7 @@ namespace perlin {
         conduit::texture_handle shown = post.worldColor;
         if (plan.blur) {
             fullscreen(View::Blur, post.worldColor, post.histValid ? post.hist[post.read] : post.worldColor,
-                       weight, 0.0f, worldW, worldH, kPostColor);
+                       weight, 0.0f, worldW, worldH, kPostColor, true);
             shown = post.hist[write];
         }
         const bool filtered = !stages.empty() && std::ranges::any_of(stages, [](const Stage& s) {
@@ -1004,7 +1008,8 @@ namespace perlin {
         if (filtered)
             shown = RecordUpscale(shown, worldW, worldH);
 
-        fullscreen(View::BlurOut, shown, shown, 0.0f, 1.0f, W, H, gpu.TargetFormat());
+        fullscreen(View::BlurOut, shown, shown, 0.0f, 1.0f, W, H, gpu.TargetFormat(),
+                   filtered || (worldW == W && worldH == H));
         if (plan.blur) {
             post.read = write;
             post.histValid = true;

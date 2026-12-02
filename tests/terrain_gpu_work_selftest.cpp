@@ -87,6 +87,7 @@ int main() {
         g.FlushRings();g.SubmitFrameGraphics(*list,ready);terrain.CommitFrame();return ok;
     };
     if(!record(false))return 7;
+    if(terrain.Debug().commandCapacity != 4096)return 24;
     g.EndFrame();
     for(int i=0;i<4;++i){g.BeginFrame();if(!record(true))return 8;g.EndFrame();}
     g.BeginFrame();in.camera[0]=1.f;if(!record(false))return 9;g.EndFrame();
@@ -125,6 +126,21 @@ int main() {
     g.FlushRings();g.SubmitFrameGraphics(*cmd,ready);terrain.CommitFrame();g.EndFrame();
     g.Dev().wait_idle();g.ForgetTexture(depth);g.Dev().destroy(depth);
     std::puts("1080p depth pyramid records three dispatches");
+    g.BeginFrame();
+    in.occlusion=false;in.depthWidth=in.depthHeight=0;
+    for(int i=0;i<520;++i) meshes.Update(false,10+i%32,10+i/32,16,a,1);
+    if(!record(false)||!terrain.NearFirst())return 25;
+    std::vector<GpuTerrain::Draw> draws;
+    terrain.Draws(RenderLayer::Solid,false,draws);
+    const auto d=terrain.Debug();
+    if(draws.empty()||draws.size()%2)return 26;
+    for(size_t i=0;i<draws.size()/2;++i){
+        const auto& near=draws[i];const auto& far=draws[i+draws.size()/2];
+        if(near.page!=far.page||near.maxDraws!=far.maxDraws||near.commandOffset!=far.commandOffset+uint64_t{d.commandCapacity}*20||near.countOffset!=far.countOffset+uint64_t{d.bucketCount}*12)return 27;
+    }
+    if(terrain.RunReference(in,false).indices!=uint64_t{kLocalQuadCount+541}*6)return 28;
+    g.EndFrame();
+    std::puts("near-first stream bounds and ordering passed");
     g.Dev().wait_idle(); terrain.Shutdown();meshes.Shutdown();g.Shutdown();
     std::puts("mixed vertex layouts, unchanged chunk epochs, stationary reuse, camera/mesh invalidation, local index readback and large-section splits passed");
 }

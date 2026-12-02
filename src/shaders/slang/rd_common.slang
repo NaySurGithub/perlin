@@ -33,10 +33,19 @@ vec3 sampleLightmap(vec2 lightBytes)
     return texture2DLod(s_lightmap, uv, 0.0).rgb;
 }
 
+// The frame supplies reciprocals for normal fog ranges. Saturating the
+// multiply preserves both range endpoints; legacy/degenerate ranges keep
+// their original evaluation and edge behavior.
+float frameFogRamp(float distance, float start, float end, float invRange)
+{
+    [branch] if (invRange > 0.0) return saturate((distance - start) * invRange);
+    return linearFog(distance, start, end);
+}
+
 float rdFogDistances(float spherical, float cylindrical)
 {
-    return max(linearFog(spherical, u_fogEnv.x, u_fogEnv.y),
-               linearFog(cylindrical, u_fogEnv.z, u_fogEnv.w)) * u_fogColor.a;
+    return max(frameFogRamp(spherical, u_fogEnv.x, u_fogEnv.y, u_fogSky.z),
+               frameFogRamp(cylindrical, u_fogEnv.z, u_fogEnv.w, u_fogSky.w)) * u_fogColor.a;
 }
 float rdFog(vec3 relative)
 {

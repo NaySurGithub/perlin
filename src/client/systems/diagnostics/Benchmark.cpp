@@ -230,6 +230,7 @@ namespace perlin::bench {
              ", \"late_sky_frames\": " + std::to_string(t.lateSkyFrames) +
              ", \"bloom_masked_frames\": " + std::to_string(t.bloomMaskedFrames) +
              ", \"hiz_dispatches\": " + std::to_string(t.hizDispatches) +
+             ", \"near_first_frames\": " + std::to_string(t.nearFirstFrames) +
              ", \"terrain_vertex_bytes\": " + std::to_string(t.terrainVertexBytes) +
              ", \"terrain_index_bytes\": " + std::to_string(t.terrainIndexBytes) +
              ", \"packed_vertex_bytes\": " + std::to_string(t.packedVertexBytes) + "},\n";

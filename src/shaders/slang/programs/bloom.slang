@@ -79,13 +79,15 @@ vec3 upsample(vec2 uv, vec2 t)
     // fractional source position. Clamp addressing preserves edge weights.
     [branch] if (u_bloomTexel.w > 0.5)
     {
-        vec2 pixel = uv / t - 0.5;
-        vec2 base = floor(pixel);
-        vec2 f = pixel - base;
-        vec2 a = 3.0 - 2.0 * f;
-        vec2 b = 1.0 + 2.0 * f;
-        vec2 lo = (base - 0.5 + (2.0 - f) / a) * t;
-        vec2 hi = (base + 1.5 + f / b) * t;
+        // Exact 2x output has only two fractional source phases (.25/.75).
+        // Precompute their paired weights and offsets; no per-pixel division
+        // by a varying coefficient is needed. Derive phase from UV rather
+        // than native fragment origin so flipped targets behave identically.
+        vec2 phase = step(vec2_splat(0.5), fract(uv / t - 0.5));
+        vec2 a = 2.5 - phase;
+        vec2 b = 1.5 + phase;
+        vec2 lo = uv - t * (0.55 + phase * (11.0 / 30.0));
+        vec2 hi = uv + t * (11.0 / 12.0 - phase * (11.0 / 30.0));
         return (sampleSrc(lo) * (a.x * a.y) + sampleSrc(vec2(hi.x, lo.y)) * (b.x * a.y) +
                 sampleSrc(vec2(lo.x, hi.y)) * (a.x * b.y) + sampleSrc(hi) * (b.x * b.y)) / 16.0;
     }

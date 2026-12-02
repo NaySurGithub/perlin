@@ -33,7 +33,29 @@ vec4 sampleBlock(vec2 uv, float layer)
     // the product of squared derivatives in texels. For valid tile sizes
     // the original 1e-8 lower bound always maps to mip zero.
     float mipExact = 0.25 * log2(max((du2 / pixel2) * (dv2 / pixel2), 1.0));
-    vec4 rgss = perlinAtlasRgss(uv, layer, pixelSize, mipExact);
+    vec4 rgss;
+    // PointMipRepeat is nearest within each mip and linear between mips.
+    // For a POT atlas both mip grids are nested. If every rotated tap
+    // lands inside the same finer-level texel, both mip samples are equal.
+    // Keep a conservative subtexel guard for native sampler precision.
+    float maxMip = u_textureInfo.z - 1.0;
+    bool sameTexel = false;
+    [branch] if (maxMip >= 0.0 && mipExact >= 2.0)
+    {
+        if (mipExact >= maxMip)
+            sameTexel = true; // terminal mip is 1x1
+        else if (max(abs(uv.x), abs(uv.y)) <= 1024.0)
+        {
+            float mipSize = exp2(maxMip - floor(mipExact));
+            vec2 phase = fract(uv * mipSize);
+            float guard = 0.375 * mipSize * pixelSize + 0.0078125;
+            sameTexel = max(abs(uv.x), abs(uv.y)) * mipSize <= 8192.0 && all(phase > vec2_splat(guard)) && all(phase < vec2_splat(1.0 - guard));
+        }
+    }
+    [branch] if (sameTexel)
+        rgss = perlinAtlasLod(vec3(uv, layer), mipExact);
+    else
+        rgss = perlinAtlasRgss(uv, layer, pixelSize, mipExact);
     // Avoid computing the nearest-filter offset or the transition's square
     // root when all four rotated-grid samples are required anyway.
     [branch] if (maxSize2 >= pixel2 * 4.0)

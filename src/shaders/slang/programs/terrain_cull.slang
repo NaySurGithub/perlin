@@ -63,6 +63,7 @@ static const uint kOptFaces = 1u;
 static const uint kOptCave = 2u;
 static const uint kOptHiz = 4u;
 static const uint kOptLocalIndices = 8u;
+static const uint kOptNearFirst = 16u;
 static const uint kLocalIndexCount = 98298u;
 
 bool insideFrustum(SectionRecord r)
@@ -143,9 +144,9 @@ bool occluded(SectionRecord r)
     int2 p0 = max(int2(lo * size) - 1, int2(0, 0));
     int2 p1 = min(int2(hi * size) + 1, int2(params.depthWidth, params.depthHeight) - 1);
     int extent = max(p1.x - p0.x, p1.y - p0.y) + 1;
-    uint level = 0;
-    while (level + 1 < params.hizLevels && (2 << level) < extent)
-        level++;
+    // Smallest mip whose footprint covers the rectangle, capped by the
+    // actual pyramid. firstbithigh is defined for the positive argument.
+    uint level = min(uint(firstbithigh(uint(max(extent - 1, 1)))), params.hizLevels - 1u);
     int shift = int(level) + 1;
     uint w = ((params.depthWidth - 1u) >> shift) + 1u;
     uint h = ((params.depthHeight - 1u) >> shift) + 1u;
@@ -153,11 +154,14 @@ bool occluded(SectionRecord r)
     int y0 = min(p0.y >> shift, int(h) - 1);
     int x1 = min(p1.x >> shift, int(w) - 1);
     int y1 = min(p1.y >> shift, int(h) - 1);
-    float farthest = 1.0f;
+    // The old min reduction read every sample, even if the first already
+    // proved the box potentially visible. Preserve the strict reversed-Z
+    // comparison and err on the visible side for non-finite depth values.
+    if (!(nearest < 1.0f)) return false;
     for (int y = y0; y <= y1; y++)
         for (int x = x0; x <= x1; x++)
-            farthest = min(farthest, hizAt(level, w, x, y));
-    return nearest < farthest;
+            if (!(nearest < hizAt(level, w, x, y))) return false;
+    return true;
 }
 
 uint visibleFaces(SectionRecord r)
@@ -220,7 +224,16 @@ void emit(SectionRecord r, bool late)
             needed += (runCount[i] + kLocalIndexCount - 1u) / kLocalIndexCount;
     }
     uint2 b = buckets[r.bucket];
-    uint slot = counts[(late ? push.bucketCount : 0u) + r.bucket].add(needed);
+    bool isNear = false;
+    if ((params.options & kOptNearFirst) != 0u && (r.bucket % 3u) == 0u && !late)
+    {
+        float3 camera = params.camera.xyz;
+        float3 delta = max(max(float3(r.minX, r.minY, r.minZ) - camera,
+                               camera - float3(r.maxX, r.maxY, r.maxZ)), float3(0.0, 0.0, 0.0));
+        isNear = dot(delta, delta) <= 1600.0f;
+    }
+    uint base = b.x + (isNear ? push.pad0 : 0u);
+    uint slot = counts[(isNear ? 3u * push.bucketCount : late ? push.bucketCount : 0u) + r.bucket].add(needed);
     if (slot + needed > b.y)
         return;
     for (uint i = 0; i < runs; i++)
@@ -229,7 +242,7 @@ void emit(SectionRecord r, bool late)
         do
         {
             uint count = local ? min(remaining, kLocalIndexCount) : remaining;
-            uint at = (b.x + slot++) * 5u;
+            uint at = (base + slot++) * 5u;
             uint firstIndex = local ? 0u : first;
             uint vertexBase = local ? (first / 6u) * 4u : 0u;
             if (late)

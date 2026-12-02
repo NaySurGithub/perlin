@@ -21,11 +21,8 @@ struct VsOut
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;
-    [[vk::location(7)]] vec3 v_tint : TEXCOORD7;
-    [[vk::location(8)]] float v_foliage : TEXCOORD8;
-    [[vk::location(9)]] vec3 v_sunLight : TEXCOORD9;
-    [[vk::location(10)]] vec3 v_skyLight : TEXCOORD10;
-    [[vk::location(11)]] vec4 v_haze : TEXCOORD11;
+    [[vk::location(7)]] float v_foliage : TEXCOORD7;
+    [[vk::location(8)]] vec4 v_haze : TEXCOORD8;
 };
 struct FsIn
 {
@@ -37,11 +34,8 @@ struct FsIn
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;
-    [[vk::location(7)]] vec3 v_tint : TEXCOORD7;
-    [[vk::location(8)]] float v_foliage : TEXCOORD8;
-    [[vk::location(9)]] vec3 v_sunLight : TEXCOORD9;
-    [[vk::location(10)]] vec3 v_skyLight : TEXCOORD10;
-    [[vk::location(11)]] vec4 v_haze : TEXCOORD11;
+    [[vk::location(7)]] float v_foliage : TEXCOORD7;
+    [[vk::location(8)]] vec4 v_haze : TEXCOORD8;
 };
 
 namespace vs_stage
@@ -58,10 +52,7 @@ static float v_layer;
 static float v_visibility;
 static vec3 v_rel;
 static vec2 v_light;
-static vec3 v_tint;
 static float v_foliage;
-static vec3 v_sunLight;
-static vec3 v_skyLight;
 static vec4 v_haze;
 
 void stageMain()
@@ -84,16 +75,13 @@ void stageMain()
     }
     v_rel = relative;
     v_light = clamp(light / 240.0, 0.0, 1.0);
-    v_tint = a_color0.rgb;
     v_color0 = vec4(a_color0.rgb, a_color0.a);
     v_texcoord0 = a_texcoord0;
     v_layer = layer;
 
-    v_sunLight = vvMainLight();
-    v_skyLight = vvSkyAmbient();
-    v_haze = vvHaze(relative);
+    v_haze = vvHaze(relative, v_fog.x, false);
 
-    float dist = length(relative);
+    float dist = v_fog.x;
     v_visibility = mix(1.0, u_chunk.x, clamp((dist - 16.0) / 16.0, 0.0, 1.0));
 }
 }
@@ -109,20 +97,16 @@ static float v_layer;
 static float v_visibility;
 static vec3 v_rel;
 static vec2 v_light;
-static vec3 v_tint;
 static float v_foliage;
-static vec3 v_sunLight;
-static vec3 v_skyLight;
 static vec4 v_haze;
 
 void stageMain()
 {
     vec4 tex = sampleBlock(v_texcoord0, v_layer);
-    vec3 viewDir = normalize(v_rel);
     vec3 n = faceNormal(v_rel);
     float lava = isTile(v_layer, u_tiles.y);
     float leaves = step(0.5, v_foliage) * step(v_foliage, 1.5);
-    vec4 color = vec4(vvLit(tex.rgb, v_tint, n, v_rel, v_light, leaves, lava * 0.9, v_sunLight, v_skyLight), tex.a * v_color0.a);
+    vec4 color = vec4(vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, leaves, lava * 0.9, vvMainLight(), vvSkyAmbient()), tex.a * v_color0.a);
     color = mix(vec4(vvFogColor(v_haze), color.a), color, v_visibility);
     color.rgb = vvFog(color.rgb, v_fog, v_haze);
     gl_FragColor = color;
@@ -146,10 +130,7 @@ VsOut vsMain(VsIn input)
     output.v_visibility = vs_stage::v_visibility;
     output.v_rel = vs_stage::v_rel;
     output.v_light = vs_stage::v_light;
-    output.v_tint = vs_stage::v_tint;
     output.v_foliage = vs_stage::v_foliage;
-    output.v_sunLight = vs_stage::v_sunLight;
-    output.v_skyLight = vs_stage::v_skyLight;
     output.v_haze = vs_stage::v_haze;
     return output;
 }
@@ -165,10 +146,7 @@ float4 fsMain(FsIn input) : SV_Target
     fs_stage::v_visibility = input.v_visibility;
     fs_stage::v_rel = input.v_rel;
     fs_stage::v_light = input.v_light;
-    fs_stage::v_tint = input.v_tint;
     fs_stage::v_foliage = input.v_foliage;
-    fs_stage::v_sunLight = input.v_sunLight;
-    fs_stage::v_skyLight = input.v_skyLight;
     fs_stage::v_haze = input.v_haze;
     fs_stage::stageMain();
     return fs_stage::gl_FragColor;
