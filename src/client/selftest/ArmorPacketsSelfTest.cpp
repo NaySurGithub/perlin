@@ -198,7 +198,7 @@ namespace perlin::selftest {
             packet.chestplate = ArmorItem(11, 102, 3);
             auto& enchants = std::get<proto::ItemExtraDataWithoutBlockingTick>(
                 packet.chestplate.extra).nbt->nbt.bytes;
-            enchants.insert(enchants.end() - 1, {9, 3, 0, 'e', 'n', 'c', 'h', 10, 1, 0, 0, 0,
+            enchants.insert(enchants.end() - 1, {9, 4, 0, 'e', 'n', 'c', 'h', 10, 1, 0, 0, 0,
                                                2, 2, 0, 'i', 'd', 0, 0,
                                                2, 3, 0, 'l', 'v', 'l', 1, 0, 0});
             Inject(rig.session, packet);
