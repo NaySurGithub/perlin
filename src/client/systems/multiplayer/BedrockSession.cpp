@@ -956,7 +956,8 @@ namespace perlin {
         std::lock_guard commitLock(chunkCommitMutex);
         chunkLoadOrder.Synchronize(netLevel.IngestGeneration());
         auto outside = [&](const ChunkPos& p) {
-            return std::abs(p.x - centerX) > radius || std::abs(p.z - centerZ) > radius;
+            const int64_t dx = int64_t(p.x) - centerX, dz = int64_t(p.z) - centerZ;
+            return dx < -int64_t(radius) || dx > radius || dz < -int64_t(radius) || dz > radius;
         };
         std::vector<ChunkPos> loaded;
         {
@@ -971,32 +972,30 @@ namespace perlin {
             NoteModChunk(false, p.x, p.z);
         }
         std::lock_guard<std::mutex> lk(reqMutex);
-        std::vector<ChunkPos> doomed = std::move(loaded);
-        for (const auto& entry : columns)
-            if (outside(entry.first))
-                doomed.push_back(entry.first);
-        for (const ChunkPos& p : doomed) {
-            if (const auto found = columns.find(p); found != columns.end()) {
-                const ColumnInfo& c = found->second;
-                for (int i = 0; i < c.slots; i++)
-                    requestedSlots.erase(std::make_tuple(c.dim, p.x, c.firstSubY + i, p.z));
-                columns.erase(found);
-            }
-            seenColumns.erase({p.x, p.z});
-            ForgetColumnRequests(p.x, p.z);
-        }
+        // A publisher radius reduction can remove tens of thousands of
+        // columns. Sweep each request container once, not once per column.
+        std::erase_if(columns, [&](const auto& entry) { return outside(entry.first); });
+        std::erase_if(seenColumns, [&](const auto& pos) { return outside({pos.first, pos.second}); });
+        ForgetColumnRequestsIf(outside);
     }
 
-    void BedrockSession::ForgetColumnRequests(int cx, int cz) {
-        chunkLoadOrder.ForgetColumn(cx, cz);
-        chunkChanges.erase({cx, cz});
-        const auto inColumn = [cx, cz](const std::tuple<int, int, int, int>& key) {
-            return std::get<1>(key) == cx && std::get<3>(key) == cz;
+    // Caller holds both chunkCommitMutex and reqMutex. Keep load tickets and
+    // actual queued requests in sync; erased requestedSlots alone did not stop
+    // the nearest queues from sending stale subchunk requests.
+    void BedrockSession::ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard) {
+        chunkLoadOrder.ForgetColumnsIf(discard);
+        std::erase_if(chunkChanges, [&](const auto& entry) { return discard(entry.first); });
+        const auto inColumn = [&](const std::tuple<int, int, int, int>& key) {
+            return discard({std::get<1>(key), std::get<3>(key)});
         };
         std::erase_if(inflight, [&](const auto& entry) { return inColumn(entry.first); });
         std::erase_if(retries, [&](const auto& entry) { return inColumn(entry.first); });
         std::erase_if(requestedSlots, inColumn);
-        colPending.erase({cx, cz});
+        reqQueue.EraseIf(inColumn);
+        reqQueueFar.EraseIf(inColumn);
+        std::erase_if(colPending, [&](const auto& entry) {
+            return discard({entry.first.first, entry.first.second});
+        });
     }
 
     void BedrockSession::Update() {
@@ -2441,8 +2440,10 @@ namespace perlin {
                 std::lock_guard commitLock(chunkCommitMutex);
                 if (generation != netLevel.IngestGeneration())
                     return;
-                body.context.order = chunkLoadOrder.BeginSlot(cx, absY, cz);
                 body.context.target = netLevel.CaptureChunkWriteTarget(cx, cz);
+                if (!body.context.target.incarnation && !pkt.cacheEnabled)
+                    continue;
+                body.context.order = chunkLoadOrder.BeginSlot(cx, absY, cz);
             }
             // Only packet-owned payloads are borrowed. A missing payload uses
             // this job's empty owned vector and never refers to a loop temporary.
@@ -3168,8 +3169,8 @@ namespace perlin {
         }
         if (!demote.empty()) {
             std::lock_guard<std::mutex> lk(reqMutex);
-            for (const ChunkPos& p : demote)
-                ForgetColumnRequests(p.x, p.z);
+            const std::unordered_set<ChunkPos, ChunkPosHash> discarded(demote.begin(), demote.end());
+            ForgetColumnRequestsIf([&](const ChunkPos& p) { return discarded.contains(p); });
         }
         for (const auto& [pos, info] : promote) {
             if (info.slots <= 0)
@@ -3214,6 +3215,11 @@ namespace perlin {
                 const bool farOk = netLevel.lodOnlyCount.load() < 1500 && inflight.size() < 3000;
                 reqQueue.SetCenter(viewCenterChunk[0], viewCenterChunk[1]);
                 reqQueueFar.SetCenter(viewCenterChunk[0], viewCenterChunk[1]);
+                const auto discardStale = [&](NearestQueue& q) {
+                    while (!q.empty() && !requestedSlots.contains(q.front())) q.pop();
+                };
+                discardStale(reqQueue);
+                discardStale(reqQueueFar);
                 NearestQueue& queue = !reqQueue.empty() ? reqQueue : reqQueueFar;
                 if (queue.empty() || (&queue == &reqQueueFar && !farOk))
                     break;
@@ -3227,9 +3233,10 @@ namespace perlin {
                     auto k = queue.front();
                     if (std::get<0>(k) != dimension || std::get<1>(k) != cx || std::get<3>(k) != cz)
                         break;
+                    queue.pop();
+                    if (!requestedSlots.contains(k)) continue;
                     ys.push_back(std::get<2>(k));
                     inflight[k] = now;
-                    queue.pop();
                 }
                 count = static_cast<int>(ys.size());
                 for (size_t j = 1; j < ys.size(); j++) {

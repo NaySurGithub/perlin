@@ -48,7 +48,7 @@ namespace perlin::worldview {
         if (!(live || loop->previewLevel) || uiAssets.VanillaRoot().empty())
             return;
         Level& entityLevel = live ? live->NetLevel() : *loop->previewLevel;
-        std::vector<entity::Entity> entities = CollectFrameEntities(f);
+        auto& entities = CollectFrameEntities(f);
         const bool firstPerson = camera.mode == PerspectiveMode::FirstPerson && !cameraDetached;
         if (live || !firstPerson || PERLIN_ENV("PERLIN_PREVIEW_SELF"))
             entities.push_back(BuildSelfEntity(f));
@@ -65,7 +65,7 @@ namespace perlin::worldview {
         RenderBlockEntityPass(f, ein);
     }
 
-    std::vector<entity::Entity> EntityPass::CollectFrameEntities(FrameContext& f) {
+    std::vector<entity::Entity>& EntityPass::CollectFrameEntities(FrameContext& f) {
         auto& frameStart = f.frameStart;
         auto& live = f.live;
         auto& previewReadyAt = loop->previewReadyAt;
@@ -74,7 +74,9 @@ namespace perlin::worldview {
             previewEntitiesSpawned = true;
             SpawnPreviewEntities();
         }
-        std::vector<entity::Entity> entities = frameEntities;
+        // FrameStep has already consumed the snapshot for input and dynamic lights.
+        // Rendering is its final consumer; UpdateSession overwrites it before the next use.
+        auto& entities = frameEntities;
         modHost.ApplyModSkins(entities);
         if (player.Gliding()) {
             const glm::dvec3 here(camera.x, camera.y, camera.z);

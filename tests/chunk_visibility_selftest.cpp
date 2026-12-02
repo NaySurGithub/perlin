@@ -73,7 +73,7 @@ namespace {
             plane[3] = 1;
         return f;
     }
-    bool Same(const std::vector<Store::Run>& a, const std::vector<Store::Run>& b) {
+    bool Same(std::span<const Store::Run> a, std::span<const Store::Run> b) {
         if (a.size() != b.size())
             return false;
         for (size_t i = 0; i < a.size(); i++)
@@ -157,6 +157,20 @@ namespace {
         Access::Synthetic(store, 4);
         Query q;
         Differential(store, q, "cached all-terrain ordering matches forced rebuild");
+        // A fresh selection writes only scratch; an unchanged selection borrows its run cache.
+        Access::Miss(store);
+        q.Apply(store);
+        std::vector<Store::Run> scratch;
+        const auto fresh = store.CollectRunsView(RenderLayer::Solid, false, scratch);
+        const auto expected = scratch;
+        Check(!fresh.empty() && fresh.data() == scratch.data(), "uncached runs are built directly in caller scratch");
+        q.Apply(store);
+        const auto cached = store.CollectRunsView(RenderLayer::Solid, false, scratch);
+        Check(!cached.empty() && cached.data() != scratch.data() && Same(cached, expected), "cached runs are borrowed without a copy");
+        const auto same = store.CollectRunsView(RenderLayer::Solid, false, scratch);
+        Check(same.data() == cached.data() && Same(same, expected), "cache hit retains exact range and order");
+        Access::Miss(store);
+        Check(store.CollectRunsView(RenderLayer::Solid, false, scratch).empty(), "stale run view returns empty");
         q.translucent = true;
         Differential(store, q, "cached translucent ordering matches forced rebuild");
         const auto before = Access::Selections(store);

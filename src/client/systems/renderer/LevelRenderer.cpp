@@ -179,8 +179,9 @@ namespace perlin {
             shown.clear();
         }
         wantKey.clear();
-        for (const auto& entry : info)
-            Recompute(entry.first);
+        demandView = {};
+        queue.clear();
+        queueHead = 0;
         queueForce = true;
     }
 
@@ -392,8 +393,12 @@ namespace perlin {
                 continue;
             }
             const auto key = meshKey.find(r.pos);
-            if (key == meshKey.end() || key->second != r.key) {
+            if (!r.mesh || key == meshKey.end() || key->second != r.key || !demandView.Retain(r.pos.x, r.pos.z)) {
                 inFlight.erase(r.pos);
+                if (key != meshKey.end() && key->second == r.key)
+                    meshKey.erase(key);
+                DropReuse(&r.pos);
+                Recompute(r.pos);
                 pendingUploads.pop_front();
                 continue;
             }
@@ -422,8 +427,6 @@ namespace perlin {
     }
 
     void LevelRenderer::ResetAll(Level& level) {
-        for (const auto& entry : meshKey)
-            context.RemoveChunkMesh(entry.first.x, entry.first.z);
         generation++;
         DropReuse(nullptr);
         {
@@ -437,6 +440,11 @@ namespace perlin {
         meshKey.clear();
         wantKey.clear();
         inFlight.clear();
+        demandView = {};
+        queue.clear();
+        queueHead = 0;
+        queueForce = true;
+        remeshOutstanding.clear();
         level.MarkAllDirty();
     }
 
@@ -451,7 +459,7 @@ namespace perlin {
             for (int dz = -1; dz <= 1; dz++)
                 for (int dx = -1; dx <= 1; dx++)
                     targets.insert(ChunkPos{cx + dx, cz + dz});
-        for (const ChunkPos& pos : inFlight)
+        for (const auto& [pos, cancelled] : inFlight)
             targets.insert(pos);
         for (const ChunkPos& pos : targets) {
 
@@ -497,7 +505,7 @@ namespace perlin {
 
     void LevelRenderer::Recompute(const ChunkPos& pos) {
         const auto self = info.find(pos);
-        if (self == info.end()) {
+        if (self == info.end() || !demandView.Contains(pos.x, pos.z)) {
             wantKey.erase(pos);
             return;
         }
@@ -525,22 +533,25 @@ namespace perlin {
         if (drained.empty())
             return;
         touchedPositions.clear();
-        touchedPositions.reserve(drained.size() * 9);
+        const size_t width = static_cast<size_t>(2 * std::max(demandView.radius, 0) + 7);
+        touchedPositions.reserve(std::min(drained.size(), width * width) * 9);
         for (const DirtyChunk& d : drained) {
             if (d.exists) {
                 info[d.pos] = {d.version, d.borderVersion, d.streaming, d.firstSeen, d.readyAt};
             } else {
                 info.erase(d.pos);
                 specials.erase(d.pos);
-                if (meshKey.erase(d.pos))
+                meshKey.erase(d.pos);
+                // keepVisible invalidation deliberately clears meshKey, not shown.
+                if (shown.contains(d.pos))
                     context.RemoveChunkMesh(d.pos.x, d.pos.z);
+                if (const auto job = inFlight.find(d.pos); job != inFlight.end())
+                    job->second->store(true, std::memory_order_relaxed);
                 DropReuse(&d.pos);
                 wantKey.erase(d.pos);
                 shown.erase(d.pos);
             }
-            const bool farRemoval = !d.exists && viewKnown &&
-                                    std::max(std::abs(d.pos.x - viewChunkX), std::abs(d.pos.z - viewChunkZ)) > 2;
-            if (farRemoval)
+            if (!demandView.NearBoundary(d.pos.x, d.pos.z))
                 continue;
             for (int dz = -1; dz <= 1; dz++)
                 for (int dx = -1; dx <= 1; dx++)
@@ -575,27 +586,76 @@ namespace perlin {
         return true;
     }
 
-    void LevelRenderer::EvictFarMeshes() {
+    void LevelRenderer::RefreshMeshDemand() {
+        const MeshDemandView next{viewChunkX, viewChunkZ, EffectiveDistance()};
+        if (next == demandView) return;
+        const MeshDemandView previous = demandView;
+        demandView = next;
+        // Retained network columns are not pending mesh work. A one-column
+        // camera movement only visits the newly admitted row spans.
+        std::erase_if(wantKey, [&](const auto& e) { return !next.Contains(e.first.x, e.first.z); });
+        if (!info.empty()) {
+            const size_t width = static_cast<size_t>(2 * next.radius + 3);
+            if (info.size() < width) {
+                for (const auto& [pos, ignored] : info)
+                    if (next.Contains(pos.x, pos.z) && !previous.Contains(pos.x, pos.z)) Recompute(pos);
+            } else next.VisitEntering(previous, [&](int x, int z) { Recompute({x, z}); });
+        }
+        queueForce = true;
+        if (previous.radius > next.radius) {
+            for (const auto& [pos, cancelled] : inFlight) {
+                if (!next.Contains(pos.x, pos.z)) {
+                    cancelled->store(true, std::memory_order_relaxed);
+                    meshKey.erase(pos);
+                }
+            }
+            queue.clear();
+            queueHead = 0;
+            EvictFarMeshes(true);
+            // A large RD session can leave tens of thousands of now-empty
+            // hash buckets and queue slots. Reclaim only substantial excess on
+            // contractions; don't rehash during ordinary camera movement.
+            const auto trimMap = [](auto& map) {
+                if (map.bucket_count() > std::max<size_t>(4096, map.size() * 4)) map.rehash(0);
+            };
+            trimMap(wantKey);
+            trimMap(meshKey);
+            trimMap(shown);
+            trimMap(specials);
+            trimMap(remeshOutstanding);
+            if (queue.capacity() > std::max<size_t>(4096, wantKey.size() * 4))
+                decltype(queue)().swap(queue);
+            farPositions.clear();
+            if (farPositions.capacity() > std::max<size_t>(4096, shown.size() * 4))
+                decltype(farPositions)().swap(farPositions);
+            DropReuse(nullptr);
+            meshObjects->ClearIdle();
+            context.TrimChunkCaches();
+        }
+    }
+
+    void LevelRenderer::EvictFarMeshes(bool force) {
         const auto now = std::chrono::steady_clock::now();
-        if (now - lastEvict < std::chrono::milliseconds(750))
+        if (!force && now - lastEvict < std::chrono::milliseconds(750))
             return;
         lastEvict = now;
-        const int keep = std::max(2, EffectiveDistance()) + 4;
         farPositions.clear();
+        // The GPU may still contain a visible old mesh during an asset rebuild.
+        for (const ChunkPos& pos : shown)
+            if (!demandView.Retain(pos.x, pos.z)) farPositions.push_back(pos);
         for (const auto& [pos, key] : meshKey)
-            if (std::max(std::abs(pos.x - viewChunkX), std::abs(pos.z - viewChunkZ)) > keep && !inFlight.contains(pos))
-                farPositions.push_back(pos);
+            if (!shown.contains(pos) && !demandView.Retain(pos.x, pos.z)) farPositions.push_back(pos);
         for (const ChunkPos& pos : farPositions) {
+            if (const auto job = inFlight.find(pos); job != inFlight.end())
+                job->second->store(true, std::memory_order_relaxed);
             meshKey.erase(pos);
             specials.erase(pos);
-            shown.erase(pos);
-            context.RemoveChunkMesh(pos.x, pos.z);
+            if (shown.erase(pos)) context.RemoveChunkMesh(pos.x, pos.z);
+            wantKey.erase(pos);
+            remeshOutstanding.erase(pos);
             DropReuse(&pos);
-            if (info.contains(pos))
-                Recompute(pos);
         }
-        if (!farPositions.empty())
-            queueForce = true;
+        if (!farPositions.empty()) queueForce = true;
     }
 
     void LevelRenderer::RebuildQueue(float camX, float camZ, const Frustum& frustum) {
@@ -689,7 +749,7 @@ namespace perlin {
                     break;
                 const Pending job = queue[queueHead++];
                 const auto w = wantKey.find(job.pos);
-                if (w == wantKey.end() || w->second != job.key)
+                if (w == wantKey.end() || w->second != job.key || !demandView.Contains(job.pos.x, job.pos.z))
                     continue;
                 taken++;
                 meshKey[job.pos] = job.key;
@@ -714,22 +774,31 @@ namespace perlin {
             }
             queueHead++;
             const auto w = wantKey.find(job.pos);
-            if (w == wantKey.end() || w->second != job.key || inFlight.contains(job.pos))
+            if (w == wantKey.end() || w->second != job.key || inFlight.contains(job.pos) ||
+                !demandView.Contains(job.pos.x, job.pos.z))
                 continue;
             freeSlots--;
             ++admitted;
             const bool remesh = meshKey.contains(job.pos);
             meshKey[job.pos] = job.key;
             wantKey.erase(w);
-            inFlight.insert(job.pos);
+            auto cancelled = std::make_shared<std::atomic_bool>(false);
+            inFlight.emplace(job.pos, cancelled);
             loadProfile.submitted++;
 
             const uint32_t gen = generation.load();
             Level* target = &level;
 
-            meshPool->Submit([this, target, job, gen, remesh, lib = blocks, tints = biomeTints] {
-                if (stopping || generation.load() != gen)
-                    return;
+            meshPool->Submit([this, target, job, gen, remesh, cancelled, lib = blocks, tints = biomeTints] {
+                const auto obsolete = [&] { return stopping || generation.load() != gen; };
+                const auto cancel = [&] {
+                    if (obsolete()) return true;
+                    if (!cancelled->load(std::memory_order_relaxed)) return false;
+                    std::lock_guard lock(doneMutex);
+                    if (!obsolete()) done.push_back({job.pos, job.key, gen, {}});
+                    return true;
+                };
+                if (cancel()) return;
                 auto mesh = meshObjects->Acquire();
                 std::shared_ptr<MeshReuse> reuse = remesh && reuseColumns ? TakeReuse(job.pos) : nullptr;
                 if (reuse)
@@ -737,11 +806,11 @@ namespace perlin {
                 const auto t0 = std::chrono::steady_clock::now();
                 mesh->Begin();
                 BuildChunkMesh(*target, job.pos, *mesh, lib.get(), tints.get(), reuse.get());
-                if (stopping || generation.load() != gen)
-                    return;
+                if (cancel()) return;
                 mesh->End(true);
                 mesh->ComputeBounds();
                 context.PrepareChunkMesh(*mesh);
+                if (cancel()) return;
                 if (reuse && generation.load() == gen) {
                     reuse->mesh = mesh;
                     KeepReuse(job.pos, std::move(reuse));
@@ -912,13 +981,13 @@ namespace perlin {
 
         viewChunkX = static_cast<int>(std::floor(camX / 16.0f));
         viewChunkZ = static_cast<int>(std::floor(camZ / 16.0f));
-        viewKnown = true;
         if (level != lastLevel || level->clearCounter.load() != lastClear) {
             lastLevel = level;
             lastClear = level->clearCounter.load();
             ResetAll(*level);
             context.ClearChunkMeshes();
         }
+        RefreshMeshDemand();
         ApplyDirty(*level);
         UploadFinishedMeshes();
         EvictFarMeshes();

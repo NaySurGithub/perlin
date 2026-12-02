@@ -11,6 +11,7 @@
 #include "util/ReusableObjectPool.hpp"
 #include "world/level/Level.hpp"
 #include "world/level/chunk/ViewDistance.hpp"
+#include "client/systems/renderer/chunk/MeshDemandView.hpp"
 
 #include <cmath>
 #include <atomic>
@@ -205,7 +206,7 @@ namespace perlin {
         std::shared_ptr<MeshReuse> TakeReuse(const ChunkPos& pos);
         void KeepReuse(const ChunkPos& pos, std::shared_ptr<MeshReuse> reuse);
         void DropReuse(const ChunkPos* pos);
-        PosSet inFlight;
+        PosMap<std::shared_ptr<std::atomic_bool>> inFlight;
         PosSet shown;
         PosMap<ChunkInfo> info;
         PosMap<uint64_t> meshKey;
@@ -222,9 +223,10 @@ namespace perlin {
         bool cullLeavesApplied = false;
         uint64_t meshFormatSeen = 0;
         int viewChunkX = 0, viewChunkZ = 0;
-        bool viewKnown = false;
         std::chrono::steady_clock::time_point lastEvict{};
-        void EvictFarMeshes();
+        MeshDemandView demandView;
+        void RefreshMeshDemand();
+        void EvictFarMeshes(bool force = false);
         bool queueForce = true;
         void RebuildQueue(float camX, float camZ, const Frustum& frustum);
         struct LoadProfile {

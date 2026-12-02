@@ -350,8 +350,6 @@ namespace perlin {
         std::vector<int8_t> leaves = std::vector<int8_t>(65536, -1);
         std::vector<const ModelEntry*> model = std::vector<const ModelEntry*>(65536, nullptr);
         std::vector<int8_t> modelKnown = std::vector<int8_t>(65536, 0);
-        std::vector<uint8_t> opacity = std::vector<uint8_t>(65536, 0);
-        std::vector<uint8_t> opacityKnown = std::vector<uint8_t>(65536, 0);
         std::vector<uint32_t> stamp = std::vector<uint32_t>(65536, 0);
         uint32_t epoch = 1;
         uint32_t seenGlobal = 0;
@@ -374,7 +372,6 @@ namespace perlin {
             leaves[id] = -1;
             modelKnown[id] = 0;
             model[id] = nullptr;
-            opacityKnown[id] = 0;
         }
     };
     static std::atomic<uint32_t> gMemoGlobal{1};
@@ -2825,13 +2822,7 @@ namespace perlin {
             const size_t layer = static_cast<size_t>(18) * 18;
             for (int row = 0; row < cache.yRows; row++) {
                 const uint8_t* s = &cache.solid[static_cast<size_t>(row) * layer];
-                bool open = false;
-                for (size_t i = 0; i < layer; i++)
-                    if (!s[i]) {
-                        open = true;
-                        break;
-                    }
-                if (open) {
+                if (std::memchr(s, 0, layer)) {
                     lowAir = cache.yBase + row;
                     break;
                 }

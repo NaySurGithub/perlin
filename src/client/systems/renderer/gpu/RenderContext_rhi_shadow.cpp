@@ -186,6 +186,11 @@ namespace perlin {
 
         const bool cpuCasters = !features.On(gpu::GpuFeatures::ShadowCull);
         shadow.gpuCasters = !cpuCasters && gpuCullFrame;
+        shadow.stableInputs = !shadow.gpuCasters;
+        shadow.buildAtlasRevision = atlasShadowRevision;
+        shadow.buildMeshEpoch = meshes.ShadowContentEpoch();
+        shadow.buildWaterTile = frame.waterTile;
+        shadow.buildWaterFlowTile = frame.waterFlowTile;
         gpu::shadow::CasterPlanes(eb, centre, volume, shadow.casterPlanes);
         CollectShadowCasters(eb, centre, volume);
         shadow.buildCursor = 0;
@@ -233,7 +238,8 @@ namespace perlin {
         const bool glass = pass >= 3;
         const Program program = glass ? Program::ShadowGlass : (pass == 0 ? Program::Shadow : Program::ShadowCutout);
         DrawState state = Base(program, !glass, !glass, conduit::compare_op::less);
-        state.layout = gpu::TerrainLayoutForStride(meshes.VertexStride(page));
+        state.layout = meshes.VertexStride(page) == gpu::kHalfUvVertexBytes ? gpu::VertexLayout::TerrainCompactHalfUv
+            : meshes.VertexStride(page) == gpu::kCompactVertexBytes ? gpu::VertexLayout::TerrainCompact : gpu::VertexLayout::Terrain;
         state.cull = conduit::cull_mode::none;
         state.mask = conduit::color_mask::all;
         if (glass) {
@@ -298,8 +304,10 @@ namespace perlin {
                 batch.pass = pass;
                 batch.page = static_cast<uint32_t>(g.page);
             }
-            if (!primedOk)
+            if (!primedOk) {
+                shadow.stableInputs = false;
                 continue;
+            }
             if (!batch.runs.empty() && batch.runs.back().first + batch.runs.back().count == g.iOff[slot]) {
                 batch.runs.back().count += g.layerCount[slot];
                 continue;
@@ -364,6 +372,9 @@ namespace perlin {
     }
 
     void RenderContext_rhi::RecordShadowSlice() {
+        shadow.stableInputs = shadow.stableInputs && shadow.buildAtlasRevision == atlasShadowRevision &&
+                              shadow.buildMeshEpoch == meshes.ShadowContentEpoch() && shadow.buildWaterTile == frame.waterTile &&
+                              shadow.buildWaterFlowTile == frame.waterFlowTile;
         ShadowMap& m = shadow.maps[shadow.front == 0 ? 1 : 0];
         const bool firstSlice = shadow.buildSlice == 0;
         const size_t remainingSlices = static_cast<size_t>(std::max(1, shadow.buildSlices - shadow.buildSlice));
@@ -465,7 +476,24 @@ namespace perlin {
         shadow.framesSince++;
         const bool keyChanged = !shadow.haveKey || std::memcmp(key.data(), shadow.key, 5 * sizeof(int64_t)) != 0;
         const bool meshOnly = !keyChanged && key[5] != shadow.key[5];
-        const bool due = keyChanged || shadow.framesSince > 600 || (meshOnly && nowSeconds - shadow.lastBuildAt > 0.5);
+        bool periodic = shadow.framesSince > 600;
+        // The ordinary quantized key is not sufficient to skip a refresh.
+        // Only reuse an unchanged, completed CPU caster build with identical actual matrices.
+        if (periodic && !shadow.building && !shadow.fading && !keyChanged && !meshOnly &&
+            shadow.front >= 0 && shadow.stableInputs && shadow.buildAtlasRevision == atlasShadowRevision &&
+            shadow.buildMeshEpoch == meshes.ShadowContentEpoch() && shadow.buildWaterTile == frame.waterTile &&
+            shadow.buildWaterFlowTile == frame.waterFlowTile) {
+            const auto basis = gpu::shadow::BasisOf(light->direction);
+            const auto matrices = gpu::shadow::BuildMatrices(basis, gpu::shadow::SnappedCentre(basis, cam, step), volume);
+            const auto& front = shadow.maps[shadow.front];
+            if (std::memcmp(front.raster, matrices.raster, sizeof(front.raster)) == 0 &&
+                std::memcmp(front.sample, matrices.sample, sizeof(front.sample)) == 0 &&
+                std::memcmp(front.info, matrices.info, sizeof(front.info)) == 0) {
+                periodic = false;
+                shadow.framesSince = 0;
+            }
+        }
+        const bool due = keyChanged || periodic || (meshOnly && nowSeconds - shadow.lastBuildAt > 0.5);
         if (!shadow.building && !shadow.fading && due)
             StartShadowBuild(light->direction, cam, volume, step, key, nowSeconds);
 

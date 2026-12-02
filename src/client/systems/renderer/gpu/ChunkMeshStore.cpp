@@ -2,8 +2,10 @@
 #include "client/systems/renderer/gpu/ChunkMeshStore.hpp"
 #include "util/Env.hpp"
 #include "client/systems/renderer/gpu/TerrainVertexPacking.hpp"
+#include "client/systems/renderer/gpu/TerrainGather.hpp"
 #include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
-#include "client/systems/renderer/gpu/CaveTraversal.hpp"
+#include "client/systems/renderer/gpu/ArenaEvacuation.hpp"
+#include "client/systems/gfx/QuadIndices.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -24,6 +26,8 @@ namespace perlin::gpu {
         if (!gpu)
             return;
         for (Page& p : pages) {
+            gpu->ForgetBuffer(p.vb.Buffer());
+            gpu->ForgetBuffer(p.ext.Buffer());
             p.vb.Destroy(gpu->Dev());
             p.ext.Destroy(gpu->Dev());
         }
@@ -33,8 +37,10 @@ namespace perlin::gpu {
         pattern.Destroy(gpu->Dev());
         localPattern.Destroy(gpu->Dev());
         patternQuads = 0;
-        for (auto& [old, frames] : retiredPatterns)
+        for (auto& [old, frames] : retiredPatterns) {
+            gpu->ForgetBuffer(old.Buffer());
             old.Destroy(gpu->Dev());
+        }
         retiredPatterns.clear();
     }
 
@@ -67,11 +73,7 @@ namespace perlin::gpu {
             next.Destroy(dev);
             return false;
         }
-        for (uint32_t q = 0; q < want; q++) {
-            const uint32_t b = q * 4;
-            const uint32_t indices[6] = {b, b + 1, b + 2, b, b + 2, b + 3};
-            std::memcpy(data + static_cast<size_t>(q) * sizeof(indices), indices, sizeof(indices));
-        }
+        WriteQuadIndices(data, 0, want);
         if (pattern.Buffer())
             retiredPatterns.push_back({std::move(pattern), 0});
         pattern = std::move(next);
@@ -111,17 +113,9 @@ namespace perlin::gpu {
 
     void ChunkMeshStore::SetHalfUvPacking(bool enabled) {
         if (halfUvPacking && !enabled && std::ranges::any_of(pages, [](const Page& page) {
-                return page.live && (page.vb.ElementBytes() == kHalfUvVertexBytes ||
-                                     page.vb.ElementBytes() == kHalfPositionUvVertexBytes);
+                return page.live && page.vb.ElementBytes() == kHalfUvVertexBytes;
             })) DropPages();
         halfUvPacking = enabled;
-    }
-
-    void ChunkMeshStore::SetHalfPositionPacking(bool enabled) {
-        if (halfPositionPacking && !enabled && std::ranges::any_of(pages, [](const Page& page) {
-                return page.live && page.vb.ElementBytes() == kHalfPositionUvVertexBytes;
-            })) DropPages();
-        halfPositionPacking = enabled;
     }
 
     void ChunkMeshStore::SetExtension(uint32_t bytesPerVertex, ExtendFn convert) {
@@ -135,6 +129,7 @@ namespace perlin::gpu {
     }
 
     void ChunkMeshStore::DropPages() {
+        trimFrames = trimCopyDelay = 0;
         chunks.clear();
         blended.clear();
         lods.clear();
@@ -146,6 +141,8 @@ namespace perlin::gpu {
             for (Page& p : pages) {
                 if (!p.live)
                     continue;
+                gpu->ForgetBuffer(p.vb.Buffer());
+                gpu->ForgetBuffer(p.ext.Buffer());
                 p.vb.Destroy(gpu->Dev());
                 p.ext.Destroy(gpu->Dev());
                 p.live = false;
@@ -153,12 +150,12 @@ namespace perlin::gpu {
         }
         pages.clear();
         generation++;
-        topologyGeneration++;
         meshEpoch++;
         formatEpoch++;
     }
 
     void ChunkMeshStore::Clear() {
+        trimFrames = trimCopyDelay = 0;
         meshEpoch++;
         NoteAll();
         chunks.clear();
@@ -173,7 +170,6 @@ namespace perlin::gpu {
             p.vb.Reset();
         }
         generation++;
-        topologyGeneration++;
     }
 
     ChunkMeshStore::Backup ChunkMeshStore::Save() {
@@ -212,8 +208,10 @@ namespace perlin::gpu {
         }
         pattern.Detach();
         drop(localPattern);
-        for (auto& [old, frames] : retiredPatterns)
+        for (auto& [old, frames] : retiredPatterns) {
+            gpu->ForgetBuffer(old.Buffer());
             old.Destroy(gpu->Dev());
+        }
         retiredPatterns.clear();
     }
 
@@ -278,11 +276,6 @@ namespace perlin::gpu {
                     block /= 2;
             }
         }
-        // This optional third layout must not reserve a large pool just for
-        // a handful of exactly representable chunks.
-        if (stride == kHalfPositionUvVertexBytes && !std::ranges::any_of(pages, [](const Page& page) {
-                return page.live && page.vb.ElementBytes() == kHalfPositionUvVertexBytes;
-            })) block = std::min<uint64_t>(block, 16ull << 20);
         Page p;
         for (;;) {
             const uint64_t perVertex = stride + extBytes;
@@ -310,7 +303,7 @@ namespace perlin::gpu {
 
     bool ChunkMeshStore::Alloc(uint32_t v, Chunk& out, uint32_t stride) {
         const auto tryPage = [&](Page& pg, int index) {
-            if (!pg.live || pg.vb.ElementBytes() != stride || pg.vb.LargestFree() < v)
+            if (!pg.live || pg.retiring || pg.vb.ElementBytes() != stride || pg.vb.LargestFree() < v)
                 return false;
             uint32_t vo = 0;
             if (!pg.vb.Alloc(v, vo))
@@ -320,16 +313,135 @@ namespace perlin::gpu {
             out.vOff = vo;
             return true;
         };
-        for (size_t pi = 0; pi < pages.size(); pi++)
-            if (tryPage(pages[pi], static_cast<int>(pi)))
-                return true;
+        // Keep the usual fast first-fit path; during an explicit contraction
+        // prefer occupied pages so newly built meshes do not keep empty arenas alive.
+        if (!trimFrames) {
+            for (size_t pi = 0; pi < pages.size(); pi++)
+                if (tryPage(pages[pi], static_cast<int>(pi))) return true;
+        } else {
+            size_t best = pages.size();
+            uint32_t bestFit = UINT32_MAX;
+            bool bestEmpty = true;
+            for (size_t pi = 0; pi < pages.size(); ++pi) {
+                auto& page = pages[pi];
+                if (!page.live || page.retiring || page.vb.ElementBytes() != stride) continue;
+                const uint32_t fit = page.vb.BestFitSize(v);
+                if (!fit) continue;
+                const bool empty = page.vb.Unused();
+                if (best == pages.size() || (bestEmpty && !empty) ||
+                    (bestEmpty == empty && fit < bestFit)) {
+                    best = pi; bestFit = fit; bestEmpty = empty;
+                }
+            }
+            if (best != pages.size() && tryPage(pages[best], static_cast<int>(best))) return true;
+        }
         const int created = CreatePage(v, stride);
         return created >= 0 && tryPage(pages[static_cast<size_t>(created)], created);
     }
 
+    void ChunkMeshStore::RequestTrim() {
+        // Called after an explicit distance contraction, before selection.
+        // Leave live geometry untouched and clear only transient CPU caches.
+        ClearSelections();
+        caveGeneration = ~0ull;
+        caveLastRun = -1e30;
+        trimFrames = std::max(120u, gpu ? gpu->Frames() + 8u : 120u);
+        trimCopyDelay = 0;
+    }
+
+    void ChunkMeshStore::RecordTrimCopies(conduit::command_list& list) {
+        // Only after all terrain consumers in this frame have been recorded.
+        // No new page, no CPU readback, no remesh, and at most 8 MiB of copies
+        // per attempt. External extension streams and LOD are excluded.
+        if (!trimFrames || !gpu || extBytes || !lods.empty() || pages.size() < 2 ||
+            PERLIN_ENV("PERLIN_NO_TERRAIN_EVACUATION") ||
+            (gpu->Api() != conduit::api::vulkan && gpu->Api() != conduit::api::d3d12)) return;
+        if (trimCopyDelay) { --trimCopyDelay; return; }
+        trimCopyDelay = 7;
+        constexpr uint64_t budget = 8ull << 20;
+        size_t source = pages.size();
+        uint64_t smallest = budget + 1;
+        std::vector<bool> hasBlend(pages.size(), false);
+        for (const Chunk* g : blended)
+            if (g->page >= 0 && static_cast<size_t>(g->page) < pages.size())
+                hasBlend[static_cast<size_t>(g->page)] = true;
+        std::unordered_map<uint32_t, uint64_t> freeByStride;
+        for (const auto& p : pages)
+            if (p.live && !p.retiring && !p.vb.Unused())
+                freeByStride[p.vb.ElementBytes()] += p.vb.FreeTotal();
+        for (size_t i = pages.size(); i-- > 0;) {
+            const auto& p = pages[i];
+            if (!p.live || p.retiring || p.vb.Unused() || hasBlend[i]) continue;
+            const uint32_t live = p.vb.Capacity() - p.vb.FreeTotal();
+            const uint64_t bytes = uint64_t{live} * p.vb.ElementBytes();
+            if (live > p.vb.Capacity() / 4 || bytes > budget || bytes >= smallest) continue;
+            const uint64_t free = freeByStride[p.vb.ElementBytes()] - p.vb.FreeTotal();
+            if (free >= live) { source = i; smallest = bytes; }
+        }
+        if (source == pages.size()) return;
+        Page& old = pages[source];
+        const uint32_t stride = old.vb.ElementBytes();
+        std::vector<Chunk*> live;
+        uint64_t total = 0;
+        for (auto& [key, g] : chunks) {
+            if (g.page != static_cast<int>(source)) continue;
+            // Do not alter translucent draw ordering or sort cache locations.
+            if (g.sort) return;
+            live.push_back(&g);
+            total += g.vCount;
+        }
+        if (live.empty() || total != old.vb.Capacity() - old.vb.FreeTotal()) return;
+        std::sort(live.begin(), live.end(), [](const Chunk* a, const Chunk* b) {
+            return a->vCount != b->vCount ? a->vCount > b->vCount : a->vOff < b->vOff;
+        });
+        std::vector<ArenaAllocation> allocations;
+        allocations.reserve(live.size());
+        for (const Chunk* g : live) allocations.push_back({g->vOff, g->vCount});
+        std::vector<size_t> destinations;
+        for (size_t j = 0; j < pages.size(); ++j) {
+            const auto& q = pages[j];
+            if (j != source && q.live && !q.retiring && !q.vb.Unused() && q.vb.ElementBytes() == stride)
+                destinations.push_back(j);
+        }
+        std::vector<ArenaMove> moves;
+        moves.reserve(live.size());
+        const auto release = [&](size_t page, uint32_t off, uint32_t n) { pages[page].vb.Free(off, n); };
+        if (!PlanArenaEvacuation(allocations, destinations, patternQuads * 4, moves,
+                [&](size_t page, uint32_t n) { return pages[page].vb.BestFitSize(n); },
+                [&](size_t page, uint32_t n, uint32_t& off) { return pages[page].vb.Alloc(n, off); }, release)) return;
+        std::vector<Gpu::ArenaCopy> copies;
+        copies.reserve(moves.size());
+        for (const auto& m : moves)
+            copies.push_back({pages[m.page].vb.Buffer(), uint64_t{m.to} * stride,
+                              uint64_t{m.from} * stride, uint64_t{m.count} * stride});
+        if (!gpu->RecordArenaCopies(list, old.vb.Buffer(), copies)) {
+            for (const auto& m : moves) release(m.page, m.to, m.count);
+            return;
+        }
+        // The queued copies execute after the old draws and before subsequent
+        // frames. Publish new indices only after all recording has succeeded.
+        for (size_t i = 0; i < moves.size(); ++i) {
+            const auto& m = moves[i];
+            Chunk& g = *live[i];
+            for (auto& offset : g.iOff) offset = RelocatedIndex(offset, m.from, m.to);
+            g.vOff = m.to;
+            g.page = static_cast<int>(m.page);
+            pages[m.page].emptyFrames = 0;
+            old.vb.Free(m.from, m.count);
+            Note(Key(g.cx, g.cz), false);
+        }
+        // Keep the old handle alive across in-flight frames; never refill it.
+        old.retiring = true;
+        old.emptyFrames = 0;
+        ++meshEpoch;
+        if (PERLIN_ENV("PERLIN_STATS"))
+            std::printf("[gpu] evacuated terrain page %zu: %llu copied / %llu reclaimed bytes\n", source,
+                        static_cast<unsigned long long>(smallest), static_cast<unsigned long long>(old.vb.Bytes()));
+    }
+
     void ChunkMeshStore::ReleaseEmptyPages() {
         for (size_t i = 0; i < retiredPatterns.size();) {
-            if (++retiredPatterns[i].second < 8) {
+            if (++retiredPatterns[i].second < static_cast<int>(std::max(8u, gpu->Frames() + 2u))) {
                 i++;
                 continue;
             }
@@ -337,6 +449,9 @@ namespace perlin::gpu {
             retiredPatterns[i].first.Destroy(gpu->Dev());
             retiredPatterns.erase(retiredPatterns.begin() + static_cast<std::ptrdiff_t>(i));
         }
+        const bool trimming = trimFrames != 0;
+        if (trimFrames) --trimFrames;
+        const int idleFrames = trimming ? static_cast<int>(std::max(8u, gpu->Frames() + 2u)) : 600;
         size_t liveCount = 0;
         for (const Page& p : pages)
             liveCount += p.live ? 1 : 0;
@@ -344,20 +459,24 @@ namespace perlin::gpu {
             if (!p.live)
                 continue;
             bool unused = p.vb.Unused();
-            if (liveCount <= 1)
+            if (liveCount <= 1 && !trimming && !p.retiring)
                 unused = false;
             if (!unused) {
                 p.emptyFrames = 0;
                 continue;
             }
-            if (++p.emptyFrames < 600)
+            if (++p.emptyFrames < (p.retiring ? static_cast<int>(std::max(8u, gpu->Frames() + 2u)) : idleFrames))
                 continue;
+            gpu->ForgetBuffer(p.vb.Buffer());
+            gpu->ForgetBuffer(p.ext.Buffer());
             p.vb.Destroy(gpu->Dev());
             p.ext.Destroy(gpu->Dev());
             p.live = false;
             liveCount--;
             meshEpoch++;
         }
+        // Page IDs of live allocations remain unchanged.
+        while (!pages.empty() && !pages.back().live) pages.pop_back();
     }
 
     void ChunkMeshStore::Free(Chunk& c) {
@@ -386,10 +505,8 @@ namespace perlin::gpu {
         Free(it->second);
         blended.erase(&it->second);
         target.erase(it);
-        if (!lod) {
+        if (!lod)
             generation++;
-            topologyGeneration++;
-        }
     }
 
     void ChunkMeshStore::Recalc(LodGroup& g) {
@@ -452,10 +569,8 @@ namespace perlin::gpu {
                 Free(it->second);
                 blended.erase(&it->second);
                 target.erase(it);
-                if (!lod) {
+                if (!lod)
                     generation++;
-                    topologyGeneration++;
-                }
             }
             return;
         }
@@ -463,20 +578,6 @@ namespace perlin::gpu {
             return;
         meshEpoch++;
         Note(key, lod);
-        bool sameTopology = false;
-        uint32_t previousVisibility = ~0u;
-        if (!lod) {
-            ++topologyGeneration;
-            if (it != target.end()) {
-                const auto& old = it->second;
-                const auto& vis = tess.Visibility();
-                sameTopology = (vis.empty() || vis.size() > 32) ? old.conn.empty() :
-                    old.conn.size() == vis.size() && old.visMin == vis.front().sy &&
-                    std::equal(vis.begin(), vis.end(), old.conn.begin(),
-                               [](const SectionVis& a, uint16_t b) { return a.conn == b; });
-                previousVisibility = old.secVis;
-            }
-        }
         if (it != target.end()) {
             if (lod)
                 LodDrop(it->second);
@@ -496,17 +597,13 @@ namespace perlin::gpu {
         g.vCount = quads * 4;
         bool half = halfUvPacking && vertexStride == kCompactVertexBytes && !extBytes &&
                           std::ranges::all_of(verts, HalfUv);
-        const bool halfPos = half && halfPositionPacking && std::ranges::all_of(verts, HalfPosition);
-        uint32_t stride = halfPos ? kHalfPositionUvVertexBytes : half ? kHalfUvVertexBytes : vertexStride;
+        uint32_t stride = half ? kHalfUvVertexBytes : vertexStride;
         if (!Alloc(g.vCount, g, stride)) {
             if (!half) return;
-            // Try the ordinary UV-packed pool before falling back to the
-            // full compact format. Never round a vertex to fit a pool.
-            if (halfPos) {
-                stride = kHalfUvVertexBytes;
-                if (!Alloc(g.vCount, g, stride)) stride = vertexStride;
-            } else stride = vertexStride;
-            if (stride == vertexStride && !Alloc(g.vCount, g, stride)) return;
+            // An additional vertex-layout pool may not fit the memory budget.
+            half = false;
+            stride = vertexStride;
+            if (!Alloc(g.vCount, g, stride)) return;
         }
         if (!EnsurePattern((g.vOff + g.vCount) / 4)) {
             Free(g);
@@ -521,21 +618,10 @@ namespace perlin::gpu {
             }
         }
 
-        static thread_local std::vector<uint32_t> order;
-        order.clear();
-        order.reserve(g.vCount);
         const uint32_t vertexLimit = static_cast<uint32_t>(verts.size());
-        for (size_t l = 0; l < kRenderLayerCount; l++) {
-            const auto& list = tess.Indices(static_cast<RenderLayer>(l));
-            const size_t n = g.layerCount[l];
-            for (size_t i = 0; i < n; i += 6) {
-                const uint32_t* q = &list[i];
-                order.push_back(std::min(q[0], vertexLimit - 1));
-                order.push_back(std::min(q[1], vertexLimit - 1));
-                order.push_back(std::min(q[2], vertexLimit - 1));
-                order.push_back(std::min(q[5], vertexLimit - 1));
-            }
-        }
+        const auto layerIndices = [&](size_t l) {
+            return std::span<const uint32_t>(tess.Indices(static_cast<RenderLayer>(l))).first(g.layerCount[l]);
+        };
 
         static constexpr size_t kSortLayers[2] = {static_cast<size_t>(RenderLayer::Translucent),
                                                   static_cast<size_t>(RenderLayer::TranslucentCull)};
@@ -566,20 +652,11 @@ namespace perlin::gpu {
             }
         }
 
-        // Gather each vertex only once. Translucent data is packed into the
-        // sort cache and copied to staging in cache order; opaque data goes
-        // directly to staging. Never read write-combined mapped memory.
-        // Finish a staged range before another StageBuffer can move it.
-        const uint8_t* src = reinterpret_cast<const uint8_t*>(verts.data());
-        const auto gather = [&](uint8_t* out, const uint32_t* from, uint32_t n) {
-            if (stride == kHalfPositionUvVertexBytes) {
-                for (uint32_t k = 0; k < n; k++, out += stride) PackHalfPositionUv(verts[from[k]], out);
-            } else if (stride == kHalfUvVertexBytes) {
-                for (uint32_t k = 0; k < n; k++, out += stride) PackHalfUv(verts[from[k]], out);
-            } else {
-                for (uint32_t k = 0; k < n; k++, out += stride)
-                    std::memcpy(out, src + static_cast<size_t>(from[k]) * sizeof(Vertex), stride);
-            }
+        // Gather each layer directly from its source indices. Translucent
+        // vertices are gathered into their persistent sort cache only once;
+        // staging copies that cache even when no initial sort is necessary.
+        const auto gather = [&](uint8_t* out, size_t layer) {
+            GatherTerrainVertices(out, verts, layerIndices(layer), stride, half);
         };
         static thread_local std::vector<uint8_t> extra;
         extra.clear();
@@ -588,9 +665,8 @@ namespace perlin::gpu {
             if (extra.size() != static_cast<size_t>(vertexLimit) * extBytes)
                 extra.clear();
         }
-        const auto gatherExt = [&](uint8_t* out, const uint32_t* from, uint32_t n) {
-            for (uint32_t k = 0; k < n; k++, out += extBytes)
-                std::memcpy(out, extra.data() + static_cast<size_t>(from[k]) * extBytes, extBytes);
+        const auto gatherExt = [&](uint8_t* out, size_t layer) {
+            GatherTerrainBytes(out, extra.data(), vertexLimit, layerIndices(layer), extBytes, extBytes);
         };
         if (sortCache) {
             SortCache& sc = *sortCache;
@@ -599,63 +675,57 @@ namespace perlin::gpu {
             if (!extra.empty())
                 sc.ext.resize(static_cast<size_t>(cacheVerts) * extBytes);
             uint32_t at = 0;
-            sc.centers.resize(static_cast<size_t>(cacheVerts / 4) * 3);
             for (int s = 0; s < 2; s++) {
-                const uint32_t local = sc.firstVertex[s] - g.vOff;
                 const uint32_t n = sc.layerQuads[s] * 4;
                 if (!n)
                     continue;
-                gather(sc.vertices.data() + static_cast<size_t>(at) * stride, order.data() + local, n);
+                gather(sc.vertices.data() + static_cast<size_t>(at) * stride, kSortLayers[s]);
                 if (!sc.ext.empty())
-                    gatherExt(sc.ext.data() + static_cast<size_t>(at) * extBytes, order.data() + local, n);
-                // Do not decode the newly packed buffer, and never treat
-                // the half-position bytes as floats during translucent sort.
-                for (uint32_t q = 0; q < n; q += 4) {
-                    float c[3] = {0, 0, 0};
-                    for (uint32_t k = 0; k < 4; ++k) {
-                        const Vertex& v = verts[order[local + q + k]];
-                        c[0] += v.x; c[1] += v.y; c[2] += v.z;
-                    }
-                    const size_t center = size_t{(at + q) / 4} * 3;
-                    for (unsigned k = 0; k < 3; ++k) sc.centers[center+k] = c[k] * 0.25f;
-                }
+                    gatherExt(sc.ext.data() + static_cast<size_t>(at) * extBytes, kSortLayers[s]);
                 at += n;
+            }
+            sc.centers.resize(static_cast<size_t>(cacheVerts / 4) * 3);
+            for (uint32_t q = 0; q < cacheVerts / 4; q++) {
+                float c[3] = {0, 0, 0};
+                for (uint32_t k = 0; k < 4; k++) {
+                    float p[3];
+                    std::memcpy(p, sc.vertices.data() + static_cast<size_t>(q * 4 + k) * stride, sizeof(p));
+                    c[0] += p[0];
+                    c[1] += p[1];
+                    c[2] += p[2];
+                }
+                sc.centers[q * 3 + 0] = c[0] * 0.25f;
+                sc.centers[q * 3 + 1] = c[1] * 0.25f;
+                sc.centers[q * 3 + 2] = c[2] * 0.25f;
             }
             if (sortKnown) SortQuads(sc, sortX, sortY, sortZ);
         }
-        // The cache already holds the exact packed vertices for both blended
-        // layers, sorted or not. Gather the remaining layers only once.
-        const auto gatherLayered = [&](uint8_t* staged, size_t bytesPer, bool extension) {
-            const auto direct = [&](uint32_t first, uint32_t n) {
-                if (!n) return;
-                uint8_t* dst = staged + size_t{first} * bytesPer;
-                if (extension) gatherExt(dst, order.data() + first, n);
-                else gather(dst, order.data() + first, n);
-            };
-            if (!sortCache) { direct(0, g.vCount); return; }
-            const auto& sc = *sortCache;
-            const auto& cache = extension ? sc.ext : sc.vertices;
-            uint32_t at = 0, cached = 0;
-            for (int s = 0; s < 2; ++s) {
-                const uint32_t n = sc.layerQuads[s] * 4;
+        // Do not write translucent geometry twice into write-combined staging.
+        // Layer order and offsets are identical to the shared index pattern.
+        const auto stageLayers = [&](uint8_t* staged, size_t bytesPer, const std::vector<uint8_t>* cache,
+                                     auto&& gatherLayer) {
+            size_t cached = 0;
+            for (size_t l = 0; l < kRenderLayerCount; ++l) {
+                const uint32_t n = g.layerCount[l] / 6 * 4;
                 if (!n) continue;
-                const uint32_t first = sc.firstVertex[s] - g.vOff;
-                direct(at, first-at);
-                std::memcpy(staged + size_t{first} * bytesPer, cache.data() + size_t{cached} * bytesPer,
-                            size_t{n} * bytesPer);
-                at = first+n;
-                cached += n;
+                uint8_t* dst = staged + size_t{g.iOff[l] / 6 * 4 - g.vOff} * bytesPer;
+                if (cache && (l == kSortLayers[0] || l == kSortLayers[1])) {
+                    const size_t bytes = size_t{n} * bytesPer;
+                    std::memcpy(dst, cache->data() + cached, bytes);
+                    cached += bytes;
+                } else {
+                    gatherLayer(dst, l);
+                }
             }
-            direct(at, g.vCount-at);
         };
         if (uint8_t* staged = static_cast<uint8_t*>(gpu->StageBuffer(
                 pg.vb, static_cast<uint64_t>(g.vOff) * stride, static_cast<size_t>(g.vCount) * stride))) {
-            gatherLayered(staged, stride, false);
+            stageLayers(staged, stride, sortCache ? &sortCache->vertices : nullptr, gather);
         }
         if (!extra.empty())
             if (uint8_t* staged = static_cast<uint8_t*>(gpu->StageBuffer(
                     pg.ext, static_cast<uint64_t>(g.vOff) * extBytes, static_cast<size_t>(g.vCount) * extBytes))) {
-                gatherLayered(staged, extBytes, true);
+                stageLayers(staged, extBytes, sortCache ? &sortCache->ext : nullptr, gatherExt);
             }
 
         float lo = tess.boundsLo, hi = tess.boundsHi;
@@ -705,13 +775,8 @@ namespace perlin::gpu {
                     g.conn.push_back(v.conn);
             }
         }
-        if (!lod) {
+        if (!lod)
             generation++;
-            if (sameTopology) {
-                --topologyGeneration;
-                g.secVis = previousVisibility;
-            }
-        }
         Chunk& stored = target[key] = std::move(g);
         if (!lod && (stored.layerCount[static_cast<size_t>(RenderLayer::Translucent)] ||
                      stored.layerCount[static_cast<size_t>(RenderLayer::TranslucentCull)]))
@@ -720,7 +785,7 @@ namespace perlin::gpu {
             LodAdd(stored);
     }
 
-    bool ChunkMeshStore::SortQuads(SortCache& sc, float x, float y, float z, std::vector<QuadRange>* dirty) const {
+    uint8_t ChunkMeshStore::SortQuads(SortCache& sc, float x, float y, float z) const {
         const size_t stride = sc.stride;
         const size_t quadBytes = stride * 4;
         const size_t extQuad = sc.ext.empty() ? 0 : static_cast<size_t>(extBytes) * 4;
@@ -728,7 +793,7 @@ namespace perlin::gpu {
         static thread_local std::vector<uint8_t> scratch;
         static thread_local std::vector<uint8_t> extScratch;
         static thread_local std::vector<float> centreScratch;
-        bool changed = false;
+        uint8_t changed = 0;
         for (const SortCache::Range& r : sc.ranges) {
             if (r.quads < 2)
                 continue;
@@ -746,27 +811,23 @@ namespace perlin::gpu {
             std::sort(keys.begin(), keys.end(), [](const auto& a, const auto& b) {
                 return a.first > b.first || (a.first == b.first && a.second < b.second);
             });
-            const QuadRange moved = MovedQuadRange(keys);
-            if (!moved.quads) continue;
-            changed = true;
-            const uint32_t first = r.quad + moved.quad;
-            if (dirty) dirty->push_back({first, moved.quads});
-            uint8_t* base = sc.vertices.data() + size_t{first} * quadBytes;
-            scratch.assign(base, base + size_t{moved.quads} * quadBytes);
-            float* centres = &sc.centers[size_t{first} * 3];
-            centreScratch.assign(centres, centres + size_t{moved.quads} * 3);
-            uint8_t* extBase = extQuad ? sc.ext.data() + size_t{first} * extQuad : nullptr;
+            changed |= r.quad < sc.layerQuads[0] ? 1u : 2u;
+            uint8_t* base = sc.vertices.data() + static_cast<size_t>(r.quad) * quadBytes;
+            scratch.assign(base, base + static_cast<size_t>(r.quads) * quadBytes);
+            float* centres = &sc.centers[static_cast<size_t>(r.quad) * 3];
+            centreScratch.assign(centres, centres + static_cast<size_t>(r.quads) * 3);
+            uint8_t* extBase = extQuad ? sc.ext.data() + static_cast<size_t>(r.quad) * extQuad : nullptr;
             if (extBase)
-                extScratch.assign(extBase, extBase + size_t{moved.quads} * extQuad);
-            // Because the permutation fixes all positions outside this
-            // interval, every source of a moved destination is inside it.
-            for (uint32_t i = 0; i < moved.quads; ++i) {
-                const uint32_t from = keys[moved.quad + i].second - moved.quad;
-                if (from == i) continue;
-                std::memcpy(base + size_t{i} * quadBytes, scratch.data() + size_t{from} * quadBytes, quadBytes);
-                std::memcpy(centres + size_t{i} * 3, centreScratch.data() + size_t{from} * 3, sizeof(float) * 3);
+                extScratch.assign(extBase, extBase + static_cast<size_t>(r.quads) * extQuad);
+            for (uint32_t i = 0; i < r.quads; i++) {
+                const uint32_t from = keys[i].second;
+                std::memcpy(base + static_cast<size_t>(i) * quadBytes, scratch.data() + static_cast<size_t>(from) * quadBytes,
+                            quadBytes);
+                std::memcpy(centres + static_cast<size_t>(i) * 3, centreScratch.data() + static_cast<size_t>(from) * 3,
+                            sizeof(float) * 3);
                 if (extBase)
-                    std::memcpy(extBase + size_t{i} * extQuad, extScratch.data() + size_t{from} * extQuad, extQuad);
+                    std::memcpy(extBase + static_cast<size_t>(i) * extQuad,
+                                extScratch.data() + static_cast<size_t>(from) * extQuad, extQuad);
             }
         }
         sc.x = x;
@@ -776,17 +837,17 @@ namespace perlin::gpu {
     }
 
     void ChunkMeshStore::ResortTranslucent(float x, float y, float z) {
-        translucentStats = {};
-        const bool unchanged = sortKnown && sortX == x && sortY == y && sortZ == z;
+        // Rotation alone cannot affect the distance-based sort. After an
+        // exhaustive pass, an identical position/mesh epoch has no due work.
+        if (sortKnown && sortSettled && sortEpoch == meshEpoch && x == sortX && y == sortY && z == sortZ)
+            return;
+        sortSettled = false;
         sortX = x;
         sortY = y;
         sortZ = z;
         sortKnown = true;
-        if (!gpu) return;
-        if (unchanged && sortScanComplete && sortScanEpoch == meshEpoch) return;
-        sortScanComplete = true;
-        sortScanEpoch = meshEpoch;
-        translucentStats.scans = 1;
+        if (!gpu)
+            return;
         static constexpr float kRadius = 80.0f;
         static constexpr float kMove = 1.0f;
         static constexpr size_t kBudgetBytes = 512u << 10;
@@ -808,45 +869,45 @@ namespace perlin::gpu {
                 continue;
             due.push_back({d2, c});
         }
+        sortEpoch = meshEpoch;
+        sortSettled = true;
         if (due.empty())
             return;
         std::sort(due.begin(), due.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         size_t spent = 0;
-        static thread_local std::vector<QuadRange> dirty, upload;
         for (const auto& [d2, c] : due) {
             if (spent >= kBudgetBytes) {
-                sortScanComplete = false; // continue the backlog next frame, even at the same pose
+                sortSettled = false; // Deferred chunks must still be visited next frame.
                 break;
             }
             SortCache& sc = *c->sort;
-            dirty.clear();
-            if (!SortQuads(sc, x, y, z, &dirty)) continue;
-            std::ranges::sort(dirty, {}, &QuadRange::quad);
+            const uint8_t changed = SortQuads(sc, x, y, z);
+            if (!changed)
+                continue;
+            ++translucentRevision;
             Page& pg = pages[static_cast<size_t>(c->page)];
-            const bool extended = !sc.ext.empty() && pg.ext.Buffer();
+            // Keep the existing sorting budget/schedule, even though unchanged
+            // layers no longer need a GPU upload.
             uint32_t at = 0;
-            for (int s = 0; s < 2; ++s) {
-                const uint32_t n = sc.layerQuads[s];
-                translucentStats.fullBytes += uint64_t{n} * 4 * (sc.stride + (extended ? extBytes : 0));
-                PlanTranslucentRanges(dirty, at, n, upload);
-                for (const auto& r : upload) {
-                    const uint64_t vertex = uint64_t{sc.firstVertex[s]} + uint64_t{r.quad-at} * 4;
-                    const size_t source = size_t{r.quad} * 4;
-                    const size_t bytes = size_t{r.quads} * 4 * sc.stride;
-                    gpu->WriteBuffer(pg.vb, vertex * sc.stride, sc.vertices.data() + source * sc.stride, bytes);
-                    spent += bytes;
-                    ++translucentStats.copies;
-                    if (extended) {
-                        const size_t extSize = size_t{r.quads} * 4 * extBytes;
-                        gpu->WriteBuffer(pg.ext, vertex * extBytes, sc.ext.data() + source * extBytes, extSize);
-                        spent += extSize;
-                        ++translucentStats.copies;
-                    }
+            for (int s = 0; s < 2; s++) {
+                const uint32_t n = sc.layerQuads[s] * 4;
+                if (!n)
+                    continue;
+                const size_t bytes = static_cast<size_t>(n) * sc.stride;
+                if (changed & (1u << s))
+                    gpu->WriteBuffer(pg.vb, static_cast<uint64_t>(sc.firstVertex[s]) * sc.stride,
+                                     sc.vertices.data() + static_cast<size_t>(at) * sc.stride, bytes);
+                spent += bytes;
+                if (!sc.ext.empty() && pg.ext.Buffer()) {
+                    const size_t extSize = static_cast<size_t>(n) * extBytes;
+                    if (changed & (1u << s))
+                        gpu->WriteBuffer(pg.ext, static_cast<uint64_t>(sc.firstVertex[s]) * extBytes,
+                                         sc.ext.data() + static_cast<size_t>(at) * extBytes, extSize);
+                    spent += extSize;
                 }
                 at += n;
             }
         }
-        translucentStats.bytes = spent;
     }
 
     uint64_t ChunkMeshStore::VertexBytes() const {
@@ -860,15 +921,7 @@ namespace perlin::gpu {
     uint64_t ChunkMeshStore::PackedVertexBytes() const {
         uint64_t total = 0;
         for (const Page& p : pages)
-            if (p.live && (p.vb.ElementBytes() == kHalfUvVertexBytes ||
-                           p.vb.ElementBytes() == kHalfPositionUvVertexBytes)) total += p.vb.Bytes();
-        return total;
-    }
-
-    uint64_t ChunkMeshStore::HalfPositionVertexBytes() const {
-        uint64_t total = 0;
-        for (const Page& p : pages)
-            if (p.live && p.vb.ElementBytes() == kHalfPositionUvVertexBytes) total += p.vb.Bytes();
+            if (p.live && p.vb.ElementBytes() == kHalfUvVertexBytes) total += p.vb.Bytes();
         return total;
     }
 
@@ -892,6 +945,9 @@ namespace perlin::gpu {
         // peak-world capacities here; ordinary queries retain them to avoid per-frame allocations.
         for (SelectionCache& selection : selections)
             selection = SelectionCache{};
+        // World/format reset: no reason to retain the previous world's BFS high-water scratch.
+        std::vector<const Chunk*>().swap(caveGrid);
+        caveTraversal = CaveTraversal{};
     }
 
     void ChunkMeshStore::Select(const Frustum& frustum, float camX, float camY, float camZ, int cullRadius,
@@ -943,11 +999,12 @@ namespace perlin::gpu {
                     return;
             }
             const float x0 = g.cx * 16.0f, z0 = g.cz * 16.0f;
-            const auto result = frustum.Test(x0, g.minY, z0, x0 + 16.0f, g.maxY, z0 + 16.0f);
-            if (result == Frustum::Result::Outside)
+            const uint8_t mask = FrustumPlaneMask(frustum.planes, x0, g.minY, z0, x0 + 16.0f, g.maxY, z0 + 16.0f);
+            if (mask == kFrustumOutside)
                 return;
             const float dx = x0 + 8.0f - camX, dz = z0 + 8.0f - camZ;
-            visible.push_back({dx * dx + dz * dz, &g, result == Frustum::Result::Inside});
+            visible.push_back({dx * dx + dz * dz, &g,
+                               mask && g.size != 16 ? kAllFrustumPlanes : mask});
         };
         if (translucentOnly) {
             for (const Chunk* chunk : blended)
@@ -970,14 +1027,14 @@ namespace perlin::gpu {
                     continue;
                 const float s = static_cast<float>(g->size);
                 const float x0 = g->cx * s, z0 = g->cz * s;
-                Frustum::Result result = groupResult;
-                if (result != Frustum::Result::Inside) {
-                    result = frustum.Test(x0, g->minY, z0, x0 + s, g->maxY, z0 + s);
-                    if (result == Frustum::Result::Outside)
+                uint8_t mask = 0;
+                if (groupResult != Frustum::Result::Inside) {
+                    mask = FrustumPlaneMask(frustum.planes, x0, g->minY, z0, x0 + s, g->maxY, z0 + s);
+                    if (mask == kFrustumOutside)
                         continue;
                 }
                 const float dx = x0 + s * 0.5f - camX, dz = z0 + s * 0.5f - camZ;
-                visible.push_back({dx * dx + dz * dz, g, result == Frustum::Result::Inside});
+                visible.push_back({dx * dx + dz * dz, g, mask});
             }
         }
         std::sort(visible.begin() + static_cast<std::ptrdiff_t>(realCount), visible.end(),
@@ -997,8 +1054,8 @@ namespace perlin::gpu {
                     if (bit >= 0 && bit < 32 && !(g.secVis & (1u << bit)))
                         continue;
                 }
-                if (!item.fullyInside &&
-                    !frustum.Visible(x0, sec.minY, z0, x0 + extent, sec.maxY, z0 + extent))
+                if (!FrustumSectionVisible(frustum.planes, item.planeMask, x0, g.minY, g.maxY, z0,
+                                           sec.minY, sec.maxY, x0 + extent, z0 + extent))
                     continue;
                 visibleSections.push_back(&sec);
             }
@@ -1008,12 +1065,11 @@ namespace perlin::gpu {
     }
 
     void ChunkMeshStore::BuildCullRecords(RenderLayer layer, std::vector<CullRecord>& records,
-                                          std::vector<CullBucket>& buckets, bool caveCulling) const {
-        records.clear();
+                                          std::vector<CullBucket>& buckets, bool caveCulling, bool append) const {
+        if (!append) records.clear();
         buckets.clear();
+        const size_t base = records.size();
         const size_t slot = static_cast<size_t>(layer);
-        static thread_local std::vector<std::pair<uint64_t, CullRecord>> keyed;
-        keyed.clear();
         const auto add = [&](const Chunk& g, bool lod) {
             if (g.page < 0 || !g.layerCount[slot])
                 return;
@@ -1040,38 +1096,53 @@ namespace perlin::gpu {
                 }
                 if (lod)
                     r.flags |= 2u;
-                keyed.push_back({(static_cast<uint64_t>(static_cast<uint32_t>(g.page)) << 32) | r.first, r});
+                // The final shader record's reserved word can hold the page
+                // during sorting, then be cleared before upload. No second
+                // array of full records or layer-to-global copy is required.
+                r.pad = static_cast<uint32_t>(g.page);
+                records.push_back(r);
             }
         };
         for (const auto& entry : chunks)
             add(entry.second, false);
         for (const auto& entry : lods)
             add(entry.second, true);
-        std::ranges::sort(keyed, [](const auto& a, const auto& b) { return a.first < b.first; });
-        records.reserve(keyed.size());
-        for (const auto& [key, r] : keyed) {
-            const uint32_t page = static_cast<uint32_t>(key >> 32);
-            if (buckets.empty() || buckets.back().page != page)
-                buckets.push_back({page, static_cast<uint32_t>(records.size()), 0});
+        std::sort(records.begin() + static_cast<std::ptrdiff_t>(base), records.end(),
+                  [](const CullRecord& a, const CullRecord& b) {
+                      return a.pad != b.pad ? a.pad < b.pad : a.first < b.first;
+                  });
+        for (size_t i = base; i < records.size(); ++i) {
+            CullRecord& r = records[i];
+            if (buckets.empty() || buckets.back().page != r.pad)
+                buckets.push_back({r.pad, static_cast<uint32_t>(i), 0});
             buckets.back().count++;
-            records.push_back(r);
+            r.pad = 0;
         }
     }
 
     void ChunkMeshStore::CollectRuns(RenderLayer layer, bool farToNear, std::vector<Run>& out, const float* faceCamera) {
+        const auto view = CollectRunsView(layer, farToNear, out, faceCamera);
+        if (view.empty())
+            out.clear();
+        else if (view.data() != out.data() || view.size() != out.size())
+            out.assign(view.begin(), view.end());
+    }
+
+    std::span<const ChunkMeshStore::Run> ChunkMeshStore::CollectRunsView(
+        RenderLayer layer, bool farToNear, std::vector<Run>& scratch, const float* faceCamera) {
         SelectionCache& selection = selections[selected];
         // An upload/unload can invalidate the stored pointers. The normal frame calls Select first;
         // also make a caller that skipped it safe rather than dereferencing old section storage.
         if (!selection.valid || selection.meshEpoch != meshEpoch || selection.caveEpoch != caveEpoch) {
-            out.clear();
-            return;
+            scratch.clear();
+            return scratch;
         }
         // A moving camera or incoming mesh stream normally changes selection every frame. Keep that
         // path's single output write; admit a run cache only after this selection is reused.
         if (!selection.reused) {
-            BuildRuns(selection, layer, farToNear, out, faceCamera);
+            BuildRuns(selection, layer, farToNear, scratch, faceCamera);
             runBuilds++;
-            return;
+            return scratch;
         }
         RunCache& cache = selection.runs[static_cast<size_t>(layer)];
         const bool faceCull = faceCamera != nullptr;
@@ -1085,7 +1156,7 @@ namespace perlin::gpu {
             cache.valid = true;
             runBuilds++;
         }
-        out = cache.runs;
+        return cache.runs;
     }
 
     void ChunkMeshStore::BuildRuns(const SelectionCache& selection, RenderLayer layer, bool farToNear,
@@ -1182,7 +1253,7 @@ namespace perlin::gpu {
         const int csy = static_cast<int>(std::floor(camY / 16.0f));
         const bool camMoved = caveCam[0] != ccx || caveCam[1] != csy || caveCam[2] != ccz;
         if (!camMoved) {
-            if (caveGeneration == topologyGeneration)
+            if (caveGeneration == generation)
                 return;
             if (now - caveLastRun < 0.15)
                 return;
@@ -1206,7 +1277,7 @@ namespace perlin::gpu {
             minS = std::min(minS, g.visMin);
             maxS = std::max(maxS, g.visMin + static_cast<int>(g.conn.size()) - 1);
         }
-        caveGeneration = topologyGeneration;
+        caveGeneration = generation;
         caveCam[0] = ccx;
         caveCam[1] = csy;
         caveCam[2] = ccz;
@@ -1216,33 +1287,22 @@ namespace perlin::gpu {
         maxS = std::max(maxS, csy);
         if (ccx < minX || ccx > maxX || ccz < minZ || ccz > maxZ)
             return;
-        const int64_t wide = int64_t(maxX) - minX + 1, deep = int64_t(maxZ) - minZ + 1,
-                      high = int64_t(maxS) - minS + 1;
-        if (!cave::Fits(wide, deep, high)) return;
-        const int W = static_cast<int>(wide), D = static_cast<int>(deep), H = static_cast<int>(high);
-        static thread_local std::vector<Chunk*> grid;
-        static thread_local std::vector<uint32_t> reached;
-        static thread_local cave::Scratch scratch;
-        grid.assign(static_cast<size_t>(W) * D, nullptr);
-        for (auto& entry : chunks)
-            grid[static_cast<size_t>(entry.second.cz - minZ) * W + (entry.second.cx - minX)] = &entry.second;
-        const auto connectivity = [&](int x, int z, int s) -> uint16_t {
-            const Chunk* g = grid[static_cast<size_t>(z) * W + x];
-            if (!g) return cave::kAll;
-            const int i = (s + minS) - g->visMin;
-            return i < 0 || i >= static_cast<int>(g->conn.size()) ? cave::kAll : g->conn[static_cast<size_t>(i)];
-        };
-        const int sx = ccx - minX, sz = ccz - minZ, ss = csy - minS;
-        cave::Traverse(W, D, H, sx, sz, ss, connectivity, scratch, reached);
-        for (int dz = -1; dz <= 1; dz++)
-            for (int dx = -1; dx <= 1; dx++) {
-                const int x = sx + dx, z = sz + dz;
-                if (x < 0 || x >= W || z < 0 || z >= D)
-                    continue;
-                for (int ds = -1; ds <= 1; ds++)
-                    if (ss + ds >= 0 && ss + ds < H)
-                        reached[static_cast<size_t>(z) * W + x] |= 1u << (ss + ds);
-            }
+        const int W = maxX - minX + 1, D = maxZ - minZ + 1, H = maxS - minS + 1;
+        if (H > 32)
+            return;
+
+        caveGrid.assign(static_cast<size_t>(W) * D, nullptr);
+        for (const auto& entry : chunks)
+            caveGrid[static_cast<size_t>(entry.second.cz - minZ) * W + (entry.second.cx - minX)] = &entry.second;
+
+        const auto reached = caveTraversal.Walk(W, D, H, ccx - minX, ccz - minZ, csy - minS,
+            [&](size_t column, int section) -> uint16_t {
+                const Chunk* g = caveGrid[column];
+                if (!g) return 0x7fffu;
+                const int i = section + minS - g->visMin;
+                if (i < 0 || i >= static_cast<int>(g->conn.size())) return 0x7fffu;
+                return g->conn[static_cast<size_t>(i)];
+            });
         for (auto& entry : chunks) {
             Chunk& g = entry.second;
             const uint32_t col = reached[static_cast<size_t>(g.cz - minZ) * W + (g.cx - minX)];

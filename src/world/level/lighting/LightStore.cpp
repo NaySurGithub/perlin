@@ -69,18 +69,28 @@ namespace perlin {
             slot = std::make_unique<uint8_t[]>(4096);
             std::memset(slot.get(), uniform[static_cast<size_t>(section)], 4096);
         }
+        if (slot[static_cast<size_t>(cell)] == value)
+            return;
         slot[static_cast<size_t>(cell)] = value;
+        dirtySections |= uint32_t(1) << section;
     }
 
     void LightStore::Column::Compact() {
+        const uint32_t dirty = dirtySections;
+        dirtySections = 0;
         for (int s = 0; s < kSections; s++) {
+            if (!(dirty & (uint32_t(1) << s))) continue;
             auto& slot = cells[static_cast<size_t>(s)];
             if (!slot)
                 continue;
             const uint8_t first = slot[0];
+            const uint64_t pattern = uint64_t(first) * 0x0101010101010101ull;
             bool same = true;
-            for (int i = 1; i < 4096 && same; i++)
-                same = slot[static_cast<size_t>(i)] == first;
+            for (int i = 0; i < 4096 && same; i += 8) {
+                uint64_t word;
+                std::memcpy(&word, slot.get() + i, sizeof(word));
+                same = word == pattern;
+            }
             if (same) {
                 uniform[static_cast<size_t>(s)] = first;
                 slot.reset();

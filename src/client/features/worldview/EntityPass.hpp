@@ -71,7 +71,7 @@ namespace perlin::worldview {
             int sky = 0, block = 0;
         };
 
-        std::vector<entity::Entity> CollectFrameEntities(FrameContext& f);
+        std::vector<entity::Entity>& CollectFrameEntities(FrameContext& f);
         entity::Entity BuildSelfEntity(FrameContext& f);
         void FilterEntitiesForReplay(std::vector<entity::Entity>& entities);
         entity::EntityRenderer::FrameIn BuildEntityFrameIn(FrameContext& f, bool firstPerson);

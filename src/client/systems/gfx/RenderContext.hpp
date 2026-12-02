@@ -1,6 +1,7 @@
 #pragma once
 #include <functional>
 #include "client/systems/gfx/UiPrimitives.hpp"
+#include "client/systems/gfx/QuadIndices.hpp"
 #include "client/systems/gfx/RenderStates.hpp"
 #include "client/systems/gfx/RenderSurface.hpp"
 #include "client/systems/gfx/Frustum.hpp"
@@ -13,6 +14,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <span>
 #include <vector>
 
 namespace perlin {
@@ -229,14 +231,6 @@ namespace perlin {
             bool localIndices = false, lateSky = false, bloomMasked = false;
             uint32_t hizDispatches = 0;
             bool nearFirst = false;
-            uint32_t recordSlots = 0, liveRecords = 0;
-            bool groupedCull = false, compactHiz = false;
-            uint64_t hizBytes = 0;
-            uint32_t groupedShadowRows = 0, occlusionProbes = 0;
-            uint64_t halfPositionVertexBytes = 0;
-            uint32_t sharedLayerRecords = 0, terrainParamUploads = 0;
-            uint64_t translucentUploadBytes = 0, translucentFullBytes = 0;
-            uint32_t translucentSortScans = 0, translucentUploadCopies = 0;
         };
         virtual GpuWork LastGpuWork() const { return {}; }
         // phase: how far past the last real frame this one is shown, in real-frame cycles (index/total when unknown)
@@ -277,6 +271,14 @@ namespace perlin {
                                            const uint32_t* indices, uint32_t indexCount) {
             return UiCreateMesh(vertices, vertexCount, indices, indexCount);
         }
+        // Vertices are consecutive four-vertex quads with canonical single-sided winding.
+        virtual uint32_t UiCreateFrameQuadMesh(const UiVertex* vertices, uint32_t vertexCount) {
+            if (!vertices || !vertexCount || vertexCount % 4 || vertexCount / 4 > UINT32_MAX / 6) return 0;
+            const uint32_t count = vertexCount / 4 * 6;
+            std::vector<uint32_t> indices(count);
+            WriteQuadIndices(indices.data(), 0, vertexCount / 4);
+            return UiCreateFrameMesh(vertices, vertexCount, indices.data(), count);
+        }
         virtual bool UiUpdateMesh(uint32_t, const UiVertex*, uint32_t, const uint32_t*, uint32_t) { return false; }
         virtual void UiDestroyMesh(uint32_t mesh) = 0;
         virtual uint32_t UiCreateSkin(const SkinVertex* vertices, uint32_t vertexCount) {
@@ -296,6 +298,10 @@ namespace perlin {
         }
         virtual uint32_t UiLiveMeshes() const { return 0; }
         virtual void UiSubmit(UiLayer layer, const UiDraw& draw) = 0;
+        // Optional fast path. On false, expand the same corners for the legacy/pack renderer.
+        virtual bool UiSubmitParticleQuads(UiLayer, const UiDraw&, std::span<const ParticleQuadInstance>) {
+            return false;
+        }
         virtual void FramebufferSize(int& width, int& height) const = 0;
 
         virtual void UpdateChunkMesh(int cx, int cz, const Tessellator& tess, uint64_t version) = 0;
@@ -305,6 +311,7 @@ namespace perlin {
         virtual void UnloadLevelResources() { ClearChunkMeshes(); }
         virtual void DrawChunkMeshes(const Frustum& frustum, float camX, float camZ) = 0;
         virtual void SetChunkCullRadius(int) {}
+        virtual void TrimChunkCaches() {}
         virtual uint64_t MeshFormatEpoch() const { return 0; }
         virtual bool SectionReached(int sx, int sy, int sz) const { return true; }
     };

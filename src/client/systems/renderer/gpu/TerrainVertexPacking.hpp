@@ -24,27 +24,29 @@ namespace perlin::gpu {
         }
         return true;
     }
-    inline bool NativeExactHalf(float value) noexcept {
-        uint16_t h;
-        return ExactHalf(value, h) && (!(h & 0x7fffu) || (h & 0x7c00u));
+    // A normal binary16 (or signed zero) is exactly representable when
+    // the float exponent lies in the half-normal range and its low 13
+    // mantissa bits are zero. Subnormal halves are deliberately excluded
+    // because some backends flush them on vertex fetch.
+    inline bool ExactNormalHalf(float value) noexcept {
+        const uint32_t mag = std::bit_cast<uint32_t>(value) & 0x7fffffffu;
+        return mag == 0 || (mag - 0x38800000u <= 0x477fe000u - 0x38800000u && !(mag & 0x1fffu));
     }
     inline bool HalfUv(const Vertex& v) noexcept {
-        return NativeExactHalf(v.u) && NativeExactHalf(v.v);
+        return ExactNormalHalf(v.u) && ExactNormalHalf(v.v);
     }
-    inline bool HalfPosition(const Vertex& v) noexcept {
-        return NativeExactHalf(v.x) && NativeExactHalf(v.y) && NativeExactHalf(v.z);
+    // Only call after every source UV has passed HalfUv. No second
+    // representability check or subnormal conversion in the upload loop.
+    inline uint16_t ValidatedNormalHalf(float value) noexcept {
+        const uint32_t bits = std::bit_cast<uint32_t>(value);
+        const uint32_t mag = bits & 0x7fffffffu;
+        return static_cast<uint16_t>(((bits >> 16) & 0x8000u) | (mag ? (mag - 0x38000000u) >> 13 : 0u));
     }
-    // Only call after checking all positions and UVs in the mesh. Four
-    // components use the widely supported RGBA16_FLOAT vertex format; the
-    // shader's float3 input consumes the first three unchanged values.
-    inline void PackHalfPositionUv(const Vertex& v, uint8_t* out) noexcept {
-        uint16_t pos[4]{0,0,0,0x3c00u}, uv[2]{};
-        ExactHalf(v.x,pos[0]); ExactHalf(v.y,pos[1]); ExactHalf(v.z,pos[2]);
-        ExactHalf(v.u,uv[0]); ExactHalf(v.v,uv[1]);
-        std::memcpy(out,pos,8);
-        std::memcpy(out+8,&v.rgba,4);
-        std::memcpy(out+12,uv,4);
-        std::memcpy(out+16,&v.light,4);
+    inline void PackValidatedHalfUv(const Vertex& v, uint8_t* out) noexcept {
+        const uint16_t uv[2] = {ValidatedNormalHalf(v.u), ValidatedNormalHalf(v.v)};
+        std::memcpy(out, &v, 16);
+        std::memcpy(out + 16, uv, 4);
+        std::memcpy(out + 20, &v.light, 4);
     }
     inline void PackHalfUv(const Vertex& v, uint8_t* out) noexcept {
         uint16_t uv[2]{};

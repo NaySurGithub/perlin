@@ -1,3 +1,4 @@
+#include "client/systems/gfx/UiPrimitives.hpp"
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "util/GraphicsDebugger.hpp"
 #include "util/FrameIdSet.hpp"
@@ -134,12 +135,11 @@ namespace perlin::gpu {
                {4, 0, format::rg16_float, 16},
                {5, 0, format::rgba8_unorm, 20}}},
              4},
-            {kHalfPositionUvVertexBytes,
-             {{{0, 0, format::rgba16_float, 0},
-               {2, 0, format::rgba8_unorm, 8},
-               {4, 0, format::rg16_float, 12},
-               {5, 0, format::rgba8_unorm, 16}}},
-             4},
+            {12, {{{0, 0, format::rgb32_float, 0},
+                   {2, 1, format::rgba8_unorm, 48}, {4, 1, format::rgba32_float, 52},
+                   {8, 1, format::rgb32_float, 0}, {9, 1, format::rgb32_float, 12},
+                   {10, 1, format::rgb32_float, 24}, {11, 1, format::rgb32_float, 36}}},
+             7, sizeof(ParticleInstance)},
         };
     }
 
@@ -441,6 +441,7 @@ namespace perlin::gpu {
         for (auto& [set, group] : textureGroups)
             device->destroy(group);
         textureGroups.clear();
+        lastTextureGroup = {};
         for (const bind_group_handle& g : retiredGroups)
             device->destroy(g);
         retiredGroups.clear();
@@ -565,8 +566,12 @@ namespace perlin::gpu {
     }
 
     pipeline_handle Gpu::Pipeline(const PipelineKey& key) {
+        const auto packed = key.Pack();
+        if (lastPipelineValid && lastPipelineKey == packed) return lastPipeline;
+        lastPipelineKey = packed;
+        lastPipelineValid = true;
         if (const auto it = pipelines.find(key); it != pipelines.end())
-            return it->second;
+            return lastPipeline = it->second;
         pipeline_handle handle;
         const size_t program = key.program;
         if (program < vertexShaders.size() && vertexShaders[program] && fragmentShaders[program]) {
@@ -625,7 +630,7 @@ namespace perlin::gpu {
                 pipelineNames[handle.value] = gd.name;
         }
         pipelines.emplace(key, handle);
-        return handle;
+        return lastPipeline = handle;
     }
 
     void Gpu::ClearPipelines() {
@@ -635,6 +640,9 @@ namespace perlin::gpu {
             if (handle)
                 device->destroy(handle);
         pipelines.clear();
+        pipelineNames.clear();
+        lastPipelineValid = false;
+        lastPipeline = {};
     }
 
     bool Gpu::CreateRing(uint32_t slot, uint64_t minimum, bool indexOnly) {
@@ -1008,9 +1016,14 @@ namespace perlin::gpu {
     }
 
     bind_group_handle Gpu::TextureGroup(const TextureSet& set) {
-        if (const auto it = textureGroups.find(set); it != textureGroups.end())
-            return it->second;
+        if (lastTextureGroup && set == lastTextureSet)
+            return lastTextureGroup;
+        if (const auto it = textureGroups.find(set); it != textureGroups.end()) {
+            lastTextureSet = set;
+            return lastTextureGroup = it->second;
+        }
         std::vector<bind_group_entry> entries;
+        entries.reserve(library.texture_slots().size() * 2);
         for (const texture_slot& slot : library.texture_slots()) {
             texture_handle tex = set.texture[slot.slot];
             if (!tex)
@@ -1030,8 +1043,54 @@ namespace perlin::gpu {
         gd.entries = entries;
         gd.name = "textures";
         const bind_group_handle group = device->create_bind_group(gd);
-        textureGroups.emplace(set, group);
+        if (group) {
+            textureGroups.emplace(set, group);
+            lastTextureSet = set;
+            lastTextureGroup = group;
+        }
         return group;
+    }
+
+    bool Gpu::RecordArenaCopies(command_list& list, buffer_handle src, std::span<const ArenaCopy> copies) {
+        if (!src || copies.empty() || !frameOpen || liveUploadWindow || list.queue() != queue_type::graphics ||
+            (Api() != api::vulkan && Api() != api::d3d12)) return false;
+        const auto* source = device->get_desc(src);
+        const auto sourceState = bufferStates.find(src.value);
+        if (!source || !has(source->usage, buffer_usage::copy_src) || sourceState == bufferStates.end() ||
+            sourceState->second != state::vertex_buffer) return false;
+        const uint64_t sourceBytes = source->size;
+        std::unordered_set<uint32_t> destinations;
+        std::vector<buffer_barrier> before{{src, state::vertex_buffer, state::copy_src}};
+        std::vector<buffer_barrier> after{{src, state::copy_src, state::vertex_buffer}};
+        for (const auto& c : copies) {
+            if (!c.dst || c.dst == src || !c.bytes || ((c.bytes | c.dstOffset | c.srcOffset) & 3u) ||
+                c.srcOffset > sourceBytes || c.bytes > sourceBytes - c.srcOffset) return false;
+            const auto* dest = device->get_desc(c.dst);
+            const auto known = bufferStates.find(c.dst.value);
+            if (!dest || !has(dest->usage, buffer_usage::copy_dst) || known == bufferStates.end() ||
+                known->second != state::vertex_buffer || c.dstOffset > dest->size ||
+                c.bytes > dest->size - c.dstOffset) return false;
+            if (destinations.insert(c.dst.value).second) {
+                before.push_back({c.dst, state::vertex_buffer, state::copy_dst});
+                after.push_back({c.dst, state::copy_dst, state::vertex_buffer});
+            }
+        }
+        // A later pending upload must never overwrite the source or reserved
+        // destination after its logical address has been changed.
+        for (const auto& w : bufferWrites)
+            if (w.buffer == src || destinations.contains(w.buffer.value)) return false;
+        list.barrier({}, before);
+        submission::CopyRange pending{};
+        for (const auto& c : copies) {
+            const submission::CopyRange next{c.dst, src, c.dstOffset, c.srcOffset, c.bytes};
+            if (!submission::MergeCopy(pending, next)) {
+                if (pending.bytes) list.copy_buffer(pending.dst, pending.dstOffset, pending.src, pending.srcOffset, pending.bytes);
+                pending = next;
+            }
+        }
+        if (pending.bytes) list.copy_buffer(pending.dst, pending.dstOffset, pending.src, pending.srcOffset, pending.bytes);
+        list.barrier({}, after);
+        return true;
     }
 
     void Gpu::MarkFreshBuffer(buffer_handle buffer) {
@@ -1046,6 +1105,8 @@ namespace perlin::gpu {
     }
 
     void Gpu::ForgetTexture(texture_handle texture) {
+        if (lastTextureGroup && std::ranges::find(lastTextureSet.texture, texture) != lastTextureSet.texture.end())
+            lastTextureGroup = {};
         for (auto it = textureGroups.begin(); it != textureGroups.end();) {
             bool uses = false;
             for (const texture_handle& t : it->first.texture)

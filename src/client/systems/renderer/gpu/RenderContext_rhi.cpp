@@ -1,4 +1,5 @@
 #include <thread>
+#include "client/systems/renderer/gpu/InstanceCoalescing.hpp"
 #include <chrono>
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
@@ -83,6 +84,8 @@ namespace perlin {
             {nullptr, nullptr, gpu::VertexLayout::Position, "java_composite6"},
             {nullptr, nullptr, gpu::VertexLayout::Position, "java_composite7"},
             {nullptr, nullptr, gpu::VertexLayout::Position, "java_final"},
+            {"particle_instances", nullptr, gpu::VertexLayout::ParticleInstanced},
+            {"particle_cutout_instances", nullptr, gpu::VertexLayout::ParticleInstanced},
         };
 
         bool LoadPackBytes(std::vector<uint8_t>& out) {
@@ -425,6 +428,9 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::ResolvePrograms() {
+        uni.ForgetBinders();
+        uniformCache.clear();
+        emptyUniform = {};
         for (size_t i = 0; i < programIds.size(); i++) {
             const ProgramName& n = kPrograms[i];
 
@@ -450,9 +456,6 @@ namespace perlin {
         meshes.SetVertexStride(compact ? gpu::kCompactVertexBytes : static_cast<uint32_t>(sizeof(Vertex)));
         meshes.SetHalfUvPacking(compact && conduit::has(gpu.Caps().format_support(conduit::format::rg16_float),
                                                        conduit::format_use::vertex));
-        const auto api = gpu.Api();
-        meshes.SetHalfPositionPacking(compact && (api == conduit::api::d3d12 || api == conduit::api::vulkan) &&
-            conduit::has(gpu.Caps().format_support(conduit::format::rgba16_float), conduit::format_use::vertex));
     }
 
     bool RenderContext_rhi::ReloadShaders() {
@@ -752,24 +755,35 @@ namespace perlin {
         dc = {};
         dc.pipeline = pipeline;
         const conduit::program_info& info = gpu.ProgramInfo(program);
-        if (uniformCache.size() <= static_cast<size_t>(program))
-            uniformCache.resize(static_cast<size_t>(program) + 1);
-        UniformCache& cache = uniformCache[static_cast<size_t>(program)];
-        const uint64_t frameId = gpu.FrameNumber();
-        const gpu::UniformStore::Binder& binder = uni.For(info, program);
-        const uint64_t revision = uni.Revision(binder);
-        if (cache.valid && cache.frame == frameId && cache.version == revision) {
-            dc.uniformChunk = cache.chunk;
-            dc.uniformOffset = cache.offset;
+        if (info.uniform_bytes) {
+            if (uniformCache.size() <= static_cast<size_t>(program))
+                uniformCache.resize(static_cast<size_t>(program) + 1);
+            UniformCache& cache = uniformCache[static_cast<size_t>(program)];
+            const uint64_t frameId = gpu.FrameNumber();
+            const gpu::UniformStore::Binder& binder = uni.For(info, program);
+            const uint64_t revision = uni.Revision(binder);
+            if (cache.valid && cache.frame == frameId && cache.version == revision) {
+                dc.uniformChunk = cache.chunk;
+                dc.uniformOffset = cache.offset;
+            } else {
+                const gpu::RingSlice slice = gpu.Ring(info.uniform_bytes, 256);
+                if (!slice.data)
+                    return false;
+                uni.Write(binder, slice.data);
+                dc.uniformChunk = slice.chunk;
+                dc.uniformOffset = static_cast<uint32_t>(slice.offset);
+                cache = {revision, slice.chunk, dc.uniformOffset, frameId, true};
+            }
         } else {
-            const gpu::RingSlice slice = gpu.Ring(info.uniform_bytes ? info.uniform_bytes : 256, 256);
-            if (!slice.data)
-                return false;
-            if (info.uniform_bytes) uni.Write(binder, slice.data);
-            else std::memset(slice.data, 0, 256);
-            dc.uniformChunk = slice.chunk;
-            dc.uniformOffset = static_cast<uint32_t>(slice.offset);
-            cache = {revision, slice.chunk, dc.uniformOffset, frameId, true};
+            const uint64_t frameId = gpu.FrameNumber();
+            if (!emptyUniform.valid || emptyUniform.frame != frameId) {
+                const gpu::RingSlice slice = gpu.Ring(256, 256);
+                if (!slice.data) return false;
+                std::memset(slice.data, 0, 256);
+                emptyUniform = {0, slice.chunk, static_cast<uint32_t>(slice.offset), frameId, true};
+            }
+            dc.uniformChunk = emptyUniform.chunk;
+            dc.uniformOffset = emptyUniform.offset;
         }
         dc.textures = gpu.TextureGroup(bound);
         return true;
@@ -812,7 +826,7 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::PushRuns(View view, const DrawCall& templ, conduit::buffer_handle vertexBuffer,
-                                     conduit::buffer_handle indexBuffer, const std::vector<gpu::ChunkMeshStore::Run>& list,
+                                     conduit::buffer_handle indexBuffer, std::span<const gpu::ChunkMeshStore::Run> list,
                                      size_t begin, size_t end) {
         const size_t n = end - begin;
         if (n < 2)
@@ -882,13 +896,36 @@ namespace perlin {
         return !uiCull.failed;
     }
 
+    void RenderContext_rhi::CoalesceUiInstances(View view, bool preserveCull) {
+        auto& draws = views[static_cast<size_t>(view)].draws;
+        size_t written = 0;
+        for (size_t i = 0; i < draws.size(); ++i) {
+            const DrawCall& next = draws[i];
+            if (written) {
+                DrawCall& a = draws[written - 1];
+                if (!a.compactParticles && !next.compactParticles &&
+                    (!preserveCull || gpu::SameInstanceCull(a, next)) &&
+                    gpu::CanCoalesceInstances(a, next, sizeof(gpu::UiInstance))) {
+                    a.instanceCount += next.instanceCount;
+                    // Preserve the original sphere test only for byte-identical
+                    // bounds. Otherwise coalescing is used without GPU culling.
+                    if (!preserveCull) a.cullable = false;
+                    continue;
+                }
+            }
+            if (written != i) draws[written] = std::move(draws[i]);
+            ++written;
+        }
+        draws.resize(written);
+    }
+
     void RenderContext_rhi::BatchUiDraws(View view, bool cull) {
         std::vector<DrawCall>& draws = views[static_cast<size_t>(view)].draws;
-        if (draws.size() < 2)
+        if (draws.empty() || (draws.size() == 1 && !(cull && draws[0].cullable && draws[0].instanceCount > 1)))
             return;
         constexpr uint64_t kInst = sizeof(gpu::UiInstance);
         const auto batchable = [](const DrawCall& d) {
-            return d.instances && d.indices && !d.indirectDraws && d.indexType == conduit::index_type::u32 &&
+            return !d.compactParticles && d.instances && d.indices && !d.indirectDraws && d.instanceCount != 0 && d.indexType == conduit::index_type::u32 &&
                    d.vertexOffset % sizeof(UiVertex) == 0 && d.indexOffset % 4 == 0 && d.instanceOffset % kInst == 0;
         };
         const auto same = [](const DrawCall& a, const DrawCall& b) {
@@ -911,7 +948,7 @@ namespace perlin {
                 while (j < draws.size() && batchable(draws[j]) && same(draws[i], draws[j]))
                     j++;
             const size_t n = j - i;
-            if (n < 2) {
+            if (n < 2 && !(cull && batchable(draws[i]) && draws[i].cullable && draws[i].instanceCount > 1)) {
                 retain(i);
                 i = j;
                 continue;
@@ -927,7 +964,7 @@ namespace perlin {
             merged.indirectDraws = static_cast<uint32_t>(n);
             const auto command = [&](const DrawCall& d, uint32_t* c) {
                 c[0] = d.count;
-                c[1] = 1;
+                c[1] = d.instanceCount;
                 c[2] = static_cast<uint32_t>(d.indexOffset / 4) + d.first;
                 c[3] = static_cast<uint32_t>(d.vertexOffset / sizeof(UiVertex));
                 c[4] = static_cast<uint32_t>(d.instanceOffset / kInst);
@@ -1111,9 +1148,9 @@ namespace perlin {
                 list.draw_indexed_indirect(dc.indirect, dc.indirectOffset, drawCount,
                                          sizeof(conduit::draw_indexed_indirect_command));
             else if (dc.indices)
-                list.draw_indexed(dc.count, 1, dc.first, 0, 0);
+                list.draw_indexed(dc.count, dc.instanceCount, dc.first, 0, 0);
             else
-                list.draw(dc.count, 1, dc.first, 0);
+                list.draw(dc.count, dc.instanceCount, dc.first, 0);
         }
         (void)chunk;
     }
@@ -1367,7 +1404,6 @@ namespace perlin {
         ReleaseFrameMeshes();
         BeginSkinFrame();
         uniformCache.assign(uniformCache.size(), {});
-        meshes.ResetTranslucentStats();
         gpuCullFrame = fixedCullFrame = false;
         frameOpen = true;
         frame = params;
@@ -1568,24 +1604,38 @@ namespace perlin {
         {
             const bool noBatch = !features.On(gpu::GpuFeatures::GpuUi);
             const bool noCull = !features.On(gpu::GpuFeatures::EntityCull);
-            if (!noBatch && UseMultiDraw() && gpu.Caps().features.draw_indirect_first_instance) {
+            const bool indirectUi = UseMultiDraw() && gpu.Caps().features.draw_indirect_first_instance;
+            if (!noBatch && !javaActive && !packActive && !PackRunning() && !PERLIN_ENV("PERLIN_NO_INSTANCE_COALESCE")) {
+                CoalesceUiInstances(View::Entity, indirectUi && !noCull);
+                CoalesceUiInstances(View::Late, indirectUi && !noCull);
+                for (View v : {View::Hand, View::Gui, View::HudDoll, View::Debug, View::Doll, View::Top, View::ExportUi})
+                    CoalesceUiInstances(v);
+            }
+            if (!noBatch && indirectUi) {
                 size_t worldDraws = views[static_cast<size_t>(View::Entity)].draws.size() +
                                     views[static_cast<size_t>(View::Late)].draws.size();
                 const bool cull = !noCull && worldDraws && gpu.RingStorage() && EnsureUiCull();
-                if (cull && worldDraws > uiCull.capacity) {
-                    uint32_t size = std::max(uiCull.capacity, 4096u);
-                    while (size < worldDraws)
-                        size *= 2;
-                    if (uiCull.output)
-                        gpu.Dev().destroy(uiCull.output);
-                    conduit::buffer_desc bd;
-                    bd.size = uint64_t{size} * sizeof(conduit::draw_indexed_indirect_command);
-                    bd.usage = conduit::buffer_usage::storage | conduit::buffer_usage::indirect;
-                    bd.memory = conduit::memory_class::gpu_only;
-                    bd.stride = 4;
-                    bd.name = "ui culled draws";
-                    uiCull.output = gpu.Dev().create_buffer(bd);
-                    uiCull.capacity = uiCull.output ? size : 0;
+                const bool shrinkCull = gpu::BufferShrinkDue(uiCull.capacity, worldDraws, 0, 4096u, uiCull.lowFrames);
+                if ((cull && worldDraws > uiCull.capacity) || (shrinkCull && uiCull.output)) {
+                    uint64_t size = shrinkCull ? 4096u : std::max(uiCull.capacity, 4096u);
+                    const uint64_t need = shrinkCull ? std::max<uint64_t>(4096u, worldDraws * 2) : worldDraws;
+                    const uint64_t max = std::min<uint64_t>(UINT32_MAX, gpu.Caps().limits.max_buffer_size /
+                        sizeof(conduit::draw_indexed_indirect_command));
+                    while (size < need && size <= max / 2) size *= 2;
+                    if (size >= need && size <= max && size != uiCull.capacity) {
+                        conduit::buffer_desc bd;
+                        bd.size = size * sizeof(conduit::draw_indexed_indirect_command);
+                        bd.usage = conduit::buffer_usage::storage | conduit::buffer_usage::indirect;
+                        bd.memory = conduit::memory_class::gpu_only;
+                        bd.stride = 4;
+                        bd.name = "ui culled draws";
+                        const auto next = gpu.Dev().create_buffer(bd);
+                        if (next) {
+                            if (uiCull.output) gpu.Dev().destroy(uiCull.output);
+                            uiCull.output = next;
+                            uiCull.capacity = static_cast<uint32_t>(size);
+                        }
+                    }
                 }
                 uiCull.entries.clear();
                 for (View v : {View::Entity, View::Late})
@@ -1811,6 +1861,10 @@ namespace perlin {
 
         if (!pendingSinks.empty() || !pendingShots.empty())
             ResolveCapture(*list, screen);
+        // Vertex relocation is deliberately outside all shadow/world/post
+        // consumers, and disabled for runtime shader packs and safe mode.
+        if (!javaActive && !packActive && !PackRunning() && !gpu::SafeModeLevel().load())
+            meshes.RecordTrimCopies(*list);
         features.GpuEnd(*list);
         gpu.Transition(*list, image.texture, offscreen ? conduit::state::copy_src : conduit::state::present);
         gpu.FlushRings();
@@ -1820,25 +1874,14 @@ namespace perlin {
             gpu.SubmitFrameGraphics(orderedGraphics, copyReady);
         }
         if (gpuCullFrame) terrain.CommitFrame();
-        const auto sortWork = meshes.LastTranslucentStats();
+        if (fixedCullFrame) fixedCull.CommitFrame();
         lastGpuWork = {meshes.VertexBytes(), meshes.IndexBytes(), meshes.PackedVertexBytes(),
                        gpuCullFrame, gpuCullFrame && terrain.Occluding(),
                        gpuCullFrame && terrain.ReusedEarly(), asyncCull,
                        gpu::SafeModeLevel().load() != 0,
                        gpuCullFrame && terrain.LocalIndices(), lateSkyFrame, plan.bloomMasked,
                        gpuCullFrame ? terrain.GetStats().hizDispatches : 0u,
-                       gpuCullFrame && terrain.NearFirst(),
-                       gpuCullFrame ? terrain.RecordCount() : 0u,
-                       gpuCullFrame ? terrain.LiveRecordCount() : 0u,
-                       gpuCullFrame && terrain.GroupedCull() && !terrain.ReusedEarly(),
-                       gpuCullFrame && terrain.CompactOcclusion(),
-                       gpuCullFrame ? terrain.HizBytes() : 0u,
-                       gpuCullFrame ? terrain.GetStats().groupedShadowRows : 0u,
-                       gpuCullFrame ? terrain.GetStats().occlusionProbes : 0u,
-                       meshes.HalfPositionVertexBytes(),
-                       gpuCullFrame && !terrain.ReusedEarly() ? terrain.SharedLayerRecords() : 0u,
-                       gpuCullFrame ? terrain.GetStats().paramUploads : 0u,
-                       sortWork.bytes, sortWork.fullBytes, sortWork.scans, sortWork.copies};
+                       gpuCullFrame && terrain.NearFirst()};
         gpuCullFrame = fixedCullFrame = false;
         gpu.PresentImage();
         modGpu->EndFrame();
@@ -2138,7 +2181,7 @@ namespace perlin {
         gpu.Shutdown();
         initialized = false;
         uniformCache.clear();
-        uni.ForgetBinders();
+        emptyUniform = {};
         bound = {};
         lightmapValid = false;
         atlasTiles = 0;

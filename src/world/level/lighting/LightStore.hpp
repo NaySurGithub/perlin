@@ -48,6 +48,8 @@ namespace perlin {
 
         struct Column {
             uint64_t version = 0;
+            uint32_t dirtySections = 0;
+            static_assert(kSections <= 32);
             std::array<std::unique_ptr<uint8_t[]>, kSections> cells;
             std::array<uint8_t, kSections> uniform{};
             uint8_t Get(int section, int cell) const {

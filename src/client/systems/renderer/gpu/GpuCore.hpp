@@ -22,15 +22,9 @@ namespace perlin::gpu {
         return handler;
     }
 
-    enum class VertexLayout : uint8_t { Terrain, Position, Color, Texture, Ui, UiInstanced, TerrainCompact, TerrainCompactHalfUv, TerrainCompactHalfPositionUv, Count };
+    enum class VertexLayout : uint8_t { Terrain, Position, Color, Texture, Ui, UiInstanced, TerrainCompact, TerrainCompactHalfUv, ParticleInstanced, Count };
     constexpr uint32_t kCompactVertexBytes = 28;
     constexpr uint32_t kHalfUvVertexBytes = 24;
-    constexpr uint32_t kHalfPositionUvVertexBytes = 20;
-    constexpr VertexLayout TerrainLayoutForStride(uint32_t stride) {
-        return stride == kHalfPositionUvVertexBytes ? VertexLayout::TerrainCompactHalfPositionUv :
-               stride == kHalfUvVertexBytes ? VertexLayout::TerrainCompactHalfUv :
-               stride == kCompactVertexBytes ? VertexLayout::TerrainCompact : VertexLayout::Terrain;
-    }
 
     struct VertexLayoutInfo {
         uint32_t stride;
@@ -127,6 +121,7 @@ namespace perlin::gpu {
         uint32_t Capacity() const { return ranges.Capacity(); }
         uint32_t FreeTotal() const { return ranges.FreeTotal(); }
         uint32_t LargestFree() const { return ranges.LargestFree(); }
+        uint32_t BestFitSize(uint32_t n) const { return ranges.BestFitSize(n); }
         conduit::buffer_handle Buffer() const { return buffer; }
         uint32_t ElementBytes() const { return elementBytes; }
         conduit::state BarrierState() const { return state; }
@@ -260,6 +255,14 @@ namespace perlin::gpu {
             return StageBuffer(arena.Buffer(), arena.BarrierState(), byteOffset, bytes);
         }
 
+        struct ArenaCopy {
+            conduit::buffer_handle dst;
+            uint64_t dstOffset, srcOffset, bytes;
+        };
+        // Frame-tail graphics copies between existing vertex arenas. All
+        // resources must already be uploaded and in their known resting state.
+        bool RecordArenaCopies(conduit::command_list& list, conduit::buffer_handle src,
+                               std::span<const ArenaCopy> copies);
         // Call only on newly allocated, not yet used GPU buffers.
         void MarkFreshBuffer(conduit::buffer_handle buffer);
         void ForgetBuffer(conduit::buffer_handle buffer);
@@ -365,12 +368,17 @@ namespace perlin::gpu {
         conduit::bind_layout_handle uniformLayout, textureLayout;
         conduit::pipeline_layout_handle pipelineLayout;
         std::unordered_map<uint32_t, const char*> pipelineNames;
+        std::array<uint64_t, 4> lastPipelineKey{};
+        conduit::pipeline_handle lastPipeline;
+        bool lastPipelineValid = false;
         std::array<conduit::sampler_handle, static_cast<size_t>(SamplerKind::Count)> samplers{};
         uint32_t uniformRangeBytes = 4096;
         bool ringStorage = true;
 
         std::unordered_map<PipelineKey, conduit::pipeline_handle, PipelineKeyHash> pipelines;
         std::unordered_map<TextureSet, conduit::bind_group_handle, TextureSetHash> textureGroups;
+        TextureSet lastTextureSet;
+        conduit::bind_group_handle lastTextureGroup;
         std::vector<conduit::bind_group_handle> retiredGroups;
 
         std::vector<std::vector<RingChunk>> rings;

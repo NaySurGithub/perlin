@@ -1,5 +1,6 @@
 #pragma once
 #include <glm/glm.hpp>
+#include "client/systems/gfx/FrustumPlanes.hpp"
 
 #include <cmath>
 
@@ -41,7 +42,7 @@ namespace perlin {
         }
 
         bool Visible(float x0, float y0, float z0, float x1, float y1, float z1) const {
-            return Test(x0, y0, z0, x1, y1, z1) != Result::Outside;
+            return FrustumVisible(planes, x0, y0, z0, x1, y1, z1);
         }
     };
 }

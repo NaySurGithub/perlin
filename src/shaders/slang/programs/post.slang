@@ -56,22 +56,13 @@ static vec2 v_texcoord0;
 vec3 applyModColor(vec3 color, vec2 uv) {
     [branch] if (u_modEnabled.x < 0.5) return color;
     color=(color-vec3_splat(0.5))*u_modColor.y+vec3_splat(0.5+u_modColor.x);
-    float saturation = u_modColor.z * (1.0 - u_modExtra.z);
-    [branch] if (saturation != 1.0)
-    {
-        float gray=dot(color,vec3(0.2126,0.7152,0.0722));
-        color=mix(vec3_splat(gray),color,saturation);
-    }
-    color=max(color,vec3_splat(0.0));
-    [branch] if (u_modColor.w != 1.0) color=pow(color,vec3_splat(1.0/u_modColor.w));
-    [branch] if (u_modTint.a != 0.0) color=mix(color,u_modTint.rgb,u_modTint.a);
-    [branch] if (u_modExtra.x != 0.0)
-    {
-        float radius=length((uv-vec2_splat(0.5))*2.0);
-        color*=1.0-u_modExtra.x*smoothstep(u_modExtra.y,1.5,radius);
-    }
-    [branch] if (u_modExtra.w != 0.0) color=mix(color,vec3_splat(1.0)-color,u_modExtra.w);
-    return color;
+    float gray=dot(color,vec3(0.2126,0.7152,0.0722));
+    color=mix(vec3_splat(gray),color,u_modColor.z*(1.0-u_modExtra.z));
+    color=pow(max(color,vec3_splat(0.0)),vec3_splat(1.0/u_modColor.w));
+    color=mix(color,u_modTint.rgb,u_modTint.a);
+    float radius=length((uv-vec2_splat(0.5))*2.0);
+    color*=1.0-u_modExtra.x*smoothstep(u_modExtra.y,1.5,radius);
+    return mix(color,vec3_splat(1.0)-color,u_modExtra.w);
 }
 void stageMain()
 {

@@ -20,10 +20,12 @@ namespace perlin::gpu {
         bool Init(Gpu& gpu);
         void Shutdown();
         bool Ready() const { return ready; }
+        void RequestTrim() { trimRequested = true; builtGeneration = ~0ull; cacheValid = false; }
 
         bool Prepare(const ChunkMeshStore& meshes, const Frustum& frustum, float camX, float camZ, int cullRadius, bool caveCulling);
         void Record(conduit::command_list& list);
         bool TryRecordAsync();
+        void CommitFrame();
         const std::vector<Bucket>& Buckets(RenderLayer layer) const;
         conduit::buffer_handle Commands() const { return commands; }
         static bool Handles(RenderLayer layer);
@@ -37,7 +39,8 @@ namespace perlin::gpu {
             int32_t cameraChunkX;
             int32_t cameraChunkZ;
         };
-        bool Grow(uint64_t records);
+        bool Grow(uint64_t records, bool trim = false);
+        bool RecordInternal(conduit::command_list& list);
 
         Gpu* gpu = nullptr;
         bool ready = false;
@@ -49,9 +52,11 @@ namespace perlin::gpu {
         conduit::bind_group_handle group;
         uint64_t capacity = 0;
         std::vector<ChunkMeshStore::CullRecord> records;
+        std::vector<ChunkMeshStore::CullBucket> layerBuckets;
         std::array<std::vector<Bucket>, 3> buckets;
         uint64_t builtGeneration = ~0ull, builtCave = ~0ull;
         bool builtCaveEnabled = false, dispatchPending = false, commandsInitialized = false;
-        Params params{};
+        Params params{}, cachedParams{};
+        bool cacheValid = false, graphicsRecorded = false, trimRequested = false;
     };
 }

@@ -57,18 +57,6 @@ int main() {
     for(float x:{.1f,65536.f,std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN(),0x1p-25f}) {
         uint16_t h=0; if(ExactHalf(x,h)) return 9;
     }
-    std::array<uint8_t,20> posUv{};
-    if(!HalfPosition(v))return 20;
-    PackHalfPositionUv(v,posUv.data());
-    uint16_t pos[4]{};std::memcpy(pos,posUv.data(),8);
-    uint32_t color=0;std::memcpy(&color,posUv.data()+8,4);
-    std::memcpy(uv,posUv.data()+12,4);std::memcpy(&light,posUv.data()+16,4);
-    uint16_t expectedX=0,expectedY=0,expectedZ=0;
-    if(!ExactHalf(v.x,expectedX)||!ExactHalf(v.y,expectedY)||!ExactHalf(v.z,expectedZ)||
-        pos[0]!=expectedX||pos[1]!=expectedY||pos[2]!=expectedZ||pos[3]!=0x3c00u||
-        color!=v.rgba||light!=v.light||uv[0]!=0x3d00u||uv[1]!=0x4c00u)return 21;
-    v.x=123.456f;if(HalfPosition(v))return 22;
-    v.x=0x1p-24f;if(HalfPosition(v))return 23;
     v.u=0x1p-24f; if(HalfUv(v)) return 10;
     if(TerrainOcclusionWorthwhile(true,false,239999,1280,720)) return 11;
     if(!TerrainOcclusionWorthwhile(true,false,307200,1280,720)) return 12;

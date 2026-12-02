@@ -155,7 +155,7 @@ def interface_struct(name, items, varying, attribute):
     lines.append('};')
     return '\n'.join(lines)
 
-def convert(vs_text, fs_text, varying_text, dirs, header='', resources=None, inline=True, shared=None, flat_varyings=()):
+def convert(vs_text, fs_text, varying_text, dirs, header='', resources=None, inline=True, shared=None):
     varying = read_varying(varying_text)
     varying_names = [n for n in varying if not n.startswith(('a_', 'i_'))]
     vs = Stage(vs_text, dirs, inline)
@@ -195,8 +195,7 @@ def convert(vs_text, fs_text, varying_text, dirs, header='', resources=None, inl
     for item in vs.outputs:
         typ, _ = varying[item]
         location = varying_names.index(item)
-        qualifier = 'nointerpolation ' if item in flat_varyings else ''
-        out.append(f'    [[vk::location({location})]] {qualifier}{typ} {item} : TEXCOORD{location};')
+        out.append(f'    [[vk::location({location})]] {typ} {item} : TEXCOORD{location};')
     out.append('};')
     out.append('struct FsIn')
     out.append('{')
@@ -204,8 +203,7 @@ def convert(vs_text, fs_text, varying_text, dirs, header='', resources=None, inl
     for item in fs.inputs:
         typ, _ = varying[item]
         location = varying_names.index(item)
-        qualifier = 'nointerpolation ' if item in flat_varyings else ''
-        out.append(f'    [[vk::location({location})]] {qualifier}{typ} {item} : TEXCOORD{location};')
+        out.append(f'    [[vk::location({location})]] {typ} {item} : TEXCOORD{location};')
     out.append('};')
     out.append('')
 

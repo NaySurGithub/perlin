@@ -44,6 +44,15 @@ namespace perlin {
                 }
             });
         }
+        void ClearIdle() {
+            std::vector<typename State::Entry> old;
+            old.reserve(state->maxSlots);
+            {
+                std::lock_guard lock(state->mutex);
+                old.swap(state->idle);
+                state->retained = 0;
+            }
+        }
         size_t RetainedBytes() const {
             std::lock_guard lock(state->mutex);
             return state->retained;

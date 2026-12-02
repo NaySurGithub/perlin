@@ -59,6 +59,10 @@ namespace perlin {
             freeTotal += n;
         }
 
+        uint32_t BestFitSize(uint32_t n) const {
+            const auto fit = bySize.lower_bound({n, 0});
+            return fit == bySize.end() ? 0 : fit->first;
+        }
         uint32_t Capacity() const { return cap; }
         uint32_t FreeTotal() const { return freeTotal; }
         std::size_t FreeBlocks() const { return blocks.size(); }

@@ -15,6 +15,7 @@
 #include <iostream>
 #include <random>
 #include "util/Log.hpp"
+#include "util/Env.hpp"
 
 namespace perlin {
     namespace {
@@ -257,6 +258,8 @@ namespace perlin {
             JavaChainBinds();
             if (program == Program::JavaDeferred && javaCloudWater.used)
                 BindTexture("s_colortex3", javaCloudWater.handle, gpu::SamplerKind::LinearRepeat);
+            if (program == Program::JavaComposite4 && !PERLIN_ENV("PERLIN_NO_BAKED_JAVA_TARGET_REUSE"))
+                BindTexture("s_colortex3", javaBlack.used ? javaBlack.handle : gpu.White2D(), gpu::SamplerKind::LinearClamp);
             ViewData& vd = views[static_cast<size_t>(view)];
             vd.colorCount = static_cast<uint32_t>(outs);
             vd.colorFormat1 = conduit::format::rgba16_float;

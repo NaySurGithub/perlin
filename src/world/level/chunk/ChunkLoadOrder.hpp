@@ -42,6 +42,9 @@ namespace perlin {
         }
 
         void ForgetColumn(int x, int z) { columns.erase({x, z}); }
+        template<class Pred> void ForgetColumnsIf(Pred&& pred) {
+            std::erase_if(columns, [&](const auto& entry) { return pred(entry.first); });
+        }
         uint64_t NextEditRevision() { return ++nextRevision; }
 
         bool CurrentColumn(const Ticket& ticket) const {

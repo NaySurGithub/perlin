@@ -4,9 +4,10 @@
 #include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/gpu/GpuCore.hpp"
-#include "client/systems/renderer/gpu/TranslucentRanges.hpp"
+#include "client/systems/renderer/gpu/CaveTraversal.hpp"
 
 #include <functional>
+#include <span>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -24,7 +25,9 @@ namespace perlin::gpu {
             std::array<std::array<uint32_t, kFaceGroups>, kSplitLayers> faces{};
         };
         struct SortCache {
-            using Range = QuadRange;
+            struct Range {
+                uint32_t quad, quads;
+            };
             uint32_t stride = sizeof(Vertex);
             std::vector<uint8_t> vertices;
             std::vector<uint8_t> ext;
@@ -52,7 +55,7 @@ namespace perlin::gpu {
         struct Visible {
             float distance;
             const Chunk* chunk;
-            bool fullyInside;
+            uint8_t planeMask;
             uint32_t secBegin = 0, secEnd = 0;
         };
         struct Run {
@@ -68,9 +71,10 @@ namespace perlin::gpu {
             uint32_t page, first, count;
         };
         void BuildCullRecords(RenderLayer layer, std::vector<CullRecord>& records,
-                              std::vector<CullBucket>& buckets, bool caveCulling = true) const;
+                              std::vector<CullBucket>& buckets, bool caveCulling = true, bool append = false) const;
         uint64_t CaveEpoch() const { return caveEpoch; }
         uint64_t MeshEpoch() const { return meshEpoch; }
+        uint64_t ShadowContentEpoch() const { return meshEpoch + translucentRevision; }
 
         void Init(Gpu& gpu) { this->gpu = &gpu; }
         void Shutdown();
@@ -88,12 +92,17 @@ namespace perlin::gpu {
         void Update(bool lod, int cx, int cz, int size, const Tessellator& tess, uint64_t version);
         void Remove(bool lod, int cx, int cz);
         void ReleaseEmptyPages();
+        void RequestTrim();
+        void RecordTrimCopies(conduit::command_list& list);
 
         void Select(const Frustum& frustum, float camX, float camY, float camZ, int cullRadius,
                     bool caveCulling, double now, bool translucentOnly = false);
         // faceCamera: leave out the faces of solid and culled-cutout sections that point away from that
         // position (what the GPU culling does for the plain renderer); null keeps every face.
         void CollectRuns(RenderLayer layer, bool farToNear, std::vector<Run>& out, const float* faceCamera = nullptr);
+        // The returned view is consumed immediately, before the next selection or mesh mutation.
+        std::span<const Run> CollectRunsView(RenderLayer layer, bool farToNear, std::vector<Run>& scratch,
+                                             const float* faceCamera = nullptr);
         bool SectionReached(int sx, int sy, int sz, bool caveCulling) const;
 
         using ExtendFn = std::function<void(const Tessellator&, std::vector<uint8_t>&)>;
@@ -103,7 +112,6 @@ namespace perlin::gpu {
         uint32_t VertexStride() const { return vertexStride; }
         uint32_t VertexStride(uint32_t page) const { return pages[page].vb.ElementBytes(); }
         void SetHalfUvPacking(bool enabled);
-        void SetHalfPositionPacking(bool enabled);
         uint64_t FormatEpoch() const { return formatEpoch; }
         conduit::buffer_handle Extension(uint32_t page) const { return pages[page].ext.Buffer(); }
 
@@ -114,12 +122,13 @@ namespace perlin::gpu {
             return pattern.Buffer();
         }
         uint32_t PatternIndices() const { return patternQuads * 6; }
+        // The shared pattern starts at zero and is independent of the terrain vertex layout.
+        conduit::buffer_handle QuadIndicesFor(uint32_t quads) const {
+            return quads <= patternQuads ? pattern.Buffer() : conduit::buffer_handle{};
+        }
         bool EnsureLocalPattern();
         conduit::buffer_handle LocalIndices() const { return localPattern.Buffer(); }
         void ResortTranslucent(float x, float y, float z);
-        struct TranslucentStats { uint64_t bytes = 0, fullBytes = 0; uint32_t scans = 0, copies = 0; };
-        TranslucentStats LastTranslucentStats() const { return translucentStats; }
-        void ResetTranslucentStats() { translucentStats = {}; }
         size_t Pages() const { return pages.size(); }
         size_t Chunks() const { return chunks.size(); }
         size_t LodTiles() const { return lods.size(); }
@@ -148,7 +157,6 @@ namespace perlin::gpu {
         uint64_t Generation() const { return generation; }
         uint64_t VertexBytes() const;
         uint64_t PackedVertexBytes() const;
-        uint64_t HalfPositionVertexBytes() const;
         uint64_t IndexBytes() const;
 
     private:
@@ -175,14 +183,14 @@ namespace perlin::gpu {
             Arena vb;
             Arena ext;
             int emptyFrames = 0;
-            bool live = false;
+            bool live = false, retiring = false;
         };
         static int64_t Key(int cx, int cz) {
             return (static_cast<int64_t>(cx) << 32) | static_cast<uint32_t>(cz);
         }
         int CreatePage(uint32_t minVerts, uint32_t stride);
         bool EnsurePattern(uint32_t quads);
-        bool SortQuads(SortCache& sc, float x, float y, float z, std::vector<QuadRange>* dirty = nullptr) const;
+        uint8_t SortQuads(SortCache& sc, float x, float y, float z) const;
         static bool BuildPage(conduit::device& dev, uint32_t vCap, uint32_t extBytes,
                               uint32_t vertexStride, Page& out);
         static void DestroyPage(conduit::device& dev, Page& p);
@@ -216,18 +224,18 @@ namespace perlin::gpu {
 
         uint32_t extBytes = 0;
         uint32_t vertexStride = sizeof(Vertex);
-        bool halfUvPacking = false, halfPositionPacking = false;
+        bool halfUvPacking = false;
         uint64_t formatEpoch = 0;
         void DropPages();
         ExtendFn extConvert;
         Gpu* gpu = nullptr;
         std::vector<Page> pages;
+        unsigned trimFrames = 0;
+        unsigned trimCopyDelay = 0;
         Arena pattern, localPattern;
         float sortX = 0, sortY = 0, sortZ = 0;
-        bool sortKnown = false;
-        bool sortScanComplete = false;
-        uint64_t sortScanEpoch = 0;
-        TranslucentStats translucentStats{};
+        bool sortKnown = false, sortSettled = false;
+        uint64_t sortEpoch = 0;
         uint32_t patternQuads = 0;
         std::vector<std::pair<Arena, int>> retiredPatterns;
         std::unordered_map<int64_t, Chunk> chunks;
@@ -239,10 +247,12 @@ namespace perlin::gpu {
         size_t selected = 0;
         uint64_t selectionBuilds = 0, runBuilds = 0;
         uint64_t generation = 1;
-        uint64_t caveGeneration = 0, topologyGeneration = 1;
+        uint64_t caveGeneration = 0;
         uint64_t caveEpoch = 0;
-        uint64_t meshEpoch = 0;
+        uint64_t meshEpoch = 0, translucentRevision = 0;
         double caveLastRun = 0.0;
         int caveCam[3] = {0, 0, 0};
+        std::vector<const Chunk*> caveGrid;
+        CaveTraversal caveTraversal;
     };
 }

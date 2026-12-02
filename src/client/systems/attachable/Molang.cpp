@@ -43,7 +43,8 @@ namespace perlin::molang {
         };
         mutable int8_t varKind = VUnset;
         mutable int8_t cacheable = -1;
-        mutable int8_t isMath = -1;
+        bool isMath = false;
+        enum MathOp : uint8_t { Unknown, M_sin, M_cos, M_asin, M_acos, M_atan, M_atan2, M_abs, M_sqrt, M_exp, M_ln, M_pow, M_floor, M_ceil, M_round, M_trunc, M_min, M_max, M_mod, M_clamp, M_lerp, M_lerprotate, M_min_angle, M_pi, M_random, M_random_integer, M_die_roll, M_die_roll_integer, M_sign, M_copy_sign, M_inverse_lerp, M_sinh, M_cosh, M_tanh, M_hermite_blend, M_ease } mathOp = Unknown;
         mutable std::string key;
     };
 
@@ -397,11 +398,6 @@ namespace perlin::molang {
 
         Value Call(const Node& n, Scope& s, ReturnSignal& ret) {
             const std::string& name = n.text;
-            if (n.isMath < 0) {
-                n.isMath = name.starts_with("math.") ? 1 : 0;
-                if (n.isMath)
-                    n.key = name.substr(5);
-            }
             double av[4] = {0, 0, 0, 0};
             Args args;
             if (n.isMath) {
@@ -419,47 +415,48 @@ namespace perlin::molang {
             if (n.isMath) {
                 const std::string& f = n.key;
                 const double deg = kPi / 180.0;
-                if (f == "sin"sv)
+                switch (n.mathOp) {
+                case Node::M_sin:
                     return Value::Num(std::sin(a(0) * deg));
-                if (f == "cos"sv)
+                case Node::M_cos:
                     return Value::Num(std::cos(a(0) * deg));
-                if (f == "asin"sv)
+                case Node::M_asin:
                     return Value::Num(std::asin(a(0)) / deg);
-                if (f == "acos"sv)
+                case Node::M_acos:
                     return Value::Num(std::acos(a(0)) / deg);
-                if (f == "atan"sv)
+                case Node::M_atan:
                     return Value::Num(std::atan(a(0)) / deg);
-                if (f == "atan2"sv)
+                case Node::M_atan2:
                     return Value::Num(std::atan2(a(0), a(1)) / deg);
-                if (f == "abs"sv)
+                case Node::M_abs:
                     return Value::Num(std::fabs(a(0)));
-                if (f == "sqrt"sv)
+                case Node::M_sqrt:
                     return Value::Num(std::sqrt(std::max(0.0, a(0))));
-                if (f == "exp"sv)
+                case Node::M_exp:
                     return Value::Num(std::exp(a(0)));
-                if (f == "ln"sv)
+                case Node::M_ln:
                     return Value::Num(std::log(a(0)));
-                if (f == "pow"sv)
+                case Node::M_pow:
                     return Value::Num(std::pow(a(0), a(1)));
-                if (f == "floor"sv)
+                case Node::M_floor:
                     return Value::Num(std::floor(a(0)));
-                if (f == "ceil"sv)
+                case Node::M_ceil:
                     return Value::Num(std::ceil(a(0)));
-                if (f == "round"sv)
+                case Node::M_round:
                     return Value::Num(std::round(a(0)));
-                if (f == "trunc"sv)
+                case Node::M_trunc:
                     return Value::Num(std::trunc(a(0)));
-                if (f == "min"sv)
+                case Node::M_min:
                     return Value::Num(std::min(a(0), a(1)));
-                if (f == "max"sv)
+                case Node::M_max:
                     return Value::Num(std::max(a(0), a(1)));
-                if (f == "mod"sv)
+                case Node::M_mod:
                     return Value::Num(a(1) != 0 ? std::fmod(a(0), a(1)) : 0.0);
-                if (f == "clamp"sv)
+                case Node::M_clamp:
                     return Value::Num(std::min(std::max(a(0), a(1)), a(2)));
-                if (f == "lerp"sv)
+                case Node::M_lerp:
                     return Value::Num(a(0) + (a(1) - a(0)) * a(2));
-                if (f == "lerprotate"sv) {
+                case Node::M_lerprotate: {
                     double d = std::fmod(a(1) - a(0), 360.0);
                     if (d > 180)
                         d -= 360;
@@ -467,7 +464,7 @@ namespace perlin::molang {
                         d += 360;
                     return Value::Num(a(0) + d * a(2));
                 }
-                if (f == "min_angle"sv) {
+                case Node::M_min_angle: {
                     double v = std::fmod(a(0), 360.0);
                     if (v >= 180)
                         v -= 360;
@@ -475,37 +472,38 @@ namespace perlin::molang {
                         v += 360;
                     return Value::Num(v);
                 }
-                if (f == "pi"sv)
+                case Node::M_pi:
                     return Value::Num(kPi);
-                if (f == "random"sv)
+                case Node::M_random:
                     return Value::Num(a(0) +
                                       (a(1) - a(0)) * std::uniform_real_distribution<double>(0, 1)(Rng()));
-                if (f == "random_integer"sv) {
+                case Node::M_random_integer: {
                     const int lo = static_cast<int>(a(0)), hi = static_cast<int>(std::max(a(0), a(1)));
                     return Value::Num(std::uniform_int_distribution<int>(lo, hi)(Rng()));
                 }
-                if (f == "die_roll"sv || f == "die_roll_integer"sv) {
+                case Node::M_die_roll:
+                case Node::M_die_roll_integer: {
                     double sum = 0;
                     for (int i = 0; i < static_cast<int>(a(0)); i++)
                         sum += a(1) + (a(2) - a(1)) * std::uniform_real_distribution<double>(0, 1)(Rng());
-                    return Value::Num(f == "die_roll"sv ? sum : std::floor(sum));
+                    return Value::Num(n.mathOp == Node::M_die_roll ? sum : std::floor(sum));
                 }
-                if (f == "sign"sv)
+                case Node::M_sign:
                     return Value::Num(a(0) > 0 ? 1.0 : a(0) < 0 ? -1.0 : 0.0);
-                if (f == "copy_sign"sv)
+                case Node::M_copy_sign:
                     return Value::Num(std::copysign(std::fabs(a(0)), a(1)));
-                if (f == "inverse_lerp"sv)
+                case Node::M_inverse_lerp:
                     return Value::Num(a(1) == a(0) ? 0.0 : (a(2) - a(0)) / (a(1) - a(0)));
-                if (f == "sinh"sv)
+                case Node::M_sinh:
                     return Value::Num(std::sinh(a(0)));
-                if (f == "cosh"sv)
+                case Node::M_cosh:
                     return Value::Num(std::cosh(a(0)));
-                if (f == "tanh"sv)
+                case Node::M_tanh:
                     return Value::Num(std::tanh(a(0)));
-                if (f.starts_with("ease_")) {
+                case Node::M_ease: {
                     const double t = std::clamp(a(2), 0.0, 1.0);
-                    const std::string k = f.substr(5);
-                    auto in = [&](const std::string& n, double x) {
+                    const std::string_view k = std::string_view(f).substr(5);
+                    auto in = [&](std::string_view n, double x) {
                         if (n == "sine"sv)
                             return 1 - std::cos(x * kPi / 2);
                         if (n == "quad"sv)
@@ -547,7 +545,7 @@ namespace perlin::molang {
                     };
                     double w = t;
                     if (k.starts_with("in_out_")) {
-                        const std::string n = k.substr(7);
+                        const std::string_view n = k.substr(7);
                         w = t < 0.5 ? in(n, t * 2) / 2 : 1 - in(n, (1 - t) * 2) / 2;
                     } else if (k.starts_with("in_")) {
                         w = in(k.substr(3), t);
@@ -556,17 +554,19 @@ namespace perlin::molang {
                     }
                     return Value::Num(a(0) + (a(1) - a(0)) * w);
                 }
-                if (f == "hermite_blend"sv) {
+                case Node::M_hermite_blend: {
                     const double t = a(0);
                     return Value::Num(3 * t * t - 2 * t * t * t);
+                }
+                default: break;
                 }
                 return Value::Num(0);
             }
             if (name == "query.key_frame_lerp_time"sv)
                 return Value::Num(s.keyFrameLerpTime);
-            if (s.host && name.starts_with("query.")) {
+            if (s.host && n.varKind == Node::VQuery) {
                 Value out;
-                if (s.host->Query(name.substr(6), args, out))
+                if (s.host->Query(n.key, args, out))
                     return out;
             }
             return Value::Num(0);
@@ -777,10 +777,10 @@ namespace perlin::molang {
             }
             case Node::Assign: {
                 const Value v = Eval(*n.kids[0], s, ret);
-                if (n.text.starts_with("variable."))
-                    s.variables[n.text.substr(9)] = v;
-                else if (n.text.starts_with("temp."))
-                    s.temps[n.text.substr(5)] = v;
+                if (n.varKind == Node::VVariable)
+                    s.variables[n.key] = v;
+                else if (n.varKind == Node::VTemp)
+                    s.temps[n.key] = v;
                 return Value::Num(0);
             }
             case Node::Return: {
@@ -799,6 +799,57 @@ namespace perlin::molang {
             }
             }
             return Value::Num(0);
+        }
+
+        void PrepareNode(Node& n) {
+            if (n.kind == Node::Call) {
+                n.isMath = n.text.starts_with("math.");
+                if (n.isMath) {
+                    n.key = n.text.substr(5);
+                    if (n.key == "sin") n.mathOp = Node::M_sin;
+                    else if (n.key == "cos") n.mathOp = Node::M_cos;
+                    else if (n.key == "asin") n.mathOp = Node::M_asin;
+                    else if (n.key == "acos") n.mathOp = Node::M_acos;
+                    else if (n.key == "atan") n.mathOp = Node::M_atan;
+                    else if (n.key == "atan2") n.mathOp = Node::M_atan2;
+                    else if (n.key == "abs") n.mathOp = Node::M_abs;
+                    else if (n.key == "sqrt") n.mathOp = Node::M_sqrt;
+                    else if (n.key == "exp") n.mathOp = Node::M_exp;
+                    else if (n.key == "ln") n.mathOp = Node::M_ln;
+                    else if (n.key == "pow") n.mathOp = Node::M_pow;
+                    else if (n.key == "floor") n.mathOp = Node::M_floor;
+                    else if (n.key == "ceil") n.mathOp = Node::M_ceil;
+                    else if (n.key == "round") n.mathOp = Node::M_round;
+                    else if (n.key == "trunc") n.mathOp = Node::M_trunc;
+                    else if (n.key == "min") n.mathOp = Node::M_min;
+                    else if (n.key == "max") n.mathOp = Node::M_max;
+                    else if (n.key == "mod") n.mathOp = Node::M_mod;
+                    else if (n.key == "clamp") n.mathOp = Node::M_clamp;
+                    else if (n.key == "lerp") n.mathOp = Node::M_lerp;
+                    else if (n.key == "lerprotate") n.mathOp = Node::M_lerprotate;
+                    else if (n.key == "min_angle") n.mathOp = Node::M_min_angle;
+                    else if (n.key == "pi") n.mathOp = Node::M_pi;
+                    else if (n.key == "random") n.mathOp = Node::M_random;
+                    else if (n.key == "random_integer") n.mathOp = Node::M_random_integer;
+                    else if (n.key == "die_roll") n.mathOp = Node::M_die_roll;
+                    else if (n.key == "die_roll_integer") n.mathOp = Node::M_die_roll_integer;
+                    else if (n.key == "sign") n.mathOp = Node::M_sign;
+                    else if (n.key == "copy_sign") n.mathOp = Node::M_copy_sign;
+                    else if (n.key == "inverse_lerp") n.mathOp = Node::M_inverse_lerp;
+                    else if (n.key == "sinh") n.mathOp = Node::M_sinh;
+                    else if (n.key == "cosh") n.mathOp = Node::M_cosh;
+                    else if (n.key == "tanh") n.mathOp = Node::M_tanh;
+                    else if (n.key == "hermite_blend") n.mathOp = Node::M_hermite_blend;
+                    else if (n.key.starts_with("ease_")) n.mathOp = Node::M_ease;
+                } else if (n.text.starts_with("query.")) {
+                    n.varKind = Node::VQuery;
+                    n.key = n.text.substr(6);
+                }
+            } else if (n.kind == Node::Assign) {
+                if (n.text.starts_with("variable.")) { n.varKind = Node::VVariable; n.key = n.text.substr(9); }
+                else if (n.text.starts_with("temp.")) { n.varKind = Node::VTemp; n.key = n.text.substr(5); }
+            }
+            for (const auto& kid : n.kids) PrepareNode(*kid);
         }
 
         bool Constant(const Node& n) {
@@ -822,6 +873,7 @@ namespace perlin::molang {
             e->ok = false;
             e->root = std::make_shared<Node>();
         }
+        PrepareNode(*e->root);
         return e;
     }
 

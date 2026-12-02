@@ -96,6 +96,7 @@ namespace perlin {
         rec.buffer = buffer;
         rec.count = vertexCount & ~3u;
         rec.used = true;
+        rec.recent = {};
         return ((rec.generation & 0xfffu) << kSkinSlotBits) | (slot + 1);
     }
 
@@ -121,65 +122,44 @@ namespace perlin {
 
     void RenderContext_rhi::BeginSkinFrame() {
         skinning.jobs.clear();
+        const uint64_t previous = skinning.used;
         skinning.used = 0;
-        if (skinning.wanted <= skinning.capacity || !skinning.pipeline)
-            return;
-        uint64_t size = std::max(skinning.capacity, kSkinOutMin);
-        while (size < skinning.wanted)
-            size *= 2;
-        if (skinning.out)
-            gpu.Dev().destroy(skinning.out);
+        if (!skinning.pipeline) return;
+        const bool shrink = gpu::BufferShrinkDue(skinning.capacity, previous, skinning.wanted,
+                                                    kSkinOutMin, skinning.lowFrames);
+        if (!shrink && skinning.wanted <= skinning.capacity) return;
+        uint64_t size = shrink ? kSkinOutMin : std::max(skinning.capacity, kSkinOutMin);
+        const uint64_t wanted = shrink ? std::max(previous * 2, skinning.wanted) : skinning.wanted;
+        while (size < wanted && size <= UINT64_MAX / 2) size *= 2;
+        if (size < wanted || size == skinning.capacity) return;
         conduit::buffer_desc bd;
         bd.size = size;
         bd.usage = conduit::buffer_usage::storage | conduit::buffer_usage::vertex;
         bd.memory = conduit::memory_class::gpu_only;
         bd.stride = 4;
         bd.name = "skinned entity vertices";
-        skinning.out = gpu.Dev().create_buffer(bd);
-        skinning.capacity = skinning.out ? size : 0;
+        const auto next = gpu.Dev().create_buffer(bd);
+        if (!next) return; // Keep the old working buffer on allocation failure.
+        if (skinning.out) gpu.Dev().destroy(skinning.out);
+        skinning.out = next;
+        skinning.capacity = size;
         skinning.wanted = 0;
     }
 
     uint32_t RenderContext_rhi::UiCreateSkinnedFrameMesh(uint32_t skin, const SkinDraw& draw) {
         if (!initialized || !frameOpen || PackRunning() || !draw.bones || !UiSkinValid(skin) || !skinning.pipeline)
             return 0;
-        const SkinGpu& rec = skinning.skins[(skin & kSkinSlotMask) - 1];
+        SkinGpu& rec = skinning.skins[(skin & kSkinSlotMask) - 1];
         const uint32_t count = rec.count;
         if (!count)
             return 0;
         const uint64_t bytes = static_cast<uint64_t>(count) * sizeof(UiVertex);
-        if (!skinning.out || skinning.used + bytes > skinning.capacity) {
-            skinning.wanted = std::max(skinning.wanted, (skinning.used + bytes) * 2);
-            return 0;
-        }
-        const uint64_t align = std::max<uint64_t>(256, gpu.Caps().limits.storage_buffer_alignment);
         const uint64_t bonesBytes = static_cast<uint64_t>(std::max(1u, draw.boneCount)) * 64;
-        const gpu::RingSlice bones = gpu.Ring(bonesBytes, align);
         const uint32_t indexCount = count / 4 * 6;
-        const gpu::RingSlice indices = gpu.IndexRing(static_cast<uint64_t>(indexCount) * sizeof(uint32_t), 4);
-        if (!bones.data || !indices.data)
-            return 0;
-        std::memcpy(bones.data, draw.bones, static_cast<size_t>(draw.boneCount) * 64);
-        if (skinning.quadIndices.size() < indexCount) {
-            const size_t quads = std::max<size_t>(indexCount / 6, skinning.quadIndices.size() / 6 * 2);
-            skinning.quadIndices.resize(quads * 6);
-            for (size_t q = 0; q < quads; q++) {
-                uint32_t* o = &skinning.quadIndices[q * 6];
-                const uint32_t b = static_cast<uint32_t>(q * 4);
-                o[0] = b;
-                o[1] = b + 1;
-                o[2] = b + 2;
-                o[3] = b;
-                o[4] = b + 2;
-                o[5] = b + 3;
-            }
-        }
-        std::memcpy(indices.data, skinning.quadIndices.data(), static_cast<size_t>(indexCount) * sizeof(uint32_t));
-
         SkinJob job;
         job.skin = rec.buffer;
-        job.bones = bones;
         job.bonesBytes = bonesBytes;
+        job.boneCount = draw.boneCount;
         SkinParams& p = job.params;
         for (int c = 0; c < 3; c++) {
             for (int r = 0; r < 3; r++)
@@ -197,21 +177,55 @@ namespace perlin {
         p.uv[3] = draw.uvOffset[1];
         p.count = count;
         p.flat = draw.flat ? 1u : 0u;
-        p.outBase = static_cast<uint32_t>(skinning.used / 4);
+        p.outBase = 0;
         p.pad = 0;
-
-        UiMeshGpu mesh;
-        mesh.iCount = indexCount;
-        mesh.transient = true;
-        mesh.skinned = true;
-        std::memcpy(mesh.bounds, draw.bounds, sizeof(mesh.bounds));
-        mesh.tv.buffer = skinning.out;
-        mesh.tv.offset = skinning.used;
-        mesh.ti = indices;
-        const uint32_t id = StoreUiMesh(mesh);
-        if (!id)
+        const auto store = [&](const SkinJob& geometry) {
+            UiMeshGpu mesh;
+            mesh.iCount = indexCount;
+            mesh.transient = true;
+            mesh.skinned = true;
+            std::memcpy(mesh.bounds, draw.bounds, sizeof(mesh.bounds));
+            mesh.tv.buffer = skinning.out;
+            mesh.tv.offset = uint64_t(geometry.params.outBase) * 4;
+            mesh.ti = geometry.indices;
+            const uint32_t id = StoreUiMesh(mesh);
+            if (id) frameUiMeshes.push_back(id);
+            return id;
+        };
+        // A small per-model MRU finds byte-identical poses even if unrelated
+        // entities were submitted between them. All output is frame-local.
+        rec.recent.Reset(gpu.FrameNumber());
+        if (draw.boneCount) {
+            const uint32_t match = rec.recent.Find(skinning.jobs.size(), [&](uint32_t index) {
+                const SkinJob& last = skinning.jobs[index];
+                if (last.skin != job.skin || last.boneCount != draw.boneCount || last.bonesBytes != bonesBytes)
+                    return false;
+                p.outBase = last.params.outBase;
+                return std::memcmp(&p, &last.params, sizeof(p)) == 0 &&
+                       std::memcmp(draw.bones, last.bones.data, static_cast<size_t>(bonesBytes)) == 0;
+            });
+            if (match != gpu::RecentSkinJobs::missing) return store(skinning.jobs[match]);
+        }
+        if (!skinning.out || skinning.used + bytes > skinning.capacity) {
+            skinning.wanted = std::max(skinning.wanted, (skinning.used + bytes) * 2);
             return 0;
-        frameUiMeshes.push_back(id);
+        }
+        const uint64_t align = std::max<uint64_t>(256, gpu.Caps().limits.storage_buffer_alignment);
+        job.bones = gpu.Ring(bonesBytes, align);
+        if (!job.bones.data) return 0;
+        job.indices.buffer = meshes.QuadIndicesFor(count / 4);
+        if (!job.indices.buffer) {
+            job.indices = gpu.IndexRing(static_cast<uint64_t>(indexCount) * sizeof(uint32_t), 4);
+            if (!job.indices.data) return 0;
+            GrowQuadIndices(skinning.quadIndices, indexCount);
+            std::memcpy(job.indices.data, skinning.quadIndices.data(), static_cast<size_t>(indexCount) * sizeof(uint32_t));
+        }
+        std::memcpy(job.bones.data, draw.bones, static_cast<size_t>(draw.boneCount) * 64);
+        p.outBase = static_cast<uint32_t>(skinning.used / 4);
+        const uint32_t id = store(job);
+        if (!id) return 0;
+        if (draw.boneCount && skinning.jobs.size() < gpu::RecentSkinJobs::missing)
+            rec.recent.Touch(static_cast<uint32_t>(skinning.jobs.size()));
         skinning.jobs.push_back(job);
         skinning.used += (bytes + 767) / 768 * 768;
         return id;

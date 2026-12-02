@@ -62,8 +62,11 @@ namespace perlin {
 
     bool RenderContext_rhi::EnsureJavaChainTargets(uint32_t w, uint32_t h) {
         const conduit::format kPostColor = javaActive ? conduit::format::rgba16_float : conduit::format::rgba8_unorm;
+        const bool aliasScene = post.sceneColor && post.worldW == w && post.worldH == h &&
+                                !PERLIN_ENV("PERLIN_NO_BAKED_JAVA_TARGET_REUSE");
+        if (aliasScene && post.javaTempC) ReleasePostTexture(post.javaTempC);
         if (post.javaC1 && post.javaC2 && post.javaC3 && post.javaC4 && post.javaC5 && post.javaC7 &&
-            post.javaTempA && post.javaTempB && post.javaTempC && post.javaChainW == w && post.javaChainH == h)
+            post.javaTempA && post.javaTempB && (aliasScene || post.javaTempC) && post.javaChainW == w && post.javaChainH == h)
             return true;
         gpu.Dev().wait_idle();
         for (conduit::texture_handle* t : {&post.javaC1, &post.javaC2, &post.javaC3, &post.javaC4, &post.javaC5,
@@ -84,12 +87,12 @@ namespace perlin {
         post.javaC7 = make("java colortex7");
         post.javaTempA = make("java temp a");
         post.javaTempB = make("java temp b");
-        post.javaTempC = make("java temp c");
+        if (!aliasScene) post.javaTempC = make("java temp c");
         post.javaChainClear = true;
         post.javaChainW = w;
         post.javaChainH = h;
         if (!post.javaC1 || !post.javaC2 || !post.javaC3 || !post.javaC4 || !post.javaC5 || !post.javaC7 ||
-            !post.javaTempA || !post.javaTempB || !post.javaTempC) {
+            !post.javaTempA || !post.javaTempB || (!aliasScene && !post.javaTempC)) {
             Log("render", "could not create java chain targets");
             return false;
         }
@@ -126,7 +129,10 @@ namespace perlin {
             Target t;
             t.color = post.javaTempA;
             t.color1 = post.javaTempB;
-            t.color2 = post.javaTempC;
+            // Deferred never samples sceneColor. Its third attachment dies
+            // before the world-color snapshot overwrites sceneColor below.
+            const auto tempC = post.javaTempC ? post.javaTempC : post.sceneColor;
+            t.color2 = tempC;
             t.w = w;
             t.h = h;
             t.colorFormat = kPostColor;
@@ -137,7 +143,7 @@ namespace perlin {
             stages.push_back(s);
             pushCopy(post.javaTempA, post.worldColor);
             pushCopy(post.javaTempB, post.javaC5);
-            pushCopy(post.javaTempC, post.javaC4);
+            pushCopy(tempC, post.javaC4);
         }
         pushCopy(post.worldColor, post.sceneColor);
         pushCopy(post.worldDepth, post.sceneDepth);
@@ -172,7 +178,11 @@ namespace perlin {
         };
         for (const auto& r : rest) {
             Target t;
-            t.color = post.javaTempA;
+            // Baked composite4 only reads colortex0 and writes colortex3.
+            // It is full-screen and does not discard or blend, so no feedback copy.
+            const bool direct = r.program == Program::JavaComposite4 &&
+                                !PERLIN_ENV("PERLIN_NO_BAKED_JAVA_TARGET_REUSE");
+            t.color = direct ? r.d0 : post.javaTempA;
             t.w = w;
             t.h = h;
             t.colorFormat = kPostColor;
@@ -183,7 +193,7 @@ namespace perlin {
             s.views = {r.view};
             s.overwrite = true;
             stages.push_back(s);
-            pushCopy(post.javaTempA, r.d0);
+            if (!direct) pushCopy(post.javaTempA, r.d0);
             if (r.d1)
                 pushCopy(post.javaTempB, r.d1);
         }
@@ -353,8 +363,8 @@ namespace perlin {
         ReleasePostTexture(post.sceneDepth);
         post.sceneColor =
             MakeTarget(gpu, post.worldW, post.worldH, kPostColor,
-                       conduit::texture_usage::sampled | conduit::texture_usage::copy_dst | conduit::texture_usage::copy_src,
-                       "scene color");
+                       javaActive ? kColorRt : (conduit::texture_usage::sampled | conduit::texture_usage::copy_dst |
+                                               conduit::texture_usage::copy_src), "scene color");
         post.sceneDepth = MakeTarget(gpu, post.worldW, post.worldH, kPostDepth,
                                      conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
                                          conduit::texture_usage::copy_dst,
@@ -830,39 +840,15 @@ namespace perlin {
             uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
             uni.Vec4("u_bloomParams", mode, threshold, 0.18f, 0.0f);
             const bool fromWorld = source == post.worldColor && plan.scaled;
-            const bool tent = additive && mode == 2.0f && target + 1 < 4;
-            const float sourceW = tent ? static_cast<float>(post.bloomW[target + 1]) : 1.0f;
-            const float sourceH = tent ? static_cast<float>(post.bloomH[target + 1]) : 1.0f;
-            const bool exactTent = tent && sourceW * sourceScale == W && sourceH * sourceScale == H;
-            // Retain the original normalized sample spacing, even when the
-            // allocated source size was rounded down. Tiny or incompatible
-            // targets still use the original nine-tap filter.
-            const bool fractionalTent = tent && !exactTent && sourceW >= 2.0f && sourceH >= 2.0f &&
-                sourceW * sourceScale <= W && sourceH * sourceScale <= H;
-            if (fractionalTent)
-                uni.Vec4("u_bloomSource", sourceW, sourceH, 1.0f/sourceW, 1.0f/sourceH);
+            const bool exactTent = additive && mode == 2.0f && target + 1 < 4 &&
+                static_cast<float>(post.bloomW[target + 1]) * sourceScale == W &&
+                static_cast<float>(post.bloomH[target + 1]) * sourceScale == H;
             uni.Vec4(
                 "u_bloomTexel", fromWorld ? 1.0f / static_cast<float>(std::max(1, plan.w)) : sourceScale / W,
-                fromWorld ? 1.0f / static_cast<float>(std::max(1, plan.h)) : sourceScale / H, 0.0f, exactTent ? 1.0f : fractionalTent ? 2.0f : 0.0f);
+                fromWorld ? 1.0f / static_cast<float>(std::max(1, plan.h)) : sourceScale / H, 0.0f, exactTent ? 1.0f : 0.0f);
             BindTexture("s_cur", source, gpu::SamplerKind::LinearClamp);
             FullscreenPass(view, Program::Bloom, kPostColor, post.bloomW[target], post.bloomH[target],
                            additive);
-            // A built-in bloom pass has exactly one input. Keep conservative
-            // transitions for any fused/unknown stage or external shader pack.
-            for (Stage& stage : stages) {
-                if (stage.kind != Stage::Kind::Pass || stage.views.size() != 1 || stage.views.front() != view)
-                    continue;
-                if (!javaActive && !packActive && !PackRunning()) stage.sampledInput = source;
-                // A recorded non-additive triangle writes every pixel. Keep
-                // the clear when pipeline compilation skipped the draw, or
-                // the diagnostic skip hook may suppress it during replay.
-                if (!additive && !PERLIN_ENV("PERLIN_SKIP_PIPE") &&
-                    !views[static_cast<size_t>(view)].draws.empty()) {
-                    stage.clearColor = false;
-                    stage.overwrite = true;
-                }
-                break;
-            }
             ResetBindings();
         };
         pass(View::Bloom0, 0, post.worldColor, 1.0f, 0.0f, false);
@@ -1262,17 +1248,13 @@ namespace perlin {
                 gpu.StateOf(t) != conduit::state::undefined)
                 transitions.push_back({t, conduit::state::shader_read});
         };
-        if (stage.sampledInput && stage.views.size() == 1) {
-            ready(stage.sampledInput);
-        } else {
-            for (conduit::texture_handle t : postTextures)
-                ready(t);
-            for (const ShadowMap& m : shadow.maps) {
-                ready(m.color);
-                ready(m.tint);
-            }
-            ready(shadow.entityColor);
+        for (conduit::texture_handle t : postTextures)
+            ready(t);
+        for (const ShadowMap& m : shadow.maps) {
+            ready(m.color);
+            ready(m.tint);
         }
+        ready(shadow.entityColor);
         transitions.push_back({target.color, conduit::state::color_target});
         transitions.push_back({target.color1, conduit::state::color_target});
         transitions.push_back({target.color2, conduit::state::color_target});
@@ -1441,7 +1423,10 @@ namespace perlin {
         std::array<Task, 4> tasks{};
         std::array<conduit::recording_job, 4> jobs{};
         const auto work = std::span<const PlannedPass>(plan).first(count);
-        const size_t jobsCount = gpu::submission::PartitionGroups(work, ranges);
+        // Aim for at least 256 queued draws per recording list; the work
+        // partitioner still preserves entire passes and their queue order.
+        const size_t budget = std::clamp<size_t>(draws / 256, 2, ranges.size());
+        const size_t jobsCount = gpu::submission::PartitionGroups(work, std::span(ranges).first(budget));
         for (size_t i = 0; i < jobsCount; ++i) {
             tasks[i] = {this, work.subspan(ranges[i].first, ranges[i].end - ranges[i].first)};
             jobs[i] = {record, &tasks[i]};

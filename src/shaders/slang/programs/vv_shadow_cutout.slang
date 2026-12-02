@@ -13,14 +13,14 @@ struct VsOut
 {
     float4 clipPosition : SV_Position;
     [[vk::location(0)]] vec2 v_texcoord0 : TEXCOORD0;
-    [[vk::location(1)]] nointerpolation float v_layer : TEXCOORD1;
+    [[vk::location(1)]] float v_layer : TEXCOORD1;
     [[vk::location(2)]] float v_depth : TEXCOORD2;
 };
 struct FsIn
 {
     float4 fragCoord : SV_Position;
     [[vk::location(0)]] vec2 v_texcoord0 : TEXCOORD0;
-    [[vk::location(1)]] nointerpolation float v_layer : TEXCOORD1;
+    [[vk::location(1)]] float v_layer : TEXCOORD1;
     [[vk::location(2)]] float v_depth : TEXCOORD2;
 };
 

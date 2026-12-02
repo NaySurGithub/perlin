@@ -1,6 +1,7 @@
 #pragma once
 #include "client/systems/text/FontTexture.hpp"
 #include <optional>
+#include <span>
 #include "client/systems/particle/DataParticles.hpp"
 #include "client/systems/config/Options.hpp"
 #include "client/systems/particle/ParticleSystem.hpp"
@@ -206,11 +207,10 @@ namespace perlin::entity {
         bool Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers, float& scale);
         bool RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, attachable::Pose& pose,
                            const FrameIn& in, const attachable::Geometry* bindGeometry);
-        void Draw(const Entity& e, const View& v, const std::vector<Layer>& layers, float scale,
-                  const FrameIn& in);
+        void Draw(const Entity& e, const View& v, std::span<const Layer> layers, float scale,
+                  const FrameIn& in, const FrameIn::ModStyle* style = nullptr);
         const FpState* fp = nullptr;
         bool shadowOnlyPass = false;
-        glm::vec3 modScale{1.0f};
         void DrawModMeshes(const FrameIn& in);
         void DrawAttachedMeshes(const std::vector<Entity>& entities, const FrameIn& in);
         const glm::mat4* fpModel = nullptr;

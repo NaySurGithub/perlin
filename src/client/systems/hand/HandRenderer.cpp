@@ -866,18 +866,13 @@ namespace perlin {
         const auto buildMesh = [&](const uint32_t* groupColors) {
             std::vector<UiVertex> vertices;
             vertices.reserve(quads.size() * 4);
-            std::vector<uint32_t> indices;
-            indices.reserve(quads.size() * 6);
             for (size_t qi = 0; qi < quads.size(); qi++) {
                 const Quad& q = quads[qi];
                 const uint32_t color = groupColors ? groupColors[cacheable->quadGroup[qi]] : shade(q.n);
-                const uint32_t base = static_cast<uint32_t>(vertices.size());
                 for (int i = 0; i < 4; i++)
                     vertices.push_back({q.p[i].x, q.p[i].y, q.p[i].z, color, q.uv[i].x, q.uv[i].y});
-                for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u})
-                    indices.push_back(base + i);
             }
-            return std::pair(std::move(vertices), std::move(indices));
+            return vertices;
         };
 
         uint32_t mesh = 0;
@@ -929,7 +924,9 @@ namespace perlin {
                         meshCandidates.clear();
                     meshCandidates.insert(key);
                 } else {
-                    auto [vertices, indices] = buildMesh(colors);
+                    auto vertices = buildMesh(colors);
+                    std::vector<uint32_t> indices(quads.size() * 6);
+                    WriteQuadIndices(indices.data(), 0, static_cast<uint32_t>(quads.size()));
                     mesh = renderer->UiCreateMesh(vertices.data(), static_cast<uint32_t>(vertices.size()),
                                                   indices.data(), static_cast<uint32_t>(indices.size()));
                     if (mesh) {
@@ -949,9 +946,8 @@ namespace perlin {
             }
         }
         if (!mesh) {
-            auto [vertices, indices] = buildMesh(nullptr);
-            mesh = renderer->UiCreateFrameMesh(vertices.data(), static_cast<uint32_t>(vertices.size()),
-                                               indices.data(), static_cast<uint32_t>(indices.size()));
+            auto vertices = buildMesh(nullptr);
+            mesh = renderer->UiCreateFrameQuadMesh(vertices.data(), static_cast<uint32_t>(vertices.size()));
             if (!mesh)
                 return;
         }

@@ -53,15 +53,9 @@ TERRAIN_VERTEX = '''void main()
     v_texcoord0 = a_texcoord0;
     v_layer = floor(a_texcoord1.z * 255.0 + 0.5) + floor(a_texcoord1.w * 255.0 + 0.5) * 256.0;
     v_lightmapUV = clamp(light / 256.0 + vec2_splat(0.5 / 16.0), vec2_splat(0.5 / 16.0), vec2_splat(15.5 / 16.0));
-    if (u_chunk.x == 1.0 && u_fogColor.a == 0.0)
-        v_fogAmount = 0.0;
-    else
-    {
-        float distance = length(relative);
-        float visibility = mix(1.0, u_chunk.x, clamp((distance - 16.0) / 16.0, 0.0, 1.0));
-        v_fogAmount = u_fogColor.a == 0.0 ? max(0.0, 1.0 - visibility) :
-            max(rdFogDistances(distance, max(length(relative.xz), abs(relative.y))), 1.0 - visibility);
-    }
+    float distance = length(relative);
+    float visibility = mix(1.0, u_chunk.x, clamp((distance - 16.0) / 16.0, 0.0, 1.0));
+    v_fogAmount = max(rdFogDistances(distance, max(length(relative.xz), abs(relative.y))), 1.0 - visibility);
 }
 '''
 UI_VARYING = '''vec3 a_position : POSITION;
@@ -135,6 +129,8 @@ PROGRAMS = {
     'entity_glint': ('vs_ui', 'fs_entity_glint', 'varying_ui'),
     'particle': ('vs_ui', 'fs_particle', 'varying_ui'),
     'particle_cutout': ('vs_ui', 'fs_particle_cutout', 'varying_ui'),
+    'particle_instances': ('vs_particle_instances', 'fs_particle', 'varying_particle_instances'),
+    'particle_cutout_instances': ('vs_particle_instances', 'fs_particle_cutout', 'varying_particle_instances'),
     'weather': ('vs_ui', 'fs_weather', 'varying_ui'),
     'cracks': ('vs_ui', 'fs_cracks', 'varying_ui'),
     'nametag': ('vs_ui', 'fs_nametag', 'varying_ui'),
@@ -179,6 +175,35 @@ void main()
     v_uiOverlay = i_data5;
     vec4 glintA = i_data6;
     vec2 glintC = a_texcoord0 - vec2(0.5, 0.5);
+    vec2 glint0 = vec2(dot(glintC, vec2(0.9396926, -0.3420201)), dot(glintC, vec2(0.3420201, 0.9396926))) + vec2(0.5, 0.5);
+    vec2 glint1 = vec2(dot(glintC, vec2(0.1736482, 0.9848078)), dot(glintC, vec2(-0.9848078, 0.1736482))) + vec2(0.5, 0.5);
+    v_layerUv = vec4(glint0 * glintA.zw + vec2(glintA.x, 0.0), glint1 * glintA.zw + vec2(glintA.y, 0.0));
+}
+''')
+    particle_varying = UI_VARYING.replace('vec2 a_texcoord0', 'vec4 a_texcoord0')
+    for i in range(4):
+        particle_varying = particle_varying.replace(f'vec4 i_data{i}', f'vec3 i_data{i}')
+    for i in range(4, 8):
+        particle_varying = particle_varying.replace(f'vec4 i_data{i} : INSTANCE{i};\n', '')
+    write('varying_particle_instances.def.sc', particle_varying)
+    write('vs_particle_instances.sc', '$input a_position, a_color0, a_texcoord0, i_data0, i_data1, i_data2, i_data3\n$output ' + UI_STAGE_IO + '\n' + COMMON + UI_UNIFORMS + '''
+void main()
+{
+    mat4 model = mat4(u_particleModel[0], u_particleModel[1], u_particleModel[2], u_particleModel[3]);
+    vec3 corner = a_position.x < 0.5 ? i_data0 : (a_position.x < 1.5 ? i_data1 : (a_position.x < 2.5 ? i_data2 : i_data3));
+    vec2 uv = a_position.x < 0.5 ? vec2(a_texcoord0.x, a_texcoord0.w) :
+        (a_position.x < 1.5 ? vec2(a_texcoord0.z, a_texcoord0.w) :
+        (a_position.x < 2.5 ? vec2(a_texcoord0.z, a_texcoord0.y) : vec2(a_texcoord0.x, a_texcoord0.y)));
+    vec3 world = mul(model, vec4(corner, 1.0)).xyz;
+    gl_Position = mul(u_viewProj, vec4(world, 1.0));
+    v_color0 = a_color0;
+    v_texcoord0 = uv;
+    v_light = vec4(a_color0.rgb, 1.0);
+    v_fog = vec4(u_fogColor.rgb, rdFog(world - u_camera.xyz) * 1.0);
+    v_uiParams = u_particleParams;
+    v_uiOverlay = u_particleOverlay;
+    vec4 glintA = u_particleGlint;
+    vec2 glintC = uv - vec2(0.5, 0.5);
     vec2 glint0 = vec2(dot(glintC, vec2(0.9396926, -0.3420201)), dot(glintC, vec2(0.3420201, 0.9396926))) + vec2(0.5, 0.5);
     vec2 glint1 = vec2(dot(glintC, vec2(0.1736482, 0.9848078)), dot(glintC, vec2(-0.9848078, 0.1736482))) + vec2(0.5, 0.5);
     v_layerUv = vec4(glint0 * glintA.zw + vec2(glintA.x, 0.0), glint1 * glintA.zw + vec2(glintA.y, 0.0));
@@ -259,8 +284,7 @@ vec2 v_texcoord0 : TEXCOORD0;
     for program, (vs, fs, varying) in PROGRAMS.items():
         text = renderdragon_to_slang.convert(sources[vs + '.sc'], sources[fs + '.sc'], sources[varying + '.def.sc'], [],
                                      header='// Generated RenderDragon adapter; do not edit.\n',
-                                     resources='rd_resources.slang', inline=False, shared=set(),
-                                     flat_varyings=('v_layer',) if varying == 'varying_terrain' else ())
+                                     resources='rd_resources.slang', inline=False, shared=set())
         target = out / (program + '.slang')
         if not target.exists() or target.read_text() != text:
             target.write_text(text, encoding='utf-8')

@@ -82,8 +82,6 @@ float4 perlinAtlasLod(float3 uvl, float lod)
 {
 
     float tile = floor(uvl.z + 0.5);
-    [branch] if (tile >= 0.0 && tile < PERLIN_ATLAS_PAGE_LAYERS)
-        return s_atlas.SampleLevel(s_atlas_s, float3(uvl.xy, tile), lod);
     float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
     float3 local = float3(uvl.xy, tile - page * PERLIN_ATLAS_PAGE_LAYERS);
     [branch] if (page < 0.5)
@@ -105,32 +103,14 @@ float4 perlinAtlasLod(float3 uvl, float lod)
 float4 perlinAtlasRgss(float2 uv, float layer, float pixelSize, float lod)
 {
     float tile = floor(layer + 0.5);
-    float local = tile;
-    [branch] if (tile >= 0.0 && tile < PERLIN_ATLAS_PAGE_LAYERS) return PERLIN_ROTATED_TAPS(s_atlas, s_atlas_s);
     float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
-    local = tile - page * PERLIN_ATLAS_PAGE_LAYERS;
+    float local = tile - page * PERLIN_ATLAS_PAGE_LAYERS;
     [branch] if (page < 0.5) return PERLIN_ROTATED_TAPS(s_atlas, s_atlas_s);
     [branch] if (page < 1.5) return PERLIN_ROTATED_TAPS(s_atlas2, s_atlas2_s);
     [branch] if (page < 2.5) return PERLIN_ROTATED_TAPS(s_atlas3, s_atlas3_s);
     return PERLIN_ROTATED_TAPS(s_atlas4, s_atlas4_s);
 }
 #undef PERLIN_ROTATED_TAPS
-// Two actual rotated taps represent two groups of identical point samples.
-// Select the atlas page once, just as for the four-tap path.
-#define PERLIN_PAIRED_TAPS(tex, samp) (tex.SampleLevel(samp, float3(lo, local), lod) * weight + tex.SampleLevel(samp, float3(hi, local), lod) * (1.0 - weight))
-float4 perlinAtlasPair(float2 lo, float2 hi, float layer, float lod, float weight)
-{
-    float tile = floor(layer + 0.5);
-    float local = tile;
-    [branch] if (tile >= 0.0 && tile < PERLIN_ATLAS_PAGE_LAYERS) return PERLIN_PAIRED_TAPS(s_atlas, s_atlas_s);
-    float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
-    local = tile - page * PERLIN_ATLAS_PAGE_LAYERS;
-    [branch] if (page < 0.5) return PERLIN_PAIRED_TAPS(s_atlas, s_atlas_s);
-    [branch] if (page < 1.5) return PERLIN_PAIRED_TAPS(s_atlas2, s_atlas2_s);
-    [branch] if (page < 2.5) return PERLIN_PAIRED_TAPS(s_atlas3, s_atlas3_s);
-    return PERLIN_PAIRED_TAPS(s_atlas4, s_atlas4_s);
-}
-#undef PERLIN_PAIRED_TAPS
 
 float4 perlinAtlas(float3 uvl)
 {
@@ -138,8 +118,6 @@ float4 perlinAtlas(float3 uvl)
     float2 gx = ddx(uvl.xy);
     float2 gy = ddy(uvl.xy);
     float tile = floor(uvl.z + 0.5);
-    [branch] if (tile >= 0.0 && tile < PERLIN_ATLAS_PAGE_LAYERS)
-        return s_atlas.SampleGrad(s_atlas_s, float3(uvl.xy, tile), gx, gy);
     float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
     float3 local = float3(uvl.xy, tile - page * PERLIN_ATLAS_PAGE_LAYERS);
     if (page < 0.5)

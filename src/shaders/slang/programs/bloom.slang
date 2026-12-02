@@ -4,7 +4,6 @@ UNIFORMS_BEGIN
     vec4 u_post;
     vec4 u_bloomParams;
     vec4 u_bloomTexel;
-    vec4 u_bloomSource; // source size and reciprocal
     vec4 u_rays;
     vec4 u_raysColor;
 UNIFORMS_END
@@ -78,7 +77,7 @@ vec3 upsample(vec2 uv, vec2 t)
     // tent convolved with bilinear sampling into four texels per axis.
     // Pair adjacent texels into two bilinear taps per axis, even for a
     // fractional source position. Clamp addressing preserves edge weights.
-    [branch] if (u_bloomTexel.w > 0.5 && u_bloomTexel.w < 1.5)
+    [branch] if (u_bloomTexel.w > 0.5)
     {
         // Exact 2x output has only two fractional source phases (.25/.75).
         // Precompute their paired weights and offsets; no per-pixel division
@@ -91,26 +90,6 @@ vec3 upsample(vec2 uv, vec2 t)
         vec2 hi = uv + t * (11.0 / 12.0 - phase * (11.0 / 30.0));
         return (sampleSrc(lo) * (a.x * a.y) + sampleSrc(vec2(hi.x, lo.y)) * (b.x * a.y) +
                 sampleSrc(vec2(lo.x, hi.y)) * (a.x * b.y) + sampleSrc(hi) * (b.x * b.y)) / 16.0;
-    }
-    [branch] if (u_bloomTexel.w > 1.5)
-    {
-        // For an arbitrary fractional source phase and a step of at most
-        // one source texel, expand the original tent into four weights on
-        // each axis, then pair adjacent weights using bilinear sampling.
-        vec2 center = uv * u_bloomSource.xy - 0.5;
-        vec2 base = floor(center);
-        vec2 f = center - base;
-        vec2 a = min(t * u_bloomSource.xy, vec2_splat(1.0));
-        vec2 left = f - a, right = f + a;
-        vec2 w0 = max(-left, vec2_splat(0.0));
-        vec2 w1 = 2.0 * (1.0-f) + (1.0-abs(left)) + max(1.0-right, vec2_splat(0.0));
-        vec2 w2 = 2.0 * f + max(left, vec2_splat(0.0)) + (1.0-abs(right-1.0));
-        vec2 w3 = max(right-1.0, vec2_splat(0.0));
-        vec2 wa = w0+w1, wb = w2+w3;
-        vec2 lo = (base - 0.5 + w1 / max(wa, vec2_splat(1.0e-8))) * u_bloomSource.zw;
-        vec2 hi = (base + 1.5 + w3 / max(wb, vec2_splat(1.0e-8))) * u_bloomSource.zw;
-        return (sampleSrc(lo) * (wa.x*wa.y) + sampleSrc(vec2(hi.x,lo.y)) * (wb.x*wa.y) +
-                sampleSrc(vec2(lo.x,hi.y)) * (wa.x*wb.y) + sampleSrc(hi) * (wb.x*wb.y)) / 16.0;
     }
     vec3 s = sampleSrc(uv) * 4.0;
     s += (sampleSrc(uv + t * vec2(-1.0, 0.0)) + sampleSrc(uv + t * vec2(1.0, 0.0)) + sampleSrc(uv + t * vec2(0.0, -1.0)) +
@@ -129,16 +108,9 @@ void stageMain()
         color = downsample(v_texcoord0, t);
         float br = max(color.r, max(color.g, color.b));
         float knee = max(u_bloomParams.z, 1.0e-4);
-        float delta = br - u_bloomParams.y;
-        float softInput = delta + knee;
-        [branch] if (softInput <= 0.0 && delta <= 0.0)
-        {
-            gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
-            return;
-        }
-        float soft = clamp(softInput, 0.0, 2.0 * knee);
+        float soft = clamp(br - u_bloomParams.y + knee, 0.0, 2.0 * knee);
         soft = soft * soft / (4.0 * knee);
-        float contrib = max(soft, delta) / max(br, 1.0e-4);
+        float contrib = max(soft, br - u_bloomParams.y) / max(br, 1.0e-4);
         color *= contrib;
     }
     else if (u_bloomParams.x < 1.5)
@@ -159,18 +131,17 @@ void stageMain()
         vec2 uv = v_texcoord0 + stepUv * dither;
         vec3 sum = vec3_splat(0.0);
         float w = 1.0;
-        // Fixed 16-tap geometric weight sum, calculated once using the
-        // original float recurrence rather than in each fragment.
-        const float invTotal = 0.03895216063;
+        float total = 0.0;
         for (int i = 0; i < 16; i++)
         {
             vec3 s = sampleSrc(uv);
             sum += s * w;
+            total += w;
             w *= 1.06;
             uv += stepUv;
         }
         float falloff = exp(-reach * u_rays.w);
-        color = sum * invTotal * u_raysColor.rgb * u_rays.z * falloff;
+        color = sum / total * u_raysColor.rgb * u_rays.z * falloff;
     }
     gl_FragColor = vec4(color, 1.0);
 }

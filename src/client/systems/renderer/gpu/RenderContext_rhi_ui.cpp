@@ -11,6 +11,7 @@
 #include <utility>
 #include <iostream>
 #include "util/Log.hpp"
+#include "util/Env.hpp"
 
 namespace perlin {
     namespace {
@@ -268,21 +269,29 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::AllocUiMesh(uint32_t vertices, uint32_t indices, UiMeshGpu& out) {
-        for (size_t i = 0; i < uiPages.size(); i++) {
-            UiPage& p = uiPages[i];
-            if (!p.live)
-                continue;
-            uint32_t v = 0, ix = 0;
-            if (!p.vb.Alloc(vertices, v))
-                continue;
-            if (!p.ib.Alloc(indices, ix)) {
-                p.vb.Free(v, vertices);
-                continue;
+        size_t best = uiPages.size();
+        uint64_t waste = UINT64_MAX;
+        for (size_t i=0;i<uiPages.size();++i) {
+            const UiPage& page = uiPages[i];
+            if (!page.live) continue;
+            const uint32_t v = page.vb.BestFitSize(vertices), ix = page.ib.BestFitSize(indices);
+            if (v < vertices || ix < indices) continue;
+            const uint64_t cost = uint64_t(v-vertices)*sizeof(UiVertex) + uint64_t(ix-indices)*sizeof(uint32_t);
+            if (cost < waste) { waste = cost; best = i; }
+            if (!waste) break;
+        }
+        if (best < uiPages.size()) {
+            UiPage& page = uiPages[best];
+            uint32_t v=0, ix=0;
+            if (page.vb.Alloc(vertices,v)) {
+                if (page.ib.Alloc(indices,ix)) {
+                    out.page = static_cast<int>(best);
+                    out.vFirst = v;
+                    out.iFirst = ix;
+                    return true;
+                }
+                page.vb.Free(v,vertices);
             }
-            out.page = static_cast<int>(i);
-            out.vFirst = v;
-            out.iFirst = ix;
-            return true;
         }
         UiPage page;
         const uint32_t vCap = std::max(kUiPageVerts, vertices), iCap = std::max(kUiPageIndices, indices);
@@ -367,6 +376,29 @@ namespace perlin {
         const uint32_t id = StoreUiMesh(mesh);
         if (id)
             frameUiMeshes.push_back(id);
+        return id;
+    }
+
+    uint32_t RenderContext_rhi::UiCreateFrameQuadMesh(const UiVertex* vertices, uint32_t vertexCount) {
+        if (!initialized || !frameOpen || !vertices || !vertexCount || vertexCount % 4 ||
+            vertexCount / 4 > UINT32_MAX / 6) return 0;
+        const uint32_t quads = vertexCount / 4, indexCount = quads * 6;
+        // Pack conversion needs CPU indices. Preserve that path and the menu/no-terrain fallback.
+        const auto shared = PackRunning() ? conduit::buffer_handle{} : meshes.QuadIndicesFor(quads);
+        if (!shared) {
+            GrowQuadIndices(skinning.quadIndices, indexCount);
+            return UiCreateFrameMesh(vertices, vertexCount, skinning.quadIndices.data(), indexCount);
+        }
+        UiMeshGpu mesh;
+        mesh.iCount = indexCount;
+        mesh.transient = true;
+        SphereOf(vertices, vertexCount, mesh.bounds);
+        mesh.tv = gpu.Ring(static_cast<uint64_t>(vertexCount) * sizeof(UiVertex), 48);
+        if (!mesh.tv.data) return 0;
+        mesh.ti.buffer = shared;
+        std::memcpy(mesh.tv.data, vertices, static_cast<size_t>(vertexCount) * sizeof(UiVertex));
+        const uint32_t id = StoreUiMesh(mesh);
+        if (id) frameUiMeshes.push_back(id);
         return id;
     }
 
@@ -518,6 +550,96 @@ namespace perlin {
         }
         jpack->QueueDraw(std::move(d));
         return true;
+    }
+
+    bool RenderContext_rhi::UiSubmitParticleQuads(UiLayer layer, const UiDraw& draw,
+                                                   std::span<const ParticleQuadInstance> quads) {
+        // Do not change external shader-pack input ABI, entity shadow casters,
+        // or tiny batches. Their original expanded vertices remain available.
+        if (!initialized || !frameOpen || quads.size() < 4 || quads.size() > UINT32_MAX ||
+            PackRunning() || packActive || javaActive || draw.shadowOnly || draw.glintTexture || draw.scissor ||
+            draw.material != DrawMaterial::Particle || (layer != UiLayer::World && layer != UiLayer::WorldLate) ||
+            (layer == UiLayer::World && shadow.active && shadow.entities && draw.depth && draw.depthWrite && draw.blend != 2) ||
+            PERLIN_ENV("PERLIN_NO_PARTICLE_INSTANCING")) return false;
+        const Program program = draw.alphaCutoff >= 0.5f ? Program::ParticleCutoutInstances : Program::ParticleInstances;
+        if (ProgramIndex(program) < 0 ||
+            !conduit::has(gpu.Caps().format_support(conduit::format::rgba32_float), conduit::format_use::vertex) ||
+            !conduit::has(gpu.Caps().format_support(conduit::format::rgb32_float), conduit::format_use::vertex)) return false;
+        const auto* texture = LookupUiTexture(draw.texture);
+        if (!texture) return false;
+        const View view = layer == UiLayer::World ? View::Entity : View::Late;
+        const bool glint = false;
+        DrawState state = Base(program, draw.depth && !glint, draw.depthWrite, ToRhi(draw.depthFunc));
+        state.layout = gpu::VertexLayout::ParticleInstanced;
+        if (draw.colorWrite)
+            state.mask = state.mask | conduit::color_mask::rgb;
+        if (draw.alphaWrite)
+            state.mask = state.mask | conduit::color_mask::a;
+        if (glint) {
+            state.mask = conduit::color_mask::rgb;
+            state.blend = true;
+            state.srcColor = state.srcAlpha = conduit::blend_factor::one;
+            state.dstColor = state.dstAlpha = conduit::blend_factor::one;
+            if (draw.depth) {
+                state.depthTest = true;
+                state.depthOp = conduit::compare_op::less_equal;
+            }
+        } else if (draw.premultiplied) {
+            state.blend = true;
+            state.srcColor = state.srcAlpha = conduit::blend_factor::one;
+            state.dstColor = state.dstAlpha = conduit::blend_factor::inv_src_alpha;
+        } else if (draw.customBlend) {
+            state.blend = true;
+            state.srcColor = ToRhi(draw.blendSrc);
+            state.dstColor = ToRhi(draw.blendDst);
+            state.srcAlpha = ToRhi(draw.blendSrc == BlendFactor::SrcAlpha ? BlendFactor::One : draw.blendSrc);
+            state.dstAlpha = ToRhi(draw.blendDst);
+        } else if (draw.blend == 1) {
+            state.blend = true;
+            state.srcColor = conduit::blend_factor::src_alpha;
+            state.dstColor = conduit::blend_factor::inv_src_alpha;
+            state.srcAlpha = conduit::blend_factor::one;
+            state.dstAlpha = conduit::blend_factor::inv_src_alpha;
+        } else if (draw.blend == 2) {
+            state.blend = true;
+            state.srcColor = state.srcAlpha = conduit::blend_factor::src_alpha;
+            state.dstColor = state.dstAlpha = conduit::blend_factor::one;
+        }
+        state.cull = draw.cull == CullMode::Back    ? conduit::cull_mode::back
+                     : draw.cull == CullMode::Front ? conduit::cull_mode::front
+                                                    : conduit::cull_mode::none;
+        state.alphaToCoverage = draw.alphaToCoverage;
+
+        const gpu::RingSlice verts = gpu.Ring(4 * 3 * sizeof(float), 4);
+        const gpu::RingSlice inds = gpu.IndexRing(12 * sizeof(uint32_t), 4);
+        const gpu::RingSlice instances = gpu.Ring(quads.size() * sizeof(ParticleInstance), 4);
+        if (!verts.data || !inds.data || !instances.data) return false;
+        constexpr float corners[12] = {0,0,0, 1,0,0, 2,0,0, 3,0,0};
+        constexpr uint32_t indices[12] = {0,1,2,0,2,3,0,2,1,0,3,2};
+        std::memcpy(verts.data, corners, sizeof(corners));
+        std::memcpy(inds.data, indices, sizeof(indices));
+        for (size_t i = 0; i < quads.size(); ++i)
+            std::memcpy(instances.data + i*sizeof(ParticleInstance), &quads[i].geometry, sizeof(ParticleInstance));
+        const glm::mat4 matrix = glm::make_mat4(draw.model);
+        float rows[16];
+        for (int r=0;r<4;++r) for (int c=0;c<4;++c) rows[r*4+c] = matrix[c][r];
+        uni.Set("u_particleModel", rows, 16);
+        uni.Vec4("u_particleParams", draw.alphaCutoff, 0.0f, draw.glintStrength, static_cast<float>(draw.emissive));
+        uni.Set("u_particleOverlay", draw.overlay, 4);
+        uni.Set("u_particleGlint", draw.glintMatrix, 4);
+        BindTexture("s_uiTex", texture->handle, texture->sampler);
+        DrawCall dc;
+        const bool ready = Prepare(view, state, dc);
+        if (ready) {
+            const Source v{verts.buffer, verts.offset}, i{inds.buffer, inds.offset};
+            dc.instances = instances.buffer;
+            dc.instanceOffset = instances.offset;
+            dc.instanceCount = static_cast<uint32_t>(quads.size());
+            dc.compactParticles = true;
+            Push(view, dc, v, &i, conduit::index_type::u32, 0, 12);
+        }
+        ResetBindings();
+        return ready;
     }
 
     void RenderContext_rhi::UiSubmit(UiLayer layer, const UiDraw& draw) {

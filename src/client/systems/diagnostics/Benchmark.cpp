@@ -231,20 +231,6 @@ namespace perlin::bench {
              ", \"bloom_masked_frames\": " + std::to_string(t.bloomMaskedFrames) +
              ", \"hiz_dispatches\": " + std::to_string(t.hizDispatches) +
              ", \"near_first_frames\": " + std::to_string(t.nearFirstFrames) +
-             ", \"terrain_record_slots_total\": " + std::to_string(t.recordSlotsTotal) +
-             ", \"terrain_live_records_total\": " + std::to_string(t.liveRecordsTotal) +
-             ", \"grouped_cull_frames\": " + std::to_string(t.groupedCullFrames) +
-             ", \"compact_hiz_frames\": " + std::to_string(t.compactHizFrames) +
-             ", \"hiz_allocated_bytes\": " + std::to_string(t.hizBytes) +
-             ", \"grouped_shadow_rows\": " + std::to_string(t.groupedShadowRows) +
-             ", \"occlusion_probe_runs\": " + std::to_string(t.occlusionProbes) +
-             ", \"half_position_vertex_bytes\": " + std::to_string(t.halfPositionVertexBytes) +
-             ", \"shared_layer_records_total\": " + std::to_string(t.sharedLayerRecordsTotal) +
-             ", \"terrain_param_uploads\": " + std::to_string(t.terrainParamUploads) +
-             ", \"translucent_upload_bytes\": " + std::to_string(t.translucentUploadBytes) +
-             ", \"translucent_full_upload_bytes\": " + std::to_string(t.translucentFullBytes) +
-             ", \"translucent_sort_scans\": " + std::to_string(t.translucentSortScans) +
-             ", \"translucent_upload_copies\": " + std::to_string(t.translucentUploadCopies) +
              ", \"terrain_vertex_bytes\": " + std::to_string(t.terrainVertexBytes) +
              ", \"terrain_index_bytes\": " + std::to_string(t.terrainIndexBytes) +
              ", \"packed_vertex_bytes\": " + std::to_string(t.packedVertexBytes) + "},\n";

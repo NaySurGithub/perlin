@@ -300,7 +300,11 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::ResolveSeats(std::vector<Entity>& entities) const {
+        // Most frames have no mounted actors. Do not allocate an index in that case.
+        if (std::ranges::none_of(entities, [](const Entity& e) { return e.vehicleUid != 0; }))
+            return;
         std::unordered_map<int64_t, size_t> byUid;
+        byUid.reserve(entities.size());
         for (size_t i = 0; i < entities.size(); i++)
             byUid[entities[i].uniqueId] = i;
         for (Entity& e : entities) {
@@ -1709,8 +1713,8 @@ namespace perlin::entity {
         };
     }
 
-    void EntityRenderer::Draw(const Entity& e, const View& v, const std::vector<Layer>& layers, float scale,
-                              const FrameIn& in) {
+    void EntityRenderer::Draw(const Entity& e, const View& v, std::span<const Layer> layers, float scale,
+                              const FrameIn& in, const FrameIn::ModStyle* style) {
         static const glm::vec3 l0 = glm::normalize(glm::vec3(0.2f, 1.0f, -0.7f));
         static const glm::vec3 l1 = glm::normalize(glm::vec3(-0.2f, 1.0f, 0.7f));
         bool billboard = false;
@@ -1765,7 +1769,7 @@ namespace perlin::entity {
             model = glm::rotate(model, (90.0f + v.pitch) * kDeg, glm::vec3(1, 0, 0));
             model = glm::translate(model, glm::vec3(0.0f, -12.0f / 16.0f * scale, 0.0f));
         }
-        model = glm::scale(model, glm::vec3(scale / 16.0f) * modScale * v.axisScale);
+        model = glm::scale(model, glm::vec3(scale / 16.0f) * (style ? style->scale : glm::vec3(1.0f)) * v.axisScale);
         glm::vec3 light(1.0f);
         if (in.light)
             light = in.light(v.pos + glm::dvec3(0.0, 1.0, 0.0));
@@ -1802,14 +1806,23 @@ namespace perlin::entity {
             const Layer& layer = ordered.empty() ? layers[layerIndex] : *ordered[layerIndex];
             if (hideBody && layer.body && layer.material.emissive != 3)
                 continue;
+            // Mod styling only overrides texture/tint/scale. Do not deep-copy quads or bones.
+            const std::string& texturePath = style && !style->texture.empty() && &layer == layers.data()
+                                                ? style->texture : layer.texture;
+            float styledTint[4];
+            const float* layerTint = layer.tint;
+            if (style) {
+                for (int i = 0; i < 4; ++i) styledTint[i] = layer.tint[i] * style->tint[i];
+                layerTint = styledTint;
+            }
             const bool packSplit = packLit && (layer.material.emissive == 1 || layer.material.emissive == 3);
             uint32_t texture = 0;
             uint32_t eyesTexture = 0;
-            if (layer.texture == "#skin")
+            if (texturePath == "#skin")
                 texture = TextureFor(e, "default");
-            else if (layer.texture == "#cape")
+            else if (texturePath == "#cape")
                 texture = TextureFor(e, "cape");
-            else if (layer.texture == "#capemodel")
+            else if (texturePath == "#capemodel")
                 texture = TextureFor(e, "capemodel");
             else {
                 char maskKey[16] = "";
@@ -1817,12 +1830,12 @@ namespace perlin::entity {
                     std::snprintf(maskKey, sizeof(maskKey), "#mask%06x", layer.maskRgb & 0xFFFFFFu);
 
                 const auto fetch = [&](const char* split) {
-                    const std::string key = layer.texture + maskKey + (layer.uvAnim ? "#repeat" : "") + split;
+                    const std::string key = texturePath + maskKey + (layer.uvAnim ? "#repeat" : "") + split;
                     auto it = textures.find(key);
                     if (it == textures.end()) {
                         Texture t;
                         uint32_t id = 0;
-                        if (ui::UiAssets::Instance().Image(layer.texture, t) && t.width > 0) {
+                        if (ui::UiAssets::Instance().Image(texturePath, t) && t.width > 0) {
                             if (layer.material.colorMask)
                                 BakeColorMask(t, layer.maskRgb);
                             bool glow = !*split;
@@ -1833,9 +1846,9 @@ namespace perlin::entity {
                             if (glow || split[1] != 'e')
                                 id = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), false,
                                                                layer.uvAnim);
-                        } else if (!warned[layer.texture]) {
-                            warned[layer.texture] = true;
-                            Log("entity", "texture {} not found", layer.texture);
+                        } else if (!warned[texturePath]) {
+                            warned[texturePath] = true;
+                            Log("entity", "texture {} not found", texturePath);
                         }
                         it = textures.emplace(key, id).first;
                     }
@@ -1845,9 +1858,9 @@ namespace perlin::entity {
                 if (packSplit)
                     eyesTexture = fetch("#eyes");
             }
-            if (PERLIN_ENV("PERLIN_ENTITY_DEBUG") && !warned["draw:" + e.type + layer.texture]) {
-                warned["draw:" + e.type + layer.texture] = true;
-                Log("entity", "  draw {} tex {} id {} scale {} pos {},{},{} quads {}", e.type, layer.texture,
+            if (PERLIN_ENV("PERLIN_ENTITY_DEBUG") && !warned["draw:" + e.type + texturePath]) {
+                warned["draw:" + e.type + texturePath] = true;
+                Log("entity", "  draw {} tex {} id {} scale {} pos {},{},{} quads {}", e.type, texturePath,
                     texture, scale, v.pos.x, v.pos.y, v.pos.z, layer.quads.size());
             }
             if (packSplit && layer.material.emissive == 3) {
@@ -1857,12 +1870,10 @@ namespace perlin::entity {
             if (!texture)
                 continue;
             static thread_local std::vector<UiVertex> vertices;
-            static thread_local std::vector<uint32_t> indices;
             vertices.clear();
-            indices.clear();
             const float layerHurt = layer.material.hurtTint ? hurt : 0.0f;
             const bool fullbright = layer.material.emissive == 2;
-            const glm::vec3 tint(layer.tint[0], layer.tint[1], layer.tint[2]);
+            const glm::vec3 tint(layerTint[0], layerTint[1], layerTint[2]);
             const glm::vec3 layerLight = layer.ignoreLighting ? glm::vec3(layer.lightMultiplier) : light;
             const auto colorFor = [&](const glm::vec3& normal) {
                 const glm::vec3 n = rot * normal;
@@ -1871,8 +1882,8 @@ namespace perlin::entity {
                         ? 1.0f
                         : std::min(1.0f, (std::max(0.0f, glm::dot(n, l0)) + std::max(0.0f, glm::dot(n, l1))) * 0.6f +
                                              0.4f);
-                return fullbright || packLit ? PackColor(tint, layer.tint[3])
-                                             : PackColor(layerLight * lit * tint, layer.tint[3]);
+                return fullbright || packLit ? PackColor(tint, layerTint[3])
+                                             : PackColor(layerLight * lit * tint, layerTint[3]);
             };
             uint32_t mesh = 0;
             if (layer.skin && !layer.bones.empty()) {
@@ -1889,7 +1900,7 @@ namespace perlin::entity {
                     sd.light[0] = layerLight.x;
                     sd.light[1] = layerLight.y;
                     sd.light[2] = layerLight.z;
-                    std::memcpy(sd.tint, layer.tint, sizeof(sd.tint));
+                    std::memcpy(sd.tint, layerTint, sizeof(sd.tint));
                     sd.uvScale[0] = layer.uvScale[0];
                     sd.uvScale[1] = layer.uvScale[1];
                     sd.uvOffset[0] = layer.uvOffset[0];
@@ -1926,7 +1937,6 @@ namespace perlin::entity {
                 if (!mesh) {
                     const size_t quadCount = skin.vertices.size() / 4;
                     vertices.reserve(skin.vertices.size());
-                    indices.reserve(quadCount * 6);
                     for (size_t qi = 0; qi < quadCount; qi++) {
                         const SkinVertex* sv = &skin.vertices[qi * 4];
                         if (sv->bone >= layer.bones.size())
@@ -1937,33 +1947,25 @@ namespace perlin::entity {
                         const glm::vec3 posed = glm::mat3(m) * glm::vec3(sv->nx, sv->ny, sv->nz);
                         const float len = glm::length(posed);
                         const uint32_t color = colorFor(len > 1e-6f ? posed / len : glm::vec3(0.0f, 1.0f, 0.0f));
-                        const uint32_t base = static_cast<uint32_t>(vertices.size());
                         for (int k = 0; k < 4; k++) {
                             const glm::vec3 p = glm::vec3(m * glm::vec4(sv[k].x, sv[k].y, sv[k].z, 1.0f));
                             vertices.push_back({p.x, p.y, p.z, color, sv[k].u * layer.uvScale[0] + layer.uvOffset[0],
                                                 sv[k].v * layer.uvScale[1] + layer.uvOffset[1]});
                         }
-                        for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u})
-                            indices.push_back(base + k);
                     }
                 }
             } else {
                 vertices.reserve(layer.quads.size() * 4);
-                indices.reserve(layer.quads.size() * 6);
                 for (const attachable::Quad& q : layer.quads) {
                     const uint32_t color = colorFor(q.n);
-                    const uint32_t base = static_cast<uint32_t>(vertices.size());
                     for (int i = 0; i < 4; i++)
                         vertices.push_back({q.p[i].x, q.p[i].y, q.p[i].z, color,
                                             q.uv[i].x * layer.uvScale[0] + layer.uvOffset[0],
                                             q.uv[i].y * layer.uvScale[1] + layer.uvOffset[1]});
-                    for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u})
-                        indices.push_back(base + i);
                 }
             }
             if (!mesh && !vertices.empty())
-                mesh = renderer->UiCreateFrameMesh(vertices.data(), static_cast<uint32_t>(vertices.size()),
-                                                   indices.data(), static_cast<uint32_t>(indices.size()));
+                mesh = renderer->UiCreateFrameQuadMesh(vertices.data(), static_cast<uint32_t>(vertices.size()));
             if (PERLIN_ENV("PERLIN_ENTITY_DEBUG") && !warned["mesh:" + e.type] && !vertices.empty()) {
                 warned["mesh:" + e.type] = true;
                 std::cout << "[entity]   mesh " << mesh << " verts " << vertices.size() << " v0 "
@@ -2214,8 +2216,7 @@ namespace perlin::entity {
                                {r, 0, -r, color, 1, 0},
                                {r, 0, r, color, 1, 1},
                                {-r, 0, r, color, 0, 1}};
-        const uint32_t idx[6] = {0, 1, 2, 0, 2, 3};
-        const uint32_t mesh = renderer->UiCreateFrameMesh(v, 4, idx, 6);
+        const uint32_t mesh = renderer->UiCreateFrameQuadMesh(v, 4);
         if (!mesh)
             return;
         pendingMeshes.push_back(mesh);
@@ -2264,16 +2265,31 @@ namespace perlin::entity {
         const glm::vec3 right(-std::cos(yawR), 0.0f, -std::sin(yawR));
         const glm::vec3 up = glm::cross(right, forward);
         const glm::dvec3 base(std::floor(in.camera.x), std::floor(in.camera.y), std::floor(in.camera.z));
-        struct Batch {
+        struct Batch { std::vector<ParticleQuadInstance> quads; };
+        const auto submit = [&](UiLayer layer, UiDraw& draw, const Batch& b) {
+            if (renderer->UiSubmitParticleQuads(layer, draw, b.quads)) return;
             std::vector<UiVertex> vertices;
             std::vector<uint32_t> indices;
             std::vector<int8_t> light;
-        };
-        const auto pushLight = [](std::vector<int8_t>& light, int8_t block, int8_t sky) {
-            for (int k = 0; k < 4; k++) {
-                light.push_back(block);
-                light.push_back(sky);
+            vertices.reserve(b.quads.size()*4);
+            indices.reserve(b.quads.size()*12);
+            light.reserve(b.quads.size()*8);
+            for (const auto& q : b.quads) {
+                const auto& g = q.geometry;
+                const uint32_t first = static_cast<uint32_t>(vertices.size());
+                for (unsigned i=0;i<4;++i) {
+                    vertices.push_back({g.positions[i][0],g.positions[i][1],g.positions[i][2],g.abgr,
+                        g.uv[i==1 || i==2 ? 2 : 0],g.uv[i<2 ? 3 : 1]});
+                    light.push_back(q.blockLight); light.push_back(q.skyLight);
+                }
+                for (uint32_t k : {0u,1u,2u,0u,2u,3u,0u,2u,1u,0u,3u,2u}) indices.push_back(first+k);
             }
+            draw.mesh = renderer->UiCreateFrameMesh(vertices.data(), static_cast<uint32_t>(vertices.size()),
+                                                    indices.data(), static_cast<uint32_t>(indices.size()));
+            if (!draw.mesh) return;
+            pendingMeshes.push_back(draw.mesh);
+            draw.vertexLight = light.data();
+            renderer->UiSubmit(layer, draw);
         };
         std::unordered_map<int, Batch> batches;
         static const std::vector<particle::Quad> noQuads;
@@ -2281,15 +2297,9 @@ namespace perlin::entity {
             Batch& b = batches[q.terrainTile];
             const glm::vec3 c = glm::vec3(q.centre - base);
             const glm::vec3 r = right * q.half, u = up * q.half;
-            const uint32_t i0 = static_cast<uint32_t>(b.vertices.size());
             const glm::vec3 p0 = c - r - u, p1 = c + r - u, p2 = c + r + u, p3 = c - r + u;
-            b.vertices.push_back({p0.x, p0.y, p0.z, q.abgr, q.u0, q.v1});
-            b.vertices.push_back({p1.x, p1.y, p1.z, q.abgr, q.u1, q.v1});
-            b.vertices.push_back({p2.x, p2.y, p2.z, q.abgr, q.u1, q.v0});
-            b.vertices.push_back({p3.x, p3.y, p3.z, q.abgr, q.u0, q.v0});
-            pushLight(b.light, q.blockLight, q.skyLight);
-            for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u})
-                b.indices.push_back(i0 + k);
+            b.quads.push_back({{{{p0.x,p0.y,p0.z},{p1.x,p1.y,p1.z},{p2.x,p2.y,p2.z},{p3.x,p3.y,p3.z}},
+                                 q.abgr, {q.u0,q.v0,q.u1,q.v1}}, q.blockLight, q.skyLight});
         }
         const glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(base));
         if (haveCustom || haveFire) {
@@ -2383,25 +2393,15 @@ namespace perlin::entity {
                     }
                 }
             }
-            struct CustomBatch {
-                std::vector<UiVertex> vertices;
-                std::vector<uint32_t> indices;
-                std::vector<int8_t> light;
-            };
+            using CustomBatch = Batch;
             std::map<std::pair<std::string, int>, CustomBatch> grouped;
             for (const particle::CustomQuad& q : custom) {
                 CustomBatch& b = grouped[{q.texture, q.blend}];
                 const glm::vec3 c = glm::vec3(q.centre - base);
-                const uint32_t i0 = static_cast<uint32_t>(b.vertices.size());
-                const glm::vec3 p0 = c - q.right - q.up, p1 = c + q.right - q.up, p2 = c + q.right + q.up,
+                    const glm::vec3 p0 = c - q.right - q.up, p1 = c + q.right - q.up, p2 = c + q.right + q.up,
                                 p3 = c - q.right + q.up;
-                b.vertices.push_back({p0.x, p0.y, p0.z, q.abgr, q.u0, q.v1});
-                b.vertices.push_back({p1.x, p1.y, p1.z, q.abgr, q.u1, q.v1});
-                b.vertices.push_back({p2.x, p2.y, p2.z, q.abgr, q.u1, q.v0});
-                b.vertices.push_back({p3.x, p3.y, p3.z, q.abgr, q.u0, q.v0});
-                pushLight(b.light, q.blockLight, q.skyLight);
-                for (uint32_t k : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u})
-                    b.indices.push_back(i0 + k);
+                b.quads.push_back({{{{p0.x,p0.y,p0.z},{p1.x,p1.y,p1.z},{p2.x,p2.y,p2.z},{p3.x,p3.y,p3.z}},
+                                     q.abgr, {q.u0,q.v0,q.u1,q.v1}}, q.blockLight, q.skyLight});
             }
             for (auto& [keyPair, b] : grouped) {
                 auto cached = particleTextures.find(keyPair.first);
@@ -2412,16 +2412,9 @@ namespace perlin::entity {
                         id = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), false);
                     cached = particleTextures.emplace(keyPair.first, id).first;
                 }
-                if (!cached->second || b.vertices.empty())
+                if (!cached->second || b.quads.empty())
                     continue;
-                const uint32_t mesh =
-                    renderer->UiCreateFrameMesh(b.vertices.data(), static_cast<uint32_t>(b.vertices.size()),
-                                                b.indices.data(), static_cast<uint32_t>(b.indices.size()));
-                if (!mesh)
-                    continue;
-                pendingMeshes.push_back(mesh);
                 UiDraw draw;
-                draw.mesh = mesh;
                 draw.texture = cached->second;
                 std::copy_n(&model[0][0], 16, draw.model);
                 draw.premultiplied = false;
@@ -2434,8 +2427,7 @@ namespace perlin::entity {
                     draw.depth = false;
                 draw.emissive = 2;
                 draw.shadowOnly = shadowOnlyPass;
-                draw.vertexLight = b.light.data();
-                renderer->UiSubmit(keyPair.second == 3 ? UiLayer::WorldLate : UiLayer::World, draw);
+                submit(keyPair.second == 3 ? UiLayer::WorldLate : UiLayer::World, draw, b);
             }
         }
         for (auto& [tile, b] : batches) {
@@ -2456,16 +2448,9 @@ namespace perlin::entity {
                 }
                 texture = it->second;
             }
-            if (!texture || b.vertices.empty())
+            if (!texture || b.quads.empty())
                 continue;
-            const uint32_t mesh =
-                renderer->UiCreateFrameMesh(b.vertices.data(), static_cast<uint32_t>(b.vertices.size()),
-                                            b.indices.data(), static_cast<uint32_t>(b.indices.size()));
-            if (!mesh)
-                continue;
-            pendingMeshes.push_back(mesh);
             UiDraw draw;
-            draw.mesh = mesh;
             draw.texture = texture;
             std::copy_n(&model[0][0], 16, draw.model);
             draw.premultiplied = false;
@@ -2473,8 +2458,7 @@ namespace perlin::entity {
             draw.alphaCutoff = tile < 0 ? 0.02f : 0.5f;
             draw.emissive = 2;
             draw.shadowOnly = shadowOnlyPass;
-            draw.vertexLight = b.light.data();
-            renderer->UiSubmit(UiLayer::World, draw);
+            submit(UiLayer::World, draw, b);
         }
     }
 
@@ -2624,19 +2608,24 @@ namespace perlin::entity {
                 }
             }
             glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(tag.at.x, tag.at.y, tag.at.z));
-            const auto submit = [&](std::vector<UiVertex> vv, const std::vector<uint32_t>& ii,
-                                    uint32_t texture, bool seeThrough, float alpha) {
+            static thread_local std::vector<UiVertex> faded;
+            const auto submit = [&](const std::vector<UiVertex>& vv, const std::vector<uint32_t>& ii,
+                                    uint32_t texture, bool seeThrough, float alpha) -> uint32_t {
                 if (vv.empty())
-                    return;
-                if (alpha != 1.0f)
-                    for (UiVertex& v : vv) {
+                    return 0;
+                const UiVertex* source = vv.data();
+                if (alpha != 1.0f) {
+                    faded.assign(vv.begin(), vv.end());
+                    for (UiVertex& v : faded) {
                         const uint32_t a = static_cast<uint32_t>(static_cast<float>(v.abgr >> 24) * alpha);
                         v.abgr = (v.abgr & 0x00FFFFFFu) | (a << 24);
                     }
+                    source = faded.data();
+                }
                 const uint32_t mesh = renderer->UiCreateFrameMesh(
-                    vv.data(), static_cast<uint32_t>(vv.size()), ii.data(), static_cast<uint32_t>(ii.size()));
+                    source, static_cast<uint32_t>(vv.size()), ii.data(), static_cast<uint32_t>(ii.size()));
                 if (!mesh)
-                    return;
+                    return 0;
                 pendingMeshes.push_back(mesh);
                 UiDraw draw;
                 draw.mesh = mesh;
@@ -2651,8 +2640,9 @@ namespace perlin::entity {
                 draw.depthWrite = false;
                 draw.emissive = 2;
                 renderer->UiSubmit(UiLayer::WorldLate, draw);
+                return mesh;
             };
-            submit(bgV, bgI, 0, true, 1.0f);
+            const uint32_t backgroundMesh = submit(bgV, bgI, 0, true, 1.0f);
             submit(shadowV, shadowI, fontTexture, true, tag.sneaking ? 1.0f : 32.0f / 255.0f);
             submit(textV, textI, fontTexture, true, tag.sneaking ? 1.0f : 32.0f / 255.0f);
             submit(badgeV, badgeI, badgeTexture, true, tag.sneaking ? 1.0f : 32.0f / 255.0f);
@@ -2662,11 +2652,12 @@ namespace perlin::entity {
                 submit(badgeV, badgeI, badgeTexture, false, 1.0f);
             }
             if (in.nametagDepth && !bgV.empty()) {
-                const uint32_t mesh =
+                // The depth-only pass uses the exact same background vertices and indices.
+                const uint32_t mesh = backgroundMesh ? backgroundMesh :
                     renderer->UiCreateFrameMesh(bgV.data(), static_cast<uint32_t>(bgV.size()), bgI.data(),
                                                 static_cast<uint32_t>(bgI.size()));
                 if (mesh) {
-                    pendingMeshes.push_back(mesh);
+                    if (!backgroundMesh) pendingMeshes.push_back(mesh);
                     UiDraw draw;
                     draw.mesh = mesh;
                     draw.material = DrawMaterial::Nametag;
@@ -2924,26 +2915,14 @@ namespace perlin::entity {
         layer.material.blend = MaterialInfo::Blend::Alpha;
         layer.material.emissive = 2;
         layer.material.hurtTint = false;
-        Draw(e, facing, {layer}, 1.0f, in);
+        Draw(e, facing, std::span<const Layer>(&layer, 1), 1.0f, in);
         drawn++;
     }
 
     void EntityRenderer::DrawStyledLayers(const Entity& e, const View& v, const std::vector<Layer>& layers,
                                           float scale, const FrameIn::ModStyle* style, const FrameIn& in) {
         EntityProfileScope profile(1);
-        if (!style) {
-            Draw(e, v, layers, scale, in);
-            return;
-        }
-        std::vector<Layer> styled = layers;
-        for (Layer& l : styled)
-            for (int i = 0; i < 4; i++)
-                l.tint[i] *= style->tint[i];
-        if (!style->texture.empty() && !styled.empty())
-            styled.front().texture = style->texture;
-        modScale = style->scale;
-        Draw(e, v, styled, scale, in);
-        modScale = glm::vec3(1.0f);
+        Draw(e, v, layers, scale, in, style);
     }
 
     double EntityRenderer::LayerReuseSeconds(const Entity& e, double dist2) {

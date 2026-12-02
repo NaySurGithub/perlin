@@ -1,4 +1,4 @@
-#include "util/ThreadPool.hpp"
+#include "client/systems/renderer/gpu/FeedbackPoolPlan.hpp"
 #include "client/systems/renderer/gpu/JavaPack.hpp"
 #include "client/systems/javashaders/Biomes.hpp"
 #include "util/Log.hpp"
@@ -2195,6 +2195,7 @@ namespace perlin::gpu {
         if (p.frameStamp != frameStamp) {
             p.frameStamp = frameStamp;
             p.haveDraw = false;
+            p.uniformReady = false;
             FillUniforms(p, jshader::PackDrawState(), false);
             p.drawRegs = p.frameRegs;
         }
@@ -2203,6 +2204,11 @@ namespace perlin::gpu {
             FillUniforms(p, draw, true);
             p.lastDraw = draw;
             p.haveDraw = true;
+            p.uniformReady = false;
+        }
+        if (p.uniformReady && p.uniformFrame == gpu.FrameNumber()) {
+            list.set_bind_group(0, gpu.UniformGroup(p.uniformChunk), std::span<const uint32_t>(&p.uniformOffset, 1));
+            return true;
         }
         const uint64_t bytes = static_cast<uint64_t>(std::max(1, p.regs)) * 16;
         const RingSlice slice =
@@ -2211,6 +2217,10 @@ namespace perlin::gpu {
             return false;
         std::memcpy(slice.data, p.drawRegs.data(), static_cast<size_t>(bytes));
         const uint32_t offset = static_cast<uint32_t>(slice.offset);
+        p.uniformFrame = gpu.FrameNumber();
+        p.uniformChunk = slice.chunk;
+        p.uniformOffset = offset;
+        p.uniformReady = true;
         list.set_bind_group(0, gpu.UniformGroup(slice.chunk), std::span<const uint32_t>(&offset, 1));
         return true;
     }
@@ -2876,40 +2886,33 @@ namespace perlin::gpu {
         const conduit::texture_desc* sd = gpu.Dev().get_desc(src);
         if (!sd)
             return {};
-        Feedback& f = feedback[src.value];
-        if (f.tex) {
-            const conduit::texture_desc* fd = gpu.Dev().get_desc(f.tex);
-            if (!fd || fd->width != sd->width || fd->height != sd->height || fd->format != sd->format) {
-                gpu.Dev().wait_idle();
-                owned.erase(std::remove(owned.begin(), owned.end(), f.tex), owned.end());
-                gpu.DestroyTexture(f.tex);
-                f.tex = {};
-            }
+        const uint32_t w = sd->width, h = sd->height;
+        const conduit::format format = sd->format;
+        const size_t slot = FindFeedbackSlot(std::span<const Feedback>(feedback), passSerial,
+            [&](const Feedback& f) { return f.width == w && f.height == h && f.format == format; },
+            [&](const Feedback& f) { return f.source == src; });
+        if (slot == feedback.size()) {
+            const bool isDepth = format == conduit::format::d32_float;
+            auto tex = MakeTexture(w, h, format,
+                (isDepth ? conduit::texture_usage::depth_target : conduit::texture_usage::color_target) |
+                conduit::texture_usage::sampled | conduit::texture_usage::copy_dst, "pack feedback copy");
+            if (!tex) return {};
+            feedback.push_back({tex, {}, ~0ull, w, h, format});
         }
-        if (!f.tex) {
-            const bool isDepth = sd->format == conduit::format::d32_float;
-            f.tex = MakeTexture(sd->width, sd->height, sd->format,
-                                (isDepth ? conduit::texture_usage::depth_target : conduit::texture_usage::color_target) |
-                                    conduit::texture_usage::sampled | conduit::texture_usage::copy_dst,
-                                "pack feedback copy");
-            f.serial = ~0ull;
-            if (!f.tex)
-                return {};
-        }
-
+        Feedback& f = feedback[slot];
         if (f.serial != passSerial) {
             gpu.Transition(list, src, conduit::state::copy_src);
             gpu.Transition(list, f.tex, conduit::state::copy_dst);
             conduit::texture_copy c;
-            c.width = sd->width;
-            c.height = sd->height;
+            c.width = w;
+            c.height = h;
             list.copy_texture(f.tex, src, std::span<const conduit::texture_copy>(&c, 1));
             gpu.Transition(list, f.tex, conduit::state::shader_read);
             f.serial = passSerial;
+            f.source = src;
             statCopies++;
             if (trace)
-                std::fprintf(stderr, "[jshader] feedback copy %s %ux%u fmt %d\n", sd->name ? sd->name : "?", sd->width,
-                             sd->height, static_cast<int>(sd->format));
+                std::fprintf(stderr, "[jshader] feedback copy %ux%u fmt %d\n", w, h, static_cast<int>(format));
         }
         return f.tex;
     }
@@ -4004,8 +4007,9 @@ namespace perlin::gpu {
             if (!instance->ProgramEnabled(n))
                 continue;
 
-            RunCompute(list, n, shadowChain ? res : width, shadowChain ? res : height);
             const std::shared_ptr<jshader::ProgramSource> src = instance->Program(n);
+            if (src && !src->compute.empty())
+                RunCompute(list, n, shadowChain ? res : width, shadowChain ? res : height);
             if (!src || src->fragment.text.empty())
                 continue;
             Output unused;
@@ -4014,6 +4018,7 @@ namespace perlin::gpu {
     }
 
     void JavaPack::CopyDepth(conduit::command_list& list, conduit::texture_handle src, conduit::texture_handle dst) {
+        if (src == dst) return;
         gpu.Transition(list, src, conduit::state::copy_src);
         gpu.Transition(list, dst, conduit::state::copy_dst);
         conduit::texture_copy c;

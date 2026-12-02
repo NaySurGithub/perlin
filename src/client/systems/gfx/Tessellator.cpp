@@ -1,3 +1,4 @@
+#include "client/systems/gfx/MeshPlaneChannels.hpp"
 #include <cstdint>
 #include <cstring>
 #include <cstdlib>
@@ -122,10 +123,8 @@ namespace perlin {
 
         // Whether the face `da` blocks along a and `db` along b from `origin` continues its plane exactly.
         bool Continues(const Plane& origin, const Plane& other, int da, int db) {
-            for (int k = 0; k < 6; k++)
-                if (other.stepA[k] != origin.stepA[k] || other.stepB[k] != origin.stepB[k] ||
-                    other.at[k] != origin.at[k] + da * origin.stepA[k] + db * origin.stepB[k])
-                    return false;
+            if (!mesh::ContinueChannels(origin.at, origin.stepA, origin.stepB, other.at, other.stepA, other.stepB, da, db))
+                return false;
             if (other.aoStepA != origin.aoStepA || other.aoStepB != origin.aoStepB)
                 return false;
             if (origin.aoStepA == 0.0f && origin.aoStepB == 0.0f)
@@ -337,9 +336,16 @@ namespace perlin {
         }
         vertices.resize(static_cast<size_t>(live) * 4);
         pinned.clear();
-        for (auto& list : indices)
-            for (uint32_t& index : list)
-                index = remap[index >> 2] * 4 + (index & 3u);
+        for (auto& list : indices) {
+            // All six indices of a tessellated quad refer to its same four
+            // vertices, including flipped diagonals and appended sections.
+            // Look up the compacted base once instead of six times.
+            for (size_t i = 0; i < list.size(); i += 6) {
+                const uint32_t base = remap[list[i] >> 2] * 4;
+                for (size_t j = 0; j < 6; ++j)
+                    list[i + j] = base + (list[i + j] & 3u);
+            }
+        }
         dead.clear();
     }
 
@@ -379,15 +385,20 @@ namespace perlin {
         float nx = e0[1] * e1[2] - e0[2] * e1[1];
         float ny = e0[2] * e1[0] - e0[0] * e1[2];
         float nz = e0[0] * e1[1] - e0[1] * e1[0];
-        float nl = std::sqrt(nx * nx + ny * ny + nz * nz);
-        if (nl > 1e-9f) {
-            nx /= nl;
-            ny /= nl;
-            nz /= nl;
-        } else {
-            nx = 0.0f;
-            ny = 1.0f;
-            nz = 0.0f;
+        const float normalSquared = nx * nx + ny * ny + nz * nz;
+        // Unit block faces already have a unit normal. Avoid the square root
+        // and three divisions without changing any normal component.
+        if (normalSquared != 1.0f) {
+            const float nl = std::sqrt(normalSquared);
+            if (nl > 1e-9f) {
+                nx /= nl;
+                ny /= nl;
+                nz /= nl;
+            } else {
+                nx = 0.0f;
+                ny = 1.0f;
+                nz = 0.0f;
+            }
         }
 
         nx = -nx;

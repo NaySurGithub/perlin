@@ -72,7 +72,7 @@ namespace perlin::gpu {
         struct Binder {
             std::vector<Entry> entries;
             uint32_t bytes = 0;
-            mutable uint64_t checkedGlobal = 0, effectiveRevision = 0;
+            mutable uint64_t checked = 0, revision = 0;
         };
 
         const Binder& For(const conduit::program_info& program, int index) {
@@ -90,18 +90,17 @@ namespace perlin::gpu {
             return b;
         }
 
-        // Unrelated global uniforms must not invalidate a program's cached
-        // constant buffer. Global revisions are monotonic; the greatest
-        // revision among this program's members identifies its latest change.
+        // Global writes are common between different programs. Reuse a slice
+        // when none of the uniforms read by this particular program changed.
         uint64_t Revision(const Binder& b) const {
-            if (b.checkedGlobal != version) {
-                uint64_t latest = 0;
+            if (b.checked != version) {
+                uint64_t r = 0;
                 for (const Entry& e : b.entries)
-                    latest = std::max(latest, revisions[static_cast<size_t>(e.id)]);
-                b.effectiveRevision = latest;
-                b.checkedGlobal = version;
+                    r = std::max(r, revisions[static_cast<size_t>(e.id)]);
+                b.revision = r;
+                b.checked = version;
             }
-            return b.effectiveRevision;
+            return b.revision;
         }
 
         void Write(const Binder& b, uint8_t* dst) const {
@@ -119,8 +118,8 @@ namespace perlin::gpu {
         };
         std::unordered_map<std::string, int, NameHash, std::equal_to<>> ids;
         std::vector<std::array<float, kMaxFloats>> values;
-        std::vector<uint64_t> revisions;
         std::vector<Binder> binders;
+        std::vector<uint64_t> revisions;
         uint64_t version = 1;
     };
 }

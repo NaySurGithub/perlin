@@ -1,8 +1,8 @@
 #include "world/level/chunk/ViewDistance.hpp"
 #include "client/systems/renderer/gpu/GpuTerrain.hpp"
+#include "client/systems/renderer/gpu/RecordCompaction.hpp"
 #include "client/systems/renderer/gpu/TerrainWorkPolicy.hpp"
 #include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
-#include "client/systems/renderer/gpu/TerrainFaceSummary.hpp"
 #include "client/systems/renderer/gpu/SubmissionPlanning.hpp"
 
 #include "util/Env.hpp"
@@ -15,6 +15,7 @@
 #include <cstring>
 #include <span>
 #include <unordered_set>
+#include <utility>
 
 namespace perlin::gpu {
     extern const unsigned char kTerrainGraphDxil[];
@@ -43,13 +44,22 @@ namespace perlin::gpu {
             float planes[6][4] = {};
         };
         static_assert(sizeof(CullPush) == 128, "CullPush must match PushData in terrain_cull.slang");
+        struct ChunkRow {
+            uint32_t start, count;
+            int32_t chunkX, chunkZ;
+            float minX, minY, minZ;
+            uint32_t flags;
+            float maxX, maxY, maxZ;
+            uint32_t pad;
+        };
+        static_assert(sizeof(ChunkRow) == 48, "ChunkRow must match terrain_cull_graph.hlsl");
         struct HizPush {
             uint32_t srcWidth, srcHeight, dstWidth, dstHeight, srcOffset, fromDepth, outputLevels, pad;
             uint32_t dstOffsets[4];
         };
         static_assert(sizeof(HizPush) == 48);
 
-        constexpr uint32_t kFlagLod = 1u, kRowSharedLayers = 2u;
+        constexpr uint32_t kFlagLod = 1u;
         constexpr uint32_t kOptFaces = 1u, kOptCave = 2u, kOptHiz = 4u;
         constexpr uint32_t kCommandBytes = 5 * sizeof(uint32_t);
         constexpr uint32_t kOtherGroup = 3;
@@ -228,14 +238,13 @@ namespace perlin::gpu {
             paramMaps.push_back(map);
         }
         groups.assign(frames, {});
-        paramSnapshots.resize(frames);
         if (!EnsureRecordCapacity(16384) || !EnsureBuckets(64) || !EnsureCaveCapacity(4096))
             return false;
-        chunkTable = MakeBuffer(g, 512 * sizeof(ChunkRow), conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst,
+        chunkTable = MakeBuffer(g, 4096 * sizeof(ChunkRow), conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst,
                                 sizeof(ChunkRow), "terrain chunk table");
         if (!chunkTable)
             return false;
-        chunkTableCapacity = 512;
+        chunkTableCapacity = 4096;
         TryWorkGraph();
         store.TrackChanges(true);
         resync = true;
@@ -271,26 +280,36 @@ namespace perlin::gpu {
         *this = GpuTerrain{};
     }
 
-    bool GpuTerrain::EnsureRecordCapacity(uint32_t wanted) {
-        if (wanted <= recordCapacity)
+    bool GpuTerrain::EnsureRecordCapacity(uint32_t wanted, bool trim) {
+        if (wanted <= recordCapacity && (!trim || recordCapacity <= 4 * uint64_t(std::max(wanted, 16384u))))
             return true;
-        uint32_t size = std::max(recordCapacity, 16384u);
-        while (size < wanted)
-            size *= 2;
+        uint32_t size = trim ? 16384u : std::max(recordCapacity, 16384u);
+        while (size < wanted) size *= 2;
+        const auto storage = conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst;
+        auto nextRecords = MakeBuffer(*gpu, uint64_t{size} * sizeof(Record), storage, sizeof(Record), "terrain records");
+        auto nextVisibility = MakeBuffer(*gpu, uint64_t{size} * 4, storage, 4, "terrain visibility");
+        if (!nextRecords || !nextVisibility) {
+            Drop(*gpu, nextRecords); Drop(*gpu, nextVisibility);
+            return wanted <= recordCapacity;
+        }
+        const uint64_t bytes = uint64_t{size} * sizeof(uint32_t);
+        void* zero = gpu->StageBuffer(nextVisibility, conduit::state::shader_write, 0, bytes);
+        if (!zero) {
+            Drop(*gpu, nextRecords); Drop(*gpu, nextVisibility);
+            return wanted <= recordCapacity;
+        }
+        std::memset(zero, 0, static_cast<size_t>(bytes));
         Drop(*gpu, recordBuffer);
         Drop(*gpu, visibility);
-        const auto storage = conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst;
-        recordBuffer = MakeBuffer(*gpu, uint64_t{size} * sizeof(Record), storage, sizeof(Record), "terrain records");
-        visibility = MakeBuffer(*gpu, uint64_t{size} * 4, storage, 4, "terrain visibility");
-        if (!recordBuffer || !visibility)
-            return false;
+        recordBuffer = nextRecords;
+        visibility = nextVisibility;
         recordCapacity = size;
         mirror.resize(size, Record{});
-        const std::vector<uint32_t> zeros(size, 0u);
-        gpu->WriteBuffer(visibility, conduit::state::shader_write, 0, zeros.data(), zeros.size() * 4);
-        if (RecordCount())
-            dirtyRanges.push_back({0, RecordCount()});
+        if (trim) mirror.shrink_to_fit();
+        dirtyRanges.clear();
+        if (highWater) dirtyRanges.push_back({0, highWater});
         groupsDirty = true;
+        cacheValid = false;
         return true;
     }
 
@@ -322,55 +341,49 @@ namespace perlin::gpu {
         return true;
     }
 
-    bool GpuTerrain::EnsureCaveCapacity(uint32_t wanted) {
-        if (wanted <= caveCapacity)
+    bool GpuTerrain::EnsureCaveCapacity(uint32_t wanted, bool trim) {
+        if (wanted <= caveCapacity && (!trim || caveCapacity <= 4 * uint64_t(std::max(wanted, 4096u))))
             return true;
-        uint32_t size = std::max(caveCapacity, 4096u);
-        while (size < wanted)
-            size *= 2;
-        Drop(*gpu, caveBuffer);
-        caveBuffer = MakeBuffer(*gpu, uint64_t{size} * 4,
+        uint32_t size = trim ? 4096u : std::max(caveCapacity, 4096u);
+        while (size < wanted) size *= 2;
+        auto next = MakeBuffer(*gpu, uint64_t{size} * 4,
                                 conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst, 4, "terrain caves");
-        if (!caveBuffer)
-            return false;
+        if (!next) return wanted <= caveCapacity;
+        Drop(*gpu, caveBuffer);
+        caveBuffer = next;
         caveCapacity = size;
         caveBits.resize(size, ~0u);
         caveUploaded.clear();
+        if (trim) { caveBits.shrink_to_fit(); caveUploaded.shrink_to_fit(); }
         caveBuilt = ~0ull;
         groupsDirty = true;
+        cacheValid = false;
         return true;
     }
 
-    bool GpuTerrain::EnsureHiz(uint32_t w, uint32_t h, bool packed) {
-        if (!w || !h) return false;
-        if (w == hizW && h == hizH && hiz && hizPacked == packed)
+    bool GpuTerrain::EnsureHiz(uint32_t w, uint32_t h) {
+        if (w == hizW && h == hizH && hiz)
             return true;
-        uint32_t lw = (w - 1) / 2 + 1, lh = (h - 1) / 2 + 1, levels = 0;
-        uint64_t total = 0;
-        std::array<uint32_t, 16> offsets{};
-        while (levels < offsets.size()) {
-            if (total > UINT32_MAX) return false;
-            offsets[levels++] = static_cast<uint32_t>(total);
-            const uint32_t row = packed ? (lw - 1) / 2 + 1 : lw;
-            total += uint64_t{row} * lh;
-            if (lw == 1 && lh == 1) break;
-            lw = (lw - 1) / 2 + 1;
-            lh = (lh - 1) / 2 + 1;
+        uint32_t lw = (w + 1) / 2, lh = (h + 1) / 2, total = 0, levels = 0;
+        while (levels < 16) {
+            hizOffsets[levels++] = total;
+            total += lw * lh;
+            if (lw == 1 && lh == 1)
+                break;
+            lw = std::max(1u, (lw + 1) / 2);
+            lh = std::max(1u, (lh + 1) / 2);
         }
-        if (total > UINT32_MAX || total * 4 > gpu->Caps().limits.max_buffer_size) return false;
-        if (!hiz || total > hizWords) {
-            auto next = MakeBuffer(*gpu, total * 4, conduit::buffer_usage::storage, 4, "depth pyramid");
-            if (!next) return false;
+        if (!hiz || total > hizFloats) {
             Drop(*gpu, hiz);
-            hiz = next;
-            hizWords = static_cast<uint32_t>(total);
+            hiz = MakeBuffer(*gpu, uint64_t{total} * 4, conduit::buffer_usage::storage, 4, "depth pyramid");
+            if (!hiz)
+                return false;
+            hizFloats = total;
             groupsDirty = true;
         }
         hizW = w;
         hizH = h;
         hizLevels = levels;
-        hizOffsets = offsets;
-        hizPacked = packed;
         return true;
     }
 
@@ -401,19 +414,29 @@ namespace perlin::gpu {
     }
 
     uint32_t GpuTerrain::AllocBlock(uint32_t size) {
-        return recordArena.Allocate(size);
+        if (const auto it = freeBlocks.find(size); it != freeBlocks.end() && !it->second.empty()) {
+            const uint32_t start = it->second.back();
+            it->second.pop_back();
+            return start;
+        }
+        const uint32_t start = highWater;
+        highWater += size;
+        return start;
     }
 
     void GpuTerrain::FreeBlock(uint32_t start, uint32_t size) {
         for (uint32_t i = start; i < start + size; i++) {
             const Record& r = mirror[i];
-            if (r.bucket != ~0u && r.bucket < bucketNeed.size())
-                bucketNeed[r.bucket] -= MaxRuns(r);
+            if (r.bucket != ~0u && r.bucket < bucketNeed.size()) {
+                const uint32_t need = (bucketNeed[r.bucket] -= MaxRuns(r));
+                if (!need || bucketCap[r.bucket] > 4 * std::max<uint64_t>(need, 256)) layoutDirty = true;
+            }
             mirror[i] = Record{};
             mirror[i].bucket = ~0u;
         }
+        liveRecords -= size;
         dirtyRanges.push_back({start, size});
-        recordArena.Free(start, size);
+        freeBlocks[size].push_back(start);
     }
 
     void GpuTerrain::BuildRecords(const ChunkMeshStore::Chunk& g, bool lod, uint32_t caveSlot,
@@ -423,13 +446,14 @@ namespace perlin::gpu {
             return;
         const float s = static_cast<float>(g.size);
         const float x0 = static_cast<float>(g.cx) * s, z0 = static_cast<float>(g.cz) * s;
-        for (const ChunkMeshStore::Section& sec : g.sections) {
-            const size_t head = out.size();
-            for (size_t li = 0; li < kLayers.size(); li++) {
-                const RenderLayer layer = kLayers[li];
-                const size_t slot = static_cast<size_t>(layer);
-                const int split = SplitSlot(layer);
-                if (!g.layerCount[slot] || !sec.count[slot])
+        for (size_t li = 0; li < kLayers.size(); li++) {
+            const RenderLayer layer = kLayers[li];
+            const size_t slot = static_cast<size_t>(layer);
+            if (!g.layerCount[slot])
+                continue;
+            const int split = SplitSlot(layer);
+            for (const ChunkMeshStore::Section& sec : g.sections) {
+                if (!sec.count[slot])
                     continue;
                 Record r{};
                 r.minX = x0;
@@ -454,7 +478,7 @@ namespace perlin::gpu {
                 }
                 if (!faced)
                     r.faces[kOtherGroup] = sec.count[slot];
-                r.flags = TerrainFaceSummary(std::span<const uint32_t, 7>(r.faces), lod);
+                r.flags = lod ? kFlagLod : 0u;
                 r.chunkX = g.cx;
                 r.chunkZ = g.cz;
                 r.caveSlot = caveSlot;
@@ -466,8 +490,6 @@ namespace perlin::gpu {
                 }
                 out.push_back(r);
             }
-            if (out.size() != head)
-                out[head].caveBit |= static_cast<uint32_t>(out.size() - head) << 8u;
         }
     }
 
@@ -504,7 +526,7 @@ namespace perlin::gpu {
         e.size = static_cast<uint32_t>(built.size());
         if (e.size) {
             e.start = AllocBlock(e.size);
-            if (!EnsureRecordCapacity(RecordCount())) { ready = false; return; }
+            if (!EnsureRecordCapacity(highWater)) { ready = false; return; }
             const uint32_t buckets = static_cast<uint32_t>(meshes->Pages() * kLayers.size());
             if (!EnsureBuckets(buckets)) { ready = false; return; }
             for (uint32_t i = 0; i < e.size; i++) {
@@ -516,6 +538,7 @@ namespace perlin::gpu {
                     layoutDirty = true;
             }
             dirtyRanges.push_back({e.start, e.size});
+            liveRecords += e.size;
             stats.uploadedRecords += e.size;
         }
         stats.rebuiltChunks++;
@@ -529,13 +552,14 @@ namespace perlin::gpu {
                 for (uint32_t i = e.start; i < e.start + e.size; i++)
                     mirror[i] = Record{}, mirror[i].bucket = ~0u;
         entries.clear();
+        freeBlocks.clear();
         caveFree.clear();
         caveHigh = 0;
         std::ranges::fill(caveBits, ~0u);
         std::ranges::fill(bucketNeed, 0u);
-        if (RecordCount())
-            dirtyRanges.push_back({0, RecordCount()});
-        recordArena.Reset();
+        if (highWater)
+            dirtyRanges.push_back({0, highWater});
+        highWater = liveRecords = 0;
         for (const auto& [key, g] : meshes->ChunkMap()) {
             Place({key, false}, g);
             if (!ready) return;
@@ -546,8 +570,45 @@ namespace perlin::gpu {
         }
         caveBuilt = ~0ull;
         layoutDirty = true;
-        const std::vector<uint32_t> zeros(recordCapacity, 0u);
-        gpu->WriteBuffer(visibility, conduit::state::shader_write, 0, zeros.data(), zeros.size() * 4);
+        const uint64_t bytes = uint64_t{recordCapacity} * sizeof(uint32_t);
+        if (bytes) {
+            void* zero = gpu->StageBuffer(visibility, conduit::state::shader_write, 0, bytes);
+            if (!zero) { ready = false; return; }
+            std::memset(zero, 0, static_cast<size_t>(bytes));
+        }
+    }
+
+    void GpuTerrain::CompactRecords() {
+        std::vector<Entry*> ordered;
+        ordered.reserve(entries.size());
+        for (auto& [key, entry] : entries) ordered.push_back(&entry);
+        highWater = CompactRecordRanges(std::span(ordered), mirror);
+        freeBlocks.clear();
+        caveFree.clear();
+        caveHigh = 0;
+        // Renumber cave masks consistently with their records; UploadCave
+        // reconstructs each mask from the same live chunk on this frame.
+        for (Entry* entry : ordered) {
+            if (entry->caveSlot == ~0u) continue;
+            entry->caveSlot = caveHigh++;
+            for (uint32_t i = entry->start; i < entry->start + entry->size; ++i)
+                mirror[i].caveSlot = entry->caveSlot;
+        }
+        dirtyRanges.clear();
+        if (highWater) dirtyRanges.push_back({0, highWater});
+        caveUploaded.clear();
+        caveBuilt = ~0ull;
+        chunkTableDirty = layoutDirty = true;
+        cacheValid = false;
+        occlusionProbeFrames = 0;
+        // As with FullResync, discard temporal visibility history whenever
+        // records move; stale history belongs to different sections now.
+        if (highWater) {
+            const uint64_t bytes = uint64_t(highWater) * sizeof(uint32_t);
+            void* zero = gpu->StageBuffer(visibility, conduit::state::shader_write, 0, bytes);
+            if (!zero) { ready = false; return; }
+            std::memset(zero, 0, static_cast<size_t>(bytes));
+        }
     }
 
     void GpuTerrain::SyncChunks() {
@@ -584,23 +645,26 @@ namespace perlin::gpu {
         changes.clear();
         if (!fresh.empty()) {
             std::ranges::sort(fresh);
-            static const uint32_t zero[256] = {};
             size_t i = 0;
             while (i < fresh.size()) {
                 uint32_t from = fresh[i].first, to = fresh[i++].second;
                 while (i < fresh.size() && fresh[i].first <= to) to = std::max(to, fresh[i++].second);
-                while (from < to) {
-                    const uint32_t n = std::min(to - from, 256u);
-                    gpu->WriteBuffer(visibility, conduit::state::shader_write, uint64_t{from} * 4, zero, uint64_t{n} * 4);
-                    from += n;
-                }
+                // One staged range per contiguous group rather than a
+                // succession of 1 KiB copies and upload descriptors.
+                const uint64_t bytes = uint64_t{to - from} * sizeof(uint32_t);
+                void* zero = gpu->StageBuffer(visibility, conduit::state::shader_write, uint64_t{from} * 4, bytes);
+                if (!zero) { ready = false; return; }
+                std::memset(zero, 0, static_cast<size_t>(bytes));
             }
         }
     }
 
     void GpuTerrain::Layout() {
         const uint32_t buckets = static_cast<uint32_t>(meshes->Pages() * kLayers.size());
-        if (!EnsureBuckets(std::max<uint32_t>(buckets, static_cast<uint32_t>(bucketNeed.size())))) { ready = false; return; }
+        if (!EnsureBuckets(std::max<uint32_t>(1u, buckets))) { ready = false; return; }
+        if (bucketNeed.size() > buckets) {
+            bucketNeed.resize(buckets); bucketBase.resize(buckets); bucketCap.resize(buckets);
+        }
         bucketCount = static_cast<uint32_t>(bucketNeed.size());
         // Early indirect commands have two bounded regions. Keep shader word
         // addressing within uint32 and honor the largest native buffer size.
@@ -609,7 +673,7 @@ namespace perlin::gpu {
         uint64_t total = 0;
         for (uint32_t b = 0; b < bucketCount; b++) {
             const uint64_t need = bucketNeed[b];
-            if (need > bucketCap[b] || bucketCap[b] > 4 * std::max<uint64_t>(need, 256)) {
+            if (!need || need > bucketCap[b] || bucketCap[b] > 4 * std::max<uint64_t>(need, 256)) {
                 const uint64_t desired = need ? std::bit_ceil(need + need / 4 + 64) : 0;
                 if (desired > capacityLimit) { ready = false; return; }
                 bucketCap[b] = static_cast<uint32_t>(desired);
@@ -618,32 +682,34 @@ namespace perlin::gpu {
             bucketBase[b] = static_cast<uint32_t>(total);
             total += bucketCap[b];
         }
-        if (total > commandCapacity) {
+        if (total > commandCapacity || commandCapacity > 4 * std::max<uint64_t>(total, 4096)) {
             const uint64_t size = std::min(capacityLimit, std::bit_ceil(std::max<uint64_t>(total, 4096)));
-            Drop(*gpu, commandsEarly);
-            Drop(*gpu, commandsLate);
-            Drop(*gpu, commandsShadow);
             const auto usage = conduit::buffer_usage::storage | conduit::buffer_usage::indirect;
-            commandsEarly = MakeBuffer(*gpu, uint64_t{size} * 2u * kCommandBytes, usage, 4, "terrain draws early/near");
-            commandsLate = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain draws late");
-            commandsShadow = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain shadow casters");
-            if (!commandsEarly || !commandsLate || !commandsShadow) { ready = false; return; }
-            commandCapacity = static_cast<uint32_t>(size);
-            groupsDirty = true;
+            auto early = MakeBuffer(*gpu, uint64_t{size} * 2u * kCommandBytes, usage, 4, "terrain draws early/near");
+            auto late = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain draws late");
+            auto shadow = MakeBuffer(*gpu, uint64_t{size} * kCommandBytes, usage, 4, "terrain shadow casters");
+            if (early && late && shadow) {
+                Drop(*gpu, commandsEarly); Drop(*gpu, commandsLate); Drop(*gpu, commandsShadow);
+                commandsEarly = early; commandsLate = late; commandsShadow = shadow;
+                commandCapacity = static_cast<uint32_t>(size);
+                groupsDirty = true;
+            } else {
+                Drop(*gpu, early); Drop(*gpu, late); Drop(*gpu, shadow);
+                if (total > commandCapacity) { ready = false; return; }
+            }
         }
         std::vector<uint32_t> table(static_cast<size_t>(bucketCount) * 2);
         for (uint32_t b = 0; b < bucketCount; b++) {
             table[b * 2] = bucketBase[b];
             table[b * 2 + 1] = bucketCap[b];
         }
-        gpu->WriteBuffer(bucketBuffer, conduit::state::shader_read_other, 0, table.data(), table.size() * 4);
+        if (!table.empty()) gpu->WriteBuffer(bucketBuffer, conduit::state::shader_read_other, 0, table.data(), table.size() * 4);
         layoutDirty = false;
     }
 
     void GpuTerrain::UploadRange(uint32_t first, uint32_t count) {
-        if (!count || first >= RecordCount())
+        if (!count)
             return;
-        count = std::min(count, RecordCount() - first);
         gpu->WriteBuffer(recordBuffer, conduit::state::shader_read_other, uint64_t{first} * sizeof(Record),
                          mirror.data() + first, uint64_t{count} * sizeof(Record));
     }
@@ -686,11 +752,9 @@ namespace perlin::gpu {
                           : "off: creating the work graph failed, see the conduit error above");
     }
 
-    bool GpuTerrain::UploadChunkTable() {
-        static thread_local std::vector<ChunkRow> rows;
-        rows.clear();
+    void GpuTerrain::UploadChunkTable() {
+        std::vector<ChunkRow> rows;
         rows.reserve(entries.size());
-        uint32_t shared = 0;
         for (const auto& [key, e] : entries) {
             if (!e.size)
                 continue;
@@ -701,7 +765,6 @@ namespace perlin::gpu {
             row.chunkX = first.chunkX;
             row.chunkZ = first.chunkZ;
             row.flags = key.lod ? kFlagLod : 0u;
-            row.pad = first.caveSlot;
             row.minX = first.minX;
             row.minZ = first.minZ;
             row.maxX = first.maxX;
@@ -711,49 +774,30 @@ namespace perlin::gpu {
             for (uint32_t i = e.start; i < e.start + e.size; i++) {
                 row.minY = std::min(row.minY, mirror[i].minY);
                 row.maxY = std::max(row.maxY, mirror[i].maxY);
-                const uint32_t layers = mirror[i].SectionLayers();
-                if (layers > 1u) {
-                    row.flags |= kRowSharedLayers;
-                    shared += layers - 1u;
-                }
             }
             rows.push_back(row);
         }
-        // Keep adjacent record ranges adjacent in the dispatch and avoid
-        // re-uploading unchanged table rows after small streaming updates.
-        std::ranges::sort(rows, {}, &ChunkRow::start);
         if (rows.size() > chunkTableCapacity) {
             uint32_t size = chunkTableCapacity;
-            while (size < rows.size()) {
-                if (size > UINT32_MAX / 2) { chunkRows = 0; return false; }
+            while (size < rows.size())
                 size *= 2;
-            }
-            auto next = MakeBuffer(*gpu, uint64_t{size} * sizeof(ChunkRow),
-                                   conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst,
-                                   sizeof(ChunkRow), "terrain chunk table");
-            if (!next) { chunkRows = 0; return false; }
             Drop(*gpu, chunkTable);
-            chunkTable = next;
+            chunkTable = MakeBuffer(*gpu, uint64_t{size} * sizeof(ChunkRow),
+                                    conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst, sizeof(ChunkRow),
+                                    "terrain chunk table");
             chunkTableCapacity = size;
-            chunkRowsMirror.clear();
             groupsDirty = true;
         }
         chunkRows = static_cast<uint32_t>(rows.size());
-        sharedLayerRecords = shared;
-        submission::DirtySpans(std::span<const ChunkRow>(rows), std::span<const ChunkRow>(chunkRowsMirror), 4,
-            [&](size_t first, size_t count) {
-                gpu->WriteBuffer(chunkTable, conduit::state::shader_read_other, first * sizeof(ChunkRow),
-                                 rows.data() + first, count * sizeof(ChunkRow));
-            });
-        chunkRowsMirror.assign(rows.begin(), rows.end());
+        if (!rows.empty())
+            gpu->WriteBuffer(chunkTable, conduit::state::shader_read_other, 0, rows.data(), rows.size() * sizeof(ChunkRow));
         chunkTableDirty = false;
-        return true;
     }
 
     bool GpuTerrain::Prepare(const FrameInput& in) {
         prepared = false;
         occluding = false;
-        nearFirst = groupedCull = false;
+        nearFirst = false;
         shadowPending = false;
         reusedEarly = earlyRecorded = false;
         if (!ready)
@@ -763,21 +807,22 @@ namespace perlin::gpu {
         // The null backend uses the same layout for integration tests.
         localIndices = (api == conduit::api::d3d12 || api == conduit::api::vulkan || api == conduit::api::none)
                        && !meshes->Empty() && meshes->EnsureLocalPattern();
-        stats.uploadedRecords = stats.rebuiltChunks = stats.hizDispatches = stats.groupedShadowRows =
-            stats.occlusionProbes = stats.paramUploads = 0;
+        stats.uploadedRecords = stats.rebuiltChunks = stats.hizDispatches = 0;
         if (resync || layoutDirty || groupsDirty || currentCull.meshEpoch != meshes->MeshEpoch()) cacheValid = false;
         SyncChunks();
         if (!ready)
             return false;
-        if (RecordCount() > recordCapacity && !EnsureRecordCapacity(RecordCount())) { ready = false; return false; }
-        if (RecordCount() > 65536) {
-            const uint64_t freeRecords = recordArena.FreeCount();
-            if (freeRecords * 2 > RecordCount()) {
-                resync = true;
-                cacheValid = false;
-                SyncChunks();
-                if (!ready) return false;
+        if (highWater > recordCapacity && !EnsureRecordCapacity(highWater)) { ready = false; return false; }
+        const bool trim = std::exchange(trimRequested, false);
+        if (ShouldCompactRecords(highWater, liveRecords, trim) || (trim && !caveFree.empty())) {
+            CompactRecords();
+            if (!ready) return false;
+        }
+        if (trim) {
+            if (!EnsureRecordCapacity(highWater, true) || !EnsureCaveCapacity(caveHigh, true)) {
+                ready = false; return false;
             }
+            layoutDirty = true;
         }
         if (!dirtyRanges.empty()) {
             std::ranges::sort(dirtyRanges);
@@ -788,17 +833,17 @@ namespace perlin::gpu {
                     to = std::max(to, b);
                     continue;
                 }
-                UploadRange(from, to - from);
+                if (from < highWater) UploadRange(from, std::min(to, highWater) - from);
                 from = a;
                 to = b;
             }
-            UploadRange(from, to - from);
+            if (from < highWater) UploadRange(from, std::min(to, highWater) - from);
             dirtyRanges.clear();
         }
         // Avoid allocating oversized command buffers for counts the backend cannot consume.
         const uint32_t hardwareLimit = gpu->Caps().limits.max_indirect_draw_count;
         if (std::ranges::any_of(bucketNeed, [&](uint32_t n) { return n > hardwareLimit; })) return false;
-        if (layoutDirty || static_cast<uint32_t>(meshes->Pages() * kLayers.size()) > bucketCount)
+        if (layoutDirty || static_cast<uint32_t>(meshes->Pages() * kLayers.size()) != bucketCount)
             Layout();
         if (!ready || !commandsEarly || !commandsLate || !commandsShadow) return false;
         // Counted draws cannot be split blindly: their count is a single GPU value.
@@ -806,12 +851,8 @@ namespace perlin::gpu {
         const uint32_t limit = hardwareLimit;
         for (uint32_t b = 0; b < bucketCount; ++b)
             if (!submission::CountFits(bucketNeed[b], bucketCap[b], limit)) return false;
-        const bool wantGrouped = !graphPipeline &&
-            (api == conduit::api::d3d12 || api == conduit::api::vulkan || api == conduit::api::none) &&
-            GroupedCullWorthwhile(RecordCount(), LiveRecordCount(), static_cast<uint32_t>(entries.size()));
-        if ((graphPipeline || wantGrouped) && chunkTableDirty)
+        if (graphPipeline && chunkTableDirty)
             UploadChunkTable();
-        groupedCull = wantGrouped && !chunkTableDirty && chunkRows && ChunkCullGroups(chunkRows) <= 65535;
         if (in.caveCulling && caveBuilt != meshes->CaveEpoch()) {
             UploadCave();
             caveBuilt = meshes->CaveEpoch();
@@ -819,34 +860,16 @@ namespace perlin::gpu {
         // Estimate visible work, not the entire resident terrain (which may
         // mostly be behind the camera). Amortize the CPU probe across frames.
         if (in.adaptiveOcclusion && in.occlusion) {
+            if (previousCullRadius != in.cullRadius) occlusionProbeFrames = 0;
+            previousCullRadius = in.cullRadius;
             if (!occlusionProbeFrames) {
-                OcclusionProbeKey key{};
-                std::memcpy(key.planes.data(), in.frustum.planes, sizeof(in.frustum.planes));
-                std::copy_n(in.camera, 3, key.camera.begin());
-                key.meshEpoch = meshes->MeshEpoch();
-                key.caveEpoch = in.caveCulling ? meshes->CaveEpoch() : 0;
-                key.radius = in.cullRadius;
-                key.cave = in.caveCulling;
-                key.faces = in.faceCull;
-                if (!probeValid || key != lastProbe) {
-                    candidateIndices = RunReference(in, in.faceCull).indices;
-                    ++stats.occlusionProbes;
-                    lastProbe = key;
-                    probeValid = true;
-                }
+                candidateIndices = RunReference(in, in.faceCull).indices;
                 occlusionProbeFrames = 31;
             } else --occlusionProbeFrames;
-        } else {
-            occlusionProbeFrames = 0;
-            probeValid = false;
-        }
+        } else occlusionProbeFrames = 0;
         const bool worthwhile = !in.adaptiveOcclusion || TerrainOcclusionWorthwhile(true, occlusionActive,
             candidateIndices, in.depthWidth, in.depthHeight);
-        const bool compact = in.compactOcclusion && (api == conduit::api::d3d12 || api == conduit::api::vulkan ||
-                                                      api == conduit::api::none);
-        occluding = in.occlusion && worthwhile && in.depthWidth >= 8 && in.depthHeight >= 8 &&
-                    (EnsureHiz(in.depthWidth, in.depthHeight, compact) ||
-                     (compact && EnsureHiz(in.depthWidth, in.depthHeight, false)));
+        occluding = in.occlusion && worthwhile && in.depthWidth >= 8 && in.depthHeight >= 8 && EnsureHiz(in.depthWidth, in.depthHeight);
         if (in.adaptiveOcclusion && in.occlusion && (!occlusionReported || occluding != occlusionActive)) {
             Log("render", "adaptive occlusion {} ({} candidate indices, {}x{} depth)",
                 occluding ? "active" : "inactive", candidateIndices, in.depthWidth, in.depthHeight);
@@ -855,7 +878,7 @@ namespace perlin::gpu {
         occlusionActive = occluding;
         // One extra counted draw per occupied solid page is worthwhile only
         // once there are enough records to create significant depth overdraw.
-        nearFirst = RecordCount() >= 512 && (api == conduit::api::d3d12 || api == conduit::api::vulkan ||
+        nearFirst = highWater >= 512 && (api == conduit::api::d3d12 || api == conduit::api::vulkan ||
                                        api == conduit::api::none);
         if (groupsDirty)
             RebuildGroups();
@@ -872,7 +895,7 @@ namespace perlin::gpu {
         for (int row = 0; row < 4; row++)
             for (int col = 0; col < 4; col++)
                 p.clipRow[row][col] = in.clipFromWorld[col][row];
-        p.recordCount = RecordCount();
+        p.recordCount = highWater;
         p.cullRadius = in.cullRadius;
         p.cameraChunkX = static_cast<int32_t>(std::floor(in.camera[0] / 16.0f));
         p.cameraChunkZ = static_cast<int32_t>(std::floor(in.camera[2] / 16.0f));
@@ -881,7 +904,7 @@ namespace perlin::gpu {
         p.depthHeight = in.depthHeight;
         p.options = (in.faceCull ? kOptFaces : 0u) | (in.caveCulling ? kOptCave : 0u) |
                     (occluding ? kOptHiz : 0u) | (localIndices ? kOptLocalIndices : 0u) |
-                    (nearFirst ? kOptNearFirst : 0u) | (occluding && hizPacked ? 32u : 0u);
+                    (nearFirst ? kOptNearFirst : 0u);
         std::memcpy(p.hizOffsets, hizOffsets.data(), sizeof(p.hizOffsets));
         static_assert(sizeof(p) == sizeof(currentCull.params));
         std::memcpy(currentCull.params.data(), &p, sizeof(p));
@@ -890,26 +913,20 @@ namespace perlin::gpu {
         currentCull.commands = commandsEarly;
         currentCull.count = counts;
         currentCull.buckets = bucketCount;
-        // Reuse the slot's immutable contents when nothing changed. Never
-        // read the potentially write-combined mapped GPU upload memory.
-        ParamSnapshot& snapshot = paramSnapshots[frameSlot];
-        if (!snapshot.valid || snapshot.bytes != currentCull.params) {
-            std::memcpy(paramMaps[frameSlot], &p, sizeof(p));
-            gpu->Dev().flush(paramBuffers[frameSlot], 0, sizeof(p));
-            snapshot.bytes = currentCull.params;
-            snapshot.valid = true;
-            ++stats.paramUploads;
-        }
+        // Keep the mapped constants current even if a later shadow request
+        // invalidates reuse. This is just 272 bytes, not a GPU dispatch.
+        std::memcpy(paramMaps[frameSlot], &p, sizeof(p));
+        gpu->Dev().flush(paramBuffers[frameSlot], 0, sizeof(p));
         depthW = in.depthWidth;
         depthH = in.depthHeight;
 
-        stats.records = RecordCount();
+        stats.records = highWater;
         stats.liveChunks = static_cast<uint32_t>(entries.size());
         stats.recordCapacity = recordCapacity;
         stats.buckets = bucketCount;
         stats.commandCapacity = commandCapacity;
         stats.occlusion = occluding;
-        prepared = RecordCount() > 0 && bucketCount > 0;
+        prepared = highWater > 0 && bucketCount > 0;
         return prepared;
     }
 
@@ -922,7 +939,7 @@ namespace perlin::gpu {
         // the current indirect consumers. Never duplicate visibility history.
         const std::array resources{recordBuffer, bucketBuffer, caveBuffer, visibility,
             commandsEarly, commandsLate, counts, hiz, paramBuffers[frameSlot], chunkTable, commandsShadow};
-        auto* list = gpu->AcquireTerrainCompute(resources, RecordCount());
+        auto* list = gpu->AcquireTerrainCompute(resources, highWater);
         if (!list) return false;
         RecordEarly(*list);
         return gpu->SubmitTerrainCompute(*list);
@@ -931,11 +948,12 @@ namespace perlin::gpu {
     void GpuTerrain::RecordEarly(conduit::command_list& list) {
         if (!prepared)
             return;
-        const bool reuseCamera = cacheValid && !occluding && currentCull == cachedCull;
-        reusedEarly = reuseCamera;
-        if (reuseCamera && !shadowPending) return;
+        if (cacheValid && !occluding && !shadowPending && currentCull == cachedCull) {
+            reusedEarly = true;
+            return;
+        }
         cacheValid = false;
-        earlyRecorded = !reuseCamera;
+        earlyRecorded = true;
         list.begin_debug_label("terrain cull", 0xFF40C040u);
         const conduit::buffer_barrier toClear[] = {
             {counts, conduit::state::indirect_argument, conduit::state::copy_dst},
@@ -944,65 +962,37 @@ namespace perlin::gpu {
             {commandsShadow, conduit::state::indirect_argument, conduit::state::shader_write},
         };
         list.barrier({}, toClear);
-        // Shadow draws own only counter plane 2. Preserve the camera's
-        // early/late/near commands and counts when its inputs are unchanged.
-        const uint64_t counterPlaneBytes = uint64_t{bucketCount} * 4;
-        if (reuseCamera) list.fill_buffer(counts, 2 * counterPlaneBytes, counterPlaneBytes, 0);
-        else {
-            // Always clear the camera's early counters. Only extend through
-            // the last stream this frame may consume; a single contiguous
-            // fill avoids extra backend copy commands.
-            const uint32_t planes = nearFirst ? 4u : shadowPending ? 3u : occluding ? 2u : 1u;
-            list.fill_buffer(counts, 0, planes * counterPlaneBytes, 0);
-        }
+        list.fill_buffer(counts, 0, uint64_t{bucketCount} * 4 * 4, 0);
         const conduit::buffer_barrier toWrite[] = {
             {counts, conduit::state::copy_dst, conduit::state::shader_write},
         };
         list.barrier({}, toWrite);
-        if (!reuseCamera) {
-            list.uav_barrier(visibility);
-            CullPush push{groupedCull ? (occluding ? 5u : 4u) : (occluding ? 1u : 0u),
-                          bucketCount, 0u, chunkRows};
-            push.pad0 = commandCapacity;
-            if (graphPipeline && chunkRows) {
-                struct {
-                    uint32_t grid, chunkCount;
-                } entry{(chunkRows + 63) / 64, chunkRows};
-                list.set_pipeline(graphPipeline);
-                list.set_bind_group(0, groups[frameSlot]);
-                list.push_constants(&push, sizeof push);
-                list.dispatch_graph(&entry, 1, sizeof entry);
-            } else {
-                list.set_pipeline(cullPipeline);
-                list.set_bind_group(0, groups[frameSlot]);
-                list.push_constants(&push, sizeof push);
-                list.dispatch(groupedCull ? ChunkCullGroups(chunkRows) : (RecordCount() + 63) / 64, 1, 1);
-            }
+        list.uav_barrier(visibility);
+        CullPush push{occluding ? 1u : 0u, bucketCount, 0u, chunkRows};
+        push.pad0 = commandCapacity;
+        if (graphPipeline && chunkRows) {
+            struct {
+                uint32_t grid, chunkCount;
+            } entry{(chunkRows + 63) / 64, chunkRows};
+            list.set_pipeline(graphPipeline);
+            list.set_bind_group(0, groups[frameSlot]);
+            list.push_constants(&push, sizeof push);
+            list.dispatch_graph(&entry, 1, sizeof entry);
+        } else {
+            list.set_pipeline(cullPipeline);
+            list.set_bind_group(0, groups[frameSlot]);
+            list.push_constants(&push, sizeof push);
+            list.dispatch((highWater + 63) / 64, 1, 1);
         }
         if (shadowPending && shadowEnd > shadowFirst) {
             CullPush shadowPush{3u, bucketCount, 0u, chunkRows};
             shadowPush.sliceFirst = shadowFirst;
             shadowPush.sliceEnd = shadowEnd;
             std::memcpy(shadowPush.planes, shadowPlanes, sizeof(shadowPlanes));
-            uint32_t dispatchGroups = (shadowEnd - shadowFirst + 63) / 64;
-            if (groupedCull) {
-                const auto range = TerrainShadowRows(std::span<const ChunkRow>(chunkRowsMirror), shadowFirst, shadowEnd);
-                // Only pay a grouped barrier when a reasonably populated
-                // slice can benefit. The original slice limits still apply.
-                const uint32_t rows = range.end - range.first;
-                if (rows >= 8 && ChunkCullGroups(rows) <= 65535 &&
-                    uint64_t{shadowEnd - shadowFirst} >= uint64_t{rows} * 4) {
-                    shadowPush.mode = 7u;
-                    shadowPush.pad1 = range.first;
-                    shadowPush.chunkCount = range.end;
-                    dispatchGroups = ChunkCullGroups(rows);
-                    stats.groupedShadowRows = rows;
-                }
-            }
             list.set_pipeline(cullPipeline);
             list.set_bind_group(0, groups[frameSlot]);
             list.push_constants(&shadowPush, sizeof shadowPush);
-            list.dispatch(dispatchGroups, 1, 1);
+            list.dispatch((shadowEnd - shadowFirst + 63) / 64, 1, 1);
         }
         const conduit::buffer_barrier toDraw[] = {
             {counts, conduit::state::shader_write, conduit::state::indirect_argument},
@@ -1016,9 +1006,9 @@ namespace perlin::gpu {
 
     void GpuTerrain::CommitFrame() {
         // Called only after the final graphics submission. Indirect buffers
-        // stay in indirect_argument state. Shadow culling uses a separate
-        // counter plane and cannot invalidate the camera draw stream.
-        cacheValid = prepared && !occluding && (earlyRecorded || reusedEarly);
+        // stay in indirect_argument state and subsequent graphics submissions
+        // are ordered. Shadow/HiZ passes may mutate the same buffers.
+        cacheValid = prepared && !occluding && !shadowPending && (earlyRecorded || reusedEarly);
         if (cacheValid) cachedCull = currentCull;
     }
 
@@ -1048,10 +1038,10 @@ namespace perlin::gpu {
                     const uint32_t dw = std::max(1u, (sw + 1) / 2), dh = std::max(1u, (sh + 1) / 2);
                     const uint32_t batch = std::min(4u, hizLevels - level);
                     HizPush push{sw, sh, dw, dh, level ? hizOffsets[level - 1] : 0u,
-                                 level == 0 ? 1u : 0u, batch, hizPacked ? 1u : 0u, {}};
+                                 level == 0 ? 1u : 0u, batch, 0, {}};
                     std::copy_n(hizOffsets.data() + level, batch, push.dstOffsets);
                     list.push_constants(&push, sizeof push);
-                    list.dispatch(hizPacked ? (dw + 15) / 16 : (dw + 7) / 8, (dh + 7) / 8, 1);
+                    list.dispatch((dw + 7) / 8, (dh + 7) / 8, 1);
                     ++stats.hizDispatches;
                     list.uav_barrier(hiz);
                     sw = ((sw - 1) >> batch) + 1;
@@ -1074,12 +1064,9 @@ namespace perlin::gpu {
         list.uav_barrier(visibility);
         list.set_pipeline(cullPipeline);
         list.set_bind_group(0, groups[frameSlot]);
-        CullPush push{groupedCull ? 6u : 2u, bucketCount, built ? 1u : 0u, chunkRows};
-        // Work graphs do not mark all rejected records. Keep their original
-        // late coarse test; the regular dispatch reuses its early classification.
-        push.pad1 = (!graphPipeline || !chunkRows) ? 1u : 0u;
+        const CullPush push{2u, bucketCount, built ? 1u : 0u, chunkRows};
         list.push_constants(&push, sizeof push);
-        list.dispatch(groupedCull ? ChunkCullGroups(chunkRows) : (RecordCount() + 63) / 64, 1, 1);
+        list.dispatch((highWater + 63) / 64, 1, 1);
         const conduit::buffer_barrier toDraw[] = {
             {counts, conduit::state::shader_write, conduit::state::indirect_argument},
             {commandsLate, conduit::state::shader_write, conduit::state::indirect_argument},
@@ -1094,13 +1081,8 @@ namespace perlin::gpu {
         if (!prepared || !slices)
             return;
         std::memcpy(shadowPlanes, planes, sizeof(shadowPlanes));
-        // Freeze slice boundaries for the current build. Streaming may grow
-        // or trim the record tail, but must not skip still-live indices when
-        // the next slice starts. Include appended records in the final slice.
-        if (slice == 0) shadowPartitionCount = RecordCount();
-        shadowFirst = std::min(RecordCount(), static_cast<uint32_t>(uint64_t{shadowPartitionCount} * slice / slices));
-        shadowEnd = slice + 1 == slices ? RecordCount() :
-            std::min(RecordCount(), static_cast<uint32_t>(uint64_t{shadowPartitionCount} * (slice + 1) / slices));
+        shadowFirst = static_cast<uint32_t>(uint64_t{highWater} * slice / slices);
+        shadowEnd = static_cast<uint32_t>(uint64_t{highWater} * (slice + 1) / slices);
         shadowPending = true;
     }
 
@@ -1146,17 +1128,27 @@ namespace perlin::gpu {
 
     GpuTerrain::Reference GpuTerrain::RunReference(const FrameInput& in, bool faces) const {
         Reference out;
-        std::vector<uint32_t> bySlot(caveHigh, ~0u);
-        for (const auto& [key, e] : entries) {
-            if (key.lod || e.caveSlot >= bySlot.size())
-                continue;
-            const auto c = meshes->ChunkMap().find(key.key);
-            if (c != meshes->ChunkMap().end())
-                bySlot[e.caveSlot] = c->second.secVis;
+        std::vector<uint32_t> fallback;
+        std::span<const uint32_t> bySlot;
+        if (in.caveCulling) {
+            // Prepare has already synchronized these masks. The adaptive GPU
+            // work probe can use that same data instead of rebuilding it.
+            if (caveBuilt == meshes->CaveEpoch() && caveHigh <= caveBits.size()) {
+                bySlot = std::span<const uint32_t>(caveBits).first(caveHigh);
+            } else {
+                // Standalone/debug callers may query before Prepare.
+                fallback.assign(caveHigh, ~0u);
+                for (const auto& [key, e] : entries) {
+                    if (key.lod || e.caveSlot >= fallback.size()) continue;
+                    const auto c = meshes->ChunkMap().find(key.key);
+                    if (c != meshes->ChunkMap().end()) fallback[e.caveSlot] = c->second.secVis;
+                }
+                bySlot = fallback;
+            }
         }
         const int camX = static_cast<int>(std::floor(in.camera[0] / 16.0f));
         const int camZ = static_cast<int>(std::floor(in.camera[2] / 16.0f));
-        for (uint32_t i = 0; i < RecordCount(); i++) {
+        for (uint32_t i = 0; i < highWater; i++) {
             const Record& r = mirror[i];
             if (r.bucket == ~0u)
                 continue;
@@ -1164,9 +1156,9 @@ namespace perlin::gpu {
                 if (!InJavaViewDistance(camX, camZ, r.chunkX, r.chunkZ, in.cullRadius))
                     continue;
             }
-            if (in.caveCulling && r.caveSlot < bySlot.size() && r.CaveBit() < 32 && !(bySlot[r.caveSlot] & (1u << r.CaveBit())))
+            if (in.caveCulling && r.caveSlot < bySlot.size() && r.caveBit < 32 && !(bySlot[r.caveSlot] & (1u << r.caveBit)))
                 continue;
-            if (in.frustum.Test(r.minX, r.minY, r.minZ, r.maxX, r.maxY, r.maxZ) == Frustum::Result::Outside)
+            if (!in.frustum.Visible(r.minX, r.minY, r.minZ, r.maxX, r.maxY, r.maxZ))
                 continue;
             uint32_t first[4], count[4];
             const uint32_t mask = faces ? VisibleFaces(r, in.camera, kFaceMargin) : 0x7Fu;

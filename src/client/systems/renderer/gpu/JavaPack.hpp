@@ -236,6 +236,9 @@ namespace perlin::gpu {
             int frameStamp = -1;
             jshader::PackDrawState lastDraw;
             bool haveDraw = false;
+            uint64_t uniformFrame = 0;
+            uint32_t uniformChunk = 0, uniformOffset = 0;
+            bool uniformReady = false;
             bool anyPerDraw = false;
             bool valid = false;
             float alphaRef = 0.0f;
@@ -529,10 +532,12 @@ namespace perlin::gpu {
         bool resolvingWaterShadow = false;
 
         struct Feedback {
-            conduit::texture_handle tex;
+            conduit::texture_handle tex, source;
             uint64_t serial = 0;
+            uint32_t width = 0, height = 0;
+            conduit::format format = conduit::format::unknown;
         };
-        std::unordered_map<uint32_t, Feedback> feedback;
+        std::vector<Feedback> feedback;
         uint64_t passSerial = 1;
         conduit::texture_handle FeedbackCopy(conduit::command_list& list, conduit::texture_handle src);
         mutable std::mutex progressMutex;

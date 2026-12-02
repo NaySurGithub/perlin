@@ -17,11 +17,11 @@ struct VsOut
     [[vk::location(0)]] vec4 v_color0 : TEXCOORD0;
     [[vk::location(1)]] vec2 v_texcoord0 : TEXCOORD1;
     [[vk::location(2)]] vec2 v_fog : TEXCOORD2;
-    [[vk::location(3)]] nointerpolation float v_layer : TEXCOORD3;
+    [[vk::location(3)]] float v_layer : TEXCOORD3;
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;
-    [[vk::location(7)]] nointerpolation float v_foliage : TEXCOORD7;
+    [[vk::location(7)]] float v_foliage : TEXCOORD7;
     [[vk::location(8)]] vec4 v_haze : TEXCOORD8;
 };
 struct FsIn
@@ -30,11 +30,11 @@ struct FsIn
     [[vk::location(0)]] vec4 v_color0 : TEXCOORD0;
     [[vk::location(1)]] vec2 v_texcoord0 : TEXCOORD1;
     [[vk::location(2)]] vec2 v_fog : TEXCOORD2;
-    [[vk::location(3)]] nointerpolation float v_layer : TEXCOORD3;
+    [[vk::location(3)]] float v_layer : TEXCOORD3;
     [[vk::location(4)]] float v_visibility : TEXCOORD4;
     [[vk::location(5)]] vec3 v_rel : TEXCOORD5;
     [[vk::location(6)]] vec2 v_light : TEXCOORD6;
-    [[vk::location(7)]] nointerpolation float v_foliage : TEXCOORD7;
+    [[vk::location(7)]] float v_foliage : TEXCOORD7;
     [[vk::location(8)]] vec4 v_haze : TEXCOORD8;
 };
 
@@ -103,27 +103,12 @@ static vec4 v_haze;
 void stageMain()
 {
     vec4 tex = sampleBlock(v_texcoord0, v_layer);
-    vec3 faceCross = cross(dFdx(v_rel), dFdy(v_rel));
-    float alpha = tex.a * v_color0.a;
-    // Fully fogged fragments still sample alpha and preserve cutout discard,
-    // but do not need terrain lighting, clouds, or shadow-map filtering.
-    float fog = vvUnderwater() > 0.5 ? 0.0 : vvFogFactor(v_fog);
-    VV_BRANCH if (fog == 1.0)
-    {
-        gl_FragColor = vec4(vvFogColor(v_haze), alpha);
-        return;
-    }
-    VV_BRANCH if (v_visibility == 0.0)
-    {
-        gl_FragColor = vec4(vvFogWithFactor(vvFogColor(v_haze), v_fog, v_haze, fog), alpha);
-        return;
-    }
+    vec3 n = faceNormal(v_rel);
     float lava = isTile(v_layer, u_tiles.y);
     float leaves = step(0.5, v_foliage) * step(v_foliage, 1.5);
-    vec3 n = normalizeFace(faceCross);
-    vec4 color = vec4(vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, leaves, lava * 0.9, vvMainLight(), vvSkyAmbient()), alpha);
+    vec4 color = vec4(vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, leaves, lava * 0.9, vvMainLight(), vvSkyAmbient()), tex.a * v_color0.a);
     color = mix(vec4(vvFogColor(v_haze), color.a), color, v_visibility);
-    color.rgb = vvFogWithFactor(color.rgb, v_fog, v_haze, fog);
+    color.rgb = vvFog(color.rgb, v_fog, v_haze);
     gl_FragColor = color;
 }
 }

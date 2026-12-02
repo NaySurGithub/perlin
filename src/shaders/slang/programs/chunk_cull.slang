@@ -49,7 +49,7 @@ void csMain(uint3 id : SV_DispatchThreadID)
     if (i >= params.recordCount)
         return;
     SectionRecord r = records[i];
-    bool visible = r.count != 0 && (r.flags & 1u) == 0 && insideFrustum(r);
+    bool visible = r.count != 0 && (r.flags & 1u) == 0;
     if (visible && params.cullRadius > 0 && (r.flags & 2u) == 0)
     {
         int dx = r.chunkX - params.cameraChunkX;
@@ -61,6 +61,8 @@ void csMain(uint3 id : SV_DispatchThreadID)
         if (dx >= reach || dz >= reach || dx * dx + dz * dz >= reach * reach)
             visible = false;
     }
+    // Reject out-of-range records before evaluating all six frustum planes.
+    if (visible) visible = insideFrustum(r);
     uint at = i * 5;
     commands[at + 0] = visible ? r.count : 0u;
     commands[at + 1] = visible ? 1u : 0u;

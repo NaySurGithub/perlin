@@ -20,12 +20,19 @@ namespace perlin::ui::draw {
     }
 
     inline uint64_t GeometryHash(const Batch& batch) {
-        // FNV-1a fingerprint is only a lookup accelerator; equality is always
+        // Word fingerprint is only a lookup accelerator; equality is always
         // checked byte-for-byte before transferring GPU ownership.
         uint64_t hash = 14695981039346656037ull;
         auto bytes = [&](const void* data, size_t size) {
             const auto* p = static_cast<const unsigned char*>(data);
-            for (size_t i = 0; i < size; ++i) { hash ^= p[i]; hash *= 1099511628211ull; }
+            while (size >= 8) {
+                uint64_t word;
+                std::memcpy(&word, p, sizeof(word));
+                hash = (hash ^ word) * 1099511628211ull;
+                hash ^= hash >> 32;
+                p += 8; size -= 8;
+            }
+            while (size--) { hash ^= *p++; hash *= 1099511628211ull; }
         };
         const size_t counts[] = {batch.vertices.size(), batch.indices.size()};
         bytes(counts, sizeof(counts));

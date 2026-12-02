@@ -1332,6 +1332,7 @@ namespace perlin {
             size_t size() const { return set.size(); }
             Key front() const { return *set.begin(); }
             void pop() { set.erase(set.begin()); }
+            template<class Pred> void EraseIf(Pred&& pred) { std::erase_if(set, pred); }
 
         private:
             struct Less {
@@ -1364,7 +1365,7 @@ namespace perlin {
         std::map<std::tuple<int, int, int, int>, std::chrono::steady_clock::time_point> inflight;
         std::map<std::tuple<int, int, int, int>, int> retries;
         static constexpr int kMaxSubChunkRetries = 3;
-        void ForgetColumnRequests(int cx, int cz);
+        void ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard);
         void CompleteRequest(const std::tuple<int, int, int, int>& key, bool retry);
         void DropSlot(const std::tuple<int, int, int, int>& key, std::vector<std::pair<int, int>>& completed);
         void FinishColumns(const std::vector<std::pair<int, int>>& columns);

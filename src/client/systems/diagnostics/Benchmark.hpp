@@ -51,12 +51,6 @@ namespace perlin::bench {
         size_t gpuCullFrames = 0, occlusionFrames = 0, reusedCullFrames = 0, asyncCullFrames = 0, safeModeFrames = 0;
         size_t localIndexFrames = 0, lateSkyFrames = 0, bloomMaskedFrames = 0, hizDispatches = 0, nearFirstFrames = 0;
         uint64_t terrainVertexBytes = 0, terrainIndexBytes = 0, packedVertexBytes = 0;
-        uint64_t recordSlotsTotal = 0, liveRecordsTotal = 0;
-        size_t groupedCullFrames = 0, compactHizFrames = 0;
-        uint64_t hizBytes = 0, groupedShadowRows = 0, occlusionProbes = 0;
-        uint64_t halfPositionVertexBytes = 0, sharedLayerRecordsTotal = 0, terrainParamUploads = 0;
-        uint64_t translucentUploadBytes = 0, translucentFullBytes = 0;
-        uint64_t translucentSortScans = 0, translucentUploadCopies = 0;
         void Observe(int width, int height, float scale, int effective, int granted, size_t meshed,
                      size_t pending, bool focused, bool shaderReady);
     };

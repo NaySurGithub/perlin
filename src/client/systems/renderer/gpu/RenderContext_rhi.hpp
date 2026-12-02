@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/renderer/gpu/RecentSkinJobs.hpp"
 #include "client/systems/renderer/gpu/ShadowMath.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/gfx/SkyGeometry.hpp"
@@ -70,6 +71,8 @@ namespace perlin {
         JavaComposite6,
         JavaComposite7,
         JavaFinal,
+        ParticleInstances,
+        ParticleCutoutInstances,
         Count
     };
 
@@ -211,6 +214,7 @@ namespace perlin {
                               uint32_t indexCount) override;
         uint32_t UiCreateFrameMesh(const UiVertex* vertices, uint32_t vertexCount, const uint32_t* indices,
                                    uint32_t indexCount) override;
+        uint32_t UiCreateFrameQuadMesh(const UiVertex* vertices, uint32_t vertexCount) override;
         bool UiUpdateMesh(uint32_t mesh, const UiVertex* vertices, uint32_t vertexCount,
                           const uint32_t* indices, uint32_t indexCount) override;
         void UiDestroyMesh(uint32_t mesh) override;
@@ -220,6 +224,7 @@ namespace perlin {
         uint32_t UiCreateSkinnedFrameMesh(uint32_t skin, const SkinDraw& draw) override;
         uint32_t UiLiveMeshes() const override { return staticUiMeshes; }
         void UiSubmit(UiLayer layer, const UiDraw& draw) override;
+        bool UiSubmitParticleQuads(UiLayer, const UiDraw&, std::span<const ParticleQuadInstance>) override;
         void FramebufferSize(int& w, int& h) const override {
             w = width;
             h = height;
@@ -231,6 +236,7 @@ namespace perlin {
         void UnloadLevelResources() override;
         void DrawChunkMeshes(const Frustum& frustum, float camX, float camZ) override;
         void SetChunkCullRadius(int chunks) override { chunkCullRadius = chunks; }
+        void TrimChunkCaches() override;
         uint64_t MeshFormatEpoch() const override { return meshes.FormatEpoch(); }
         bool SectionReached(int sx, int sy, int sz) const override {
             return meshes.SectionReached(sx, sy, sz, caveCulling);
@@ -272,10 +278,13 @@ namespace perlin {
             uint64_t countOffset = 0;
             conduit::buffer_handle instances;
             uint64_t instanceOffset = 0;
+            uint32_t instanceCount = 1;
+            bool compactParticles = false;
             bool cullable = false;
             float bounds[4] = {};
         };
         void BatchUiDraws(View view, bool cull);
+        void CoalesceUiInstances(View view, bool preserveCull = false);
         void RecordUiCull(conduit::command_list& list);
         bool EnsureUiCull();
         struct UiCullEntry {
@@ -289,7 +298,7 @@ namespace perlin {
             conduit::pipeline_layout_handle layout;
             conduit::pipeline_handle pipeline;
             conduit::buffer_handle output;
-            uint32_t capacity = 0;
+            uint32_t capacity = 0, lowFrames = 0;
             std::vector<UiCullEntry> entries;
             bool failed = false;
         } uiCull;
@@ -303,8 +312,9 @@ namespace perlin {
         static_assert(sizeof(SkinParams) == 112);
         struct SkinJob {
             conduit::buffer_handle skin;
-            gpu::RingSlice bones;
+            gpu::RingSlice bones, indices;
             uint64_t bonesBytes = 0;
+            uint32_t boneCount = 0;
             SkinParams params{};
         };
         struct SkinGpu {
@@ -312,6 +322,7 @@ namespace perlin {
             uint32_t count = 0;
             uint32_t generation = 0;
             bool used = false;
+            gpu::RecentSkinJobs recent;
         };
         struct Skinning {
             conduit::shader_handle shader;
@@ -320,6 +331,7 @@ namespace perlin {
             conduit::pipeline_handle pipeline;
             conduit::buffer_handle out;
             uint64_t capacity = 0, used = 0, wanted = 0;
+            uint32_t lowFrames = 0;
             std::vector<SkinJob> jobs;
             std::vector<SkinGpu> skins;
             std::vector<uint32_t> freeSlots;
@@ -332,7 +344,7 @@ namespace perlin {
         void DestroySkinning();
         bool CountedIndirect() const;
         bool PushRuns(View view, const DrawCall& templ, conduit::buffer_handle vertexBuffer, conduit::buffer_handle indexBuffer,
-                      const std::vector<gpu::ChunkMeshStore::Run>& list, size_t begin, size_t end);
+                      std::span<const gpu::ChunkMeshStore::Run> list, size_t begin, size_t end);
         bool UseMultiDraw() const;
         void SavePipelineCache();
         uint64_t pipelineSaveCounter = 0;
@@ -480,8 +492,6 @@ namespace perlin {
             bool discardDepth = false;
             bool reuseDepth = false;
             bool overwrite = false;
-            // Known single-input built-in passes can avoid scanning unrelated attachments.
-            conduit::texture_handle sampledInput;
             uint32_t copyW = 0, copyH = 0;
         };
         std::vector<Stage> stages;
@@ -600,7 +610,9 @@ namespace perlin {
             glm::vec3 buildRight{1, 0, 0}, buildUp{0, 1, 0}, buildFwd{0, 0, 1};
             float buildCx = 0, buildCy = 0, buildCz = 0;
             std::vector<std::pair<int64_t, uint8_t>> buildList;
-            bool gpuCasters = false;
+            bool gpuCasters = false, stableInputs = false;
+            uint64_t buildAtlasRevision = 0, buildMeshEpoch = 0;
+            float buildWaterTile = 0, buildWaterFlowTile = 0;
             float casterPlanes[6][4] = {};
             size_t buildCursor = 0;
             int buildSlice = 0, buildSlices = 1;
@@ -698,7 +710,7 @@ namespace perlin {
         DrawState PassState(RenderLayer layer) const;
         conduit::cull_mode cullMode = conduit::cull_mode::back;
         conduit::front_face frontFace = conduit::front_face::clockwise;
-        std::vector<gpu::ChunkMeshStore::Run> runs;
+        std::vector<gpu::ChunkMeshStore::Run> runScratch;
         gpu::GpuTerrain terrain;
         bool gpuCullFrame = false;
         gpu::GpuChunkCull fixedCull;
@@ -812,7 +824,7 @@ namespace perlin {
             bool valid = false;
         };
         std::vector<UniformCache> uniformCache;
-        uint64_t uniformCacheFrame = 0;
+        UniformCache emptyUniform;
 
         conduit::texture_handle screenDepth;
         uint32_t screenDepthW = 0, screenDepthH = 0;
@@ -833,6 +845,7 @@ namespace perlin {
         uint32_t StoreUiTexture(TexRec&& rec);
         std::vector<uint8_t> tileFlagData;
         std::vector<uint8_t> atlasSource;
+        uint64_t atlasShadowRevision = 0;
         int atlasTiles = 0;
         Texture sunSource, moonSource, endSkySource, cloudSource, iconSource;
 

@@ -220,6 +220,7 @@ namespace perlin {
     }
 
     void RenderContext_rhi::FreeAtlas() {
+        ++atlasShadowRevision;
         for (int page = 0; page < kAtlasMaxPages; page++)
             FreeTexture(AtlasPage(page));
     }
@@ -279,6 +280,7 @@ namespace perlin {
             tiles > capacity)
             return false;
 
+        ++atlasShadowRevision;
         const int firstPage = first / atlasPageCap, lastPage = (tiles - 1) / atlasPageCap;
         for (int page = firstPage; page <= lastPage; page++) {
             const TexRec& rec = AtlasPage(page);
@@ -321,6 +323,7 @@ namespace perlin {
         const auto& mips = animatedTiles.Get(key, [&] { return BuildTileMips(tileSize, rgba, static_cast<size_t>(tileSize) * 4); });
         if (mips.empty() || mips[0].size() != tileBytes)
             return;
+        ++atlasShadowRevision;
         if (tile < atlasTiles)
             std::memcpy(atlasSource.data() + static_cast<size_t>(tile) * tileSize * tileSize * 4,
                         mips[0].data(), mips[0].size());
@@ -645,6 +648,13 @@ namespace perlin {
         atlasTiles = crosshairPx = 0;
     }
 
+    void RenderContext_rhi::TrimChunkCaches() {
+        if (!initialized) return;
+        meshes.RequestTrim();
+        terrain.RequestTrim();
+        fixedCull.RequestTrim();
+    }
+
     void RenderContext_rhi::ClearChunkMeshes() {
         if (initialized)
             meshes.Clear();
@@ -694,17 +704,17 @@ namespace perlin {
         const bool ordered = layer == RenderLayer::Translucent || layer == RenderLayer::TranslucentCull;
         const bool onGpu = gpuCullFrame && gpu::GpuTerrain::Handles(layer);
         const bool onFixed = fixedCullFrame && gpu::GpuChunkCull::Handles(layer);
+        std::span<const gpu::ChunkMeshStore::Run> runs;
         if (onFixed) {
-            runs.clear(); terrainDraws.clear();
+            terrainDraws.clear();
             if (late || fixedCull.Buckets(layer).empty()) return;
         } else if (onGpu) {
-            runs.clear();
             terrain.Draws(layer, late, terrainDraws);
         } else {
             terrainDraws.clear();
             if (late)
                 return;
-            meshes.CollectRuns(layer, ordered, runs);
+            runs = meshes.CollectRunsView(layer, ordered, runScratch);
         }
         if (javaActive && PERLIN_ENV("PERLIN_JAVA_DBG")) {
             static int m = 0;
@@ -749,15 +759,13 @@ namespace perlin {
             uni.Vec4("u_sceneInfo", 0.0f, 0.0f, 0.0f, 0.0f);
         }
 
-        DrawCall templates[3];
-        bool attempted[3] = {}, valid[3] = {};
+        DrawCall templates[2];
+        bool attempted[2] = {}, valid[2] = {};
         const auto templateFor = [&](uint32_t page) -> DrawCall* {
-            const uint32_t stride = meshes.VertexStride(page);
-            const unsigned packed = stride == gpu::kHalfPositionUvVertexBytes ? 2u :
-                                    stride == gpu::kHalfUvVertexBytes ? 1u : 0u;
+            const unsigned packed = meshes.VertexStride(page) == gpu::kHalfUvVertexBytes ? 1u : 0u;
             if (!attempted[packed]) {
                 attempted[packed] = true;
-                state.layout = gpu::TerrainLayoutForStride(stride);
+                state.layout = packed ? gpu::VertexLayout::TerrainCompactHalfUv : terrainLayout;
                 valid[packed] = Prepare(view, state, templates[packed]);
             }
             return valid[packed] ? &templates[packed] : nullptr;
@@ -979,8 +987,6 @@ namespace perlin {
             in.occlusion = features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
             in.adaptiveOcclusion = (gpu.Caps().features.unified_memory ||
                 gpu.Caps().adapter.type == conduit::adapter_type::integrated) && !PERLIN_ENV("PERLIN_OCCLUSION");
-            in.compactOcclusion = gpu.Caps().features.unified_memory ||
-                gpu.Caps().adapter.type == conduit::adapter_type::integrated;
             in.faceCull = features.On(gpu::GpuFeatures::FaceCull);
             in.depthWidth = dw;
             in.depthHeight = dh;
