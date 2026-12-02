@@ -935,8 +935,10 @@ namespace perlin::gpu {
         if (offscreen) {
             if (!desired.Valid())
                 return false;
-            if (w == targetWidth && h == targetHeight)
+            if (w == targetWidth && h == targetHeight) {
+                surfaceResize.Complete(desired, true);
                 return true;
+            }
             device->wait_idle();
             texture_desc td;
             td.format = targetFormat;
@@ -945,12 +947,15 @@ namespace perlin::gpu {
             td.usage = texture_usage::color_target | texture_usage::copy_src | texture_usage::sampled;
             td.name = "offscreen target";
             const texture_handle next = device->create_texture(td);
-            if (!next)
+            if (!next) {
+                surfaceResize.Complete(desired, false);
                 return false;
+            }
             DestroyTexture(offscreen);
             offscreen = next;
             targetWidth = w;
             targetHeight = h;
+            surfaceResize.Complete(desired, true);
             return true;
         }
         const bool vulkan = settings.api == api::vulkan;

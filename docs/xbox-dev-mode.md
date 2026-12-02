@@ -2,7 +2,7 @@
 
 ## Status
 
-The `uwp` GitHub Actions workflow now attempts to build the actual Perlin game
+The `uwp` job in the Build GitHub Actions workflow attempts to build the actual Perlin game
 as a native x64 WindowsStore AppContainer executable and package it as a signed
 AppX. The old standalone probe is removed. This is an initial full-game port
 implementation, not a verified playable release: it has not been compiled on
@@ -12,7 +12,7 @@ and renderer configuration.
 
 ## Build and sign
 
-Push to main or manually run Actions > uwp. The optional `conduit_ref` input
+Push to main, open a pull request, or manually run Actions > Build. The optional `conduit_ref` input
 selects the Conduit source revision; the exact resolved revision is recorded in
 build-info.txt. Commit the companion Conduit source to its own repository before
 committing Perlin. Conduit owns the native WindowsStore backend, including
@@ -24,8 +24,9 @@ time with an explicit message. Once a known-good revision is verified, pin it.
 
 The workflow builds the normal `Perlin` target, stages its runtime DLLs, checks
 that Perlin.exe is x64 and AppContainer-linked, then packs and signs it. Download
-`Perlin-xbox-x64` from a successful run; it should contain Perlin-xbox-x64.appx,
-the Microsoft-signed x64 UWP VCLibs framework, PerlinXboxDev.cer, and build-info.txt.
+`Perlin-xbox-x64.zip` from the `uwp` job or the successful nightly/tag release;
+it should contain Perlin-xbox-x64.appx, the Microsoft-signed x64 UWP VCLibs
+framework, PerlinXboxDev.cer, and build-info.txt.
 A successful package build is not proof of console runtime compatibility.
 
 Local build requires Windows, Visual Studio C++ x64 and UWP tools, Windows SDK
@@ -44,7 +45,8 @@ run `Sign-Uwp.ps1` separately before deployment. CI normally creates an ephemera
 self-signed development certificate. For consistent package trust on updates,
 configure repository secrets `PERLIN_UWP_PFX_BASE64` and
 `PERLIN_UWP_PFX_PASSWORD` for a persistent, private code-signing certificate with
-subject `CN=PerlinXboxDev`. These secrets are passed only to the signing step.
+subject `CN=PerlinXboxDev`. These secrets are passed only to the non-pull-request
+signing step. Pull request builds use an ephemeral development certificate.
 Never distribute the PFX or private key. Increment the package version for each
 update; the workflow derives versions from the run number and attempt.
 
@@ -79,7 +81,7 @@ uses Windows DataProtectionProvider; do not copy desktop DPAPI blobs onto Xbox.
   entry code reuse Perlin's existing input system.
 - D3D12 device and CoreWindow swap-chain creation, shader model and resource
   binding compatibility, stock terrain/entity/UI rendering, Java shader packs,
-  and GPU memory budget behavior. Conduit now has its own `uwp` compile workflow;
+  and GPU memory budget behavior. Conduit has a `uwp` compile job in its existing CI workflow;
   successful compilation still does not guarantee console device compatibility.
 - Audio output, authentication (including device/browser flow), TLS, UDP, RakNet,
   ICE/NetherNet, joining multiplayer servers, storage and world saves, mods and

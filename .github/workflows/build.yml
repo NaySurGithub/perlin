@@ -6,6 +6,11 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
+    inputs:
+      conduit_ref:
+        description: Conduit branch, tag, or commit with native WindowsStore support (UWP only)
+        required: false
+        default: main
 
 permissions:
   contents: read
@@ -1009,6 +1014,56 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  uwp:
+    name: uwp
+    runs-on: windows-2025
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check native UWP dependency and packaging contract
+        run: python tests/uwp_packaging_selftest.py
+      - name: Build and validate actual Perlin x64 AppX
+        shell: powershell
+        env:
+          CONDUIT_REF: ${{ inputs.conduit_ref || 'main' }}
+        run: |
+          $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $sdk = Get-ChildItem $kits -Directory | Where-Object { $_.Name -match '^10\.0\.\d+\.0$' -and (Test-Path (Join-Path $_.FullName 'x64\makeappx.exe')) } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (!$sdk) { throw 'No Windows SDK with MakeAppx is installed.' }
+          $n = [long]$env:GITHUB_RUN_NUMBER
+          $attempt = [long]$env:GITHUB_RUN_ATTEMPT
+          $version = "1.$([math]::Floor($n / 65536)).$($n % 65536).$attempt"
+          .\packaging\xbox\Build-Uwp.ps1 -SdkVersion $sdk.Name -PackageVersion $version -ConduitRef $env:CONDUIT_REF -Unsigned
+          "PERLIN_UWP_SDK=$($sdk.Name)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Sign Xbox sideload package
+        if: github.event_name != 'pull_request'
+        shell: powershell
+        env:
+          PERLIN_UWP_PFX_BASE64: ${{ secrets.PERLIN_UWP_PFX_BASE64 }}
+          PERLIN_UWP_PFX_PASSWORD: ${{ secrets.PERLIN_UWP_PFX_PASSWORD }}
+        run: .\packaging\xbox\Sign-Uwp.ps1 -SdkVersion $env:PERLIN_UWP_SDK
+      - name: Sign pull request package with development certificate
+        if: github.event_name == 'pull_request'
+        shell: powershell
+        run: .\packaging\xbox\Sign-Uwp.ps1 -SdkVersion $env:PERLIN_UWP_SDK
+      - name: Bundle Xbox sideload files
+        shell: powershell
+        run: |
+          $files = @('Perlin-xbox-x64.appx', 'Microsoft.VCLibs.x64.14.00.appx', 'PerlinXboxDev.cer', 'build-info.txt') | ForEach-Object {
+            $file = Join-Path 'dist/uwp' $_
+            if (!(Test-Path -LiteralPath $file -PathType Leaf)) { throw "Missing Xbox artifact: $file" }
+            $file
+          }
+          Compress-Archive -LiteralPath $files -DestinationPath 'dist/Perlin-xbox-x64.zip' -Force
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/Perlin-xbox-x64.zip
+          archive: false
+          if-no-files-found: error
+
   pages:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_PAGES == 'true'
     needs: web
@@ -1032,7 +1087,7 @@ jobs:
 
   release:
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
-    needs: [native, windows-arm64, freebsd, flatpak, web, android, ios]
+    needs: [native, windows-arm64, freebsd, flatpak, web, android, ios, uwp]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -25,10 +25,17 @@ assert (root / 'packaging/xbox/Assets/StoreLogo.png').is_file()
 assert 'runFullTrust' not in ET.tostring(manifest, encoding='unicode')
 assert not (root / 'packaging/xbox/Probe.cpp').exists()
 assert not (root / '.github/workflows/xbox-probe.yml').exists()
-workflow = (root / '.github/workflows/uwp.yml').read_text()
-assert workflow.startswith('name: uwp\n')
-assert 'Build-Uwp.ps1' in workflow and 'Sign-Uwp.ps1' in workflow
-assert 'PERLIN_UWP_PFX_BASE64' not in workflow.split('name: Sign Xbox sideload package')[0]
+assert not (root / '.github/workflows/uwp.yml').exists()
+workflow = (root / '.github/workflows/build.yml').read_text()
+assert workflow.startswith('name: Build\n')
+assert '\n  uwp:\n    name: uwp\n' in workflow
+uwp_job = workflow.split('\n  uwp:\n', 1)[1].split('\n  pages:\n', 1)[0]
+assert 'Build-Uwp.ps1' in uwp_job and 'Sign-Uwp.ps1' in uwp_job
+assert 'PERLIN_UWP_PFX_BASE64' not in uwp_job.split('name: Sign Xbox sideload package')[0]
+assert "if: github.event_name != 'pull_request'" in uwp_job
+assert 'Sign pull request package with development certificate' in uwp_job
+assert 'dist/Perlin-xbox-x64.zip' in uwp_job and 'archive: false' in uwp_job
+assert 'needs: [native, windows-arm64, freebsd, flatpak, web, android, ios, uwp]' in workflow
 assert 'perlin_uwp_stage' in (root / 'packaging/xbox/Build-Uwp.ps1').read_text()
 assert 'add_executable(Perlin WIN32 ${PERLIN_SOURCES}' in (root / 'CMakeLists.txt').read_text()
 assert not (root / 'tools/uwp/prepare_conduit.py').exists()

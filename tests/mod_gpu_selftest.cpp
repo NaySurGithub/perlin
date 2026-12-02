@@ -117,7 +117,7 @@ namespace {
         gpu.FlushRings();
         dev.submit(conduit::queue_type::graphics, list);
         gpu.PresentImage();
-        dev.end_frame();
+        gpu.EndFrame();
         mod.EndFrame();
     }
 
@@ -457,10 +457,26 @@ int main() {
     CheckValidator(gpu, "broken stream");
     CHECK(hub.ClearLayer(plugin, "broken") == HubStatus::Ok);
 
+    // PrepareSurface is the production frame-boundary resize API. Offscreen
+    // resizing must commit the new extent and preserve the target on no-op calls.
     hub.SetScreen(640, 360, 4);
+    CHECK(gpu.SurfaceReadyFor(640, 360));
+    const auto oldTarget = gpu.OffscreenTexture();
+    CHECK(!gpu.PrepareSurface(0, 450, true, false));
+    CHECK(gpu.OffscreenTexture() == oldTarget);
+    CHECK(gpu.TargetWidth() == 640 && gpu.TargetHeight() == 360);
+    CHECK(gpu.PrepareSurface(800, 450, true, false));
+    const auto resizedTarget = gpu.OffscreenTexture();
+    CHECK(resizedTarget && resizedTarget != oldTarget);
+    CHECK(gpu.SurfaceReadyFor(800, 450));
+    CHECK(!gpu.SurfaceReadyFor(640, 360));
+    const auto* resizedDesc = gpu.Dev().get_desc(resizedTarget);
+    CHECK(resizedDesc && resizedDesc->width == 800 && resizedDesc->height == 450);
     for (int i = 0; i < 2; i++) {
-        gpu.Resize(800, 450);
+        CHECK(gpu.PrepareSurface(800, 450, true, false));
+        CHECK(gpu.OffscreenTexture() == resizedTarget);
         RunFrame(gpu, mod);
+        CHECK(hub.Info().width == 800 && hub.Info().height == 450);
     }
     Drain("resize", plugin, true);
     CheckValidator(gpu, "resize");
