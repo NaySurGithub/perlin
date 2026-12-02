@@ -1,4 +1,5 @@
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
+#include "client/systems/sprites/Glint.hpp"
 
 #include "client/systems/gfx/MaterialDb.hpp"
 
@@ -7,6 +8,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <iostream>
@@ -582,7 +584,7 @@ namespace perlin {
             state.dstColor = state.dstAlpha = conduit::blend_factor::one;
             if (draw.depth) {
                 state.depthTest = true;
-                state.depthOp = conduit::compare_op::less_equal;
+                state.depthOp = ToRhi(draw.depthFunc);
             }
         } else if (draw.premultiplied) {
             state.blend = true;
@@ -642,9 +644,22 @@ namespace perlin {
         return ready;
     }
 
-    void RenderContext_rhi::UiSubmit(UiLayer layer, const UiDraw& draw) {
+    void RenderContext_rhi::UiSubmit(UiLayer layer, const UiDraw& input) {
         if (!initialized || !frameOpen)
             return;
+        std::optional<UiDraw> animatedGlint;
+        if (input.glintTexture) {
+            if (frame.glintStrength <= 0.0f)
+                return;
+            animatedGlint = input;
+            const auto millis = static_cast<uint64_t>(std::max(0.0, static_cast<double>(frame.timeSeconds)) *
+                                                      frame.glintSpeed * 1000.0);
+            const auto glint = ui::MakeGlintTransform(millis);
+            std::copy_n(glint.matrix, 4, animatedGlint->glintMatrix);
+            std::copy_n(glint.offset, 2, animatedGlint->glintOffset);
+            animatedGlint->glintStrength *= frame.glintStrength;
+        }
+        const UiDraw& draw = animatedGlint ? *animatedGlint : input;
         UiMeshGpu* found = LookupUiMesh(draw.mesh);
         if (!found)
             return;
@@ -759,7 +774,7 @@ namespace perlin {
             state.dstColor = state.dstAlpha = conduit::blend_factor::one;
             if (draw.depth) {
                 state.depthTest = true;
-                state.depthOp = conduit::compare_op::less_equal;
+                state.depthOp = ToRhi(draw.depthFunc);
             }
         } else if (draw.premultiplied) {
             state.blend = true;

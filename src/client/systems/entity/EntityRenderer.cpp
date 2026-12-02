@@ -15,6 +15,7 @@
 #include "client/systems/entity/JavaAnimation.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/sprites/ItemData.hpp"
+#include "client/systems/sprites/Glint.hpp"
 
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/text/FormatCodes.hpp"
@@ -391,11 +392,14 @@ namespace perlin::entity {
                     renderer->UiDestroyTexture(id);
             if (particleSheet)
                 renderer->UiDestroyTexture(particleSheet);
+            if (armorGlintTexture)
+                renderer->UiDestroyTexture(armorGlintTexture);
             for (uint32_t m : pendingMeshes)
                 renderer->UiDestroyMesh(m);
         }
         particleTiles.clear();
         particleSheet = 0;
+        armorGlintTexture = 0;
         particleSheetTried = false;
         textures.clear();
         skinTextures.clear();
@@ -1662,6 +1666,7 @@ namespace perlin::entity {
                 if (!shownBones || skin->vertices.empty())
                     continue;
                 Layer layer;
+                layer.glint = e.armorEnchanted[slot];
                 layer.texture = (item == "minecraft:elytra" && e.isPlayer && e.skin && e.skin->capeWidth > 0)
                                     ? std::string("#cape")
                                     : texture;
@@ -2036,6 +2041,17 @@ namespace perlin::entity {
             draw.shadowOnly = shadowOnlyPass;
             const UiLayer target = dollModel ? dollLayer : fpModel ? UiLayer::Hand : UiLayer::World;
             renderer->UiSubmit(target, draw);
+            if (layer.glint && !shadowOnlyPass) {
+                if (!armorGlintTexture)
+                    armorGlintTexture = ui::CreateGlintTexture(*renderer);
+                if (armorGlintTexture) {
+                    UiDraw overlay = draw;
+                    overlay.glintTexture = armorGlintTexture;
+                    overlay.depthWrite = false;
+                    overlay.depthFunc = DepthFunc::Equal;
+                    renderer->UiSubmit(target, overlay);
+                }
+            }
             if (eyesTexture && !shadowOnlyPass) {
                 UiDraw eyes = draw;
                 eyes.texture = eyesTexture;

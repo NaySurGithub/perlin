@@ -156,6 +156,7 @@ namespace perlin::worldview {
         self.mainHand = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name;
         for (int i = 0; i < 4; i++) {
             self.armor[i] = hudState.armorItems[i].name;
+            self.armorEnchanted[i] = hudState.armorItems[i].enchanted;
             self.armorColor[i] = hudState.armorItems[i].hasColor
                                      ? static_cast<int64_t>(static_cast<uint32_t>(hudState.armorItems[i].color) & 0xFFFFFFu)
                                      : -1;

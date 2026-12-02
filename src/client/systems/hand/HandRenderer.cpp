@@ -982,18 +982,12 @@ namespace perlin {
             if (glintTexture == 0)
                 glintTexture = ui::CreateGlintTexture(*renderer, &glintWidth);
             if (glintTexture != 0) {
-                const auto ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                          std::chrono::steady_clock::now().time_since_epoch())
-                                                          .count());
-                const ui::GlintTransform g = ui::MakeGlintTransform(ms);
                 draw.glintTexture = glintTexture;
                 static const float kGlintStrength =
                     PERLIN_ENV("PERLIN_GLINT_STRENGTH")
                         ? static_cast<float>(std::atof(PERLIN_ENV("PERLIN_GLINT_STRENGTH")))
                         : 1.0f;
                 draw.glintStrength = kGlintStrength;
-                std::copy(g.matrix, g.matrix + 4, draw.glintMatrix);
-                std::copy(g.offset, g.offset + 2, draw.glintOffset);
                 renderer->UiSubmit(layer, draw);
             }
         }

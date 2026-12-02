@@ -417,12 +417,6 @@ namespace perlin::ui {
                     draw.glintTexture = glintTexture;
                     if (draw.glintTexture == 0)
                         continue;
-                    const auto ms = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                                              std::chrono::steady_clock::now().time_since_epoch())
-                                                              .count());
-                    const GlintTransform g = MakeGlintTransform(ms);
-                    std::copy(g.matrix, g.matrix + 4, draw.glintMatrix);
-                    std::copy(g.offset, g.offset + 2, draw.glintOffset);
                 }
                 renderer->UiSubmit(b.layer, draw);
             }

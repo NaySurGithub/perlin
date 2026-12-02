@@ -190,6 +190,27 @@ namespace perlin::selftest {
             Check(rig.session.GetInventory().armor[0].damage == 88,
                   "enabling stack-request inventory enables authoritative armor updates");
         }
+        {
+            Rig rig;
+            rig.session.Entities().AddEntity(9, 90, "minecraft:zombie", {}, 0, 0, 0, 0, 1, 0, 0, 0);
+            proto::MobArmorEquipmentPacket packet;
+            packet.runtimeEntityId = 9;
+            packet.chestplate = ArmorItem(11, 102, 3);
+            auto& enchants = std::get<proto::ItemExtraDataWithoutBlockingTick>(
+                packet.chestplate.extra).nbt->nbt.bytes;
+            enchants.insert(enchants.end() - 1, {9, 4, 0, 'e', 'n', 'c', 'h', 10, 1, 0, 0, 0,
+                                               2, 2, 0, 'i', 'd', 0, 0,
+                                               2, 3, 0, 'l', 'v', 'l', 1, 0, 0});
+            Inject(rig.session, packet);
+            entity::Entity actor;
+            Check(rig.session.Entities().Find(9, actor) && actor.armorEnchanted[1] &&
+                      !actor.armorEnchanted[0],
+                  "only the enchanted armor layer has a glint");
+            packet.chestplate = ArmorItem(11, 103, 1);
+            Inject(rig.session, packet);
+            Check(rig.session.Entities().Find(9, actor) && !actor.armorEnchanted[1],
+                  "replacing an enchanted stack clears that armor slot's glint");
+        }
         if (failures == 0)
             std::puts("armor_packets_test: ok");
         return failures == 0 ? 0 : 1;

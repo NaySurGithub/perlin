@@ -226,6 +226,8 @@ namespace perlin::worldview {
         auto& params = f.params;
         params.motionBlur = options.frameGen != "off" ? 0.0f : options.motionBlur;
         params.bloom = options.bloom;
+        params.glintSpeed = options.glintSpeed;
+        params.glintStrength = options.glintStrength;
         params.shadowQuality = options.shadowQuality;
         params.shadowDistance = options.shadowDistance;
         params.shadowEntities = options.shadowEntities;
