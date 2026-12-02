@@ -88,6 +88,20 @@ int main(int argc, char** argv) {
     CHECK(pack.Load("textures/blocks/dirt.png", probe) && probe.width == 64);
     CHECK(pack.Load("Textures/Blocks/DIRT.png", probe));
     CHECK(!pack.Open((tmp / "packs").string(), "missing", error) && !error.empty());
+    {
+        mz_zip_archive zip{};
+        const std::string zipPath = (tmp / "packs/Sounds.mcpack").string();
+        constexpr uint8_t sample[] = {1, 2, 3};
+        CHECK(mz_zip_writer_init_file(&zip, zipPath.c_str(), 0));
+        CHECK(mz_zip_writer_add_mem(&zip, "Sounds Only/sounds/damage/hit1.ogg", sample, sizeof(sample),
+                                    MZ_DEFAULT_LEVEL));
+        CHECK(mz_zip_writer_finalize_archive(&zip));
+        CHECK(mz_zip_writer_end(&zip));
+        CHECK(pack.Open((tmp / "packs").string(), "Sounds.mcpack", error));
+        std::vector<uint8_t> bytes;
+        CHECK(pack.AssetRead(pack.Generation(), 0, "sounds/damage/hit1.ogg", bytes));
+        CHECK((bytes == std::vector<uint8_t>{1, 2, 3}));
+    }
     CHECK(pack.Open((tmp / "packs").string(), "Zipped.mcpack", error));
 
     BlockLibrary lib;

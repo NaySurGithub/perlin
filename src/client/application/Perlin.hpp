@@ -20,6 +20,7 @@
 #include "client/screen/OverlayScreen.hpp"
 #include "client/screen/ScreenHost.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
+#include "client/systems/resources/TexturePack.hpp"
 #include "client/screen/ScreenManager.hpp"
 #include "client/screen/screens/ScreenSupport.hpp"
 #include "client/systems/audio/Capture.hpp"
@@ -281,7 +282,17 @@ namespace perlin {
             },
             [] { return ui::UiAssets::Instance().VanillaRoot(); },
             [] { return ServerPacks::Instance().Directories(); },
-            [] { return std::rand(); }}};
+            [] { return std::rand(); },
+            [] {
+                auto& pack = TexturePack::Instance();
+                const uint64_t generation = pack.Generation();
+                return audio::SoundSystem::PackAssets{
+                    generation, static_cast<uint32_t>(pack.LayerCount()),
+                    [generation](uint32_t layer, const std::string& path, std::vector<uint8_t>& out) {
+                        constexpr size_t maxSoundBytes = 16u * 1024u * 1024u;
+                        return TexturePack::Instance().AssetRead(generation, layer, path, out, maxSoundBytes);
+                    }};
+            }}};
         interaction::Player interaction{interaction::Player::Deps{
             options, BlockPalette::Instance(), ServerBlocks::Instance(), input, inputManager, camera, player, hudState,
             entityRenderer, handRenderer, sounds, audioDirector, particles, levelRenderer, weather, rainLevel,
