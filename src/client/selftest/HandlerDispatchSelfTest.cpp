@@ -442,6 +442,7 @@ int HandlerDispatch() {
         packet.runtimeEntityId = 9;
         auto& tag = packet.metadata.emplace_back();
         tag.key = proto::MetadataDictionaryEntryKey::ScoreTag;
+        tag.type = proto::MetadataDictionaryEntryType::String;
         tag.value.emplace<4>().emplace<5>("13.5 ♥\n117ms 0 CPS");
         Inject(session, packet);
         entity::Entity actor;
