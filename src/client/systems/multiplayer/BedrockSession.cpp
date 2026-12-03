@@ -899,7 +899,7 @@ namespace perlin {
     }
 
     bool BedrockSession::Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool reliable) {
-        if (packetId > proto::PacketHeader::kIdMask)
+        if (packetId > wire::PacketHeader::kIdMask)
             return false;
         // Every caller binds the settings for these bytes. Keep that snapshot
         // through taps and logging even if a reconnect changes the session.
@@ -928,8 +928,9 @@ namespace perlin {
         txPackets++;
         txBytes += body.size();
         std::vector<uint8_t> content;
-        wire::WriteVarUint32(content, static_cast<uint32_t>(body.size() + wire::VarUint32Size(packetId)));
-        wire::WriteVarUint32(content, packetId);
+        const uint32_t header = wire::PacketHeader{.id = packetId}.Encode();
+        wire::WriteVarUint32(content, static_cast<uint32_t>(body.size() + wire::VarUint32Size(header)));
+        wire::WriteVarUint32(content, header);
         content.insert(content.end(), body.begin(), body.end());
 
         std::vector<uint8_t> batch;
@@ -1191,12 +1192,12 @@ namespace perlin {
         }
         wire::Reader r(data, size);
         for (;;) {
-            proto::FramedPacket packet;
-            const auto result = proto::ReadFramedPacket(r, packet);
-            if (result == proto::PacketReadResult::End)
+            wire::FramedPacket packet;
+            const auto result = wire::ReadFramedPacket(r, packet);
+            if (result == wire::PacketReadResult::End)
                 return;
-            if (result != proto::PacketReadResult::Packet) {
-                lastError = result == proto::PacketReadResult::TruncatedBatch
+            if (result != wire::PacketReadResult::Packet) {
+                lastError = result == wire::PacketReadResult::TruncatedBatch
                     ? "truncated batch" : "truncated packet header";
                 state = State::Failed;
                 return;

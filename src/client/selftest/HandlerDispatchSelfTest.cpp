@@ -4,11 +4,13 @@
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/ItemFixtures.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
+#include "network/PacketHeader.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <utility>
 
 namespace {
     int failures = 0;
@@ -22,6 +24,67 @@ namespace {
 
     template <class P> void Inject(perlin::BedrockSession& s, const P& packet) {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
+    }
+
+    class RoutingTestTransport final : public perlin::Transport {
+    public:
+        std::vector<uint8_t> incoming;
+        std::vector<uint8_t> outgoing;
+
+        void Disconnect() override { connected = false; }
+        bool IsConnected() const override { return connected; }
+        bool SendReliable(const std::vector<uint8_t>& data) override {
+            outgoing = data;
+            return true;
+        }
+        bool SendUnreliable(const std::vector<uint8_t>& data) override { return SendReliable(data); }
+        bool TryReceive(std::vector<uint8_t>& out) override {
+            out = std::exchange(incoming, {});
+            connected = !out.empty();
+            return connected;
+        }
+        std::string LastError() const override { return {}; }
+        const perlin::NetherNetServerInfo& Info() const override { return info; }
+
+    private:
+        bool connected = true;
+        perlin::NetherNetServerInfo info{.protocol = perlin::kBedrockProtocol, .version = perlin::kBedrockVersion};
+    };
+
+    void SubClientRouting() {
+        using namespace perlin;
+        size_t recorded = 0;
+        auto transport = std::make_unique<RoutingTestTransport>();
+        auto& wireTransport = *transport;
+        BedrockSession session;
+        session.SetInjectedTransport(std::move(transport));
+        session.SetRecordTap([&](int direction, uint32_t id, const auto& body) {
+            if (direction == 0 && id == proto::SetDifficultyPacket::kId) {
+                ++recorded;
+                Check(body == std::vector<uint8_t>{3}, "replay tap receives only the primary slot's packet");
+            }
+        });
+        static_assert(proto::SetDifficultyPacket::kId == 60 && proto::DisconnectPacket::kId == 5);
+        // Difficulty 1 to local slot 1, then difficulty 3 from remote slot 1 to local slot 0.
+        // A primary-slot disconnect ends the fixture's handshake.
+        wireTransport.incoming = {3, 0xbc, 0x08, 1, 3, 0xbc, 0x20, 3, 3, 5, 0, 1};
+        const bool joined = session.Connect("127.0.0.1", 19132);
+        const auto disconnect = session.GetDisconnectInfo();
+        Check(!joined && disconnect.happened && !disconnect.connectionLost,
+              "fixture ends on the primary-slot disconnect");
+        Check(session.World().difficulty == 3 && recorded == 1,
+              "the addressed player receives its packet after an ignored packet in the same batch");
+
+        if (wireTransport.outgoing.empty()) {
+            Check(false, "fixture sends a primary network settings request");
+            return;
+        }
+        wire::Reader sent(wireTransport.outgoing.data(), wireTransport.outgoing.size());
+        wire::FramedPacket packet;
+        Check(wire::ReadFramedPacket(sent, packet) == wire::PacketReadResult::Packet &&
+                  packet.header.id == proto::RequestNetworkSettingsPacket::kId &&
+                  packet.header.senderSubClientId == 0 && packet.header.targetSubClientId == 0,
+              "primary network settings request uses slot zero in both directions");
     }
 
     void AbilityLayers() {
@@ -350,6 +413,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    SubClientRouting();
     AbilityLayers();
     PlayerAttributeLifecycle();
     for (int protocol : {944, 2193, kBedrockProtocol}) {

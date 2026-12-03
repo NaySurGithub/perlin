@@ -6,7 +6,7 @@
 #include <algorithm>
 
 using namespace perlin;
-using proto::PacketReadResult;
+using wire::PacketReadResult;
 static int checks = 0, failures = 0;
 #define CHECK(x) do { ++checks; if (!(x)) { ++failures; std::fprintf(stderr,"FAIL line %d: %s\n", __LINE__, #x); } } while (false)
 
@@ -19,22 +19,23 @@ static void Append(std::vector<uint8_t>& out, uint32_t raw, std::span<const uint
 int main() {
     // Exhaustive combinations including multi-byte VarInt headers.
     for (uint32_t raw = 0; raw <= 0x3fff; ++raw) {
-        const auto header = proto::PacketHeader::Decode(raw);
+        const auto header = wire::PacketHeader::Decode(raw);
         CHECK(header.id == raw % 1024);
-        CHECK(header.senderSubClientId == (raw / 1024) % 4);
-        CHECK(header.targetSubClientId == (raw / 4096) % 4);
-        CHECK(header.ForPrimaryClient() == (raw < 1024));
+        CHECK(header.senderSubClientId == (raw / 4096) % 4);
+        CHECK(header.targetSubClientId == (raw / 1024) % 4);
+        CHECK(header.ForPrimaryClient() == ((raw / 1024) % 4 == 0));
+        CHECK(header.Encode() == raw);
         CHECK(header.reserved == 0);
         std::vector<uint8_t> bytes;
         const uint8_t payload[] = {0x80, 0, 0xff};
         Append(bytes, raw, payload);
         wire::Reader reader(bytes.data(), bytes.size());
-        proto::FramedPacket p;
-        CHECK(proto::ReadFramedPacket(reader, p) == PacketReadResult::Packet);
+        wire::FramedPacket p;
+        CHECK(wire::ReadFramedPacket(reader, p) == PacketReadResult::Packet);
         CHECK(p.header.id == header.id && p.header.senderSubClientId == header.senderSubClientId &&
               p.header.targetSubClientId == header.targetSubClientId);
         CHECK(p.body.size() == 3 && std::equal(p.body.begin(), p.body.end(), payload));
-        CHECK(proto::ReadFramedPacket(reader, p) == PacketReadResult::End);
+        CHECK(wire::ReadFramedPacket(reader, p) == PacketReadResult::End);
     }
     std::mt19937 rng(71283);
     for (int trial = 0; trial < 1000; ++trial) {
@@ -46,15 +47,15 @@ int main() {
             const uint32_t id = rng() % 1024, sender = rng() % 4, target = rng() % 4;
             std::vector<uint8_t> body(rng() % 280);
             for (auto& b : body) b = static_cast<uint8_t>(rng());
-            Append(bytes, id | (sender << 10) | (target << 12), body);
-            if (!sender && !target) expected.push_back({id, body});
+            Append(bytes, id | (target << 10) | (sender << 12), body);
+            if (!target) expected.push_back({id, body});
             else ++skipped;
         }
         wire::Reader reader(bytes.data(), bytes.size());
-        proto::FramedPacket p;
+        wire::FramedPacket p;
         size_t accepted = 0, ignored = 0;
         for (;;) {
-            auto result = proto::ReadFramedPacket(reader, p);
+            auto result = wire::ReadFramedPacket(reader, p);
             if (result == PacketReadResult::End) break;
             CHECK(result == PacketReadResult::Packet);
             if (result != PacketReadResult::Packet) break;
@@ -72,8 +73,8 @@ int main() {
     // be ignored; do not accidentally consume the next packet as part of its header.
     const auto testBad = [](std::vector<uint8_t> bytes, PacketReadResult want) {
         wire::Reader reader(bytes.data(), bytes.size());
-        proto::FramedPacket p;
-        CHECK(proto::ReadFramedPacket(reader, p) == want);
+        wire::FramedPacket p;
+        CHECK(wire::ReadFramedPacket(reader, p) == want);
     };
     testBad({0}, PacketReadResult::TruncatedHeader);
     testBad({1, 0x80, 1, 2}, PacketReadResult::TruncatedHeader);
@@ -81,9 +82,24 @@ int main() {
     testBad({0x80}, PacketReadResult::TruncatedBatch);
     testBad({5, 0xff, 0xff, 0xff, 0xff, 0xff}, PacketReadResult::TruncatedHeader);
     testBad({0xff, 0xff, 0xff, 0xff, 0xff}, PacketReadResult::TruncatedBatch);
+    // The slot-1 SubClientLogin goes to the server's slot 0. A PlayStatus
+    // reply goes in the opposite direction and must skip the primary player.
+    const uint8_t frames[] = {2, 0xde, 0x20, 2, 0x82, 0x08, 1, 0x02};
+    wire::Reader reader(frames, sizeof(frames));
+    wire::FramedPacket p;
+    CHECK(wire::ReadFramedPacket(reader, p) == PacketReadResult::Packet);
+    CHECK(p.header.id == 94 && p.header.senderSubClientId == 1 && p.header.targetSubClientId == 0);
+    CHECK(p.header.ForPrimaryClient());
+    CHECK(wire::ReadFramedPacket(reader, p) == PacketReadResult::Packet);
+    CHECK(p.header.id == 2 && p.header.senderSubClientId == 0 && p.header.targetSubClientId == 1);
+    CHECK(!p.header.ForPrimaryClient());
+    CHECK(wire::ReadFramedPacket(reader, p) == PacketReadResult::Packet);
+    CHECK(p.header.id == 2 && p.header.ForPrimaryClient());
+    CHECK(wire::ReadFramedPacket(reader, p) == PacketReadResult::End);
     // Reserved bits are retained for future interpretation, not confused with routing.
-    CHECK(proto::PacketHeader::Decode(0x80004000u).reserved == 0x80004000u);
-    CHECK(proto::PacketHeader::Decode(0x80004000u).ForPrimaryClient());
+    CHECK(wire::PacketHeader::Decode(0x80004000u).reserved == 0x80004000u);
+    CHECK(wire::PacketHeader::Decode(0x80004000u).ForPrimaryClient());
+    CHECK(wire::PacketHeader::Decode(0x80004000u).Encode() == 0x80004000u);
     std::printf("packet_header_selftest: %d checks, %d failures\n", checks, failures);
     return failures != 0;
 }
