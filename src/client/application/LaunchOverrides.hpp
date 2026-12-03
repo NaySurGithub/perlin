@@ -12,13 +12,4 @@ namespace perlin {
 
     LaunchEffects ApplyLaunchOverrides(Options& options, const LaunchArgs& args);
 
-    struct ServerText {
-        std::string text;
-        bool secure = false;
-    };
-
-    ServerText NormalizeServerText(std::string text, bool secure);
-
-    uint16_t DefaultPortFor(const std::string& text, bool secure, bool explicitTarget, uint16_t port);
-
 }

@@ -1,6 +1,8 @@
 #pragma once
 #include "network/ClientIdentity.hpp"
 #include "network/Transport.hpp"
+#include "util/ServerAddress.hpp"
+#include <algorithm>
 #include <atomic>
 #include <concurrentqueue.h>
 #include <cstdint>
@@ -35,14 +37,24 @@ namespace perlin {
         NetherNet(const NetherNet&) = delete;
         NetherNet& operator=(const NetherNet&) = delete;
 
-        static void SetSecureSignaling(bool secure);
         static void SetIceServers(const std::string& servers);
-        static bool SecureSignaling();
 
-        static bool Probe(const std::string& host, uint16_t port, NetherNetServerInfo& info,
-                          std::string& error, int timeoutSecs = 15);
+        static bool Probe(const std::string& host, SignalingRoute& route, NetherNetServerInfo& info,
+                          std::string& error, int timeoutSecs) {
+            if (ProbeAt(host, route, info, error, route.fallbackPort ? std::min(timeoutSecs, 3) : timeoutSecs))
+                return true;
+            if (!route.fallbackPort)
+                return false;
+            route.port = route.fallbackPort;
+            route.fallbackPort = 0;
+            return ProbeAt(host, route, info, error, timeoutSecs);
+        }
+        static bool ProbeLocal(const std::string& host, uint16_t port, NetherNetServerInfo& info,
+                               std::string& error, int timeoutSecs) {
+            return ProbeAt(host, {port, 0, false}, info, error, timeoutSecs);
+        }
 
-        bool Connect(const std::string& host, uint16_t port, const ClientIdentity& identity);
+        bool Connect(const std::string& host, SignalingRoute route, const ClientIdentity& identity, int probeTimeout);
         bool ConnectFriend(friendworld::Lease& lease, const ClientIdentity& identity);
         void Disconnect() override;
 
@@ -62,6 +74,8 @@ namespace perlin {
         const NetherNetServerInfo& Info() const override { return serverInfo; }
 
     private:
+        static bool ProbeAt(const std::string& host, SignalingRoute route, NetherNetServerInfo& info,
+                            std::string& error, int timeoutSecs);
         void OnReliableMessage(const uint8_t* data, size_t size);
         void OnUnreliableMessage(const uint8_t* data, size_t size);
 

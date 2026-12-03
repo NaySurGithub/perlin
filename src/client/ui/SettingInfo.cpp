@@ -112,9 +112,8 @@ namespace perlin::ui {
             {"Discord Friends Can Join", "perlin.options.discordJoin", "",
              "Let Discord friends join the server you are on from your profile.", 0},
             {"Connection", "perlin.options.transport", "",
-             "Network protocol for servers. Auto checks for NetherNet and falls back to RakNet. Applies on "
-             "the "
-             "next join.",
+             "NetherNet is the default. Auto can fall back to RakNet, which uses different connection "
+             "protections and may be unavailable in the current Bedrock client. Applies on the next join.",
              0},
             {"Ask On Version Mismatch", "perlin.options.versionMismatchAsk", "",
              "Ask before joining an older server as its version. Off joins as the server's version without "

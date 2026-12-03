@@ -184,16 +184,12 @@ namespace perlin::servers {
             }
             workers->Submit([this, address] {
                 ui::ServerEntry r;
-                std::string host, ad, error, text = address;
-                uint16_t port = 19132;
-                for (const char* scheme : {"https://", "http://"})
-                    if (text.starts_with(scheme))
-                        text.erase(0, std::char_traits<char>::length(scheme));
+                std::string ad, error;
+                auto target = ParseServerTarget(address);
                 const auto start = Clock::now();
-                const bool parsed = ParseServerAddress(text, host, port);
-                const bool ok = parsed && RakNet::Ping(host, port, ad, error, 2500);
+                const bool ok = target && RakNet::Ping(target->host, target->gamePort, ad, error, 2500);
                 NetherNetServerInfo info;
-                const bool nether = parsed && !ok && NetherNet::Probe(host, port, info, error, 3);
+                const bool nether = target && !ok && NetherNet::Probe(target->host, target->signaling, info, error, 3);
                 r.pingMs = static_cast<int>(
                     std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
                 r.status = ok || nether ? ui::ServerEntry::Status::Online : ui::ServerEntry::Status::Offline;
@@ -366,11 +362,11 @@ namespace perlin::servers {
                             std::string why;
                             if (discoveredIps.contains(hosts[i]))
                                 continue;
-                            if (!NetherNet::Probe(hosts[i], 19132, info, why, 1))
+                            if (!NetherNet::ProbeLocal(hosts[i], 19132, info, why, 1))
                                 continue;
                             ui::ServerEntry e;
                             e.kind = ui::ServerEntry::Kind::Lan;
-                            e.address = hosts[i] + ":19132";
+                            e.address = "http://" + hosts[i] + ":19132";
                             e.name = info.name.empty() ? "LAN Game" : info.name;
                             e.right = std::to_string(info.players) + "/" + std::to_string(info.maxPlayers);
                             e.motd = info.level;

@@ -143,8 +143,8 @@ namespace perlin {
         void StopServices();
         void Connect();
         void ResetLoadingForConnect();
-        bool ResolveConnectTarget(std::string& host, uint16_t& port);
-        void ConfigureSession();
+        bool ResolveConnectTarget(std::string& host, uint16_t& port, SignalingRoute& signaling);
+        void ConfigureSession(SignalingRoute signaling);
         void LoadSessionSkin();
         void AttachSessionAccount();
         void StartConnectWorker(const std::string& host, uint16_t port, uint64_t gen);

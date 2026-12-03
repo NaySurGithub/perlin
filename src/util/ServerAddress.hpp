@@ -3,11 +3,12 @@
 
 #include <charconv>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 
 namespace perlin {
-    inline bool ParseServerAddress(const std::string& raw, std::string& host, uint16_t& port) {
+    inline bool ParseServerAddress(std::string_view raw, std::string& host, uint16_t& port) {
         const std::string_view text = str::TrimView(raw);
         host = text;
         port = 19132;
@@ -37,5 +38,43 @@ namespace perlin {
             return false;
         port = static_cast<uint16_t>(value);
         return !host.empty();
+    }
+
+    struct SignalingRoute {
+        uint16_t port = 0;
+        uint16_t fallbackPort = 0;
+        bool https = true;
+    };
+
+    struct ServerTarget {
+        std::string host;
+        uint16_t gamePort = 0;
+        SignalingRoute signaling;
+    };
+
+    inline std::optional<ServerTarget> ParseServerTarget(std::string_view address, bool forceHttps = false) {
+        address = str::TrimView(address);
+        const bool explicitHttps = address.starts_with("https://");
+        const bool explicitHttp = address.starts_with("http://");
+        if (explicitHttps || explicitHttp)
+            address.remove_prefix(explicitHttps ? 8 : 7);
+        while (address.ends_with('/'))
+            address.remove_suffix(1);
+
+        ServerTarget target;
+        if (!ParseServerAddress(address, target.host, target.gamePort))
+            return std::nullopt;
+        const bool loopback = target.host == "localhost" || target.host == "127.0.0.1" || target.host == "::1";
+        const bool https = forceHttps || explicitHttps || (!explicitHttp && !loopback);
+        const auto colon = address.find(':');
+        const bool explicitPort = address.starts_with('[') ? !address.ends_with(']')
+                                : colon != std::string_view::npos && colon == address.rfind(':');
+        target.signaling = {target.gamePort, 0, https};
+        if (https && !explicitPort && (explicitHttps || forceHttps)) {
+            target.signaling.port = 443;
+        } else if (https && target.gamePort == 19132) {
+            target.signaling.fallbackPort = 443;
+        }
+        return target;
     }
 }

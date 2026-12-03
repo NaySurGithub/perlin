@@ -97,7 +97,7 @@ namespace perlin {
             std::string cape;
             bool slimArms = false;
             bool onlineLogin = false;
-            std::string transport = "auto";
+            std::string transport = "nethernet";
             HandSettings hand;
             int guiScale = 0;
             SoundSettings sound;
@@ -320,7 +320,7 @@ namespace perlin {
         o.slimArms = stored.slimArms;
         o.onlineLogin = stored.onlineLogin;
         o.transport =
-            stored.transport == "raknet" || stored.transport == "nethernet" ? stored.transport : "auto";
+            stored.transport == "raknet" || stored.transport == "auto" ? stored.transport : "nethernet";
         o.resourcePackDir = stored.resourcePackDir;
         o.bedrockSamplesDir = stored.bedrockSamplesDir;
         o.fancyGraphics = stored.graphics != "fast";

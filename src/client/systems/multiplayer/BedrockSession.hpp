@@ -1,4 +1,5 @@
 #pragma once
+#include "util/ServerAddress.hpp"
 #include "client/systems/multiplayer/TitleTextState.hpp"
 #include "network/FriendWorld.hpp"
 #include "client/systems/model/CommandInfo.hpp"
@@ -88,6 +89,7 @@ namespace perlin {
             playerName = name.empty() ? std::string("Perlin") : name;
         }
         void SetTransport(const std::string& mode) { transportMode = mode; }
+        void SetNetherNetSignaling(SignalingRoute route) { signalingRoute = route; }
         void FailConnect(std::string error) { lastError = std::move(error); state = State::Failed; }
         void SetLocalServerPrepare(std::function<bool(const xbox::Credentials&, std::string&)> prepare) {
             localServerPrepare = std::move(prepare);
@@ -1287,7 +1289,8 @@ namespace perlin {
         std::unique_ptr<Transport> net;
         std::unique_ptr<PacketCipher> cipher;
         std::mutex txMutex;
-        std::string transportMode = "auto";
+        std::string transportMode = "nethernet";
+        SignalingRoute signalingRoute;
         std::unique_ptr<ClientIdentity> identity;
         std::atomic<State> state{State::Disconnected};
         std::string lastError;

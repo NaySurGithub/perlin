@@ -1,4 +1,5 @@
 #include "client/application/LaunchOverrides.hpp"
+#include "util/ServerAddress.hpp"
 
 #include <cstdio>
 #include <random>
@@ -34,26 +35,6 @@ namespace {
             options.onlineLogin = true;
     }
 
-    void ReferenceConnect(const std::string& optionsServer, bool argsSecure, std::string& serverText,
-                          bool& secureSignaling) {
-        serverText = optionsServer;
-        secureSignaling = argsSecure;
-        if (serverText.starts_with("https://")) {
-            serverText.erase(0, 8);
-            secureSignaling = true;
-        } else if (serverText.starts_with("http://")) {
-            serverText.erase(0, 7);
-        }
-        while (!serverText.empty() && serverText.back() == '/')
-            serverText.pop_back();
-    }
-
-    uint16_t ReferencePort(const std::string& serverText, bool secureSignaling, bool friendLease, bool singleplayer,
-                           uint16_t port) {
-        if (!friendLease && !singleplayer && secureSignaling && serverText.rfind(':') == std::string::npos)
-            port = 443;
-        return port;
-    }
 }
 
 int main() {
@@ -81,23 +62,41 @@ int main() {
         CHECK(options.playerName == ref.playerName);
         CHECK(options.onlineLogin == ref.onlineLogin);
         CHECK(effects.signOut == ref.signedOut);
-
-        std::string text;
-        bool secure = false;
-        ReferenceConnect(options.server, args.secure, text, secure);
-        const perlin::ServerText got = perlin::NormalizeServerText(options.server, args.secure);
-        CHECK(got.text == text);
-        CHECK(got.secure == secure);
-
-        const bool lease = rng() & 1, single = rng() & 1;
-        const uint16_t port = static_cast<uint16_t>(rng());
-        CHECK(perlin::DefaultPortFor(text, secure, lease || single, port) ==
-              ReferencePort(text, secure, lease, single, port));
     }
-    CHECK(perlin::NormalizeServerText("https://a.b/", false).secure);
-    CHECK(perlin::DefaultPortFor("a.b", true, false, 19132) == 443);
-    CHECK(perlin::DefaultPortFor("a.b:1", true, false, 19132) == 19132);
-    CHECK(perlin::DefaultPortFor("a.b", true, true, 0) == 0);
+
+    struct TargetCase {
+        const char* text;
+        bool forceHttps;
+        const char* host;
+        uint16_t gamePort, signalingPort, fallbackPort;
+        bool https;
+    };
+    const TargetCase targets[] = {
+        {"swimgg.club", false, "swimgg.club", 19132, 19132, 443, true},
+        {" playmrg.net:19132 ", false, "playmrg.net", 19132, 19132, 443, true},
+        {"example.org:8443", false, "example.org", 8443, 8443, 0, true},
+        {"https://example.org/", false, "example.org", 19132, 443, 0, true},
+        {"https://example.org:8443/", false, "example.org", 8443, 8443, 0, true},
+        {"example.org", true, "example.org", 19132, 443, 0, true},
+        {"http://192.168.1.2:19132", false, "192.168.1.2", 19132, 19132, 0, false},
+        {"127.0.0.1:8000", false, "127.0.0.1", 8000, 8000, 0, false},
+        {"[::1]:8000", false, "::1", 8000, 8000, 0, false},
+        {"https://[::1]/", false, "::1", 19132, 443, 0, true},
+    };
+    for (const auto& test : targets) {
+        const auto target = perlin::ParseServerTarget(test.text, test.forceHttps);
+        CHECK(target.has_value());
+        if (!target)
+            continue;
+        CHECK(target->host == test.host);
+        CHECK(target->gamePort == test.gamePort);
+        CHECK(target->signaling.port == test.signalingPort);
+        CHECK(target->signaling.fallbackPort == test.fallbackPort);
+        CHECK(target->signaling.https == test.https);
+    }
+    CHECK(!perlin::ParseServerTarget("https://"));
+    CHECK(!perlin::ParseServerTarget("example.org:0"));
+    CHECK(perlin::Options{}.transport == "nethernet");
 
     if (failures) {
         std::fprintf(stderr, "launch_overrides_selftest FAILED (%d)\n", failures);

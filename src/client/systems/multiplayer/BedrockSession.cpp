@@ -783,11 +783,6 @@ namespace perlin {
             useRak = usedRak;
         } else if (injectedTransport) {
             useRak = false;
-        } else if (transportMode == "auto") {
-            NetherNetServerInfo probe;
-            std::string probeError;
-            useRak = !NetherNet::Probe(host, port, probe, probeError, 3);
-            Log("perlin", "transport: {}", (useRak ? "raknet (no NetherNet endpoint found)" : "nethernet"));
         }
         if (injectedTransport) {
             if (!finishAuth())
@@ -813,9 +808,15 @@ namespace perlin {
                     return false;
                 }
             }
+            SignalingRoute route = signalingRoute;
+            if (transfer || route.port == 0) {
+                route.port = port;
+                route.fallbackPort = 0;
+            }
+            const int probeTimeout = transportMode == "auto" ? 3 : 15;
             auto nether = std::make_unique<NetherNet>();
             if (friendLease ? nether->ConnectFriend(*friendLease, *identity)
-                            : nether->Connect(host, port, *identity)) {
+                            : nether->Connect(host, route, *identity, probeTimeout)) {
                 net = std::move(nether);
             } else if (!friendLease && transportMode == "auto") {
                 Log("perlin", "nethernet failed ({}), falling back to raknet", nether->LastError());

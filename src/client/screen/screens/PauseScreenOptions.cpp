@@ -641,7 +641,10 @@ namespace perlin::screen {
         }
         head(i18n::TrOr("perlin.options.header.network", "Network"));
         m.Choice(i18n::TrOr("perlin.options.transport", "Connection"), services.options.transport,
-                 {{"auto", "Auto"}, {"raknet", "RakNet"}, {"nethernet", "NetherNet"}});
+                 {{"nethernet", "NetherNet"}, {"auto", "Auto"}, {"raknet", "RakNet"}});
+        if (services.options.transport != "nethernet")
+            m.Header(i18n::TrOr("perlin.options.transport.raknetWarning",
+                                "RakNet may change connection security."));
         m.rows.push_back({i18n::TrOr("perlin.options.versionMismatchAsk", "Ask On Version Mismatch"),
                           OnOff(!services.options.versionMismatchNoAsk), -1.0f, [this](float, bool click) {
                               if (click) {

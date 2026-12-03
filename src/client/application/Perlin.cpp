@@ -9,6 +9,7 @@
 #include "util/Log.hpp"
 #include "util/Platform.hpp"
 #include "util/Resources.hpp"
+#include "util/ServerAddress.hpp"
 #include "util/ResourcePaths.hpp"
 #include "world/level/block/BlockPalette.hpp"
 
@@ -229,20 +230,7 @@ namespace perlin {
         view.ResetForConnect();
     }
 
-    bool Perlin::ResolveConnectTarget(std::string& host, uint16_t& port) {
-        ServerText target = NormalizeServerText(options.server, args.secure);
-        std::string& serverText = target.text;
-        bool& secureSignaling = target.secure;
-#ifdef __EMSCRIPTEN__
-        if (!secureSignaling) {
-            std::string bare = serverText.substr(0, serverText.find_first_of(":/"));
-            const bool local = bare == "localhost" || bare == "127.0.0.1" || bare == "[::1]";
-            if (!local) {
-                secureSignaling = EM_ASM_INT({ return location.protocol === 'https:' ? 1 : 0; }) != 0;
-            }
-        }
-#endif
-        NetherNet::SetSecureSignaling(bdsServer ? false : secureSignaling);
+    bool Perlin::ResolveConnectTarget(std::string& host, uint16_t& port, SignalingRoute& signaling) {
         if (!args.stun.empty())
             NetherNet::SetIceServers(args.stun);
         const std::shared_ptr<friendworld::Lease>& friendLease = serverBrowser.FriendLease();
@@ -253,19 +241,24 @@ namespace perlin {
         } else if (bdsServer) {
             host = "127.0.0.1";
             port = bdsServer->Port();
-            return true;
+            signaling = {port, 0, false};
         } else if (pendingSingleplayer) {
             host = "singleplayer";
             port = 1;
-        } else if (!ParseServerAddress(serverText, host, port)) {
-            Log("perlin", "invalid server address '{}'", options.server);
-            return false;
+        } else {
+            const auto target = ParseServerTarget(options.server, args.secure);
+            if (!target) {
+                Log("perlin", "invalid server address '{}'", options.server);
+                return false;
+            }
+            host = target->host;
+            port = target->gamePort;
+            signaling = target->signaling;
         }
-        port = DefaultPortFor(serverText, secureSignaling, friendLease || pendingSingleplayer, port);
         return true;
     }
 
-    void Perlin::ConfigureSession() {
+    void Perlin::ConfigureSession(SignalingRoute signaling) {
         const std::shared_ptr<friendworld::Lease>& friendLease = serverBrowser.FriendLease();
         session = std::make_unique<BedrockSession>();
         if (pendingSingleplayer)
@@ -281,6 +274,7 @@ namespace perlin {
                 modHost.modPackets.emplace_back(id, body);
         });
         session->SetPlayerName(options.playerName);
+        session->SetNetherNetSignaling(signaling);
         session->SetTransport(bdsServer ? "nethernet" : (args.transport.empty() ? options.transport : args.transport));
         if (bdsServer)
             session->SetLocalServerPrepare([server = bdsServer](const xbox::Credentials& owner, std::string& error) {
@@ -380,14 +374,15 @@ namespace perlin {
         ResetLoadingForConnect();
         std::string host;
         uint16_t port = 0;
-        if (!ResolveConnectTarget(host, port))
+        SignalingRoute signaling;
+        if (!ResolveConnectTarget(host, port, signaling))
             return;
         particleLevel = nullptr;
         const uint64_t gen = ++connectGeneration;
         if (session)
             retiredSessions.push_back(std::move(session));
         replayStudio.FinishRecording("the connection was reset");
-        ConfigureSession();
+        ConfigureSession(signaling);
         LoadSessionSkin();
         AttachSessionAccount();
         StartConnectWorker(host, port, gen);

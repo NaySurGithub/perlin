@@ -25,13 +25,11 @@
 namespace perlin {
 
     namespace {
-        std::atomic<bool> g_secureSignaling{false};
-
-        std::pair<int, std::string> HttpRequest(const std::string& host, uint16_t port,
+        std::pair<int, std::string> HttpRequest(const std::string& host, SignalingRoute route,
                                                 const std::string& verb, const std::string& path,
                                                 const std::string& body, const std::string& contentType,
                                                 int timeoutSecs = 15) {
-            http::Response r = http::Request(host, port, g_secureSignaling.load(), verb, path, body,
+            http::Response r = http::Request(host, route.port, route.https, verb, path, body,
                                              contentType, {}, timeoutSecs);
             return {r.status, std::move(r.body)};
         }
@@ -51,14 +49,6 @@ namespace perlin {
         std::shared_ptr<rtc::DataChannel> unreliable;
     };
 
-    void NetherNet::SetSecureSignaling(bool secure) {
-        g_secureSignaling = secure;
-    }
-
-    bool NetherNet::SecureSignaling() {
-        return g_secureSignaling;
-    }
-
     void NetherNet::SetIceServers(const std::string&) {}
 
     NetherNet::NetherNet() = default;
@@ -70,9 +60,9 @@ namespace perlin {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
 
-    bool NetherNet::Probe(const std::string& host, uint16_t port, NetherNetServerInfo& info,
+    bool NetherNet::ProbeAt(const std::string& host, SignalingRoute route, NetherNetServerInfo& info,
                           std::string& error, int timeoutSecs) {
-        auto [status, body] = HttpRequest(host, port, "GET", "/v1/join", "", "", timeoutSecs);
+        auto [status, body] = HttpRequest(host, route, "GET", "/v1/join", "", "", timeoutSecs);
         if (status == 0) {
             error = "HTTP connect failed (is the server running with transport=nethernet?)";
             return false;
@@ -113,11 +103,12 @@ namespace perlin {
         inbound.enqueue(std::vector<uint8_t>(data + 1, data + size));
     }
 
-    bool NetherNet::Connect(const std::string& host, uint16_t port, const ClientIdentity& identity) {
+    bool NetherNet::Connect(const std::string& host, SignalingRoute route, const ClientIdentity& identity,
+                            int probeTimeout) {
         Disconnect();
         lastError.clear();
 
-        if (!Probe(host, port, serverInfo, lastError))
+        if (!Probe(host, route, serverInfo, lastError, probeTimeout))
             return false;
         Log("nethernet", "probe ok: '{}' protocol {} version {}", serverInfo.name, serverInfo.protocol,
             serverInfo.version);
@@ -257,13 +248,13 @@ namespace perlin {
         Log("nethernet", "offer identity added ({} bytes)", offer.size());
 
         std::string netIdStr = std::to_string(netId);
-        HttpRequest(host, port, "GET",
+        HttpRequest(host, route, "GET",
                     "/v1/join?version=" + joinVersion + "&protocol=" + std::to_string(joinProtocol) +
                         "&platform=1&id=" + netIdStr,
                     "", "", 5);
         std::string wpath = "/v1/join/" + netIdStr;
         Log("nethernet", "offer ready ({} bytes), POSTing to /v1/join/{}...", offer.size(), netIdStr);
-        auto [status, answer] = HttpRequest(host, port, "POST", wpath, offer, "application/sdp");
+        auto [status, answer] = HttpRequest(host, route, "POST", wpath, offer, "application/sdp");
         Log("nethernet", "POST status {}, answer {} bytes", status, answer.size());
         if (status == 0) {
             lastError = "POST offer: HTTP connect failed";

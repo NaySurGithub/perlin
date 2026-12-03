@@ -128,7 +128,7 @@ namespace perlin {
                     [this](const std::string& text, float progress) { SetStatus(text, progress); }, error))
                 return false;
             if (cancelled) { error = "BDS startup cancelled."; return false; }
-            if (NetherNet::Probe("127.0.0.1", port, info, probeError, 1)) {
+            if (NetherNet::ProbeLocal("127.0.0.1", port, info, probeError, 1)) {
                 error = "BDS local port is occupied. Reopen the world to choose another port.";
                 return false;
             }
@@ -181,7 +181,7 @@ namespace perlin {
                             return false;
                         }
                     }
-                    if (NetherNet::Probe("127.0.0.1", port, info, probeError, 1) && !cancelled &&
+                    if (NetherNet::ProbeLocal("127.0.0.1", port, info, probeError, 1) && !cancelled &&
                         (!bootstrap || fs::is_regular_file(save / "level.dat"))) return true;
                     std::this_thread::sleep_for(250ms);
                 }

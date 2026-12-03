@@ -29,7 +29,6 @@ void perlin_nn_js_close();
 
 namespace perlin {
     namespace {
-        std::atomic<bool> g_secureSignaling{false};
         std::atomic<NetherNet*> g_active{nullptr};
         std::mutex g_iceMutex;
         std::string g_iceServers = "stun:stun.l.google.com:19302";
@@ -62,14 +61,6 @@ namespace perlin {
 
     struct NetherNet::Impl {};
 
-    void NetherNet::SetSecureSignaling(bool secure) {
-        g_secureSignaling = secure;
-    }
-
-    bool NetherNet::SecureSignaling() {
-        return g_secureSignaling;
-    }
-
     void NetherNet::SetIceServers(const std::string& servers) {
         std::lock_guard lock(g_iceMutex);
         g_iceServers = servers;
@@ -81,10 +72,10 @@ namespace perlin {
         Disconnect();
     }
 
-    bool NetherNet::Probe(const std::string& host, uint16_t port, NetherNetServerInfo& info,
+    bool NetherNet::ProbeAt(const std::string& host, SignalingRoute route, NetherNetServerInfo& info,
                           std::string& error, int timeoutSecs) {
         http::Response r =
-            http::Request(host, port, g_secureSignaling.load(), "GET", "/v1/join", "", "", {}, timeoutSecs);
+            http::Request(host, route.port, route.https, "GET", "/v1/join", "", "", {}, timeoutSecs);
         if (r.status == 0) {
             error =
                 "could not reach the signaling endpoint from the browser (server down, blocked by CORS, "
@@ -146,11 +137,12 @@ namespace perlin {
         return false;
     }
 
-    bool NetherNet::Connect(const std::string& host, uint16_t port, const ClientIdentity& identity) {
+    bool NetherNet::Connect(const std::string& host, SignalingRoute route, const ClientIdentity& identity,
+                            int probeTimeout) {
         Disconnect();
         lastError.clear();
 
-        if (!Probe(host, port, serverInfo, lastError))
+        if (!Probe(host, route, serverInfo, lastError, probeTimeout))
             return false;
         Log("nethernet", "probe ok: '{}' protocol {} version {}", serverInfo.name, serverInfo.protocol,
             serverInfo.version);
@@ -204,7 +196,7 @@ namespace perlin {
 
         const std::string netIdStr = std::to_string(netId);
         Log("nethernet", "offer ready ({} bytes), POSTing to /v1/join/{}...", offer.size(), netIdStr);
-        http::Response answer = http::Request(host, port, g_secureSignaling.load(), "POST",
+        http::Response answer = http::Request(host, route.port, route.https, "POST",
                                               "/v1/join/" + netIdStr, offer, "application/sdp", {}, 15);
         Log("nethernet", "POST status {}, answer {} bytes", answer.status, answer.body.size());
         if (answer.status == 0) {
