@@ -727,23 +727,10 @@ namespace perlin::attachable {
                 BoneXform x;
                 if (const auto it = pose.find(b.name); it != pose.end())
                     x = it->second;
-                const auto compute = [&] {
-                    return glm::translate(glm::mat4(1.0f), x.position) * glm::translate(glm::mat4(1.0f), b.pivot) *
-                        EulerZYX(b.rotation + x.rotation) * glm::scale(glm::mat4(1.0f), x.scale) *
-                        glm::translate(glm::mat4(1.0f), -b.pivot);
-                };
-                glm::mat4 local;
-                if (memo) {
-                    auto& entry = memo->entries[i];
-                    const std::array<float, 15> key{b.pivot.x,b.pivot.y,b.pivot.z,b.rotation.x,b.rotation.y,b.rotation.z,
-                        x.position.x,x.position.y,x.position.z,x.rotation.x,x.rotation.y,x.rotation.z,x.scale.x,x.scale.y,x.scale.z};
-                    if (!entry.valid || std::memcmp(entry.key.data(), key.data(), sizeof(key)) != 0) {
-                        entry.key = key;
-                        entry.local = compute();
-                        entry.valid = true;
-                    }
-                    local = entry.local;
-                } else local = compute();
+                const glm::mat4 local =
+                    glm::translate(glm::mat4(1.0f), x.position) * glm::translate(glm::mat4(1.0f), b.pivot) *
+                    EulerZYX(b.rotation + x.rotation) * glm::scale(glm::mat4(1.0f), x.scale) *
+                    glm::translate(glm::mat4(1.0f), -b.pivot);
                 world[i] = (b.parent >= 0 ? world[static_cast<size_t>(b.parent)]
                                           : (rootParent ? *rootParent : glm::mat4(1.0f))) *
                            local;
@@ -835,10 +822,27 @@ namespace perlin::attachable {
                 BoneXform x;
                 if (const auto it = pose.find(b.name); it != pose.end())
                     x = it->second;
-                const glm::mat4 local =
-                    glm::translate(glm::mat4(1.0f), x.position) * glm::translate(glm::mat4(1.0f), b.pivot) *
-                    EulerZYX(b.rotation + x.rotation) * glm::scale(glm::mat4(1.0f), x.scale) *
-                    glm::translate(glm::mat4(1.0f), -b.pivot);
+                const auto compute = [&] {
+                    return glm::translate(glm::mat4(1.0f), x.position) * glm::translate(glm::mat4(1.0f), b.pivot) *
+                           EulerZYX(b.rotation + x.rotation) * glm::scale(glm::mat4(1.0f), x.scale) *
+                           glm::translate(glm::mat4(1.0f), -b.pivot);
+                };
+                glm::mat4 local;
+                if (memo) {
+                    auto& entry = memo->entries[i];
+                    const std::array<float, 15> key{
+                        b.pivot.x, b.pivot.y, b.pivot.z, b.rotation.x, b.rotation.y, b.rotation.z,
+                        x.position.x, x.position.y, x.position.z, x.rotation.x, x.rotation.y, x.rotation.z,
+                        x.scale.x, x.scale.y, x.scale.z};
+                    if (!entry.valid || std::memcmp(entry.key.data(), key.data(), key.size() * sizeof(float)) != 0) {
+                        entry.key = key;
+                        entry.local = compute();
+                        entry.valid = true;
+                    }
+                    local = entry.local;
+                } else {
+                    local = compute();
+                }
                 out[i] = (b.parent >= 0 ? out[static_cast<size_t>(b.parent)]
                                         : (rootParent ? *rootParent : glm::mat4(1.0f))) *
                          local;

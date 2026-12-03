@@ -1564,6 +1564,7 @@ namespace perlin {
         std::atomic<float> thunderTarget{0.0f};
         std::atomic<bool> dayCycleRunning{true};
         std::atomic<uint64_t> diagPackets{0};
+        std::atomic<uint64_t> otherSubClientPackets{0};
         std::atomic<int64_t> lastPacketMs{0};
         std::string lastViolation;
         std::atomic<uint64_t> latencyRequests{0}, latencyReplies{0}, latencyReplyFailures{0};
@@ -1576,6 +1577,7 @@ namespace perlin {
         std::atomic<uint32_t> diagLastId{0};
         std::chrono::steady_clock::time_point diagAt;
         uint64_t diagPrevPackets = 0;
+        uint64_t diagPrevOtherSubClientPackets = 0;
         bool diagLostLogged = false;
         std::chrono::steady_clock::time_point timeAt;
 

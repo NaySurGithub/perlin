@@ -22,6 +22,7 @@
 #include "network/LoginClaims.hpp"
 #include "network/LoginBuilder.hpp"
 #include "network/Uuid.hpp"
+#include "network/PacketHeader.hpp"
 #include "protocol/Packets.hpp"
 #include "util/Json.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -898,6 +899,8 @@ namespace perlin {
     }
 
     bool BedrockSession::Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool reliable) {
+        if (packetId > proto::PacketHeader::kIdMask)
+            return false;
         // Every caller binds the settings for these bytes. Keep that snapshot
         // through taps and logging even if a reconnect changes the session.
         if (sentTapActive.load(std::memory_order_acquire)) {
@@ -1093,6 +1096,12 @@ namespace perlin {
                     (n - diagPrevPackets), diagLastId.load(), PacketName(diagLastId),
                     static_cast<int>(state.load()), (known ? "known" : "UNKNOWN"), chunksReceived.load());
                 diagPrevPackets = n;
+                const uint64_t other = otherSubClientPackets.load(std::memory_order_relaxed);
+                if (other != diagPrevOtherSubClientPackets) {
+                    Log("net", "sub-client routing: ignored {} packets for unsupported sub-clients ({} total)",
+                        other - diagPrevOtherSubClientPackets, other);
+                    diagPrevOtherSubClientPackets = other;
+                }
                 std::map<uint32_t, uint64_t> counts;
                 {
                     std::lock_guard<std::mutex> lk(idCountMutex);
@@ -1181,26 +1190,25 @@ namespace perlin {
             }
         }
         wire::Reader r(data, size);
-        while (r.Remaining() > 0) {
-            uint32_t len = 0;
-            if (!r.ReadVarUint32(len) || r.Remaining() < len) {
-                lastError = "truncated batch";
+        for (;;) {
+            proto::FramedPacket packet;
+            const auto result = proto::ReadFramedPacket(r, packet);
+            if (result == proto::PacketReadResult::End)
+                return;
+            if (result != proto::PacketReadResult::Packet) {
+                lastError = result == proto::PacketReadResult::TruncatedBatch
+                    ? "truncated batch" : "truncated packet header";
                 state = State::Failed;
                 return;
             }
-            const uint8_t* pktStart = r.Cursor();
-            wire::Reader pr(pktStart, len);
-            uint32_t id = 0;
-            if (!pr.ReadVarUint32(id)) {
-                lastError = "truncated packet id";
-                state = State::Failed;
-                return;
+            // Routing must precede game handlers, mod/replay taps and body
+            // deserialization. The batch cursor already points at the next packet.
+            if (!packet.header.ForPrimaryClient()) {
+                otherSubClientPackets.fetch_add(1, std::memory_order_relaxed);
+                continue;
             }
-            id &= 0x3FF;
-            size_t headerLen = static_cast<size_t>(pr.Cursor() - pktStart);
-            std::vector<uint8_t> body(pktStart + headerLen, pktStart + len);
-            OnGamePacket(id, body);
-            r.Skip(len);
+            const std::vector<uint8_t> body(packet.body.begin(), packet.body.end());
+            OnGamePacket(packet.header.id, body);
             if (state == State::Failed)
                 return;
         }

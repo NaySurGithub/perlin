@@ -123,7 +123,7 @@ namespace {
         audio::AudioDirector director{audio::AudioDirector::Deps{
             options, sounds, engine, camera, player, hudState, selftest::G().blockPalette,
             [](const BedrockSession::SoundRequest&) {}, [] { return std::string(); },
-            [] { return std::vector<std::string>{}; }, [] { return 0; }}};
+            [] { return std::vector<std::string>{}; }, [] { return 0; }, {}}};
         interaction::Player interactionPlayer{interaction::Player::Deps{
             options, selftest::G().blockPalette, selftest::G().serverBlocks, input, inputManager, camera, player,
             hudState, entityRenderer, handRenderer, sounds, director, particles, levelRenderer, weather, rain,

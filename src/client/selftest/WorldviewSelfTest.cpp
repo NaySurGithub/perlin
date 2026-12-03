@@ -61,7 +61,7 @@ namespace {
             audioEngine, particles, renderer, session, tasks, rainLevel, thunderLevel,
             [] { return ModHost::ScreenFlags{}; }, [] { return ModHost::FrameStats{}; }, [] { return uint64_t{0}; },
             [] { return false; }, [] { return false; }, [] {}, [] {}, [] {}, [] {}, [](const std::string&) {},
-            [] { return LocalBreakState{}; }}};
+            [] { return LocalBreakState{}; }, {}, {}}};
         worldview::GameTick tick{worldview::GameTick::Deps{
             modHost, input, inputManager, hudState, handRenderer, sounds, camera, player, blockLight, tickDebt,
             rainLevel, previousRain, thunderLevel, previousThunder, loop, [this] { hudTicks++; }}};

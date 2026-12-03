@@ -89,7 +89,11 @@ int main(int argc, char** argv) {
             std::vector<glm::mat4> cached;
             for (int repeat=0; repeat<3; ++repeat) {
                 attachable::ComputeBoneMatrices(g, pose, nullptr, nullptr, cached, &memo);
-                for (size_t i=0; i<matrices.size(); ++i) CHECK(same(matrices[i], cached[i]));
+                CHECK(memo.entries.size() == g.bones.size());
+                for (size_t i = 0; i < matrices.size(); ++i) {
+                    CHECK(same(matrices[i], cached[i]));
+                    CHECK(memo.entries[i].valid);
+                }
                 if (repeat==1 && !g.bones.empty()) {
                     pose[g.bones.front().name].position.x += 1.25f;
                     attachable::ComputeBoneMatrices(g, pose, nullptr, nullptr, matrices);
@@ -114,6 +118,69 @@ int main(int argc, char** argv) {
                 }
             }
         }
+    }
+    // The non-cached CPU mesh path must still work; its transforms and the
+    // cached skin path must agree even when the parent/attachment changes.
+    {
+        attachable::Geometry g;
+        attachable::Bone root;
+        root.name = "root";
+        root.cubes.emplace_back();
+        root.cubes.back().size = glm::vec3(2.0f);
+        g.bones.push_back(root);
+        attachable::Bone child = root;
+        child.name = "child";
+        child.parent = 0;
+        child.pivot = {1, 2, 3};
+        g.bones.push_back(child);
+        g.textureWidth = g.textureHeight = 16;
+        attachable::Pose pose;
+        pose["root"].position = {2, 3, 4};
+        attachable::BoneMatrixMemo memo;
+        std::vector<glm::mat4> cached, reference;
+        auto same = [](const glm::mat4& a, const glm::mat4& b) {
+            for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r)
+                if (std::bit_cast<uint32_t>(a[c][r]) != std::bit_cast<uint32_t>(b[c][r])) return false;
+            return true;
+        };
+        for (int i = 0; i < 6; ++i) {
+            glm::mat4 parent(1.0f);
+            parent[3][0] = float(i);
+            attachable::BoneWorlds attachment;
+            if (i == 3) attachment["root"] = glm::mat4(1.0f);
+            if (i == 2) pose["child"].rotation.y = 90.0f;
+            if (i == 4) g.bones[1].pivot.z += 1.0f;
+            if (i == 5) pose["child"].scale.x = 1.5f;
+            attachable::ComputeBoneMatrices(g, pose, &parent, &attachment, reference);
+            attachable::ComputeBoneMatrices(g, pose, &parent, &attachment, cached, &memo);
+            CHECK(cached.size() == 2 && same(cached[0], reference[0]) && same(cached[1], reference[1]));
+            CHECK(memo.entries[0].valid && memo.entries[1].valid);
+            attachable::BuiltMesh mesh;
+            attachable::BuildMesh(g, pose, {}, mesh, {}, &parent, false, &attachment);
+            CHECK(mesh.body.size() == 12);
+            // Compare actual CPU-transformed mesh to skin vertices with the same matrices.
+            std::vector<SkinVertex> vertices;
+            std::vector<attachable::SkinBox> boxes;
+            attachable::BuildSkin(g, false, vertices, boxes);
+            CHECK(vertices.size() == mesh.body.size() * 4);
+            for (size_t v = 0; v < vertices.size() && v / 4 < mesh.body.size(); ++v) {
+                const auto& vertex = vertices[v];
+                const auto p = glm::vec3(cached[vertex.bone] * glm::vec4(vertex.x, vertex.y, vertex.z, 1.0f));
+                const auto actual = mesh.body[v / 4].p[v % 4];
+                CHECK(glm::length(actual - p) < 1e-5f);
+            }
+        }
+        // An unchanged key must reuse its stored local transform rather than
+        // recomputing it. Use a sentinel only in this isolated test instance.
+        memo.entries[1].local[3][0] += 100.0f;
+        const auto sentinel = memo.entries[1].local;
+        attachable::ComputeBoneMatrices(g, pose, nullptr, nullptr, cached, &memo);
+        CHECK(same(memo.entries[1].local, sentinel));
+        CHECK(!same(cached[1], reference[1]));
+        pose["child"].rotation.x += 1.0f;
+        attachable::ComputeBoneMatrices(g, pose, nullptr, nullptr, cached, &memo);
+        attachable::ComputeBoneMatrices(g, pose, nullptr, nullptr, reference);
+        CHECK(same(cached[1], reference[1]));
     }
     TestHost host;
     molang::Scope s;
