@@ -387,8 +387,9 @@ namespace {
             Inject(session, packet);
         }
 
+        // An idle client accepts authoritative corrections starting at its initial request ID.
         void Respond(perlin::proto::ContainerSlotType type, int slot, int count, int stackId,
-                     int32_t requestId = -1) {
+                     int32_t requestId = -3) {
             using namespace perlin::proto;
             ItemStackResponsePacket packet;
             ItemStackResponsesEntry response;
