@@ -89,7 +89,7 @@ namespace perlin {
         }
         void SetTransport(const std::string& mode) { transportMode = mode; }
         void FailConnect(std::string error) { lastError = std::move(error); state = State::Failed; }
-        void SetLocalServerPrepare(std::function<bool(std::string&)> prepare) {
+        void SetLocalServerPrepare(std::function<bool(const xbox::Credentials&, std::string&)> prepare) {
             localServerPrepare = std::move(prepare);
         }
         void SetInjectedTransport(std::unique_ptr<Transport> transport) {
@@ -763,7 +763,8 @@ namespace perlin {
         bool IsFlying() const { return isFlying; }
         uint32_t AbilitiesSeq() const { return abilitiesSeq; }
         void ApplyGameTypeAbilities(int worldGameType) {
-            const int type = gameType == 5 ? worldGameType : gameType;
+            const int mode = gameType.load();
+            const int type = mode == 5 ? worldGameType : mode;
             if (type == 1) {
                 mayFly = true;
                 instabuild = true;
@@ -799,9 +800,16 @@ namespace perlin {
                 flags[0] |= proto::FlagsMetadataFlags1::AffectedByGravity;
             return flags;
         }
-        bool Spectator() const { return gameType == 6 || gameType == 3 || gameType == 4 || noClip; }
-        bool NoClip() const { return noClip || gameType == 6; }
-        int GameType() const { return gameType; }
+        // Protocol 5 is "default", not Survival. Resolve it once here for all
+        // UI, inventory, player physics and mod consumers of the local mode.
+        int GameType() const {
+            const int mode = gameType.load();
+            if (mode != 5) return mode;
+            std::lock_guard<std::mutex> lk(worldMutex);
+            return world.worldGameMode == 5 ? 0 : world.worldGameMode;
+        }
+        bool Spectator() const { const int mode = GameType(); return mode == 6 || mode == 3 || mode == 4 || noClip; }
+        bool NoClip() const { return noClip || GameType() == 6; }
         float FlySpeed() const { return flySpeed; }
         float VFlySpeed() const { return vFlySpeed; }
         float WalkSpeed() const { return walkSpeed; }
@@ -1274,7 +1282,7 @@ namespace perlin {
         void SetOutdated(int who);
         bool usedRak = false;
         std::unique_ptr<Transport> injectedTransport;
-        std::function<bool(std::string&)> localServerPrepare;
+        std::function<bool(const xbox::Credentials&, std::string&)> localServerPrepare;
 
         std::unique_ptr<Transport> net;
         std::unique_ptr<PacketCipher> cipher;
@@ -1543,7 +1551,7 @@ namespace perlin {
         std::atomic<bool> chargedItemUseReset{false};
         std::atomic<bool> serverUsingItem{false};
         std::atomic<bool> serverStoppedUsingItem{false};
-        int gameType = 0;
+        std::atomic<int> gameType{0};
         bool isFlying = false;
         uint32_t abilitiesSeq = 0;
         float flySpeed = 0.05f;

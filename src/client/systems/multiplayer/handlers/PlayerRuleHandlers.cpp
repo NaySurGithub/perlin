@@ -71,8 +71,12 @@ namespace perlin {
             ApplyGameTypeAbilities(worldGameType);
         });
         On<SetDefaultGameTypePacket>([this](const SetDefaultGameTypePacket& p) {
-            std::lock_guard<std::mutex> lk(worldMutex);
-            world.worldGameMode = static_cast<int>(p.gamemode);
+            const int mode = static_cast<int>(p.gamemode);
+            {
+                std::lock_guard<std::mutex> lk(worldMutex);
+                world.worldGameMode = mode;
+            }
+            if (gameType == 5) ApplyGameTypeAbilities(mode);
         });
 
         On<UpdateAdventureSettingsPacket>([this](const UpdateAdventureSettingsPacket& p) {

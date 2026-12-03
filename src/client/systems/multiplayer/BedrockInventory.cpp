@@ -1299,7 +1299,8 @@ namespace perlin {
 
     bool BedrockSession::RecipeBookUsesUnlocks() const {
         const WorldSettings settings = World();
-        const int mode = gameType == 5 ? settings.worldGameMode : gameType;
+        const int rawMode = gameType.load();
+        const int mode = rawMode == 5 ? settings.worldGameMode : rawMode;
         const auto rule = settings.rules.find("recipesunlock");
         return mode != 1 && mode != 6 && (rule == settings.rules.end() || rule->second != 0);
     }

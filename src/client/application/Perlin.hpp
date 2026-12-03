@@ -129,7 +129,7 @@ namespace perlin {
         using TimePoint = Clock::time_point;
 
         bool AcceptEula();
-        bool AcceptBdsTerms();
+        bool AcceptBdsTerms(bool inlineConsent);
         void BindClipboard();
         void NotifyResourcesReloaded();
         void PlatformFramebufferSize(int& w, int& h);

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include "client/features/singleplayer/BdsWorldSettings.hpp"
 #include <string>
 
 namespace perlin::ui {
@@ -22,6 +23,8 @@ namespace perlin::screen {
         bool bonusChest = false;
         bool hardcore = false;
         ui::WorldSoftware software = ui::WorldSoftware::Bds;
+        bool bdsConsent = false; // user chose Create/Play with the visible BDS terms notice
+        bds::Values bdsProperties, bdsRules, bdsExperiments;
         std::string flatLayers; // "minecraft:bedrock*1,minecraft:dirt*2,..." bottom up, for a superflat world
     };
 

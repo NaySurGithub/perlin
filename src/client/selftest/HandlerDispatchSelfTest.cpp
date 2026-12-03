@@ -557,6 +557,16 @@ int HandlerDispatch() {
         gt.gamemode = static_cast<decltype(gt.gamemode)>(1);
         Inject(session, gt);
         Check(session.GameType() == 1, "player-rule handler: set_player_game_type applied");
+        perlin::proto::SetDefaultGameTypePacket defaultMode;
+        defaultMode.gamemode = static_cast<decltype(defaultMode.gamemode)>(1);
+        Inject(session, defaultMode);
+        gt.gamemode = static_cast<decltype(gt.gamemode)>(5);
+        Inject(session, gt);
+        Check(session.GameType() == 1 && session.MayFly() && session.Instabuild(), "default mode inherits Creative");
+        defaultMode.gamemode = static_cast<decltype(defaultMode.gamemode)>(0);
+        Inject(session, defaultMode);
+        Check(session.GameType() == 0 && !session.MayFly() && !session.Instabuild(), "default mode follows Survival");
+
 
         perlin::proto::SetTimePacket t;
         t.time = 6000;

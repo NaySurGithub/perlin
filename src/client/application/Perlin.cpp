@@ -57,22 +57,12 @@ namespace perlin {
         return true;
     }
 
-    bool Perlin::AcceptBdsTerms() {
-        if (!AcceptEula()) return false;
-        if (options.bdsDownloadAccepted) return true;
-        // The general asset EULA prompt predates BDS. Ask once about the
-        // dedicated server download and privacy terms, before any BDS request.
-        constexpr const char* notice =
-            "Perlin will download and install the official Bedrock Dedicated Server from Minecraft.net "
-            "and may download compatible updates for singleplayer.\n\n"
-            "Minecraft EULA: https://www.minecraft.net/eula\n"
-            "Microsoft Privacy Statement: https://privacy.microsoft.com/privacystatement\n\n"
-            "Do you accept the Minecraft EULA, acknowledge the Privacy Statement, and allow this download?";
-        if (args.headless) {
-            Log("bds", "Accept the BDS download terms interactively before running unattended.");
-            return false;
-        }
-        if (!platform->ConfirmDialog("Minecraft Bedrock Dedicated Server", notice)) return false;
+    bool Perlin::AcceptBdsTerms(bool inlineConsent) {
+        if (options.bdsDownloadAccepted && options.eulaAccepted) return true;
+        // The world screens show the notice and links before Create/Play. Never
+        // show a second SDL dialog for a BDS world or consent silently in headless mode.
+        if (!inlineConsent || args.headless) return false;
+        options.eulaAccepted = true;
         options.bdsDownloadAccepted = true;
         options.Save();
         return true;
@@ -293,7 +283,9 @@ namespace perlin {
         session->SetPlayerName(options.playerName);
         session->SetTransport(bdsServer ? "nethernet" : (args.transport.empty() ? options.transport : args.transport));
         if (bdsServer)
-            session->SetLocalServerPrepare([server = bdsServer](std::string& error) { return server->Start(error); });
+            session->SetLocalServerPrepare([server = bdsServer](const xbox::Credentials& owner, std::string& error) {
+                return server->Start(owner.xuid, owner.gamertag, error);
+            });
         session->SetFriendLease(friendLease);
         session->SetChunkRadius(options.renderDistance);
         session->SetMaxViewDistance(std::max(32, options.renderDistance));
@@ -501,7 +493,7 @@ namespace perlin {
                 reject("BDS needs a Microsoft account. Sign in or select Perlite.");
                 return;
             }
-            if (!AcceptBdsTerms()) {
+            if (!AcceptBdsTerms(world.bdsConsent)) {
                 reject("Accept the Minecraft BDS download terms to install and run BDS.");
                 return;
             }

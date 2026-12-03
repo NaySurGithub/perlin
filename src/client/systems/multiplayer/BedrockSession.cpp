@@ -585,15 +585,6 @@ namespace perlin {
     }
 
     bool BedrockSession::Connect(const std::string& host, uint16_t port) {
-        if (localServerPrepare) {
-            state = State::Connecting;
-            std::string error;
-            if (!localServerPrepare(error)) {
-                lastError = std::move(error);
-                state = State::Failed;
-                return false;
-            }
-        }
         return ConnectImpl(host, port, false);
     }
 
@@ -805,6 +796,23 @@ namespace perlin {
         } else if (!useRak) {
             if (!finishAuth())
                 return false;
+            // The managed server needs the authenticated identity before opening
+            // its local endpoint. Do not infer a gamertag from the UI account label.
+            if (!transfer && localServerPrepare) {
+                std::string error;
+                bool haveOwner = account != nullptr;
+                if (haveOwner && onlineCreds.xuid.empty()) {
+                    std::string authorization;
+                    haveOwner = account->AuthorizationHeader("http://xboxlive.com", authorization, onlineCreds.xuid, error);
+                }
+                if (haveOwner && onlineCreds.gamertag.empty())
+                    haveOwner = account->FetchGamertag(onlineCreds.gamertag, error);
+                if (!haveOwner || !localServerPrepare(onlineCreds, error)) {
+                    lastError = error.empty() ? "BDS requires a signed-in Minecraft account." : std::move(error);
+                    state = State::Failed;
+                    return false;
+                }
+            }
             auto nether = std::make_unique<NetherNet>();
             if (friendLease ? nether->ConnectFriend(*friendLease, *identity)
                             : nether->Connect(host, port, *identity)) {

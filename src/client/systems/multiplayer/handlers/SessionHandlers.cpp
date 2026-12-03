@@ -289,6 +289,7 @@ namespace perlin {
                 world.worldGameMode = static_cast<int>(p.worldGamemode);
                 world.commandsEnabled = p.enableCommands;
                 world.known = true;
+                world.rules.clear();
                 for (const GameRuleI32& rule : p.gamerules) {
                     std::string name = rule.name;
                     std::transform(name.begin(), name.end(), name.begin(), ::tolower);
@@ -298,8 +299,7 @@ namespace perlin {
                         world.rules[name] = *i;
                 }
             }
-            if (gameType == 1)
-                mayFly = true;
+            if (AbilitiesSeq() == 0) ApplyGameTypeAbilities(static_cast<int>(p.worldGamemode));
             if (!pose.known && SaneWorldPos(x, y, z))
                 pose = {x, y, z, p.rotation.z, p.rotation.x, p.rotation.z, false, true};
             if (SaneWorldPos(x, y, z)) {

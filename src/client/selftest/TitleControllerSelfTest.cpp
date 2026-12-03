@@ -136,9 +136,33 @@ namespace perlin::selftest {
             t.Check(r.title.createSoftware == ui::WorldSoftware::Perlite, "More opts into Perlite");
             r.Click(ui::kCreateSoftware);
             t.Check(r.title.createSoftware == ui::WorldSoftware::Bds, "software can return to BDS");
+            r.Click(std::string(ui::kCreateTabPrefix) + "0");
+            r.Click(ui::kCreateMode);
+            t.Check(r.title.createMode == 1 && r.title.createCheats, "BDS Creative defaults to cheats on");
+            r.Click(std::string(ui::kCreateTabPrefix) + "2");
+            r.Click(ui::kBdsRules);
+            t.Check(r.title.page == ui::TitlePage::BdsWorldSettings, "BDS rules opens settings");
+            r.Click(std::string(ui::kBdsSettingPrefix) + "0");
+            r.Click(ui::kBdsSettingDone);
+            r.Click(ui::kBdsExperiments);
+            r.Click(std::string(ui::kBdsSettingPrefix) + "0");
+            r.Click(ui::kBdsSettingDone);
+            r.Click(ui::kBdsProperties);
+            r.Click(std::string(ui::kBdsSettingPrefix) + "0");
+            r.title.bdsSettingText = "Local World";
+            r.Click(ui::kBdsSettingSave);
+            r.Click(ui::kBdsSettingDone);
+
             r.Click(ui::kCreateDone);
             t.Check(r.launched.size() == 1 && r.launched[0].software == ui::WorldSoftware::Bds,
                     "BDS selection reaches world launch");
+            if (!r.launched.empty()) {
+                const auto& world = r.launched[0];
+                t.Check(world.bdsConsent && world.cheats && world.gameMode == 1, "BDS inline consent and Creative options");
+                t.Check(world.bdsRules.contains("pvp") && world.bdsRules.at("pvp") == "false", "BDS rules reach launch");
+                t.Check(world.bdsExperiments.contains("villager_trades_rebalance"), "BDS experiments reach launch");
+                t.Check(world.bdsProperties.contains("server-name") && world.bdsProperties.at("server-name") == "Local World", "BDS properties reach launch");
+            }
             r.launched.clear();
             r.Click(ui::kCreateSoftware);
             r.Click(std::string(ui::kCreateTabPrefix) + "1");

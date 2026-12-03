@@ -36,6 +36,7 @@ namespace perlin::screen {
             Show(now);
 
         const auto [scale, guiW, guiH] = ui::OverlayViewport(hud, fbW, fbH);
+        title.bdsSettingsRows = bds::RowsForHeight(guiH);
         const int previousSelected = title.selected;
         const int previousWorld = title.worldSelected, previousReplay = title.replaySelected;
         HandleTitleTyping();
@@ -69,6 +70,10 @@ namespace perlin::screen {
         case ui::TitlePage::Worlds: scroll = &title.worldScroll; break;
         case ui::TitlePage::Replays: scroll = &title.replayScroll; break;
         case ui::TitlePage::Accounts: scroll = &title.accountScroll; break;
+        case ui::TitlePage::BdsWorldSettings:
+            if (title.bdsSettingEdit < 0) scroll = &title.bdsSettingsOffset;
+            else listDrag.Reset();
+            break;
         default: listDrag.Reset(); break;
         }
         const bool consumed = scroll && listDrag.Update(bar, pointer.x / scale, pointer.y / scale,
@@ -222,6 +227,10 @@ namespace perlin::screen {
     }
 
     void TitleController::TitleBack() {
+        if (title.page == ui::TitlePage::BdsWorldSettings) {
+            worldLibrary.Click(title.bdsSettingEdit >= 0 ? ui::kBdsSettingCancel : ui::kBdsSettingDone);
+            return;
+        }
         if (title.page == ui::TitlePage::AccountSignIn)
             ports.CancelSignIn();
         title.page = title::ParentPage(title.page);
@@ -308,6 +317,11 @@ namespace perlin::screen {
         case ui::TitlePage::Accounts:
             title::ScrollList(title.accountScroll, -1, static_cast<int>(title.accounts.size()),
                        ui::TitleAccountRows(guiH), inputManager.Scroll());
+            break;
+        case ui::TitlePage::BdsWorldSettings:
+            if (title.bdsSettingEdit < 0)
+                title::ScrollList(title.bdsSettingsOffset, -1, static_cast<int>(bds::Settings(title.bdsSettingsPage).size()),
+                                  title.bdsSettingsRows, inputManager.Scroll());
             break;
         default:
             break;
