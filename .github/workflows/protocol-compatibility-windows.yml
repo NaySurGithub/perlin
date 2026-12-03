@@ -16,6 +16,9 @@ jobs:
     timeout-minutes: 120
     env:
       CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-binary-protocol,readwrite
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -26,16 +29,26 @@ jobs:
           arch: x64
       - uses: actions/cache@v4
         with:
-          path: |
-            .cpm-cache
-            openssl-install
-          key: protocol-windows-v1-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
-          restore-keys: protocol-windows-v1-
+          path: .cpm-cache
+          key: protocol-windows-deps-v2-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          restore-keys: protocol-windows-deps-v2-
+      - name: Cache vcpkg packages
+        uses: actions/cache@v4
+        with:
+          path: .vcpkg-binary-protocol
+          key: protocol-vcpkg-x64-v1-${{ github.run_id }}
+          restore-keys: protocol-vcpkg-x64-v1-
+      - name: Set up compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: protocol-windows-x64
+          max-size: 700M
       - name: Install build tools and OpenSSL
         shell: pwsh
         run: |
           python -m pip install cmake==3.31.5 ninja
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force .vcpkg-binary-protocol | Out-Null
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openssl:x64-windows-static --x-install-root="$env:GITHUB_WORKSPACE/openssl-install"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -property installationPath
@@ -50,6 +63,7 @@ jobs:
             -DCONDUIT_BUILD_TESTS=ON `
             -DCMAKE_EXPORT_COMPILE_COMMANDS=ON `
             -DPERLIN_FAST_MATH=OFF `
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `
             "-DOPENSSL_ROOT_DIR=$env:GITHUB_WORKSPACE/openssl-install/x64-windows-static"
           exit $LASTEXITCODE
       - name: Verify simulation compiler options

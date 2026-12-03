@@ -88,6 +88,10 @@ namespace perlin {
             playerName = name.empty() ? std::string("Perlin") : name;
         }
         void SetTransport(const std::string& mode) { transportMode = mode; }
+        void FailConnect(std::string error) { lastError = std::move(error); state = State::Failed; }
+        void SetLocalServerPrepare(std::function<bool(std::string&)> prepare) {
+            localServerPrepare = std::move(prepare);
+        }
         void SetInjectedTransport(std::unique_ptr<Transport> transport) {
             injectedTransport = std::move(transport);
         }
@@ -1270,6 +1274,7 @@ namespace perlin {
         void SetOutdated(int who);
         bool usedRak = false;
         std::unique_ptr<Transport> injectedTransport;
+        std::function<bool(std::string&)> localServerPrepare;
 
         std::unique_ptr<Transport> net;
         std::unique_ptr<PacketCipher> cipher;

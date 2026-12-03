@@ -54,6 +54,7 @@
 #include "client/application/ReplayHostAdapter.hpp"
 #include "client/screen/screens/ReplayLibrary.hpp"
 #include "client/screen/screens/WorldLibrary.hpp"
+#include "client/features/singleplayer/BdsServer.hpp"
 #include "util/Paths.hpp"
 #include "client/systems/replay/ReplayController.hpp"
 #include "client/systems/replay/Timeline.hpp"
@@ -424,6 +425,7 @@ namespace perlin {
         bool benchmarkCliStarted = false;
         bench::Telemetry benchmarkTelemetry;
         screen::ConnectionPorts::VersionOverride versionOverride;
+        std::shared_ptr<BdsServer> bdsServer;
         std::unique_ptr<Transport> pendingSingleplayer;
         bool inSingleplayer = false;
         std::string worldIconPath;
@@ -534,6 +536,11 @@ namespace perlin {
             },
             [this] {
                 screen::ConnectionPorts::SingleplayerSetup out;
+                if (bdsServer) {
+                    out.starting = bdsServer->Starting();
+                    out.text = "Starting Bedrock Dedicated Server...";
+                    return out;
+                }
 #ifdef PERLIN_SINGLEPLAYER
                 if (singleplayerServer) {
                     const EmbeddedServer::SetupStatus s = singleplayerServer->Status();

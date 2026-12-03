@@ -15,7 +15,7 @@ concurrency:
 
 env:
   CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache
-  DEPS_CACHE_VERSION: v4
+  DEPS_CACHE_VERSION: v5
   CCACHE_BASEDIR: ${{ github.workspace }}
   CCACHE_NOHASHDIR: "true"
   CCACHE_COMPRESS: "true"
@@ -41,19 +41,30 @@ jobs:
           key: deps-${{ env.DEPS_CACHE_VERSION }}-linux-x64-tests-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
           restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-linux-x64-tests-
 
+      - name: Cache CI apt packages
+        uses: actions/cache@v4
+        with:
+          path: .apt-cache
+          key: apt-linux-tests-v1-${{ hashFiles('.github/workflows/ci.yml') }}
+          restore-keys: apt-linux-tests-v1-
       - name: Install packages
         run: |
           sudo apt-get update || true
-          sudo apt-get install -y ninja-build pkg-config libssl-dev libgl-dev libegl-dev libdrm-dev libgbm-dev \
+          mkdir -p .apt-cache/partial
+          sudo apt-get install -y -o Dir::Cache::Archives="$PWD/.apt-cache" ninja-build pkg-config libssl-dev libgl-dev libegl-dev libdrm-dev libgbm-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev \
             libxtst-dev libxrender-dev libwayland-dev wayland-protocols libxkbcommon-dev libasound2-dev \
             libpulse-dev libudev-dev libdbus-1-dev mesa-vulkan-drivers xvfb
+          sudo chown -R "$(id -u):$(id -g)" .apt-cache
 
       - name: Set up ccache
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: linux-x64-tests
           max-size: 1G
+
+      - name: Check private Box64 build and packaging contract
+        run: python tests/box64_build_selftest.py
 
       - name: Configure
         run: |

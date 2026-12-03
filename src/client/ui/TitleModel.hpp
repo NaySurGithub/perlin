@@ -1,4 +1,5 @@
 #pragma once
+#include "client/features/singleplayer/WorldLaunch.hpp"
 #include <chrono>
 #include <string>
 #include <vector>
@@ -59,6 +60,7 @@ namespace perlin::ui {
         long long seed = 0;
         int gameType = 0, difficulty = 2, generator = 1;
         bool cheats = false, structures = true, hardcore = false;
+        WorldSoftware software = WorldSoftware::Perlite; // pre-selector saves were Perlite
     };
 
     enum class TitlePage {
@@ -151,6 +153,7 @@ namespace perlin::ui {
         bool createCheats = false;
         int createType = 0; // 0 Default, 1 Superflat
         bool createStructures = true, createBonus = false;
+        WorldSoftware createSoftware = WorldSoftware::Bds;
         // Superflat layers in the game's preset text form, top layer last: "minecraft:bedrock,2*minecraft:dirt,..."
         std::string createFlatLayers = "minecraft:bedrock,2*minecraft:dirt,minecraft:grass_block";
         std::string flatEdit; // the text being edited on the Customize page
@@ -211,6 +214,9 @@ namespace perlin::ui {
     inline constexpr const char* kCreateType = "c_type";
     inline constexpr const char* kCreateStructures = "c_struct";
     inline constexpr const char* kCreateBonus = "c_bonus";
+    inline constexpr const char* kCreateSoftware = "c_software";
+    inline constexpr const char* kBdsDownload = "c_bds_download";
+    inline constexpr const char* kBdsFolder = "c_bds_folder";
     inline constexpr const char* kCreateDone = "c_done";
     inline constexpr const char* kCreateCancel = "c_cancel";
     inline constexpr const char* kEditWorldName = "ew_name";

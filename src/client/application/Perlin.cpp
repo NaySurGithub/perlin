@@ -231,14 +231,18 @@ namespace perlin {
             }
         }
 #endif
-        NetherNet::SetSecureSignaling(secureSignaling);
+        NetherNet::SetSecureSignaling(bdsServer ? false : secureSignaling);
         if (!args.stun.empty())
             NetherNet::SetIceServers(args.stun);
         const std::shared_ptr<friendworld::Lease>& friendLease = serverBrowser.FriendLease();
-        inSingleplayer = !friendLease && pendingSingleplayer != nullptr;
+        inSingleplayer = !friendLease && (pendingSingleplayer != nullptr || bdsServer != nullptr);
         if (friendLease) {
             host = friendLease->worldName.empty() ? "friend" : friendLease->worldName;
             port = 0;
+        } else if (bdsServer) {
+            host = "127.0.0.1";
+            port = bdsServer->Port();
+            return true;
         } else if (pendingSingleplayer) {
             host = "singleplayer";
             port = 1;
@@ -255,7 +259,7 @@ namespace perlin {
         session = std::make_unique<BedrockSession>();
         if (pendingSingleplayer)
             session->SetInjectedTransport(std::move(pendingSingleplayer));
-        else if (!friendLease && versionOverride.protocol > 0 && versionOverride.server == options.server)
+        else if (!friendLease && !bdsServer && versionOverride.protocol > 0 && versionOverride.server == options.server)
             session->SetProtocolOverride(versionOverride.protocol, versionOverride.version);
         session->SetRecordTap(replayCtl.NewSessionTap());
         session->SetPacketHandler([this](uint32_t id, const std::vector<uint8_t>& body) {
@@ -266,7 +270,9 @@ namespace perlin {
                 modHost.modPackets.emplace_back(id, body);
         });
         session->SetPlayerName(options.playerName);
-        session->SetTransport(args.transport.empty() ? options.transport : args.transport);
+        session->SetTransport(bdsServer ? "nethernet" : (args.transport.empty() ? options.transport : args.transport));
+        if (bdsServer)
+            session->SetLocalServerPrepare([server = bdsServer](std::string& error) { return server->Start(error); });
         session->SetFriendLease(friendLease);
         session->SetChunkRadius(options.renderDistance);
         session->SetMaxViewDistance(std::max(32, options.renderDistance));
@@ -313,9 +319,10 @@ namespace perlin {
 
     void Perlin::StartConnectWorker(const std::string& host, uint16_t port, uint64_t gen) {
         const bool singleplayerJoin = inSingleplayer;
+        const bool managedBds = bdsServer != nullptr;
         connectsInFlight++;
         workers->Submit(
-            [this, host, port, gen, s = session.get(), connect = connectLogin, singleplayerJoin] {
+            [this, host, port, gen, s = session.get(), connect = connectLogin, singleplayerJoin, managedBds] {
                 struct InFlight {
                     std::atomic<int>& n;
                     ~InFlight() { n--; }
@@ -332,12 +339,13 @@ namespace perlin {
                         });
                     if (!current())
                         return;
-                    if (!outcome.signedIn && singleplayerJoin) {
+                    if (!outcome.signedIn && singleplayerJoin && !managedBds) {
                         Log("auth", "sign-in failed ({}): joining singleplayer offline", outcome.error);
                         s->SetAccount(nullptr);
                     } else if (!outcome.signedIn) {
                         Log("auth", "sign-in failed: {}", outcome.error);
                         SetStatusHint(i18n::Tr("perlin.status.sign_in_failed", {outcome.error}));
+                        if (managedBds) s->FailConnect("BDS sign-in failed: " + outcome.error);
                         return;
                     }
                     SetStatusHint({});
@@ -417,6 +425,8 @@ namespace perlin {
         StopServices();
         if (session)
             session->Disconnect();
+        if (bdsServer)
+            bdsServer->Stop();
         if (workers)
             workers->Stop();
         options.Save();
@@ -454,6 +464,52 @@ namespace perlin {
     }
 
     void Perlin::JoinWorld(const screen::WorldLaunch& world) {
+        title.worldMessage.clear();
+        if (world.software == ui::WorldSoftware::Bds) {
+            const std::string root = paths::DataDir() + "/singleplayer";
+            const auto reject = [this](const std::string& message) {
+                title.worldMessage = message;
+                titleScreen.signature.clear();
+                Log("bds", "{}", message);
+            };
+            if (const auto error = BdsServer::Check(root, world); !error.empty()) {
+                reject(error);
+                return;
+            }
+            if (!onlineThisRun) {
+                reject("BDS needs a Microsoft account. Sign in or select Perlite.");
+                return;
+            }
+            if (!AcceptEula()) {
+                reject("Accept the Minecraft EULA to run BDS.");
+                return;
+            }
+#ifdef PERLIN_SINGLEPLAYER
+            if (singleplayerServer) {
+                singleplayerServer->Stop();
+                singleplayerServer.reset(); // wait for the embedded server to close its save
+            }
+#endif
+            if (bdsServer)
+                bdsServer->Stop();
+            bdsServer = std::make_shared<BdsServer>(root, world, options.renderDistance);
+            serverBrowser.ReleaseFriendLease();
+            worldIconPath = root + "/worlds/" + world.folder + "/world_icon.jpeg";
+            worldIconStage = 1;
+            worldIconReadyAt = {};
+            titleScreen.active = false;
+            Connect();
+            return;
+        }
+        if (bdsServer) {
+            bdsServer->Stop();
+            bdsServer.reset();
+        }
+#ifndef PERLIN_SINGLEPLAYER
+        title.worldMessage = "Perlite is not included in this build.";
+        titleScreen.signature.clear();
+        return;
+#endif
         const auto quoted = [](const std::string& text) {
             std::string out = "\"";
             for (const unsigned char c : text) {

@@ -241,6 +241,7 @@ namespace perlin::update {
 #if !defined(_WIN32)
 
                 const bool executable = name.contains("/Contents/MacOS/") ||
+                                        fs::path(name).lexically_normal().generic_string() == "bds-runtime/box64" ||
                                         (!name.contains('/') && fs::path(name).extension().empty());
                 if (ok && ((mode & 0777) || executable))
                     ::chmod(out.c_str(), (mode & 0777) ? (mode & 0777) : 0755);

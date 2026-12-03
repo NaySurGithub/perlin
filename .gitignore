@@ -7,3 +7,10 @@ dist/
 .vs/
 .idea/
 CMakeUserPresets.json
+
+.ccache-bsd/
+.netbsd-xsets/
+.vcpkg-binary-*/
+.apt-cache/
+
+box64-guest/

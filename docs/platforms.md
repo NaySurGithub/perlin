@@ -46,6 +46,7 @@ are experimental native ports. PlayStation and Switch are not supported.
   shader pack from the Linux job (`-DPERLIN_SHADER_PACK_PREBUILT=...`). Same backends, so the same file.
 - **OpenBSD and NetBSD** use native X11 and the same shader pack as FreeBSD. See [BSD ports](bsd.md) for build, runtime and validation details.
 - **Android x86_64** uses the native NDK x86_64 toolchain, not ARM translation. It requires Android 8+ and compatible graphics drivers.
+- **BDS singleplayer** defaults to native BDS on Windows x64 and Linux x64, Windows x64 emulation on compatible Windows ARM64 systems, and a privately bundled Box64 runtime on Linux ARM64. Native Linux RISC-V 64 and LoongArch64 source-build configurations have a Box64 build path but no release runner or end-to-end validation. Android, macOS, BSD, iOS, web and Xbox currently require Perlite. See [BDS runtime](bds-runtime.md).
 - **AppImage** puts the game in `usr/lib/perlin` inside the image; data stays in `~/.local/share/Perlin`. The
   updater downloads `Perlin-linux-<arch>.AppImage` beside the running one and swaps it in on exit.
 - **Flatpak** data lives in `~/.var/app/io.perlin.client/data/Perlin`. The in-game updater is off there.

@@ -585,6 +585,15 @@ namespace perlin {
     }
 
     bool BedrockSession::Connect(const std::string& host, uint16_t port) {
+        if (localServerPrepare) {
+            state = State::Connecting;
+            std::string error;
+            if (!localServerPrepare(error)) {
+                lastError = std::move(error);
+                state = State::Failed;
+                return false;
+            }
+        }
         return ConnectImpl(host, port, false);
     }
 

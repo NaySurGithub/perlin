@@ -795,11 +795,20 @@ namespace perlin::ui {
                 toggle(0, kCreateStructures, "Generate Structures", m.createStructures, "Villages, Shipwrecks, etc.");
                 toggle(1, kCreateBonus, "Bonus Chest", m.createBonus, "");
             } else {
-                const int y = top + 2 + (area - 76) / 6;
-                Btn(b, "", cx - 105, y, 210, "Game Rules", true);
-                Btn(b, "", cx - 105, y + 28, 210, "Experiments", true);
-                Btn(b, "", cx - 105, y + 56, 210, "Data Packs", true);
+                const int y = top + 2 + std::max(0, (area - 104) / 6);
+                Cycle(b, kCreateSoftware, cx - 105, y, 210, "Software",
+                      m.createSoftware == WorldSoftware::Bds ? "BDS" : "Perlite");
+                if (m.createSoftware == WorldSoftware::Bds) {
+                    Btn(b, kBdsDownload, cx - 105, y + 28, 210, "Download BDS");
+                    Btn(b, kBdsFolder, cx - 105, y + 56, 210, "Open BDS Folder");
+                } else {
+                    Btn(b, "", cx - 105, y + 28, 210, "Game Rules", true);
+                    Btn(b, "", cx - 105, y + 56, 210, "Experiments", true);
+                    Btn(b, "", cx - 105, y + 84, 210, "Data Packs", true);
+                }
             }
+            if (!m.worldMessage.empty())
+                Plain(b, 0, bottom - 11, w, m.worldMessage, "ctr red");
             Btn(b, kCreateDone, cx - 154, h - 28, 150, "Create New World");
             Btn(b, kCreateCancel, cx + 4, h - 28, 150, "Cancel");
         }

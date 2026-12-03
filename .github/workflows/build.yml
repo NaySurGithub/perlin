@@ -21,7 +21,7 @@ concurrency:
 
 env:
   CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache
-  DEPS_CACHE_VERSION: v4
+  DEPS_CACHE_VERSION: v5
 
   PERLIN_UPDATE_FLAGS: ${{ github.ref == 'refs/heads/main' && format('-DPERLIN_BUILD_COMMIT={0} -DPERLIN_UPDATE_REPO={1} -DPERLIN_BUNDLE_VERSION=1.0.{2}', github.sha, github.repository, github.run_number) || '' }}
   EMSDK_VERSION: 4.0.10
@@ -93,7 +93,18 @@ jobs:
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev \
             libxtst-dev libxrender-dev libwayland-dev wayland-protocols libxkbcommon-dev libasound2-dev \
             libpulse-dev libudev-dev libdbus-1-dev
+          if [ "${{ matrix.name }}" = linux-arm64 ]; then
+            # The cross packages contain x86-64 guest libraries; the compiler
+            # also builds a real translated C++ smoke test. All apt downloads
+            # share the architecture-specific cache above.
+            sudo apt-get install -y -o Dir::Cache::Archives="$PWD/.apt-cache" \
+              g++-x86-64-linux-gnu libstdc++6-amd64-cross libgcc-s1-amd64-cross
+          fi
           sudo chown -R "$(id -u):$(id -g)" .apt-cache
+
+      - name: Stage licensed x86-64 guest libraries (Linux ARM64)
+        if: matrix.name == 'linux-arm64'
+        run: sh tools/ci/stage_box64_guest.sh "$PWD/box64-guest"
 
       - name: Select Xcode
         if: runner.os == 'macOS'
@@ -127,48 +138,31 @@ jobs:
           make -j"$(sysctl -n hw.ncpu)" build_libs
           make install_dev
 
-      - name: Cache OpenSSL (Windows)
+      - name: Cache native Windows vcpkg binaries
         if: runner.os == 'Windows'
-        id: openssl-cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/openssl-install
-          key: openssl-static-x64-v2-${{ env.OPENSSL_VERSION }}
+          path: .vcpkg-binary-native
+          key: vcpkg-native-x64-v1-${{ github.run_id }}
+          restore-keys: vcpkg-native-x64-v1-
 
       - name: Install OpenSSL
-        if: runner.os == 'Windows' && steps.openssl-cache.outputs.cache-hit != 'true'
+        if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-binary-native,readwrite
         run: |
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE/.vcpkg-binary-native" | Out-Null
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openssl:x64-windows-static --x-install-root="$env:GITHUB_WORKSPACE/openssl-install"
 
-      - name: Save OpenSSL cache
-        if: runner.os == 'Windows' && steps.openssl-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ github.workspace }}/openssl-install
-          key: openssl-static-x64-v2-${{ env.OPENSSL_VERSION }}
-
-      - name: Cache FFmpeg (Windows)
-        if: runner.os == 'Windows' && env.WINDOWS_FFMPEG == 'true'
-        id: ffmpeg-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: ${{ github.workspace }}/ffmpeg-install
-          key: ffmpeg-static-x64-v3
-
       - name: Install FFmpeg libraries (Windows)
-        if: runner.os == 'Windows' && env.WINDOWS_FFMPEG == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: runner.os == 'Windows' && env.WINDOWS_FFMPEG == 'true'
         shell: pwsh
         continue-on-error: true
+        env:
+          VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-binary-native,readwrite
         run: |
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install "ffmpeg[core,avcodec,avformat,swscale,swresample,gpl,x264,x265,vpx,aom,webp]:x64-windows-static" --x-install-root="$env:GITHUB_WORKSPACE/ffmpeg-install"
-
-      - name: Save FFmpeg cache
-        if: runner.os == 'Windows' && env.WINDOWS_FFMPEG == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true' && hashFiles('ffmpeg-install/x64-windows-static/lib/avcodec.lib') != ''
-        uses: actions/cache/save@v4
-        with:
-          path: ${{ github.workspace }}/ffmpeg-install
-          key: ffmpeg-static-x64-v3
 
       - name: Set up MSVC environment
         if: runner.os == 'Windows'
@@ -180,7 +174,7 @@ jobs:
         uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: ${{ matrix.name }}
-          max-size: 500M
+          max-size: ${{ matrix.name == 'linux-arm64' && '1500M' || '500M' }}
 
       - name: Use the clang-cl that ships with Visual Studio
         if: runner.os == 'Windows'
@@ -220,6 +214,7 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
             ${{ env.PERLIN_UPDATE_FLAGS }} \
+            ${{ matrix.name == 'linux-arm64' && '-DPERLIN_BUNDLE_BOX64=ON -DPERLIN_BOX64_GUEST_DIR=box64-guest' || '' }} \
             ${{ runner.os == 'macOS' && format('-DOPENSSL_ROOT_DIR={0}/ossl-mac -DCMAKE_DISABLE_FIND_PACKAGE_fmt=ON', github.workspace) || '' }}
 
       - name: Save dependency cache
@@ -229,11 +224,21 @@ jobs:
           path: .cpm-cache
           key: deps-${{ env.DEPS_CACHE_VERSION }}-${{ matrix.name }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
 
+      - name: Build and smoke-test the bundled BDS runtime (Linux ARM64)
+        if: matrix.name == 'linux-arm64'
+        run: |
+          cmake --build build --target perlin_bds_runtime
+          sh tools/ci/smoke_box64.sh build/bds-runtime
+
       - name: Build
         run: cmake --build build --config Release --parallel
 
       - name: Package
         run: cmake --install build --config Release --prefix dist
+
+      - name: Verify installed BDS runtime (Linux ARM64)
+        if: matrix.name == 'linux-arm64'
+        run: sh tools/ci/smoke_box64.sh dist/bds-runtime
 
       - name: Slim the package
 
@@ -427,6 +432,11 @@ jobs:
           sh tools/package/make-appimage.sh dist "pkg/Perlin-${{ matrix.name }}.AppImage" ${{ matrix.appimage }}
           "pkg/Perlin-${{ matrix.name }}.AppImage" --appimage-extract >/dev/null
           test -x squashfs-root/usr/lib/perlin/Perlin && test -s squashfs-root/io.perlin.client.desktop
+          if [ "${{ matrix.name }}" = linux-arm64 ]; then
+            test -x squashfs-root/usr/lib/perlin/bds-runtime/box64
+            test -s squashfs-root/usr/lib/perlin/bds-runtime/guest-libs/libstdc++.so.6
+            test -s squashfs-root/usr/lib/perlin/bds-runtime/licenses/Box64-LICENSE.txt
+          fi
       - name: Upload AppImage
         if: matrix.appimage
         uses: actions/upload-artifact@v7
@@ -466,9 +476,15 @@ jobs:
             libxtst-dev libxrender-dev libwayland-dev wayland-protocols libxkbcommon-dev libasound2-dev \
             libpulse-dev libudev-dev libdbus-1-dev
           sudo chown -R "$(id -u):$(id -g)" .apt-cache
+      - name: Set up shader compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          key: shader-pack-linux-x64
+          max-size: 400M
       - name: Build shaders only
         run: |
-          python tools/ci/retry_configure.py -- cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+          python tools/ci/retry_configure.py -- cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build --target perlin_shader_pack --parallel
       - name: Upload shader pack
         uses: actions/upload-artifact@v7
@@ -491,16 +507,18 @@ jobs:
           path: .cpm-cache
           key: deps-${{ env.DEPS_CACHE_VERSION }}-windows-arm64-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
           restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-windows-arm64-
-      - name: Cache OpenSSL (arm64)
-        id: openssl-cache
+      - name: Cache ARM64 vcpkg binaries
         uses: actions/cache@v4
         with:
-          path: ${{ github.workspace }}/openssl-arm64
-          key: openssl-static-arm64-v1-${{ env.OPENSSL_VERSION }}
+          path: .vcpkg-binary-arm64
+          key: vcpkg-native-arm64-v1-${{ github.run_id }}
+          restore-keys: vcpkg-native-arm64-v1-
       - name: Install OpenSSL (arm64)
-        if: steps.openssl-cache.outputs.cache-hit != 'true'
         shell: pwsh
+        env:
+          VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-binary-arm64,readwrite
         run: |
+          New-Item -ItemType Directory -Force "$env:GITHUB_WORKSPACE/.vcpkg-binary-arm64" | Out-Null
           & "$env:VCPKG_INSTALLATION_ROOT\vcpkg.exe" install openssl:arm64-windows-static --x-install-root="$env:GITHUB_WORKSPACE/openssl-arm64"
       - name: Set up MSVC environment (x64 host, arm64 target)
         uses: ilammy/msvc-dev-cmd@v1
@@ -621,6 +639,12 @@ jobs:
           path: .cpm-cache
           key: deps-${{ env.DEPS_CACHE_VERSION }}-freebsd-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
           restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-freebsd-
+      - name: Restore freebsd compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache-bsd
+          key: cc-bsd-freebsd-14.3-x64-v1-${{ github.sha }}
+          restore-keys: cc-bsd-freebsd-14.3-x64-v1-
       - name: Build in FreeBSD
         uses: vmactions/freebsd-vm@v1
         with:
@@ -632,12 +656,16 @@ jobs:
             pkg install -y cmake ninja git python3 pkgconf perl5 bash \
               libX11 libXext libXrandr libXcursor libXi libXfixes libXrender libXScrnSaver libXtst \
               libxkbcommon wayland wayland-protocols libdrm mesa-libs vulkan-loader evdev-proto \
-              pulseaudio alsa-lib libinotify dbus zip
+              pulseaudio alsa-lib libinotify dbus zip ccache
           run: |
             set -e
+            export CPM_SOURCE_CACHE="$PWD/.cpm-cache" CCACHE_DIR="$PWD/.ccache-bsd" CCACHE_BASEDIR="$PWD"
+            ccache --max-size=600M
             python3 tools/ci/retry_configure.py -- cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+              -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
               -DPERLIN_SHADER_PACK_PREBUILT="$PWD/prebuilt/perlin_shaders.pack" $PERLIN_UPDATE_FLAGS
-            cmake --build build --parallel
+            cmake --build build --parallel 3
+            ccache --show-stats
             cmake --install build --prefix dist
             rm -rf dist/include dist/lib dist/lib64 dist/cmake dist/share/pkgconfig
             find dist -name '*.a' -delete
@@ -667,6 +695,17 @@ jobs:
           path: .cpm-cache
           key: deps-${{ env.DEPS_CACHE_VERSION }}-openbsd-7.9-x64-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
           restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-openbsd-7.9-x64-
+      - name: Restore openbsd compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache-bsd
+          key: cc-bsd-openbsd-7.9-x64-v1-${{ github.sha }}
+          restore-keys: cc-bsd-openbsd-7.9-x64-v1-
+      - name: Cache native openbsd OpenSSL
+        uses: actions/cache@v4
+        with:
+          path: ossl-openbsd
+          key: ossl-openbsd-7.9-x64-${{ env.OPENSSL_VERSION }}-v1
       - name: Build and test in native openbsd VM
         uses: vmactions/openbsd-vm@v1
         with:
@@ -677,9 +716,16 @@ jobs:
           usesh: true
           prepare: |
             set -e
-            pkg_add cmake ninja git python%3.13 gmake libxkbcommon zip xdg-utils bash
+            pkg_add cmake ninja git python%3.13 gmake libxkbcommon zip xdg-utils bash ccache
           run: |
             sh tools/ci/build_bsd.sh openbsd "$PWD/prebuilt/perlin_shaders.pack"
+      - name: Preserve BSD smoke diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: openbsd-smoke-logs
+          path: bsd-*.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         with:
           path: pkg/Perlin-openbsd-x64.zip
@@ -703,6 +749,22 @@ jobs:
           path: .cpm-cache
           key: deps-${{ env.DEPS_CACHE_VERSION }}-netbsd-10.2-x64-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
           restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-netbsd-10.2-x64-
+      - name: Restore netbsd compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache-bsd
+          key: cc-bsd-netbsd-10.2-x64-v1-${{ github.sha }}
+          restore-keys: cc-bsd-netbsd-10.2-x64-v1-
+      - name: Cache native netbsd OpenSSL
+        uses: actions/cache@v4
+        with:
+          path: ossl-netbsd
+          key: ossl-netbsd-10.2-x64-${{ env.OPENSSL_VERSION }}-v1
+      - name: Cache matching NetBSD X11 sets
+        uses: actions/cache@v4
+        with:
+          path: .netbsd-xsets
+          key: netbsd-xsets-10.2-amd64-v1
       - name: Build and test in native netbsd VM
         uses: vmactions/netbsd-vm@v1
         with:
@@ -714,9 +776,16 @@ jobs:
           prepare: |
             set -e
             export PATH="/usr/pkg/bin:/usr/pkg/sbin:$PATH"
-            pkg_add -u cmake ninja-build git-base python312 gcc14 pkgconf gmake perl zip libxkbcommon xdg-utils mozilla-rootcerts-openssl bash
+            pkg_add -u cmake ninja-build git-base python312 gcc14 pkgconf gmake perl zip libxkbcommon xdg-utils mozilla-rootcerts-openssl bash ccache
           run: |
             sh tools/ci/build_bsd.sh netbsd "$PWD/prebuilt/perlin_shaders.pack"
+      - name: Preserve BSD smoke diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: netbsd-smoke-logs
+          path: bsd-*.log
+          if-no-files-found: ignore
       - uses: actions/upload-artifact@v7
         with:
           path: pkg/Perlin-netbsd-x64.zip
@@ -746,8 +815,10 @@ jobs:
           path: |
             .flatpak-user
             .flatpak-builder
-          key: flatpak-25.08-${{ hashFiles('packaging/flatpak/io.perlin.client.yml', 'CMakeLists.txt', 'cmake/**') }}
-          restore-keys: flatpak-25.08-
+          key: flatpak-25.08-${{ hashFiles('packaging/flatpak/io.perlin.client.yml', 'CMakeLists.txt', 'cmake/**') }}-${{ github.sha }}
+          restore-keys: |
+            flatpak-25.08-${{ hashFiles('packaging/flatpak/io.perlin.client.yml', 'CMakeLists.txt', 'cmake/**') }}-
+            flatpak-25.08-
       - name: Install the SDK and runtime
         run: |
           flatpak --user remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -1135,11 +1206,29 @@ jobs:
     name: xbox
     runs-on: windows-2025
     timeout-minutes: 120
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      SCCACHE_GHA_VERSION: perlin-uwp-x64-v1
+      VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-binary-uwp,readwrite
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Cache Xbox dependency sources
+        uses: actions/cache@v4
+        with:
+          path: .cpm-cache
+          key: deps-${{ env.DEPS_CACHE_VERSION }}-uwp-x64-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'packaging/xbox/**') }}
+          restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-uwp-x64-
+      - name: Cache Xbox vcpkg binaries
+        uses: actions/cache@v4
+        with:
+          path: .vcpkg-binary-uwp
+          key: vcpkg-uwp-x64-v1-${{ hashFiles('packaging/xbox/triplets/**') }}-${{ github.run_id }}
+          restore-keys: vcpkg-uwp-x64-v1-${{ hashFiles('packaging/xbox/triplets/**') }}-
+      - name: Set up MSVC compiler cache
+        uses: mozilla-actions/sccache-action@v0.0.11
       - name: Check native UWP dependency and packaging contract
         run: python tests/uwp_packaging_selftest.py
       - name: Build and validate actual Perlin x64 AppX

@@ -22,7 +22,15 @@ case "$os:$(uname -s):$(uname -m)" in
     *) echo "Expected a native amd64 OpenBSD or NetBSD VM, not $(uname -sm)" >&2; exit 1 ;;
 esac
 root=$(pwd -P)
+export CPM_SOURCE_CACHE="$root/.cpm-cache"
+export CCACHE_DIR="$root/.ccache-bsd"
+export CCACHE_BASEDIR="$root"
+ccache --max-size=600M
+ccache --zero-stats
 test -s "$pack"
+if [ "$os" = netbsd ] && [ ! -f "$x11/include/X11/Xlib.h" ]; then
+    sh tools/ci/netbsd_xsets.sh
+fi
 # CMake, SDL and pkg-config must be able to find native X11 headers/libraries.
 if [ ! -f "$x11/include/X11/Xlib.h" ]; then
     echo "Missing native X11 development sets for $os at $x11" >&2
@@ -58,6 +66,7 @@ fi
 # OpenBSD/NetBSD stay experimental until the VM compiles and runs the client.
 # shellcheck disable=SC2086
 "$python" tools/ci/retry_configure.py -- cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
     -DCMAKE_PREFIX_PATH="$prefix;$x11" -DCMAKE_INSTALL_RPATH="$rpath" \
     -DCMAKE_INSTALL_RPATH_USE_LINK_PATH=OFF -DCMAKE_BUILD_RPATH="$rpath" -DPython3_EXECUTABLE="$python" \
     -DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_USE_STATIC_LIBS=ON \
@@ -80,6 +89,7 @@ test -f "$wasm3_src/source/m3_core.c"
 "$python" tests/bsd_wasm_selftest.py "$wasm3_src" --cc "$CC"
 # Keep jobs bounded so the 12GiB VM can link and compile without swapping heavily.
 cmake --build build --parallel "${PERLIN_BSD_JOBS:-3}"
+ccache --show-stats
 cmake --install build --prefix dist
 # Runtime libraries (including libstdc++ on NetBSD) are system dependencies.
 # Do not ship an accidental archive of downloaded source/build dependencies.
@@ -88,11 +98,25 @@ find dist -name '*.a' -delete
 test -x dist/Perlin
 # Launch the actual linked client in a display-free smoke test. If its dynamic
 # libraries can't load or its embedded data is missing, don't publish an archive.
-(cd dist && PERLIN_DATA_DIR="$root/bsd-smoke-data" ./Perlin --help) > bsd-boot.log 2>&1
+if ! (cd dist && PERLIN_DATA_DIR="$root/bsd-smoke-data" ./Perlin --help) > bsd-boot.log 2>&1; then
+    cat bsd-boot.log >&2
+    ldd dist/Perlin >&2 || true
+    echo "Installed Perlin --help failed" >&2
+    exit 1
+fi
 cat bsd-boot.log
-grep -q 'Perlin options:' bsd-boot.log
-if grep -q 'required resource missing' bsd-boot.log; then exit 1; fi
-(cd dist && PERLIN_DATA_DIR="$root/bsd-smoke-data" ./Perlin --selftest title_ports)
+if ! grep -q 'Perlin options:' bsd-boot.log || grep -q 'required resource missing' bsd-boot.log; then
+    echo "Installed client help/resource smoke check failed" >&2
+    exit 1
+fi
+for test in title_ports title_controller; do
+    if ! (cd dist && PERLIN_DATA_DIR="$root/bsd-smoke-data" ./Perlin --selftest "$test") > "bsd-$test.log" 2>&1; then
+        cat "bsd-$test.log" >&2
+        echo "Installed Perlin selftest $test failed" >&2
+        exit 1
+    fi
+    cat "bsd-$test.log"
+done
 {
     printf '%s\n' 'Experimental native BSD build; install on the matching OS release.'
     uname -sr -m

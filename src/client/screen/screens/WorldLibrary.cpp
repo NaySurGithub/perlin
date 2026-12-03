@@ -155,6 +155,10 @@ namespace perlin::screen {
                 continue;
             ui::WorldEntry w;
             w.folder = dir.path().filename().string();
+            std::ifstream software(dir.path() / ".perlin-software");
+            std::string backend;
+            if (std::getline(software, backend) && backend == "BDS")
+                w.software = ui::WorldSoftware::Bds;
             nbtle::Tag tag;
             uint32_t storage = 0;
             std::string version;
@@ -187,7 +191,8 @@ namespace perlin::screen {
                 w.lastPlayed = FileSeconds(levelDat);
             w.line2 = w.folder + " (" + DateText(w.lastPlayed) + ")";
             w.line3 = (w.hardcore ? std::string("Hardcore Mode") : ModeName(w.gameType)) + (w.cheats ? ", Cheats" : "") +
-                      ", Version: " + (version.empty() ? std::string("unknown") : version);
+                      ", Version: " + (version.empty() ? std::string("unknown") : version) +
+                      (w.software == ui::WorldSoftware::Bds ? ", BDS" : ", Perlite");
             const fs::path icon = dir.path() / kIcon;
             if (fs::exists(icon, ec))
                 w.icon = "mcfile:" + icon.string() + "#square" + std::to_string(FileSeconds(icon)) + "_" +
@@ -282,6 +287,8 @@ namespace perlin::screen {
         ui::TitleModel& t = deps.title;
         t.page = ui::TitlePage::CreateWorld;
         t.createTab = 0;
+        t.createSoftware = ui::WorldSoftware::Bds;
+        t.worldMessage.clear();
         t.createFocus = 0;
         t.createName = from ? from->name : "New World";
         t.createSeed = from ? std::to_string(from->seed) : std::string();
@@ -301,6 +308,7 @@ namespace perlin::screen {
         w.name = t.createName.empty() ? std::string("New World") : t.createName;
         w.folder = FolderFor(deps.worldsDir(), w.name);
         w.fresh = true;
+        w.software = t.createSoftware;
         w.seedText = t.createSeed;
         w.hardcore = t.createMode == 3;
         w.gameMode = w.hardcore ? 0 : t.createMode;
@@ -325,6 +333,11 @@ namespace perlin::screen {
         WorldLaunch w;
         w.folder = e.folder;
         w.name = e.name;
+        w.software = e.software;
+        w.gameMode = e.gameType;
+        w.difficulty = e.difficulty;
+        w.cheats = e.cheats;
+        w.hardcore = e.hardcore;
         deps.play(w);
     }
 
@@ -498,6 +511,17 @@ namespace perlin::screen {
                 m.page = ui::TitlePage::SuperflatWorld;
             } else if (hover == ui::kCreateStructures) {
                 m.createStructures = !m.createStructures;
+            } else if (hover == ui::kBdsDownload && m.createSoftware == ui::WorldSoftware::Bds) {
+                deps.openUrl("https://www.minecraft.net/en-us/download/server/bedrock");
+            } else if (hover == ui::kBdsFolder && m.createSoftware == ui::WorldSoftware::Bds) {
+                std::error_code ec;
+                const auto folder = fs::path(deps.worldsDir()).parent_path();
+                fs::create_directories(folder, ec);
+                if (!ec) deps.openUrl(FileUrl(folder.string()));
+            } else if (hover == ui::kCreateSoftware && m.createTab == 2) {
+                m.createSoftware = m.createSoftware == ui::WorldSoftware::Bds
+                    ? ui::WorldSoftware::Perlite : ui::WorldSoftware::Bds;
+                m.worldMessage.clear();
             } else if (hover == ui::kCreateBonus) {
                 m.createBonus = !m.createBonus;
             } else if (hover == ui::kCreateDone) {
@@ -581,7 +605,7 @@ namespace perlin::screen {
         for (const ui::WorldEntry& w : m.worlds)
             s << '|' << w.folder << w.name << w.line2 << w.line3 << w.icon;
         s << "|c" << m.createTab << m.createFocus << m.createName << '|' << m.createSeed << '|' << m.createFolder << '|'
-          << m.createMode << m.createDifficulty << m.createCheats << m.createType << m.createStructures << m.createBonus;
+          << m.createMode << m.createDifficulty << m.createCheats << m.createType << m.createStructures << m.createBonus << static_cast<int>(m.createSoftware);
         s << "|e" << m.editWorldName << '|' << m.editWorldMessage;
         return s.str();
     }

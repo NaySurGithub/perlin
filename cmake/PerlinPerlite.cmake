@@ -14,6 +14,7 @@ endif()
 
 if(PERLITE_SOURCE_DIR)
     get_filename_component(_perlite_dir "${PERLITE_SOURCE_DIR}" ABSOLUTE)
+    set(_perlite_source "${_perlite_dir}")
     add_subdirectory("${_perlite_dir}" "${CMAKE_BINARY_DIR}/_deps/perlite-build")
 else()
     include(FetchContent)
@@ -22,6 +23,7 @@ else()
         GIT_TAG ${PERLITE_TAG}
         GIT_SHALLOW TRUE)
     FetchContent_MakeAvailable(perlite)
+    set(_perlite_source "${perlite_SOURCE_DIR}")
     if(PERLITE_TAG STREQUAL "main")
         message(WARNING "Perlite is tracking the moving 'main' branch; set PERLITE_TAG to a tag or commit for reproducible builds")
     endif()
@@ -33,4 +35,14 @@ if(PERLIN_UWP AND TARGET leveldb)
     target_compile_options(leveldb PRIVATE
         "$<$<COMPILE_LANGUAGE:CXX>:/FI${CMAKE_CURRENT_LIST_DIR}/../packaging/xbox/LevelDbAppFileApi.hpp>")
     target_link_libraries(leveldb windowsapp)
+endif()
+
+# ServerIdentity persists the NetherNet identity using the desktop CreateFileW
+# spelling. Compile just this source against the AppContainer-safe adapter.
+if(PERLIN_UWP AND TARGET perlite_objects)
+    set(_identity "${_perlite_source}/src/network/nethernet/ServerIdentity.cpp")
+    if(EXISTS "${_identity}")
+        set_property(SOURCE "${_identity}" TARGET_DIRECTORY perlite_objects APPEND PROPERTY
+            COMPILE_OPTIONS "/FI${CMAKE_CURRENT_LIST_DIR}/../packaging/xbox/PerliteAppFileApi.hpp")
+    endif()
 endif()

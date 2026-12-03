@@ -8,7 +8,8 @@ param(
     [string]$OutputDir = '',
     [string]$CertificateThumbprint = '',
     [switch]$Unsigned,
-    [string]$ApiDir = ''
+    [string]$ApiDir = '',
+    [string]$CompilerLauncher = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -34,6 +35,12 @@ if (!$vcpkg -or !(Test-Path (Join-Path $vcpkg 'vcpkg.exe'))) { throw 'Set VCPKG_
 $triplet = Join-Path $PSScriptRoot 'triplets'
 $deps = Join-Path $BuildDir 'vcpkg-installed'
 New-Item -ItemType Directory -Path $BuildDir,$OutputDir -Force | Out-Null
+if ($env:GITHUB_ACTIONS -eq 'true' -and $env:VCPKG_BINARY_SOURCES) {
+    New-Item -ItemType Directory -Path (Join-Path $root '.vcpkg-binary-uwp') -Force | Out-Null
+}
+if (!$CompilerLauncher -and (Get-Command sccache -ErrorAction SilentlyContinue)) { $CompilerLauncher = 'sccache' }
+$launcherArgs = ''
+if ($CompilerLauncher) { $launcherArgs = "-DCMAKE_C_COMPILER_LAUNCHER=`"$CompilerLauncher`" -DCMAKE_CXX_COMPILER_LAUNCHER=`"$CompilerLauncher`"" }
 function Check([string]$name) { if ($LASTEXITCODE -ne 0) { throw "$name failed ($LASTEXITCODE)" } }
 # Build dependencies with the WindowsStore ABI, not desktop libraries.
 & (Join-Path $vcpkg 'vcpkg.exe') install openssl:x64-perlin-uwp "--overlay-triplets=$triplet" "--x-install-root=$deps" --classic
@@ -51,10 +58,18 @@ if ($ConduitDir) {
         if ((& git -C $checkout status --porcelain)) { $revision += ' (working tree modified)' }
     }
 } else {
-    $checkout = Join-Path $BuildDir ('conduit-' + [Guid]::NewGuid().ToString('N'))
-    & git clone --no-checkout https://github.com/theperlinproject/conduit.git $checkout
-    Check 'Conduit clone'
-    & git -C $checkout checkout --detach $ConduitRef
+    $checkout = Join-Path $BuildDir 'conduit-source'
+    if (!(Test-Path (Join-Path $checkout '.git'))) {
+        & git clone --no-checkout https://github.com/theperlinproject/conduit.git $checkout
+        Check 'Conduit clone'
+    } else {
+        & git -C $checkout fetch --prune origin
+        Check 'Conduit fetch'
+    }
+    # Fetch the requested ref (branch, tag or commit) and resolve the freshly fetched object.
+    & git -C $checkout fetch origin $ConduitRef
+    Check 'Conduit ref fetch' 
+    & git -C $checkout checkout --detach FETCH_HEAD
     Check 'Conduit checkout'
     $revision = (& git -C $checkout rev-parse HEAD).Trim()
     Check 'Conduit revision'
@@ -75,7 +90,7 @@ $batch = Join-Path $BuildDir 'build-game.cmd'
 @echo off
 call "$vcvars" x64 store $SdkVersion
 if errorlevel 1 exit /b 1
-cmake -S "$root" -B "$bin" -G Ninja -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=$SdkVersion -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release -DPERLIN_USE_CLANG_CL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPERLIN_BUILD_TESTS=OFF -DPERLIN_CONDUIT_DIR="$checkout" -DPERLIN_API_SOURCE_DIR="$apiSource" -DOPENSSL_ROOT_DIR="$openssl" -DPERLIN_BUILD_COMMIT="$commit" -DPERLIN_COMPILER_CACHE=OFF
+cmake -S "$root" -B "$bin" -G Ninja -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=$SdkVersion -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release -DPERLIN_USE_CLANG_CL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPERLIN_BUILD_TESTS=OFF -DPERLIN_CONDUIT_DIR="$checkout" -DPERLIN_API_SOURCE_DIR="$apiSource" -DOPENSSL_ROOT_DIR="$openssl" -DPERLIN_BUILD_COMMIT="$commit" -DPERLIN_COMPILER_CACHE=OFF $launcherArgs
 if errorlevel 1 exit /b 1
 echo Checking shared plugin host adapter with the Xbox compiler...
 cmake --build "$bin" --target perlin_uwp_api_check

@@ -836,6 +836,10 @@ namespace {
 
 int main(int argc, char** argv) {
     perlin::paths::RememberExecutablePath(argc > 0 ? argv[0] : nullptr);
+    if (argc == 2 && (std::string_view(argv[1]) == "--help" || std::string_view(argv[1]) == "-h")) {
+        perlin::RegisterEmbeddedResources();
+        (void)ParseArgs(argc, argv); // prints directly, exits without log capture or display initialization
+    }
     if (argc >= 3 && std::string_view(argv[1]) == "--selftest") {
         perlin::RegisterEmbeddedResources();
         return perlin::selftest::Run(argv[2]);
