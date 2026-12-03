@@ -4,7 +4,6 @@
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/ItemFixtures.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
-#include "network/ClientIdentity.hpp"
 #include "network/PacketHeader.hpp"
 #include "util/Json.hpp"
 
@@ -13,25 +12,6 @@
 #include <cstdlib>
 #include <limits>
 #include <utility>
-
-namespace perlin {
-    struct ConnectionAuthenticationTestAccess {
-        static bool FinishFailedLogin(BedrockSession& session) {
-            session.identity = std::make_unique<ClientIdentity>();
-            session.playerUuid = RandomUuid();
-            session.authTask = std::async(std::launch::deferred, [] {
-                return std::pair{false, std::string("cannot reach PlayFab")};
-            });
-            return session.FinishAuthentication();
-        }
-
-        static bool SendLogin(BedrockSession& session) {
-            session.serverProtocol = kBedrockProtocol;
-            session.net = std::move(session.injectedTransport);
-            return session.SendLogin();
-        }
-    };
-}
 
 namespace {
     int failures = 0;
@@ -74,36 +54,35 @@ namespace {
         perlin::NetherNetServerInfo info{.protocol = perlin::kBedrockProtocol, .version = perlin::kBedrockVersion};
     };
 
-    void EmbeddedAuthenticationFallback() {
+    void EmbeddedLoginWithoutCachedIdentity() {
         using namespace perlin;
-        for (const bool loopback : {false, true}) {
-            BedrockSession session;
-            auto transport = std::make_unique<RoutingTestTransport>();
-            transport->loopback = loopback;
-            session.SetInjectedTransport(std::move(transport));
-            const bool continued = ConnectionAuthenticationTestAccess::FinishFailedLogin(session);
-            if (!loopback) {
-                Check(!continued && session.GetState() == BedrockSession::State::Failed &&
-                          session.LastError() == "online login failed: cannot reach PlayFab",
-                      "an online authentication failure still stops nonlocal login");
-                continue;
+        BedrockSession session;
+        auto transport = std::make_unique<RoutingTestTransport>();
+        transport->loopback = true;
+
+        proto::NetworkSettingsPacket settings;
+        const auto body = net::Encode(settings);
+        const uint32_t header = wire::PacketHeader{.id = settings.kId}.Encode();
+        wire::WriteVarUint32(transport->incoming, static_cast<uint32_t>(body.size() + wire::VarUint32Size(header)));
+        wire::WriteVarUint32(transport->incoming, header);
+        transport->incoming.insert(transport->incoming.end(), body.begin(), body.end());
+
+        session.SetInjectedTransport(std::move(transport));
+        session.SetEmbeddedAccountCacheKey("selftest-uncached-microsoft-account");
+        bool offlineLogin = false;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+            if (id != proto::LoginPacket::kId)
+                return;
+            net::ReadStream stream(bytes.data(), bytes.size());
+            proto::LoginPacket login;
+            if (proto::Read(stream, login)) {
+                if (auto identity = json::Document::Parse(login.tokens.identity))
+                    offlineLogin = identity->root()["AuthenticationType"].integer(-1) == 2;
             }
-            Check(continued, "embedded solo can continue after online authentication fails");
-            bool offlineLogin = false;
-            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
-                if (id != proto::LoginPacket::kId)
-                    return;
-                net::ReadStream stream(body.data(), body.size());
-                proto::LoginPacket login;
-                if (proto::Read(stream, login)) {
-                    if (auto identity = json::Document::Parse(login.tokens.identity))
-                        offlineLogin = identity->root()["AuthenticationType"].integer(-1) == 2;
-                }
-            });
-            Check(continued && ConnectionAuthenticationTestAccess::SendLogin(session) && offlineLogin,
-                  "embedded solo sends a signed offline login after falling back");
-            session.SetSentTap({});
-        }
+        });
+        session.Connect("singleplayer", 1);
+        Check(offlineLogin, "embedded solo sends an offline login when Microsoft's cached identity is missing");
+        session.SetSentTap({});
     }
 
     void SubClientRouting() {
@@ -469,7 +448,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
-    EmbeddedAuthenticationFallback();
+    EmbeddedLoginWithoutCachedIdentity();
     SubClientRouting();
     AbilityLayers();
     PlayerAttributeLifecycle();

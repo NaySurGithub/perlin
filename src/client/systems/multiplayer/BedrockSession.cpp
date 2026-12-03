@@ -635,16 +635,7 @@ namespace perlin {
             return true;
         const auto result = authTask.get();
         if (!result.first) {
-            if (injectedTransport && injectedTransport->IsLocalLoopback()) {
-                Log("auth", "online login failed ({}): joining embedded singleplayer offline", result.second);
-                SetAccount(nullptr);
-                onlineCreds = {};
-                if (!identity->BuildMultiplayerToken(playerName, playerUuid).empty())
-                    return true;
-                lastError = "multiplayer token build failed";
-            } else {
-                lastError = "online login failed: " + result.second;
-            }
+            lastError = "online login failed: " + result.second;
             state = State::Failed;
             return false;
         }
@@ -659,6 +650,7 @@ namespace perlin {
     }
 
     bool BedrockSession::ConnectImpl(const std::string& host, uint16_t port, bool transfer, bool retryCurrent) {
+        const bool embedded = injectedTransport && injectedTransport->IsLocalLoopback();
         loginRejectedAsOutdated = false;
         const int previousProtocol = serverProtocol.load(std::memory_order_relaxed);
         const std::string previousVersion = gameVersion;
@@ -724,16 +716,19 @@ namespace perlin {
             int64_t cachedMinutes = 0;
 
             std::shared_future<bool> pendingLogin;
-            if (account && !accountKey.empty()) {
+            onlineCreds = {};
+            if ((account || embedded) && !accountKey.empty()) {
                 std::lock_guard lock(gLoginMutex);
-                const CachedLogin& c = gLogins[accountKey];
-                if (c.pending.valid() &&
-                    c.pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-                    pendingLogin = c.pending;
-                else if (Fresh(c)) {
-                    cachedKey = c.key;
-                    onlineCreds = c.creds;
-                    cachedMinutes = (c.expires - NowSeconds()) / 60;
+                if (const auto it = gLogins.find(accountKey); it != gLogins.end()) {
+                    const CachedLogin& c = it->second;
+                    if (!embedded && c.pending.valid() &&
+                        c.pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                        pendingLogin = c.pending;
+                    else if (Fresh(c)) {
+                        cachedKey = c.key;
+                        onlineCreds = c.creds;
+                        cachedMinutes = (c.expires - NowSeconds()) / 60;
+                    }
                 }
             }
             identity = cachedKey ? std::make_unique<ClientIdentity>(cachedKey.get())
@@ -767,7 +762,7 @@ namespace perlin {
                         StoreLogin(accountKey, identityPtr->Key(), onlineCreds);
                     return std::make_pair(ok, authError);
                 });
-            } else if (account) {
+            } else if (account && !embedded) {
                 constexpr const char* kServiceGameVersion = "1.26.60";
                 ClientIdentity* identityPtr = identity.get();
                 const std::string publicKey = identity->PublicKeyB64();
@@ -1401,9 +1396,10 @@ namespace perlin {
 
     bool BedrockSession::SendLogin() {
         std::string error;
+        const bool useOnlineIdentity = !onlineCreds.multiplayerToken.empty();
         const auto login = BuildOfflineLogin(
             serverProtocol, playerName, gameVersion, serverAddress, *identity, maxViewDistance, skin,
-            account ? &onlineCreds : nullptr, friendLease ? friendLease->nonce : std::string(), error);
+            useOnlineIdentity ? &onlineCreds : nullptr, friendLease ? friendLease->nonce : std::string(), error);
         if (!login) {
             lastError = "login build failed: " + error;
             return false;

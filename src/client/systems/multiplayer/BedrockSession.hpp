@@ -59,7 +59,6 @@ namespace perlin {
     class BedrockSession {
         friend struct MovementProtocolTestAccess;
         friend struct ChunkPipelineTestAccess;
-        friend struct ConnectionAuthenticationTestAccess;
 
     public:
         enum class State {
@@ -103,6 +102,9 @@ namespace perlin {
         void SetAccount(std::shared_ptr<xbox::Account> a, std::string loginKey = {}) {
             account = std::move(a);
             accountKey = std::move(loginKey);
+        }
+        void SetEmbeddedAccountCacheKey(std::string loginKey) {
+            SetAccount(nullptr, std::move(loginKey));
         }
         static void PrewarmLogin(std::shared_ptr<xbox::Account> account, const std::string& loginKey);
         void SetChunkRadius(int r) {

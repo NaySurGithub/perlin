@@ -321,21 +321,25 @@ namespace perlin {
         ServerPacks::Instance().SetRoot(paths::DataDir() + "/server_packs_extracted");
 
         connectLogin = {};
-        if (onlineThisRun) {
-            connectLogin = Accounts().OpenConnectLogin();
-            session->SetAccount(connectLogin.login->Native(), connectLogin.authPath);
-            if (inSingleplayer)
-                if (const services::AccountEntry* active = Accounts().Active(); active && !active->name.empty())
-                    session->SetPlayerName(active->name);
+        if (!onlineThisRun)
+            return;
+        if (inSingleplayer) {
+            if (const services::AccountEntry* active = Accounts().Active(); active && !active->name.empty())
+                session->SetPlayerName(active->name);
+            if (!bdsServer) {
+                // A local join can reuse a cached identity without starting a sign-in flow.
+                session->SetEmbeddedAccountCacheKey(Accounts().ActiveAuthPath());
+                return;
+            }
         }
+        connectLogin = Accounts().OpenConnectLogin();
+        session->SetAccount(connectLogin.login->Native(), connectLogin.authPath);
     }
 
     void Perlin::StartConnectWorker(const std::string& host, uint16_t port, uint64_t gen) {
-        const bool singleplayerJoin = inSingleplayer;
-        const bool managedBds = bdsServer != nullptr;
         connectsInFlight++;
         workers->Submit(
-            [this, host, port, gen, s = session.get(), connect = connectLogin, singleplayerJoin, managedBds] {
+            [this, host, port, gen, s = session.get(), connect = connectLogin] {
                 struct InFlight {
                     std::atomic<int>& n;
                     ~InFlight() { n--; }
@@ -352,10 +356,7 @@ namespace perlin {
                         });
                     if (!current())
                         return;
-                    if (!outcome.signedIn && singleplayerJoin && !managedBds) {
-                        Log("auth", "sign-in failed ({}): joining singleplayer offline", outcome.error);
-                        s->SetAccount(nullptr);
-                    } else if (!outcome.signedIn) {
+                    if (!outcome.signedIn) {
                         Log("auth", "sign-in failed: {}", outcome.error);
                         SetStatusHint({});
                         s->FailConnect("sign-in failed: " + outcome.error);
