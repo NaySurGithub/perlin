@@ -1212,8 +1212,14 @@ namespace perlin::ui {
                                      return b.kind.empty() || b.kind == "button";
                                  });
 
-        if (buttons > 0 && !buttonValidation.validated && !anim.events.contains("screen.exit_pop") &&
-            !buttonValidation.Accept(CheckFormButtons(*root, doc, anim))) {
+        if (buttons > 0 && !buttonValidation.validated && !anim.events.contains("screen.exit_pop")) {
+            auto buttonState = CheckFormButtons(*root, doc, anim);
+            // Some pack-authored simple forms present the button rows as read-only cards.
+            if (buttonState == FormContentState::Missing && ServerStyled() && form.type == FormModel::Type::Simple &&
+                FormRowsAreInformational(doc, form.buttons))
+                buttonState = FormContentState::Present;
+            if (buttonValidation.Accept(buttonState))
+                return true;
             problem = "form buttons were not produced by the ui files";
             Log("form", "no buttons in the scene for '{}' (modal={} hasModalTree={})", form.title, wantModal,
                 (modalTree != nullptr));
