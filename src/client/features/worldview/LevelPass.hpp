@@ -72,6 +72,7 @@ namespace perlin::worldview {
 
         bool swung = false, shotDone = false;
         int shotFrames = 0;
+        LoadedSkin liveHandSkin;
         LoadedSkin replayHandSkin;
         uint64_t replayHandSerial = 0;
     };

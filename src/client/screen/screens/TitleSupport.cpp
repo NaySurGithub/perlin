@@ -215,6 +215,7 @@ namespace perlin::screen::title {
             w = steve.width;
             h = steve.height;
         }
+        ValidateSkinAlpha(rgba, w, h, false);
         const int sc = std::max(1, w / 64);
         Texture t;
         t.width = t.height = 8;

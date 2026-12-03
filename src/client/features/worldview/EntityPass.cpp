@@ -187,6 +187,7 @@ namespace perlin::worldview {
                 sd->skinWidth = ls.skinWidth;
                 sd->skinHeight = ls.skinHeight;
                 sd->skinRgba = ls.skinRgba;
+                ValidateSkinAlpha(sd->skinRgba, sd->skinWidth, sd->skinHeight, false);
                 sd->capeWidth = ls.capeWidth;
                 sd->capeHeight = ls.capeHeight;
                 sd->capeRgba = ls.capeRgba;

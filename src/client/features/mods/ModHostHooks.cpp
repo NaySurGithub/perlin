@@ -2,6 +2,7 @@
 #include "client/features/mods/ModHost.hpp"
 
 #include "client/systems/mods/ModManager.hpp"
+#include "client/systems/resources/SkinLoader.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/ui/ItemTooltip.hpp"
@@ -634,12 +635,14 @@ namespace perlin {
                 Texture t;
                 if (!LoadTextureMemory(d.png.data(), d.png.size(), t))
                     continue;
+                UpgradeLegacySkinTexture(t);
                 auto skin = std::make_shared<entity::SkinData>();
                 skin->serial = 0x4D4F440000000000ull + modHooks.skinSerial;
                 skin->skinId = "mod:" + player;
                 skin->skinWidth = t.width;
                 skin->skinHeight = t.height;
                 skin->skinRgba = std::move(t.pixels);
+                ValidateSkinAlpha(skin->skinRgba, skin->skinWidth, skin->skinHeight, false);
                 skin->slim = d.slim;
                 modSkinCache[player] = std::move(skin);
             }

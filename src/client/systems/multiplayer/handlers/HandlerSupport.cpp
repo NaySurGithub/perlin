@@ -1,4 +1,6 @@
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
+#include "client/systems/resources/SkinLoader.hpp"
+#include "util/JsonValue.hpp"
 
 namespace perlin::handlers {
     using namespace proto;
@@ -230,18 +232,26 @@ namespace perlin::handlers {
             out->capeRgba.clear();
         }
         out->slim = s.armSize == SkinArmSize::Slim;
+        json::Value patch;
+        std::string patchError;
+        const bool patchParsed = json::Value::Parse(s.skinResourcePack, patch, patchError);
+        std::string patchGeometry;
+        if (const json::Value* geometry = patchParsed ? patch.Find("geometry") : nullptr)
+            if (const json::Value* name = geometry->Find("default"))
+                patchGeometry = name->StringOr("");
         if (!s.geometryData.empty() && s.geometryData.contains("geometry")) {
             out->geometryJson = s.geometryData;
-            const std::string& patch = s.skinResourcePack;
-            const size_t at = patch.find("\"default\"");
-            if (at != std::string::npos) {
-                const size_t q1 = patch.find('"', patch.find(':', at) + 1);
-                const size_t q2 = q1 == std::string::npos ? q1 : patch.find('"', q1 + 1);
-                if (q2 != std::string::npos)
-                    out->geometryName = patch.substr(q1 + 1, q2 - q1 - 1);
+            out->geometryName = patchGeometry.empty() ? "geometry.humanoid.custom" : patchGeometry;
+        }
+        if (!s.persona) {
+            if (out->skinWidth == 64 && out->skinHeight == 32) {
+                out->skinRgba = UpgradeLegacySkin(out->skinRgba);
+                out->skinHeight = 64;
             }
-            if (out->geometryName.empty())
-                out->geometryName = "geometry.humanoid.custom";
+            // custom flag is false when the patch is not valid JSON
+            const bool custom = patchParsed && patchGeometry != "geometry.humanoid.custom" &&
+                                patchGeometry != "geometry.humanoid.customSlim";
+            ValidateSkinAlpha(out->skinRgba, out->skinWidth, out->skinHeight, custom);
         }
         return out;
     }

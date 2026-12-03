@@ -92,6 +92,48 @@ namespace perlin {
         return false;
     }
 
+    void ValidateSkinAlpha(std::vector<uint8_t>& rgba, int width, int height, bool customGeometry) {
+        if (width != height || (width != 64 && width != 128) ||
+            rgba.size() != static_cast<size_t>(width) * static_cast<size_t>(height) * 4)
+            return;
+
+        struct Region {
+            int x0, y0, x1, y1;
+            bool fillIfMostlyClear;
+        };
+
+        static constexpr Region kRegions[] = {
+            {8, 0, 24, 8, false},    {0, 8, 32, 16, true},   {4, 16, 12, 20, false},  {20, 16, 36, 20, false},
+            {44, 16, 52, 20, false}, {0, 20, 56, 32, true},  {20, 48, 28, 52, false}, {36, 48, 44, 52, false},
+            {16, 52, 48, 64, true},  {32, 0, 64, 32, false}, {0, 32, 56, 48, false},  {0, 48, 16, 64, false},
+            {48, 48, 64, 64, false},
+        };
+        const int s = width / 64;
+        const auto alphaAt = [&](int x, int y) -> uint8_t& {
+            return rgba[(static_cast<size_t>(y) * static_cast<size_t>(width) + static_cast<size_t>(x)) * 4 + 3];
+        };
+        for (const Region& r : kRegions) {
+            int cleared = 0;
+            for (int y = r.y0 * s; y < r.y1 * s; y++) {
+                for (int x = r.x0 * s; x < r.x1 * s; x++) {
+                    uint8_t& a = alphaAt(x, y);
+                    a = a >= 26 ? 255 : 0;
+                    cleared += a == 0;
+                }
+            }
+
+            const int area = (r.x1 - r.x0) * (r.y1 - r.y0) * s * s;
+            if (!r.fillIfMostlyClear || customGeometry || cleared * 10 <= area * 6)
+                continue;
+
+            for (int y = r.y0 * s; y < r.y1 * s; y++) {
+                for (int x = r.x0 * s; x < r.x1 * s; x++) {
+                    alphaAt(x, y) = 255;
+                }
+            }
+        }
+    }
+
     bool LoadSkinConfig(const SkinConfig& config, LoadedSkin& out, std::string& error) {
         out = {};
         out.slimArms = config.slimArms;

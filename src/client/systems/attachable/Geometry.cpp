@@ -333,10 +333,12 @@ namespace perlin::attachable {
                                     replaced = true;
                                     continue;
                                 }
+                                // Inflated cubes over a solid parent bone add a layer to it (sheep wool);
+                                // a layer bone, like geometry.humanoid's hidden hat, is replaced instead
+                                const auto inflated = [](const Cube& c) { return c.inflate > 0.0f; };
                                 const bool overlay = !b.cubes.empty() && !m.cubes.empty() &&
-                                                     std::ranges::all_of(b.cubes, [](const Cube& c) {
-                                                         return c.inflate > 0.0f;
-                                                     });
+                                                     std::ranges::all_of(b.cubes, inflated) &&
+                                                     std::ranges::none_of(m.cubes, inflated);
                                 if (overlay) {
                                     m.cubes.insert(m.cubes.end(), b.cubes.begin(), b.cubes.end());
                                     if (b.hasNeverRender)

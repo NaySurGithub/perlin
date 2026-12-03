@@ -119,7 +119,9 @@ namespace perlin::ui {
             view.skin->size() >= static_cast<size_t>(view.skinW) * static_cast<size_t>(view.skinH) * 4;
         if (!haveSkin || outW <= 0 || outH <= 0)
             return out;
-        const Sampler skin{view.skin, view.skinW, view.skinH, static_cast<float>(view.skinW) / 64.0f,
+        std::vector<unsigned char> validated = *view.skin;
+        ValidateSkinAlpha(validated, view.skinW, view.skinH, false);
+        const Sampler skin{&validated, view.skinW, view.skinH, static_cast<float>(view.skinW) / 64.0f,
                            static_cast<float>(view.skinH) / 64.0f};
         const bool haveCape =
             view.cape && view.capeW >= 22 && view.capeH >= 17 &&
