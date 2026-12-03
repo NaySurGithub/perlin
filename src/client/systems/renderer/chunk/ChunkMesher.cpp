@@ -3151,13 +3151,13 @@ namespace perlin {
                              reuse->grassBiomes.size() == cache.grassBiomes.size();
         if (partial) {
             constexpr size_t kRow = 18 * 18;
-            const auto rowDiffers = [](const auto& a, const auto& b, int row, size_t width = kRow) {
+            const auto rowDiffers = [](const auto& a, const auto& b, int row, size_t width) {
                 return std::memcmp(a.data() + static_cast<size_t>(row) * width,
                                    b.data() + static_cast<size_t>(row) * width, width * sizeof(a[0])) != 0;
             };
             for (int row = 0; row < cache.yRows; row++)
-                if (rowDiffers(cache.cells, reuse->cells, row) ||
-                    rowDiffers(cache.liquid, reuse->liquid, row) ||
+                if (rowDiffers(cache.cells, reuse->cells, row, kRow) ||
+                    rowDiffers(cache.liquid, reuse->liquid, row, kRow) ||
                     rowDiffers(cache.biome, reuse->biome, row, kBiomeWidth * kBiomeWidth)) {
                     const int y = cache.yBase + row;
                     for (int sy = (y - 3) >> 4; sy <= (y + 3) >> 4; sy++)
@@ -3165,7 +3165,7 @@ namespace perlin {
                             keep[sy - sectionBase] |= 2;
                 }
             for (int row = 0; row < lighting.rows; row++)
-                if (rowDiffers(lighting.packed, reuse->light, row)) {
+                if (rowDiffers(lighting.packed, reuse->light, row, kRow)) {
                     const int y = lighting.yBase + row;
                     for (int sy = (y - 2) >> 4; sy <= (y + 2) >> 4; sy++)
                         if (sy - sectionBase >= 0 && sy - sectionBase < static_cast<int>(keep.size()))
