@@ -1,6 +1,7 @@
 #include "world/level/chunk/ViewDistance.hpp"
 #include <cstdio>
 #include "util/Env.hpp"
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/ThreadPool.hpp"
 #include "util/Platform.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
@@ -823,7 +824,7 @@ namespace perlin {
                 probeJobUs += static_cast<uint64_t>(us);
                 if (remesh)
                     probeRemesh++;
-                if (ms > 60 && PERLIN_ENV("PERLIN_PROFILE"))
+                if (ms > 60 && diagnostics::Profile().enabled)
                     std::printf("[perf] slow chunk mesh (%d,%d): %lld ms, %zu vertices\n", job.pos.x,
                                 job.pos.z, ms, mesh->Vertices().size());
                 std::lock_guard lock(doneMutex);

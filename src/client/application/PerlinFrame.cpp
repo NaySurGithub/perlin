@@ -1,6 +1,7 @@
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
 #include "client/application/PerlinFrame.hpp"
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
 #include "util/JsonValue.hpp"
@@ -54,10 +55,9 @@ namespace perlin {
         }
         renderReady = true;
         StartSampleProfiler();
-        const char* statsEnv = PERLIN_ENV("PERLIN_FRAME_STATS");
         Log("diagnostics", "profile={} frame_stats={} profile_views={} vsync={} max_fps={} background_fps={} frame_gen={}",
-            frame::Profiler::Get().Enabled(), statsEnv ? statsEnv : "off",
-            PERLIN_ENV("PERLIN_PROFILE_VIEWS") != nullptr, options.vsync, options.maxFps,
+            frame::Profiler::Get().Enabled(), diagnostics::Profile().statsSeconds,
+            diagnostics::Profile().views, options.vsync, options.maxFps,
             options.backgroundFps, options.frameGen);
         levelRenderer = std::make_unique<LevelRenderer>(*renderer, options);
         levelRenderer->OnLibrarySwap([samples = options.bedrockSamplesDir](const BlockLibrary* library) {
@@ -251,10 +251,7 @@ namespace perlin {
     }
 
     void Perlin::RecordFrameStats() {
-        static const double every = [] {
-            const char* v = PERLIN_ENV("PERLIN_FRAME_STATS");
-            return v ? std::max(1.0, std::atof(v)) : 0.0;
-        }();
+        static const double every = diagnostics::Profile().statsSeconds;
         if (every <= 0.0)
             return;
         struct Stats {

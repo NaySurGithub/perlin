@@ -12,6 +12,7 @@
 #include <conduit/render_profile.hpp>
 #include <conduit/submission.hpp>
 #include "util/Env.hpp"
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/RenderWorkerBudget.hpp"
 #include "util/Paths.hpp"
 #include "util/Resources.hpp"
@@ -174,8 +175,8 @@ namespace perlin {
         caveCulling = !PERLIN_ENV("PERLIN_NO_CAVECULL");
         Log("render", "{} on {}", rendererName, adapterName);
         features.Init(gpu.Caps().adapter, gpu.Caps().features, paths::DataDir());
-        features.TimeEveryFrame(PERLIN_ENV("PERLIN_PROFILE") != nullptr);
-        if (PERLIN_ENV("PERLIN_PROFILE"))
+        features.TimeEveryFrame(diagnostics::Profile().enabled);
+        if (diagnostics::Profile().enabled)
             Log("profile", "GPU timestamps measure graphics timeline, including queue waits; asynchronous work may overlap; fused and parallel passes are grouped");
         meshes.Init(gpu);
         if (!CreateStaticResources())
@@ -251,7 +252,7 @@ namespace perlin {
             }
         }
         const conduit::render_profile profile = conduit::choose_profile(probe, user, failures, system);
-        if (PERLIN_ENV("PERLIN_PROFILE"))
+        if (diagnostics::Profile().enabled)
             Log("gpu", "renderer profile:\n{}", profile.explain());
         for (const std::string& reason : profile.reasons)
             Log("gpu", "{}", reason);
@@ -311,8 +312,8 @@ namespace perlin {
             s.asyncFreshUploads = advancedQueues;
             s.asyncLiveUploads = advancedQueues;
             s.parallelUploads = advancedQueues && system.logical_cores >= 6;
-            s.parallelSceneRecording = s.parallelUploads && api == conduit::api::vulkan && !PERLIN_ENV("PERLIN_PROFILE_VIEWS");
-            s.asyncTerrainCompute = s.allowAsyncCompute && !PERLIN_ENV("PERLIN_PROFILE_VIEWS");
+            s.parallelSceneRecording = s.parallelUploads && api == conduit::api::vulkan && !diagnostics::Profile().views;
+            s.asyncTerrainCompute = s.allowAsyncCompute && !diagnostics::Profile().views;
             settings = s;
             if (gpu.Init(s, pack, &error)) {
                 settings = gpu.Settings();
@@ -1068,7 +1069,7 @@ namespace perlin {
         const uint32_t indirectLimit = gpu.Caps().limits.max_indirect_draw_count;
         // Built-in shaders do not consume draw ID. Runtime shader packs may do so.
         const bool merge = !javaActive && !packActive && !PackRunning() && !counted && UseMultiDraw() &&
-                           !PERLIN_ENV("PERLIN_NO_INDIRECT_MERGE") && !PERLIN_ENV("PERLIN_PROFILE_VIEWS");
+                           !PERLIN_ENV("PERLIN_NO_INDIRECT_MERGE") && !diagnostics::Profile().views;
         static const char* skipPipe = std::getenv("PERLIN_SKIP_PIPE");
         for (size_t i = 0; i < draws.size(); ++i) {
             const DrawCall& dc = draws[i];
@@ -1091,7 +1092,7 @@ namespace perlin {
             }
             bool pipelineChanged = false;
             if (dc.pipeline != pipeline) {
-                static const bool pipeMarks = std::getenv("PERLIN_PROFILE_VIEWS") != nullptr;
+                static const bool pipeMarks = diagnostics::Profile().views;
                 if (pipeMarks)
                     features.Mark(list, gpu.PipelineName(dc.pipeline));
                 list.set_pipeline(dc.pipeline);
@@ -1587,7 +1588,7 @@ namespace perlin {
         // and CPU command recording can then overlap it. Graphics timestamps
         // describe the graphics timeline, including its waits, not the sum of
         // time spent on independent compute/copy queues.
-        const bool asyncCull = !PERLIN_ENV("PERLIN_PROFILE_VIEWS") &&
+        const bool asyncCull = !diagnostics::Profile().views &&
             (gpuCullFrame ? terrain.TryRecordEarlyAsync() : fixedCullFrame && fixedCull.TryRecordAsync());
         conduit::fence_op copyReady{};
         gpu.FlushAtFrameStart(*list, &copyReady);
@@ -1743,7 +1744,7 @@ namespace perlin {
             }
         }
         if (!javaActive && !packActive && !PackRunning() && !PERLIN_ENV("PERLIN_NO_PASS_FUSION") &&
-            !PERLIN_ENV("PERLIN_PROFILE_VIEWS")) {
+            !diagnostics::Profile().views) {
             FuseStages(shadowStages);
             FuseStages(stages);
         }

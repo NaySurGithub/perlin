@@ -1,6 +1,7 @@
 #pragma once
 #include <cstdint>
 #include <string>
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 
 namespace perlin {
     struct LaunchArgs {
@@ -30,5 +31,6 @@ namespace perlin {
         double benchmarkWarmup = -1;
         bool benchmarkStill = false;
         std::string benchmarkCommands;
+        diagnostics::ProfileRequest profile;
     };
 }

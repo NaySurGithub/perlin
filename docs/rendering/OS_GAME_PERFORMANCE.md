@@ -51,3 +51,17 @@ The standalone `game_performance_selftest` (auto, high, off) and existing `frame
 - SDL game metadata: https://wiki.libsdl.org/SDL3/SDL_SetAppMetadataProperty
 - AMD GPUOpen: https://gpuopen.com/learn/amdpowerxpressrequesthighperformance/
 - NVIDIA Optimus: https://developer.download.nvidia.com/devzone/devcenter/gamegraphics/files/OptimusRenderingPolicies.pdf
+
+### Reliable profiling launch
+
+Run the updated game directly, for example in Windows CMD from the folder containing Perlin.exe:
+
+```cmd
+start "" /wait "%CD%\Perlin.exe" --profile --frame-stats 5
+```
+
+`--profile` enables normal CPU/GPU work timing and five-second paced frame statistics without requiring environment flags. `--frame-stats <seconds>` optionally changes the interval (1 to 300 seconds), or enables only frame statistics when used by itself. `--profile-views` requests detailed GPU view timing and may disable optimizations; do not use it for representative FPS comparisons. The last explicit mode flag wins. `--profile` selects normal profiling even if `PERLIN_PROFILE_VIEWS` was inherited.
+
+The log must begin with `[diagnostics] profile_config=v2 profile=true frame_stats=5 profile_views=false source=normal-cli` followed by environment presence information. The renderer also logs effective VSync, FPS limits, and frame generation. `[profile]` measures frame work before pacing; `[framestats]` measures frame intervals, including pacing. Profiling remains off by default. The legacy environment variables still work; Windows desktop reads both the native and CRT environments. An invalid environment interval falls back to five seconds, and an invalid explicit interval is rejected.
+
+If the startup line is absent, check that the launched executable is the newly compiled version and that you are reading the latest `%APPDATA%\Perlin\perlin.log`. The prior launch log is saved as `perlin.prev.log`. Avoid launching the game from Explorer after setting variables in a different CMD window.

@@ -5,6 +5,7 @@
 
 #include "client/systems/resources/ShaderPack.hpp"
 #include "util/Env.hpp"
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -1352,7 +1353,7 @@ namespace perlin {
     void RenderContext_rhi::RecordStageDraws(conduit::command_list& list, const Stage& stage) {
         const auto rd = StageDesc(stage);
         list.begin_rendering(rd);
-        static const bool viewMarks = std::getenv("PERLIN_PROFILE_VIEWS") != nullptr;
+        static const bool viewMarks = diagnostics::Profile().views;
         bool first = true;
         for (View v : stage.views) {
             ViewData& vd = views[static_cast<size_t>(v)];
@@ -1375,7 +1376,7 @@ namespace perlin {
         // concurrent. Never record mod hooks, occlusion, capture or shader-pack
         // callbacks on workers, and never let workers allocate uniform slices.
         if (!gpu.Settings().parallelSceneRecording || passes.size() < 2 || passes.size() > 16 ||
-            PERLIN_ENV("PERLIN_PROFILE_VIEWS") || PackRunning() ||
+            diagnostics::Profile().views || PackRunning() ||
             CountedIndirect() || gpu.Dev().stats().pipelines_pending) return false;
         struct PlannedPass {
             const Stage* stage = nullptr;

@@ -4,6 +4,7 @@
 #include <string_view>
 #include "util/TaskGroup.hpp"
 #include "client/systems/diagnostics/SampleProfiler.hpp"
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/Relaunch.hpp"
 #include "client/platform/EmbeddedProvider.hpp"
 #include "client/application/Perlin.hpp"
@@ -303,12 +304,55 @@ namespace {
     }
 #endif
 
+    void ConfigureLaunchProfiling(const perlin::diagnostics::ProfileRequest& request) {
+        using namespace perlin::diagnostics;
+        const auto crt = ReadCrtProfileEnvironment();
+        auto environment = crt;
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+        const auto readNative = [](const char* name) -> std::optional<std::string> {
+            SetLastError(ERROR_SUCCESS);
+            const DWORD capacity = GetEnvironmentVariableA(name, nullptr, 0);
+            if (!capacity) {
+                if (GetLastError() == ERROR_SUCCESS) return std::string{};
+                return {};
+            }
+            std::string value(capacity, '\0');
+            const DWORD size = GetEnvironmentVariableA(name, value.data(), capacity);
+            if (size >= capacity) return {};
+            value.resize(size);
+            return value;
+        };
+        environment.profile = crt.profile || readNative("PERLIN_PROFILE").has_value();
+        environment.views = crt.views || readNative("PERLIN_PROFILE_VIEWS").has_value();
+        if (auto native = readNative("PERLIN_FRAME_STATS")) environment.stats = std::move(native);
+#endif
+        ConfigureProfile(request, environment);
+        const auto& settings = Profile();
+        const char* mode = request.mode == ProfileMode::Normal ? "normal-cli" :
+                           request.mode == ProfileMode::Views ? "views-cli" : "environment";
+        std::printf("[diagnostics] profile_config=v2 profile=%s frame_stats=%g profile_views=%s source=%s "
+                    "env_profile=%s env_frame_stats=%s env_profile_views=%s\n",
+                    settings.enabled ? "true" : "false", settings.statsSeconds, settings.views ? "true" : "false", mode,
+                    environment.profile ? "present" : "absent", environment.stats ? "present" : "absent",
+                    environment.views ? "present" : "absent");
+        if (settings.invalidStatsEnv)
+            std::printf("[diagnostics] invalid PERLIN_FRAME_STATS; using 5 seconds (valid range 1..300)\n");
+        std::fflush(stdout);
+    }
+
     perlin::LaunchArgs ParseArgs(int argc, char** argv) {
         perlin::LaunchArgs args;
         if (std::getenv("PERLIN_PREVIEW_SHOT") && !std::getenv("PERLIN_PREVIEW_VISIBLE"))
             args.hidden = true;
         for (int i = 1; i < argc; i++) {
             const std::string arg = argv[i];
+            const auto profileArg = perlin::diagnostics::ParseProfileArg(args.profile, i, argc, argv);
+            if (profileArg == perlin::diagnostics::ProfileArgResult::Consumed)
+                continue;
+            if (profileArg == perlin::diagnostics::ProfileArgResult::Invalid) {
+                std::fprintf(stderr, "Invalid --frame-stats interval (expected 1..300 seconds)\n");
+                std::exit(2);
+            }
 
             if (arg.starts_with("perlin://")) {
                 args.server = perlin::discord::ServerFromUrl(arg);
@@ -418,6 +462,9 @@ namespace {
                     "  --nethernet          connect over NetherNet (BDS with the nethernet transport)\n"
                     "  --tls                use https for the NetherNet signaling requests\n"
                     "  --stun <urls>        comma separated STUN servers for NetherNet\n"
+                    "  --profile          enable CPU/GPU profiling and paced frame statistics (normal rendering)\n"
+                    "  --profile-views    detailed GPU view profiling (may disable rendering optimizations)\n"
+                    "  --frame-stats <s>  report paced FPS and frame times every 1..300 seconds\n"
                     "  --benchmark [secs]   fly through a fixed world, write the frame times and quit\n"
                     "  --benchmark-seed <n> world seed for the benchmark (default 8675309)\n"
                     "  --benchmark-out <f>  where the benchmark json goes (default <data>/benchmarks)\n"
@@ -846,8 +893,9 @@ int main(int argc, char** argv) {
             return perlin::RunUiBench(argv[i + 1], i + 2 < argc ? std::atoi(argv[i + 2]) : 3);
         else if (std::string(argv[i]) == "--meshbench")
             return perlin::RunMeshBench(i + 1 < argc ? std::atoi(argv[i + 1]) : 6, i + 2 < argc ? std::atoi(argv[i + 2]) : 3);
+    auto launchArgs = ParseArgs(argc, argv);
+    ConfigureLaunchProfiling(launchArgs.profile);
 #ifndef __EMSCRIPTEN__
-    const auto launchArgs = ParseArgs(argc, argv);
     if (!launchArgs.headless) perlin::ProcessTasks().Run([] {
         const std::string exe = perlin::paths::ExePath();
         perlin::discord::RegisterUrlScheme("perlin", exe);
@@ -870,7 +918,7 @@ int main(int argc, char** argv) {
     }
 
 #ifdef __EMSCRIPTEN__
-    auto* platform = new AppPlatform_SDL(ParseArgs(argc, argv), MakeApplication);
+    auto* platform = new AppPlatform_SDL(std::move(launchArgs), MakeApplication);
     if (!platform->Initialize())
         return 1;
     return 0;

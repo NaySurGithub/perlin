@@ -9,6 +9,7 @@
 
 #include <cstdio>
 #include "util/Env.hpp"
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/Paths.hpp"
 #include "client/systems/entity/EntityQuery.hpp"
 #include "client/systems/entity/EntityScale.hpp"
@@ -1703,7 +1704,7 @@ namespace perlin::entity {
         double gEntityProf[3] = {};
         int gEntityProfFrames = 0;
         bool EntityProfileEnabled() {
-            static const bool enabled = PERLIN_ENV("PERLIN_PROFILE") != nullptr;
+            static const bool enabled = diagnostics::Profile().enabled;
             return enabled;
         }
         struct EntityProfileScope {

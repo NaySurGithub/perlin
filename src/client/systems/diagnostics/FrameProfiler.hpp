@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/Env.hpp"
 #include "util/Log.hpp"
 
@@ -67,7 +68,10 @@ namespace perlin::frame {
                     last[i] = 0;
                 }
                 frameTimes.push_back(frameMs);
-                if (++frames < 240)
+                ++frames;
+                const auto now = std::chrono::steady_clock::now();
+                if (frames == 1) reportStart = frameStart;
+                if (frames < 240 && now - reportStart < std::chrono::seconds(5))
                     return false;
                 Report();
                 return true;
@@ -102,13 +106,14 @@ namespace perlin::frame {
             static constexpr const char* kNames[kStages] = {
                 "logic",     "level update", "level render", "entities", "hand", "hud",  "end frame", "frame",
                 "particles", "weather",      "input",        "session",  "prep", "tick", "gpu"};
-            bool enabled = PERLIN_ENV("PERLIN_PROFILE") != nullptr;
+            bool enabled = diagnostics::Profile().enabled;
             double total[kStages] = {};
             double worst[kStages] = {};
             double last[kStages] = {};
             double typical = 0.0;
             std::vector<double> frameTimes;
             int frames = 0;
+            std::chrono::steady_clock::time_point reportStart{};
         };
 
         class ProfileScope {
