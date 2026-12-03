@@ -33,17 +33,41 @@ with the corresponding ABI's install in its own subdirectory, as the workflow do
   The WASM runtime caps each linear memory to 256 MiB and uses a smaller native
   call-stack budget. Large packs and multiple plugins may still exhaust address
   space. These conservative initial defaults do not apply to ARM64.
+- With NDK r27's LLVM ARM backend, `musttail` cannot reliably compile wasm3
+  operation dispatch with stack arguments. ARM32 uses wasm3's supported
+  non-mandatory tail-call configuration, with checked native-stack dispatch
+  and iterative constant initializers in Perlin's compatibility code. Normal
+  compiler sibling-call optimisation remains enabled, but very large straight-line
+  functions or deep calls can trap at the native-stack budget. WASM execution
+  is not yet benchmarked on ARM32. No wasm3 sources are patched.
 - Singleplayer (embedded Perlite), touch/controller input, RakNet/NetherNet and
   normal plugin loading remain enabled. This is not a guarantee that every mod,
   shader pack or older device will work.
 - Android HTTP downloads now report progress through JNI to native atomics,
   avoiding non-atomic Java writes into C++ atomic objects on either ABI.
 
+## Dependency resolution and CI
+
+Both Android builds prefer the Google Cloud Maven Central mirror, then the
+original Maven Central repository (and Gradle Plugin Portal for plugins).
+Google Maven is still used for Android dependencies. The mirror reduces direct
+Maven Central rate limiting on shared CI addresses; it cannot guarantee a
+working network or repository. Gradle still uses HTTPS and its ordinary cache.
+The retry helper is limited to the native configure/dependency-fetch stage;
+compiler failures in the subsequent APK assembly stop the job directly without
+purging successfully fetched CPM packages.
+
 ## Validation
 
 CI runs ABI configuration/negative APK fixtures, the worker and atomic regression,
 and the desktop-JVM integration test of the actual JNI bridge. The NDK compiler
 syntax-checks the architecture-specific headers before the full Gradle build.
+The ARM32 job also runs the actual fetched wasm3 on the CI host with ordinary
+sibling-call optimisation deliberately disabled for the test. It exercises
+memory32/64 bulk memory, integer/floating-point results, long constant
+initializers, loops, recursion, return_call, stack exhaustion/recovery and a
+small worker stack. It verifies that non-ARM32 targets do not inherit the
+fallback. This host test is not execution of the ARM Android binary.
 Each produced APK is checked for correct ELF class, CPU machine, required files,
 absence of mixed ABIs, archive integrity and Android signing.
 

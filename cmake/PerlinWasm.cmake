@@ -9,7 +9,18 @@ if(PERLIN_ANDROID_ARM32)
     # Avoid a multi-GiB reservation on an ILP32 process. These are per-memory
     # limits; loading many plugins can still exhaust the process address space.
     target_compile_definitions(wasm3_core PRIVATE d_m3GuardedMemory=0
-        d_m3MaxLinearMemoryPages=4096 d_m3MaxNativeStack=524288)
+        d_m3MaxLinearMemoryPages=4096 d_m3MaxNativeStack=524288
+        M3_HAS_TAIL_CALL=0 d_m3CanTailCall=0 d_m3PreloadNextOp=0)
+    # LLVM/NDK ARMv7 cannot lower all of wasm3's mandatory tail calls.
+    # Preserve ordinary sibling-call optimisation, but check the native stack
+    # at opcode dispatch and iterate constant expressions with no runtime.
+    # No edits to the fetched dependency and no change to other architectures.
+    target_sources(wasm3_core PRIVATE "${CMAKE_CURRENT_LIST_DIR}/wasm3/Arm32Dispatch.c")
+    # Include only in the opcode/entry translation units. Forcing it into
+    # m3_core.c would precede that file's libc feature-test macros.
+    set_property(SOURCE "${wasm3_SOURCE_DIR}/source/m3_compile.c"
+        "${wasm3_SOURCE_DIR}/source/m3_env.c" APPEND PROPERTY COMPILE_OPTIONS
+        -include "${CMAKE_CURRENT_LIST_DIR}/wasm3/Arm32Dispatch.h")
 endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")

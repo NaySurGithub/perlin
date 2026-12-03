@@ -125,3 +125,34 @@ with tempfile.TemporaryDirectory(prefix='perlin-leveldb-contract-') as temp:
         assert 'LEVELDB_CONTRACT_OK' in result.stdout, result.stdout
         assert (dep / 'CMakeLists.txt').read_text() == dep_code
 print('LevelDB target scoping and link-signature contracts (desktop + Xbox): passed')
+
+# The shared API fix must be present before a long Xbox build starts. The
+# actual compiler check is a separate object target, built before the game.
+assert 'include(cmake/PerlinUwpApiCheck.cmake)' in (root / 'CMakeLists.txt').read_text()
+assert script.index('--target perlin_uwp_api_check') < script.index('--target perlin_uwp_stage')
+assert '-DPERLIN_API_SOURCE_DIR="$apiSource"' in script
+assert '$ApiDir' in script
+with tempfile.TemporaryDirectory(prefix='perlin-uwp-api-') as temp:
+    base = Path(temp)
+    for updated in (False, True):
+        src = base / str(updated)
+        sdk = src / 'sdk checkout'
+        (sdk / 'tests').mkdir(parents=True)
+        if updated:
+            (sdk / 'tests/host_dispatch_test.cpp').write_text('int main() { return 0; }\n')
+        (src / 'CMakeLists.txt').write_text(
+            'cmake_minimum_required(VERSION 3.28)\nproject(api_contract LANGUAGES NONE)\n'
+            'add_library(perlin_api INTERFACE)\nadd_library(perlin::api ALIAS perlin_api)\n'
+            f'set(PERLIN_API_DIR "{sdk.as_posix()}")\n'
+            f'include("{(root / "cmake/PerlinUwpApiCheck.cmake").as_posix()}")\n'
+            'get_target_property(kind perlin_uwp_api_check TYPE)\n'
+            'get_target_property(libs perlin_uwp_api_check LINK_LIBRARIES)\n'
+            'if(NOT kind STREQUAL "OBJECT_LIBRARY" OR NOT libs STREQUAL "perlin::api")\n'
+            'message(FATAL_ERROR "wrong API preflight target")\nendif()\n'
+            'message(FATAL_ERROR "API_PREFLIGHT_CONTRACT_OK")\n')
+        result = subprocess.run(['cmake', '-S', str(src), '-B', str(src / 'build')],
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        expected = ('API_PREFLIGHT_CONTRACT_OK' if updated else
+                    'Xbox requires the updated perlin-api host dispatch fix')
+        assert expected in result.stdout, result.stdout
+print('Xbox API preflight: updated SDK accepted, stale SDK rejected; compile target correctly scoped')

@@ -914,17 +914,33 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          python ../tools/ci/retry_configure.py -- ./gradlew --no-daemon assembleRelease \
-            -PsdlDir="$GITHUB_WORKSPACE/android/sdl" \
-            -PopensslBase="$GITHUB_WORKSPACE/ossl-android" \
-            -Pccache=true \
-            -PndkVersion="$NDK_VERSION" \
-            -PcmakeVersion="$CMAKE_VERSION" \
-            -Pabis="${{ matrix.abi }}" \
-            --build-cache \
-            -PappVersionCode="$GITHUB_RUN_NUMBER" \
-            -PappVersionName="1.0.$GITHUB_RUN_NUMBER" \
+          args=(
+            -PsdlDir="$GITHUB_WORKSPACE/android/sdl"
+            -PopensslBase="$GITHUB_WORKSPACE/ossl-android"
+            -Pccache=true
+            -PndkVersion="$NDK_VERSION"
+            -PcmakeVersion="$CMAKE_VERSION"
+            -Pabis="${{ matrix.abi }}"
+            --build-cache
+            -PappVersionCode="$GITHUB_RUN_NUMBER"
+            -PappVersionName="1.0.$GITHUB_RUN_NUMBER"
             ${{ github.ref == 'refs/heads/main' && format('-PbuildCommit={0} -PupdateRepo={1}', github.sha, github.repository) || '' }}
+          )
+          # Retry Gradle dependency resolution and CMake dependency fetching,
+          # not native compiler failures. The latter must keep healthy CPM
+          # downloads and their diagnostic output intact.
+          python ../tools/ci/retry_configure.py -- ./gradlew --no-daemon \
+            ':app:configureCMakeRelease[${{ matrix.abi }}]' "${args[@]}"
+          if [ "${{ matrix.abi }}" = armeabi-v7a ]; then
+            # Use the exact checkout selected by the successful native configure.
+            # Do not fetch another wasm3 version or use an older CPM cache entry.
+            mapfile -t caches < <(find app/.cxx/Release -path '*/armeabi-v7a/CMakeCache.txt' -type f)
+            if [ "${#caches[@]}" -ne 1 ]; then echo "::error::Expected one ARM32 CMake cache"; exit 1; fi
+            wasm3_src=$(sed -n 's/^CPM_PACKAGE_wasm3_SOURCE_DIR:INTERNAL=//p' "${caches[0]}")
+            test -f "$wasm3_src/source/m3_compile.c"
+            python ../tests/wasm3_arm32_dispatch_selftest.py "$wasm3_src"
+          fi
+          ./gradlew --no-daemon assembleRelease "${args[@]}"
       - name: Check APK contents
         run: |
           shopt -s nullglob

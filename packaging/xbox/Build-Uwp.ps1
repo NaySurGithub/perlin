@@ -7,7 +7,8 @@ param(
     [string]$BuildDir = '',
     [string]$OutputDir = '',
     [string]$CertificateThumbprint = '',
-    [switch]$Unsigned
+    [switch]$Unsigned,
+    [string]$ApiDir = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
@@ -63,13 +64,21 @@ if ($LASTEXITCODE -ne 0) { $commit = '' }
 # vcvarsall's store argument selects the AppContainer toolchain and libraries.
 # Keep the host shader tools on the build machine. Ninja avoids MSBuild's
 # per-executable default manifest/package generation.
+$apiSource = ''
+if ($ApiDir) {
+    $apiSource = (Resolve-Path -LiteralPath $ApiDir).Path
+    if (!(Test-Path -LiteralPath (Join-Path $apiSource 'cmake/PerlinApi.cmake'))) { throw 'ApiDir is not a perlin-api source directory.' }
+}
 $bin = Join-Path $BuildDir 'game'
 $batch = Join-Path $BuildDir 'build-game.cmd'
 @"
 @echo off
 call "$vcvars" x64 store $SdkVersion
 if errorlevel 1 exit /b 1
-cmake -S "$root" -B "$bin" -G Ninja -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=$SdkVersion -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release -DPERLIN_USE_CLANG_CL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPERLIN_BUILD_TESTS=OFF -DPERLIN_CONDUIT_DIR="$checkout" -DOPENSSL_ROOT_DIR="$openssl" -DPERLIN_BUILD_COMMIT="$commit" -DPERLIN_COMPILER_CACHE=OFF
+cmake -S "$root" -B "$bin" -G Ninja -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=$SdkVersion -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release -DPERLIN_USE_CLANG_CL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPERLIN_BUILD_TESTS=OFF -DPERLIN_CONDUIT_DIR="$checkout" -DPERLIN_API_SOURCE_DIR="$apiSource" -DOPENSSL_ROOT_DIR="$openssl" -DPERLIN_BUILD_COMMIT="$commit" -DPERLIN_COMPILER_CACHE=OFF
+if errorlevel 1 exit /b 1
+echo Checking shared plugin host adapter with the Xbox compiler...
+cmake --build "$bin" --target perlin_uwp_api_check
 if errorlevel 1 exit /b 1
 cmake --build "$bin" --target perlin_uwp_stage --parallel 4
 if errorlevel 1 exit /b 1

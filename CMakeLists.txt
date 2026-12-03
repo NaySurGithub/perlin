@@ -36,6 +36,10 @@ endif()
 
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PerlinApiPackage.cmake")
 
+if(PERLIN_UWP)
+    include(cmake/PerlinUwpApiCheck.cmake)
+endif()
+
 set(THREADS_PREFER_PTHREAD_FLAG ON)
 
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(ARM64|arm64|aarch64|AARCH64)$" OR CMAKE_OSX_ARCHITECTURES MATCHES "^arm64$"
@@ -510,7 +514,7 @@ elseif(PERLIN_UWP)
         COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_BINARY_DIR}/uwp-stage"
         COMMAND ${CMAKE_COMMAND} -E copy "$<TARGET_FILE:Perlin>" "${CMAKE_BINARY_DIR}/uwp-stage/Perlin.exe"
         COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_RUNTIME_DLLS:Perlin> "${CMAKE_BINARY_DIR}/uwp-stage"
-        DEPENDS Perlin COMMAND_EXPAND_LISTS VERBATIM)
+        DEPENDS Perlin perlin_uwp_api_check COMMAND_EXPAND_LISTS VERBATIM)
 elseif(WIN32)
     target_link_libraries(Perlin PRIVATE ws2_32 crypt32 dbghelp advapi32 user32 gdi32 bcrypt iphlpapi winhttp)
 elseif(PERLIN_IOS)

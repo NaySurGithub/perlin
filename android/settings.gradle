@@ -1,6 +1,12 @@
 pluginManagement {
     repositories {
         google()
+        // Google Cloud's documented Maven Central mirror. Prefer it to the
+        // direct endpoint, which can rate-limit shared CI runner addresses.
+        maven {
+            name = 'CentralMirror'
+            url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+        }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -9,6 +15,12 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Google Cloud's documented Maven Central mirror. Prefer it to the
+        // direct endpoint, which can rate-limit shared CI runner addresses.
+        maven {
+            name = 'CentralMirror'
+            url = uri('https://maven-central.storage-download.googleapis.com/maven2/')
+        }
         mavenCentral()
     }
 }
