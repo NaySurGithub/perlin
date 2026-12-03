@@ -6,6 +6,7 @@
 
 #include "client/systems/mods/ModManager.hpp"
 #include "util/SimClock.hpp"
+#include "util/GamePerformance.hpp"
 #include "util/SystemInfo.hpp"
 #include "client/systems/multiplayer/NbtJson.hpp"
 #include "client/systems/multiplayer/PacketLog.hpp"
@@ -29,7 +30,7 @@
 #include "world/level/chunk/ChunkCodec.hpp"
 #include "client/systems/config/Options.hpp"
 
-#include <miniz.h>
+#include "network/BatchCodec.hpp"
 
 #include <algorithm>
 #include <unordered_set>
@@ -114,6 +115,7 @@ namespace perlin {
         }
     }
 
+    using namespace batchcodec;
     using proto::LevelChunkPacket;
     using proto::PlayerAuthInputPacket;
     using proto::SubChunkEntryEntry;
@@ -247,196 +249,6 @@ namespace perlin {
                 chunkCompletionCv.notify_all();
             }
             batch.clear();
-        }
-    }
-
-    namespace {
-
-        bool SnappyCompress(const std::vector<uint8_t>& in, std::vector<uint8_t>& out) {
-            out.clear();
-            size_t n = in.size();
-            do {
-                uint8_t b = n & 0x7F;
-                n >>= 7;
-                out.push_back(n ? (b | 0x80) : b);
-            } while (n);
-            const auto literal = [&](size_t from, size_t to) {
-                while (from < to) {
-                    const size_t chunk = std::min<size_t>(to - from, 65536);
-                    const size_t l = chunk - 1;
-                    if (l < 60) {
-                        out.push_back(static_cast<uint8_t>(l << 2));
-                    } else if (l < 256) {
-                        out.push_back(60 << 2);
-                        out.push_back(static_cast<uint8_t>(l));
-                    } else {
-                        out.push_back(61 << 2);
-                        out.push_back(static_cast<uint8_t>(l & 0xFF));
-                        out.push_back(static_cast<uint8_t>(l >> 8));
-                    }
-                    out.insert(out.end(), in.begin() + from, in.begin() + from + chunk);
-                    from += chunk;
-                }
-            };
-            const auto copy = [&](size_t offset, size_t len) {
-                while (len > 0) {
-                    const size_t l = len >= 68 ? 64 : (len > 64 ? 60 : len);
-                    out.push_back(static_cast<uint8_t>(((l - 1) << 2) | 2));
-                    out.push_back(static_cast<uint8_t>(offset & 0xFF));
-                    out.push_back(static_cast<uint8_t>(offset >> 8));
-                    len -= l;
-                }
-            };
-            constexpr size_t kBlock = 65536;
-            const size_t total = in.size();
-            for (size_t base = 0; base < total; base += kBlock) {
-                const size_t end = std::min(total, base + kBlock);
-                std::vector<int32_t> table(1 << 14, -1);
-                const auto load = [&](size_t i) {
-                    return static_cast<uint32_t>(in[i]) | (static_cast<uint32_t>(in[i + 1]) << 8) |
-                           (static_cast<uint32_t>(in[i + 2]) << 16) |
-                           (static_cast<uint32_t>(in[i + 3]) << 24);
-                };
-                size_t pos = base, lit = base;
-                while (pos + 4 <= end) {
-                    const uint32_t h = (load(pos) * 0x1e35a7bdu) >> 18;
-                    const int32_t cand = table[h];
-                    table[h] = static_cast<int32_t>(pos);
-                    if (cand >= static_cast<int32_t>(base) && load(static_cast<size_t>(cand)) == load(pos)) {
-                        size_t len = 4;
-                        while (pos + len < end && in[cand + len] == in[pos + len])
-                            len++;
-                        literal(lit, pos);
-                        copy(pos - static_cast<size_t>(cand), len);
-                        pos += len;
-                        lit = pos;
-                    } else {
-                        pos++;
-                    }
-                }
-                literal(lit, end);
-            }
-            return true;
-        }
-
-        bool SnappyDecompress(const uint8_t* in, size_t inLen, std::vector<uint8_t>& out) {
-            out.clear();
-            size_t p = 0;
-            uint64_t total = 0;
-            int shift = 0;
-            while (true) {
-                if (p >= inLen || shift > 35)
-                    return false;
-                const uint8_t b = in[p++];
-                total |= static_cast<uint64_t>(b & 0x7F) << shift;
-                shift += 7;
-                if (!(b & 0x80))
-                    break;
-            }
-            if (total > (1u << 28))
-                return false;
-            out.reserve(total);
-            while (p < inLen) {
-                const uint8_t tag = in[p++];
-                const int type = tag & 3;
-                if (type == 0) {
-                    size_t len = tag >> 2;
-                    if (len >= 60) {
-                        const int extra = static_cast<int>(len) - 59;
-                        if (p + extra > inLen)
-                            return false;
-                        len = 0;
-                        for (int i = 0; i < extra; i++)
-                            len |= static_cast<size_t>(in[p + i]) << (8 * i);
-                        p += extra;
-                    }
-                    len += 1;
-                    if (p + len > inLen)
-                        return false;
-                    out.insert(out.end(), in + p, in + p + len);
-                    p += len;
-                } else {
-                    size_t len, offset;
-                    if (type == 1) {
-                        if (p >= inLen)
-                            return false;
-                        len = 4 + ((tag >> 2) & 7);
-                        offset = (static_cast<size_t>(tag >> 5) << 8) | in[p++];
-                    } else if (type == 2) {
-                        if (p + 2 > inLen)
-                            return false;
-                        len = 1 + (tag >> 2);
-                        offset = in[p] | (static_cast<size_t>(in[p + 1]) << 8);
-                        p += 2;
-                    } else {
-                        if (p + 4 > inLen)
-                            return false;
-                        len = 1 + (tag >> 2);
-                        offset = in[p] | (static_cast<size_t>(in[p + 1]) << 8) |
-                                 (static_cast<size_t>(in[p + 2]) << 16) |
-                                 (static_cast<size_t>(in[p + 3]) << 24);
-                        p += 4;
-                    }
-                    if (offset == 0 || offset > out.size())
-                        return false;
-                    for (size_t i = 0; i < len; i++)
-                        out.push_back(out[out.size() - offset]);
-                }
-                if (out.size() > total)
-                    return false;
-            }
-            return out.size() == total;
-        }
-
-        bool RawDeflate(const std::vector<uint8_t>& in, std::vector<uint8_t>& out) {
-            out.clear();
-            mz_stream strm = {};
-            if (mz_deflateInit2(&strm, MZ_DEFAULT_LEVEL, MZ_DEFLATED, -MZ_DEFAULT_WINDOW_BITS, 9,
-                                MZ_DEFAULT_STRATEGY) != MZ_OK)
-                return false;
-            strm.next_in = in.data();
-            strm.avail_in = static_cast<unsigned>(in.size());
-            uint8_t chunk[65536];
-            int rc;
-            do {
-                strm.next_out = chunk;
-                strm.avail_out = sizeof(chunk);
-                rc = mz_deflate(&strm, MZ_FINISH);
-                if (rc != MZ_OK && rc != MZ_STREAM_END) {
-                    mz_deflateEnd(&strm);
-                    return false;
-                }
-                out.insert(out.end(), chunk, chunk + (sizeof(chunk) - strm.avail_out));
-            } while (rc != MZ_STREAM_END);
-            mz_deflateEnd(&strm);
-            return true;
-        }
-
-        bool RawInflate(const uint8_t* in, size_t inLen, std::vector<uint8_t>& out) {
-            out.clear();
-            mz_stream strm = {};
-            if (mz_inflateInit2(&strm, -MZ_DEFAULT_WINDOW_BITS) != MZ_OK)
-                return false;
-            strm.next_in = in;
-            strm.avail_in = static_cast<unsigned>(inLen);
-            uint8_t chunk[65536];
-            int rc;
-            do {
-                strm.next_out = chunk;
-                strm.avail_out = sizeof(chunk);
-                rc = mz_inflate(&strm, MZ_SYNC_FLUSH);
-                if (rc != MZ_OK && rc != MZ_STREAM_END) {
-                    mz_inflateEnd(&strm);
-                    return false;
-                }
-                out.insert(out.end(), chunk, chunk + (sizeof(chunk) - strm.avail_out));
-                if (out.size() > 64 * 1024 * 1024) {
-                    mz_inflateEnd(&strm);
-                    return false;
-                }
-            } while (rc != MZ_STREAM_END);
-            mz_inflateEnd(&strm);
-            return true;
         }
     }
 
@@ -681,6 +493,13 @@ namespace perlin {
         latencyRequests = 0;
         latencyReplies = 0;
         latencyReplyFailures = 0;
+        batchPipelineAttempted = false;
+        receiveLatency = {};
+        codecLatency = {};
+        dispatchLatency = {};
+        { std::lock_guard lock(txMutex); transmitLatency = {}; }
+        transportPingMs = -1.0f;
+        nextTransportSample = {};
 
         {
             std::lock_guard lk(statusMutex);
@@ -903,7 +722,11 @@ namespace perlin {
                 lastError = "handshake timed out in state " + std::to_string(static_cast<int>(state.load()));
                 state = State::Failed;
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+            if (state == State::InGame || state == State::Failed) break;
+            if (net && net->SupportsReceiveWait())
+                net->WaitForData(std::chrono::milliseconds(10));
+            else
+                std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
         return state == State::InGame;
     }
@@ -913,6 +736,7 @@ namespace perlin {
         if (transferThread.joinable() && std::this_thread::get_id() != transferThreadId)
             transferThread.join();
         state = State::Disconnected;
+        StopBatchPipeline();
         if (net)
             net->Disconnect();
         entities.ClearServerAnimations();
@@ -947,39 +771,44 @@ namespace perlin {
             if (std::ranges::find(droppedOut, packetId) != droppedOut.end())
                 return true;
         }
+        const auto started = NetworkClock::now();
         std::lock_guard<std::mutex> txLock(txMutex);
         if (!net || !net->IsConnected())
             return false;
         txPackets++;
         txBytes += body.size();
-        std::vector<uint8_t> content;
         const uint32_t header = wire::PacketHeader{.id = packetId}.Encode();
-        wire::WriteVarUint32(content, static_cast<uint32_t>(body.size() + wire::VarUint32Size(header)));
+        const size_t payloadSize = body.size() + wire::VarUint32Size(header);
+        const size_t contentSize = wire::VarUint32Size(static_cast<uint32_t>(payloadSize)) + payloadSize;
+        const auto compression = session::SelectBatchCompression(compressAlgorithm, compressThreshold, contentSize);
+        // Send immediately on the caller; no additional queue or batching timer.
+        std::vector<uint8_t> content;
+        const bool prefixed = compressEnabled && compression == session::BatchCompression::None;
+        content.reserve(contentSize + (prefixed ? 1 : 0));
+        if (prefixed) content.push_back(static_cast<uint8_t>(compression));
+        wire::WriteVarUint32(content, static_cast<uint32_t>(payloadSize));
         wire::WriteVarUint32(content, header);
         content.insert(content.end(), body.begin(), body.end());
-
         std::vector<uint8_t> batch;
-        const auto compression =
-            session::SelectBatchCompression(compressAlgorithm, compressThreshold, content.size());
-        if (!compressEnabled) {
+        if (!compressEnabled || prefixed) {
             batch = std::move(content);
-        } else if (compression == session::BatchCompression::None) {
-            batch.push_back(static_cast<uint8_t>(compression));
-            batch.insert(batch.end(), content.begin(), content.end());
         } else {
             std::vector<uint8_t> deflated;
             if (compression == session::BatchCompression::Snappy) {
                 SnappyCompress(content, deflated);
-            } else {
-                if (!RawDeflate(content, deflated))
-                    return false;
+            } else if (!RawDeflate(content, deflated)) {
+                return false;
             }
+            batch.reserve(deflated.size() + 1);
             batch.push_back(static_cast<uint8_t>(compression));
             batch.insert(batch.end(), deflated.begin(), deflated.end());
         }
-        if (cipher && cipher->Active())
-            batch = cipher->Encrypt(batch);
-        return reliable ? net->SendReliable(batch) : net->SendUnreliable(batch);
+        if (cipher && cipher->Active()) {
+            if (!cipher->EncryptInPlace(batch)) { state = State::Failed; return false; }
+        }
+        const bool sent = reliable ? net->SendReliable(batch) : net->SendUnreliable(batch);
+        transmitLatency.Add(std::chrono::duration<double, std::milli>(NetworkClock::now() - started).count());
+        return sent;
     }
 
     void BedrockSession::PruneChunks(int centerX, int centerZ, int radius) {
@@ -1080,15 +909,24 @@ namespace perlin {
         }
         if (!net || state == State::Disconnected || state == State::Failed)
             return;
+        if (state == State::InGame && !batchPipelineAttempted && !transferring)
+            StartBatchPipeline();
+        if (NetworkClock::now() >= nextTransportSample) {
+            const auto stats = net->Stats();
+            transportPingMs.store(static_cast<float>(stats.rttMs), std::memory_order_relaxed);
+            nextTransportSample = NetworkClock::now() + std::chrono::seconds(1);
+        }
         if (!net->IsConnected()) {
             // The transport can close immediately after queueing a Bedrock
             // DisconnectPacket. Preserve that explicit reason if present.
-            std::vector<uint8_t> finalBatch;
-            while (net->TryReceive(finalBatch)) {
-                HandleBatch(finalBatch);
+            PreparedBatch finalBatch;
+            while (NextBatch(finalBatch)) {
+                HandleBatch(std::move(finalBatch));
                 if (state == State::Failed)
                     return;
             }
+            // The decoder may still be preparing the final DisconnectPacket.
+            if (batchPipeline.Active() && !batchPipeline.Drained()) return;
             if (!diagLostLogged) {
                 diagLostLogged = true;
                 const std::string why = net->LastError().empty() ? "transport closed" : net->LastError();
@@ -1119,6 +957,18 @@ namespace perlin {
                 Log("net", "5s: {} packets (last id {} {}), state={}, time {}, chunks={}",
                     (n - diagPrevPackets), diagLastId.load(), PacketName(diagLastId),
                     static_cast<int>(state.load()), (known ? "known" : "UNKNOWN"), chunksReceived.load());
+                const auto stats = net->Stats();
+                const auto queue = receiveLatency.Read(), codec = codecLatency.Read(), dispatch = dispatchLatency.Read();
+                LatencySamples txSnapshot;
+                { std::unique_lock lock(txMutex, std::try_to_lock);
+                  if (lock.owns_lock()) txSnapshot = transmitLatency; }
+                const auto tx = txSnapshot.Read();
+                Log("net-latency", "rtt={}ms jitter={}ms route={} mtu={} retransmits={} sendQueued={} receiveQueued={} preparedQueued={} async={}",
+                    stats.rttMs, stats.jitterMs, stats.route, stats.mtu, stats.retransmits,
+                    stats.bufferedSendBytes, stats.bufferedReceiveBytes, batchPipeline.PendingBytes(), batchPipeline.Active() && !batchPipeline.Drained());
+                Log("net-latency", "arrival-to-dispatch p50/p95/p99={}/{}/{}ms n={} codec={}/{}/{}ms dispatch={}/{}/{}ms tx={}/{}/{}ms",
+                    queue.p50, queue.p95, queue.p99, queue.count, codec.p50, codec.p95, codec.p99,
+                    dispatch.p50, dispatch.p95, dispatch.p99, tx.p50, tx.p95, tx.p99);
                 diagPrevPackets = n;
                 const uint64_t other = otherSubClientPackets.load(std::memory_order_relaxed);
                 if (other != diagPrevOtherSubClientPackets) {
@@ -1140,11 +990,11 @@ namespace perlin {
                     txPackets.load(), initializedSent.load());
             }
         }
-        std::vector<uint8_t> msg;
+        PreparedBatch msg;
         const auto receiveStart = std::chrono::steady_clock::now();
         int handled = 0;
-        while (net->TryReceive(msg)) {
-            HandleBatch(msg);
+        while (NextBatch(msg)) {
+            HandleBatch(std::move(msg));
             if (state == State::Failed)
                 return;
             if ((++handled & 3) == 0 && std::chrono::steady_clock::now() - receiveStart >
@@ -1167,74 +1017,77 @@ namespace perlin {
         }
     }
 
-    void BedrockSession::HandleBatch(const std::vector<uint8_t>& received) {
-        std::vector<uint8_t> decrypted;
-        if (cipher && cipher->Active()) {
-            if (!cipher->Decrypt(received, decrypted)) {
-                lastError = "packet checksum mismatch (encryption out of step)";
-                state = State::Failed;
-                return;
-            }
+    void BedrockSession::StartBatchPipeline() {
+        batchPipelineAttempted = true;
+        // NetherNet is already transport-encrypted. Keep Bedrock's separately
+        // keyed, stateful RakNet cipher on the owner thread, including plugin
+        // injected handshake packets; never prefetch across a possible rekey.
+        if (!net || replayMode || !compressEnabled || cipher || !net->SupportsReceiveWait()) return;
+        if (batchPipeline.Start(*net, [](ReceivedBatch&& incoming) {
+                constexpr uint32_t barriers[] = {proto::NetworkSettingsPacket::kId,
+                    proto::ServerToClientHandshakePacket::kId, proto::TransferPacket::kId,
+                    proto::DisconnectPacket::kId};
+                return Prepare(std::move(incoming), nullptr, true, barriers);
+            }))
+            Log("net", "ordered asynchronous receive codec enabled");
+    }
+
+    void BedrockSession::StopBatchPipeline() {
+        batchPipeline.Stop();
+        transportPingMs = -1.0f;
+    }
+
+    bool BedrockSession::NextBatch(PreparedBatch& out) {
+        if (batchPipeline.Active()) {
+            if (batchPipeline.PopOrDecode(*net, out)) return true;
+            if (!batchPipeline.Drained()) return false;
+            // After a barrier, the worker cannot consume any more bytes.
+            // Join it only on teardown: the frame must not wait for its
+            // receive-wait timeout.
         }
-        const std::vector<uint8_t>& msg =
-            decrypted.empty() && !(cipher && cipher->Active()) ? received : decrypted;
-        const uint8_t* data = msg.data();
-        size_t size = msg.size();
-        rxWireBytes += size;
-        std::vector<uint8_t> decompressed;
-        if (compressEnabled) {
-            if (size < 1) {
-                lastError = "empty batch";
-                state = State::Failed;
-                return;
-            }
-            if (msg[0] == 0x00) {
-                if (!RawInflate(data + 1, size - 1, decompressed)) {
-                    lastError = "batch raw-inflate failed (size " + std::to_string(size) + ")";
-                    state = State::Failed;
-                    return;
-                }
-                data = decompressed.data();
-                size = decompressed.size();
-            } else if (msg[0] == 0x01) {
-                if (!SnappyDecompress(data + 1, size - 1, decompressed)) {
-                    lastError = "batch snappy decompress failed (size " + std::to_string(size) + ")";
-                    state = State::Failed;
-                    return;
-                }
-                data = decompressed.data();
-                size = decompressed.size();
-            } else if (msg[0] == 0xFF) {
-                data = data + 1;
-                size = size - 1;
-            } else {
-                lastError = "bad compressor byte " + std::to_string(msg[0]);
-                state = State::Failed;
-                return;
-            }
+        ReceivedBatch received;
+        if (!net || !net->TryReceiveTimed(received)) return false;
+        out = Prepare(std::move(received), cipher.get(), compressEnabled);
+        out.ready = NetworkClock::now();
+        return true;
+    }
+
+    void BedrockSession::HandleBatch(PreparedBatch batch) {
+        const auto dispatchStarted = NetworkClock::now();
+        if (batch.received != NetworkClock::time_point{})
+            receiveLatency.Add(std::chrono::duration<double, std::milli>(dispatchStarted - batch.received).count());
+        if (batch.decoding != NetworkClock::time_point{} && batch.ready >= batch.decoding)
+            codecLatency.Add(std::chrono::duration<double, std::milli>(batch.ready - batch.decoding).count());
+        struct DispatchTimer {
+            LatencySamples& samples;
+            NetworkClock::time_point start;
+            ~DispatchTimer() { samples.Add(std::chrono::duration<double, std::milli>(NetworkClock::now() - start).count()); }
+        } timer{dispatchLatency, dispatchStarted};
+        if (!batch.error.empty()) {
+            lastError = std::move(batch.error);
+            state = State::Failed;
+            return;
         }
-        wire::Reader r(data, size);
+        rxWireBytes += batch.wireBytes;
+        if (batch.bytes.size() == batch.offset) return;
+        wire::Reader r(batch.bytes.data() + batch.offset, batch.bytes.size() - batch.offset);
         for (;;) {
             wire::FramedPacket packet;
             const auto result = wire::ReadFramedPacket(r, packet);
-            if (result == wire::PacketReadResult::End)
-                return;
+            if (result == wire::PacketReadResult::End) return;
             if (result != wire::PacketReadResult::Packet) {
                 lastError = result == wire::PacketReadResult::TruncatedBatch
                     ? "truncated batch" : "truncated packet header";
                 state = State::Failed;
                 return;
             }
-            // Routing must precede game handlers, mod/replay taps and body
-            // deserialization. The batch cursor already points at the next packet.
             if (!packet.header.ForPrimaryClient()) {
                 otherSubClientPackets.fetch_add(1, std::memory_order_relaxed);
                 continue;
             }
             const std::vector<uint8_t> body(packet.body.begin(), packet.body.end());
             OnGamePacket(packet.header.id, body);
-            if (state == State::Failed)
-                return;
+            if (state == State::Failed) return;
         }
     }
 
@@ -1535,6 +1388,7 @@ namespace perlin {
     }
 
     void BedrockSession::ResetForTransfer() {
+        StopBatchPipeline();
         grantedRadius.store(0);
         viewRadiusChunks = 0;
         {

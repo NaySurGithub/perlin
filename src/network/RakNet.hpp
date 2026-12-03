@@ -2,7 +2,7 @@
 #include "network/Transport.hpp"
 
 #include <atomic>
-#include <concurrentqueue.h>
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -33,6 +33,12 @@ namespace perlin {
         bool SendReliable(const std::vector<uint8_t>& data) override;
         bool SendUnreliable(const std::vector<uint8_t>& data) override { return SendReliable(data); }
         bool TryReceive(std::vector<uint8_t>& out) override;
+#ifndef __EMSCRIPTEN__
+        bool TryReceiveTimed(ReceivedBatch& out) override;
+        bool SupportsReceiveWait() const override { return true; }
+        bool WaitForData(std::chrono::milliseconds timeout) override;
+        TransportStats Stats() const override;
+#endif
 
         bool IsConnected() const override { return connected; }
         bool HasLivenessTimeout() const override { return true; }

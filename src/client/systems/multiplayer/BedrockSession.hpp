@@ -11,6 +11,8 @@
 #include "client/systems/model/EntityTracker.hpp"
 #include "network/XboxAuth.hpp"
 #include "network/Transport.hpp"
+#include "network/BatchPipeline.hpp"
+#include "network/LatencySamples.hpp"
 #include "util/ThreadPool.hpp"
 #include "util/Platform.hpp"
 #include "util/SnapshotCache.hpp"
@@ -433,6 +435,7 @@ namespace perlin {
         }
         std::mutex scriptMutex;
         std::vector<ScriptMessage> scriptMessages; // received, not yet taken by the mod host
+        float TransportPingMs() const { return transportPingMs.load(std::memory_order_relaxed); }
         uint64_t PacketsSent() const { return txPackets; }
         uint64_t BytesSent() const { return txBytes; }
         uint64_t BytesReceived() const { return rxBytes; }
@@ -1099,7 +1102,10 @@ namespace perlin {
     private:
         struct ChunkLoadContext;
         bool PredictPlaceState(int x, int y, int z, int32_t runtimeId, bool resolved);
-        void HandleBatch(const std::vector<uint8_t>& msg);
+        void HandleBatch(PreparedBatch batch);
+        bool NextBatch(PreparedBatch& batch);
+        void StartBatchPipeline();
+        void StopBatchPipeline();
         void OnGamePacket(uint32_t id, const std::vector<uint8_t>& body, bool injected = false);
         void RegisterPacketHandlers();
         void RegisterSessionHandlers();
@@ -1292,6 +1298,11 @@ namespace perlin {
 
         std::unique_ptr<Transport> net;
         std::unique_ptr<PacketCipher> cipher;
+        BatchPipeline batchPipeline;
+        bool batchPipelineAttempted = false;
+        LatencySamples receiveLatency, codecLatency, dispatchLatency, transmitLatency;
+        std::atomic<float> transportPingMs{-1.0f};
+        std::chrono::steady_clock::time_point nextTransportSample{};
         std::mutex txMutex;
         std::string transportMode = "nethernet";
         SignalingRoute signalingRoute;

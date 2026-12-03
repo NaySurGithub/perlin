@@ -20,6 +20,8 @@ namespace perlin {
             float rain = 0.0f;
             float thunder = 0.0f;
             double seconds = 0.0;
+            double ticks = 0.0;
+            const uint8_t* lightmap = nullptr;
             float light = 1.0f;
             bool enabled = true;
             int radius = 10;
@@ -37,6 +39,9 @@ namespace perlin {
         std::unordered_map<int64_t, Column> columns;
         uint32_t rainTexture = 0, snowTexture = 0;
         bool texturesTried = false;
+        uint64_t packGeneration = 0, levelGeneration = 0;
+        RenderContext* textureRenderer = nullptr;
+        Level* cachedLevel = nullptr;
         std::unordered_map<uint16_t, bool> blocking;
         bool Blocks(Level& level, uint16_t id);
         void LoadTextures(RenderContext& renderer);

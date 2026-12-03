@@ -680,10 +680,15 @@ namespace perlin::worldview {
         wx.renderer = renderer.get();
         wx.level = live ? &live->NetLevel() : previewLevel.get();
         wx.tints = &levelRenderer->Tints();
-        wx.camera = glm::dvec3(camera.x, camera.y, camera.z);
+        wx.camera = glm::dvec3(f.eye);
         wx.rain = rain;
         wx.thunder = thunder;
         wx.seconds = std::chrono::duration<double>(frameStart - startedAt).count();
+        // Precipitation uses the client simulation clock, not the mutable
+        // daylight clock (which can be frozen or changed by /time).
+        wx.ticks = replayCtl.Playing() ? replayCtl.TimeMs() / 50.0 : wx.seconds * 20.0;
+        wx.lightmap = f.params.lightmap;
+        wx.radius = options.fancyGraphics ? 10 : 5;
         wx.light = std::clamp(env.skyLightFactor, 0.0f, 1.0f);
         wx.enabled = live != nullptr && dimension == Dimension::Overworld;
         {

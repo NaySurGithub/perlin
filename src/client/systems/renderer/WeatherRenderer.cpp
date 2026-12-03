@@ -1,8 +1,12 @@
 #include "client/systems/renderer/WeatherRenderer.hpp"
+#include "client/systems/renderer/WeatherVisuals.hpp"
+#include "client/systems/resources/TexturePack.hpp"
+#include "client/systems/resources/ServerPacks.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <mutex>
 
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/blocks/BiomeTints.hpp"
@@ -13,12 +17,8 @@
 namespace perlin {
     namespace {
         int64_t Key(int x, int z) {
-            return (static_cast<int64_t>(x) << 32) ^ static_cast<int64_t>(static_cast<uint32_t>(z));
-        }
-
-        uint32_t Hash(int x, int z) {
-            return static_cast<uint32_t>(x * x * 3121 + x * 45238971) ^
-                   static_cast<uint32_t>(z * z * 418711 + z * 13761);
+            return static_cast<int64_t>((static_cast<uint64_t>(static_cast<uint32_t>(x)) << 32) |
+                                        static_cast<uint32_t>(z));
         }
 
         class JavaRandom {
@@ -59,11 +59,11 @@ namespace perlin {
             double nextGaussian = 0.0;
         };
 
-        uint32_t Pack(float brightness, float alpha) {
+        uint32_t Pack(glm::vec3 rgb, float alpha) {
             const auto q = [](float v) {
                 return static_cast<uint32_t>(std::clamp(v, 0.0f, 1.0f) * 255.0f + 0.5f);
             };
-            return (q(alpha) << 24) | (q(brightness) << 16) | (q(brightness) << 8) | q(brightness);
+            return (q(alpha) << 24) | (q(rgb.z) << 16) | (q(rgb.y) << 8) | q(rgb.x);
         }
     }
 
@@ -108,36 +108,59 @@ namespace perlin {
 
     void WeatherRenderer::LoadTextures(RenderContext& renderer) {
         texturesTried = true;
-        Texture t;
-        if (!ui::UiAssets::Instance().Image("textures/environment/weather", t) || t.width < 32 ||
-            t.height < 20)
-            return;
-        constexpr int kTile = 64;
-        const auto tile = [&](int firstRow, int rows, int copies) {
-            std::vector<uint8_t> px(static_cast<size_t>(kTile) * kTile * 4, 0);
-            for (int c = 0; c < copies; c++)
-                for (int y = 0; y < rows; y++)
-                    std::copy_n(t.pixels.begin() + (static_cast<size_t>(firstRow + y) * t.width) * 4,
-                                static_cast<size_t>(t.width) * 4,
-                                px.begin() + (static_cast<size_t>((y + c * 40) % kTile) * kTile +
-                                              static_cast<size_t>(c) * 32) *
-                                                 4);
-            return px;
+        // Java resource packs supply complete repeating rain/snow tiles. Do not
+        // reinterpret those images as the Bedrock weather atlas.
+        auto& assets = ui::UiAssets::Instance();
+        const auto valid = [](const Texture& t) {
+            return t.width > 0 && t.height > 0 && t.width <= 4096 && t.height <= 4096 &&
+                   t.pixels.size() == static_cast<size_t>(t.width) * t.height * 4;
         };
-        const std::vector<uint8_t> rainPx = tile(4, 16, 1);
-        const std::vector<uint8_t> snowPx = tile(0, 4, 1);
-        rainTexture = renderer.UiCreateTexture(kTile, kTile, rainPx.data(), false, true);
-        snowTexture = renderer.UiCreateTexture(kTile, kTile, snowPx.data(), false, true);
+        const auto load = [&](const char* path) -> uint32_t {
+            Texture t;
+            if (!assets.Image(path, t) || !valid(t)) return 0;
+            return renderer.UiCreateTexture(t.width, t.height, t.pixels.data(), false, true);
+        };
+        rainTexture = load("textures/environment/rain");
+        snowTexture = load("textures/environment/snow");
+        if (rainTexture && snowTexture) return;
+        // On Bedrock-only installations, use the actual atlas regions, rather
+        // than padding them into a mostly-transparent 64x64 image and scaling UVs.
+        Texture atlas;
+        if (!assets.Image("textures/environment/weather", atlas) || !valid(atlas) ||
+            atlas.width < 32 || atlas.height < 20) return;
+        const int scale = atlas.width / 32;
+        if (atlas.width != 32 * scale || atlas.height < 20 * scale) return;
+        const auto crop = [&](int row, int count) {
+            const auto first = atlas.pixels.data() + static_cast<size_t>(row * scale) * atlas.width * 4;
+            return renderer.UiCreateTexture(atlas.width, count * scale, first, false, true);
+        };
+        if (!rainTexture) rainTexture = crop(4, 16);
+        if (!snowTexture) snowTexture = crop(0, 4);
     }
 
     void WeatherRenderer::Draw(const In& in) {
         if (!in.enabled || !in.renderer || !in.level || in.rain < 0.01f)
             return;
-        if (!texturesTried)
-            LoadTextures(*in.renderer);
-        if (!rainTexture || !snowTexture)
-            return;
+        const uint64_t generation = (static_cast<uint64_t>(ServerPacks::Instance().Generation()) << 32) ^
+                                    TexturePack::Instance().Generation();
+        if (textureRenderer != in.renderer || generation != packGeneration) {
+            if (textureRenderer == in.renderer) {
+                if (rainTexture) in.renderer->UiDestroyTexture(rainTexture);
+                if (snowTexture) in.renderer->UiDestroyTexture(snowTexture);
+            }
+            textureRenderer = in.renderer;
+            packGeneration = generation;
+            rainTexture = snowTexture = 0;
+            texturesTried = false;
+        }
+        if (!texturesTried) LoadTextures(*in.renderer);
+        if (!rainTexture && !snowTexture) return;
         Level& level = *in.level;
+        if (cachedLevel != &level || levelGeneration != level.IngestGeneration()) {
+            Reset();
+            cachedLevel = &level;
+            levelGeneration = level.IngestGeneration();
+        }
         const int radius = std::clamp(in.radius, 3, 15);
         const int cx = static_cast<int>(std::floor(in.camera.x)),
                   cz = static_cast<int>(std::floor(in.camera.z));
@@ -155,41 +178,40 @@ namespace perlin {
             }
         }
         const auto refresh = [&](int x, int z, Column& c) {
-            bool loaded = false;
-            level.GetBlock(x, camY, z, loaded);
-            if (!loaded) {
-                c.kind = 0;
-                c.stamp = in.seconds - 0.8;
-                return;
-            }
-            const int highest = std::min(camY + 40, 318);
-            const int lowest = camY - 14;
-            int top = lowest;
+            uint8_t biome = Chunk::DEFAULT_BIOME;
+            int top = Chunk::MIN_Y;
             {
-                std::lock_guard lock(level.mutex);
+                // Never wait behind chunk decoding/commits just to draw rain.
+                std::unique_lock lock(level.mutex, std::try_to_lock);
+                if (!lock.owns_lock()) return;
                 const auto found = level.chunks.find({x >> 4, z >> 4});
-                if (found != level.chunks.end()) {
-                    const Chunk& chunk = found->second;
-                    for (int y = highest; y >= lowest; y--) {
-                        if (Blocks(level, chunk.Get(x & 15, y, z & 15)) ||
-                            chunk.GetLiquid(x & 15, y, z & 15) != 0) {
-                            top = y + 1;
-                            break;
-                        }
+                if (found == level.chunks.end()) {
+                    c.kind = 0;
+                    c.stamp = in.seconds - 0.8;
+                    return;
+                }
+                const Chunk& chunk = found->second;
+                // The precipitation height is a whole-column heightmap. A roof
+                // more than 40 blocks above the player still blocks rain.
+                for (int y = Chunk::MIN_Y + Chunk::HEIGHT - 1; y >= Chunk::MIN_Y; --y) {
+                    if (!chunk.HasSection(y)) { y = (y & ~15); continue; }
+                    if (Blocks(level, chunk.Get(x & 15, y, z & 15)) ||
+                        chunk.GetLiquid(x & 15, y, z & 15) != 0) {
+                        top = y + 1;
+                        break;
                     }
                 }
+                biome = chunk.GetBiome(x & 15, std::clamp(std::max(top, camY), Chunk::MIN_Y,
+                                       Chunk::MIN_Y + Chunk::HEIGHT - 1), z & 15);
             }
             c.top = top;
             c.kind = 1;
             if (in.tints && in.tints->Ready()) {
                 float temperature = 0.5f, downfall = 0.5f;
-                const std::string name =
-                    in.tints->NameForId(level.GetBiome(x, std::clamp(top - 1, -64, 318), z));
+                const std::string name = in.tints->NameForId(biome);
                 if (in.tints->Climate(name, temperature, downfall)) {
-                    if (downfall <= 0.0f)
-                        c.kind = 0;
-                    else if (temperature < 0.15f)
-                        c.kind = 2;
+                    if (downfall <= 0.0f) c.kind = 0;
+                    else if (temperature < 0.15f) c.kind = 2;
                 }
             }
             c.stamp = in.seconds;
@@ -201,67 +223,64 @@ namespace perlin {
         snowV.clear();
         rainI.clear();
         snowI.clear();
-        const double ticks = in.seconds * 20.0;
+        // Refresh the nearest columns first; the fixed work budget keeps
+        // precipitation from causing a main-thread stall after teleportation.
+        for (int ring = 0; ring <= radius && budget > 0; ++ring)
+            for (int dz = -ring; dz <= ring && budget > 0; ++dz)
+                for (int dx = -ring; dx <= ring && budget > 0; ++dx) {
+                    if (std::max(std::abs(dx), std::abs(dz)) != ring || (!dx && !dz)) continue;
+                    auto& c = columns[Key(cx + dx, cz + dz)];
+                    if (in.seconds - c.stamp > 1.2) { --budget; refresh(cx + dx, cz + dz, c); }
+                }
+        const double ticks = in.ticks;
         const int64_t gameTime = static_cast<int64_t>(std::floor(ticks));
         const float partial = static_cast<float>(ticks - static_cast<double>(gameTime));
-        const float radiusSq = static_cast<float>(radius * radius);
-        const float brightness = std::clamp(0.3f + 0.7f * in.light, 0.0f, 1.0f);
+        const auto light = [&](bool snow) {
+            if (in.lightmap) {
+                const auto* p = in.lightmap + (15 * 16 + (snow ? 3 : 0)) * 4;
+                return glm::vec3(p[0], p[1], p[2]) / 255.0f;
+            }
+            return glm::vec3(std::clamp(in.light, 0.0f, 1.0f));
+        };
         JavaRandom random;
         for (int dz = -radius; dz <= radius; dz++) {
             for (int dx = -radius; dx <= radius; dx++) {
                 if (dx == 0 && dz == 0)
                     continue;
                 const int x = cx + dx, z = cz + dz;
-                Column& c = columns[Key(x, z)];
-                if (in.seconds - c.stamp > 1.2 && budget > 0) {
-                    budget--;
-                    refresh(x, z, c);
-                }
-                if (c.kind == 0)
-                    continue;
+                const auto found = columns.find(Key(x, z));
+                if (found == columns.end()) continue;
+                const Column& c = found->second;
+                if (!c.kind || (c.kind == 1 ? !rainTexture : !snowTexture)) continue;
                 const int yTop = std::max(camY + radius, c.top), yBottom = std::max(camY - radius, c.top);
                 if (yTop - yBottom == 0)
                     continue;
-                random.SetSeed(static_cast<int64_t>(static_cast<int32_t>(Hash(x, z))));
+                random.SetSeed(static_cast<int64_t>(static_cast<int32_t>(weather_visuals::ColumnSeed(x, z))));
                 const float px = static_cast<float>(x + 0.5 - in.camera.x),
                             pz = static_cast<float>(z + 0.5 - in.camera.z);
                 const float distSq = px * px + pz * pz;
-                const float mixed = std::min(distSq / radiusSq, 1.0f);
-                const float base = c.kind == 1 ? 1.0f : 0.8f;
-                const float alpha = std::clamp((base + (0.5f - base) * mixed) * in.rain, 0.0f, 1.0f);
+                const float alpha = weather_visuals::Opacity(c.kind == 2, distSq, radius, in.rain);
                 if (alpha < 0.01f)
                     continue;
                 const float len = std::sqrt(static_cast<float>(dx * dx + dz * dz));
                 const float ax = -static_cast<float>(dz) / len * 0.5f,
                             az = static_cast<float>(dx) / len * 0.5f;
-                const float lightBright = c.kind == 2 ? std::min(1.0f, brightness + 0.1f) : brightness;
-                const uint32_t color = Pack(lightBright, alpha);
+                const uint32_t color = Pack(light(c.kind == 2), alpha);
                 const float x0 = static_cast<float>(x + 0.5) - ax, x1 = static_cast<float>(x + 0.5) + ax;
                 const float z0 = static_cast<float>(z + 0.5) - az, z1 = static_cast<float>(z + 0.5) + az;
                 const float y0 = static_cast<float>(yBottom), y1 = static_cast<float>(yTop);
                 const float time = static_cast<float>(gameTime & 131071) + partial;
-                float uOffset = 0.0f, uSpan = 1.0f, vOffset;
+                float uOffset = 0.0f, vOffset = 0.0f;
                 if (c.kind == 1) {
-                    uOffset = static_cast<float>((Hash(x, z) >> 3) & 255u) / 256.0f;
-                    const uint32_t mix =
-                        static_cast<uint32_t>(x * x * 3121 + x * 45238971 + z * z * 418711 + z * 13761) &
-                        255u;
-                    const float speed = 3.0f + random.NextFloat();
-                    const float raw =
-                        -(static_cast<float>(gameTime & 131071) + static_cast<float>(mix) + partial) / 32.0f *
-                        speed;
-                    vOffset = std::fmod(raw, 32.0f);
+                    vOffset = weather_visuals::RainScroll(gameTime, partial, x, z, random.NextFloat());
                 } else {
-
-                    const uint32_t h = Hash(x, z);
-                    uOffset = static_cast<float>((h >> 5) & 255u) / 256.0f + time * 0.002f;
-                    const float drift = static_cast<float>((h & 255u)) / 255.0f * 0.05f;
-                    vOffset = -(static_cast<float>(gameTime & 511) + partial) / 512.0f + drift;
+                    uOffset = static_cast<float>(random.NextDouble() + time * 0.01 * random.NextGaussian());
+                    vOffset = -(static_cast<float>(gameTime & 511) + partial) / 512.0f +
+                        static_cast<float>(random.NextDouble() + time * 0.001 * random.NextGaussian());
                 }
-                constexpr float kVScale = 4.0f;
-                const float vTop = (static_cast<float>(yBottom) * 0.25f + vOffset) * kVScale;
-                const float vBottom = (static_cast<float>(yTop) * 0.25f + vOffset) * kVScale;
-                const float u0 = uOffset, u1 = uOffset + uSpan;
+                const float vTop = static_cast<float>(yBottom) * 0.25f + vOffset;
+                const float vBottom = static_cast<float>(yTop) * 0.25f + vOffset;
+                const float u0 = uOffset, u1 = uOffset + 1.0f;
                 std::vector<UiVertex>& vs = c.kind == 1 ? rainV : snowV;
                 std::vector<uint32_t>& is = c.kind == 1 ? rainI : snowI;
                 const uint32_t first = static_cast<uint32_t>(vs.size());

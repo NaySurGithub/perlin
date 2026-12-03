@@ -17,6 +17,8 @@
 #endif
 
 #include "network/RakNet.hpp"
+#include "network/ReceiveQueue.hpp"
+#include "network/RttEstimator.hpp"
 
 #include <algorithm>
 #include <array>
@@ -97,7 +99,6 @@ namespace perlin {
 
         constexpr size_t kInternalAddresses = 20;
         constexpr int kOrderingChannels = 32;
-        constexpr int64_t kMinRto = 250;
         constexpr int64_t kMaxRto = 8000;
 
         enum : uint8_t {
@@ -254,6 +255,8 @@ namespace perlin {
             timeval tv{timeoutMs / 1000, (timeoutMs % 1000) * 1000};
             setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
 #endif
+            const int sndbuf = 512 << 10;
+            setsockopt(s, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<const char*>(&sndbuf), sizeof(sndbuf));
             const int rcvbuf = 4 << 20;
             setsockopt(s, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<const char*>(&rcvbuf), sizeof(rcvbuf));
             if (connect(s, to.Raw(), to.length) != 0) {
@@ -409,10 +412,10 @@ namespace perlin {
             std::vector<uint8_t> frame;
             int64_t at = 0;
             bool resent = false;
+            int64_t timeout = 1000;
         };
         std::map<uint32_t, Sent> inflight;
-        int64_t averageRtt = 0;
-        int64_t rto = 1000;
+        RttEstimator rtt;
 
         std::vector<uint32_t> acks;
         std::vector<uint32_t> naks;
@@ -455,16 +458,17 @@ namespace perlin {
         }
 
 
-        moodycamel::ConcurrentQueue<std::vector<uint8_t>> inbound;
+        ReceiveQueue inbound;
 
         void Fail(const std::string& why) {
             if (owner->lastError.empty())
                 owner->lastError = why;
             owner->connected = false;
             running = false;
+            inbound.Close();
         }
 
-        void EmitDatagramLocked(const std::vector<uint8_t>& frame, bool reliable, bool resent = false) {
+        void EmitDatagramLocked(const std::vector<uint8_t>& frame, bool reliable, bool resent = false, int64_t timeout = 0) {
             std::vector<uint8_t> d;
             d.reserve(frame.size() + 4);
             d.push_back(0x84);
@@ -475,7 +479,7 @@ namespace perlin {
             if (resent)
                 ++retransmits;
             if (reliable)
-                inflight[seq] = {frame, NowMs(), resent};
+                inflight[seq] = {frame, NowMs(), resent, timeout > 0 ? timeout : rtt.Timeout()};
         }
 
         static std::vector<uint8_t> BuildFrame(uint8_t rel, uint32_t msgIdx, uint32_t ordIdx, bool split,
@@ -588,15 +592,17 @@ namespace perlin {
             list.clear();
         }
 
-        void Resend(const std::vector<uint32_t>& seqs) {
+        void Resend(const std::vector<uint32_t>& seqs, bool timedOut = false) {
             std::lock_guard<std::mutex> lock(sendMutex);
             for (uint32_t seq : seqs) {
                 const auto it = inflight.find(seq);
                 if (it == inflight.end())
                     continue;
+                const int64_t timeout = timedOut ? std::min(kMaxRto, it->second.timeout * 2)
+                                                 : it->second.timeout;
                 std::vector<uint8_t> frame = std::move(it->second.frame);
                 inflight.erase(it);
-                EmitDatagramLocked(frame, true, true);
+                EmitDatagramLocked(frame, true, true, timeout);
             }
         }
 
@@ -605,10 +611,10 @@ namespace perlin {
             {
                 std::lock_guard<std::mutex> lock(sendMutex);
                 for (auto& [seq, sent] : inflight)
-                    if (now - sent.at > rto)
+                    if (now - sent.at >= sent.timeout)
                         due.push_back(seq);
             }
-            Resend(due);
+            Resend(due, true);
         }
 
         void HandleAckOrNak(const uint8_t* b, int n, bool nak) {
@@ -640,15 +646,10 @@ namespace perlin {
                     if (it == inflight.end())
                         continue;
                     if (!it->second.resent)
-                        UpdateRtt(now - it->second.at);
+                        rtt.Sample(static_cast<double>(now - it->second.at));
                     inflight.erase(it);
                 }
             }
-        }
-
-        void UpdateRtt(int64_t rtt) {
-            averageRtt = averageRtt == 0 ? rtt : (averageRtt * 7 + rtt) / 8;
-            rto = std::clamp(averageRtt * 2 + 100, kMinRto, kMaxRto);
         }
 
         void TrackDatagram(uint32_t seq, int64_t now) {
@@ -804,7 +805,7 @@ namespace perlin {
             switch (c[0]) {
             case 0xFE:
                 c.erase(c.begin());
-                inbound.enqueue(std::move(c));
+                inbound.Push(std::move(c));
                 return;
             case IdConnectedPing: {
                 if (c.size() < 9)
@@ -875,7 +876,7 @@ namespace perlin {
                     }
                 }
                 FlushAcks(now);
-                if (now - lastResendCheck >= 100) {
+                if (now - lastResendCheck >= 20) {
                     lastResendCheck = now;
                     CheckResend(now);
                 }
@@ -890,7 +891,7 @@ namespace perlin {
                     std::lock_guard<std::mutex> lock(sendMutex);
                     Log("raknet", "mtu={} tx={} rx={} resent={} sendErrors={} inflight={} splits={} splitBytes={} completedSplits={} rto={}ms",
                         mtu, sentDatagrams, rxDatagrams, retransmits, sendErrors, inflight.size(),
-                        splits.size(), splitBytes, completedSplits, rto);
+                        splits.size(), splitBytes, completedSplits, rtt.Timeout());
                 }
                 if (now - lastRecv > 15000) {
                     Fail("the server stopped answering (RakNet timeout)");
@@ -1172,6 +1173,7 @@ namespace perlin {
         }
         connected = false;
         s.running = false;
+        s.inbound.Close();
         if (s.thread.joinable())
             s.thread.join();
         if (s.sock != kInvalid) {
@@ -1190,7 +1192,24 @@ namespace perlin {
         return impl->SendPayload(payload.data(), payload.size(), ReliableOrdered);
     }
 
+    TransportStats RakNet::Stats() const {
+        TransportStats stats;
+        if (!impl) return stats;
+        std::unique_lock lock(impl->sendMutex, std::try_to_lock);
+        if (!lock.owns_lock()) return stats;
+        stats.rttMs = impl->rtt.Rtt();
+        stats.jitterMs = impl->rtt.Jitter();
+        stats.retransmits = impl->retransmits;
+        stats.mtu = impl->mtu;
+        stats.route = "udp";
+        for (const auto& [seq, sent] : impl->inflight) stats.bufferedSendBytes += sent.frame.size();
+        stats.bufferedReceiveBytes = impl->inbound.PendingBytes();
+        return stats;
+    }
+    bool RakNet::TryReceiveTimed(ReceivedBatch& out) { return impl && impl->inbound.Pop(out); }
+    bool RakNet::WaitForData(std::chrono::milliseconds timeout) { return impl && impl->inbound.Wait(timeout); }
+
     bool RakNet::TryReceive(std::vector<uint8_t>& out) {
-        return impl && impl->inbound.try_dequeue(out);
+        return impl && impl->inbound.Pop(out);
     }
 }

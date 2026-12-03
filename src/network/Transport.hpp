@@ -1,5 +1,7 @@
 #pragma once
 #include <cstdint>
+#include <chrono>
+#include <cstddef>
 #include <string>
 #include <vector>
 
@@ -21,6 +23,20 @@ namespace perlin {
         int gameType = 0;
     };
 
+    using NetworkClock = std::chrono::steady_clock;
+    struct ReceivedBatch {
+        std::vector<uint8_t> bytes;
+        NetworkClock::time_point received{};
+    };
+    struct TransportStats {
+        // Negative means the transport cannot supply a measurement.
+        double rttMs = -1, jitterMs = -1;
+        int64_t retransmits = -1;
+        size_t bufferedSendBytes = 0, bufferedReceiveBytes = 0;
+        int mtu = 0;
+        std::string route = "unknown";
+    };
+
     class Transport {
     public:
         virtual ~Transport() = default;
@@ -29,6 +45,15 @@ namespace perlin {
         virtual bool SendReliable(const std::vector<uint8_t>& data) = 0;
         virtual bool SendUnreliable(const std::vector<uint8_t>& data) = 0;
         virtual bool TryReceive(std::vector<uint8_t>& out) = 0;
+        virtual bool TryReceiveTimed(ReceivedBatch& out) {
+            if (!TryReceive(out.bytes)) return false;
+            out.received = NetworkClock::now();
+            return true;
+        }
+        // Native transports can wake a receiver without polling frames.
+        virtual bool SupportsReceiveWait() const { return false; }
+        virtual bool WaitForData(std::chrono::milliseconds) { return false; }
+        virtual TransportStats Stats() const { return {}; }
         virtual bool IsConnected() const = 0;
         virtual bool IsLocalLoopback() const { return false; }
         virtual bool HasLivenessTimeout() const { return false; }

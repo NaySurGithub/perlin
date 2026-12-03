@@ -120,8 +120,44 @@ mergeInto(LibraryManager.library, {
     Module['_free'](ptr);
     if (!nn) return;
     var channel = reliable ? nn.reliable : nn.unreliable;
-    if (!channel || channel.readyState !== 'open') return;
-    try { channel.send(copy); } catch (e) {}
+    try {
+      if (!channel || channel.readyState !== 'open') throw new Error('data channel not open');
+      channel.send(copy);
+    } catch (e) {
+      if (reliable && nn.state === 3) {
+        nn.error = 'reliable send failed: ' + e;
+        nn.state = 4;
+        if (Module['_perlin_nn_on_closed']) Module['_perlin_nn_on_closed']();
+      }
+    }
+  },
+
+  perlin_nn_js_stats__proxy: 'sync',
+  perlin_nn_js_stats__sig: 'vp',
+  perlin_nn_js_stats: function (ptr) {
+    var nn = globalThis.__perlinNN;
+    var index = Number(ptr) / 8;
+    HEAPF64[index] = nn && Number.isFinite(nn.rtt) ? nn.rtt : -1;
+    HEAPF64[index + 1] = nn ? (nn.reliable ? nn.reliable.bufferedAmount : 0) +
+                             (nn.unreliable ? nn.unreliable.bufferedAmount : 0) : 0;
+    HEAPF64[index + 2] = nn ? (nn.route || 0) : 0;
+    if (!nn || !nn.pc || nn.statsPending) return;
+    nn.statsPending = true;
+    nn.pc.getStats().then(function (reports) {
+      if (globalThis.__perlinNN !== nn) return;
+      var pair = null;
+      reports.forEach(function (report) {
+        if (report.type === 'transport' && report.selectedCandidatePairId)
+          pair = reports.get(report.selectedCandidatePairId) || pair;
+      });
+      if (!pair) reports.forEach(function (report) {
+        if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded') pair = report;
+      });
+      if (!pair) { nn.rtt = -1; nn.route = 0; return; }
+      nn.rtt = Number.isFinite(pair.currentRoundTripTime) ? pair.currentRoundTripTime * 1000 : -1;
+      var local = reports.get(pair.localCandidateId), remote = reports.get(pair.remoteCandidateId);
+      nn.route = local && remote ? (local.candidateType === 'relay' || remote.candidateType === 'relay' ? 2 : 1) : 0;
+    }).catch(function () { nn.rtt = -1; nn.route = 0; }).finally(function () { nn.statsPending = false; });
   },
 
   perlin_nn_js_close__proxy: 'sync',

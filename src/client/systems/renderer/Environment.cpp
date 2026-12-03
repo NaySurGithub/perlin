@@ -256,8 +256,9 @@ namespace perlin {
                 env.moonPhase = FloorMod(ticks, 8 * period) / period;
             }
 
-            const float thunder = in.thunder;
-            const float rain = in.rain - thunder;
+            const float totalRain = in.dimension == Dimension::Overworld ? std::clamp(in.rain, 0.0f, 1.0f) : 0.0f;
+            const float thunder = std::clamp(in.thunder, 0.0f, totalRain);
+            const float rain = totalRain - thunder;
             const glm::vec3 nightLight = Rgb(0x7a7aff);
             if (rain > 0.0f) {
                 env.skyColor = glm::mix(env.skyColor, BlendToGray(env.skyColor, 0.6f, 0.75f), rain);

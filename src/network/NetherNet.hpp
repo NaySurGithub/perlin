@@ -4,7 +4,8 @@
 #include "util/ServerAddress.hpp"
 #include <algorithm>
 #include <atomic>
-#include <concurrentqueue.h>
+#include "network/ReceiveQueue.hpp"
+#include "network/NetherNetFraming.hpp"
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -27,9 +28,7 @@ namespace perlin {
 
     class NetherNet : public Transport {
     public:
-        static constexpr size_t kFragmentSize = 262143;
-
-        using PacketQueue = moodycamel::ConcurrentQueue<std::vector<uint8_t>>;
+        static constexpr size_t kFragmentSize = nethernet::kFragmentSize;
 
         NetherNet();
         ~NetherNet() override;
@@ -63,13 +62,19 @@ namespace perlin {
         bool SendPacket(const std::vector<uint8_t>& data) { return SendReliable(data); }
 
         bool TryReceive(std::vector<uint8_t>& out) override;
+        bool TryReceiveTimed(ReceivedBatch& out) override { return receive->queue.Pop(out); }
+#ifndef __EMSCRIPTEN__
+        bool SupportsReceiveWait() const override { return true; }
+        bool WaitForData(std::chrono::milliseconds timeout) override { return receive->queue.Wait(timeout); }
+#endif
+        TransportStats Stats() const override;
 
 #ifdef __EMSCRIPTEN__
         void OnWebMessage(bool reliable, const uint8_t* data, size_t size);
         void OnWebClosed();
 #endif
 
-        bool IsConnected() const override { return connected; }
+        bool IsConnected() const override;
         std::string LastError() const override { return lastError; }
         const NetherNetServerInfo& Info() const override { return serverInfo; }
 
@@ -104,9 +109,28 @@ namespace perlin {
         struct Impl;
         std::unique_ptr<Impl> impl;
 
-        PacketQueue inbound;
-        std::vector<uint8_t> reassembly;
-        std::mutex reassemblyMutex;
+        struct ReceiveState {
+            ReceiveQueue queue;
+            std::vector<uint8_t> reassembly;
+            std::mutex reassemblyMutex;
+            void Reliable(const uint8_t* data, size_t size) {
+                if (!size) return;
+                std::lock_guard lock(reassemblyMutex);
+                if (data[0] == 0 && reassembly.empty()) {
+                    queue.Push(std::vector<uint8_t>(data + 1, data + size));
+                    return;
+                }
+                reassembly.insert(reassembly.end(), data + 1, data + size);
+                if (data[0] == 0) {
+                    queue.Push(std::move(reassembly));
+                    reassembly.clear();
+                }
+            }
+            void Unreliable(const uint8_t* data, size_t size) {
+                if (size) queue.Push(std::vector<uint8_t>(data + 1, data + size));
+            }
+        };
+        std::shared_ptr<ReceiveState> receive = std::make_shared<ReceiveState>();
     };
 
 }

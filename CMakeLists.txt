@@ -2020,7 +2020,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
 
     add_executable(auth_selftest
         tests/auth_selftest.cpp
-        src/network/XboxAuth.cpp src/network/XboxRelyingParties.cpp src/network/TokenStore.cpp src/network/AtomicFile.cpp src/network/SecretVault.cpp src/network/vault/DpapiVault.cpp src/network/vault/KeychainVault.cpp src/network/vault/LibsecretVault.cpp src/network/vault/KeystoreVault.cpp src/network/LoginBuilder.cpp src/network/ClientIdentity.cpp src/network/Http.cpp src/network/CaBundle.cpp src/network/PacketCipher.cpp
+        src/network/XboxAuth.cpp src/network/XboxRelyingParties.cpp src/network/TokenStore.cpp src/network/AtomicFile.cpp src/network/SecretVault.cpp src/network/vault/DpapiVault.cpp src/network/vault/KeychainVault.cpp src/network/vault/LibsecretVault.cpp src/network/vault/KeystoreVault.cpp src/network/LoginBuilder.cpp src/network/ClientIdentity.cpp src/network/Http.cpp src/network/CaBundle.cpp src/network/PacketCipher.cpp src/network/PacketCipherHandshake.cpp
         src/client/systems/resources/SkinLoader.cpp src/client/systems/resources/TextureLoader.cpp src/util/Json.cpp)
     target_include_directories(auth_selftest PRIVATE src "${stb_SOURCE_DIR}" "${httplib_SOURCE_DIR}")
     target_compile_definitions(auth_selftest PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT OPENSSL_SUPPRESS_DEPRECATED)
@@ -2051,6 +2051,24 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_link_libraries(pack_download_retry_selftest PRIVATE perlin_protocol OpenSSL::Crypto)
     target_compile_features(pack_download_retry_selftest PRIVATE cxx_std_23)
     add_test(NAME pack_download_retry_selftest COMMAND pack_download_retry_selftest)
+
+    add_executable(network_latency_selftest tests/network_latency_selftest.cpp)
+    target_include_directories(network_latency_selftest PRIVATE src)
+    target_link_libraries(network_latency_selftest PRIVATE Threads::Threads)
+    target_compile_features(network_latency_selftest PRIVATE cxx_std_23)
+    add_test(NAME network_latency_selftest COMMAND network_latency_selftest)
+
+    add_executable(batch_codec_selftest tests/batch_codec_selftest.cpp
+        src/network/BatchCodec.cpp src/network/PacketCipher.cpp)
+    target_include_directories(batch_codec_selftest PRIVATE src)
+    target_link_libraries(batch_codec_selftest PRIVATE miniz OpenSSL::Crypto Threads::Threads)
+    target_compile_features(batch_codec_selftest PRIVATE cxx_std_23)
+    add_test(NAME batch_codec_selftest COMMAND batch_codec_selftest)
+
+    add_executable(weather_visuals_selftest tests/weather_visuals_selftest.cpp)
+    target_include_directories(weather_visuals_selftest PRIVATE src)
+    target_compile_features(weather_visuals_selftest PRIVATE cxx_std_23)
+    add_test(NAME weather_visuals_selftest COMMAND weather_visuals_selftest)
 
     add_executable(rak_mtu_selftest tests/rak_mtu_selftest.cpp src/network/RakNet.cpp)
     target_include_directories(rak_mtu_selftest PRIVATE src "${concurrentqueue_SOURCE_DIR}")

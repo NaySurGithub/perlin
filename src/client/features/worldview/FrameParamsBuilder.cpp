@@ -1,3 +1,4 @@
+#include "client/systems/renderer/WeatherVisuals.hpp"
 #include "client/features/worldview/FrameParamsBuilder.hpp"
 #include "client/ui/GuiScale.hpp"
 #include <glm/gtc/type_ptr.hpp>
@@ -101,6 +102,7 @@ namespace perlin::worldview {
             fogInput.voidDarknessOnsetRange = 1.0f;
         fogInput.rain = rain;
         fogInput.thunder = thunder;
+        fogInput.rainFogMultiplier = weather_visuals::RainFog(rain, loop->handSky, f.dimension == Dimension::Overworld);
         fogInput.underwater = underwater;
         fogInput.inLava = eyeInLava;
         if (underwater) {

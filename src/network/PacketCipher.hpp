@@ -21,6 +21,8 @@ namespace perlin {
 
         std::vector<uint8_t> Encrypt(const std::vector<uint8_t>& plain);
         bool Decrypt(const std::vector<uint8_t>& cipher, std::vector<uint8_t>& plain);
+        bool EncryptInPlace(std::vector<uint8_t>& plain);
+        bool DecryptInPlace(std::vector<uint8_t>& plain);
 
     private:
         struct Impl;

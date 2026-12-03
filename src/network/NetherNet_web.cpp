@@ -25,6 +25,7 @@ int perlin_nn_js_error(char* out, int capacity);
 void perlin_nn_js_set_answer(const char* sdp);
 void perlin_nn_js_send(uint8_t* data, int size, int reliable);
 void perlin_nn_js_close();
+void perlin_nn_js_stats(double* out);
 }
 
 namespace perlin {
@@ -104,22 +105,9 @@ namespace perlin {
         return true;
     }
 
-    void NetherNet::OnReliableMessage(const uint8_t* data, size_t size) {
-        if (size == 0)
-            return;
-        std::lock_guard<std::mutex> lk(reassemblyMutex);
-        reassembly.insert(reassembly.end(), data + 1, data + size);
-        if (data[0] == 0) {
-            inbound.enqueue(std::move(reassembly));
-            reassembly.clear();
-        }
-    }
+    void NetherNet::OnReliableMessage(const uint8_t* data, size_t size) { receive->Reliable(data, size); }
+    void NetherNet::OnUnreliableMessage(const uint8_t* data, size_t size) { receive->Unreliable(data, size); }
 
-    void NetherNet::OnUnreliableMessage(const uint8_t* data, size_t size) {
-        if (size == 0)
-            return;
-        inbound.enqueue(std::vector<uint8_t>(data + 1, data + size));
-    }
 
     void NetherNet::OnWebMessage(bool reliable, const uint8_t* data, size_t size) {
         if (reliable)
@@ -140,6 +128,7 @@ namespace perlin {
     bool NetherNet::Connect(const std::string& host, SignalingRoute route, const ClientIdentity& identity,
                             int probeTimeout) {
         Disconnect();
+        receive = std::make_shared<ReceiveState>();
         lastError.clear();
 
         if (!Probe(host, route, serverInfo, lastError, probeTimeout))
@@ -238,10 +227,7 @@ namespace perlin {
             g_active = nullptr;
             impl.reset();
         }
-        std::vector<uint8_t> tmp;
-        while (inbound.try_dequeue(tmp)) {}
-        std::lock_guard<std::mutex> lk(reassemblyMutex);
-        reassembly.clear();
+        receive->queue.Close();
     }
 
     static bool SendFramed(bool reliable, const std::vector<uint8_t>& data) {
@@ -278,8 +264,22 @@ namespace perlin {
         return SendFramed(false, data);
     }
 
+    bool NetherNet::IsConnected() const { return connected; }
+
+    TransportStats NetherNet::Stats() const {
+        TransportStats out;
+        if (!impl || !connected) return out;
+        double stats[3] = {-1, 0, 0};
+        perlin_nn_js_stats(stats);
+        out.rttMs = stats[0];
+        out.bufferedSendBytes = static_cast<size_t>(std::max(0.0, stats[1]));
+        out.route = stats[2] == 1 ? "direct" : stats[2] == 2 ? "relay" : "unknown";
+        out.bufferedReceiveBytes = receive->queue.PendingBytes();
+        return out;
+    }
+
     bool NetherNet::TryReceive(std::vector<uint8_t>& out) {
-        return inbound.try_dequeue(out);
+        return receive->queue.Pop(out);
     }
 }
 

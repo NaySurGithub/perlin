@@ -114,6 +114,20 @@ int main() {
     CHECK(near(fog.environmentalEnd, 1024.0f));
     CHECK(fog.color.w == 1.0f);
     CHECK(ComputeFog(at(18000.0), fogInput).color.z < fog.color.z);
+    fogInput.rain = 1.0f;
+    fogInput.rainFogMultiplier = 1.0f;
+    const Environment wet = SampleEnvironment(raining);
+    const FogState wetFog = ComputeFog(wet, fogInput);
+    CHECK(near(wetFog.environmentalStart, -160.0f) && near(wetFog.environmentalEnd, 768.0f));
+    fogInput.rainFogMultiplier = 0.0f;
+    CHECK(near(ComputeFog(wet, fogInput).environmentalStart, 0.0f));
+    CHECK(near(ComputeFog(wet, fogInput).environmentalEnd, 1024.0f));
+    fogInput.rain = 0.0f;
+    CHECK(ComputeFog(wet, fogInput).color == wetFog.color); // no double weather tint
+    raining.dimension = Dimension::Nether;
+    const auto netherWet = SampleEnvironment(raining);
+    raining.rain = 0.0f;
+    CHECK(netherWet.fogColor == SampleEnvironment(raining).fogColor);
 
     std::printf(failures ? "%d FAILED\n" : "input self-tests passed\n", failures);
     return failures ? 1 : 0;

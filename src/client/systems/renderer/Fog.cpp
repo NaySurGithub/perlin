@@ -22,11 +22,9 @@ namespace perlin {
                     fog = glm::mix(fog, glm::vec3(env.sunriseColor), facing * env.sunriseColor.w);
             }
 
-            glm::vec3 sky = env.skyColor;
-            if (in.rain > 0.0f)
-                sky *= glm::vec3(1.0f - in.rain * 0.5f, 1.0f - in.rain * 0.5f, 1.0f - in.rain * 0.4f);
-            if (in.thunder > 0.0f)
-                sky *= 1.0f - in.thunder * 0.5f;
+            // SampleEnvironment already applies the rain and thunder modifiers
+            // to both sky and fog colours. Applying them again blackens the horizon.
+            const glm::vec3 sky = env.skyColor;
             const float skyFogEnd =
                 std::min(env.skyFogEnd / 16.0f, static_cast<float>(in.renderDistanceChunks));
             const float mix = 1.0f - std::pow(ClampedLerp(skyFogEnd / 32.0f, 0.25f, 1.0f), 0.25f);
@@ -53,9 +51,10 @@ namespace perlin {
         fog.color = glm::vec4(color, 1.0f);
 
         const float renderDistance = static_cast<float>(in.renderDistanceChunks * 16);
-        fog.environmentalStart = env.fogStart + -160.0f * in.rainFogMultiplier;
+        const float rainFog = std::clamp(in.rainFogMultiplier, 0.0f, 1.0f);
+        fog.environmentalStart = env.fogStart - 160.0f * rainFog;
         const float minRainFogEnd = std::min(96.0f, env.fogEnd);
-        fog.environmentalEnd = std::max(minRainFogEnd, env.fogEnd + -256.0f * in.rainFogMultiplier);
+        fog.environmentalEnd = std::max(minRainFogEnd, env.fogEnd - 256.0f * rainFog);
 
         if (env.fogEnd >= 512.0f && renderDistance > env.fogEnd) {
             const float scale = renderDistance / env.fogEnd;
