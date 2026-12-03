@@ -59,6 +59,7 @@ namespace perlin {
     class BedrockSession {
         friend struct MovementProtocolTestAccess;
         friend struct ChunkPipelineTestAccess;
+        friend struct ConnectionAuthenticationTestAccess;
 
     public:
         enum class State {
@@ -1261,6 +1262,7 @@ namespace perlin {
         std::thread::id chunkWorkerId;
 
         bool ConnectImpl(const std::string& host, uint16_t port, bool transfer, bool retryCurrent = false);
+        bool FinishAuthentication();
         bool loginRejectedAsOutdated = false;
         void BeginTransfer();
         void ResetForTransfer();

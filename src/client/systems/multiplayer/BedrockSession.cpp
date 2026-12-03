@@ -630,6 +630,34 @@ namespace perlin {
         return true;
     }
 
+    bool BedrockSession::FinishAuthentication() {
+        if (!authTask.valid())
+            return true;
+        const auto result = authTask.get();
+        if (!result.first) {
+            if (injectedTransport && injectedTransport->IsLocalLoopback()) {
+                Log("auth", "online login failed ({}): joining embedded singleplayer offline", result.second);
+                SetAccount(nullptr);
+                onlineCreds = {};
+                if (!identity->BuildMultiplayerToken(playerName, playerUuid).empty())
+                    return true;
+                lastError = "multiplayer token build failed";
+            } else {
+                lastError = "online login failed: " + result.second;
+            }
+            state = State::Failed;
+            return false;
+        }
+        if (swapKey) {
+            identity = std::make_unique<ClientIdentity>(swapKey.get());
+            swapKey.reset();
+        }
+        identity->SetMultiplayerToken(onlineCreds.multiplayerToken);
+        if (!onlineCreds.gamertag.empty())
+            playerName = onlineCreds.gamertag;
+        return true;
+    }
+
     bool BedrockSession::ConnectImpl(const std::string& host, uint16_t port, bool transfer, bool retryCurrent) {
         loginRejectedAsOutdated = false;
         const int previousProtocol = serverProtocol.load(std::memory_order_relaxed);
@@ -758,24 +786,6 @@ namespace perlin {
                 return false;
             }
         }
-        const auto finishAuth = [this]() -> bool {
-            if (!authTask.valid())
-                return true;
-            const auto result = authTask.get();
-            if (!result.first) {
-                lastError = "online login failed: " + result.second;
-                state = State::Failed;
-                return false;
-            }
-            if (swapKey) {
-                identity = std::make_unique<ClientIdentity>(swapKey.get());
-                swapKey.reset();
-            }
-            identity->SetMultiplayerToken(onlineCreds.multiplayerToken);
-            if (!onlineCreds.gamertag.empty())
-                playerName = onlineCreds.gamertag;
-            return true;
-        };
         bool useRak = transportMode == "raknet";
         if (friendLease) {
             useRak = false;
@@ -790,11 +800,11 @@ namespace perlin {
             Log("perlin", "transport: {}", (useRak ? "raknet (no NetherNet endpoint found)" : "nethernet"));
         }
         if (injectedTransport) {
-            if (!finishAuth())
+            if (!FinishAuthentication())
                 return false;
             net = std::move(injectedTransport);
         } else if (!useRak) {
-            if (!finishAuth())
+            if (!FinishAuthentication())
                 return false;
             // The managed server needs the authenticated identity before opening
             // its local endpoint. Do not infer a gamertag from the UI account label.
@@ -882,7 +892,7 @@ namespace perlin {
             return false;
         }
         state = State::WaitingNetworkSettings;
-        if (!finishAuth())
+        if (!FinishAuthentication())
             return false;
 
         auto start = std::chrono::steady_clock::now();

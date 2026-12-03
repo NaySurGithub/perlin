@@ -4,13 +4,34 @@
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/ItemFixtures.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
+#include "network/ClientIdentity.hpp"
 #include "network/PacketHeader.hpp"
+#include "util/Json.hpp"
 
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
 #include <utility>
+
+namespace perlin {
+    struct ConnectionAuthenticationTestAccess {
+        static bool FinishFailedLogin(BedrockSession& session) {
+            session.identity = std::make_unique<ClientIdentity>();
+            session.playerUuid = RandomUuid();
+            session.authTask = std::async(std::launch::deferred, [] {
+                return std::pair{false, std::string("cannot reach PlayFab")};
+            });
+            return session.FinishAuthentication();
+        }
+
+        static bool SendLogin(BedrockSession& session) {
+            session.serverProtocol = kBedrockProtocol;
+            session.net = std::move(session.injectedTransport);
+            return session.SendLogin();
+        }
+    };
+}
 
 namespace {
     int failures = 0;
@@ -30,9 +51,11 @@ namespace {
     public:
         std::vector<uint8_t> incoming;
         std::vector<uint8_t> outgoing;
+        bool loopback = false;
 
         void Disconnect() override { connected = false; }
         bool IsConnected() const override { return connected; }
+        bool IsLocalLoopback() const override { return loopback; }
         bool SendReliable(const std::vector<uint8_t>& data) override {
             outgoing = data;
             return true;
@@ -50,6 +73,38 @@ namespace {
         bool connected = true;
         perlin::NetherNetServerInfo info{.protocol = perlin::kBedrockProtocol, .version = perlin::kBedrockVersion};
     };
+
+    void EmbeddedAuthenticationFallback() {
+        using namespace perlin;
+        for (const bool loopback : {false, true}) {
+            BedrockSession session;
+            auto transport = std::make_unique<RoutingTestTransport>();
+            transport->loopback = loopback;
+            session.SetInjectedTransport(std::move(transport));
+            const bool continued = ConnectionAuthenticationTestAccess::FinishFailedLogin(session);
+            if (!loopback) {
+                Check(!continued && session.GetState() == BedrockSession::State::Failed &&
+                          session.LastError() == "online login failed: cannot reach PlayFab",
+                      "an online authentication failure still stops nonlocal login");
+                continue;
+            }
+            Check(continued, "embedded solo can continue after online authentication fails");
+            bool offlineLogin = false;
+            session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+                if (id != proto::LoginPacket::kId)
+                    return;
+                net::ReadStream stream(body.data(), body.size());
+                proto::LoginPacket login;
+                if (proto::Read(stream, login)) {
+                    if (auto identity = json::Document::Parse(login.tokens.identity))
+                        offlineLogin = identity->root()["AuthenticationType"].integer(-1) == 2;
+                }
+            });
+            Check(continued && ConnectionAuthenticationTestAccess::SendLogin(session) && offlineLogin,
+                  "embedded solo sends a signed offline login after falling back");
+            session.SetSentTap({});
+        }
+    }
 
     void SubClientRouting() {
         using namespace perlin;
@@ -414,6 +469,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    EmbeddedAuthenticationFallback();
     SubClientRouting();
     AbilityLayers();
     PlayerAttributeLifecycle();
