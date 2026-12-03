@@ -78,6 +78,17 @@ namespace {
 
         ~Rig() { session.SetSentTap({}); }
 
+        void AckLatest() {
+            if (requests.empty()) return;
+            perlin::proto::ItemStackResponsePacket p;
+            perlin::proto::ItemStackResponsesEntry response;
+            response.status = perlin::proto::ItemStackResponsesEntryStatus::Ok;
+            response.requestId = requests.back().requestId;
+            response.containers.emplace();
+            p.responses.push_back(response);
+            Inject(session, p);
+        }
+
         void Equip(uint64_t runtimeId = 7) {
             perlin::proto::MobArmorEquipmentPacket packet;
             packet.runtimeEntityId = runtimeId;
@@ -135,7 +146,9 @@ namespace perlin::selftest {
                   "another actor's equipment does not replace local armor");
 
             rig.session.InvClick(BedrockSession::kInvArmor0 + 1, false);
+            rig.AckLatest();
             rig.session.InvClick(0, false);
+            rig.AckLatest();
             Check(rig.requests.size() == 2 && rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].source.slotType.containerId == proto::ContainerSlotType::Armor &&
                       rig.requests[0].actions[0].source.slot == 1 &&

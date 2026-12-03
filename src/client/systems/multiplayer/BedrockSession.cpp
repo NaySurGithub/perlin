@@ -668,6 +668,7 @@ namespace perlin {
             itemSlotRevisions.fill(0);
             itemCooldownRevisions.clear();
             ResetContainerStateLocked();
+            ForgetInventoryRequestsLocked(false);
             activeEffects.clear();
             pendingMovementEffects.clear();
             pendingEffectUpdates.clear();
@@ -1011,6 +1012,7 @@ namespace perlin {
         }
         ExpirePredictions();
         if (state == State::InGame) {
+            InvPump();
             UpdateColumnLod();
             if (clientGen)
                 FillUnstreamedColumns();

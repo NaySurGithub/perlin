@@ -2,7 +2,7 @@
 
 ## Status
 
-The `uwp` job in the Build GitHub Actions workflow attempts to build the actual Perlin game
+The `xbox` job in the Build GitHub Actions workflow attempts to build the actual Perlin game
 as a native x64 WindowsStore AppContainer executable and package it as a signed
 AppX. The old standalone probe is removed. This is an initial full-game port
 implementation, not a verified playable release: it has not been compiled on
@@ -24,7 +24,7 @@ time with an explicit message. Once a known-good revision is verified, pin it.
 
 The workflow builds the normal `Perlin` target, stages its runtime DLLs, checks
 that Perlin.exe is x64 and AppContainer-linked, then packs and signs it. Download
-`Perlin-xbox-x64.zip` from the `uwp` job or the successful nightly/tag release;
+`Perlin-xbox-x64.zip` from the `xbox` job or the successful nightly/tag release;
 it should contain Perlin-xbox-x64.appx, the Microsoft-signed x64 UWP VCLibs
 framework, PerlinXboxDev.cer, and build-info.txt.
 A successful package build is not proof of console runtime compatibility.

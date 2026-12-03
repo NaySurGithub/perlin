@@ -200,11 +200,8 @@ namespace perlin {
             raw = ItemV4{};
         for (ItemV4& raw : extraRaw)
             raw = ItemV4{};
-        invQueue.clear();
-        invSnapshots.clear();
+        ForgetInventoryRequestsLocked(false);
         ridingUid = 0;
-        invPendingRequest = 0;
-        invInFlight.clear();
         immobile = false;
         recipes.clear();
         recipeUnlocks.Clear();
@@ -674,6 +671,7 @@ namespace perlin {
     void BedrockSession::StoreInventoryItems(WindowIDVarint window,
                                              const std::optional<FullContainerName>& container, int firstSlot,
                                              const std::vector<ItemV4>& items, bool whole) {
+        if (firstSlot < 0 || firstSlot > 255 || items.size() > 256) return;
         std::lock_guard lock(statusMutex);
         const ContainerSlotType type =
             container ? container->containerId : ContainerSlotType::HotbarAndInventory;
@@ -681,8 +679,8 @@ namespace perlin {
         const bool armor = window == WindowIDVarint::Armor || type == ContainerSlotType::Armor;
         const bool playerInventory =
             window == WindowIDVarint::Inventory || window == WindowIDVarint::Hotbar ||
-            window == WindowIDVarint::FixedInventory || type == ContainerSlotType::Hotbar ||
-            type == ContainerSlotType::Inventory || type == ContainerSlotType::HotbarAndInventory;
+            window == WindowIDVarint::FixedInventory || (container && (type == ContainerSlotType::Hotbar ||
+            type == ContainerSlotType::Inventory || type == ContainerSlotType::HotbarAndInventory));
         static const bool debug = PERLIN_ENV("PERLIN_INV_DEBUG") != nullptr;
         if (debug)
             Log("inv", "window {} container {} first {} n {}{}", static_cast<uint32_t>(window),
@@ -722,6 +720,11 @@ namespace perlin {
         }
         if (chestWin && whole && inventory.furnaceKind < 0) {
             inventory.chestSlots = std::clamp(static_cast<int>(items.size()), 0, kInvChestCount);
+            for (int c = inventory.chestSlots; c < kInvChestCount; ++c) {
+                inventory.chest[c] = {};
+                chestRaw[c] = {};
+                ++itemSlotRevisions[kInvChest0 + c];
+            }
             int filled = 0;
             for (const ItemV4& it : items)
                 filled += it.networkId != 0 ? 1 : 0;
@@ -776,7 +779,7 @@ namespace perlin {
                         InvRecomputeOutputLocked();
                 }
             } else if (offhand) {
-                if (slot == 0) {
+                if (slot == 0 || (container && type == ContainerSlotType::Offhand && slot == 1)) {
                     inventory.offhand = info;
                     extraRaw[kInvOffhand - 36] = items[i];
                     ++itemSlotRevisions[kInvOffhand];
@@ -865,107 +868,68 @@ namespace perlin {
         });
 
         On<ItemStackResponsePacket>([this](const ItemStackResponsePacket& p) {
-            std::vector<std::array<int, 3>> retries;
             {
                 std::lock_guard lock(statusMutex);
                 static const bool debug = PERLIN_ENV("PERLIN_INV_DEBUG") != nullptr;
                 for (const ItemStackResponsesEntry& r : p.responses) {
-                    // Legacy use predictions have negative even IDs. They are
-                    // reconciled by slot/content updates, not this odd request
-                    // response family. Invalid IDs must not mutate inventory
-                    // or release a pending ordinary request.
                     if (r.requestId >= 0 || (static_cast<uint32_t>(r.requestId) & 1u) == 0)
                         continue;
-                    if (const auto pending = pendingDrops.find(r.requestId); pending != pendingDrops.end()) {
-                        if (r.status == ItemStackResponsesEntryStatus::Ok) {
-                            dropForm = pending->second.attempt;
-                        } else if (pending->second.attempt < 2) {
-                            retries.push_back(
-                                {pending->second.slot, pending->second.count, pending->second.attempt + 1});
-                        }
-                        pendingDrops.erase(pending);
-                    }
-                    if (r.status != ItemStackResponsesEntryStatus::Ok)
-                        Log("inventory", "request {} rejected, status {}:{}", r.requestId,
-                            static_cast<int>(r.status),
-                            (invSummaries.contains(r.requestId) ? invSummaries[r.requestId] : std::string()));
-                    else if (debug)
-                        Log("inventory", "request {} ok", r.requestId);
-                    std::optional<InvSnapshot> before;
-                    if (const auto snap = invSnapshots.find(r.requestId); snap != invSnapshots.end()) {
-                        if (r.status == ItemStackResponsesEntryStatus::Ok)
-                            before = snap->second;
-                        else {
-                            invSnapshots.erase(invSnapshots.begin(), snap);
-                            const int selected = inventory.selected;
-                            inventory = snap->second.view;
-                            inventory.selected = selected;
-                            std::copy(std::begin(snap->second.raw), std::end(snap->second.raw),
-                                      std::begin(inventoryRaw));
-                            std::copy(std::begin(snap->second.extra), std::end(snap->second.extra),
-                                      std::begin(extraRaw));
-                            std::copy(std::begin(snap->second.chest), std::end(snap->second.chest),
-                                      std::begin(chestRaw));
-                            std::copy(std::begin(snap->second.horse), std::end(snap->second.horse),
-                                      std::begin(horseRaw));
-                            for (auto& revision : itemSlotRevisions)
-                                ++revision;
-                            InvRecomputeOutputLocked();
-                        }
-                        invSnapshots.erase(snap);
-                    }
-                    invInFlight.erase(r.requestId);
-                    const bool newerPending =
-                        !invSnapshots.empty() && invSnapshots.begin()->first < r.requestId;
-                    if (r.status != ItemStackResponsesEntryStatus::Ok || !r.containers)
+                    const auto snapshot = invSnapshots.find(r.requestId);
+                    const InvSnapshot* before = snapshot == invSnapshots.end() ? nullptr : &snapshot->second;
+                    // Retired requests must not write into a newly opened window.
+                    // Preserve authoritative unsolicited corrections when idle.
+                    if (!before && (r.requestId > nextStackRequestId || !invInFlight.empty()))
                         continue;
-                    for (const auto& c : *r.containers) {
-                        const ContainerSlotType type = c.slotType.containerId;
-                        for (const auto& s : c.slots) {
-                            const int slot = inventory::ResponseAddress(
-                                type, s.slot, {inventory.chestOpen, inventory.horseOpen, inventory.furnaceKind});
-                            if (slot < 0)
-                                continue;
-                            ++itemSlotRevisions[slot];
-                            ItemStackInfo& info = InvInfoLocked(slot);
-                            ItemV4& raw = InvRawLocked(slot);
-
-                            if (newerPending) {
-                                if (s.itemStackId && raw.hasStackId && raw.stackId == r.requestId)
-                                    raw.stackId = s.itemStackId;
-                                continue;
-                            }
-                            if (s.count != 0 && raw.networkId == 0 && before && slot < 36) {
-                                const ItemV4& old = before->raw[slot];
-                                if (old.networkId != 0 &&
-                                    (!s.itemStackId || !old.stackId || *s.itemStackId == *old.stackId)) {
-                                    info = slot < 9 ? before->view.hotbar[slot] : before->view.main[slot - 9];
-                                    raw = old;
+                    if (r.status != ItemStackResponsesEntryStatus::Ok) {
+                        if (before) {
+                            RollbackInventoryLocked(*before);
+                            invQueue.clear();
+                        }
+                        Log("inventory", "request {} rejected, status {}", r.requestId, static_cast<int>(r.status));
+                    } else if (r.containers) {
+                        for (const auto& c : *r.containers) {
+                            for (const auto& s : c.slots) {
+                                const int slot = perlin::inventory::ResponseAddress(c.slotType.containerId, s.slot,
+                                    {inventory.chestOpen, inventory.horseOpen, inventory.furnaceKind});
+                                if (slot < 0) continue;
+                                if (before && (before->stateRevision != itemStateRevision ||
+                                    (slot >= kInvCraft0 && before->containerGeneration != invContainerGeneration) ||
+                                    before->journal.revision[slot] != itemSlotRevisions[slot]))
+                                    continue;
+                                auto& info = InvInfoLocked(slot);
+                                auto& raw = InvRawLocked(slot);
+                                if (s.count == 0) {
+                                    info = {};
+                                    raw = {};
+                                } else {
+                                    // A response carries counts and IDs, not an item descriptor.
+                                    // Never fabricate an item of unknown type from it.
+                                    if (raw.networkId == 0 && before) {
+                                        const auto& old = before->Raw(slot);
+                                        if (old.networkId && s.itemStackId && old.stackId == s.itemStackId) {
+                                            raw = old;
+                                            info = before->Info(slot);
+                                        }
+                                    }
+                                    if (raw.networkId == 0) continue;
+                                    info.count = s.count;
+                                    raw.count = s.count;
+                                    if (s.itemStackId) {
+                                        raw.stackId = s.itemStackId;
+                                        raw.hasStackId = true;
+                                    }
                                 }
-                            }
-                            if (s.count == 0) {
-                                info = ItemStackInfo{};
-                                raw = ItemV4{};
-                            } else {
-                                info.count = s.count;
-                                raw.count = s.count;
-                                if (s.itemStackId) {
-                                    raw.stackId = s.itemStackId;
-                                    raw.hasStackId = true;
-                                }
+                                ++itemSlotRevisions[slot];
                             }
                         }
+                        InvRecomputeOutputLocked();
                     }
-                    InvRecomputeOutputLocked();
+                    if (debug && r.status == ItemStackResponsesEntryStatus::Ok)
+                        Log("inventory", "request {} ok", r.requestId);
+                    invSnapshots.erase(r.requestId);
+                    invInFlight.erase(r.requestId);
+                    invSummaries.erase(r.requestId);
                 }
-            }
-            for (const auto& r : retries)
-                SendDropRequest(r[0], r[1], r[2]);
-            {
-                std::lock_guard lock(statusMutex);
-                for (const ItemStackResponsesEntry& r : p.responses)
-                    if (r.requestId == invPendingRequest)
-                        invPendingRequest = 0;
             }
             InvPump();
         });
@@ -1096,6 +1060,11 @@ namespace perlin {
             Log("bedrock", "container open window {} type {}", static_cast<int>(p.windowId),
                 static_cast<int>(p.windowType));
             std::lock_guard lock(statusMutex);
+            // Window-scoped UI actions cannot be replayed in another container.
+            ++invContainerGeneration;
+            invQueue.clear();
+            invCloseWanted = false;
+            for (int a = kInvCraft0; a < kInvTotal; ++a) ++itemSlotRevisions[a];
             inventoryWindow = static_cast<int>(p.windowId);
             inventoryWindowType = p.windowType;
             serverClosedInventory = false;
@@ -1206,8 +1175,10 @@ namespace perlin {
             }
             if (workbenchOpen) {
                 workbenchJustOpened = true;
-                for (auto& w : inventory.work)
-                    w = ItemStackInfo{};
+                for (int i = 0; i < 9; ++i) {
+                    inventory.work[i] = {};
+                    extraRaw[kInvWork0 - 36 + i] = {};
+                }
                 InvRecomputeOutputLocked();
             }
         });

@@ -16,6 +16,7 @@
 #include "network/PlayerConstants.hpp"
 #include "client/systems/multiplayer/MoveInput.hpp"
 #include "client/systems/multiplayer/InventorySlots.hpp"
+#include "client/systems/multiplayer/InventoryTransactions.hpp"
 #include "client/systems/multiplayer/InventorySnapshots.hpp"
 #include "client/systems/multiplayer/ItemCooldowns.hpp"
 #include "client/systems/multiplayer/RecipeUnlocks.hpp"
@@ -463,6 +464,8 @@ namespace perlin {
             std::chrono::steady_clock::time_point at;
             bool active = false;
             int32_t held = 0;
+            bool answered = false;
+            uint64_t generation = 0;
         };
         bool SendCommand(const std::string& command);
         bool SendSettingsCommand(const std::string& command);
@@ -643,6 +646,7 @@ namespace perlin {
                 itemCooldownRevisions.clear();
                 itemCooldowns.Clear();
                 ResetContainerStateLocked();
+                ForgetInventoryRequestsLocked(false);
             }
             replayMode = true;
             playerName = name;
@@ -1299,6 +1303,7 @@ namespace perlin {
             int x = 0, y = 0, z = 0;
             uint16_t id = 0, previous = 0;
             std::chrono::steady_clock::time_point at;
+            uint64_t generation = 0;
         };
         std::mutex predictMutex;
         std::vector<PredictedPlace> predictedPlaces;
@@ -1649,21 +1654,29 @@ namespace perlin {
             proto::ItemV4 extra[20];
             proto::ItemV4 chest[54];
             proto::ItemV4 horse[17];
+            uint64_t containerGeneration = 0, stateRevision = 0;
+            perlin::inventory::PredictionJournal<kInvTotal> journal;
+            const proto::ItemV4& Raw(int address) const;
+            const ItemStackInfo& Info(int address) const;
         };
+        uint64_t invContainerGeneration = 0;
+        InvSnapshot CaptureInventoryLocked() const;
+        void RecordInventoryPredictionLocked(InvSnapshot& snapshot);
+        void RollbackInventoryLocked(const InvSnapshot& snapshot);
+        void ForgetInventoryRequestsLocked(bool rollback);
         std::map<int32_t, InvSnapshot> invSnapshots;
         // Authoritative write generations distinguish even byte-identical
         // corrections from unrelated slot/category updates during a send.
         uint64_t itemStateRevision = 0;
         std::array<uint64_t, kInvTotal> itemSlotRevisions{};
         std::map<std::string, uint64_t, std::less<>> itemCooldownRevisions;
-        bool SendLegacyInventoryLocked(const InvSnapshot& before);
+        bool BuildLegacyInventoryLocked(const InvSnapshot& before, proto::InventoryTransactionPacket& packet);
         int WearableSwapSlotLocked(int heldAddress, bool creative);
         int craftedRecipe = -1;
+        std::atomic_flag invPumping = ATOMIC_FLAG_INIT;
         std::deque<std::function<bool(proto::ItemStackRequest&)>> invQueue;
         bool invCloseWanted = false;
-        int32_t invPendingRequest = 0;
         std::map<int32_t, std::chrono::steady_clock::time_point> invInFlight;
-        std::chrono::steady_clock::time_point invPendingAt;
         void InvRecomputeOutputLocked();
         ItemStackInfo& InvInfoLocked(int addr);
         proto::ItemV4& InvRawLocked(int addr);
@@ -1688,14 +1701,7 @@ namespace perlin {
         proto::WindowType serverCloseWindowType = proto::WindowType::None;
         std::atomic<int64_t> ownInventoryAskedAt{0};
         int32_t nextStackRequestId = -3;
-        struct PendingDrop {
-            int slot;
-            int count;
-            int attempt;
-        };
-        std::map<int32_t, PendingDrop> pendingDrops;
-        int dropForm = 0;
-        bool SendDropRequest(int slot, int count, int attempt);
+        bool SendDropRequest(int slot, int count);
         std::map<int, std::string> itemNames;
         std::map<std::string, itemcooldown::Definition, std::less<>> itemCooldownDefinitions;
         itemcooldown::State itemCooldowns;

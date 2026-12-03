@@ -1,6 +1,6 @@
 # Xbox UWP build
 
-The `uwp` job in the Build workflow builds the normal Perlin game target for x64 WindowsStore,
+The `xbox` job in the Build workflow builds the normal Perlin game target for x64 WindowsStore,
 not the previous probe. On a Windows development machine with the UWP C++ tools,
 Windows SDK, Ninja, Python, Git and vcpkg installed, run:
 

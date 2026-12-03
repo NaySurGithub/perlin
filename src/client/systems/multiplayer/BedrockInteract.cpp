@@ -41,12 +41,18 @@ namespace perlin {
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUse;
         TransactionUseItem u;
-        int selected = 0;
-        bool onCooldown = false;
+        int selected = 0, heldAddress = 0;
+        uint64_t heldRevision = 0, stateRevision = 0;
+        const auto generation = netLevel.IngestGeneration();
+        bool offhand = false, onCooldown = false;
         {
             std::lock_guard lock(statusMutex);
             selected = std::clamp(inventory.selected, 0, 8);
-            u.heldItem = useOffhand ? InvRawLocked(kInvOffhand) : inventoryRaw[selected];
+            offhand = useOffhand;
+            heldAddress = offhand ? kInvOffhand : selected;
+            u.heldItem = InvRawLocked(heldAddress);
+            heldRevision = itemSlotRevisions[heldAddress];
+            stateRevision = itemStateRevision;
             onCooldown = ItemOnCooldownLocked(u.heldItem);
         }
         if (use == 2 && (u.heldItem.count == 0 || u.heldItem.blockRuntimeId == 0))
@@ -69,7 +75,7 @@ namespace perlin {
         u.blockPosition = {bx, by, bz};
         u.face = static_cast<uint8_t>(face);
         u.hotbarSlot = selected;
-        u.hand = useOffhand ? TransactionUseItemHand::OffHand : TransactionUseItemHand::MainHand;
+        u.hand = offhand ? TransactionUseItemHand::OffHand : TransactionUseItemHand::MainHand;
         u.playerPos = haveLastAuthPos ? Vec3F{lastAuthPos[0], lastAuthPos[1] + kPlayerEyeHeight, lastAuthPos[2]} : V(eye);
         u.clickPos = V(click);
         {
@@ -112,8 +118,19 @@ namespace perlin {
         u.clientPrediction = predictSuccess ? TransactionUseItemClientPrediction::Success
                                             : TransactionUseItemClientPrediction::Failure;
         p.transaction.transactionData = u;
-        if (!Send(p))
+        if (use == 2 && !onCooldown) {
+            std::lock_guard lock(placeMutex);
+            pendingPlace = {dest[0], dest[1], dest[2], std::chrono::steady_clock::now(),
+                            true, static_cast<int32_t>(u.heldItem.blockRuntimeId), false, generation};
+        }
+        if (!Send(p)) {
+            if (use == 2 && !onCooldown) {
+                std::lock_guard lock(placeMutex);
+                pendingPlace.active = false;
+                pendingPlace.answered = true;
+            }
             return false;
+        }
         if (use == 2 && onCooldown)
             return false;
         if (use != 0) {
@@ -126,8 +143,10 @@ namespace perlin {
             const bool creative = mode == 1 || mode == 6;
             if (!creative) {
                 std::lock_guard lock(statusMutex);
-                const int held = useOffhand ? kInvOffhand : std::clamp(inventory.selected, 0, 8);
-                if (InvInfoLocked(held).count > 0) {
+                const int held = heldAddress;
+                if (stateRevision == itemStateRevision && heldRevision == itemSlotRevisions[held] &&
+                    generation == netLevel.IngestGeneration() && InvInfoLocked(held).count > 0) {
+                    ++itemSlotRevisions[held];
                     InvInfoLocked(held).count--;
                     if (InvRawLocked(held).count > 0)
                         InvRawLocked(held).count = static_cast<uint16_t>(InvRawLocked(held).count - 1);
@@ -137,10 +156,6 @@ namespace perlin {
                     }
                 }
             }
-            std::lock_guard lock(placeMutex);
-            pendingPlace = {dest[0], dest[1],
-                            dest[2], std::chrono::steady_clock::now(),
-                            true,    static_cast<int32_t>(u.heldItem.blockRuntimeId)};
         }
         return true;
     }
@@ -238,9 +253,16 @@ namespace perlin {
                 // The native wearable use writes the armor slot first, then
                 // returns the previous equipment to the selected hand.
                 const bool tagLegacy = !legacyInventory;
+                ItemV4 equipped = u.heldItem;
+                equipped.count = 1;
+                ItemV4 remainder = InvRawLocked(armorAddress);
+                if (u.heldItem.count > 1) {
+                    remainder = u.heldItem;
+                    --remainder.count;
+                }
                 if (!recordChange(armorAddress, WindowID::Armor, ContainerSlotType::Armor, armorSlot,
-                                  u.heldItem, tagLegacy) ||
-                    !recordHandChange(InvRawLocked(armorAddress), tagLegacy))
+                                  equipped, tagLegacy) ||
+                    !recordHandChange(std::move(remainder), tagLegacy))
                     return false;
             }
         }
@@ -405,122 +427,13 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendDropRequest(int slot, int count, int attempt) {
-        if (slot < 0 || slot >= 36)
-            return false;
-        if (legacyInventory) {
-            InventoryTransactionPacket tx;
-            tx.transaction.transactionType = TransactionTransactionType::Normal;
-            {
-                std::lock_guard lock(statusMutex);
-                const ItemV4 was = inventoryRaw[slot];
-                if (was.networkId == 0 || was.count == 0)
-                    return false;
-                const int n = count <= 0 ? was.count : std::min<int>(count, was.count);
-                const auto bare = [](ItemV4 it) {
-                    if (it.hasStackId && it.stackId.value_or(0) <= 0) {
-                        it.hasStackId = false;
-                        it.stackId.reset();
-                    }
-                    return it;
-                };
-                ItemV4 left = was, dropped = was;
-                left.count = static_cast<decltype(left.count)>(was.count - n);
-                dropped.count = static_cast<decltype(dropped.count)>(n);
-                if (left.count == 0)
-                    left = ItemV4{};
-                TransactionActionsEntry c;
-                c.sourceType = TransactionActionsEntrySourceType::Container;
-                c.windowId = static_cast<int8_t>(0);
-                c.slot = static_cast<uint32_t>(slot);
-                c.oldItem = bare(was);
-                c.newItem = bare(left);
-                tx.transaction.actions.push_back(std::move(c));
-                TransactionActionsEntry w;
-                w.sourceType = TransactionActionsEntrySourceType::WorldInteraction;
-                w.flags = 0u;
-                w.slot = 0;
-                w.oldItem = ItemV4{};
-                w.newItem = bare(dropped);
-                tx.transaction.actions.push_back(std::move(w));
-                ItemStackInfo& shown = slot < 9 ? inventory.hotbar[slot] : inventory.main[slot - 9];
-                if (left.count == 0 || left.networkId == 0) {
-                    shown = ItemStackInfo{};
-                    inventoryRaw[slot] = ItemV4{};
-                } else {
-                    shown.count = left.count;
-                    inventoryRaw[slot] = left;
-                }
-            }
-            Log("inventory", "legacy drop slot {} count {}", slot, count);
-            return Send(tx);
-        }
-        ItemStackRequestPacket p;
-        ItemStackRequest r;
-        ItemStackRequestActionsEntry a;
-        {
-            std::lock_guard lock(statusMutex);
-            const ItemV4& raw = inventoryRaw[slot];
-            if (raw.networkId == 0 || raw.count == 0)
-                return false;
-            if (attempt < 0)
-                attempt = dropForm;
-            if (attempt == 1) {
-                a.source.slotType.containerId =
-                    slot < 9 ? ContainerSlotType::Hotbar : ContainerSlotType::Inventory;
-                a.source.slot = static_cast<uint8_t>(slot < 9 ? slot : slot - 9);
-            } else {
-                a.source.slotType.containerId = ContainerSlotType::HotbarAndInventory;
-                a.source.slot = static_cast<uint8_t>(slot);
-            }
-            a.source.stackId = attempt >= 2 ? 0 : raw.stackId.value_or(0);
-            a.count = static_cast<uint8_t>(count <= 0 ? std::min<int>(raw.count, 255)
-                                                      : std::min<int>(count, raw.count));
-            r.requestId = nextStackRequestId;
-            nextStackRequestId -= 2;
-            {
-                InvSnapshot snapshot;
-                snapshot.view = inventory;
-                std::copy(std::begin(inventoryRaw), std::end(inventoryRaw), std::begin(snapshot.raw));
-                std::copy(std::begin(extraRaw), std::end(extraRaw), std::begin(snapshot.extra));
-                std::copy(std::begin(chestRaw), std::end(chestRaw), std::begin(snapshot.chest));
-                std::copy(std::begin(horseRaw), std::end(horseRaw), std::begin(snapshot.horse));
-                invSnapshots[r.requestId] = std::move(snapshot);
-                if (invSnapshots.size() > 16)
-                    invSnapshots.erase(std::prev(invSnapshots.end()));
-                ItemStackInfo& shown = slot < 9 ? inventory.hotbar[slot] : inventory.main[slot - 9];
-                ItemV4& rawSlot = inventoryRaw[slot];
-                const int left = static_cast<int>(rawSlot.count) - static_cast<int>(a.count);
-                if (left <= 0) {
-                    shown = ItemStackInfo{};
-                    rawSlot = ItemV4{};
-                } else {
-                    shown.count = left;
-                    rawSlot.count = static_cast<decltype(rawSlot.count)>(left);
-                }
-            }
-            pendingDrops[r.requestId] = {slot, a.count, attempt};
-            if (pendingDrops.size() > 64)
-                pendingDrops.erase(std::prev(pendingDrops.end()));
-        }
-        a.typeId = ItemStackRequestActionsEntryTypeId::Drop;
-        a.legacyTypeId = static_cast<uint8_t>(ItemStackRequestActionsEntryTypeId::Drop);
-        a.randomly = false;
-        r.actions.push_back(a);
-        r.cause = static_cast<ItemStackRequestCause>(-1);
-        Log("inventory", "drop request {} slot {} stack {} count {} form {}", r.requestId, slot,
-            a.source.stackId, static_cast<int>(a.count), attempt);
-        p.requests.push_back(std::move(r));
-        return Send(p);
-    }
-
     bool BedrockSession::SendDropSelected(int count) {
         int slot;
         {
             std::lock_guard lock(statusMutex);
             slot = std::clamp(inventory.selected, 0, 8);
         }
-        return SendDropRequest(slot, count, -1);
+        return SendDropRequest(slot, count);
     }
 }
 
@@ -604,20 +517,31 @@ namespace perlin {
                         return false;
             }
         }
+        std::lock_guard commitLock(chunkCommitMutex);
+        const auto generation = netLevel.IngestGeneration();
+        {
+            std::lock_guard lock(placeMutex);
+            if (pendingPlace.at.time_since_epoch().count() != 0 &&
+                pendingPlace.x == x && pendingPlace.y == y && pendingPlace.z == z &&
+                (pendingPlace.generation != generation || pendingPlace.answered))
+                return false;
+        }
+        std::lock_guard lock(predictMutex);
+        std::erase_if(predictedPlaces, [generation](const PredictedPlace& p) { return p.generation != generation; });
+        if (predictedPlaces.size() >= 64) return false;
         bool loaded = false;
         const uint16_t previous = netLevel.GetBlock(x, y, z, loaded);
         const std::string& previousName = pal.Name(previous);
         if (!blockuse::IsReplaceableCell(loaded, previous, previousName))
             return false;
         netLevel.SetBlock(x, y, z, local);
-        std::lock_guard lock(predictMutex);
-        if (predictedPlaces.size() > 64)
-            predictedPlaces.erase(predictedPlaces.begin());
-        predictedPlaces.push_back({x, y, z, local, previous, std::chrono::steady_clock::now()});
+        predictedPlaces.push_back({x, y, z, local, previous, std::chrono::steady_clock::now(), generation});
         return true;
     }
 
     void BedrockSession::ExpirePredictions() {
+        std::lock_guard commitLock(chunkCommitMutex);
+        const auto generation = netLevel.IngestGeneration();
         std::vector<PredictedPlace> expired;
         {
             std::lock_guard lock(predictMutex);
@@ -625,7 +549,9 @@ namespace perlin {
                 return;
             const auto now = std::chrono::steady_clock::now();
             for (auto it = predictedPlaces.begin(); it != predictedPlaces.end();) {
-                if (now - it->at > std::chrono::milliseconds(1500)) {
+                if (it->generation != generation) {
+                    it = predictedPlaces.erase(it);
+                } else if (now - it->at > std::chrono::milliseconds(1500)) {
                     expired.push_back(*it);
                     it = predictedPlaces.erase(it);
                 } else {
@@ -663,6 +589,7 @@ namespace perlin {
             if (pendingPlace.x != x || pendingPlace.y != y || pendingPlace.z != z)
                 return;
             pendingPlace.active = false;
+            pendingPlace.answered = true;
             held = pendingPlace.held;
         }
         static std::atomic<unsigned> confirmationLogs{0};
@@ -740,6 +667,8 @@ namespace perlin {
     }
 
     void BedrockSession::ResetContainerStateLocked() {
+        ++invContainerGeneration;
+        invQueue.clear();
         inventoryOpen = false;
         serverClosedInventory = false;
         workbenchOpen = false;
@@ -756,8 +685,14 @@ namespace perlin {
         inventory.furnaceKind = -1;
         chestWindow = -1;
         pendingWindows.clear();
-        for (auto& item : inventory.work)
-            item = ItemStackInfo{};
+        for (int a = kInvWork0; a < kInvTotal; ++a) {
+            InvInfoLocked(a) = {};
+            InvRawLocked(a) = {};
+            ++itemSlotRevisions[a];
+        }
+        inventory.chestSlots = 0;
+        inventory.horseChestSlots = 0;
+        InvRecomputeOutputLocked();
     }
 
     bool BedrockSession::SendCloseNow() {
@@ -785,44 +720,9 @@ namespace perlin {
         return true;
     }
 
-    static void FillSlot(StackRequestSlotInfo& s, int slot, const ItemV4& raw) {
-        s.slotType.containerId = ContainerSlotType::HotbarAndInventory;
-        s.slot = static_cast<uint8_t>(slot);
-        s.stackId = raw.stackId.value_or(0);
-    }
-
-    bool BedrockSession::SwapInventorySlots(int a, int b) {
-        if (a == b || a < 0 || b < 0 || a > 35 || b > 35)
-            return false;
-        ItemStackRequestPacket p;
-        ItemStackRequest r;
-        ItemStackRequestActionsEntry act;
-        {
-            std::lock_guard lock(statusMutex);
-            FillSlot(act.source, a, inventoryRaw[a]);
-            FillSlot(act.destination, b, inventoryRaw[b]);
-            if (inventoryRaw[a].networkId == 0 && inventoryRaw[b].networkId == 0)
-                return false;
-            std::swap(inventoryRaw[a], inventoryRaw[b]);
-            auto at = [&](int i) -> ItemStackInfo& {
-                return i < 9 ? inventory.hotbar[i] : inventory.main[i - 9];
-            };
-            std::swap(at(a), at(b));
-        }
-        act.typeId = ItemStackRequestActionsEntryTypeId::Swap;
-        act.legacyTypeId = static_cast<uint8_t>(ItemStackRequestActionsEntryTypeId::Swap);
-        r.requestId = nextStackRequestId;
-        nextStackRequestId -= 2;
-        r.actions.push_back(act);
-        r.cause = static_cast<ItemStackRequestCause>(-1);
-        Log("inventory", "swap request {} {} <-> {}", r.requestId, a, b);
-        p.requests.push_back(std::move(r));
-        return Send(p);
-    }
-
     bool BedrockSession::DropInventorySlot(int slot, bool whole) {
         if (slot < 0 || slot > 35)
             return false;
-        return SendDropRequest(slot, whole ? 0 : 1, -1);
+        return SendDropRequest(slot, whole ? 0 : 1);
     }
 }

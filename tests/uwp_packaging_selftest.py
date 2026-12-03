@@ -28,14 +28,14 @@ assert not (root / '.github/workflows/xbox-probe.yml').exists()
 assert not (root / '.github/workflows/uwp.yml').exists()
 workflow = (root / '.github/workflows/build.yml').read_text()
 assert workflow.startswith('name: Build\n')
-assert '\n  uwp:\n    name: uwp\n' in workflow
-uwp_job = workflow.split('\n  uwp:\n', 1)[1].split('\n  pages:\n', 1)[0]
+assert '\n  xbox:\n    name: xbox\n' in workflow
+uwp_job = workflow.split('\n  xbox:\n', 1)[1].split('\n  pages:\n', 1)[0]
 assert 'Build-Uwp.ps1' in uwp_job and 'Sign-Uwp.ps1' in uwp_job
 assert 'PERLIN_UWP_PFX_BASE64' not in uwp_job.split('name: Sign Xbox sideload package')[0]
 assert "if: github.event_name != 'pull_request'" in uwp_job
 assert 'Sign pull request package with development certificate' in uwp_job
 assert 'dist/Perlin-xbox-x64.zip' in uwp_job and 'archive: false' in uwp_job
-assert 'needs: [native, windows-arm64, freebsd, flatpak, web, android, ios, uwp]' in workflow
+assert 'needs: [native, windows-arm64, freebsd, flatpak, web, android, ios, xbox]' in workflow
 assert 'perlin_uwp_stage' in (root / 'packaging/xbox/Build-Uwp.ps1').read_text()
 assert 'add_executable(Perlin WIN32 ${PERLIN_SOURCES}' in (root / 'CMakeLists.txt').read_text()
 assert not (root / 'tools/uwp/prepare_conduit.py').exists()
@@ -83,3 +83,45 @@ with tempfile.TemporaryDirectory(prefix='perlin-uwp-contract-') as temp:
             for uwp in (False, True):
                 check_contract(base, f'{preexisting}-{native}-{uwp}', native, uwp, preexisting)
 print('8 actual CMake dependency-contract cases: passed; source checkout unchanged')
+
+# Check that the AppContainer compatibility include belongs only to LevelDB.
+# A real Windows SDK compile is still required to validate the API imports.
+with tempfile.TemporaryDirectory(prefix='perlin-leveldb-contract-') as temp:
+    base = Path(temp)
+    for xbox in (False, True):
+        src = base / ('xbox' if xbox else 'desktop')
+        src.mkdir()
+        dep = src / 'perlite'
+        dep.mkdir()
+        # Interface libraries also accept target_compile_options with INTERFACE,
+        # but the production wrapper uses PRIVATE, so configure a real static target.
+        # LANGUAGES NONE avoids requiring a configured MSVC shell for this fixture.
+        dep_code = ('add_library(leveldb STATIC dummy.cpp)\n'
+                    'set_target_properties(leveldb PROPERTIES LINKER_LANGUAGE CXX)\n'
+                    'target_link_libraries(leveldb original_dependency)\n'
+                    'add_library(other_dependency STATIC dummy.cpp)\n'
+                    'set_target_properties(other_dependency PROPERTIES LINKER_LANGUAGE CXX)\n')
+        (dep / 'CMakeLists.txt').write_text(dep_code)
+        (dep / 'dummy.cpp').write_text('int dummy() { return 0; }\n')
+        # Stop before generation after exercising the actual target commands and
+        # verifying properties; no compiler is needed for configure-only assertions.
+        code = ('cmake_minimum_required(VERSION 3.28)\nproject(leveldb_contract LANGUAGES NONE)\n'
+                f'set(PERLIN_UWP {"ON" if xbox else "OFF"})\n'
+                f'set(PERLITE_SOURCE_DIR "{dep.as_posix()}" CACHE PATH "")\n'
+                f'include("{(root / "cmake/PerlinPerlite.cmake").as_posix()}")\n'
+                'get_target_property(opts leveldb COMPILE_OPTIONS)\n'
+                'get_target_property(libs leveldb LINK_LIBRARIES)\n'
+                'get_target_property(other_opts other_dependency COMPILE_OPTIONS)\n'
+                'if(other_opts MATCHES "LevelDbAppFileApi")\nmessage(FATAL_ERROR "leaked include")\nendif()\n'
+                'if(PERLIN_UWP)\n'
+                'if(NOT opts MATCHES "LevelDbAppFileApi.hpp" OR NOT libs MATCHES "windowsapp")\n'
+                'message(FATAL_ERROR "missing app API mapping")\nendif()\nelse()\n'
+                'if(opts MATCHES "LevelDbAppFileApi" OR libs MATCHES "windowsapp")\n'
+                'message(FATAL_ERROR "desktop unexpectedly altered")\nendif()\nendif()\n'
+                'message(FATAL_ERROR "LEVELDB_CONTRACT_OK")\n')
+        (src / 'CMakeLists.txt').write_text(code)
+        result = subprocess.run(['cmake', '-S', str(src), '-B', str(src / 'build')],
+                                text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert 'LEVELDB_CONTRACT_OK' in result.stdout, result.stdout
+        assert (dep / 'CMakeLists.txt').read_text() == dep_code
+print('LevelDB target scoping and link-signature contracts (desktop + Xbox): passed')

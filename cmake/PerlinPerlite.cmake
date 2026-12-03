@@ -26,3 +26,11 @@ else()
         message(WARNING "Perlite is tracking the moving 'main' branch; set PERLITE_TAG to a tag or commit for reproducible builds")
     endif()
 endif()
+
+# Keep Bedrock-format world storage on Xbox. Only LevelDB needs the
+# compatibility include; do not weaken WINAPI_FAMILY_APP or edit CPM files.
+if(PERLIN_UWP AND TARGET leveldb)
+    target_compile_options(leveldb PRIVATE
+        "$<$<COMPILE_LANGUAGE:CXX>:/FI${CMAKE_CURRENT_LIST_DIR}/../packaging/xbox/LevelDbAppFileApi.hpp>")
+    target_link_libraries(leveldb windowsapp)
+endif()

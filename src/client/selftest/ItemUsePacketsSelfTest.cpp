@@ -65,7 +65,7 @@ namespace {
             int16_t id = 10;
             for (const char* name : {"minecraft:arrow", "minecraft:saddle", "minecraft:wind_charge",
                                      "minecraft:ender_pearl", "minecraft:chainmail_leggings",
-                                     "minecraft:iron_leggings"}) {
+                                     "minecraft:iron_leggings", "minecraft:player_head"}) {
                 proto::ItemstatesEntry entry;
                 entry.name = name;
                 entry.runtimeId = id++;
@@ -97,6 +97,17 @@ namespace {
                 packet.container->containerId = *type;
             }
             Inject(packet);
+        }
+
+        void AckLatest(proto::ItemStackResponsesEntryStatus status = proto::ItemStackResponsesEntryStatus::Ok) {
+            if (requests.empty()) return;
+            proto::ItemStackResponsePacket p;
+            proto::ItemStackResponsesEntry response;
+            response.requestId = requests.back().requestId;
+            response.status = status;
+            if (status == proto::ItemStackResponsesEntryStatus::Ok) response.containers.emplace();
+            p.responses.push_back(response);
+            Inject(p);
         }
 
         void Instabuild(bool enabled) {
@@ -155,6 +166,16 @@ namespace perlin::selftest {
             t.Check(inventory.armor[2].name == "minecraft:chainmail_leggings" &&
                         inventory.hotbar[4].name == (occupied ? "minecraft:iron_leggings" : ""),
                     "local armor and hotbar reflect the equip together");
+        }
+        {
+            Rig rig(t, kBedrockProtocol);
+            rig.Slot(0, 4, Item(16, 3, 61));
+            rig.session.SelectHotbarSlot(4);
+            t.Check(rig.session.SendUseItemInAir(eye, false), "use a stacked wearable");
+            const auto inventory = rig.session.GetInventory();
+            t.Check(inventory.armor[0].name == "minecraft:player_head" && inventory.armor[0].count == 1 &&
+                        inventory.hotbar[4].count == 2,
+                    "equip only one wearable head and keep the remainder in the hand");
         }
         {
             Rig rig(t, kBedrockProtocol);
@@ -375,18 +396,9 @@ namespace perlin::selftest {
                         rig.session.GetInventory().hotbar[0].count == 3,
                     "horse equipment and held stack are present before drop prediction");
             t.Check(rig.session.SendDropSelected(1), "dropping a selected nonempty stack sends a request");
-            for (size_t attempt = 0; attempt < 3; ++attempt) {
-                t.Check(rig.requests.size() == attempt + 1,
-                        "a rejected drop retries each supported address form once");
-                if (rig.requests.size() <= attempt)
-                    break;
-                proto::ItemStackResponsePacket reject;
-                proto::ItemStackResponsesEntry response;
-                response.status = proto::ItemStackResponsesEntryStatus::Error;
-                response.requestId = rig.requests[attempt].requestId;
-                reject.responses.push_back(response);
-                rig.Inject(reject);
-            }
+            rig.AckLatest(proto::ItemStackResponsesEntryStatus::Error);
+            t.Check(rig.requests.size() == 1,
+                    "a rejected drop is not automatically retried against an unknown stack ID");
             t.Check(rig.session.GetInventory().hotbar[0].count == 3 &&
                         rig.session.GetInventory().horse[0].count == 1,
                     "rejected drops restore the selected stack and preserve visible horse equipment");
@@ -395,7 +407,9 @@ namespace perlin::selftest {
             t.Check(rig.requests.size() == before + 1 && !rig.requests.back().actions.empty() &&
                         rig.requests.back().actions[0].source.stackId == 51,
                     "rejected drops preserve the horse's raw item and stack ID for its next real request");
+            rig.AckLatest();
             rig.session.InvClick(0, false);
+            rig.AckLatest();
             const float eye[3] = {0, 2, 0};
             t.Check(rig.session.SendUseItemInAir(eye, false), "the restored horse item can be inspected on the use wire path");
             const proto::TransactionUseItem* use = rig.transactions.empty()
@@ -414,6 +428,8 @@ namespace perlin::selftest {
             rig.Slot(0, 1, Item(12, 30, 72));
             rig.session.InvClick(0, false);
             rig.session.InvClick(1, false);
+            t.Check(rig.requests.size() == 1, "dependent inventory click waits for the first response");
+            rig.AckLatest();
             const auto view = rig.session.GetInventory();
             t.Check(view.hotbar[0].Empty() && view.hotbar[1].count == 64 && view.cursor.count == 6,
                     "wind charges merge to their native stack limit of64 and retain the excess on the cursor");
@@ -422,12 +438,39 @@ namespace perlin::selftest {
                         rig.requests.back().actions[0].source.stackId == 71 &&
                         rig.requests.back().actions[0].destination.stackId == 72,
                     "wind-charge merge sends the exact count and original source/destination stack IDs");
+            rig.AckLatest();
             rig.Slot(0, 1, Item(12, 32, 99));
             rig.session.InvClick(1, true);
             t.Check(rig.session.GetInventory().hotbar[1].count == 33 &&
                         rig.session.GetInventory().cursor.count == 5 && rig.requests.size() == 3 &&
                         rig.requests.back().actions[0].destination.stackId == 99,
                     "a server slot correction supplies the count and stack ID used by the next inventory action");
+        }
+        {
+            Rig rig(t, kBedrockProtocol);
+            rig.Slot(0, 0, Item(12, 40, 71));
+            rig.Slot(0, 1, Item(12, 30, 72));
+            rig.session.InvClick(0, false);
+            rig.session.InvClick(1, false);
+            rig.Slot(0, 1, Item(12, 12, 99));
+            rig.Slot(0, 0, Item(12, 8, 100));
+            rig.AckLatest(proto::ItemStackResponsesEntryStatus::Error);
+            const auto v = rig.session.GetInventory();
+            t.Check(v.hotbar[0].count == 8 && v.hotbar[1].count == 12 && v.cursor.Empty() &&
+                    rig.requests.size() == 1 && !rig.session.InvBusy(),
+                    "rejected request does not overwrite newer server corrections or send dependent clicks");
+        }
+        {
+            Rig rig(t, kBedrockProtocol);
+            rig.Slot(0, 0, Item(12, 8, 71));
+            rig.Slot(1, 0, Item(12, 10, 72));
+            proto::ContainerOpenPacket open;
+            open.windowId = static_cast<proto::WindowID>(1);
+            open.windowType = proto::WindowType::Container;
+            rig.Inject(open);
+            const auto v = rig.session.GetInventory();
+            t.Check(v.hotbar[0].count == 8 && v.chest[0].count == 10,
+                    "container contents arriving before open do not overwrite the player inventory");
         }
         return t.Finish();
     }

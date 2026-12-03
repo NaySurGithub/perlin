@@ -15,54 +15,15 @@ namespace perlin {
 
     namespace {
         int MaxStack(const std::string& full) {
-            const std::string n = full.starts_with("minecraft:") ? full.substr(10) : full;
-            static const char* const kOne[] = {
-                "_sword",       "_pickaxe", "_axe",    "_shovel", "_hoe",      "_helmet", "_chestplate",
-                "_leggings",    "_boots",   "_boat",   "_raft",   "_minecart", "_bed",    "_shulker_box",
-                "_horse_armor", "_harness", "_bucket", "potion",  "_book",     "_disc",   "_banner_pattern"};
-            for (const char* s : kOne)
-                if (n.ends_with(s) || (std::string(s) == "potion" && n.contains("potion")))
-                    return 1;
-            static const char* const kOneNames[] = {"bow",
-                                                    "crossbow",
-                                                    "trident",
-                                                    "shield",
-                                                    "elytra",
-                                                    "fishing_rod",
-                                                    "shears",
-                                                    "flint_and_steel",
-                                                    "carrot_on_a_stick",
-                                                    "warped_fungus_on_a_stick",
-                                                    "saddle",
-                                                    "totem_of_undying",
-                                                    "cake",
-                                                    "mace",
-                                                    "brush",
-                                                    "spyglass",
-                                                    "minecart",
-                                                    "turtle_helmet",
-                                                    "wolf_armor",
-                                                    "shulker_box",
-                                                    "writable_book",
-                                                    "written_book",
-                                                    "enchanted_book",
-                                                    "boat",
-                                                    "lead_cake",
-                                                    "bundle"};
-            for (const char* s : kOneNames)
-                if (n == s)
-                    return 1;
-            static const char* const k16[] = {"ender_pearl",  "snowball",    "egg",        "bucket",
-                                              "honey_bottle", "armor_stand"};
-            for (const char* s : k16)
-                if (n == s)
-                    return 16;
-            if (n.ends_with("_sign") || n.ends_with("_hanging_sign") || n.ends_with("_banner"))
-                return 16;
-            return 64;
+            return inventory::VanillaStackLimit(full);
         }
 
         int ArmorSlotOf(const std::string& full) {
+            CustomItemDef custom;
+            if (ServerBlocks::Instance().Item(full, custom) && custom.armorSlot >= 0)
+                return custom.armorSlot;
+            if (full.contains(':') && !full.starts_with("minecraft:"))
+                return -1;
             const std::string n = full.starts_with("minecraft:") ? full.substr(10) : full;
             if (n.ends_with("_helmet") || n == "carved_pumpkin" || n.ends_with("_head") ||
                 n.ends_with("_skull"))
@@ -74,9 +35,6 @@ namespace perlin {
             if (n.ends_with("_boots"))
                 return 3;
 
-            CustomItemDef custom;
-            if (ServerBlocks::Instance().Item(full, custom))
-                return custom.armorSlot;
             return -1;
         }
 
@@ -101,17 +59,12 @@ namespace perlin {
             return nullptr;
         }
 
-        bool SameStack(const ItemV4& a, const ItemV4& b) {
-            if (a.networkId != b.networkId || a.metadata != b.metadata ||
-                a.blockRuntimeId != b.blockRuntimeId)
-                return false;
-            const auto* na = NbtOf(a);
-            const auto* nb = NbtOf(b);
-            if (!na && !nb)
-                return true;
-            if (!na || !nb)
-                return false;
-            return *na == *nb;
+        using perlin::inventory::SameStack;
+        using perlin::inventory::SameRaw;
+
+        bool LockedInSlot(const ItemV4& raw) {
+            const auto* nbt = NbtOf(raw);
+            return nbt && ParseItemNbt(*nbt).lockedInSlot;
         }
 
         bool TagMatches(const std::string& tag, const std::string& full) {
@@ -144,8 +97,10 @@ namespace perlin {
             return static_cast<uint8_t>(v >= 7 ? v + 2 : v);
         }
 
-        ContainerSlotType gChestSlotType = ContainerSlotType::Container;
-        int gFurnaceKind = -1;
+        // The request builder runs with its session lock held and never calls
+        // transport callbacks. Separate concurrent sessions must not share this.
+        thread_local ContainerSlotType gChestSlotType = ContainerSlotType::Container;
+        thread_local int gFurnaceKind = -1;
 
         void Address(StackRequestSlotInfo& s, int a, const ItemV4& raw) {
             using C = ContainerSlotType;
@@ -330,6 +285,8 @@ namespace perlin {
             return -1;
 
         const auto& worn = InvRawLocked(kInvArmor0 + slot);
+        if (!inventory::WearableTransferAllowed(held.count, worn.count))
+            return -1;
         const auto* heldNbt = NbtOf(held);
         const auto* wornNbt = NbtOf(worn);
         const auto wornInfo = wornNbt ? ParseItemNbt(*wornNbt) : ItemNbtInfo{};
@@ -343,6 +300,73 @@ namespace perlin {
         return slot;
     }
 
+    const ItemV4& BedrockSession::InvSnapshot::Raw(int a) const {
+        if (a >= kInvChest0) return chest[a - kInvChest0];
+        if (a >= kInvHorse0) return horse[a - kInvHorse0];
+        return a < 36 ? raw[a] : extra[a - 36];
+    }
+
+    const BedrockSession::ItemStackInfo& BedrockSession::InvSnapshot::Info(int a) const {
+        if (a < 9) return view.hotbar[a];
+        if (a < 36) return view.main[a - 9];
+        if (a < kInvOffhand) return view.armor[a - kInvArmor0];
+        if (a == kInvOffhand) return view.offhand;
+        if (a < kInvOutput) return view.craft[a - kInvCraft0];
+        if (a == kInvOutput) return view.output;
+        if (a == kInvCursor) return view.cursor;
+        if (a < kInvSlots) return view.work[a - kInvWork0];
+        if (a < kInvChest0) return view.horse[a - kInvHorse0];
+        return view.chest[a - kInvChest0];
+    }
+
+    BedrockSession::InvSnapshot BedrockSession::CaptureInventoryLocked() const {
+        InvSnapshot snapshot;
+        snapshot.view = inventory;
+        std::copy(std::begin(inventoryRaw), std::end(inventoryRaw), std::begin(snapshot.raw));
+        std::copy(std::begin(extraRaw), std::end(extraRaw), std::begin(snapshot.extra));
+        std::copy(std::begin(chestRaw), std::end(chestRaw), std::begin(snapshot.chest));
+        std::copy(std::begin(horseRaw), std::end(horseRaw), std::begin(snapshot.horse));
+        snapshot.containerGeneration = invContainerGeneration;
+        snapshot.stateRevision = itemStateRevision;
+        snapshot.journal.revision = itemSlotRevisions;
+        return snapshot;
+    }
+
+    void BedrockSession::RecordInventoryPredictionLocked(InvSnapshot& snapshot) {
+        for (int a = 0; a < kInvTotal; ++a) {
+            if (!SameRaw(snapshot.Raw(a), InvRawLocked(a)))
+                snapshot.journal.Record(a, itemSlotRevisions[a]);
+        }
+    }
+
+    void BedrockSession::RollbackInventoryLocked(const InvSnapshot& snapshot) {
+        if (snapshot.stateRevision != itemStateRevision) return;
+        bool craftChanged = false;
+        for (int a = 0; a < kInvTotal; ++a) {
+            if (a >= kInvCraft0 && snapshot.containerGeneration != invContainerGeneration)
+                continue;
+            if (!snapshot.journal.Owns(a, itemSlotRevisions[a]))
+                continue;
+            InvRawLocked(a) = snapshot.Raw(a);
+            InvInfoLocked(a) = snapshot.Info(a);
+            ++itemSlotRevisions[a];
+            craftChanged |= IsCraftAddr(a) || a == kInvOutput;
+        }
+        if (craftChanged) InvRecomputeOutputLocked();
+    }
+
+    void BedrockSession::ForgetInventoryRequestsLocked(bool rollback) {
+        if (rollback) {
+            for (const auto& [id, snapshot] : invSnapshots)
+                RollbackInventoryLocked(snapshot);
+        }
+        invSnapshots.clear();
+        invInFlight.clear();
+        invSummaries.clear();
+        invQueue.clear();
+        legacyDrops.clear();
+    }
+
     bool BedrockSession::InvBusy() const {
         std::lock_guard lock(statusMutex);
         return !invInFlight.empty() || !invQueue.empty();
@@ -351,25 +375,44 @@ namespace perlin {
     void BedrockSession::InvEnqueue(std::function<bool(ItemStackRequest&)> op) {
         {
             std::lock_guard lock(statusMutex);
+            // Retain manual clicks in order, not an unlimited queue of stale
+            // operations after a stalled or disconnected server.
+            if (invQueue.size() >= 256)
+                return;
             invQueue.push_back(std::move(op));
         }
         InvPump();
     }
 
     void BedrockSession::InvPump() {
+        // The outer pump processes synchronous acknowledgements after Send
+        // returns. Reentrant or concurrent dispatch must not send recursively.
+        if (invPumping.test_and_set(std::memory_order_acquire)) return;
+        struct PumpGuard {
+            std::atomic_flag& active;
+            ~PumpGuard() { active.clear(std::memory_order_release); }
+        } guard{invPumping};
         for (;;) {
             ItemStackRequestPacket pkt;
-            bool send = false, close = false;
+            InventoryTransactionPacket legacyPacket;
+            std::optional<InvSnapshot> legacyPrediction;
+            bool send = false, close = false, legacy = false;
+            int32_t requestId = 0;
             {
                 std::lock_guard lock(statusMutex);
+                if (invInFlight.empty() && invQueue.empty() && !invCloseWanted) return;
                 const auto now = std::chrono::steady_clock::now();
-                std::erase_if(invInFlight, [&](const auto& e) {
-                    return now - e.second >= std::chrono::milliseconds(1500);
-                });
-                if (invInFlight.size() >= 8)
-                    return;
+                if (!invInFlight.empty()) {
+                    if (now - invInFlight.begin()->second < std::chrono::milliseconds(1500))
+                        return;
+                    // The server may have applied an unacknowledged request.
+                    // Revert only still-owned predictions and abandon dependent
+                    // clicks instead of replaying them against unknown IDs.
+                    Log("inventory", "request {} timed out; discarding dependent inventory actions", invInFlight.begin()->first);
+                    ForgetInventoryRequestsLocked(true);
+                }
                 if (invQueue.empty()) {
-                    if (!invCloseWanted || !invInFlight.empty())
+                    if (!invCloseWanted)
                         return;
                     invCloseWanted = false;
                     close = true;
@@ -380,45 +423,32 @@ namespace perlin {
                     r.requestId = nextStackRequestId;
                     nextStackRequestId -= 2;
                     r.cause = static_cast<ItemStackRequestCause>(-1);
-                    InvSnapshot snapshot;
-                    snapshot.view = inventory;
-                    std::copy(std::begin(inventoryRaw), std::end(inventoryRaw), std::begin(snapshot.raw));
-                    std::copy(std::begin(extraRaw), std::end(extraRaw), std::begin(snapshot.extra));
-                    std::copy(std::begin(chestRaw), std::end(chestRaw), std::begin(snapshot.chest));
-                    std::copy(std::begin(horseRaw), std::end(horseRaw), std::begin(snapshot.horse));
+                    InvSnapshot snapshot = CaptureInventoryLocked();
                     gChestSlotType = chestSlotType;
                     gFurnaceKind = inventory.furnaceKind;
-                    if (legacyInventory) {
-                        if (op(r) && !r.actions.empty()) {
-                            Log("inventory", "legacy send {} actions", r.actions.size());
-                            SendLegacyInventoryLocked(snapshot);
-                        }
+                    legacyDrops.clear();
+                    const bool valid = op(r) && !r.actions.empty();
+                    RecordInventoryPredictionLocked(snapshot);
+                    if (!valid) {
+                        RollbackInventoryLocked(snapshot);
+                        legacyDrops.clear();
                         continue;
                     }
-                    if (op(r) && !r.actions.empty()) {
-                        invSnapshots[r.requestId] = std::move(snapshot);
-                        if (invSnapshots.size() > 16)
-                            invSnapshots.erase(std::prev(invSnapshots.end()));
-                        {
-                            std::string text;
-                            for (const auto& a : r.actions)
-                                text += " " + std::to_string(static_cast<int>(a.typeId)) + "(" +
-                                        std::to_string(static_cast<int>(a.count)) + "," +
-                                        std::to_string(static_cast<int>(a.source.slotType.containerId)) +
-                                        ":" + std::to_string(static_cast<int>(a.source.slot)) + "#" +
-                                        std::to_string(a.source.stackId) + "->" +
-                                        std::to_string(static_cast<int>(a.destination.slotType.containerId)) +
-                                        ":" + std::to_string(static_cast<int>(a.destination.slot)) + "#" +
-                                        std::to_string(a.destination.stackId) + ")";
-                            invSummaries[r.requestId] = text;
-                            if (invSummaries.size() > 32)
-                                invSummaries.erase(std::prev(invSummaries.end()));
-                            if (PERLIN_ENV("PERLIN_INV_DEBUG"))
-                                Log("inventory", "send request {}:{}", r.requestId, text);
+                    if (legacyInventory) {
+                        if (!BuildLegacyInventoryLocked(snapshot, legacyPacket)) {
+                            RollbackInventoryLocked(snapshot);
+                            legacyDrops.clear();
+                            continue;
                         }
-                        invPendingRequest = r.requestId;
-                        invPendingAt = now;
-                        invInFlight[r.requestId] = now;
+                        legacyPrediction = std::move(snapshot);
+                        legacy = true;
+                    } else {
+                        requestId = r.requestId;
+                        if (PERLIN_ENV("PERLIN_INV_DEBUG")) {
+                            Log("inventory", "send request {} ({} actions)", requestId, r.actions.size());
+                        }
+                        invSnapshots.emplace(requestId, std::move(snapshot));
+                        invInFlight.emplace(requestId, now);
                         pkt.requests.push_back(std::move(r));
                         send = true;
                     }
@@ -428,8 +458,23 @@ namespace perlin {
                 SendCloseNow();
                 return;
             }
-            if (send)
-                Send(pkt);
+            if (legacy) {
+                if (!Send(legacyPacket)) {
+                    std::lock_guard lock(statusMutex);
+                    RollbackInventoryLocked(*legacyPrediction);
+                    invQueue.clear();
+                }
+                continue;
+            }
+            if (send && !Send(pkt)) {
+                std::lock_guard lock(statusMutex);
+                if (auto it = invSnapshots.find(requestId); it != invSnapshots.end()) {
+                    RollbackInventoryLocked(it->second);
+                    invSnapshots.erase(it);
+                }
+                invInFlight.erase(requestId);
+                invQueue.clear();
+            }
         }
     }
 
@@ -440,11 +485,19 @@ namespace perlin {
             std::function<BedrockSession::ItemStackInfo&(int)> info;
             std::function<ItemV4&(int)> raw;
 
-            void Move(int src, int dst, int n) {
+            bool Move(int src, int dst, int n) {
+                if (src == dst) return false;
                 auto& si = info(src);
                 auto& di = info(dst);
                 auto& sr = raw(src);
                 auto& dr = raw(dst);
+                if (si.Empty() || sr.networkId == 0 || sr.count != si.count || dr.count != di.count ||
+                    (di.Empty() != (dr.networkId == 0)) || LockedInSlot(sr) ||
+                    LockedInSlot(dr) || (!di.Empty() && !SameStack(sr, dr)))
+                    return false;
+                n = inventory::TransferCount(n, si.count, di.count,
+                                              inventory::SlotCapacity(dst, MaxStack(si.name)));
+                if (n == 0) return false;
                 ItemStackRequestActionsEntry a;
                 const ItemStackRequestActionsEntryTypeId type =
                     dst == BedrockSession::kInvCursor ? ItemStackRequestActionsEntryTypeId::Take
@@ -474,9 +527,15 @@ namespace perlin {
                     si = BedrockSession::ItemStackInfo{};
                     sr = ItemV4{};
                 }
+                return true;
             }
 
-            void Swap(int a, int b) {
+            bool Swap(int a, int b) {
+                if (a == b || raw(a).count != info(a).count || raw(b).count != info(b).count ||
+                    LockedInSlot(raw(a)) || LockedInSlot(raw(b)) ||
+                    info(a).count > inventory::SlotCapacity(b, MaxStack(info(a).name)) ||
+                    info(b).count > inventory::SlotCapacity(a, MaxStack(info(b).name)))
+                    return false;
                 ItemStackRequestActionsEntry act;
                 act.typeId = ItemStackRequestActionsEntryTypeId::Swap;
                 act.legacyTypeId = LegacyActionId(act.typeId);
@@ -485,6 +544,7 @@ namespace perlin {
                 r.actions.push_back(act);
                 std::swap(info(a), info(b));
                 std::swap(raw(a), raw(b));
+                return true;
             }
         };
     }
@@ -504,18 +564,16 @@ namespace perlin {
                     if (pass == 0) {
                         if (di.Empty() || !SameStack(m.raw(d), m.raw(src)) || di.count >= max)
                             continue;
-                        m.Move(src, d, std::min(si.count, max - di.count));
-                        moved = true;
+                        moved |= m.Move(src, d, std::min(si.count, max - di.count));
                     } else if (di.Empty()) {
-                        m.Move(src, d, std::min(si.count, max));
-                        moved = true;
+                        moved |= m.Move(src, d, std::min(si.count, max));
                     }
                 }
         return moved;
     }
 
     static void CraftPrelude(Mover& m, BedrockSession::ItemStackInfo outInfo, const ItemV4& outRaw,
-                             uint32_t recipeId) {
+                             uint32_t recipeId, bool workbench) {
         ItemStackRequestActionsEntry craft;
         craft.typeId = ItemStackRequestActionsEntryTypeId::CraftRecipe;
         craft.legacyTypeId = LegacyActionId(craft.typeId);
@@ -535,8 +593,8 @@ namespace perlin {
         res.resultItems.push_back(d);
         res.timesCrafted = 1;
         m.r.actions.push_back(res);
-        for (int i = 0; i < 13; i++) {
-            const int a = i < 4 ? BedrockSession::kInvCraft0 + i : BedrockSession::kInvWork0 + i - 4;
+        for (int i = 0; i < (workbench ? 9 : 4); ++i) {
+            const int a = (workbench ? BedrockSession::kInvWork0 : BedrockSession::kInvCraft0) + i;
             if (m.info(a).Empty())
                 continue;
             ItemStackRequestActionsEntry c;
@@ -559,10 +617,11 @@ namespace perlin {
     void BedrockSession::InvClick(int addr, bool right) {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
-        if (addr >= kInvChest0)
-            Log("inventory", "chest click addr {}{}", addr,
-                (InvInfoLocked(addr).Empty() ? " empty" : " has-item"));
         InvEnqueue([this, addr, right](ItemStackRequest& r) {
+            if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
+                                      addr - kInvChest0 >= inventory.chestSlots)) return false;
+            if (addr >= kInvHorse0 && addr < kInvChest0 && (!inventory.horseOpen ||
+                addr - kInvHorse0 >= 2 + inventory.horseChestSlots)) return false;
             Mover m{*this, r, [this](int a) -> ItemStackInfo& { return InvInfoLocked(a); },
                     [this](int a) -> ItemV4& { return InvRawLocked(a); }};
             auto& S = InvInfoLocked(addr);
@@ -576,14 +635,14 @@ namespace perlin {
                     return false;
                 const ItemStackInfo outInfo = S;
                 const ItemV4 outRaw = sRaw;
-                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId);
+                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId, workbenchOpen);
                 inventory.output = outInfo;
                 extraRaw[kInvOutput - 36] = outRaw;
                 extraRaw[kInvOutput - 36].stackId = r.requestId;
                 extraRaw[kInvOutput - 36].hasStackId = true;
-                m.Move(kInvOutput, kInvCursor, outInfo.count);
+                const bool moved = m.Move(kInvOutput, kInvCursor, outInfo.count);
                 InvRecomputeOutputLocked();
-                return true;
+                return moved;
             }
             const bool cEmpty = C.Empty(), sEmpty = S.Empty();
             if (inventory.furnaceKind >= 0 && addr == kInvChest0 + 2 && !cEmpty &&
@@ -639,10 +698,11 @@ namespace perlin {
     void BedrockSession::InvShiftClick(int addr) {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
-        if (addr >= kInvChest0)
-            Log("inventory", "chest shift-click addr {}{}", addr,
-                (InvInfoLocked(addr).Empty() ? " empty" : " has-item"));
         InvEnqueue([this, addr](ItemStackRequest& r) {
+            if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
+                                      addr - kInvChest0 >= inventory.chestSlots)) return false;
+            if (addr >= kInvHorse0 && addr < kInvChest0 && (!inventory.horseOpen ||
+                addr - kInvHorse0 >= 2 + inventory.horseChestSlots)) return false;
             Mover m{*this, r, [this](int a) -> ItemStackInfo& { return InvInfoLocked(a); },
                     [this](int a) -> ItemV4& { return InvRawLocked(a); }};
             auto& S = InvInfoLocked(addr);
@@ -655,12 +715,19 @@ namespace perlin {
                     return false;
                 const ItemStackInfo outInfo = S;
                 ItemV4 outRaw = InvRawLocked(addr);
-                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId);
+                int room = 0;
+                for (int d = 0; d < 36; ++d) {
+                    const auto& dst = InvInfoLocked(d);
+                    if (!LockedInSlot(InvRawLocked(d)) && (dst.Empty() || SameStack(InvRawLocked(d), outRaw)))
+                        room += std::max(0, MaxStack(outInfo.name) - dst.count);
+                }
+                if (room < outInfo.count) return false;
+                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId, workbenchOpen);
                 inventory.output = outInfo;
                 extraRaw[kInvOutput - 36] = outRaw;
                 extraRaw[kInvOutput - 36].stackId = r.requestId;
                 extraRaw[kInvOutput - 36].hasStackId = true;
-                ok = QuickMove(m, kInvOutput, {{0, 8}, {9, 35}});
+                ok = QuickMove(m, kInvOutput, {{0, 8}, {9, 35}}) && inventory.output.Empty();
                 inventory.output = ItemStackInfo{};
                 extraRaw[kInvOutput - 36] = ItemV4{};
                 InvRecomputeOutputLocked();
@@ -708,6 +775,10 @@ namespace perlin {
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor || hotbar < 0 || hotbar > 8 || addr == hotbar)
             return;
         InvEnqueue([this, addr, hotbar](ItemStackRequest& r) {
+            if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
+                                      addr - kInvChest0 >= inventory.chestSlots)) return false;
+            if (addr >= kInvHorse0 && addr < kInvChest0 && (!inventory.horseOpen ||
+                addr - kInvHorse0 >= 2 + inventory.horseChestSlots)) return false;
             Mover m{*this, r, [this](int a) -> ItemStackInfo& { return InvInfoLocked(a); },
                     [this](int a) -> ItemV4& { return InvRawLocked(a); }};
             const ItemStackInfo A = InvInfoLocked(addr), H = InvInfoLocked(hotbar);
@@ -717,11 +788,12 @@ namespace perlin {
             if (addr == kInvOutput) {
                 if (addrEmpty || craftedRecipe < 0 || craftedRecipe >= static_cast<int>(recipes.size()))
                     return false;
-                if (!hotbarEmpty && !SameStack(InvRawLocked(hotbar), InvRawLocked(kInvOutput)))
+                if ((!hotbarEmpty && !SameStack(InvRawLocked(hotbar), InvRawLocked(kInvOutput))) ||
+                    H.count + A.count > MaxStack(A.name) || LockedInSlot(InvRawLocked(hotbar)))
                     return false;
                 const ItemStackInfo outInfo = A;
                 ItemV4 outRaw = InvRawLocked(addr);
-                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId);
+                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId, workbenchOpen);
                 inventory.output = outInfo;
                 extraRaw[kInvOutput - 36] = outRaw;
                 extraRaw[kInvOutput - 36].stackId = r.requestId;
@@ -765,6 +837,10 @@ namespace perlin {
         if (addr < 0 || addr >= kInvTotal || addr == kInvOffhand || addr == kInvCursor || addr == kInvOutput)
             return;
         InvEnqueue([this, addr](ItemStackRequest& r) {
+            if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
+                                      addr - kInvChest0 >= inventory.chestSlots)) return false;
+            if (addr >= kInvHorse0 && addr < kInvChest0 && (!inventory.horseOpen ||
+                addr - kInvHorse0 >= 2 + inventory.horseChestSlots)) return false;
             Mover m{*this, r, [this](int a) -> ItemStackInfo& { return InvInfoLocked(a); },
                     [this](int a) -> ItemV4& { return InvRawLocked(a); }};
             const auto& S = InvInfoLocked(addr);
@@ -824,7 +900,11 @@ namespace perlin {
                 const ItemStackInfo& S = InvInfoLocked(a);
                 if (!S.Empty() && !SameStack(InvRawLocked(a), cRaw))
                     continue;
-                valid.push_back(a);
+                if (a >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
+                    a - kInvChest0 >= inventory.chestSlots || (inventory.furnaceKind >= 0 && a == kInvChest0 + 2)))
+                    continue;
+                if (std::ranges::find(valid, a) == valid.end())
+                    valid.push_back(a);
             }
             if (valid.empty())
                 return false;
@@ -911,11 +991,10 @@ namespace perlin {
             extraRaw[kInvOutput - 36].stackId = r.requestId;
             extraRaw[kInvOutput - 36].hasStackId = true;
             const int room = out.count - dst.count;
-            if (room > 0)
-                m.Move(kInvOutput, addr, room);
+            const bool moved = room > 0 && m.Move(kInvOutput, addr, room);
             inventory.output = ItemStackInfo{};
             extraRaw[kInvOutput - 36] = ItemV4{};
-            return !r.actions.empty();
+            return moved;
         });
     }
 
@@ -950,7 +1029,7 @@ namespace perlin {
             if (mode == 2) {
                 ok = QuickMove(m, kInvOutput, {{0, 8}, {9, 35}});
             } else {
-                m.Move(kInvOutput, kInvCursor, out.count);
+                ok = m.Move(kInvOutput, kInvCursor, out.count);
             }
             inventory.output = ItemStackInfo{};
             extraRaw[kInvOutput - 36] = ItemV4{};
@@ -1003,6 +1082,52 @@ namespace perlin {
         });
     }
 
+    bool BedrockSession::SendDropRequest(int slot, int count) {
+        if (slot < 0 || slot >= 36) return false;
+        {
+            std::lock_guard lock(statusMutex);
+            if (InvInfoLocked(slot).Empty() || LockedInSlot(InvRawLocked(slot))) return false;
+        }
+        InvEnqueue([this, slot, count](ItemStackRequest& r) {
+            auto& shown = InvInfoLocked(slot);
+            auto& raw = InvRawLocked(slot);
+            if (shown.Empty() || raw.count != shown.count || LockedInSlot(raw)) return false;
+            ItemStackRequestActionsEntry action;
+            action.typeId = ItemStackRequestActionsEntryTypeId::Drop;
+            action.legacyTypeId = LegacyActionId(action.typeId);
+            action.count = static_cast<uint8_t>(std::min({shown.count, 255, count <= 0 ? 255 : count}));
+            action.randomly = false;
+            Address(action.source, slot, raw);
+            r.actions.push_back(action);
+            if (legacyInventory) {
+                ItemV4 dropped = raw;
+                dropped.count = action.count;
+                legacyDrops.push_back(std::move(dropped));
+            }
+            shown.count -= action.count;
+            raw.count = static_cast<uint16_t>(raw.count - action.count);
+            if (shown.count == 0) { shown = {}; raw = {}; }
+            return true;
+        });
+        return true;
+    }
+
+    bool BedrockSession::SwapInventorySlots(int a, int b) {
+        if (a < 0 || a >= 36 || b < 0 || b >= 36 || a == b) return false;
+        {
+            std::lock_guard lock(statusMutex);
+            if ((InvInfoLocked(a).Empty() && InvInfoLocked(b).Empty()) ||
+                LockedInSlot(InvRawLocked(a)) || LockedInSlot(InvRawLocked(b))) return false;
+        }
+        InvEnqueue([this, a, b](ItemStackRequest& r) {
+            Mover m{*this, r, [this](int slot) -> ItemStackInfo& { return InvInfoLocked(slot); },
+                    [this](int slot) -> ItemV4& { return InvRawLocked(slot); }};
+            if (m.info(a).Empty() && m.info(b).Empty()) return false;
+            return m.Swap(a, b);
+        });
+        return true;
+    }
+
     void BedrockSession::InvDropSlot(int addr, bool whole) {
         if (addr < 0 || addr >= 36)
             return;
@@ -1033,8 +1158,7 @@ namespace perlin {
         return v;
     }
 
-    bool BedrockSession::SendLegacyInventoryLocked(const InvSnapshot& before) {
-        InventoryTransactionPacket pkt;
+    bool BedrockSession::BuildLegacyInventoryLocked(const InvSnapshot& before, InventoryTransactionPacket& pkt) {
         pkt.transaction.transactionType = TransactionTransactionType::Normal;
         const auto place = [&](int a, int& window, int& slot) {
             slot = a;
@@ -1110,6 +1234,10 @@ namespace perlin {
             e.windowId = static_cast<int8_t>(window);
             e.slot = static_cast<uint32_t>(slot);
             e.oldItem = was;
+            if (e.oldItem.hasStackId && e.oldItem.stackId.value_or(0) <= 0) {
+                e.oldItem.hasStackId = false;
+                e.oldItem.stackId.reset();
+            }
             e.newItem = now;
             pkt.transaction.actions.push_back(std::move(e));
         }
@@ -1127,9 +1255,7 @@ namespace perlin {
             pkt.transaction.actions.push_back(std::move(w));
         }
         legacyDrops.clear();
-        if (pkt.transaction.actions.empty())
-            return false;
-        return Send(pkt);
+        return !pkt.transaction.actions.empty();
     }
 
     BedrockSession::FurnaceProgress BedrockSession::Furnace() const {

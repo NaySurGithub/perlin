@@ -161,6 +161,17 @@ namespace {
                 session.InjectIncoming(Packet::kId, body);
         }
 
+        void AckLatest() {
+            if (requests.empty()) return;
+            proto::ItemStackResponsePacket p;
+            proto::ItemStackResponsesEntry response;
+            response.status = proto::ItemStackResponsesEntryStatus::Ok;
+            response.requestId = requests.back().requestId;
+            response.containers.emplace();
+            p.responses.push_back(response);
+            Inject(p);
+        }
+
         void Update() {
             screen::Frame frame{hud, &session, 640, 480};
             inventory.Update(frame);
@@ -239,7 +250,9 @@ namespace perlin::selftest {
             t.Check(rig.session.GetInventory().cursor.customName == "Variant B" &&
                         rig.session.GetInventory().cursor.count == 1,
                     "creative selection installs the chosen metadata variant on the cursor");
+            rig.AckLatest();
             rig.session.InvClick(0, false);
+            rig.AckLatest();
             const float eye[]{0, 65, 0};
             rig.session.SendUseItemInAir(eye, false);
             t.Check(rig.decoded && rig.uses.size() == 1, "the selected creative stack reaches a real use transaction");

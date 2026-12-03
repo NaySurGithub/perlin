@@ -549,7 +549,7 @@ namespace perlin::interaction {
             lastUseSent = Clock::now();
             useClock = 0;
             bool interactedEntity = false;
-            if (usePressed && live && useAim.kind == AimHit::Kind::Entity) {
+            if (!earlyItemUse && usePressed && live && useAim.kind == AimHit::Kind::Entity) {
                 entity::Entity target;
                 if (live->Entities().Find(useAim.entity, target) && frame::IsInteractable(target.type) &&
                     !(live->InputLocks() & 128u) &&
@@ -566,7 +566,7 @@ namespace perlin::interaction {
             const bool allowed = usePressed || (use == blockuse::Use::Place);
             const bool consumableInAir =
                 holdsItem && !holdsBlock && use == blockuse::Use::Nothing && ui::IsFood(held.name);
-            if (useAim.kind == AimHit::Kind::Block && allowed && !consumableInAir && !intoBody &&
+            if (!earlyItemUse && !interactedEntity && useAim.kind == AimHit::Kind::Block && allowed && !consumableInAir && !intoBody &&
                 !dispatchModInteract(abi::InteractKind::UseOnBlock, useAim.bx, useAim.by, useAim.bz,
                                      useAim.face, 0)) {
                 bool sent = !live;
@@ -735,7 +735,7 @@ namespace perlin::interaction {
         ReconcileHeldItemUse(held);
         const bool serverStopped = live.TakeServerStoppedUsingItem();
         const auto& name = held.name;
-        const bool use = input.Captured() && inputManager.IsDown(Action::Use);
+        const bool use = input.Captured() && !input.TextMode() && inputManager.IsDown(Action::Use);
         if (!use) {
             useRestartBlocked = false;
             repeatAirUse = false;
@@ -842,7 +842,9 @@ namespace perlin::interaction {
     void Player::BeginHeldItemUse(const ui::HudItem& held, BedrockSession& live) {
         usingItem = true;
         useConsumed = false;
-        useWasHeld = false;
+        useWasHeld = true;
+        useStartTick = player.TickCount();
+        Log("item", "started using {}", held.name);
         useRestartBlocked = false;
         repeatAirUse = false;
         useDuration = HeldUseDuration(held, live);
