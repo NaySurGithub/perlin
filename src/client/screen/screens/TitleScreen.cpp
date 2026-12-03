@@ -799,8 +799,9 @@ namespace perlin::ui {
                 Cycle(b, kCreateSoftware, cx - 105, y, 210, "Software",
                       m.createSoftware == WorldSoftware::Bds ? "BDS" : "Perlite");
                 if (m.createSoftware == WorldSoftware::Bds) {
-                    Btn(b, kBdsDownload, cx - 105, y + 28, 210, "Download BDS");
-                    Btn(b, kBdsFolder, cx - 105, y + 56, 210, "Open BDS Folder");
+                    Plain(b, cx - 155, y + 28, 310, "BDS installs automatically when you play.", "ctr");
+                    Btn(b, kBdsDownload, cx - 105, y + 48, 210, "BDS Info and Terms");
+                    Btn(b, kBdsFolder, cx - 105, y + 76, 210, "Open BDS Folder");
                 } else {
                     Btn(b, "", cx - 105, y + 28, 210, "Game Rules", true);
                     Btn(b, "", cx - 105, y + 56, 210, "Experiments", true);

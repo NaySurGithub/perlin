@@ -1,6 +1,7 @@
 #pragma once
 
 #include "client/features/singleplayer/WorldLaunch.hpp"
+#include "client/features/singleplayer/BdsInstaller.hpp"
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -10,7 +11,7 @@ struct SDL_Process;
 struct SDL_IOStream;
 
 namespace perlin {
-    // Owns a single, user-installed BDS child. The normal Bedrock session joins its loopback endpoint.
+    // Owns a managed BDS installation/child. The normal Bedrock session joins its loopback endpoint.
     class BdsServer {
     public:
         BdsServer(std::string root, screen::WorldLaunch world, int viewDistance);
@@ -21,6 +22,8 @@ namespace perlin {
         bool Start(std::string& error);
         void Stop();
         uint16_t Port() const { return port; }
+        struct SetupStatus { bool starting; std::string text; float progress; };
+        SetupStatus Status() const;
         bool Starting() const { return starting.load(); }
 
     private:
@@ -30,6 +33,11 @@ namespace perlin {
         uint16_t port;
         std::atomic<bool> cancelled{false}, starting{false};
         std::mutex mutex;
+        mutable std::mutex statusMutex;
+        std::string statusText = "Preparing Bedrock Dedicated Server...";
+        float statusProgress = -1.0f;
+        void SetStatus(const std::string& text, float progress);
+        std::unique_ptr<bds::InstallLease> installLease;
         SDL_Process* process = nullptr;
         SDL_IOStream* output = nullptr;
     };

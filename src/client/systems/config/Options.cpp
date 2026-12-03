@@ -65,6 +65,7 @@ namespace perlin {
             int maxFps = 120;
             bool vsync = true;
             bool eulaAccepted = false;
+            bool bdsDownloadAccepted = false;
             int renderDistance = 0;
             float fov = 0;
             float gamma = 0;
@@ -233,6 +234,7 @@ namespace perlin {
         Stored stored{o.maxFps,
                       o.vsync,
                       o.eulaAccepted,
+                      o.bdsDownloadAccepted,
                       o.renderDistance,
                       o.fov,
                       o.gamma,
@@ -304,6 +306,7 @@ namespace perlin {
         o.maxFps = stored.maxFps;
         o.vsync = stored.vsync;
         o.eulaAccepted = stored.eulaAccepted;
+        o.bdsDownloadAccepted = stored.bdsDownloadAccepted;
         o.renderDistance = std::clamp(stored.renderDistance, 2, platform::RenderDistanceLimit(128));
         o.fov = std::clamp(stored.fov, 30.0f, 110.0f);
         o.gamma = std::clamp(stored.gamma, 0.0f, 1.0f);
@@ -496,6 +499,7 @@ namespace perlin {
         Stored stored{maxFps,
                       vsync,
                       eulaAccepted,
+                      bdsDownloadAccepted,
                       renderDistance,
                       fov,
                       gamma,

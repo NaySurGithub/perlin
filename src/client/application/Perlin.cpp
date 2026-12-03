@@ -57,6 +57,27 @@ namespace perlin {
         return true;
     }
 
+    bool Perlin::AcceptBdsTerms() {
+        if (!AcceptEula()) return false;
+        if (options.bdsDownloadAccepted) return true;
+        // The general asset EULA prompt predates BDS. Ask once about the
+        // dedicated server download and privacy terms, before any BDS request.
+        constexpr const char* notice =
+            "Perlin will download and install the official Bedrock Dedicated Server from Minecraft.net "
+            "and may download compatible updates for singleplayer.\n\n"
+            "Minecraft EULA: https://www.minecraft.net/eula\n"
+            "Microsoft Privacy Statement: https://privacy.microsoft.com/privacystatement\n\n"
+            "Do you accept the Minecraft EULA, acknowledge the Privacy Statement, and allow this download?";
+        if (args.headless) {
+            Log("bds", "Accept the BDS download terms interactively before running unattended.");
+            return false;
+        }
+        if (!platform->ConfirmDialog("Minecraft Bedrock Dedicated Server", notice)) return false;
+        options.bdsDownloadAccepted = true;
+        options.Save();
+        return true;
+    }
+
     void Perlin::PlatformFramebufferSize(int& w, int& h) {
         platform->GetFramebufferSize(w, h);
     }
@@ -480,8 +501,8 @@ namespace perlin {
                 reject("BDS needs a Microsoft account. Sign in or select Perlite.");
                 return;
             }
-            if (!AcceptEula()) {
-                reject("Accept the Minecraft EULA to run BDS.");
+            if (!AcceptBdsTerms()) {
+                reject("Accept the Minecraft BDS download terms to install and run BDS.");
                 return;
             }
 #ifdef PERLIN_SINGLEPLAYER

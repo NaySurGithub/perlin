@@ -12,11 +12,8 @@
 #include <random>
 #include <thread>
 
-// Box64 translates Linux x86-64 binaries, not the Windows executable, iOS or Android's Bionic ABI.
-#if (defined(_WIN32) && !defined(PERLIN_UWP) && defined(_WIN64)) || \
-    (defined(__linux__) && !defined(__ANDROID__) && (defined(__x86_64__) || defined(__aarch64__) || \
-     (defined(__riscv) && __riscv_xlen == 64) || defined(__loongarch64)))
-#define PERLIN_BDS_PROCESS 1
+// Box64 translates the Linux x86-64 binary; platform support is shared with the installer.
+#ifdef PERLIN_BDS_PROCESS
 #include <SDL3/SDL.h>
 #include "network/NetherNet.hpp"
 #endif
@@ -71,23 +68,27 @@ namespace perlin {
             return "These world options require Perlite (More > Software).";
         std::error_code ec;
         const auto dir = fs::absolute(fs::u8path(root), ec);
-        if (ec || !fs::is_regular_file(dir / kExecutable, ec))
-            return "Install BDS in Perlin's singleplayer folder, or select Perlite.";
+        if (ec) return "Cannot resolve Perlin's singleplayer directory.";
 #if defined(__linux__)
-        if (bds::ReadElfMachine(dir / kExecutable) != bds::ElfMachine::X86_64)
-            return "Install the official Linux x86-64 BDS archive (not the Windows executable).";
         if (dir.string().find(':') != std::string::npos)
             return "BDS cannot use a data folder containing a colon on Linux.";
 #if !defined(__x86_64__)
         if (auto runtime = FindRuntime(dir); !runtime.error.empty())
             return runtime.error;
-#else
-        if (!bds::IsExecutable(dir / kExecutable))
-            return "BDS is not executable. Extract the Linux archive with permissions preserved.";
 #endif
 #endif
         return {};
 #endif
+    }
+
+    BdsServer::SetupStatus BdsServer::Status() const {
+        std::lock_guard lock(statusMutex);
+        return {starting.load(), statusText, statusProgress};
+    }
+    void BdsServer::SetStatus(const std::string& text, float progress) {
+        std::lock_guard lock(statusMutex);
+        statusText = text;
+        statusProgress = progress;
     }
 
     bool BdsServer::Start(std::string& error) {
@@ -115,6 +116,13 @@ namespace perlin {
                     return false;
                 }
             }
+            const auto dir = fs::absolute(fs::u8path(root));
+            auto lease = bds::InstallLease::Acquire(dir, error);
+            if (!lease || !bds::EnsureInstalled(dir, cancelled,
+                    [this](const std::string& text, float progress) { SetStatus(text, progress); }, error))
+                return false;
+            if (cancelled) { error = "BDS startup cancelled."; return false; }
+            SetStatus("Starting Bedrock Dedicated Server...", -1.0f);
             if (NetherNet::Probe("127.0.0.1", port, info, probeError, 1)) {
                 error = "BDS local port is occupied. Reopen the world to choose another port.";
                 return false;
@@ -122,7 +130,6 @@ namespace perlin {
             {
                 std::lock_guard lock(mutex);
                 if (cancelled) { error = "BDS startup cancelled."; return false; }
-                const fs::path dir = fs::absolute(fs::u8path(root));
                 const fs::path save = dir / "worlds" / fs::u8path(world.folder);
                 fs::create_directories(save);
                 // Write before BDS opens the database so an interrupted creation still retains its backend.
@@ -200,6 +207,7 @@ namespace perlin {
                     output = nullptr;
                     return false;
                 }
+                installLease = std::move(lease);
             }
             const auto deadline = std::chrono::steady_clock::now() + 180s;
             while (!cancelled && std::chrono::steady_clock::now() < deadline) {
@@ -247,6 +255,7 @@ namespace perlin {
             process = nullptr;
         }
         if (output) { SDL_CloseIO(output); output = nullptr; }
+        installLease.reset();
 #endif
     }
 }

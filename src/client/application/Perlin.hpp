@@ -129,6 +129,7 @@ namespace perlin {
         using TimePoint = Clock::time_point;
 
         bool AcceptEula();
+        bool AcceptBdsTerms();
         void BindClipboard();
         void NotifyResourcesReloaded();
         void PlatformFramebufferSize(int& w, int& h);
@@ -537,8 +538,10 @@ namespace perlin {
             [this] {
                 screen::ConnectionPorts::SingleplayerSetup out;
                 if (bdsServer) {
-                    out.starting = bdsServer->Starting();
-                    out.text = "Starting Bedrock Dedicated Server...";
+                    const auto status = bdsServer->Status();
+                    out.starting = status.starting;
+                    out.text = status.text;
+                    out.progress = status.progress;
                     return out;
                 }
 #ifdef PERLIN_SINGLEPLAYER
