@@ -277,6 +277,7 @@ namespace perlin {
         float hudPartial = 0.0f;
         int previewSlot = 0;
         bool uiClickWasDown = false;
+        TexturePack& texturePack = TexturePack::Instance();
         audio::AudioDirector audioDirector{audio::AudioDirector::Deps{
             options, sounds, audioEngine, camera, player, hudState, BlockPalette::Instance(),
             [this](const BedrockSession::SoundRequest& r) {
@@ -285,14 +286,14 @@ namespace perlin {
             [] { return ui::UiAssets::Instance().VanillaRoot(); },
             [] { return ServerPacks::Instance().Directories(); },
             [] { return std::rand(); },
-            [] {
-                auto& pack = TexturePack::Instance();
-                const uint64_t generation = pack.Generation();
+            [this] {
+                const uint64_t generation = texturePack.Generation();
                 return audio::SoundSystem::PackAssets{
-                    generation, static_cast<uint32_t>(pack.LayerCount()),
-                    [generation](uint32_t layer, const std::string& path, std::vector<uint8_t>& out) {
+                    generation, static_cast<uint32_t>(texturePack.LayerCount()),
+                    [pack = &texturePack, generation](uint32_t layer, const std::string& path,
+                                                      std::vector<uint8_t>& out) {
                         constexpr size_t maxSoundBytes = 16u * 1024u * 1024u;
-                        return TexturePack::Instance().AssetRead(generation, layer, path, out, maxSoundBytes);
+                        return pack->AssetRead(generation, layer, path, out, maxSoundBytes);
                     }};
             }}};
         interaction::Player interaction{interaction::Player::Deps{
@@ -334,7 +335,7 @@ namespace perlin {
 
         ShaderPackCache shaderPackCache;
         packs::PackManager packManager{packs::PackManager::Deps{
-            options, ui::UiAssets::Instance(), TexturePack::Instance(), ServerPacks::Instance(), ServerBlocks::Instance(),
+            options, ui::UiAssets::Instance(), texturePack, ServerPacks::Instance(), ServerBlocks::Instance(),
             ui::JsonScreens::Instance(), ui::McFont::Instance(), ShaderPack::Instance(), BlockPalette::Instance(),
             LightRegistry::Instance(), renderer, levelRenderer, hud, entityRenderer, handRenderer, hudState, audioEngine, sounds,
             chat, hudAnim.ticks, shaderPackCache,
@@ -370,7 +371,7 @@ namespace perlin {
 
         screen::TitleScreen& titleScreen = screens.Emplace<screen::TitleScreen>(screen::Id::Title, screen::Traits{true});
         ui::TitleModel title;
-        ui::PanoramaBackdrop panorama{options, renderer, ui::UiAssets::Instance(), TexturePack::Instance(), ServerPacks::Instance()};
+        ui::PanoramaBackdrop panorama{options, renderer, ui::UiAssets::Instance(), texturePack, ServerPacks::Instance()};
 
         screen::AssetDownloadScreen& asset = screens.Emplace<screen::AssetDownloadScreen>(screen::Id::Asset, screen::Traits{false});
 
@@ -443,7 +444,7 @@ namespace perlin {
         ModWindow modWindow{platform};
         mods::UiRequest modUi;
         ModHost modHost{ModHost::Deps{
-            mods::ModManager::Instance(), modWindow, modUi, gpu::ModGpuHub::Instance(),
+            mods::ModManager::Instance(), modWindow, modUi, gpu::ModGpuHub::Instance(), texturePack,
             camera, options, hudState, levelRenderer, handRenderer, input, inputManager, previewEntities, player, chat,
             entityRenderer, sounds, audioEngine, particles, renderer, session, tasks, rainLevel, thunderLevel,
             [this] {

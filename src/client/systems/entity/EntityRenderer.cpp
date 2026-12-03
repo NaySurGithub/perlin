@@ -277,7 +277,7 @@ namespace perlin::entity {
         };
     }
 
-    EntityRenderer::EntityRenderer() = default;
+    EntityRenderer::EntityRenderer() : uiAssets(ui::UiAssets::Instance()) {}
     EntityRenderer::~EntityRenderer() = default;
 
     void EntityRenderer::Initialize(RenderContext& r) {
@@ -378,7 +378,7 @@ namespace perlin::entity {
 
     void EntityRenderer::PrepareAssets() {
         const auto before = assets.Revision();
-        assetsReady = assets.ConfigureAsync(ui::UiAssets::Instance().VanillaRoot());
+        assetsReady = assets.ConfigureAsync(uiAssets.VanillaRoot());
         if (assets.Revision() != before) ClearCaches();
     }
 
@@ -522,7 +522,7 @@ namespace perlin::entity {
             if (it == textures.end()) {
                 Texture t;
                 uint32_t id = 0;
-                if (ui::UiAssets::Instance().Image(path, t) && t.width > 0)
+                if (uiAssets.Image(path, t) && t.width > 0)
                     id = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), false);
                 it = textures.emplace(path, id).first;
             }
@@ -1849,7 +1849,7 @@ namespace perlin::entity {
                     if (it == textures.end()) {
                         Texture t;
                         uint32_t id = 0;
-                        if (ui::UiAssets::Instance().Image(texturePath, t) && t.width > 0) {
+                        if (uiAssets.Image(texturePath, t) && t.width > 0) {
                             if (layer.material.colorMask)
                                 BakeColorMask(t, layer.maskRgb);
                             bool glow = !*split;
@@ -2114,7 +2114,7 @@ namespace perlin::entity {
     void EntityRenderer::RenderFirstPerson(const Entity& e, const FrameIn& in, const FpState& state) {
         if (!renderer)
             return;
-        const std::string& root = ui::UiAssets::Instance().VanillaRoot();
+        const std::string& root = uiAssets.VanillaRoot();
         if (root.empty())
             return;
         if (!assetsReady)
@@ -2171,7 +2171,7 @@ namespace perlin::entity {
                                     bool hudLayer) {
         if (!renderer)
             return;
-        const std::string& root = ui::UiAssets::Instance().VanillaRoot();
+        const std::string& root = uiAssets.VanillaRoot();
         if (root.empty())
             return;
         if (!assetsReady)
@@ -2273,7 +2273,7 @@ namespace perlin::entity {
         int frames = 0;
         Texture t;
 
-        if (ui::UiAssets::Instance().Image(name, t) && t.width > 0 && t.height >= t.width)
+        if (uiAssets.Image(name, t) && t.width > 0 && t.height >= t.width)
             frames = std::max(1, t.height / t.width);
         flipbookFrames.emplace(name, frames);
         return frames;
@@ -2290,7 +2290,7 @@ namespace perlin::entity {
         if (!particleSheet && !particleSheetTried) {
             particleSheetTried = true;
             Texture t;
-            if (ui::UiAssets::Instance().Image("textures/particle/particles", t) && t.width > 0)
+            if (uiAssets.Image("textures/particle/particles", t) && t.width > 0)
                 particleSheet = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), false);
         }
         const float yawR = in.cameraYaw * kDeg, pitchR = in.cameraPitch * kDeg;
@@ -2455,7 +2455,7 @@ namespace perlin::entity {
                 if (cached == particleTextures.end()) {
                     uint32_t id = 0;
                     Texture t;
-                    if (ui::UiAssets::Instance().Image(textureName, t) && t.width > 0)
+                    if (uiAssets.Image(textureName, t) && t.width > 0)
                         id = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), false);
                     cached = particleTextures.emplace(std::move(textureName), id).first;
                 }
@@ -2731,7 +2731,7 @@ namespace perlin::entity {
             if (it == textures.end()) {
                 Texture t;
                 uint32_t id = 0;
-                if (ui::UiAssets::Instance().Image(path, t) && t.width > 0)
+                if (uiAssets.Image(path, t) && t.width > 0)
                     id = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), false);
                 it = textures.emplace(path, id).first;
             }
@@ -2797,7 +2797,7 @@ namespace perlin::entity {
         for (uint32_t mesh : pendingMeshes)
             renderer->UiDestroyMesh(mesh);
         pendingMeshes.clear();
-        const std::string& root = ui::UiAssets::Instance().VanillaRoot();
+        const std::string& root = uiAssets.VanillaRoot();
         if (root.empty() || !assetsReady)
             return false;
         drawn = considered = unrenderable = culled = 0;
@@ -2949,7 +2949,7 @@ namespace perlin::entity {
         auto& geometry = orbGeometry[icon];
         if (geometry.empty()) {
             Texture atlas;
-            if (ui::UiAssets::Instance().Image(layer.texture, atlas))
+            if (uiAssets.Image(layer.texture, atlas))
                 geometry = attachable::ExtrudeSprite(atlas, (icon % 4) * atlas.width / 4, (icon / 4) * atlas.height / 4,
                                                      atlas.width / 4, atlas.height / 4, 4.8f, 4.8f, 1.2f);
         }
@@ -3536,7 +3536,7 @@ namespace perlin::entity {
         if (it == textures.end()) {
             Texture t;
             uint32_t id = 0;
-            bool loaded = ui::UiAssets::Instance().Image(path, t);
+            bool loaded = uiAssets.Image(path, t);
             if (!loaded && path.starts_with("bed_") && !path.contains('/'))
                 loaded = LoadTexture(paths::DataDir() + "/assets/" + path, t);
             if (loaded && t.width > 0)
@@ -3713,7 +3713,7 @@ namespace perlin::entity {
     void EntityRenderer::RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in) {
         if (!renderer || draws.empty())
             return;
-        if (ui::UiAssets::Instance().VanillaRoot().empty())
+        if (uiAssets.VanillaRoot().empty())
             return;
         ui::McFont& font = ui::McFont::Instance();
         ui::SyncFontTexture(*renderer, font, fontSync, false);

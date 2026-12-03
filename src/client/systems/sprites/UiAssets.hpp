@@ -1,6 +1,6 @@
 #pragma once
 #include <atomic>
-#include "client/ui/UiTextureMeta.hpp"
+#include "client/systems/sprites/UiTextureMeta.hpp"
 #include <cstdint>
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/systems/model/HudState.hpp"

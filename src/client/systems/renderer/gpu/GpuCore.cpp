@@ -1,4 +1,4 @@
-#include "client/systems/gfx/UiPrimitives.hpp"
+#include "render/UiPrimitives.hpp"
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "util/GraphicsDebugger.hpp"
 #include "util/FrameIdSet.hpp"

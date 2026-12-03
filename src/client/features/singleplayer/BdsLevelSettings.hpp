@@ -1,5 +1,5 @@
 #pragma once
-#include "client/features/singleplayer/BdsConfiguration.hpp"
+#include "client/systems/storage/BdsConfiguration.hpp"
 #include "util/NbtLE.hpp"
 
 namespace perlin::bds {

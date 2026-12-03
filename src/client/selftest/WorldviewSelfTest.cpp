@@ -56,7 +56,8 @@ namespace {
         std::unique_ptr<FrameLoop> loop = std::make_unique<FrameLoop>(options);
         int hudTicks = 0;
         ModHost modHost{ModHost::Deps{
-            selftest::G().modManager, window, uiRequest, selftest::G().modGpuHub, camera, options, hudState,
+            selftest::G().modManager, window, uiRequest, selftest::G().modGpuHub, selftest::G().texturePack,
+            camera, options, hudState,
             levelRenderer, handRenderer, input, inputManager, previewEntities, player, chat, entityRenderer, sounds,
             audioEngine, particles, renderer, session, tasks, rainLevel, thunderLevel,
             [] { return ModHost::ScreenFlags{}; }, [] { return ModHost::FrameStats{}; }, [] { return uint64_t{0}; },

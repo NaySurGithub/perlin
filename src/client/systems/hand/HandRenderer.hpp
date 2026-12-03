@@ -32,6 +32,7 @@ namespace perlin {
 
     class HandRenderer {
     public:
+        HandRenderer();
         void UnloadLevelResources() { ClearItems(); }
         void Initialize(RenderContext& renderer);
         void Shutdown();
@@ -197,6 +198,7 @@ namespace perlin {
         uint32_t itemGeneration = 0;
         uint32_t skinTexture = 0;
         uint32_t glintTexture = 0;
+        ui::UiAssets& uiAssets;
         attachable::Attachables attachables;
         std::unordered_map<std::string, uint32_t> attachableTextures;
         std::chrono::steady_clock::time_point startedAt = std::chrono::steady_clock::now();

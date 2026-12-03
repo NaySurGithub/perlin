@@ -6,7 +6,7 @@
 #include "client/systems/text/McFont.hpp"
 #include "client/ui/TenFont.hpp"
 #include "client/ui/SceneKit.hpp"
-#include "client/ui/UiTextureMeta.hpp"
+#include "client/systems/sprites/UiTextureMeta.hpp"
 
 #include <algorithm>
 #include <cctype>

@@ -878,7 +878,8 @@ namespace perlin {
                     const InvSnapshot* before = snapshot == invSnapshots.end() ? nullptr : &snapshot->second;
                     // Retired requests must not write into a newly opened window.
                     // Preserve authoritative unsolicited corrections when idle.
-                    if (!before && (r.requestId > nextStackRequestId || !invInFlight.empty()))
+                    const bool retired = r.requestId <= kFirstStackRequestId && r.requestId > nextStackRequestId;
+                    if (!before && (retired || !invInFlight.empty()))
                         continue;
                     if (r.status != ItemStackResponsesEntryStatus::Ok) {
                         if (before) {

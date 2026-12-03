@@ -19,7 +19,7 @@ namespace perlin {
                 if (std::strcmp(perlin_embedded_names[i], name) != 0)
                     continue;
                 HRSRC res =
-                    FindResourceA(nullptr, MAKEINTRESOURCEA(i + 1), reinterpret_cast<LPCSTR>(RT_RCDATA));
+                    FindResourceW(nullptr, MAKEINTRESOURCEW(i + 1), reinterpret_cast<LPCWSTR>(RT_RCDATA));
                 if (!res)
                     return false;
                 HGLOBAL handle = LoadResource(nullptr, res);

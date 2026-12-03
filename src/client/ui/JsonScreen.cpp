@@ -1,3 +1,4 @@
+#include "client/ui/AssetServices.hpp"
 #include "client/ui/JsonScreen.hpp"
 #include "util/ResourcePaths.hpp"
 #include "util/Resources.hpp"
@@ -118,24 +119,7 @@ namespace perlin::ui {
     }
 
     JsonScreens::JsonScreens() {
-        services.textWidth = [](const std::string& text, float s, bool ten) {
-            return ten ? TenFont::Instance().Width(text, s) : McFont::Instance().Width(text, s);
-        };
-        services.lineHeight = [](float s, bool ten) {
-            return ten ? TenFont::Instance().LineHeight(s) : static_cast<float>(McFont::kLineHeight) * s;
-        };
-        services.textureSize = [](const std::string& tex, int& w, int& h) {
-            return UiAssets::Instance().ImageSize(tex, w, h);
-        };
-        services.textureAnimation = [](const std::string& texture) {
-            return UiAssets::Instance().Sidecar(texture).animation;
-        };
-        services.textureBaseSize = [](const std::string& tex, int& w, int& h) {
-            const auto meta = UiAssets::Instance().Sidecar(tex);
-            w = meta.baseW; h = meta.baseH;
-            return w > 0 && h > 0;
-        };
-        services.localize = [](const std::string& k) { return UiAssets::Instance().Localize(k); };
+        BindAssetServices(services);
         services.factoryTemplate = [this](DeferredFactory& factory) {
             BuildReport report;
             auto compiled = CompileFactory(library, factory, report);

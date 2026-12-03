@@ -1,12 +1,12 @@
 #include "client/systems/attachable/Attachable.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
-#include "client/systems/sprites/UiAssets.hpp"
 #include "util/FileIo.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <filesystem>
 #include <sstream>
+#include <utility>
 
 namespace perlin::attachable {
     namespace {
@@ -109,7 +109,8 @@ namespace perlin::attachable {
         double now = 0;
     };
 
-    Attachables::Attachables() = default;
+    Attachables::Attachables(std::function<bool(const std::string&, Texture&)> loadTexture)
+        : loadTexture(std::move(loadTexture)) {}
     Attachables::~Attachables() = default;
 
     void Attachables::Configure(const std::string& vanillaRoot) {
@@ -331,7 +332,7 @@ namespace perlin::attachable {
         if (it != textureCache.end())
             return it->second.get();
         auto tex = std::make_unique<Texture>();
-        if (!ui::UiAssets::Instance().Image(path, *tex))
+        if (!loadTexture(path, *tex))
             tex.reset();
         return textureCache.emplace(path, std::move(tex)).first->second.get();
     }

@@ -1,4 +1,4 @@
-#include "client/features/singleplayer/BdsConfiguration.hpp"
+#include "client/systems/storage/BdsConfiguration.hpp"
 #ifdef NDEBUG
 #undef NDEBUG
 #endif

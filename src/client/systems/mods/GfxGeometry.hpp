@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 #include "perlin/abi.hpp"
-#include "client/systems/gfx/UiPrimitives.hpp"
+#include "render/UiPrimitives.hpp"
 
 namespace perlin::mods::gfx_detail {
     struct Range { uint32_t texture = 0, first = 0, count = 0; std::array<float, 4> clip{}; };

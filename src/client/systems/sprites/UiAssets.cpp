@@ -72,6 +72,11 @@ namespace perlin::ui {
         }
     }
 
+    static uint64_t TextureGeneration() {
+        return (static_cast<uint64_t>(ServerPacks::Instance().Generation()) << 32) ^
+               TexturePack::Instance().Generation();
+    }
+
     UiAssets& UiAssets::Instance() {
         static UiAssets instance;
         return instance;
@@ -211,8 +216,7 @@ namespace perlin::ui {
 
     bool UiAssets::ImageSize(const std::string& rel, int& w, int& h) {
         std::lock_guard lock(mutex);
-        const uint64_t generation = (static_cast<uint64_t>(ServerPacks::Instance().Generation()) << 32) ^
-                                    TexturePack::Instance().Generation();
+        const uint64_t generation = TextureGeneration();
         if (generation != sizeGeneration) {
             sizeCache.clear();
             sizeGeneration = generation;
@@ -252,8 +256,7 @@ namespace perlin::ui {
     TextureSidecar UiAssets::Sidecar(const std::string& rel) {
         std::lock_guard lock(mutex);
 
-        const uint64_t generation = (static_cast<uint64_t>(ServerPacks::Instance().Generation()) << 32) ^
-                                    TexturePack::Instance().Generation();
+        const uint64_t generation = TextureGeneration();
         if (generation != sidecarGeneration) {
             sidecars.clear();
             sidecarGeneration = generation;

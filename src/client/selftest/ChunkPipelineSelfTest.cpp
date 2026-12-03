@@ -1,3 +1,4 @@
+#include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/Check.hpp"
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include "client/systems/multiplayer/CustomBlocks.hpp"
@@ -186,7 +187,6 @@ namespace {
         }
 
         uint16_t At(int x, int y, int z) { return session.NetLevel().GetBlock(x * 16, y * 16, z * 16); }
-        static uint16_t Local(int32_t id) { return id ? BlockPalette::Instance().InternRuntime(id) : 0; }
 
         bool Text(int x, int y, int z, const std::string& expected) {
             BlockEntity entity;
@@ -404,7 +404,8 @@ namespace perlin::selftest {
 #else
         setenv("PERLIN_NO_BLOB_CACHE", "1", 1);
 #endif
-        auto& palette = BlockPalette::Instance();
+        auto& palette = G().blockPalette;
+        const auto local = [&palette](int32_t id) { return palette.InternRuntime(id); };
         const bool wasSequential = palette.Sequential();
         palette.SetSequential(false);
         palette.LearnName(131, "minecraft:barrel");
@@ -423,7 +424,7 @@ namespace perlin::selftest {
                         "success followed by all-air stays in packet order with parallel preparation");
             std::ranges::reverse(ordered.entries);
             rig.Send(ordered);
-            check.Check(rig.At(0, -4, 0) == Rig::Local(101) && rig.At(0, -3, 0) == Rig::Local(102),
+            check.Check(rig.At(0, -4, 0) == local(101) && rig.At(0, -3, 0) == local(102),
                         "all-air followed by success also retains packet order");
 
             const uint64_t hash = UINT64_C(0x43504c5400000000) + static_cast<uint64_t>(protocol) * 16;
@@ -436,7 +437,7 @@ namespace perlin::selftest {
             auto older = Subchunk(-4, 104);
             Sign(older, 0, -64, 0, "older-slot");
             rig.Blob(hash + 1, older);
-            check.Check(rig.At(0, -4, 0) == Rig::Local(103) && rig.Text(0, -64, 0, "newer-slot"),
+            check.Check(rig.At(0, -4, 0) == local(103) && rig.Text(0, -64, 0, "newer-slot"),
                         "late slot blobs cannot overwrite newer blocks or block entities");
             check.Check(ChunkPipelineTestAccess::PendingBlobs(rig.session) == 0,
                         "obsolete completed blob waits are removed");
@@ -448,7 +449,7 @@ namespace perlin::selftest {
             older = Subchunk(-3, 106);
             Sign(older, 0, -48, 0, "redirected-old");
             rig.Blob(hash + 2, older);
-            check.Check(rig.At(0, -3, 0) == Rig::Local(105) && rig.Text(0, -48, 0, "newer-target"),
+            check.Check(rig.At(0, -3, 0) == local(105) && rig.Text(0, -48, 0, "newer-target"),
                         "delayed payload Y overrides cannot overwrite a newer destination section");
 
             rig.PendingColumn(2, 0, hash + 3, 2);
@@ -462,7 +463,7 @@ namespace perlin::selftest {
             Sign(full, 32, -64, 0, "older-in-column");
             Sign(full, 32, -48, 0, "untouched-column");
             rig.Blob(hash + 3, full);
-            check.Check(rig.At(2, -4, 0) == Rig::Local(107) && rig.At(2, -3, 0) == Rig::Local(109),
+            check.Check(rig.At(2, -4, 0) == local(107) && rig.At(2, -3, 0) == local(109),
                         "old column blobs fill untouched sections while retaining redirected newer writes");
             check.Check(rig.Text(32, -64, 0, "newer-in-column") &&
                             rig.Text(32, -48, 0, "untouched-column"),
@@ -471,13 +472,13 @@ namespace perlin::selftest {
             rig.PendingColumn(3, 0, hash + 4, 1);
             rig.Send(Column(3, 0, Subchunk(-4, 110), 1));
             rig.Blob(hash + 4, Subchunk(-4, 111));
-            check.Check(rig.At(3, -4, 0) == Rig::Local(110),
+            check.Check(rig.At(3, -4, 0) == local(110),
                         "a late cached column cannot erase a newer whole-column replacement");
 
             rig.PendingColumn(4, 0, hash + 5, 2);
             rig.Send(Reply(4, -4, 0, Subchunk(-4, 112)));
             ChunkPipelineTestAccess::ExpireBlobs(rig.session);
-            check.Check(rig.session.PendingSubChunkRequests() > 0 && rig.At(4, -4, 0) == Rig::Local(112),
+            check.Check(rig.session.PendingSubChunkRequests() > 0 && rig.At(4, -4, 0) == local(112),
                         "an exhausted column cache wait requests missing sections without clearing newer data");
 
             ChunkCodec::CellIds biomeCells;
@@ -523,16 +524,16 @@ namespace perlin::selftest {
             Sign(deferred, 96, 0, 0, "cell-old");
             Sign(deferred, 99, 0, 0, "neighbor-old");
             rig.Blob(hash + 6, deferred);
-            check.Check(rig.At(6, 0, 0) == Rig::Local(122) &&
-                            rig.session.NetLevel().GetLiquid(96, 0, 0) == Rig::Local(124) &&
-                            rig.session.NetLevel().GetBlock(97, 0, 0) == Rig::Local(126) &&
-                            rig.session.NetLevel().GetBlock(98, 0, 0) == Rig::Local(128) &&
-                            rig.session.NetLevel().GetLiquid(98, 0, 0) == Rig::Local(127),
+            check.Check(rig.At(6, 0, 0) == local(122) &&
+                            rig.session.NetLevel().GetLiquid(96, 0, 0) == local(124) &&
+                            rig.session.NetLevel().GetBlock(97, 0, 0) == local(126) &&
+                            rig.session.NetLevel().GetBlock(98, 0, 0) == local(128) &&
+                            rig.session.NetLevel().GetLiquid(98, 0, 0) == local(127),
                         "all three authoritative block-update packets survive a delayed section base");
-            check.Check(rig.session.NetLevel().GetBlock(99, 0, 0) == Rig::Local(120) &&
-                            rig.session.NetLevel().GetLiquid(99, 0, 0) == Rig::Local(125),
+            check.Check(rig.session.NetLevel().GetBlock(99, 0, 0) == local(120) &&
+                            rig.session.NetLevel().GetLiquid(99, 0, 0) == local(125),
                         "overlaying newer single-cell edits preserves untouched base blocks and waterlogging");
-            check.Check(rig.session.NetLevel().GetBlock(100, 0, 0) == Rig::Local(120) &&
+            check.Check(rig.session.NetLevel().GetBlock(100, 0, 0) == local(120) &&
                             rig.session.NetLevel().GetLiquid(100, 0, 0) == 0,
                         "an authoritative air edit clears exactly one cell of a delayed waterlogged base");
             check.Check(rig.Text(96, 0, 0, "cell-current") && rig.Text(99, 0, 0, "neighbor-old"),
@@ -545,9 +546,9 @@ namespace perlin::selftest {
             deferred = Subchunk(0, 140);
             Sign(deferred, 128, 0, 0, "column-cell-old");
             rig.Blob(hash + 7, deferred);
-            check.Check(rig.At(8, 0, 0) == Rig::Local(141) &&
-                            rig.session.NetLevel().GetBlock(129, 0, 0) == Rig::Local(140) &&
-                            rig.session.NetLevel().GetLiquid(128, 0, 0) == Rig::Local(142) &&
+            check.Check(rig.At(8, 0, 0) == local(141) &&
+                            rig.session.NetLevel().GetBlock(129, 0, 0) == local(140) &&
+                            rig.session.NetLevel().GetLiquid(128, 0, 0) == local(142) &&
                             rig.Text(128, 0, 0, "column-cell-current"),
                         "single-cell overlays also preserve an otherwise unloaded cached column base");
 
@@ -560,7 +561,7 @@ namespace perlin::selftest {
             Sign(deferred, 144, 0, 0, "new-base");
             rig.Blob(hash + 9, deferred);
             rig.Blob(hash + 8, Subchunk(0, 150));
-            check.Check(rig.At(9, 0, 0) == Rig::Local(152) && rig.Text(144, 0, 0, "new-base"),
+            check.Check(rig.At(9, 0, 0) == local(152) && rig.Text(144, 0, 0, "new-base"),
                         "edits older than a newer base ticket are not replayed over that authoritative base");
             rig.session.PumpRequests(0);
             check.Check(ChunkPipelineTestAccess::ChangeColumns(rig.session) == 0,
@@ -592,8 +593,8 @@ namespace perlin::selftest {
             rig.Send(cracking, true);
             rig.session.WaitChunkWorkIdle();
             ChunkPipelineTestAccess::StopWorker(rig.session);
-            check.Check(rig.At(7, 0, 0) == Rig::Local(131) &&
-                            rig.session.NetLevel().GetLiquid(112, 0, 0) == Rig::Local(132) &&
+            check.Check(rig.At(7, 0, 0) == local(131) &&
+                            rig.session.NetLevel().GetLiquid(112, 0, 0) == local(132) &&
                             rig.Text(112, 0, 0, "queued-current"),
                         "the actual receive queue preserves direct section, block, liquid and BE packet order");
             BedrockSession::ServerForm form;

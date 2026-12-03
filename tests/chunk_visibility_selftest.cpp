@@ -173,8 +173,9 @@ namespace {
         Check(store.CollectRunsView(RenderLayer::Solid, false, scratch).empty(), "stale run view returns empty");
         q.translucent = true;
         Differential(store, q, "cached translucent ordering matches forced rebuild");
-        const auto before = Access::Selections(store);
+        // The forced miss invalidated the all-terrain entry. Populate both before checking reuse.
         q.translucent = false; q.Apply(store);
+        const auto before = Access::Selections(store);
         q.translucent = true; q.Apply(store);
         q.translucent = false; q.Apply(store);
         Check(Access::Selections(store) == before, "all/translucent queries retain independent bounded entries");

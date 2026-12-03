@@ -11,7 +11,7 @@ LAYERS = [
     ("services", ["client/systems/config", "client/services/account", "client/services/control",
                   "client/services/discord", "client/systems/model", "client/systems/mods",
                   "client/systems/replay", "client/systems/resources", "client/services/update",
-                  "client/systems/i18n"]),
+                  "client/systems/i18n", "client/systems/storage"]),
     ("content", ["client/systems/blocks", "client/systems/text", "client/systems/gfx", "client/systems/audio",
                  "client/systems/preview", "client/systems/sprites", "client/systems/attachable",
                  "client/systems/javashaders"]),

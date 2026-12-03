@@ -22,6 +22,10 @@ namespace perlin {
     class HandRenderer;
 }
 
+namespace perlin::ui {
+    class UiAssets;
+}
+
 namespace perlin::entity {
     class EntityRenderer {
     public:
@@ -277,6 +281,7 @@ namespace perlin::entity {
         ui::FontTexture fontSync;
 
         RenderContext* renderer = nullptr;
+        ui::UiAssets& uiAssets;
         EntityAssets assets;
         bool assetsReady = false;
         std::unordered_map<uint64_t, std::unique_ptr<View>> views;

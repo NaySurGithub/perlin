@@ -8,8 +8,11 @@ namespace perlin::mods {
                 return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ':' || c == '.' || c == '_' || c == '-' || c == '/';
             });
         };
-        Handle<Op::ServicePublish>([this,valid](CallContext& ctx, const abi::PluginService& req) {
-            if (!valid(req.name) || !valid(req.channel) || !req.version || req.description.size() > 512) return Status::BadArguments;
+        Register(Op::ServicePublish, [this, valid](CallContext& ctx, abi::Reader& in, abi::Writer&) {
+            const auto req = in.read<abi::PluginService>();
+            if (!in.Ok() || in.Remaining() != 0 || !valid(req.name) || !valid(req.channel) ||
+                !req.version || req.description.size() > 512)
+                return Status::BadArguments;
             std::lock_guard lock(mutex);
             auto& services = static_cast<Plugin*>(ctx.user)->reg.services;
             if (!services.contains(req.name) && services.size() >= 32) return Status::Failed;

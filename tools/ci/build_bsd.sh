@@ -100,6 +100,8 @@ test -x dist/Perlin
 # libraries can't load or its embedded data is missing, don't publish an archive.
 if ! (cd dist && PERLIN_DATA_DIR="$root/bsd-smoke-data" ./Perlin --help) > bsd-boot.log 2>&1; then
     cat bsd-boot.log >&2
+    file dist/Perlin >&2 || true
+    readelf -n -l dist/Perlin >&2 || true
     ldd dist/Perlin >&2 || true
     echo "Installed Perlin --help failed" >&2
     exit 1

@@ -16,7 +16,7 @@
 #include "client/systems/input/InputManager.hpp"
 #include "client/ui/JsonUi.hpp"
 #include "client/ui/FormInteraction.hpp"
-#include "client/ui/DduiState.hpp"
+#include "client/systems/multiplayer/DduiState.hpp"
 #include "client/ui/Scene.hpp"
 #include "client/ui/SceneEmit.hpp"
 #include "client/ui/UiLayout.hpp"

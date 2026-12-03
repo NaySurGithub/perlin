@@ -172,6 +172,11 @@ namespace perlin {
         return glm::perspective(glm::radians(fovDegrees), aspect, 0.05f, farPlane);
     }
 
+    HandRenderer::HandRenderer()
+        : uiAssets(ui::UiAssets::Instance()), attachables([this](const std::string& path, Texture& texture) {
+            return uiAssets.Image(path, texture);
+        }) {}
+
     void HandRenderer::Initialize(RenderContext& r) {
         renderer = &r;
     }
@@ -423,7 +428,7 @@ namespace perlin {
         }
         {
             Texture tex;
-            if (ui::UiAssets::Instance().Image(
+            if (uiAssets.Image(
                     in.slimArm ? "textures/entity/alex.png" : "textures/entity/steve.png", tex) &&
                 tex.width >= 64 && tex.height >= 64) {
                 skinTexture = renderer->UiCreateTexture(tex.width, tex.height, tex.pixels.data(), false);
@@ -1425,7 +1430,7 @@ namespace perlin {
             return it->second;
         Texture t;
         uint32_t id = 0;
-        if (ui::UiAssets::Instance().Image(path, t) && t.width > 0)
+        if (uiAssets.Image(path, t) && t.width > 0)
             id = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), false);
         attachableTextures[path] = id;
         return id;
@@ -1439,7 +1444,7 @@ namespace perlin {
                                                       : (leftHand ? display.thirdLeft : display.thirdRight);
         if (!display.found || !t.present)
             return false;
-        attachables.Configure(ui::UiAssets::Instance().VanillaRoot());
+        attachables.Configure(uiAssets.VanillaRoot());
         if (!attachables.Has(item.name))
             return false;
         attachable::ItemState st;
@@ -1477,7 +1482,7 @@ namespace perlin {
     bool HandRenderer::RigItem(const std::string& name) {
         if (name != "minecraft:bow")
             return false;
-        attachables.Configure(ui::UiAssets::Instance().VanillaRoot());
+        attachables.Configure(uiAssets.VanillaRoot());
         return attachables.Has(name);
     }
 
@@ -1489,7 +1494,7 @@ namespace perlin {
         // shield / shield_blocking third-person transforms, in every view including the paper doll.
         if (item == "minecraft:shield")
             return false;
-        attachables.Configure(ui::UiAssets::Instance().VanillaRoot());
+        attachables.Configure(uiAssets.VanillaRoot());
         if (!attachables.Has(item))
             return false;
         attachable::ItemState st;
@@ -1518,19 +1523,19 @@ namespace perlin {
 
     bool HandRenderer::ArmorAttachable(const std::string& identifier, std::string& geometry,
                                        std::string& texture) {
-        attachables.Configure(ui::UiAssets::Instance().VanillaRoot());
+        attachables.Configure(uiAssets.VanillaRoot());
         return attachables.ArmorInfo(identifier, geometry, texture);
     }
 
     bool HandRenderer::RenderAttachable(const FrameIn& in, const HandSettings& s, const ui::HudItem& item,
                                         bool rightArm, const glm::mat4& hand) {
         currentItem = item.name;
-        attachables.Configure(ui::UiAssets::Instance().VanillaRoot());
+        attachables.Configure(uiAssets.VanillaRoot());
         static const bool debug = PERLIN_ENV("PERLIN_ATTACH_DEBUG") != nullptr;
         if (!attachables.Has(item.name)) {
             if (debug)
                 Log("attach", "no attachable for {} root={}", item.name,
-                    ui::UiAssets::Instance().VanillaRoot());
+                    uiAssets.VanillaRoot());
             return false;
         }
         if (!(item.name == "minecraft:bow" && PERLIN_ENV("PERLIN_BOW_ATTACHABLE")) &&

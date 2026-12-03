@@ -1397,7 +1397,7 @@ namespace perlin {
                 ApplySwitchTo(request);
         }
         int w = 0, h = 0;
-        if (!offscreen || surface->IsHeadless())
+        if (surface && (!offscreen || surface->IsHeadless()))
             surface->GetFramebufferSize(w, h);
         else {
             w = width;

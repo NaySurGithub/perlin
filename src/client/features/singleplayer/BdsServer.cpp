@@ -1,5 +1,5 @@
 #include "client/features/singleplayer/BdsServer.hpp"
-#include "client/features/singleplayer/BdsConfiguration.hpp"
+#include "client/systems/storage/BdsConfiguration.hpp"
 #include "client/features/singleplayer/BdsLevelSettings.hpp"
 #include "client/features/singleplayer/BdsRuntime.hpp"
 #include "util/Paths.hpp"

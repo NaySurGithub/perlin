@@ -37,21 +37,21 @@ namespace perlin {
 
     void ModHost::SetupModAutomation() {
         using abi::Op; using abi::Status; using mods::CallContext;
-        scope.Handle<Op::ResourceLayerList>([](CallContext&) {
-            const auto [generation, layers] = TexturePack::Instance().AssetLayers();
+        scope.Handle<Op::ResourceLayerList>([this](CallContext&) {
+            const auto [generation, layers] = deps.texturePack.AssetLayers();
             abi::ResourceLayerSnapshot result;
             result.generation = generation;
             for (uint32_t i = 0; i < layers.size(); ++i) result.layers.push_back({i, layers[i].name, layers[i].java});
             return result;
         });
-        scope.Handle<Op::ResourceLayerRead>([](CallContext&, const abi::ResourceLayerReadRequest& req) -> std::expected<abi::ResourceLayerReadResponse, Status> {
+        scope.Handle<Op::ResourceLayerRead>([this](CallContext&, const abi::ResourceLayerReadRequest& req) -> std::expected<abi::ResourceLayerReadResponse, Status> {
             abi::ResourceLayerReadResponse result;
-            if (!TexturePack::Instance().AssetRead(req.generation, req.index, req.path, result.data)) return std::unexpected(Status::NotFound);
+            if (!deps.texturePack.AssetRead(req.generation, req.index, req.path, result.data)) return std::unexpected(Status::NotFound);
             return result;
         });
-        scope.Handle<Op::ResourceLayerFiles>([](CallContext&, const abi::ResourceLayerFilesRequest& req) -> std::expected<abi::ResourceLayerFilesResponse, Status> {
+        scope.Handle<Op::ResourceLayerFiles>([this](CallContext&, const abi::ResourceLayerFilesRequest& req) -> std::expected<abi::ResourceLayerFilesResponse, Status> {
             abi::ResourceLayerFilesResponse result;
-            if (!TexturePack::Instance().AssetFiles(req.generation, req.index, req.directory, req.suffix, result.files)) return std::unexpected(Status::NotFound);
+            if (!deps.texturePack.AssetFiles(req.generation, req.index, req.directory, req.suffix, result.files)) return std::unexpected(Status::NotFound);
             return result;
         });
         scope.Handle<Op::ClientExit>([this](CallContext&) {
@@ -137,7 +137,7 @@ namespace perlin {
         deps.audioEngine.SetModVolumes(combined);
     }
     void ModHost::DropModExtensions(const std::string& plugin) {
-        const bool removed=TexturePack::Instance().RemoveRuntime(plugin);
+        const bool removed=deps.texturePack.RemoveRuntime(plugin);
         std::lock_guard lock(extension.mutex);
         extension.assetsDirty |= removed;
         if(auto it=extension.voices.find(plugin);it!=extension.voices.end()) {
@@ -202,10 +202,10 @@ namespace perlin {
                 total+=bytes.size();files.emplace(std::move(path),std::vector<uint8_t>(bytes.begin(),bytes.end()));
             }
             if(r.Remaining()) return Status::BadArguments;
-            if(!TexturePack::Instance().ReplaceRuntime(ctx.plugin,std::move(files))) return Status::Failed;
+            if(!deps.texturePack.ReplaceRuntime(ctx.plugin,std::move(files))) return Status::Failed;
             std::lock_guard lock(extension.mutex);extension.assetsDirty=true;return Status::Ok;
         });
-        scope.Handle<Op::RuntimeAssetsList>([](CallContext& ctx){return abi::RuntimeAssetsListResponse{TexturePack::Instance().RuntimeFiles(ctx.plugin)};});
+        scope.Handle<Op::RuntimeAssetsList>([this](CallContext& ctx){return abi::RuntimeAssetsListResponse{deps.texturePack.RuntimeFiles(ctx.plugin)};});
         scope.Handle<Op::AudioVoiceStart>([this](CallContext& ctx,const abi::AudioVoiceData& q)->std::expected<uint64_t,Status>{
             if(q.name.size()>128||q.sampleRate<8000||q.sampleRate>96000||q.channels<1||q.channels>2||q.pcm.empty()||q.pcm.size()>(2u<<20)||q.pcm.size()%(q.channels*2)||
                static_cast<int>(q.category)<0||static_cast<int>(q.category)>=audio::kCategoryCount||!AudioParams(q.volume,q.pitch,q.positional,q.x,q.y,q.z,q.range)) return std::unexpected(Status::BadArguments);

@@ -43,6 +43,7 @@ namespace perlin::gpu {
 
 namespace perlin {
     class BlockPalette;
+    class TexturePack;
     namespace replay { class Studio; }
     struct LocalBreakState {
         bool active = false;
@@ -83,6 +84,7 @@ namespace perlin {
             Window& window;
             mods::UiRequest& uiRequest;
             gpu::ModGpuHub& gpuHub;
+            TexturePack& texturePack;
             Camera& camera;
             Options& options;
             ui::HudState& hudState;

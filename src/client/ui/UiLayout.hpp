@@ -1,7 +1,7 @@
 #pragma once
 #include "util/JsonValue.hpp"
 #include "client/ui/JsonUi.hpp"
-#include "client/ui/UiTextureMeta.hpp"
+#include "client/systems/sprites/UiTextureMeta.hpp"
 
 #include <algorithm>
 #include <array>

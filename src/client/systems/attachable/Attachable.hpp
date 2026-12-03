@@ -3,6 +3,7 @@
 #include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/attachable/Molang.hpp"
 
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -39,7 +40,7 @@ namespace perlin::attachable {
 
     class Attachables {
     public:
-        Attachables();
+        explicit Attachables(std::function<bool(const std::string&, Texture&)> loadTexture);
         ~Attachables();
         Attachables(const Attachables&) = delete;
         Attachables& operator=(const Attachables&) = delete;
@@ -75,6 +76,7 @@ namespace perlin::attachable {
         void LoadRenderControllers(const std::string& text);
         const Texture* TextureFor(const std::string& path);
 
+        std::function<bool(const std::string&, Texture&)> loadTexture;
         std::string root;
         std::unordered_map<std::string, Entry> entries;
         AnimationLibrary animations;

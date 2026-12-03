@@ -1,6 +1,6 @@
 #pragma once
-#include "client/systems/gfx/UiPrimitives.hpp"
-#include "client/ui/UiTextureMeta.hpp"
+#include "render/UiPrimitives.hpp"
+#include "client/systems/sprites/UiTextureMeta.hpp"
 #include <cmath>
 #include "client/ui/draw/Color.hpp"
 #include "client/ui/draw/Text.hpp"

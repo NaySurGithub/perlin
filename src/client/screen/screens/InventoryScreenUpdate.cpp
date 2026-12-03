@@ -574,6 +574,7 @@ namespace perlin::screen {
         if (!present[static_cast<size_t>(creative.tab)])
             creative.tab = ui::kCreativeSearchTab;
 
+        auto& assets = ui::UiAssets::Instance();
         std::vector<perlin::creative::Cell> shown;
         if (creative.tab < 4) {
             shown = perlin::creative::Category(
@@ -583,7 +584,7 @@ namespace perlin::screen {
             const std::string needle = str::Lower(creative.search);
             shown = perlin::creative::Search(creativeCatalog, [&](const auto& c) {
                 return needle.empty() || str::Lower(c.info.customName).contains(needle) ||
-                       str::Lower(ui::UiAssets::Instance().ItemName(c.info.name, c.info.aux)).contains(needle) ||
+                       str::Lower(assets.ItemName(c.info.name, c.info.aux)).contains(needle) ||
                        str::Lower(c.info.name).contains(needle);
             });
         }
@@ -631,7 +632,7 @@ namespace perlin::screen {
                     v.grid[static_cast<size_t>(i)] = ToHudItem(item.info);
                     v.gridNames[static_cast<size_t>(i)] =
                         item.info.customName.empty()
-                            ? ui::UiAssets::Instance().ItemName(item.info.name, item.info.aux)
+                            ? assets.ItemName(item.info.name, item.info.aux)
                             : item.info.customName;
                     entry[static_cast<size_t>(i)] = item.entryId;
                 }

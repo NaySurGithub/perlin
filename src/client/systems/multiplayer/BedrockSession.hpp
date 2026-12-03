@@ -22,7 +22,7 @@
 #include "client/systems/multiplayer/ItemCooldowns.hpp"
 #include "client/systems/multiplayer/RecipeUnlocks.hpp"
 #include "client/systems/multiplayer/GuiDataState.hpp"
-#include "client/ui/DduiState.hpp"
+#include "client/systems/multiplayer/DduiState.hpp"
 
 using EC_KEY = struct ec_key_st;
 #include "client/systems/multiplayer/PackDownloader.hpp"
@@ -1716,7 +1716,8 @@ namespace perlin {
         proto::WindowType inventoryWindowType = proto::WindowType::Inventory;
         proto::WindowType serverCloseWindowType = proto::WindowType::None;
         std::atomic<int64_t> ownInventoryAskedAt{0};
-        int32_t nextStackRequestId = -3;
+        static constexpr int32_t kFirstStackRequestId = -3;
+        int32_t nextStackRequestId = kFirstStackRequestId;
         bool SendDropRequest(int slot, int count);
         std::map<int, std::string> itemNames;
         std::map<std::string, itemcooldown::Definition, std::less<>> itemCooldownDefinitions;

@@ -3,7 +3,7 @@
 #include "client/systems/bindings/Keys.hpp"
 #include "client/ui/TextEdit.hpp"
 #include "util/NbtLE.hpp"
-#include "client/features/singleplayer/BdsConfiguration.hpp"
+#include "client/systems/storage/BdsConfiguration.hpp"
 
 #include <miniz.h>
 

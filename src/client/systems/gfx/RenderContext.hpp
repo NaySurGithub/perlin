@@ -1,6 +1,6 @@
 #pragma once
 #include <functional>
-#include "client/systems/gfx/UiPrimitives.hpp"
+#include "render/UiPrimitives.hpp"
 #include "client/systems/gfx/QuadIndices.hpp"
 #include "client/systems/gfx/RenderStates.hpp"
 #include "client/systems/gfx/RenderSurface.hpp"

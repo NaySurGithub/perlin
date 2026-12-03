@@ -463,9 +463,10 @@ namespace perlin::screen {
     void PauseScreen::UpdateStoragePage(PauseFrame& f, const PackMenuInput& in) {
         auto& [hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down, clickReady] = f;
         auto& m = storageUi;
+        auto& assets = ui::UiAssets::Instance();
         const auto root = std::filesystem::path(paths::DataDir());
         const auto clearIcons = [&] {
-            for (const auto& key : m.iconKeys) ui::UiAssets::Instance().EraseHead(key);
+            for (const auto& key : m.iconKeys) assets.EraseHead(key);
             m.iconKeys.clear();
             ++m.iconRevision;
         };
@@ -619,7 +620,7 @@ namespace perlin::screen {
                 if (showIcon) {
                     const std::string key = "storage:" + std::to_string(m.iconRevision) + ":" + e.key;
                     if (e.isPack && e.pack.hasIcon) {
-                        if (m.iconKeys.insert(key).second) ui::UiAssets::Instance().SetHead(key, e.pack.icon);
+                        if (m.iconKeys.insert(key).second) assets.SetHead(key, e.pack.icon);
                         ui::kit::Image(b, 26, y + 5, 32, 32, "mchead:" + key);
                     } else {
                         ui::kit::Box(b, 26, y + 5, 32, 32, "noicon");
@@ -664,6 +665,7 @@ namespace perlin::screen {
     }
 
     void PauseScreen::UpdateModsPage(PauseFrame& f, const PackMenuInput& in) {
+        auto& assets = ui::UiAssets::Instance();
         auto& [hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down, clickReady] = f;
         [[maybe_unused]] const float gx = in.gx, gy = in.gy, wheel = in.wheel;
         [[maybe_unused]] bool click = in.click;
@@ -681,7 +683,7 @@ namespace perlin::screen {
             t.width = t.height = 16;
             const auto pixels = ui::DefaultModIcon();
             t.pixels.assign(pixels.begin(), pixels.end());
-            ui::UiAssets::Instance().SetHead("mod:default", t);
+            assets.SetHead("mod:default", t);
         }
         const std::string needle = str::Lower(packUi.modSearch);
         std::vector<const mods::ModInfo*> shown;
@@ -719,7 +721,7 @@ namespace perlin::screen {
                 seen = stamp;
                 Texture t;
                 if (LoadTexture(info.iconPath, t))
-                    ui::UiAssets::Instance().SetHead("mod:" + info.name, t);
+                    assets.SetHead("mod:" + info.name, t);
             }
             return "mchead:mod:" + info.name;
         };
