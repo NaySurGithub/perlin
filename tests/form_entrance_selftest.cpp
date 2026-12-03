@@ -27,6 +27,24 @@ std::unique_ptr<Node> Button() {
 }
 int main() {
     McFont::Instance().UseBuiltin();
+    {
+        SceneDoc cards;
+        const std::vector<FormButton> rows{{.text = "24 party size\n+4 clan capacity"},
+                                          {.text = "32 party size\n+5 clan capacity"}};
+        for (const FormButton& row : rows) {
+            SceneNode label;
+            label.kind = SceneNode::Text;
+            label.runs = ParseFormatLines(row.text, "");
+            cards.scene.nodes.push_back(std::move(label));
+        }
+        CHECK(!FormRowsAreInformational(cards, rows));
+        SceneNode close;
+        close.id = "close";
+        cards.scene.nodes.push_back(std::move(close));
+        CHECK(FormRowsAreInformational(cards, rows));
+        cards.scene.nodes[1].runs = ParseFormatLines("32 party size", "");
+        CHECK(!FormRowsAreInformational(cards, rows));
+    }
     Data data;
     AnimHost anim;
     UiServices svc;

@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/text/FormatCodes.hpp"
+#include "client/ui/FormInteraction.hpp"
 #include "client/ui/Scene.hpp"
 #include "client/ui/UiLayout.hpp"
 #include "client/ui/Scrollbar.hpp"
@@ -106,6 +107,7 @@ namespace perlin::ui {
         }
     };
     FormContentState CheckFormButtons(const LNode& root, const SceneDoc& scene, const AnimHost& anim);
+    bool FormRowsAreInformational(const SceneDoc& scene, const std::vector<FormButton>& rows);
     FormContentState CheckFormText(const LNode& root, const SceneDoc& scene, const AnimHost& anim,
                                    const std::string& needle);
 

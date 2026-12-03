@@ -1,7 +1,7 @@
 #include <cstdlib>
 #include "util/Resources.hpp"
 #include "client/ui/SceneEmit.hpp"
-#include "client/ui/FormInteraction.hpp"
+#include "util/Strings.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
 #include "client/ui/TenFont.hpp"
@@ -484,6 +484,29 @@ namespace perlin::ui {
                 return n.enabled && n.type == "button" && ButtonCommand(n).starts_with("fb:");
             })) return FormContentState::Pending;
         return FormContentState::Missing;
+    }
+
+    bool FormRowsAreInformational(const SceneDoc& scene, const std::vector<FormButton>& rows) {
+        if (!SceneHasId(scene, "close", false))
+            return false;
+        bool displayed = false;
+        for (const FormButton& row : rows) {
+            if (!SelectableFormRow(row))
+                continue;
+            bool rowDisplayed = false;
+            for (const std::string& line : str::Split(StripFormatCodes(row.text), '\n', true)) {
+                const std::string text = str::Trim(line);
+                if (text.empty())
+                    continue;
+                if (!SceneHasText(scene, text))
+                    return false;
+                rowDisplayed = true;
+            }
+            if (!rowDisplayed)
+                return false;
+            displayed = true;
+        }
+        return displayed;
     }
 
     FormContentState CheckFormText(const LNode& root, const SceneDoc& scene, const AnimHost& anim,
