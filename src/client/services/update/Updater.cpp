@@ -464,8 +464,7 @@ namespace perlin::update {
             posix_spawn(&pid, "/usr/bin/open", nullptr, nullptr, argv, environ);
 #else
 
-            std::error_code ec;
-            std::string self = fs::read_symlink("/proc/self/exe", ec).filename().string();
+            std::string self = fs::path(paths::ExePath()).filename().string();
             if (self.ends_with(kOldSuffix))
                 self.resize(self.size() - kOldSuffix.size());
             if (self.empty())
@@ -506,7 +505,11 @@ namespace perlin::update {
     bool Supported() {
         if constexpr (kKind == Kind::Web)
             return !kCommit.empty();
-        if (ManagedElsewhere())
+        // Initial OpenBSD/NetBSD packages are release-specific. Do not silently
+        // replace a user's binary with one built against a newer BSD release.
+        if constexpr (platform::kOs == platform::Os::OpenBsd || platform::kOs == platform::Os::NetBsd)
+            return false;
+        if (ManagedElsewhere() || (kKind == Kind::Desktop && paths::ExeDir().empty()))
             return false;
         return !kCommit.empty() && !kRepo.empty() && (kKind == Kind::Ios || !kAsset.empty());
     }
@@ -517,7 +520,9 @@ namespace perlin::update {
 
     void OnStartup() {
 #if !defined(__EMSCRIPTEN__)
-        if (kKind != Kind::Desktop)
+        if (kKind != Kind::Desktop || paths::ExeDir().empty())
+            return;
+        if constexpr (platform::kOs == platform::Os::OpenBsd || platform::kOs == platform::Os::NetBsd)
             return;
         std::error_code ec;
         for (const fs::directory_entry& e : fs::directory_iterator(InstallRoot(), ec))
@@ -528,7 +533,10 @@ namespace perlin::update {
 
     void Start(bool enabled) {
         if (!Supported() || !enabled) {
-            Set(State::Disabled, Supported() ? "Auto update is off" : "");
+            if constexpr (platform::kOs == platform::Os::OpenBsd || platform::kOs == platform::Os::NetBsd)
+                Set(State::Disabled, "Install a newer BSD release archive manually.");
+            else
+                Set(State::Disabled, Supported() ? "Auto update is off" : "");
             return;
         }
         if (State_().started.exchange(true))

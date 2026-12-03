@@ -45,9 +45,15 @@ endif()''')
 message(FATAL_ERROR "bad ARM64 selection")
 endif()''')
 
+    def test_x64(self):
+        self.fixture('x86_64', 8, True, '''if(PERLIN_ANDROID_ARM32 OR NOT CONDUIT_VULKAN OR NOT CONDUIT_GLES OR NOT PERLIN_ANDROID_UPDATE_ASSET STREQUAL "Perlin-android-x64.apk")
+message(FATAL_ERROR "bad x64 selection")
+endif()''')
+
     def test_mismatched_toolchains(self):
         self.fixture('armeabi-v7a', 8, False)
         self.fixture('arm64-v8a', 4, False)
+        self.fixture('x86_64', 4, False)
         self.fixture('x86', 4, False)
         self.fixture('', 8, False)
 
@@ -99,10 +105,15 @@ endif()''', android=False)
                          lambda f: f.update({p: f[p][:18] + b'\0\0' + f[p][20:]})):
                 self.apk(abi, edit, False)
             self.apk(abi, valid=False, duplicate=True)
+            for other in validator.ABIS:
+                if other != abi:
+                    self.apk(abi, lambda f: f.update({p: self.elf(other)}), False)
+                    self.apk(abi, lambda f: f.update({f'lib/{other}/libextra.so': self.elf(other)}), False)
 
     def test_release_names(self):
         self.assertEqual(metadata.describe('Perlin.apk')[:3], ('android', 'arm64', 'apk'))
         self.assertEqual(metadata.describe('Perlin-android-arm32.apk')[:3], ('android', 'arm32', 'apk'))
+        self.assertEqual(metadata.describe('Perlin-android-x64.apk')[:3], ('android', 'x64', 'apk'))
 
 if __name__ == '__main__':
     unittest.main(verbosity=2)

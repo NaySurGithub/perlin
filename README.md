@@ -19,7 +19,7 @@ This tree includes the Bedrock movement, item, camera, inventory and packet corr
 | `tests/` | self-tests, built with `-DPERLIN_BUILD_TESTS=ON` |
 | `docs/` | user and platform references; `platforms.md` lists supported platforms, `plugin-host.md` describes the plugin host |
 
-Platforms and what each one ships are in `docs/platforms.md`. Initial 32-bit Android builds are described in `docs/android-arm32.md`. To contribute, see `CONTRIBUTING.md`.
+Platforms and what each one ships are in `docs/platforms.md`. Initial 32-bit Android builds are described in `docs/android-arm32.md`. Android x86_64 builds use `Perlin-android-x64.apk`; experimental OpenBSD and NetBSD builds are described in `docs/bsd.md`. To contribute, see `CONTRIBUTING.md`.
 
 ## Singleplayer and the server
 

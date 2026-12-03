@@ -4,7 +4,7 @@ import argparse
 import struct
 import zipfile
 
-ABIS = {"armeabi-v7a": (1, 40, 52), "arm64-v8a": (2, 183, 64)}
+ABIS = {"armeabi-v7a": (1, 40, 52), "arm64-v8a": (2, 183, 64), "x86_64": (2, 62, 64)}
 
 
 def check(path, abi):

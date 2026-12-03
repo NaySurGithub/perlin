@@ -835,6 +835,7 @@ namespace {
 }
 
 int main(int argc, char** argv) {
+    perlin::paths::RememberExecutablePath(argc > 0 ? argv[0] : nullptr);
     if (argc >= 3 && std::string_view(argv[1]) == "--selftest") {
         perlin::RegisterEmbeddedResources();
         return perlin::selftest::Run(argv[2]);
@@ -898,7 +899,7 @@ int main(int argc, char** argv) {
     ConfigureLaunchProfiling(launchArgs.profile);
 #if defined(__ANDROID__)
     std::printf("[android] abi=%s pointer_bits=%zu wasm_runtime=%s\n",
-        perlin::platform::kAndroidArm32 ? "armeabi-v7a" : "arm64-v8a", sizeof(void*) * 8,
+        perlin::platform::kAndroidAbi, sizeof(void*) * 8,
         perlin::platform::kAndroidArm32 ? "wasm3" : "WasmEdge");
     std::fflush(stdout);
 #endif

@@ -31,7 +31,7 @@ KINDS = [
 
 def describe(name):
     lower = name.lower()
-    platform = next((p for p in ("xbox", "windows", "macos", "linux", "freebsd", "android", "ios", "web") if p in lower), None)
+    platform = next((p for p in ("xbox", "windows", "macos", "linux", "freebsd", "openbsd", "netbsd", "android", "ios", "web") if p in lower), None)
     if platform is None:
         platform = "android" if lower.endswith(".apk") else "ios" if lower.endswith(".ipa") else "linux" if lower.endswith(".flatpak") else "other"
     arch = "arm64" if ("arm64" in lower or "aarch64" in lower) else "x64" if ("x64" in lower or "x86_64" in lower or lower.endswith(".flatpak")) else None

@@ -27,6 +27,12 @@
 #elif defined(__FreeBSD__)
 #include <sys/sysctl.h>
 #include <sys/types.h>
+#elif defined(__OpenBSD__) || defined(__NetBSD__)
+#include <sys/types.h>
+#include <sys/param.h>
+#include <sys/sysctl.h>
+#include <sys/resource.h>
+#include <unistd.h>
 #endif
 
 namespace perlin::sysinfo {
@@ -90,6 +96,13 @@ namespace perlin::sysinfo {
         if (sysctlbyname("hw.model", buffer, &size, nullptr, 0) == 0)
             return CollapseSpaces(buffer);
         return {};
+#elif defined(__NetBSD__) || defined(__OpenBSD__)
+        char buffer[256] = {};
+        size_t size = sizeof(buffer) - 1;
+        int mib[] = {CTL_HW, HW_MODEL};
+        if (sysctl(mib, 2, buffer, &size, nullptr, 0) == 0)
+            return CollapseSpaces(buffer);
+        return {};
 #else
         return {};
 #endif
@@ -123,6 +136,11 @@ namespace perlin::sysinfo {
         unsigned long mem = 0;
         size_t size = sizeof(mem);
         return sysctlbyname("hw.physmem", &mem, &size, nullptr, 0) == 0 ? mem : 0;
+#elif defined(__OpenBSD__) || defined(__NetBSD__)
+        uint64_t mem = 0;
+        size_t size = sizeof(mem);
+        int mib[] = {CTL_HW, HW_PHYSMEM64};
+        return sysctl(mib, 2, &mem, &size, nullptr, 0) == 0 && size == sizeof(mem) ? mem : 0;
 #else
         return 0;
 #endif
@@ -144,6 +162,20 @@ namespace perlin::sysinfo {
                          &count) == KERN_SUCCESS
                    ? info.resident_size
                    : 0;
+#elif defined(__OpenBSD__) || defined(__NetBSD__)
+        // BSD RSS counters are in pages, not bytes.
+#if defined(__OpenBSD__)
+        struct kinfo_proc info{};
+        int mib[] = {CTL_KERN, KERN_PROC, KERN_PROC_PID, getpid(), sizeof(info), 1};
+#else
+        struct kinfo_proc2 info{};
+        int mib[] = {CTL_KERN, KERN_PROC2, KERN_PROC_PID, getpid(), sizeof(info), 1};
+#endif
+        size_t size = sizeof(info);
+        const long page = sysconf(_SC_PAGESIZE);
+        if (page <= 0 || sysctl(mib, sizeof(mib) / sizeof(mib[0]), &info, &size, nullptr, 0) != 0 || size != sizeof(info))
+            return 0;
+        return info.p_vm_rssize > 0 ? uint64_t(info.p_vm_rssize) * uint64_t(page) : 0;
 #else
         return 0;
 #endif
@@ -168,6 +200,9 @@ namespace perlin::sysinfo {
                          &count) == KERN_SUCCESS
                    ? info.resident_size_max
                    : 0;
+#elif defined(__OpenBSD__) || defined(__NetBSD__)
+        struct rusage usage{};
+        return getrusage(RUSAGE_SELF, &usage) == 0 && usage.ru_maxrss > 0 ? uint64_t(usage.ru_maxrss) * 1024 : 0;
 #else
         return 0;
 #endif

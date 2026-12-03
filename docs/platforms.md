@@ -9,23 +9,24 @@ Every platform builds from the same CMake project and ships in the `nightly` rel
 | Linux x64 / arm64 | `Perlin-linux-*.zip`, `Perlin-linux-*.AppImage` | Vulkan | WasmEdge | built in | self-installs (AppImage replaces itself) | `linux-x64`, `linux-arm64` |
 | Flatpak (x64) | `Perlin.flatpak` | Vulkan | WasmEdge | built in | through Flatpak | `flatpak-x64` |
 | SteamOS / Steam Deck | AppImage or Flatpak | Vulkan | WasmEdge | built in | as above | — |
+| OpenBSD 7.9 x64 (experimental) | `Perlin-openbsd-x64.zip` | Vulkan/GLES if supported by the driver | wasm3 | configured | manual | `openbsd-x64` |
+| NetBSD 10.2 x64 (experimental) | `Perlin-netbsd-x64.zip` | Vulkan/GLES if supported by the driver | wasm3 | configured | manual | `netbsd-x64` |
 | FreeBSD x64 | `Perlin-freebsd-x64.zip` | Vulkan | wasm3 | built in | self-installs | `freebsd-x64` |
 | macOS 12+ (Apple silicon, Intel) | `Perlin-macos-*.zip` | Metal | WasmEdge | built in | self-installs | `macos-arm64`, `macos-x64` |
 | iOS / iPadOS 15+ | `Perlin.ipa` | Metal | wasm3 | built in | AltStore / SideStore source | `ios` |
 | Android 8+ ARM64 phones and tablets | `Perlin.apk` | Vulkan, GLES | WasmEdge | built in | downloads, system installer | `android-arm64` |
 | Android 8+ ARMv7 phones and tablets (initial support) | `Perlin-android-arm32.apk` | GLES 3+ | wasm3 | configured, device test pending | ABI-specific installer | `android-arm32` |
-| Android TV, Google TV, Fire TV | APK matching device ABI | Vulkan on ARM64, GLES | ABI-specific | as Android | as Android | Android matrix |
-| Chromebooks (Android apps with ARM support) | APK matching device ABI | Vulkan on ARM64, GLES | ABI-specific | as Android | as Android | Android matrix |
+| Android 8+ x86_64 (initial support) | `Perlin-android-x64.apk` | Vulkan, GLES | WasmEdge | configured, device test pending | ABI-specific installer | `android-x64` |
+| Android TV, Google TV, Fire TV | APK matching device ABI | Vulkan on 64-bit, GLES | ABI-specific | as Android | as Android | Android matrix |
+| Chromebooks (Android apps; native ABI) | APK matching device ABI | Vulkan on 64-bit, GLES | ABI-specific | as Android | as Android | Android matrix |
 | Web (any WebGPU browser) | `Perlin-web.zip`, GitHub Pages | WebGPU | wasm3 | built in | reload | `web` |
 
 ## Bedrock's platforms
 
 Bedrock runs on Windows, Android (including Fire OS and Chromebooks), iOS and iPadOS, Xbox, PlayStation and Switch.
-Perlin covers all of them except the consoles, and adds macOS, Linux, FreeBSD, Windows on ARM natively and the web.
-
-Consoles are out of reach for an unofficial client: Xbox, PlayStation and Switch software has to be built with the
-platform holder's SDK under a publishing agreement. Xbox developer mode can sideload apps for testing, but SDL3 no
-longer targets UWP, and the GDK route needs Microsoft's approval.
+Perlin adds macOS, Linux, FreeBSD, Windows on ARM and the web. Xbox Developer Mode has a separate experimental
+WindowsStore build (`Perlin-xbox-x64.zip`); the build and console compatibility must be verified. OpenBSD and NetBSD
+are experimental native ports. PlayStation and Switch are not supported.
 
 ## Input by device class
 
@@ -43,6 +44,8 @@ longer targets UWP, and the GDK route needs Microsoft's approval.
   only and is left out. Mods run on wasm3.
 - **FreeBSD** builds in a FreeBSD 14 VM. Slang publishes no FreeBSD shader compiler, so the build takes the Vulkan
   shader pack from the Linux job (`-DPERLIN_SHADER_PACK_PREBUILT=...`). Same backends, so the same file.
+- **OpenBSD and NetBSD** use native X11 and the same shader pack as FreeBSD. See [BSD ports](bsd.md) for build, runtime and validation details.
+- **Android x86_64** uses the native NDK x86_64 toolchain, not ARM translation. It requires Android 8+ and compatible graphics drivers.
 - **AppImage** puts the game in `usr/lib/perlin` inside the image; data stays in `~/.local/share/Perlin`. The
   updater downloads `Perlin-linux-<arch>.AppImage` beside the running one and swaps it in on exit.
 - **Flatpak** data lives in `~/.var/app/io.perlin.client/data/Perlin`. The in-game updater is off there.

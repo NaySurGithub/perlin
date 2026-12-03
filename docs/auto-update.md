@@ -9,9 +9,11 @@ Every push to `main` builds all platforms and replaces the assets of the `nightl
 | `Perlin-linux-x64.AppImage`, `Perlin-linux-arm64.AppImage` | Linux, single file (replaces itself on update) |
 | `Perlin.flatpak` | Linux Flatpak bundle (updates through Flatpak) |
 | `Perlin-freebsd-x64.zip` | FreeBSD |
+| `Perlin-openbsd-x64.zip`, `Perlin-netbsd-x64.zip` | Experimental BSD native x64 builds (manual updates) |
 | `Perlin-macos-arm64.zip`, `Perlin-macos-x64.zip` | macOS 12+ (signed app bundle, zipped with `ditto` on the Mac) |
 | `Perlin.apk` | Android ARM64 devices (legacy asset name) |
 | `Perlin-android-arm32.apk` | Android ARMv7 devices |
+| `Perlin-android-x64.apk` | Android x86_64 devices |
 | `Perlin.ipa`, `altstore-source.json` | iOS / iPadOS 15+ |
 | `Perlin-web.zip` | the web build (also deployed to GitHub Pages) |
 
@@ -22,7 +24,8 @@ variables set by CI). At start the game asks GitHub which commit the `nightly` t
   (`.perlin-update/`). The title screen shows **Restart to update**; otherwise the new build is moved into place when
   the game closes. Replaced files are renamed `*.perlin-old` and deleted on the next start. A folder the game cannot
   write to (macOS App Translocation, a system-wide install) shows the update as available instead.
-- **Android**: the apk is downloaded and the title screen offers to install it; Android shows its own confirmation.
+- **OpenBSD / NetBSD**: install a newer archive built for the same OS release manually. These experimental jobs do not block other release platforms.
+- **Android**: the APK for the installed ABI is downloaded and the title screen offers to install it; Android shows its own confirmation.
 - **iOS**: AltStore / SideStore update the app from `altstore-source.json`; the title screen links the release.
 - **Web**: the page compares `version.json` with its own commit and offers a reload that skips the caches.
 

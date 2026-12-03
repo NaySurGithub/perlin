@@ -12,7 +12,7 @@
 #endif
 
 namespace perlin::platform {
-    enum class Os { Windows, MacOs, Linux, FreeBsd, Android, Ios, Web };
+    enum class Os { Windows, MacOs, Linux, FreeBsd, Android, Ios, Web, OpenBsd, NetBsd };
 
     inline constexpr Os kOs =
 #if defined(__EMSCRIPTEN__)
@@ -27,12 +27,27 @@ namespace perlin::platform {
         Os::MacOs;
 #elif defined(__FreeBSD__)
         Os::FreeBsd;
+#elif defined(__OpenBSD__)
+        Os::OpenBsd;
+#elif defined(__NetBSD__)
+        Os::NetBsd;
 #else
         Os::Linux;
 #endif
 
+    inline constexpr bool kBsd = kOs == Os::FreeBsd || kOs == Os::OpenBsd || kOs == Os::NetBsd;
     inline constexpr bool kMobile = kOs == Os::Android || kOs == Os::Ios;
     inline constexpr bool kDesktop = !kMobile && kOs != Os::Web;
+    inline constexpr const char* kAndroidAbi =
+#if defined(__ANDROID__) && defined(__aarch64__)
+        "arm64-v8a";
+#elif defined(__ANDROID__) && defined(__arm__)
+        "armeabi-v7a";
+#elif defined(__ANDROID__) && defined(__x86_64__)
+        "x86_64";
+#else
+        "unknown";
+#endif
     inline constexpr bool kAndroidArm32 = kOs == Os::Android && sizeof(void*) == 4;
 
     // Limit user-requested chunk residency on a 32-bit process even on phones
@@ -57,6 +72,10 @@ namespace perlin::platform {
             return "macos";
         case Os::FreeBsd:
             return "freebsd";
+        case Os::OpenBsd:
+            return "openbsd";
+        case Os::NetBsd:
+            return "netbsd";
         case Os::Linux:
             return "linux";
         }

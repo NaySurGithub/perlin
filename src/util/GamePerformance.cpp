@@ -18,7 +18,7 @@
 #include <pthread.h>
 #include <pthread/qos.h>
 #include <time.h>
-#elif (defined(__linux__) || defined(__FreeBSD__)) && !defined(__EMSCRIPTEN__)
+#elif (defined(__linux__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)) && !defined(__EMSCRIPTEN__)
 #include <sys/resource.h>
 #include <time.h>
 #if defined(__linux__)
@@ -249,7 +249,7 @@ namespace perlin::performance {
             const auto ticks = [](FILETIME ft) { return (std::uint64_t(ft.dwHighDateTime) << 32) | ft.dwLowDateTime; };
             return double(ticks(kernel) + ticks(user)) / 10000.0;
         }
-#elif !defined(__EMSCRIPTEN__) && (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__))
+#elif !defined(__EMSCRIPTEN__) && (defined(__linux__) || defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)) && defined(CLOCK_THREAD_CPUTIME_ID)
         timespec ts{};
         if (clock_gettime(CLOCK_THREAD_CPUTIME_ID, &ts) == 0)
             return double(ts.tv_sec) * 1000.0 + double(ts.tv_nsec) / 1e6;

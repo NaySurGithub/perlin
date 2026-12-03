@@ -1,23 +1,23 @@
 # Android ARM32 (initial support)
 
 Build uses the same Android application and CMake source as ARM64. GitHub Actions
-runs `android-arm64` and `android-arm32` independently in the Build workflow.
-The release job waits for both jobs, as for other required platform builds.
+runs `android-arm64`, `android-arm32` and `android-x64` independently in the Build workflow.
+The release job waits for all three ABI jobs, as for other required platform builds.
 
-| | ARM64 | ARM32 |
-|---|---|---|
-| Android ABI | arm64-v8a | armeabi-v7a |
-| APK | Perlin.apk | Perlin-android-arm32.apk |
-| Minimum SDK | 26 (Android 8.0) | 26 (Android 8.0) |
-| Renderer | Vulkan or OpenGL ES | OpenGL ES 3+ |
-| Plugin runtime | WasmEdge | wasm3 |
-| OpenSSL target | android-arm64 | android-arm |
+| | ARM64 | ARM32 | x86_64 |
+|---|---|---|---|
+| Android ABI | arm64-v8a | armeabi-v7a | x86_64 |
+| APK | Perlin.apk | Perlin-android-arm32.apk | Perlin-android-x64.apk |
+| Minimum SDK | 26 (Android 8.0) | 26 (Android 8.0) | 26 (Android 8.0) |
+| Renderer | Vulkan or OpenGL ES | OpenGL ES 3+ | Vulkan or OpenGL ES |
+| Plugin runtime | WasmEdge | wasm3 | WasmEdge |
+| OpenSSL target | android-arm64 | android-arm | android-x86_64 |
 
-Install the APK matching the device's supported ABIs. Both APKs have the same
-application ID. They are not two independently installed applications. Updates
+Install the APK matching the device's supported ABIs. All APKs have the same
+application ID. They are not independently installed applications. Updates
 require the same signing key and use the ABI-specific release filename.
 
-Local Gradle builds use `-Pabis=armeabi-v7a` or `-Pabis=arm64-v8a` (the default).
+Local Gradle builds use `-Pabis=armeabi-v7a`, `-Pabis=x86_64`, or `-Pabis=arm64-v8a` (the default).
 Build one ABI per APK. Supply the existing SDL checkout and OpenSSL base directory
 with the corresponding ABI's install in its own subdirectory, as the workflow does.
 
@@ -32,7 +32,7 @@ with the corresponding ABI's install in its own subdirectory, as the workflow do
   frames in flight. The two-GiB tuning budget is not a hard cap on all allocations.
   The WASM runtime caps each linear memory to 256 MiB and uses a smaller native
   call-stack budget. Large packs and multiple plugins may still exhaust address
-  space. These conservative initial defaults do not apply to ARM64.
+  space. These conservative initial defaults do not apply to the 64-bit ABIs.
 - With NDK r27's LLVM ARM backend, `musttail` cannot reliably compile wasm3
   operation dispatch with stack arguments. ARM32 uses wasm3's supported
   non-mandatory tail-call configuration, with checked native-stack dispatch
@@ -44,11 +44,11 @@ with the corresponding ABI's install in its own subdirectory, as the workflow do
   normal plugin loading remain enabled. This is not a guarantee that every mod,
   shader pack or older device will work.
 - Android HTTP downloads now report progress through JNI to native atomics,
-  avoiding non-atomic Java writes into C++ atomic objects on either ABI.
+  avoiding non-atomic Java writes into C++ atomic objects on every ABI.
 
 ## Dependency resolution and CI
 
-Both Android builds prefer the Google Cloud Maven Central mirror, then the
+All Android builds prefer the Google Cloud Maven Central mirror, then the
 original Maven Central repository (and Gradle Plugin Portal for plugins).
 Google Maven is still used for Android dependencies. The mirror reduces direct
 Maven Central rate limiting on shared CI addresses; it cannot guarantee a

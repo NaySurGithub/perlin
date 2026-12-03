@@ -27,7 +27,7 @@
 #if !TARGET_OS_IPHONE
 #define PERLIN_DISCORD_UNIX 1
 #endif
-#elif (defined(__linux__) && !defined(__ANDROID__)) || defined(__FreeBSD__)
+#elif (defined(__linux__) && !defined(__ANDROID__)) || defined(__FreeBSD__) || defined(__OpenBSD__) || defined(__NetBSD__)
 #define PERLIN_DISCORD_UNIX 1
 #endif
 

@@ -35,7 +35,7 @@ assert 'PERLIN_UWP_PFX_BASE64' not in uwp_job.split('name: Sign Xbox sideload pa
 assert "if: github.event_name != 'pull_request'" in uwp_job
 assert 'Sign pull request package with development certificate' in uwp_job
 assert 'dist/Perlin-xbox-x64.zip' in uwp_job and 'archive: false' in uwp_job
-assert 'needs: [native, windows-arm64, freebsd, flatpak, web, android, ios, xbox]' in workflow
+assert 'needs: [native, windows-arm64, freebsd, openbsd, netbsd, flatpak, web, android, ios, xbox]' in workflow
 assert 'perlin_uwp_stage' in (root / 'packaging/xbox/Build-Uwp.ps1').read_text()
 assert 'add_executable(Perlin WIN32 ${PERLIN_SOURCES}' in (root / 'CMakeLists.txt').read_text()
 assert not (root / 'tools/uwp/prepare_conduit.py').exists()

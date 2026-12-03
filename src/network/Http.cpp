@@ -147,10 +147,12 @@ namespace perlin::http {
                 "/etc/ssl/ca-bundle.pem",
                 "/var/lib/ca-certificates/ca-bundle.pem",
                 "/etc/ssl/cert.pem",
+                "/etc/openssl/certs/ca-certificates.crt",
+                "/etc/openssl/cert.pem",
                 "/usr/local/share/certs/ca-root-nss.crt",
                 "/etc/certs/ca-certificates.crt",
             };
-            static const char* const kDirs[] = {"/etc/ssl/certs", "/etc/pki/tls/certs",
+            static const char* const kDirs[] = {"/etc/ssl/certs", "/etc/openssl/certs", "/etc/pki/tls/certs",
                                                 "/system/etc/security/cacerts"};
             for (const char* f : kFiles)
                 if (caFile.empty() && IsFile(f))

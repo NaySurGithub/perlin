@@ -14,6 +14,10 @@ if(PERLIN_SHADER_PACK_PREBUILT)
     return()
 endif()
 
+if(NOT PERLIN_SLANGC AND CMAKE_HOST_SYSTEM_NAME MATCHES "^(FreeBSD|OpenBSD|NetBSD)$")
+    message(FATAL_ERROR "No official Slang compiler for this BSD host. Set PERLIN_SHADER_PACK_PREBUILT to the Vulkan/GLES pack built on Linux, or provide a native PERLIN_SLANGC.")
+endif()
+
 if(NOT PERLIN_SLANGC)
     if(CMAKE_HOST_WIN32)
         set(_slang_os windows)

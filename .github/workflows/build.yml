@@ -650,6 +650,79 @@ jobs:
           archive: false
           if-no-files-found: error
 
+  openbsd:
+    # Experimental native port: a failure must not block existing platforms.
+    name: openbsd-x64
+    needs: shader-pack
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: shader-pack-vulkan
+          path: prebuilt
+      - uses: actions/cache@v4
+        with:
+          path: .cpm-cache
+          key: deps-${{ env.DEPS_CACHE_VERSION }}-openbsd-7.9-x64-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-openbsd-7.9-x64-
+      - name: Build and test in native openbsd VM
+        uses: vmactions/openbsd-vm@v1
+        with:
+          release: "7.9"
+          mem: 12288
+          cpu: 4
+          envs: "PERLIN_UPDATE_FLAGS CPM_SOURCE_CACHE OPENSSL_VERSION"
+          usesh: true
+          prepare: |
+            set -e
+            pkg_add cmake ninja git python%3.13 gmake libxkbcommon zip xdg-utils bash
+          run: |
+            sh tools/ci/build_bsd.sh openbsd "$PWD/prebuilt/perlin_shaders.pack"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: pkg/Perlin-openbsd-x64.zip
+          archive: false
+          if-no-files-found: error
+
+  netbsd:
+    # Experimental native port: a failure must not block existing platforms.
+    name: netbsd-x64
+    needs: shader-pack
+    runs-on: ubuntu-24.04
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: shader-pack-vulkan
+          path: prebuilt
+      - uses: actions/cache@v4
+        with:
+          path: .cpm-cache
+          key: deps-${{ env.DEPS_CACHE_VERSION }}-netbsd-10.2-x64-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-netbsd-10.2-x64-
+      - name: Build and test in native netbsd VM
+        uses: vmactions/netbsd-vm@v1
+        with:
+          release: "10.2"
+          mem: 12288
+          cpu: 4
+          envs: "PERLIN_UPDATE_FLAGS CPM_SOURCE_CACHE OPENSSL_VERSION"
+          usesh: true
+          prepare: |
+            set -e
+            export PATH="/usr/pkg/bin:/usr/pkg/sbin:$PATH"
+            pkg_add -u cmake ninja-build git-base python312 gcc14 pkgconf gmake perl zip libxkbcommon xdg-utils mozilla-rootcerts-openssl bash
+          run: |
+            sh tools/ci/build_bsd.sh netbsd "$PWD/prebuilt/perlin_shaders.pack"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: pkg/Perlin-netbsd-x64.zip
+          archive: false
+          if-no-files-found: error
+
   flatpak:
     # Built straight on the runner. In the flatpak-github-actions container the SDK and runtimes
     # come preinstalled in the image's overlay filesystem, and whenever Flathub has a newer
@@ -801,6 +874,11 @@ jobs:
             compiler: armv7a-linux-androideabi26-clang++
             openssl: android-arm
             asset: Perlin-android-arm32.apk
+          - arch: x64
+            abi: x86_64
+            compiler: x86_64-linux-android26-clang++
+            openssl: android-x86_64
+            asset: Perlin-android-x64.apk
     env:
       CCACHE_COMPILERCHECK: string:ndk-27.2.12479018-${{ matrix.abi }}
     steps:
@@ -910,6 +988,8 @@ jobs:
           bash tests/android_jni_selftest.sh
           "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/${{ matrix.compiler }}" \
             -std=c++23 -O2 -Isrc -fsyntax-only tests/android_arm32_selftest.cpp
+          "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/${{ matrix.compiler }}" \
+            -std=c++23 -Isrc -fsyntax-only '-DPERLIN_EXPECT_ANDROID_ABI="${{ matrix.abi }}"' tests/android_abi_compile.cpp
       - name: Build APK
         working-directory: android
         run: |
@@ -1124,7 +1204,7 @@ jobs:
 
   release:
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
-    needs: [native, windows-arm64, freebsd, flatpak, web, android, ios, xbox]
+    needs: [native, windows-arm64, freebsd, openbsd, netbsd, flatpak, web, android, ios, xbox]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

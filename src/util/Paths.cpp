@@ -1,6 +1,7 @@
 #include "util/Paths.hpp"
 #include "util/Platform.hpp"
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 
 #if defined(__ANDROID__)
@@ -20,7 +21,7 @@
 #elif defined(__APPLE__)
 #include <limits.h>
 #include <mach-o/dyld.h>
-#elif defined(__FreeBSD__)
+#elif defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__)
 #include <climits>
 #include <sys/sysctl.h>
 #include <sys/types.h>
@@ -32,7 +33,34 @@
 
 namespace fs = std::filesystem;
 
+#if defined(__OpenBSD__) || defined(__NetBSD__)
+#include "util/ExecutablePath.hpp"
+#endif
+
 namespace perlin::paths {
+#if defined(__OpenBSD__) || defined(__NetBSD__)
+    namespace { std::string startupExecutable; }
+#endif
+    void RememberExecutablePath(const char* argv0) {
+#if defined(__OpenBSD__) || defined(__NetBSD__)
+        if (!startupExecutable.empty())
+            return;
+#if defined(__NetBSD__)
+        // NetBSD's kernel path works without procfs, even for PATH/symlink launches.
+        int mib[] = {CTL_KERN, KERN_PROC_ARGS, getpid(), KERN_PROC_PATHNAME};
+        char buf[PATH_MAX] = {};
+        size_t size = sizeof(buf);
+        if (sysctl(mib, 4, buf, &size, nullptr, 0) == 0 && size > 0 && size <= sizeof(buf)) {
+            startupExecutable = detail::ResolveExecutable(std::string_view(buf, strnlen(buf, sizeof(buf))), nullptr);
+        }
+#endif
+        if (startupExecutable.empty() && argv0)
+            startupExecutable = detail::ResolveExecutable(argv0, std::getenv("PATH"));
+#else
+        (void)argv0;
+#endif
+    }
+
     std::string ExePath() {
 #if defined(PERLIN_UWP)
         uwp::EnsureApartment();
@@ -59,6 +87,8 @@ namespace perlin::paths {
         if (sysctl(mib, 4, buf, &size, nullptr, 0) != 0 || size == 0)
             return {};
         return fs::path(buf).generic_string();
+#elif defined(__OpenBSD__) || defined(__NetBSD__)
+        return startupExecutable;
 #else
         char buf[PATH_MAX] = {};
         ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);

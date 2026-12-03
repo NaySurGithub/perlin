@@ -2,6 +2,7 @@
 #include <string>
 
 namespace perlin::paths {
+    void RememberExecutablePath(const char* argv0);
     std::string ExePath();
     std::string ExeDir();
     std::string DataDir();

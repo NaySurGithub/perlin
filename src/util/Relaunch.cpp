@@ -63,8 +63,9 @@ namespace perlin {
         execv("/proc/self/exe", argv.data());
 #else
 
-        const std::string self = paths::ExeDir() + "/" + std::filesystem::path(Args()[0]).filename().string();
-        execv(self.c_str(), argv.data());
+        const std::string self = paths::ExePath();
+        if (!self.empty())
+            execv(self.c_str(), argv.data());
 #endif
         return false;
 #endif

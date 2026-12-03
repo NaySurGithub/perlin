@@ -83,7 +83,11 @@ static void run(const char* path, int memory64)
         call_i32(function(runtime, "tail"), 41, 42);
         stack_trap(rec, 100000);
         call_i32(inc, 42, 43);
+#ifdef PERLIN_TEST_NATIVE_TAIL_CALL
+        call_i32(chain, 3, 120003);
+#else
         stack_trap(chain, 3);
+#endif
         call_i32(inc, 43, 44);
         IM3Function fp = function(runtime, "float");
         double value = 12.25, result = 0;
@@ -108,6 +112,13 @@ static void* worker(void* arg)
 {
     // Simulate a worker whose real stack is smaller than the configured
     // 512 KiB budget. wasm3 must clip the budget to the actual thread stack.
+#ifdef PERLIN_TEST_STACK_PROBE
+    extern void* m3_HostStackBase(void);
+    char here;
+    uintptr_t base = (uintptr_t)m3_HostStackBase();
+    require(base && base < (uintptr_t)&here && (uintptr_t)&here - base <= 256 * 1024,
+            "native worker stack bounds");
+#endif
     run((const char*)arg, 0);
     return NULL;
 }
@@ -123,6 +134,6 @@ int main(int argc, char** argv)
     require(pthread_create(&thread, &attr, worker, argv[1]) == 0, "worker start");
     pthread_attr_destroy(&attr);
     require(pthread_join(thread, NULL) == 0, "worker join");
-    printf("wasm3 ARM32 guarded dispatch: %u checks passed\n", checks);
+    printf("wasm3 interpreter and stack checks: %u checks passed\n", checks);
     return 0;
 }

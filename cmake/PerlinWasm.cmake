@@ -5,12 +5,32 @@ list(TRANSFORM WASM3_CORE_SOURCES PREPEND "${wasm3_SOURCE_DIR}/source/")
 add_library(wasm3_core STATIC ${WASM3_CORE_SOURCES})
 target_include_directories(wasm3_core PUBLIC "${wasm3_SOURCE_DIR}/source")
 target_compile_definitions(wasm3_core PRIVATE d_m3HasTracer=0)
+if(PERLIN_NEW_BSD)
+    target_compile_definitions(wasm3_core PRIVATE d_m3GuardedMemory=0
+        d_m3HasThreadStackProbe=1 d_m3MaxNativeStack=262144)
+    find_package(Threads REQUIRED)
+    target_link_libraries(wasm3_core PUBLIC Threads::Threads)
+    if(PERLIN_OPENBSD)
+        # OpenBSD has pthread_stackseg_np, not pthread_getattr_np. The include is
+        # scoped to the one upstream TU using these calls, and never remaps a stack.
+        set_property(SOURCE "${wasm3_SOURCE_DIR}/source/m3_core.c" APPEND PROPERTY COMPILE_OPTIONS
+            -include "${CMAKE_CURRENT_LIST_DIR}/wasm3/OpenBsdStack.h")
+    endif()
+endif()
+# GCC before 15 cannot promise mandatory tail calls. Use the checked dispatch
+# fallback on NetBSD with that compiler, as on Android ARM32.
+set(_perlin_wasm_checked_dispatch OFF)
+if(PERLIN_ANDROID_ARM32 OR (PERLIN_NETBSD AND CMAKE_C_COMPILER_ID STREQUAL "GNU" AND CMAKE_C_COMPILER_VERSION VERSION_LESS 15))
+    set(_perlin_wasm_checked_dispatch ON)
+endif()
 if(PERLIN_ANDROID_ARM32)
     # Avoid a multi-GiB reservation on an ILP32 process. These are per-memory
     # limits; loading many plugins can still exhaust the process address space.
     target_compile_definitions(wasm3_core PRIVATE d_m3GuardedMemory=0
-        d_m3MaxLinearMemoryPages=4096 d_m3MaxNativeStack=524288
-        M3_HAS_TAIL_CALL=0 d_m3CanTailCall=0 d_m3PreloadNextOp=0)
+        d_m3MaxLinearMemoryPages=4096 d_m3MaxNativeStack=524288)
+endif()
+if(_perlin_wasm_checked_dispatch)
+    target_compile_definitions(wasm3_core PRIVATE M3_HAS_TAIL_CALL=0 d_m3CanTailCall=0 d_m3PreloadNextOp=0)
     # LLVM/NDK ARMv7 cannot lower all of wasm3's mandatory tail calls.
     # Preserve ordinary sibling-call optimisation, but check the native stack
     # at opcode dispatch and iterate constant expressions with no runtime.

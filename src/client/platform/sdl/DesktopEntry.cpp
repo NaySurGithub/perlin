@@ -1,6 +1,7 @@
 #include "client/platform/sdl/DesktopEntry.hpp"
 
 #include "util/FileIo.hpp"
+#include "util/Paths.hpp"
 #include "util/Resources.hpp"
 #include "util/ResourcePaths.hpp"
 
@@ -9,7 +10,7 @@
 #include <fstream>
 #include <string>
 
-#if defined(__linux__) && !defined(__ANDROID__)
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(__OpenBSD__) || defined(__NetBSD__)
 namespace perlin::platform {
     void RegisterDesktopEntry() {
         if (std::getenv("FLATPAK_ID"))
@@ -19,7 +20,7 @@ namespace perlin::platform {
         if (const char* image = std::getenv("APPIMAGE"); image && *image)
             exe = image;
         else
-            exe = std::filesystem::read_symlink("/proc/self/exe", ec);
+            exe = perlin::paths::ExePath();
         if (ec || exe.empty())
             return;
         std::filesystem::path data;
