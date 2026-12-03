@@ -244,13 +244,12 @@ namespace perlin::handlers {
             out->geometryName = patchGeometry.empty() ? "geometry.humanoid.custom" : patchGeometry;
         }
         if (!s.persona) {
-            if (out->skinWidth == 64 && out->skinHeight == 32) {
+            const bool custom = !patchGeometry.empty() && patchGeometry != "geometry.humanoid.custom" &&
+                                patchGeometry != "geometry.humanoid.customSlim";
+            if (!custom && out->skinWidth == 64 && out->skinHeight == 32) {
                 out->skinRgba = UpgradeLegacySkin(out->skinRgba);
                 out->skinHeight = 64;
             }
-            // custom flag is false when the patch is not valid JSON
-            const bool custom = patchParsed && patchGeometry != "geometry.humanoid.custom" &&
-                                patchGeometry != "geometry.humanoid.customSlim";
             ValidateSkinAlpha(out->skinRgba, out->skinWidth, out->skinHeight, custom);
         }
         return out;

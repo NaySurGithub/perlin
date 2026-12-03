@@ -85,6 +85,74 @@ namespace {
         session.SetSentTap({});
     }
 
+    void SkinConversion() {
+        using namespace perlin;
+        proto::Skin skin{};
+        skin.skinData.width = 64;
+        skin.skinData.height = 32;
+        skin.skinData.data.resize(64 * 32 * 4);
+        for (int y = 0; y < 32; ++y)
+            for (int x = 0; x < 64; ++x) {
+                const size_t i = (y * 64 + x) * 4;
+                skin.skinData.data[i] = static_cast<uint8_t>(x);
+                skin.skinData.data[i + 1] = static_cast<uint8_t>(y);
+                skin.skinData.data[i + 3] = 255;
+            }
+        skin.skinResourcePack = R"({"geometry":{"default":"geometry.test.short"}})";
+        skin.geometryData = R"({"format_version":"1.12.0","minecraft:geometry":[{"description":)"
+                            R"({"identifier":"geometry.test.short","texture_width":64,"texture_height":32},)"
+                            R"("bones":[{"name":"head","pivot":[0,0,0],)"
+                            R"("cubes":[{"origin":[0,0,0],"size":[8,8,8],"uv":[0,0]}]}]}]})";
+        auto converted = handlers::ConvertSkin(skin);
+        Check(converted->skinWidth == 64 && converted->skinHeight == 32 &&
+                  converted->skinRgba == skin.skinData.data &&
+                  converted->geometryJson == skin.geometryData && converted->geometryName == "geometry.test.short",
+              "custom 64x32 skins preserve the atlas and its geometry UV dimensions");
+
+        skin.geometryData.clear();
+        const char* classicPatches[] = {
+            "", "{", "{}", R"({"geometry":{}})", R"({"geometry":{"default":""}})",
+            R"({"geometry":{"default":null}})", R"({"geometry":{"default":42}})",
+            R"({"geometry":{"default":"geometry.humanoid.custom"}})",
+            R"({"geometry":{"default":"geometry.humanoid.customSlim"}})",
+        };
+        for (const char* patch : classicPatches) {
+            skin.skinResourcePack = patch;
+            converted = handlers::ConvertSkin(skin);
+            Check(converted->skinWidth == 64 && converted->skinHeight == 64 &&
+                      converted->skinRgba.size() == 64 * 64 * 4,
+                  "classic 64x32 skins still expand to 64x64");
+            if (converted->skinRgba.size() == 64 * 64 * 4) {
+                const size_t mirrored = (52 * 64 + 23) * 4;
+                Check(converted->skinRgba[mirrored] == 4 && converted->skinRgba[mirrored + 1] == 20,
+                      "classic legacy skins still receive mirrored limb texels");
+            }
+        }
+
+        skin.skinData.height = 64;
+        skin.skinData.data.assign(64 * 64 * 4, 0);
+        constexpr size_t faceAlpha = (8 * 64 + 8) * 4 + 3;
+        constexpr size_t overlayAlpha = (8 * 64 + 40) * 4 + 3;
+        for (const char* patch : classicPatches) {
+            skin.skinResourcePack = patch;
+            converted = handlers::ConvertSkin(skin);
+            Check(converted->skinRgba[faceAlpha] == 255 && converted->skinRgba[overlayAlpha] == 0,
+                  "missing, empty and classic geometry names repair base alpha without filling overlays");
+        }
+        skin.skinResourcePack = R"({"geometry":{"default":"geometry.test.short"}})";
+        converted = handlers::ConvertSkin(skin);
+        Check(converted->skinRgba[faceAlpha] == 0,
+              "a nonempty custom geometry name preserves transparent base-layer texels");
+
+        skin.persona = true;
+        skin.skinResourcePack = "{}";
+        skin.skinData.height = 32;
+        skin.skinData.data.resize(64 * 32 * 4);
+        converted = handlers::ConvertSkin(skin);
+        Check(converted->skinHeight == 32 && converted->skinRgba == skin.skinData.data,
+              "persona skins bypass classic atlas conversion and alpha repair");
+    }
+
     void SubClientRouting() {
         using namespace perlin;
         size_t recorded = 0;
@@ -449,6 +517,7 @@ namespace {
 namespace perlin::selftest {
 int HandlerDispatch() {
     EmbeddedLoginWithoutCachedIdentity();
+    SkinConversion();
     SubClientRouting();
     AbilityLayers();
     PlayerAttributeLifecycle();
