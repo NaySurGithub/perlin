@@ -947,7 +947,7 @@ namespace perlin {
             const auto glideFeet = world.Query(static_cast<int>(std::floor(state.x)),
                                                static_cast<int>(std::floor(static_cast<float>(state.y))),
                                                static_cast<int>(std::floor(state.z)));
-            const auto glideBoots = session.GetInventory().armor[3];
+            const auto glideBoots = session.GetArmorItem(3);
             const bool leatherBoots = !glideBoots.Empty() && (glideBoots.name == "minecraft:leather_boots" ||
                                                               glideBoots.name == "leather_boots");
             const bool climbing = (glideFlags[0] & proto::FlagsMetadataFlags1::Wallclimbing) != 0 ||
@@ -1023,7 +1023,7 @@ namespace perlin {
         in.gravity.overScaffolding = (actorFlags[1] & proto::FlagsMetadataFlags2::OverScaffolding) != 0;
         in.gravity.descendThroughBlock =
             (actorFlags[1] & proto::FlagsMetadataFlags2::FallThroughScaffolding) != 0;
-        const auto boots = session.GetInventory().armor[3];
+        const auto boots = session.GetArmorItem(3);
         in.canStandOnPowderSnow =
             !boots.Empty() && (boots.name == "minecraft:leather_boots" || boots.name == "leather_boots");
         const auto contactBox = physics::BoundingBox(state, wasSneaking);
@@ -1040,8 +1040,8 @@ namespace perlin {
         in.gravity.descendThroughBlock = in.sneak && in.overDescendableBlock;
 
         bool leatherArmor = false;
-        const auto inventory = session.GetInventory();
-        for (const auto& piece : inventory.armor) {
+        const auto armor = session.GetArmor();
+        for (const auto& piece : armor) {
             std::string_view name = piece.name;
             if (name.starts_with("minecraft:"))
                 name.remove_prefix(10);

@@ -440,6 +440,7 @@ namespace perlin {
         changeCounter++;
         clearCounter++;
         chunks.clear();
+        loadedBounds = {};
         lightCache.reset();
         lodOnlyCount = 0;
         dirty.clear();
@@ -516,6 +517,7 @@ namespace perlin {
                 }
                 auto [it, inserted] = chunks.emplace(e.pos, std::move(e.data));
                 (void)inserted;
+                loadedBounds.Include(e.pos.x, e.pos.z);
                 it->second.version = version + 1;
                 it->second.borderVersion = border + 1;
                 it->second.queued = false;
@@ -539,7 +541,9 @@ namespace perlin {
         ingestGeneration.fetch_add(1, std::memory_order_release);
         other.ingestGeneration.fetch_add(1, std::memory_order_release);
         chunks = std::move(other.chunks);
+        loadedBounds = other.loadedBounds;
         other.chunks.clear();
+        other.loadedBounds = {};
         lightCache.reset();
         other.lightCache.reset();
         dirty = std::move(other.dirty);
@@ -640,6 +644,19 @@ namespace perlin {
         Touch(it->first, it->second);
     }
 
+    void Level::CollectOutsideChunks(int cx, int cz, int radius, std::vector<ChunkPos>& out) const {
+        std::lock_guard lock(mutex);
+        if (loadedBounds.Within(cx, cz, radius)) return;
+        // Refresh from actual membership, including columns the caller will
+        // remove afterwards. Until the next scan these bounds may be larger
+        // than needed, but never smaller than the live map.
+        loadedBounds = {};
+        for (const auto& [pos, chunk] : chunks) {
+            loadedBounds.Include(pos.x, pos.z);
+            if (ChunkBounds::Outside(pos.x, pos.z, cx, cz, radius)) out.push_back(pos);
+        }
+    }
+
     bool Level::RemoveChunk(int cx, int cz) { return RemoveChunkIf(cx,cz,0); }
 
     bool Level::RemoveChunkIf(int cx, int cz, uint64_t incarnation) {
@@ -651,6 +668,7 @@ namespace perlin {
         if (found->second.lodOnly)
             lodOnlyCount--;
         chunks.erase(found);
+        if (chunks.empty()) loadedBounds = {};
         dirty.push_back({cx, cz});
         changeCounter++;
         return true;
@@ -722,6 +740,7 @@ namespace perlin {
             return false;
         LogBefore(it->first);
         chunks.erase(it);
+        if (chunks.empty()) loadedBounds = {};
         lodOnlyCount--;
         dirty.push_back({cx, cz});
         changeCounter++;
@@ -735,6 +754,7 @@ namespace perlin {
             LogBefore({cx, cz});
         const auto [it, inserted] = chunks.try_emplace({cx, cz});
         if (inserted) {
+            loadedBounds.Include(cx, cz);
             it->second.lodOnly = lodOnly;
             if (lodOnly)
                 lodOnlyCount++;

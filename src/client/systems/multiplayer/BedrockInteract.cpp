@@ -12,6 +12,7 @@
 #include "world/level/block/BlockPalette.hpp"
 #include "client/systems/blocks/BlockUse.hpp"
 #include "util/Log.hpp"
+#include "util/Env.hpp"
 
 namespace perlin {
     using namespace proto;
@@ -80,14 +81,18 @@ namespace perlin {
                 loaded ? static_cast<uint32_t>(BlockPalette::Instance().RuntimeId(clicked)) : 0;
         }
         haveLoggedInteraction = true;
-        Log("place",
-            "use item on ({},{},{}) face {} clicked id {} held {} x{} block {} use {} dest ({},{},{}) trigger={} afterAuthTick={}", bx,
-            by, bz, face, u.blockRuntimeId, u.heldItem.networkId, static_cast<int>(u.heldItem.count),
-            u.heldItem.blockRuntimeId,
-            (use == 2   ? "place"
-             : use == 1 ? "interact"
-                        : "nothing"),
-            dest[0], dest[1], dest[2], repeat ? "held-repeat" : "press", LastAuthTick());
+        static std::atomic<unsigned> useLogCount{0};
+        if (PERLIN_ENV("PERLIN_BLOCK_DEBUG") || useLogCount.load(std::memory_order_relaxed) < 24) {
+            useLogCount.fetch_add(1, std::memory_order_relaxed);
+            Log("place",
+                "use item on ({},{},{}) face {} clicked id {} held {} x{} block {} use {} dest ({},{},{}) trigger={} afterAuthTick={}", bx,
+                by, bz, face, u.blockRuntimeId, u.heldItem.networkId, static_cast<int>(u.heldItem.count),
+                u.heldItem.blockRuntimeId,
+                (use == 2   ? "place"
+                 : use == 1 ? "interact"
+                            : "nothing"),
+                dest[0], dest[1], dest[2], repeat ? "held-repeat" : "press", LastAuthTick());
+        }
         // A block's own interaction runs before ItemStack::useOn. Cooldown
         // prevents using the held block, but does not prevent opening a chest.
         const bool predictSuccess = use != 0 && !(use == 2 && onCooldown);
@@ -660,7 +665,10 @@ namespace perlin {
             pendingPlace.active = false;
             held = pendingPlace.held;
         }
-        {
+        static std::atomic<unsigned> confirmationLogs{0};
+        if (runtimeId != held || PERLIN_ENV("PERLIN_BLOCK_DEBUG") ||
+            confirmationLogs.load(std::memory_order_relaxed) < 24) {
+            confirmationLogs.fetch_add(1, std::memory_order_relaxed);
             auto& pal = BlockPalette::Instance();
             Log("place", "server put block {} ({}) at ({},{},{}), we placed with block id {} ({}){}",
                 runtimeId, pal.Name(pal.InternRuntime(runtimeId)), x, y, z, held,

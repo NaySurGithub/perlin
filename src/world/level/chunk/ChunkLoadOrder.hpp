@@ -23,10 +23,12 @@ namespace perlin {
                 return;
             generation = currentGeneration;
             columns.clear();
+            bounds = {};
         }
 
         Ticket BeginColumn(int x, int z) {
             auto& column = columns[{x, z}];
+            bounds.Include(x, z);
             column.revision = ++nextRevision;
             column.slots.clear();
             return {generation, column.revision, column.revision, x, 0, z};
@@ -34,6 +36,7 @@ namespace perlin {
 
         Ticket BeginSlot(int x, int y, int z) {
             auto& column = columns[{x, z}];
+            bounds.Include(x, z);
             if (!column.revision)
                 column.revision = ++nextRevision;
             const uint64_t revision = ++nextRevision;
@@ -44,6 +47,16 @@ namespace perlin {
         void ForgetColumn(int x, int z) { columns.erase({x, z}); }
         template<class Pred> void ForgetColumnsIf(Pred&& pred) {
             std::erase_if(columns, [&](const auto& entry) { return pred(entry.first); });
+        }
+        void ForgetOutside(int cx, int cz, int radius) {
+            if (bounds.Within(cx, cz, radius)) return;
+            bounds = {};
+            std::erase_if(columns, [&](const auto& entry) {
+                const auto& p = entry.first;
+                if (ChunkBounds::Outside(p.x, p.z, cx, cz, radius)) return true;
+                bounds.Include(p.x, p.z);
+                return false;
+            });
         }
         uint64_t NextEditRevision() { return ++nextRevision; }
 
@@ -85,5 +98,6 @@ namespace perlin {
         uint64_t generation = 0;
         uint64_t nextRevision = 0;
         std::unordered_map<ChunkPos, Column, ChunkPosHash> columns;
+        ChunkBounds bounds;
     };
 }

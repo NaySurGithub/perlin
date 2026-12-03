@@ -185,34 +185,36 @@ namespace perlin {
                                     : FurnaceUiOptions{};
     }
 
-    BedrockSession::ScoreboardView BedrockSession::Scoreboard() const {
-        ScoreboardView view;
+    std::shared_ptr<const BedrockSession::ScoreboardView> BedrockSession::ScoreboardSnapshot() const {
         std::lock_guard<std::mutex> lk(serverUiMutex);
-        if (sidebarObjective.empty())
+        return scoreboardCache.Get([this] {
+            ScoreboardView view;
+            if (sidebarObjective.empty())
+                return view;
+            const auto obj = objectives.find(sidebarObjective);
+            if (obj == objectives.end())
+                return view;
+            view.visible = true;
+            view.title = obj->second.display;
+            view.descending = obj->second.sortOrder == 1;
+            for (const auto& [key, value] : scoreValues) {
+                if (key.objective != sidebarObjective)
+                    continue;
+                ScoreRow row;
+                row.name = value.name;
+                row.score = value.score;
+                row.order = key.id;
+                view.rows.push_back(std::move(row));
+            }
+            std::ranges::stable_sort(view.rows, [&](const ScoreRow& a, const ScoreRow& b) {
+                if (a.score != b.score)
+                    return view.descending ? a.score > b.score : a.score < b.score;
+                return a.order < b.order;
+            });
+            if (view.rows.size() > 15)
+                view.rows.resize(15);
             return view;
-        const auto obj = objectives.find(sidebarObjective);
-        if (obj == objectives.end())
-            return view;
-        view.visible = true;
-        view.title = obj->second.display;
-        view.descending = obj->second.sortOrder == 1;
-        for (const auto& [key, value] : scoreValues) {
-            if (key.objective != sidebarObjective)
-                continue;
-            ScoreRow row;
-            row.name = value.name;
-            row.score = value.score;
-            row.order = key.id;
-            view.rows.push_back(std::move(row));
-        }
-        std::ranges::stable_sort(view.rows, [&](const ScoreRow& a, const ScoreRow& b) {
-            if (a.score != b.score)
-                return view.descending ? a.score > b.score : a.score < b.score;
-            return a.order < b.order;
         });
-        if (view.rows.size() > 15)
-            view.rows.resize(15);
-        return view;
     }
 
     void BedrockSession::RegisterServerUiHandlers() {
@@ -385,6 +387,7 @@ namespace perlin {
 
         On<SetDisplayObjectivePacket>([this](const SetDisplayObjectivePacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
+            scoreboardCache.Invalidate();
             Objective& o = objectives[p.objectiveName];
             o.name = p.objectiveName;
             o.display = p.displayName;
@@ -395,6 +398,7 @@ namespace perlin {
 
         On<RemoveObjectivePacket>([this](const RemoveObjectivePacket& p) {
             std::lock_guard<std::mutex> lk(serverUiMutex);
+            scoreboardCache.Invalidate();
             objectives.erase(p.objectiveName);
             if (sidebarObjective == p.objectiveName)
                 sidebarObjective.clear();
@@ -413,8 +417,15 @@ namespace perlin {
         });
 
         On<SetScorePacket>([this](const SetScorePacket& p) {
-            const std::vector<TabPlayer> players = PlayerList();
+            // Fake-player sidebar rows (including timers) need no roster
+            // copy. Keep the original lock ordering for real identities.
+            using Type = SetScorePacketEntriesEntryEntryType;
+            const bool needsPlayers = std::ranges::any_of(p.entries, [](const auto& e) {
+                return e.entryType != Type::Remove && e.entryType != Type::FakePlayer;
+            });
+            const std::vector<TabPlayer> players = needsPlayers ? PlayerList() : std::vector<TabPlayer>{};
             std::lock_guard<std::mutex> lk(serverUiMutex);
+            scoreboardCache.Invalidate();
             for (const auto& e : p.entries) {
                 const std::string objective = e.objectiveName ? *e.objectiveName : e.objectiveName2;
                 ScoreKey key{objective, e.scoreboardId};

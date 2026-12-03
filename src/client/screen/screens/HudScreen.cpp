@@ -163,7 +163,8 @@ namespace perlin::screen {
         s.sidebarTitle.clear();
         s.sidebar.clear();
         if (live) {
-            const auto sb = live->Scoreboard();
+            const auto snapshot = live->ScoreboardSnapshot();
+            const auto& sb = *snapshot;
             s.sidebarVisible = sb.visible;
             if (sb.visible) {
                 s.sidebarTitle = sb.title;
@@ -247,7 +248,7 @@ namespace perlin::screen {
     }
 
     void HudScreen::FillHudInventory(ui::HudState& s, BedrockSession& live) {
-        const auto inv = live.GetInventory();
+        const auto inv = live.GetEquipment();
         s.selectedSlot = std::clamp(inv.selected, 0, 8);
         for (int i = 0; i < 9; i++)
             s.hotbar[i] = ToHudItem(inv.hotbar[i]);
@@ -422,7 +423,7 @@ namespace perlin::screen {
             s.chatLines.clear();
             s.chatOpen = false;
         }
-        FillHudSidebar(s, live, preview);
+        if (!live) FillHudSidebar(s, live, preview);
         if (preview) {
             FillPreviewHud(s);
             return;
@@ -501,12 +502,14 @@ namespace perlin::screen {
         hudState.sidebarVisible = false;
         hudState.sidebar.clear();
         if (live) {
-            const auto sb = live->Scoreboard();
+            const auto snapshot = live->ScoreboardSnapshot();
+            const auto& sb = *snapshot;
             hudState.sidebarVisible = sb.visible && !pause.IsOpen() && hud && hud->Overrides("scoreboard");
             hudState.sidebarTitle = sb.title;
             for (const auto& r : sb.rows)
             {
-                if (logged.size() < 512 && logged.insert(r.name).second) {
+                const size_t logLimit = PERLIN_ENV("PERLIN_SCOREBOARD_DEBUG") ? 512 : 16;
+                if (logged.size() < logLimit && logged.insert(r.name).second) {
                     std::string shown;
                     for (unsigned char c : r.name)
                         if (c >= 0x20 && c < 0x7F)
@@ -559,9 +562,9 @@ namespace perlin::screen {
             return false;
         }
         const entity::Entity& self = *dollSelf;
-        const auto inv = live.GetInventory();
+        const auto pieces = live.GetArmor();
         uint64_t armor = 1469598103934665603ull;
-        for (const auto& piece : inv.armor) {
+        for (const auto& piece : pieces) {
             for (const char c : piece.name)
                 armor = (armor ^ static_cast<uint8_t>(c)) * 1099511628211ull;
             armor = (armor ^ static_cast<uint64_t>(piece.aux + 1)) * 1099511628211ull;
@@ -680,7 +683,7 @@ namespace perlin::screen {
         if (inventory.IsOpen() && inventory.horse && live) {
             std::vector<entity::Entity> all;
             live->Entities().Snapshot(all);
-            const int64_t mountRuntime = live->GetInventory().horseEntity;
+            const int64_t mountRuntime = live->InventoryHorseEntity();
             const entity::Entity* found = nullptr;
             for (const entity::Entity& e : all)
                 if (static_cast<int64_t>(e.runtimeId) == mountRuntime ||

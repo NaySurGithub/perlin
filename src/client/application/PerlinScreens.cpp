@@ -66,7 +66,8 @@ namespace perlin {
 
         if (data.bars.size() > 8)
             data.bars.resize(8);
-        const auto sb = live->Scoreboard();
+        const auto snapshot = live->ScoreboardSnapshot();
+        const auto& sb = *snapshot;
         if (sb.visible && !pause.IsOpen() && !(hud.Ready() && hud.Overrides("scoreboard"))) {
             data.scoreboard = true;
             data.scoreboardTitle = sb.title;

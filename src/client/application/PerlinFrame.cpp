@@ -54,6 +54,11 @@ namespace perlin {
         }
         renderReady = true;
         StartSampleProfiler();
+        const char* statsEnv = PERLIN_ENV("PERLIN_FRAME_STATS");
+        Log("diagnostics", "profile={} frame_stats={} profile_views={} vsync={} max_fps={} background_fps={} frame_gen={}",
+            frame::Profiler::Get().Enabled(), statsEnv ? statsEnv : "off",
+            PERLIN_ENV("PERLIN_PROFILE_VIEWS") != nullptr, options.vsync, options.maxFps,
+            options.backgroundFps, options.frameGen);
         levelRenderer = std::make_unique<LevelRenderer>(*renderer, options);
         levelRenderer->OnLibrarySwap([samples = options.bedrockSamplesDir](const BlockLibrary* library) {
             auto& assets = ui::UiAssets::Instance();
@@ -286,7 +291,8 @@ namespace perlin {
                       sorted.size(), window, static_cast<double>(sorted.size()) / window,
                       sum / static_cast<double>(sorted.size()), pct(0.5), pct(0.95), pct(0.99), sorted.back(),
                       (cpuNow - st.cpuStart) / static_cast<double>(sorted.size()));
-        Log("framestats", "{}", line);
+        Log("framestats", "{} | vsync={} max_fps={} background_fps={} frame_gen={} away={}",
+            line, options.vsync, options.maxFps, options.backgroundFps, options.frameGen, loop->frameStatsAway);
         st.frameMs.clear();
         st.windowStart = now;
         st.cpuStart = cpuNow;

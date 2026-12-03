@@ -11,10 +11,12 @@
 #include "network/XboxAuth.hpp"
 #include "network/Transport.hpp"
 #include "util/ThreadPool.hpp"
+#include "util/SnapshotCache.hpp"
 #include "network/PacketCipher.hpp"
 #include "network/PlayerConstants.hpp"
 #include "client/systems/multiplayer/MoveInput.hpp"
 #include "client/systems/multiplayer/InventorySlots.hpp"
+#include "client/systems/multiplayer/InventorySnapshots.hpp"
 #include "client/systems/multiplayer/ItemCooldowns.hpp"
 #include "client/systems/multiplayer/RecipeUnlocks.hpp"
 #include "client/systems/multiplayer/GuiDataState.hpp"
@@ -203,7 +205,8 @@ namespace perlin {
         bool SendFormResponse(uint32_t id, const std::string* data, bool busy);
         bool SendServerSettingsRequest();
         std::vector<BossBar> BossBars() const;
-        ScoreboardView Scoreboard() const;
+        std::shared_ptr<const ScoreboardView> ScoreboardSnapshot() const;
+        ScoreboardView Scoreboard() const { return *ScoreboardSnapshot(); }
         bool TakeToast(ServerToast& out);
         bool TakePickItemNotice(GuiDataState::Notice& out);
         GuiDataState::Flash PickItemFlash() const;
@@ -926,6 +929,22 @@ namespace perlin {
             return trackedPlayerLocations;
         }
         InventoryView GetInventory() const;
+        EquipmentSnapshot<ItemStackInfo> GetEquipment() const {
+            std::lock_guard lock(statusMutex);
+            return CopyEquipment<ItemStackInfo>(inventory);
+        }
+        std::array<ItemStackInfo, 4> GetArmor() const {
+            std::lock_guard lock(statusMutex);
+            return CopyArmor<ItemStackInfo>(inventory);
+        }
+        ItemStackInfo GetArmorItem(unsigned slot) const {
+            std::lock_guard lock(statusMutex);
+            return slot < 4 ? inventory.armor[slot] : ItemStackInfo{};
+        }
+        int64_t InventoryHorseEntity() const {
+            std::lock_guard lock(statusMutex);
+            return inventory.horseEntity;
+        }
         int WaterWalkSpeedEnchant() const;
         int SoulSpeedEnchant() const;
         int SwiftSneakEnchant() const;
@@ -1121,6 +1140,7 @@ namespace perlin {
             int64_t entity = 0;
         };
         std::map<ScoreKey, ScoreValue> scoreValues;
+        SnapshotCache<ScoreboardView> scoreboardCache;
         std::map<int64_t, int64_t> scoreIdentities;
         std::deque<ServerToast> toasts;
         GuiDataState guiData;
@@ -1369,7 +1389,7 @@ namespace perlin {
         std::map<std::tuple<int, int, int, int>, std::chrono::steady_clock::time_point> inflight;
         std::map<std::tuple<int, int, int, int>, int> retries;
         static constexpr int kMaxSubChunkRetries = 3;
-        void ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard);
+        void ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard, bool forgetLoadOrder = true);
         void CompleteRequest(const std::tuple<int, int, int, int>& key, bool retry);
         void DropSlot(const std::tuple<int, int, int, int>& key, std::vector<std::pair<int, int>>& completed);
         void FinishColumns(const std::vector<std::pair<int, int>>& columns);
@@ -1490,7 +1510,7 @@ namespace perlin {
         std::chrono::steady_clock::time_point lastStatLog;
         float startPos[3] = {0, 0, 0};
         bool haveStartPos = false;
-        std::set<std::pair<int, int>> seenColumns;
+        SeenChunkColumns seenColumns;
         uint64_t statResult[8] = {};
         void LogChunkStats();
         int lastBlockPos[3] = {0, 0, 0};

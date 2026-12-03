@@ -646,7 +646,7 @@ namespace perlin::interaction {
                 if (usingItem)
                     BeginHeldItemUse(held, *live);
                 if (sent && (held.name == "minecraft:ender_pearl" || held.name == "minecraft:wind_charge")) {
-                    const auto inventory = live->GetInventory();
+                    const auto inventory = live->GetEquipment();
                     const auto& remaining = offhandUse
                                                 ? inventory.offhand
                                                 : inventory.hotbar[std::clamp(inventory.selected, 0, 8)];

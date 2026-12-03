@@ -8,6 +8,7 @@
 #include <mutex>
 #include <unordered_map>
 #include <vector>
+#include "world/level/chunk/ChunkBounds.hpp"
 
 namespace perlin {
     struct ChunkPos {
@@ -195,6 +196,8 @@ namespace perlin {
         bool HasChunk(int cx, int cz) const;
         uint64_t AreaVersion(int cx, int cz) const;
         bool HasSectionAt(int x, int y, int z) const;
+        // Appends only loaded columns outside the publisher square.
+        void CollectOutsideChunks(int cx, int cz, int radius, std::vector<ChunkPos>& out) const;
         bool RemoveChunk(int cx, int cz);
         bool RemoveChunkIf(int cx, int cz, uint64_t incarnation);
         void SetSubChunk(int cx, int cz, int absSubY, const uint16_t* cells,
@@ -231,6 +234,8 @@ namespace perlin {
         int64_t undoFloor = 0;
         std::atomic<int64_t> currentEpoch{0};
         std::atomic<uint64_t> ingestGeneration{0};
+        // Protected by mutex; only Level mutates chunk membership.
+        mutable ChunkBounds loadedBounds;
 
         void Touch(const ChunkPos& pos, Chunk& chunk) {
             if (!chunk.queued) {

@@ -273,7 +273,8 @@ namespace perlin {
         scope.Register(Op::ScoreboardGet, [this](CallContext&, abi::Reader&, abi::Writer& w) {
             if (!modLive)
                 return Status::Unavailable;
-            const auto board = modLive->Scoreboard();
+            const auto snapshot = modLive->ScoreboardSnapshot();
+            const auto& board = *snapshot;
             abi::ScoreboardInfo info;
             info.visible = board.visible;
             info.title = board.title;

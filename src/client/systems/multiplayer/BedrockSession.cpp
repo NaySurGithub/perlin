@@ -957,16 +957,10 @@ namespace perlin {
         std::lock_guard commitLock(chunkCommitMutex);
         chunkLoadOrder.Synchronize(netLevel.IngestGeneration());
         auto outside = [&](const ChunkPos& p) {
-            const int64_t dx = int64_t(p.x) - centerX, dz = int64_t(p.z) - centerZ;
-            return dx < -int64_t(radius) || dx > radius || dz < -int64_t(radius) || dz > radius;
+            return ChunkBounds::Outside(p.x, p.z, centerX, centerZ, radius);
         };
         std::vector<ChunkPos> loaded;
-        {
-            std::lock_guard<std::mutex> lock(netLevel.mutex);
-            for (const auto& entry : netLevel.chunks)
-                if (outside(entry.first))
-                    loaded.push_back(entry.first);
-        }
+        netLevel.CollectOutsideChunks(centerX, centerZ, radius, loaded);
         for (const ChunkPos& p : loaded) {
             netLevel.RemoveChunk(p.x, p.z);
             blockEntities.RemoveChunk(p.x, p.z);
@@ -976,15 +970,17 @@ namespace perlin {
         // A publisher radius reduction can remove tens of thousands of
         // columns. Sweep each request container once, not once per column.
         std::erase_if(columns, [&](const auto& entry) { return outside(entry.first); });
-        std::erase_if(seenColumns, [&](const auto& pos) { return outside({pos.first, pos.second}); });
-        ForgetColumnRequestsIf(outside);
+        seenColumns.EraseOutside(centerX, centerZ, radius);
+        chunkLoadOrder.ForgetOutside(centerX, centerZ, radius);
+        ForgetColumnRequestsIf(outside, false);
     }
 
     // Caller holds both chunkCommitMutex and reqMutex. Keep load tickets and
     // actual queued requests in sync; erased requestedSlots alone did not stop
     // the nearest queues from sending stale subchunk requests.
-    void BedrockSession::ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard) {
-        chunkLoadOrder.ForgetColumnsIf(discard);
+    void BedrockSession::ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard,
+                                                bool forgetLoadOrder) {
+        if (forgetLoadOrder) chunkLoadOrder.ForgetColumnsIf(discard);
         std::erase_if(chunkChanges, [&](const auto& entry) { return discard(entry.first); });
         const auto inColumn = [&](const std::tuple<int, int, int, int>& key) {
             return discard({std::get<1>(key), std::get<3>(key)});
@@ -3134,6 +3130,11 @@ namespace perlin {
         std::unordered_set<ChunkPos, ChunkPosHash> recoverable;
         {
             std::lock_guard<std::mutex> lk(reqMutex);
+            // Inline (server-supplied) columns are not recoverable LOD work.
+            // When there are none, the full level walk below cannot demote
+            // anything and there are no promotion candidates.
+            if (columns.empty()) return;
+            recoverable.reserve(columns.size());
             for (const auto& entry : columns) {
                 recoverable.insert(entry.first);
                 if (std::max(std::abs(entry.first.x - cx), std::abs(entry.first.z - cz)) <= nearRadius)

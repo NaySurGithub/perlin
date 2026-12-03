@@ -212,8 +212,8 @@ namespace perlin {
             lastBlockPos[2] = p.position.z;
             haveBlockPos = true;
             static int blockLogs = 0;
-            if (blockLogs < 400 || PERLIN_ENV("PERLIN_BLOCK_DEBUG")) {
-                if (blockLogs < 400)
+            if (blockLogs < 24 || PERLIN_ENV("PERLIN_BLOCK_DEBUG")) {
+                if (blockLogs < 24)
                     ++blockLogs;
                 Log("block", "update_block ({},{},{}) layer {} id {} {} afterAuthTick={}", p.position.x,
                     p.position.y, p.position.z, p.layer, static_cast<int32_t>(p.blockRuntimeId),
