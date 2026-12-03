@@ -34,4 +34,7 @@ namespace perlin {
 
     std::vector<uint8_t> UpgradeLegacySkin(const std::vector<uint8_t>& rgba64x32);
 
+    // Bedrock's alpha cleanup for a classic skin before drawing it (see persona::SkinValidator::validateAlpha)
+    void ValidateSkinAlpha(std::vector<uint8_t>& rgba, int width, int height, bool customGeometry);
+
 }

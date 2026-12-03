@@ -51,6 +51,37 @@ struct TestHost : molang::Host {
 
 int main(int argc, char** argv) {
     {
+        attachable::GeometryLibrary library;
+        library.Load(R"({"format_version": "1.8.0",
+            "geometry.humanoid": {"bones": [
+                {"name": "head", "pivot": [0, 24, 0],
+                 "cubes": [{"origin": [-4, 24, -4], "size": [8, 8, 8], "uv": [0, 0]}]},
+                {"name": "hat", "pivot": [0, 24, 0], "neverRender": true,
+                 "cubes": [{"origin": [-4, 24, -4], "size": [8, 8, 8], "uv": [32, 0], "inflate": 0.5}]}]},
+            "geometry.humanoid.custom:geometry.humanoid": {"bones": [
+                {"name": "hat", "parent": "head", "pivot": [0, 24, 0],
+                 "cubes": [{"origin": [-4, 24, -4], "size": [8, 8, 8], "uv": [32, 0], "inflate": 0.5}]}]},
+            "geometry.sheep.sheared": {"bones": [
+                {"name": "body", "pivot": [0, 19, 2],
+                 "cubes": [{"origin": [-4, 13, -5], "size": [8, 16, 6], "uv": [28, 8]}]}]},
+            "geometry.sheep:geometry.sheep.sheared": {"bones": [
+                {"name": "body", "pivot": [0, 19, 2],
+                 "cubes": [{"origin": [-4, 13, -5], "size": [8, 16, 6], "uv": [28, 8], "inflate": 1.75}]}]}
+        })");
+        const attachable::Geometry* custom = library.Find("geometry.humanoid.custom");
+        CHECK(custom != nullptr);
+        if (custom)
+            for (const attachable::Bone& b : custom->bones)
+                if (b.name == "hat")
+                    CHECK(!b.neverRender && b.cubes.size() == 1);
+        const attachable::Geometry* sheep = library.Find("geometry.sheep");
+        CHECK(sheep != nullptr);
+        if (sheep)
+            for (const attachable::Bone& b : sheep->bones)
+                if (b.name == "body")
+                    CHECK(b.cubes.size() == 2);
+    }
+    {
         const glm::vec4 wrist(0, -10, 0, 1);
         const auto left = perlin::attachable::EulerZYX({-90, 28.65f, 0}) * wrist;
         const auto right = perlin::attachable::EulerZYX({-90, -5.73f, 0}) * wrist;

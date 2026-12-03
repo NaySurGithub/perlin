@@ -132,25 +132,34 @@ namespace perlin::worldview {
             handFrame.viewEffect = handViewEffect;
             handFrame.skins3d = options.skins3d;
             handFrame.hurt = damage.HurtFraction(partial);
-            const LoadedSkin* handSkin = session ? &session->Skin() : nullptr;
-            if (session && replayCtl.Playing()) {
-                for (const auto& tp : session->PlayerList()) {
-                    if (!tp.skin || tp.skin->skinRgba.empty() || tp.name != replayCtl.Meta().playerName)
-                        continue;
-                    if (replayHandSerial != tp.skin->serial) {
-                        replayHandSerial = tp.skin->serial;
-                        replayHandSkin = LoadedSkin{};
-                        replayHandSkin.skinWidth = tp.skin->skinWidth;
-                        replayHandSkin.skinHeight = tp.skin->skinHeight;
-                        replayHandSkin.skinRgba = tp.skin->skinRgba;
-                        replayHandSkin.slimArms = tp.skin->slim;
-                        replayHandSkin.skinId = "replay-" + std::to_string(tp.skin->serial);
-                    }
-                    handSkin = &replayHandSkin;
-                    break;
+            const LoadedSkin* handSkin = nullptr;
+            if (session) {
+                const LoadedSkin& live = session->Skin();
+                if (liveHandSkin.skinId != live.skinId || liveHandSkin.slimArms != live.slimArms) {
+                    liveHandSkin = live;
+                    ValidateSkinAlpha(liveHandSkin.skinRgba, liveHandSkin.skinWidth, liveHandSkin.skinHeight,
+                                      false);
                 }
-            }
-            if (session && handSkin) {
+                handSkin = &liveHandSkin;
+
+                if (replayCtl.Playing()) {
+                    for (const auto& tp : session->PlayerList()) {
+                        if (!tp.skin || tp.skin->skinRgba.empty() || tp.name != replayCtl.Meta().playerName)
+                            continue;
+                        if (replayHandSerial != tp.skin->serial) {
+                            replayHandSerial = tp.skin->serial;
+                            replayHandSkin = LoadedSkin{};
+                            replayHandSkin.skinWidth = tp.skin->skinWidth;
+                            replayHandSkin.skinHeight = tp.skin->skinHeight;
+                            replayHandSkin.skinRgba = tp.skin->skinRgba;
+                            replayHandSkin.slimArms = tp.skin->slim;
+                            replayHandSkin.skinId = "replay-" + std::to_string(tp.skin->serial);
+                        }
+                        handSkin = &replayHandSkin;
+                        break;
+                    }
+                }
+
                 handFrame.skin = handSkin;
                 handFrame.skinSerial =
                     std::hash<std::string>{}(handSkin->skinId) * 2 + (handSkin->slimArms ? 1 : 0);
