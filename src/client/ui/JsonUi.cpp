@@ -312,9 +312,16 @@ namespace perlin::ui {
                         globals[name] = member.second;
                     }
             }
-            ApplyFormatColors(globals);
+            if (!deferFormatColors) ApplyFormatColors(globals);
         }
         return globals;
+    }
+
+    void UiLibrary::PublishFormatColors() {
+        // GlobalVariables has already been prepared on the worker.
+        if (!globalsLoaded) GlobalVariables();
+        deferFormatColors = false;
+        ApplyFormatColors(globals);
     }
 
     void UiLibrary::LoadNamespace(const std::string& nsName, Namespace& ns) {

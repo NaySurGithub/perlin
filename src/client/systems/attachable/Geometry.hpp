@@ -5,10 +5,12 @@
 
 #include <glm/glm.hpp>
 
+#include <array>
 #include <functional>
 #include <string>
 #include <unordered_map>
 #include <map>
+#include <span>
 #include <vector>
 
 namespace perlin::attachable {
@@ -101,6 +103,15 @@ namespace perlin::attachable {
     };
     void BuildSkin(const Geometry& geometry, bool mirrorTextures, std::vector<SkinVertex>& out,
                    std::vector<SkinBox>& boxes);
+    struct BoneMatrixMemo {
+        struct Entry { std::array<float, 15> key{}; glm::mat4 local{1.0f}; bool valid = false; };
+        std::vector<Entry> entries;
+    };
+    void ComputeBoneMatrices(const Geometry& geometry, const Pose& pose, const glm::mat4* rootParent,
+                             const BoneWorlds* attach, std::vector<glm::mat4>& out, BoneMatrixMemo* memo = nullptr);
+    size_t MaskSkinBones(const Geometry& geometry, const BoneFilter& visible, std::span<glm::mat4> matrices);
+    bool BoneWorldFromMatrices(const Geometry& geometry, std::span<const glm::mat4> matrices,
+                               const std::string& name, glm::mat4& world, glm::vec3& pivot);
     size_t SkinBones(const Geometry& geometry, const Pose& pose, const BoneFilter& visible,
                      const glm::mat4* rootParent, const BoneWorlds* attach, std::vector<glm::mat4>& out);
 

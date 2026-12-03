@@ -217,6 +217,12 @@ namespace perlin {
         audioDirector.Update(f.live, detail::SecondsSince(loop->startedAt, f.frameStart), f.dt);
         frameParams.PrepareView(f);
         frameParams.BuildFrameParams(f);
+        {
+            frame::ProfileScope p(frame::Profiler::Prep);
+            // Publish new CPU asset snapshots before any frame draw can retain
+            // geometry or GPU cache handles from the previous snapshot.
+            entityRenderer.PrepareAssets();
+        }
         levelPass.RenderLevel(f);
         levelPass.HandleLiveScreenshot(f);
         entityPass.RenderEntities(f);
@@ -258,8 +264,12 @@ namespace perlin {
             std::vector<double> frameMs;
             std::chrono::steady_clock::time_point last{}, windowStart{};
             double cpuStart = 0;
+            uint64_t parallelPasses = 0, parallelCommands = 0;
         };
         static Stats st;
+        const auto work = renderer->LastGpuWork();
+        st.parallelPasses += work.parallelDrawPasses;
+        st.parallelCommands += work.parallelDrawCommands;
         const auto threadCpuMs = performance::CurrentThreadCpuMilliseconds;
         const auto now = std::chrono::steady_clock::now();
         if (st.last.time_since_epoch().count() != 0)
@@ -290,6 +300,8 @@ namespace perlin {
                       (cpuNow - st.cpuStart) / static_cast<double>(sorted.size()));
         Log("framestats", "{} | vsync={} max_fps={} background_fps={} frame_gen={} away={}",
             line, options.vsync, options.maxFps, options.backgroundFps, options.frameGen, loop->frameStatsAway);
+        Log("framestats", "dx12_parallel_passes={} recorded_commands={}", st.parallelPasses, st.parallelCommands);
+        st.parallelPasses = st.parallelCommands = 0;
         st.frameMs.clear();
         st.windowStart = now;
         st.cpuStart = cpuNow;

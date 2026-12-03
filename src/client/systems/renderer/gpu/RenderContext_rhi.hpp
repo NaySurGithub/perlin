@@ -586,6 +586,8 @@ namespace perlin {
         void RecordStageDraws(conduit::command_list& list, const Stage& stage);
         bool RecordParallelStages(std::span<const Stage> passes, conduit::command_list*& list,
                                   std::vector<conduit::command_list*>& ordered);
+        bool RecordParallelDraws(const Stage& stage, conduit::command_list*& list,
+                                 std::vector<conduit::command_list*>& ordered);
         static conduit::rendering_desc StageDesc(const Stage& stage);
         void FuseStages(std::vector<Stage>& passes);
         std::vector<conduit::texture_handle> postTextures;
@@ -686,7 +688,7 @@ namespace perlin {
         void ExecuteFrame();
         void PresentClearImage(conduit::command_list& list, const conduit::swapchain::image& image);
         void InvalidatePresentedHistory();
-        void Replay(conduit::command_list& list, const std::vector<DrawCall>& draws);
+        void Replay(conduit::command_list& list, std::span<const DrawCall> draws);
         void FinishReadbacks();
         void ResolveCapture(conduit::command_list& list, const Target& target);
         static void SaveBmp(const std::string& path, uint32_t w, uint32_t h, uint32_t pitch,
@@ -717,6 +719,8 @@ namespace perlin {
         bool fixedCullFrame = false;
         gpu::GpuFeatures features;
         GpuWork lastGpuWork{};
+        uint32_t parallelDrawPasses = 0;
+        uint64_t parallelDrawCommands = 0;
         std::vector<gpu::GpuTerrain::Draw> terrainDraws;
         gpu::PipelineKey KeyFor(const ViewData& view, const DrawState& state) const;
 

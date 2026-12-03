@@ -196,6 +196,26 @@ int main() {
            "directory load with fancy define");
     Expect(!fromDisk.Find("ST_Standard"), "gameface skipped");
     Expect(fromDisk.Find("clouds") != nullptr, "builtins fill gaps");
+    {
+        perlin::entity::MaterialLibrary library;
+        library.Load(dir.string());
+        using Blend = perlin::entity::MaterialInfo::Blend;
+        Expect(library.Find("perlin_test_material").blend == Blend::AlphaTest,
+               "cache stores unknown material fallback");
+        fs::create_directories(dir / "overlay" / "materials");
+        {
+            std::ofstream f(dir / "overlay" / "materials" / "entity.material");
+            f << R"MAT({"materials":{"perlin_test_material:entity_alphatest":{"+states":["Blending"],"blendSrc":"SourceAlpha","blendDst":"One"}}})MAT";
+        }
+        library.AddDirectory((dir / "overlay").string());
+        Expect(library.Find("perlin_test_material").blend == Blend::Additive,
+               "pack override invalidates material cache");
+        Expect(library.Find("perlin_test_material").blend == Blend::Additive,
+               "repeated material lookup preserves blend");
+        library.Load(dir.string());
+        Expect(library.Find("perlin_test_material").blend == Blend::AlphaTest,
+               "material reload invalidates cache");
+    }
     fs::remove_all(dir);
 
     const entity::MaterialInfo info = entity::InfoFromDef(*add);

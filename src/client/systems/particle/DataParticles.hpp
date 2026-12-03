@@ -117,6 +117,7 @@ namespace perlin::particle {
             bool hasGradient = false;
             bool lit = true;
             bool valid = false;
+            bool constantMotion = false, constantAppearance = false;
         };
 
         struct Emitter {
@@ -160,5 +161,6 @@ namespace perlin::particle {
         std::vector<Live> emitters;
         std::vector<Particle> particles;
         uint64_t nextEmitter = 1;
+        std::vector<size_t> ownerRemap;
     };
 }

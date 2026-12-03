@@ -39,10 +39,8 @@ namespace perlin::gpu {
         float overlay[4];
         float glint[4];
         float material[4];
-        float bounds[4];
-        float pad[4];
     };
-    static_assert(sizeof(UiInstance) == 160, "UiInstance must stay a multiple of 16 bytes");
+    static_assert(sizeof(UiInstance) == 128, "Eight vec4 vertex attributes");
     const VertexLayoutInfo& LayoutInfo(VertexLayout layout);
 
     struct PipelineKey {
@@ -377,8 +375,10 @@ namespace perlin::gpu {
 
         std::unordered_map<PipelineKey, conduit::pipeline_handle, PipelineKeyHash> pipelines;
         std::unordered_map<TextureSet, conduit::bind_group_handle, TextureSetHash> textureGroups;
-        TextureSet lastTextureSet;
-        conduit::bind_group_handle lastTextureGroup;
+        struct RecentTextureGroup { TextureSet set; conduit::bind_group_handle group; };
+        std::array<RecentTextureGroup, 4> recentTextureGroups{};
+        size_t nextTextureGroup = 0;
+        std::vector<conduit::bind_group_entry> textureEntryScratch;
         std::vector<conduit::bind_group_handle> retiredGroups;
 
         std::vector<std::vector<RingChunk>> rings;

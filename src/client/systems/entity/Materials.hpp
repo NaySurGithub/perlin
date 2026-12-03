@@ -4,6 +4,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 
 namespace perlin::entity {
     struct MaterialInfo {
@@ -36,6 +37,7 @@ namespace perlin::entity {
     class MaterialLibrary {
     public:
         void Load(const std::string& root);
+        void LoadDetached(const std::string& root, material::Mode mode);
         void AddDirectory(const std::string& dir);
         MaterialInfo Find(const std::string& name) const;
         const material::Def* Def(const std::string& name) const { return db.Find(name); }
@@ -44,5 +46,7 @@ namespace perlin::entity {
 
     private:
         material::Db db;
+        // Derived immutable material state is consumed on the render thread.
+        mutable std::unordered_map<std::string, MaterialInfo> resolvedInfo;
     };
 }

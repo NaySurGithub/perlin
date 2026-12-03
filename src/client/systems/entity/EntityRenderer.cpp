@@ -193,6 +193,9 @@ namespace perlin::entity {
         float glideTime = 0, yawSpeed = 0, standAmount = 0, sitAmount = 0, swimAmount = 0, lieAmount = 0,
               swellAmount = 0;
         molang::Scope scope;
+        // Reuse local bone transforms only when every float input matches.
+        // Parent/world transforms and animation expressions still run every frame.
+        attachable::BoneMatrixMemo boneMemo;
         std::vector<std::string> localVariableNames;
         bool initialised = false;
         struct AnimStamp {
@@ -371,6 +374,12 @@ namespace perlin::entity {
                     renderer->UiDestroySkin(skin->gpu);
             map.clear();
         }
+    }
+
+    void EntityRenderer::PrepareAssets() {
+        const auto before = assets.Revision();
+        assetsReady = assets.ConfigureAsync(ui::UiAssets::Instance().VanillaRoot());
+        if (assets.Revision() != before) ClearCaches();
     }
 
     void EntityRenderer::ClearCaches() {
@@ -1129,9 +1138,7 @@ namespace perlin::entity {
             const RenderControllerDef* rc = assets.RenderController(rcRef.id);
             if (!rc || !rc->geometry)
                 continue;
-            v.scope.arrays.clear();
-            for (const auto& [name, values] : rc->arrays)
-                v.scope.arrays[name] = values;
+            v.scope.UseArrays(rc->arrays);
             const Value g = rc->geometry->Eval(v.scope);
             const auto id = def->geometries.find(AfterDot(g.isString ? g.s : "geometry.default"));
             if (id != def->geometries.end())
@@ -1319,9 +1326,7 @@ namespace perlin::entity {
             if (!rc) {
                 return;
             }
-            v.scope.arrays.clear();
-            for (const auto& [name, values] : rc->arrays)
-                v.scope.arrays[name] = values;
+            v.scope.UseArrays(rc->arrays);
             std::string geometryRef = "geometry.default", textureRef = "texture.default";
             if (rc->geometry) {
                 const Value g = rc->geometry->Eval(v.scope);
@@ -1392,22 +1397,26 @@ namespace perlin::entity {
                     layerPose = &fittedPose;
                 }
             }
+            // All attachment anchors and render material groups share the same
+            // unmasked transforms. Hidden bones still influence their children.
+            std::vector<glm::mat4> layerWorlds;
+            attachable::ComputeBoneMatrices(*geometry, *layerPose, nullptr, nullptr, layerWorlds, &v.boneMemo);
             if (!allowCapeOnly && !v.hasArmR && !v.hasArmL) {
                 const glm::mat4 toJava = glm::scale(glm::mat4(1.0f), glm::vec3(16.0f, -16.0f, 16.0f));
                 glm::mat4 w;
                 glm::vec3 pv;
-                if (attachable::BoneWorld(*geometry, *layerPose, "rightarm", w, pv)) {
+                if (attachable::BoneWorldFromMatrices(*geometry, layerWorlds, "rightarm", w, pv)) {
                     v.armR = w * glm::translate(glm::mat4(1.0f), pv) * toJava;
                     v.hasArmR = true;
                 }
-                if (attachable::BoneWorld(*geometry, *layerPose, "leftarm", w, pv)) {
+                if (attachable::BoneWorldFromMatrices(*geometry, layerWorlds, "leftarm", w, pv)) {
                     v.armL = w * glm::translate(glm::mat4(1.0f), pv) * toJava;
                     v.hasArmL = true;
                 }
                 if (e.isPlayer && e.skin && e.skin->slim && ClassicAnimations()) {
                     glm::mat4 parentWorld;
                     glm::vec3 parentPivot;
-                    if (attachable::BoneWorld(*geometry, *layerPose, "body", parentWorld, parentPivot)) {
+                    if (attachable::BoneWorldFromMatrices(*geometry, layerWorlds, "body", parentWorld, parentPivot)) {
                         const glm::mat4 toParent = glm::inverse(parentWorld);
                         if (v.hasArmR)
                             v.armR = parentWorld * glm::translate(glm::mat4(1.0f), glm::vec3(1.0f, 0.0f, 0.0f)) *
@@ -1417,10 +1426,10 @@ namespace perlin::entity {
                                      toParent * v.armL;
                     }
                 }
-                v.hasItemR = attachable::BoneWorld(*geometry, *layerPose, "rightitem", v.itemR, pv);
+                v.hasItemR = attachable::BoneWorldFromMatrices(*geometry, layerWorlds, "rightitem", v.itemR, pv);
                 if (v.hasItemR)
                     v.itemR = v.itemR * glm::translate(glm::mat4(1.0f), pv);
-                v.hasItemL = attachable::BoneWorld(*geometry, *layerPose, "leftitem", v.itemL, pv);
+                v.hasItemL = attachable::BoneWorldFromMatrices(*geometry, layerWorlds, "leftitem", v.itemL, pv);
                 if (v.hasItemL)
                     v.itemL = v.itemL * glm::translate(glm::mat4(1.0f), pv);
             }
@@ -1517,8 +1526,10 @@ namespace perlin::entity {
                     single ? filter : attachable::BoneFilter([&](const std::string& bone) {
                         return materialOf(bone) == group && (!filter || filter(bone));
                     });
-                std::vector<glm::mat4> bones;
-                if (!attachable::SkinBones(*geometry, *layerPose, groupFilter, nullptr, nullptr, bones))
+                // A single group can take ownership. Multiple groups mask
+                // independent copies, never the shared unmasked skeleton.
+                std::vector<glm::mat4> bones = single ? std::move(layerWorlds) : layerWorlds;
+                if (!attachable::MaskSkinBones(*geometry, groupFilter, bones))
                     continue;
                 std::shared_ptr<SkinCache> skin = SkinFor(*geometry, true);
                 if (skin->vertices.empty())
@@ -1701,7 +1712,7 @@ namespace perlin::entity {
                    type == "minecraft:eye_of_ender_signal" || type == "minecraft:fishing_hook";
         }
 
-        double gEntityProf[3] = {};
+        double gEntityProf[6] = {};
         int gEntityProfFrames = 0;
         bool EntityProfileEnabled() {
             static const bool enabled = diagnostics::Profile().enabled;
@@ -1910,28 +1921,34 @@ namespace perlin::entity {
                     sd.uvOffset[1] = layer.uvOffset[1];
                     sd.shade = layer.material.faceShading;
                     sd.flat = fullbright || packLit;
-                    glm::vec3 lo(0.0f), hi(0.0f);
-                    bool any = false;
-                    for (size_t b = 0; b < skin.boxes.size() && b < layer.bones.size(); b++) {
-                        const attachable::SkinBox& box = skin.boxes[b];
-                        const glm::mat4& m = layer.bones[b];
-                        if (!box.used || m[3][3] == 0.0f)
-                            continue;
-                        for (int c = 0; c < 8; c++) {
-                            const glm::vec3 corner((c & 1) ? box.hi.x : box.lo.x, (c & 2) ? box.hi.y : box.lo.y,
-                                                   (c & 4) ? box.hi.z : box.lo.z);
-                            const glm::vec3 w = glm::vec3(m * glm::vec4(corner, 1.0f));
-                            lo = any ? glm::min(lo, w) : w;
-                            hi = any ? glm::max(hi, w) : w;
-                            any = true;
+                    if (!layer.skinBoundsReady) {
+                        glm::vec3 lo(0.0f), hi(0.0f);
+                        bool any = false;
+                        for (size_t b = 0; b < skin.boxes.size() && b < layer.bones.size(); b++) {
+                            const attachable::SkinBox& box = skin.boxes[b];
+                            const glm::mat4& m = layer.bones[b];
+                            if (!box.used || m[3][3] == 0.0f)
+                                continue;
+                            for (int c = 0; c < 8; c++) {
+                                const glm::vec3 corner((c & 1) ? box.hi.x : box.lo.x, (c & 2) ? box.hi.y : box.lo.y,
+                                                       (c & 4) ? box.hi.z : box.lo.z);
+                                const glm::vec3 w = glm::vec3(m * glm::vec4(corner, 1.0f));
+                                lo = any ? glm::min(lo, w) : w;
+                                hi = any ? glm::max(hi, w) : w;
+                                any = true;
+                            }
                         }
-                    }
-                    if (any) {
-                        const glm::vec3 centre = (lo + hi) * 0.5f;
-                        sd.bounds[0] = centre.x;
-                        sd.bounds[1] = centre.y;
-                        sd.bounds[2] = centre.z;
-                        sd.bounds[3] = glm::length(hi - centre);
+                        if (any) {
+                            const glm::vec3 centre = (lo + hi) * 0.5f;
+                            sd.bounds[0] = centre.x;
+                            sd.bounds[1] = centre.y;
+                            sd.bounds[2] = centre.z;
+                            sd.bounds[3] = glm::length(hi - centre);
+                        }
+                        std::copy_n(sd.bounds, 4, layer.skinBounds.begin());
+                        layer.skinBoundsReady = true;
+                    } else {
+                        std::copy_n(layer.skinBounds.begin(), 4, sd.bounds);
                     }
                     mesh = renderer->UiCreateSkinnedFrameMesh(skin.gpu, sd);
                 } else {
@@ -2100,7 +2117,7 @@ namespace perlin::entity {
         const std::string& root = ui::UiAssets::Instance().VanillaRoot();
         if (root.empty())
             return;
-        if (!assets.ConfigureAsync(root))
+        if (!assetsReady)
             return;
         auto& slot = views[e.runtimeId];
         if (!slot)
@@ -2157,7 +2174,7 @@ namespace perlin::entity {
         const std::string& root = ui::UiAssets::Instance().VanillaRoot();
         if (root.empty())
             return;
-        if (!assets.ConfigureAsync(root))
+        if (!assetsReady)
             return;
         auto& slot = views[e.runtimeId];
         if (!slot)
@@ -2781,7 +2798,7 @@ namespace perlin::entity {
             renderer->UiDestroyMesh(mesh);
         pendingMeshes.clear();
         const std::string& root = ui::UiAssets::Instance().VanillaRoot();
-        if (root.empty() || !assets.ConfigureAsync(root))
+        if (root.empty() || !assetsReady)
             return false;
         drawn = considered = unrenderable = culled = 0;
         if (itemRenderer)
@@ -3063,10 +3080,12 @@ namespace perlin::entity {
     void EntityRenderer::ReportProfile() {
         if (!EntityProfileEnabled() || ++gEntityProfFrames < 120)
             return;
-        Log("profile", "entity avg ms: build={} draw={} tracking+cull+other={}", gEntityProf[0] / gEntityProfFrames,
-            gEntityProf[1] / gEntityProfFrames,
-            std::max(0.0, gEntityProf[2] - gEntityProf[0] - gEntityProf[1]) / gEntityProfFrames);
-        gEntityProf[0] = gEntityProf[1] = gEntityProf[2] = 0;
+        Log("profile", "entity avg ms: build={} draw={} tracking+cull+other={} particle_draw={} nametags={} extras={}",
+            gEntityProf[0] / gEntityProfFrames, gEntityProf[1] / gEntityProfFrames,
+            std::max(0.0, gEntityProf[2] - gEntityProf[0] - gEntityProf[1]) / gEntityProfFrames,
+            gEntityProf[3] / gEntityProfFrames, gEntityProf[4] / gEntityProfFrames,
+            gEntityProf[5] / gEntityProfFrames);
+        std::ranges::fill(gEntityProf, 0.0);
         gEntityProfFrames = 0;
     }
 
@@ -3226,31 +3245,40 @@ namespace perlin::entity {
         for (const Entity& e : entities)
             RenderEntity(e, in);
         shadowOnlyPass = false;
-        ReportProfile();
-        DrawParticles(in);
-        DrawNametags(in);
-        for (auto it = views.begin(); it != views.end();)
-            it = in.time - it->second->lastSeen > 5.0 ? views.erase(it) : std::next(it);
-        if (in.hitboxes)
-            QueueHitboxes(entities, in);
-        if (in.modLines)
-            for (const FrameIn::ModLine& l : *in.modLines)
-                lines.push_back({l.a, l.b, l.colour, l.width});
-        DrawModMeshes(in);
-        DrawAttachedMeshes(entities, in);
-        if (in.chunkBorders)
-            QueueChunkBorders(in);
-        QueueFishingLines(entities, in);
-        QueueLightning(entities, in);
-        DrawCracks(in);
-        outlineLineStart = lines.size();
-        if (in.outline) {
-            if (!in.outlineShape.empty())
-                AddShapeOutline(in.outlineShape, in.outlineColor);
-            else
-                AddBox(in.outlineLo, in.outlineHi, in.outlineColor);
+        {
+            EntityProfileScope profile(3);
+            DrawParticles(in);
         }
-        DrawLines(in);
+        {
+            EntityProfileScope profile(4);
+            DrawNametags(in);
+        }
+        {
+            EntityProfileScope profile(5);
+            for (auto it = views.begin(); it != views.end();)
+                it = in.time - it->second->lastSeen > 5.0 ? views.erase(it) : std::next(it);
+            if (in.hitboxes)
+                QueueHitboxes(entities, in);
+            if (in.modLines)
+                for (const FrameIn::ModLine& l : *in.modLines)
+                    lines.push_back({l.a, l.b, l.colour, l.width});
+            DrawModMeshes(in);
+            DrawAttachedMeshes(entities, in);
+            if (in.chunkBorders)
+                QueueChunkBorders(in);
+            QueueFishingLines(entities, in);
+            QueueLightning(entities, in);
+            DrawCracks(in);
+            outlineLineStart = lines.size();
+            if (in.outline) {
+                if (!in.outlineShape.empty())
+                    AddShapeOutline(in.outlineShape, in.outlineColor);
+                else
+                    AddBox(in.outlineLo, in.outlineHi, in.outlineColor);
+            }
+            DrawLines(in);
+        }
+        ReportProfile();
     }
 
     void EntityRenderer::AddBox(const glm::dvec3& lo, const glm::dvec3& hi, uint32_t colour, float width) {

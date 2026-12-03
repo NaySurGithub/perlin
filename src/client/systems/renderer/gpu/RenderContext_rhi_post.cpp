@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/DrawPartition.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 #include "client/systems/renderer/gpu/PostEffects.hpp"
 #include "client/systems/renderer/gpu/MenuBlurKernel.hpp"
@@ -1370,12 +1371,91 @@ namespace perlin {
         list.end_rendering();
     }
 
+    bool RenderContext_rhi::RecordParallelDraws(const Stage& stage, conduit::command_list*& list,
+                                                std::vector<conduit::command_list*>& ordered) {
+        // DX12 tracks legacy texture states in the device. Do not let worker
+        // lists record barriers or resolves; only immutable draw work belongs
+        // here. Multiple lists form one ordered graphics submission.
+        if (gpu.Api() != conduit::api::d3d12 || !gpu.Settings().parallelSceneRecording ||
+            stage.kind != Stage::Kind::Pass || diagnostics::Profile().views ||
+            PackRunning() || javaActive || packActive || CountedIndirect() ||
+            gpu.Dev().stats().pipelines_pending || stage.views.empty() || PERLIN_ENV("PERLIN_SKIP_PIPE")) return false;
+        // Avoid all HUD hooks and per-draw scissor transitions, whose state
+        // across range boundaries would require additional replay metadata.
+        if (std::ranges::any_of(stage.views, [&](View v) {
+            return v == View::Hand || v == View::Gui ||
+                   std::ranges::any_of(views[static_cast<size_t>(v)].draws,
+                                      [](const DrawCall& d) { return d.scissor; });
+        })) return false;
+        size_t total = 0;
+        for (View v : stage.views) total += views[static_cast<size_t>(v)].draws.size();
+        std::array<gpu::DrawRange, 4> ranges{};
+        const size_t count = gpu::PartitionDraws(total, ranges);
+        if (!count) return false;
+        const auto rd = StageDesc(stage);
+        for (uint32_t i = 0; i < rd.color_count; ++i)
+            if (rd.colors[i].resolve) return false;
+        auto* continuation = gpu.Dev().acquire_command_list(conduit::queue_type::graphics);
+        if (!continuation) return false;
+        struct Task {
+            RenderContext_rhi* self;
+            const Stage* stage;
+            conduit::rendering_desc pass;
+            gpu::DrawRange range;
+        };
+        const auto record = [](conduit::command_list& cmd, void* ptr) noexcept {
+            const auto& t = *static_cast<const Task*>(ptr);
+            cmd.begin_rendering(t.pass);
+            size_t base = 0;
+            for (View v : t.stage->views) {
+                const auto& vd = t.self->views[static_cast<size_t>(v)];
+                const size_t end = base + vd.draws.size();
+                const size_t lo = std::max(base, t.range.first), hi = std::min(end, t.range.end);
+                if (lo < hi) {
+                    cmd.set_viewport({static_cast<float>(vd.x), static_cast<float>(vd.y),
+                                      static_cast<float>(vd.w), static_cast<float>(vd.h), 0.0f, 1.0f});
+                    cmd.set_scissor({static_cast<int32_t>(vd.x), static_cast<int32_t>(vd.y), vd.w, vd.h});
+                    t.self->Replay(cmd, std::span<const DrawCall>(vd.draws).subspan(lo - base, hi - lo));
+                }
+                base = end;
+            }
+            cmd.end_rendering();
+        };
+        std::array<Task, 4> tasks{};
+        std::array<conduit::recording_job, 4> jobs{};
+        for (size_t i = 0; i < count; ++i) {
+            tasks[i] = {this, &stage, rd, ranges[i]};
+            auto& pass = tasks[i].pass;
+            // Clear exactly once. Intermediate lists preserve every attachment.
+            for (uint32_t c = 0; c < pass.color_count; ++c) {
+                if (i) pass.colors[c].load = conduit::load_op::load;
+                if (i + 1 < count) pass.colors[c].store = conduit::store_op::store;
+            }
+            if (i) pass.depth.load = conduit::load_op::load;
+            if (i + 1 < count) pass.depth.store = conduit::store_op::store;
+            jobs[i] = {record, &tasks[i]};
+        }
+        const auto lists = gpu.RecordGraphicsJobs(std::span(jobs).first(count));
+        // No shared texture state was changed by workers, so an allocation
+        // failure simply uses the original serial pass, including its clear.
+        if (lists.size() != count || std::ranges::any_of(lists, [](auto* p) { return !p; })) return false;
+        static thread_local std::vector<gpu::Gpu::TextureTransition> transitions;
+        CollectStageTransitions(stage, transitions);
+        gpu.TransitionBatch(*list, transitions);
+        ordered.push_back(list);
+        ordered.insert(ordered.end(), lists.begin(), lists.end());
+        list = continuation;
+        ++parallelDrawPasses;
+        parallelDrawCommands += total;
+        return true;
+    }
+
     bool RenderContext_rhi::RecordParallelStages(std::span<const Stage> passes, conduit::command_list*& list,
                                                  std::vector<conduit::command_list*>& ordered) {
         // Keep the graphics queue order unchanged. Only CPU recording is
         // concurrent. Never record mod hooks, occlusion, capture or shader-pack
         // callbacks on workers, and never let workers allocate uniform slices.
-        if (!gpu.Settings().parallelSceneRecording || passes.size() < 2 || passes.size() > 16 ||
+        if (gpu.Api() != conduit::api::vulkan || !gpu.Settings().parallelSceneRecording || passes.size() < 2 || passes.size() > 16 ||
             diagnostics::Profile().views || PackRunning() ||
             CountedIndirect() || gpu.Dev().stats().pipelines_pending) return false;
         struct PlannedPass {

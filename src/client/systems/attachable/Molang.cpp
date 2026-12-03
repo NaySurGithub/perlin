@@ -42,6 +42,7 @@ namespace perlin::molang {
             VOther
         };
         mutable int8_t varKind = VUnset;
+        int8_t particleSlot = -1;
         mutable int8_t cacheable = -1;
         bool isMath = false;
         enum MathOp : uint8_t { Unknown, M_sin, M_cos, M_asin, M_acos, M_atan, M_atan2, M_abs, M_sqrt, M_exp, M_ln, M_pow, M_floor, M_ceil, M_round, M_trunc, M_min, M_max, M_mod, M_clamp, M_lerp, M_lerprotate, M_min_angle, M_pi, M_random, M_random_integer, M_die_roll, M_die_roll_integer, M_sign, M_copy_sign, M_inverse_lerp, M_sinh, M_cosh, M_tanh, M_hermite_blend, M_ease } mathOp = Unknown;
@@ -576,6 +577,13 @@ namespace perlin::molang {
             switch (n.kind) {
             case Node::Num:
                 return n.number;
+            case Node::Var:
+                if (n.varKind == Node::VVariable) return s.NumberVariable(n.key, n.particleSlot);
+                if (n.varKind == Node::VTemp) {
+                    const auto it = s.temps.find(n.key);
+                    return it == s.temps.end() ? 0.0 : it->second.n;
+                }
+                return Eval(n, s, ret).n;
             case Node::Binary: {
                 switch (n.op) {
                 case '+':
@@ -627,35 +635,9 @@ namespace perlin::molang {
             case Node::Str:
                 return Value::Str(n.text);
             case Node::Var: {
-                if (n.varKind == Node::VUnset) {
-                    const std::string& id = n.text;
-                    if (id.starts_with("variable.")) {
-                        n.varKind = Node::VVariable;
-                        n.key = id.substr(9);
-                    } else if (id.starts_with("temp.")) {
-                        n.varKind = Node::VTemp;
-                        n.key = id.substr(5);
-                    } else if (id.starts_with("query.")) {
-                        n.varKind = Node::VQuery;
-                        n.key = id.substr(6);
-                    } else if (id.starts_with("context.")) {
-                        n.varKind = Node::VContext;
-                        n.key = id.substr(8);
-                    } else if (id == "this"sv)
-                        n.varKind = Node::VThis;
-                    else if (id == "math.pi"sv)
-                        n.varKind = Node::VPi;
-                    else if (id == "true"sv)
-                        n.varKind = Node::VTrue;
-                    else if (id == "false"sv)
-                        n.varKind = Node::VFalse;
-                    else
-                        n.varKind = Node::VOther;
-                }
                 switch (n.varKind) {
                 case Node::VVariable: {
-                    const auto it = s.variables.find(n.key);
-                    return it != s.variables.end() ? it->second : Value::Num(0);
+                    return s.ReadVariable(n.key, n.particleSlot);
                 }
                 case Node::VTemp: {
                     const auto it = s.temps.find(n.key);
@@ -709,13 +691,13 @@ namespace perlin::molang {
                 return Call(n, s, ret);
             case Node::Index: {
                 const Value i = Eval(*n.kids[0], s, ret);
-                const auto it = s.arrays.find(n.text);
-                if (it == s.arrays.end() || it->second.empty())
+                const auto* values = s.FindArray(n.text);
+                if (!values || values->empty())
                     return Value::Num(0);
-                const long size = static_cast<long>(it->second.size());
+                const long size = static_cast<long>(values->size());
                 long idx = static_cast<long>(std::floor(i.n));
                 idx = std::clamp(idx, 0L, size - 1);
-                return it->second[static_cast<size_t>(idx)];
+                return (*values)[static_cast<size_t>(idx)];
             }
             case Node::Unary: {
                 const Value v = Eval(*n.kids[0], s, ret);
@@ -801,8 +783,38 @@ namespace perlin::molang {
             return Value::Num(0);
         }
 
+        void PrepareVariable(Node& n) {
+            const std::string& id = n.text;
+            if (id.starts_with("variable.")) {
+                n.varKind = Node::VVariable;
+                n.key = id.substr(9);
+            } else if (id.starts_with("temp.")) {
+                n.varKind = Node::VTemp;
+                n.key = id.substr(5);
+            } else if (id.starts_with("query.")) {
+                n.varKind = Node::VQuery;
+                n.key = id.substr(6);
+            } else if (id.starts_with("context.")) {
+                n.varKind = Node::VContext;
+                n.key = id.substr(8);
+            } else if (id == "this"sv)
+                n.varKind = Node::VThis;
+            else if (id == "math.pi"sv)
+                n.varKind = Node::VPi;
+            else if (id == "true"sv)
+                n.varKind = Node::VTrue;
+            else if (id == "false"sv)
+                n.varKind = Node::VFalse;
+            else
+                n.varKind = Node::VOther;
+            if (n.varKind == Node::VVariable)
+                for (size_t i = 0; i < ParticleVariableNames.size(); ++i)
+                    if (n.key == ParticleVariableNames[i]) n.particleSlot = static_cast<int8_t>(i);
+        }
+
         void PrepareNode(Node& n) {
-            if (n.kind == Node::Call) {
+            if (n.kind == Node::Var) PrepareVariable(n);
+            else if (n.kind == Node::Call) {
                 n.isMath = n.text.starts_with("math.");
                 if (n.isMath) {
                     n.key = n.text.substr(5);

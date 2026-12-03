@@ -28,6 +28,8 @@ namespace perlin::ui {
         const std::unordered_map<std::string, std::vector<std::pair<std::string, const json::Value*>>>*
         Nested(const std::string& ns);
         const Vars& GlobalVariables();
+        void DeferFormatColors() { deferFormatColors = true; }
+        void PublishFormatColors();
         const std::vector<std::string>& Problems() const { return problems; }
         size_t FileCount() const { return files.size(); }
         size_t NamespaceCount() const { return namespaces.size(); }
@@ -61,6 +63,7 @@ namespace perlin::ui {
         std::deque<json::Value> documents;
         Vars globals;
         bool globalsLoaded = false;
+        bool deferFormatColors = false;
         std::string globalsPath;
         std::vector<std::string> problems;
         std::vector<std::string> watched;

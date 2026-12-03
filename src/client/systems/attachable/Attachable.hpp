@@ -53,7 +53,7 @@ namespace perlin::attachable {
         struct RenderController {
             std::shared_ptr<molang::Expr> geometry;
             std::vector<std::shared_ptr<molang::Expr>> textures;
-            std::map<std::string, std::vector<molang::Value>> arrays;
+            std::shared_ptr<const molang::ArrayTable> arrays;
         };
         struct Entry {
             bool loaded = false, ok = false;

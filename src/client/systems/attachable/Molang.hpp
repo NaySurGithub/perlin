@@ -1,6 +1,9 @@
 #pragma once
+#include <array>
+#include <string_view>
 #include <functional>
 #include <memory>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -41,11 +44,68 @@ namespace perlin::molang {
         }
     };
 
+    using ArrayTable = std::map<std::string, std::vector<Value>, std::less<>>;
+
+    using VariableTable = std::unordered_map<std::string, Value>;
+    inline constexpr std::array<std::string_view, 12> ParticleVariableNames = {
+        "emitter_age", "emitter_lifetime", "emitter_random_1", "emitter_random_2",
+        "emitter_random_3", "emitter_random_4", "particle_age", "particle_lifetime",
+        "particle_random_1", "particle_random_2", "particle_random_3", "particle_random_4"};
+
     struct Scope {
         Host* host = nullptr;
-        std::unordered_map<std::string, Value> variables;
+        VariableTable variables;
+        // Borrowed only during a synchronous particle evaluation. Writes and
+        // curve results remain local and override the fixed slots/base table.
+        const VariableTable* particleBase = nullptr;
+        std::array<double, 12> particleSlots{};
+        void BorrowParticleVariables(const VariableTable& base, const std::array<double, 12>& slots) {
+            variables.clear();
+            particleBase = &base;
+            particleSlots = slots;
+        }
+        Value ReadVariable(const std::string& name, int slot = -1) const {
+            if (!variables.empty()) {
+                const auto it = variables.find(name);
+                if (it != variables.end()) return it->second;
+            }
+            if (particleBase) {
+                if (slot >= 0) return Value::Num(particleSlots[static_cast<size_t>(slot)]);
+                const auto it = particleBase->find(name);
+                if (it != particleBase->end()) return it->second;
+            }
+            return Value::Num(0);
+        }
+        double NumberVariable(const std::string& name, int slot = -1) const {
+            if (!variables.empty()) {
+                const auto it = variables.find(name);
+                if (it != variables.end()) return it->second.n;
+            }
+            if (particleBase) {
+                if (slot >= 0) return particleSlots[static_cast<size_t>(slot)];
+                const auto it = particleBase->find(name);
+                if (it != particleBase->end()) return it->second.n;
+            }
+            return 0;
+        }
         std::unordered_map<std::string, Value> temps;
         std::unordered_map<std::string, std::vector<Value>> arrays;
+        std::shared_ptr<const ArrayTable> sharedArrays;
+        // Render-controller arrays are immutable after parsing. Owning a shared
+        // reference also preserves the previous controller's arrays between
+        // condition evaluations and across resource-pack replacement.
+        void UseArrays(const std::shared_ptr<const ArrayTable>& table) {
+            arrays.clear();
+            sharedArrays = table;
+        }
+        const std::vector<Value>* FindArray(const std::string& name) const {
+            if (sharedArrays) {
+                const auto it = sharedArrays->find(name);
+                return it == sharedArrays->end() ? nullptr : &it->second;
+            }
+            const auto it = arrays.find(name);
+            return it == arrays.end() ? nullptr : &it->second;
+        }
         bool cacheQueries = false;
         std::unordered_map<const void*, Value> queryCache;
         double keyFrameLerpTime = 0;

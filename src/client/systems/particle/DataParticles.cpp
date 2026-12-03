@@ -9,6 +9,7 @@
 #include "util/JsonValue.hpp"
 #include "util/FileIo.hpp"
 #include "util/Strings.hpp"
+#include "util/StableOwnerCompaction.hpp"
 
 namespace perlin::particle {
     namespace fs = std::filesystem;
@@ -343,6 +344,19 @@ namespace perlin::particle {
                 }
             }
         }
+        // Conservative classification: no curves (which may evaluate scripts),
+        // and no variables, queries, assignments or random calls in this phase.
+        const auto constant = [](const ExprPtr& x) { return !x || x->IsConstant(); };
+        const auto allConstant = [&](const auto& expressions) {
+            return std::ranges::all_of(expressions, constant);
+        };
+        d.constantMotion = d.curves.empty() && constant(d.particleExpire) &&
+            allConstant(d.relPos) && allConstant(d.accel) && constant(d.drag) &&
+            constant(d.collideRadius) && constant(d.rotAccel) && constant(d.rotDrag);
+        d.constantAppearance = d.curves.empty() && allConstant(d.size) &&
+            allConstant(d.uv) && allConstant(d.uvSize) && allConstant(d.baseUv) &&
+            allConstant(d.sizeUv) && constant(d.maxFrame) && constant(d.fps) &&
+            constant(d.interpolant) && allConstant(d.color);
         d.valid = true;
         defs[d.identifier] = std::move(d);
     }
@@ -361,17 +375,17 @@ namespace perlin::particle {
     }
 
     void DataParticles::Prepare(molang::Scope& scope, const Emitter& e, const Particle* p) const {
-        scope.variables = e.variables;
-        scope.variables["emitter_age"] = molang::Value::Num(e.age);
-        scope.variables["emitter_lifetime"] = molang::Value::Num(e.lifetime);
-        for (int i = 0; i < 4; i++)
-            scope.variables["emitter_random_" + std::to_string(i + 1)] = molang::Value::Num(e.random[i]);
         if (p) {
-            scope.variables["particle_age"] = molang::Value::Num(p->age);
-            scope.variables["particle_lifetime"] = molang::Value::Num(p->lifetime);
-            for (int i = 0; i < 4; i++)
-                scope.variables["particle_random_" + std::to_string(i + 1)] =
-                    molang::Value::Num(p->random[i]);
+            scope.BorrowParticleVariables(e.variables, {e.age, e.lifetime, e.random[0], e.random[1],
+                e.random[2], e.random[3], p->age, p->lifetime, p->random[0], p->random[1],
+                p->random[2], p->random[3]});
+        } else {
+            scope.particleBase = nullptr;
+            scope.variables = e.variables;
+            scope.variables["emitter_age"] = molang::Value::Num(e.age);
+            scope.variables["emitter_lifetime"] = molang::Value::Num(e.lifetime);
+            static const std::string names[] = {"emitter_random_1", "emitter_random_2", "emitter_random_3", "emitter_random_4"};
+            for (int i = 0; i < 4; i++) scope.variables[names[i]] = molang::Value::Num(e.random[i]);
         }
         for (const Curve& c : e.def->curves) {
             const double range = c.range ? c.range->Number(scope) : 1.0;
@@ -463,6 +477,7 @@ namespace perlin::particle {
         Particle p;
         p.def = &d;
         p.emitterId = live.id;
+        p.emitter = static_cast<size_t>(&live - emitters.data());
         p.origin = e.origin;
         for (float& i : p.random)
             i = static_cast<float>(Rand());
@@ -578,17 +593,16 @@ namespace perlin::particle {
             if (d.lifeKind == 0 && e.age >= e.lifetime)
                 e.done = true;
         }
-        std::unordered_map<uint64_t, Live*> byId;
-        for (Live& l : emitters)
-            byId[l.id] = &l;
         for (size_t i = 0; i < particles.size();) {
             Particle& p = particles[i];
             const Def& d = *p.def;
-            const auto owner = byId.find(p.emitterId);
+            Live* owner = p.emitter < emitters.size() && emitters[p.emitter].id == p.emitterId
+                              ? &emitters[p.emitter] : nullptr;
             bool dead = false;
-            if (owner != byId.end()) {
+            if (owner) {
                 molang::Scope scope;
-                Prepare(scope, owner->second->e, &p);
+                if (!d.constantMotion)
+                    Prepare(scope, owner->e, &p);
                 if (d.particleExpire && d.particleExpire->Number(scope) != 0.0)
                     dead = true;
                 if (d.parametric) {
@@ -630,29 +644,28 @@ namespace perlin::particle {
             if (p.age >= p.lifetime)
                 dead = true;
             if (dead) {
-                if (owner != byId.end())
-                    owner->second->e.alive = std::max(0, owner->second->e.alive - 1);
+                if (owner)
+                    owner->e.alive = std::max(0, owner->e.alive - 1);
                 particles[i] = particles.back();
                 particles.pop_back();
             } else {
                 i++;
             }
         }
-        std::erase_if(emitters, [](const Live& l) { return l.e.done && l.e.alive <= 0; });
+        CompactParticleOwners(emitters, particles, ownerRemap,
+                              [](const Live& l) { return l.e.done && l.e.alive <= 0; });
     }
 
     void DataParticles::Collect(const CameraView& cam, const DataWorld& world,
                                 std::vector<CustomQuad>& out) const {
-        std::unordered_map<uint64_t, const Live*> byId;
-        for (const Live& l : emitters)
-            byId[l.id] = &l;
+        out.reserve(out.size() + particles.size());
         molang::Scope scope;
         for (const Particle& p : particles) {
-            const auto owner = byId.find(p.emitterId);
-            if (owner == byId.end())
+            if (p.emitter >= emitters.size() || emitters[p.emitter].id != p.emitterId)
                 continue;
             const Def& d = *p.def;
-            Prepare(scope, owner->second->e, &p);
+            if (!d.constantAppearance)
+                Prepare(scope, emitters[p.emitter].e, &p);
             CustomQuad q;
             q.centre = p.pos;
             q.texture = d.texture;

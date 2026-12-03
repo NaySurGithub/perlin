@@ -143,14 +143,17 @@ namespace perlin::entity {
                     for (const Json& e : t->array)
                         if (e.IsString())
                             rc.textures.push_back(Expr::Parse(e.string));
-                if (const Json* arrays = def.Find("arrays"); arrays && arrays->IsObject())
+                if (const Json* arrays = def.Find("arrays"); arrays && arrays->IsObject()) {
+                    auto table = std::make_shared<molang::ArrayTable>();
                     for (const auto& [kind, group] : arrays->object)
                         if (group.IsObject())
                             for (const auto& [name, values] : group.object)
                                 if (values.IsArray())
                                     for (const Json& v : values.array)
-                                        rc.arrays[str::Lower(name)].push_back(
+                                        (*table)[str::Lower(name)].push_back(
                                             Value::Str(str::Lower(v.StringOr(""))));
+                    rc.arrays = std::move(table);
+                }
                 if (const Json* parts = def.Find("part_visibility"); parts && parts->IsArray())
                     for (const Json& entry : parts->array)
                         if (entry.IsObject())
@@ -225,51 +228,88 @@ namespace perlin::entity {
         if (root.empty())
             return;
         materialLibrary.Load(root);
+        loadedMode = material::Registry::Instance().ModeValue();
         LoadAll();
         loaded = true;
+        ++revision;
         SyncOverlays();
     }
 
     bool EntityAssets::ConfigureAsync(const std::string& newRoot) {
-        if (loaded && root == newRoot) {
-            SyncOverlays();
+        if (newRoot.empty()) return false;
+        auto& packs = ServerPacks::Instance();
+        const uint32_t generation = packs.Generation();
+        const auto mode = material::Registry::Instance().ModeValue();
+        if (loaded && root == newRoot && overlayGeneration == generation && loadedMode == mode) {
+            if (stagedJob.valid() && stagedJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+                try { stagedJob.get(); } catch (const std::exception& e) { Log("entity", "discarded asset job: {}", e.what()); }
+            }
+            // Drop the retired snapshot after publication, outside asset consumers.
+            // Keep at most one retired snapshot, and reuse the worker for cleanup.
+            if (staged && !stagedJob.valid() && (!retiredJob.valid() || retiredJob.wait_for(std::chrono::seconds(0)) == std::future_status::ready)) {
+                auto retired = std::move(staged);
+                retiredJob = std::async(std::launch::async, [retired = std::move(retired)]() mutable { retired.reset(); });
+            }
             return true;
         }
-        if (newRoot.empty())
-            return false;
-        if (loaded) {
-            Configure(newRoot);
+        // Publish only a complete, current stack. Keep the previously published
+        // snapshot while mounting; never wait on a parse job on the frame thread.
+        if (packs.Mounting()) return loaded && root == newRoot;
+        if (loaded && root == newRoot && loadedMode == mode && !stagedJob.valid() && overlayGeneration != generation &&
+            packs.Directories() == overlayDirs && packs.Generation() == generation) {
+            overlayGeneration = generation;
             return true;
         }
-        if (!stagedJob.valid() || stagedRoot != newRoot) {
-            if (stagedJob.valid())
-                stagedJob.wait();
-            staged = std::make_shared<EntityAssets>();
-            stagedRoot = newRoot;
-            std::shared_ptr<EntityAssets> job = staged;
-            stagedJob = std::async(std::launch::async, [job, newRoot] {
-                job->root = newRoot;
-                job->LoadAll();
-            });
-            return false;
+        if (stagedJob.valid()) {
+            if (stagedJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                return loaded && root == newRoot;
+            try { stagedJob.get(); }
+            catch (const std::exception& e) {
+                Log("entity", "background asset preparation failed: {}", e.what());
+                staged.reset();
+                return loaded && root == newRoot;
+            }
+            if (staged && stagedRoot == newRoot && stagedGeneration == generation && stagedMode == mode &&
+                packs.Generation() == generation && !packs.Mounting()) {
+                root = newRoot;
+                overlayDirs = std::move(staged->overlayDirs);
+                overlayGeneration = generation;
+                loadedMode = mode;
+                entities.swap(staged->entities);
+                controllers.swap(staged->controllers);
+                collisionBoxes.swap(staged->collisionBoxes);
+                seats.swap(staged->seats);
+                std::swap(animations, staged->animations);
+                std::swap(geometries, staged->geometries);
+                std::swap(materialLibrary, staged->materialLibrary);
+                material::Registry::Instance().SetRoot(root);
+                loaded = true;
+                ++revision;
+                // The old snapshot now lives in staged. Its CPU-only storage
+                // can be reclaimed on the next worker instead of during a draw.
+                return true;
+            }
         }
-        if (stagedJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-            return false;
-        stagedJob.get();
-        root = newRoot;
-        overlayDirs.clear();
-        overlayGeneration = 0;
-        entities = std::move(staged->entities);
-        controllers = std::move(staged->controllers);
-        collisionBoxes = std::move(staged->collisionBoxes);
-        seats = std::move(staged->seats);
-        animations = std::move(staged->animations);
-        geometries = std::move(staged->geometries);
-        staged.reset();
-        materialLibrary.Load(root);
-        loaded = true;
-        SyncOverlays();
-        return true;
+        const auto dirs = packs.Directories();
+        if (packs.Generation() != generation || packs.Mounting()) return loaded && root == newRoot;
+        auto retired = std::move(staged);
+        staged = std::make_shared<EntityAssets>();
+        stagedRoot = newRoot;
+        stagedGeneration = generation;
+        stagedMode = mode;
+        auto job = staged;
+        stagedJob = std::async(std::launch::async, [job, retired = std::move(retired), newRoot, dirs, mode]() mutable {
+            retired.reset();
+            job->root = newRoot;
+            job->materialLibrary.LoadDetached(newRoot, mode);
+            job->LoadAll();
+            for (const auto& dir : dirs) {
+                job->materialLibrary.AddDirectory(dir);
+                job->LoadDirectory(dir, true);
+            }
+            job->overlayDirs = dirs;
+        });
+        return loaded && root == newRoot;
     }
 
     void EntityAssets::SyncOverlays() {
@@ -290,6 +330,7 @@ namespace perlin::entity {
             LoadDirectory(dirs[i], true);
         }
         overlayDirs = dirs;
+        ++revision;
     }
 
     namespace {

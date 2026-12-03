@@ -232,6 +232,8 @@ namespace perlin {
             bool localIndices = false, lateSky = false, bloomMasked = false;
             uint32_t hizDispatches = 0;
             bool nearFirst = false;
+            uint32_t parallelDrawPasses = 0;
+            uint64_t parallelDrawCommands = 0;
         };
         virtual GpuWork LastGpuWork() const { return {}; }
         // phase: how far past the last real frame this one is shown, in real-frame cycles (index/total when unknown)

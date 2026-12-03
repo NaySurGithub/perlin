@@ -68,6 +68,17 @@ namespace perlin::ui {
         return any ? root.string() : std::string();
     }
 
+    struct Hud::Prepared {
+        std::unique_ptr<UiLibrary> library = std::make_unique<UiLibrary>();
+        std::unique_ptr<Node> tree, crosshair;
+        std::vector<std::string> server, rules;
+        std::vector<std::pair<unsigned, Texture>> glyphs;
+        uint32_t generation = 0;
+        uint64_t textureGeneration = 0;
+        int slot = 0;
+        size_t nodes = 0;
+    };
+
     Hud::Hud() = default;
     Hud::~Hud() = default;
 
@@ -122,7 +133,7 @@ namespace perlin::ui {
 
         services.factoryTemplate = [this](DeferredFactory& factory) {
             BuildReport report;
-            auto compiled = CompileFactory(library, factory, report);
+            auto compiled = CompileFactory(*library, factory, report);
             for (const auto& missing : report.missingControls) Log("ui", "missing control {}", missing);
             return compiled;
         };
@@ -138,7 +149,7 @@ namespace perlin::ui {
                 return cached->second;
             BuildReport report;
             json::Value props = json::Value::MakeObject();
-            if (auto node = BuildTree(library, full, EngineRootVariables(), report))
+            if (auto node = BuildTree(*library, full, EngineRootVariables(), report))
                 props = node->props;
             animCache[full] = props;
             return props;
@@ -157,7 +168,7 @@ namespace perlin::ui {
         backend.UnloadDocuments();
         tree.reset();
         crosshairTree.reset();
-        library = UiLibrary{};
+        library = std::make_unique<UiLibrary>();
         chatVisibilityExpressions.clear();
         animHost = AnimHost{};
         animCache.clear();
@@ -174,14 +185,11 @@ namespace perlin::ui {
     }
 
     namespace {
-        void LoadGlyphPages(const std::string& vanillaRoot) {
-            McFont& font = McFont::Instance();
-            font.ClearGlyphPages();
+        void DecodeGlyphPages(const std::string& vanillaRoot, const std::vector<std::string>& server,
+                              std::vector<std::pair<unsigned, Texture>>& out) {
             std::vector<std::string> dirs{vanillaRoot};
-            const std::vector<std::string> server = ServerPacks::Instance().Directories();
             for (size_t i = server.size(); i-- > 0;)
                 dirs.push_back(server[i]);
-            int loaded = 0;
             for (const std::string& dir : dirs) {
                 std::error_code ec;
                 for (const auto& entry : fs::directory_iterator(fs::path(dir) / "font", ec)) {
@@ -193,48 +201,40 @@ namespace perlin::ui {
                     Texture t;
                     if (!LoadTexture(entry.path().string(), t))
                         continue;
-                    font.AddGlyphPage(page, t.pixels, t.width, t.height);
-                    loaded++;
+                    out.emplace_back(page, std::move(t));
                 }
             }
-            if (loaded)
-                Log("ui", "glyph pages: {} loaded", loaded);
         }
     }
 
-    bool Hud::Rebuild() {
-        if (probeLaunched) {
-            changeProbe.wait();
-            probeLaunched = false;
-        }
-        LoadGlyphPages(vanillaRoot);
-        {
-            std::vector<std::string> roots;
-            const std::vector<std::string> server = ServerPacks::Instance().Directories();
-            builtPackDirs = server;
-            builtPackDirsKnown = true;
-            for (size_t i = server.size(); i-- > 0;)
-                roots.push_back(server[i] + "/ui");
-            const std::string packUi = ExtractPackUi(dataDir);
-            if (!packUi.empty())
-                roots.push_back(packUi + "/ui");
-            roots.push_back(dataDir + "/ui");
-            roots.push_back(dataDir + "/ui_defaults");
-            roots.push_back(vanillaRoot + "/ui");
-            library.SetRoots(std::move(roots));
-        }
+    std::unique_ptr<Hud::Prepared> Hud::Prepare(std::string data, std::string vanilla,
+            std::vector<std::string> server, uint32_t generation, uint64_t textureGeneration, int slot) {
+        auto ready = std::make_unique<Prepared>();
+        ready->server = std::move(server);
+        ready->generation = generation;
+        ready->textureGeneration = textureGeneration;
+        ready->slot = slot;
+        DecodeGlyphPages(vanilla, ready->server, ready->glyphs);
+        std::vector<std::string> roots;
+        for (size_t i = ready->server.size(); i-- > 0;)
+            roots.push_back(ready->server[i] + "/ui");
+        // Never overwrite files which the currently published library might
+        // lazily read. Alternate two extraction roots, one per snapshot.
+        const auto packUi = ExtractPackUi(data, slot ? "pack_ui_hud_1" : "pack_ui_hud_0");
+        if (!packUi.empty()) roots.push_back(packUi + "/ui");
+        roots.push_back(data + "/ui");
+        roots.push_back(data + "/ui_defaults");
+        roots.push_back(vanilla + "/ui");
+        auto& library = *ready->library;
+        library.DeferFormatColors();
+        library.SetRoots(std::move(roots));
         if (!library.Scan()) {
-            Log("ui", "no ui folder found under {}/ui (waiting for the Bedrock samples)", vanillaRoot);
-            tree.reset();
-            return false;
+            Log("ui", "no ui folder found under {}/ui (waiting for the Bedrock samples)", vanilla);
+            return ready;
         }
-        // The native chat renderer preserves editing, scrolling and clickable URLs.
-        // Evaluate resource-pack text visibility predicates before wrapping messages;
-        // the separate raw collection is still available to every custom HUD factory.
-        chatVisibilityExpressions.clear();
         const auto collectRules = [&](const auto& self, const Node& node) -> void {
             auto rules = ChatVisibilityRules(node.bindings);
-            chatVisibilityExpressions.insert(chatVisibilityExpressions.end(), rules.begin(), rules.end());
+            ready->rules.insert(ready->rules.end(), rules.begin(), rules.end());
             // Only plain chat labels/backgrounds; do not collect visibility from
             // additional card factories, whose inverse predicates select content.
             for (const auto& child : node.children) {
@@ -254,29 +254,76 @@ namespace perlin::ui {
             Log("ui", "{}", problem);
         for (const std::string& missing : report.missingControls)
             Log("ui", "missing control {}", missing);
-        if (!built) {
-            Log("ui", "hud.hud_screen could not be built");
-            return false;
-        }
-        tree = std::move(built);
-        {
+        ready->tree = std::move(built);
+        if (ready->tree) {
             BuildReport crossReport;
-            crosshairTree =
-                BuildTree(library, "hud_crosshair.hud_crosshair_screen", EngineRootVariables(), crossReport, true);
-            cursorEmitter.Register("cursor_renderer", [this](const LNode& n, SceneWriter&) {
-                cursorCenterX = n.ax + n.w * 0.5f;
-                cursorCenterY = n.ay + n.h * 0.5f;
-                cursorValid = true;
-            });
-            cursorValid = false;
+            ready->crosshair = BuildTree(library, "hud_crosshair.hud_crosshair_screen", EngineRootVariables(), crossReport, true);
         }
+        ready->nodes = report.nodes;
+        return ready;
+    }
+
+    bool Hud::Publish(std::unique_ptr<Prepared> ready) {
+        if (!ready || !ready->tree) return false;
+        tree = std::move(ready->tree);
+        crosshairTree = std::move(ready->crosshair);
+        library = std::move(ready->library);
+        library->PublishFormatColors();
+        chatVisibilityExpressions = std::move(ready->rules);
+        builtPackDirs = std::move(ready->server);
+        builtPackDirsKnown = true;
+        packUiSlot = ready->slot;
+        auto& font = McFont::Instance();
+        font.ClearGlyphPages();
+        for (auto& [page, t] : ready->glyphs) font.AddGlyphPage(page, t.pixels, t.width, t.height);
+        if (!ready->glyphs.empty()) Log("ui", "glyph pages: {} loaded", ready->glyphs.size());
+        cursorEmitter.Register("cursor_renderer", [this](const LNode& n, SceneWriter&) {
+            cursorCenterX = n.ax + n.w * 0.5f;
+            cursorCenterY = n.ay + n.h * 0.5f;
+            cursorValid = true;
+        });
+        cursorValid = false;
         lastSignature = 0;
         animCache.clear();
         animHost.recs.clear();
         animHost.destroyed.clear();
         rebuilds++;
-        Log("ui", "hud built: {} controls from {} files", report.nodes, library.FileCount());
+        Log("ui", "hud built: {} controls from {} files", ready->nodes, library->FileCount());
         return true;
+    }
+
+    bool Hud::Rebuild() {
+        auto& packs = ServerPacks::Instance();
+        return Publish(Prepare(dataDir, vanillaRoot, packs.Directories(), packs.Generation(),
+                               TexturePack::Instance().Generation(), 1 - packUiSlot));
+    }
+
+    bool Hud::PollRebuild() {
+        auto& packs = ServerPacks::Instance();
+        if (rebuildJob.valid()) {
+            if (rebuildJob.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return false;
+            std::unique_ptr<Prepared> ready;
+            try { ready = rebuildJob.get(); }
+            catch (const std::exception& e) { Log("ui", "background HUD preparation failed: {}", e.what()); }
+            if (ready && !reloadRequested && !packs.Mounting() && ready->generation == packs.Generation() &&
+                ready->textureGeneration == TexturePack::Instance().Generation()) {
+                if (!ready->tree) return false;
+                UiAssets::Instance().ClearItemCache();
+                UiAssets::Instance().LoadFont(dataDir);
+                backend.ReloadTextures();
+                return Publish(std::move(ready));
+            }
+            reloadRequested = true;
+        }
+        if (!reloadRequested || packs.Mounting() || probeLaunched) return false;
+        const uint32_t generation = packs.Generation();
+        auto server = packs.Directories();
+        if (packs.Generation() != generation || packs.Mounting()) return false;
+        const auto textureGeneration = TexturePack::Instance().Generation();
+        reloadRequested = false;
+        rebuildJob = std::async(std::launch::async, &Hud::Prepare, dataDir, vanillaRoot,
+                               std::move(server), generation, textureGeneration, 1 - packUiSlot);
+        return false;
     }
 
     int Hud::Update(const HudState& incoming, int fbW, int fbH, int guiScaleOption) {
@@ -320,32 +367,20 @@ namespace perlin::ui {
             if (!builtPackDirsKnown || ServerPacks::Instance().Directories() != builtPackDirs)
                 reloadRequested = true;
         }
-        if (reloadRequested || now - sinceCheck > 3.0) {
-            sinceCheck = now;
-            bool libraryChanged = false;
-            if (reloadRequested) {
-                if (probeLaunched) {
-                    changeProbe.wait();
-                    probeLaunched = false;
-                }
-            } else if (probeLaunched) {
-                if (changeProbe.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
-                    libraryChanged = changeProbe.get();
-                    probeLaunched = false;
-                }
-            } else {
-                changeProbe = std::async(std::launch::async, [this] { return library.Changed(); });
-                probeLaunched = true;
-            }
-            if (reloadRequested || libraryChanged) {
-                reloadRequested = false;
-                UiAssets::Instance().ClearItemCache();
-                UiAssets::Instance().LoadFont(dataDir);
-                backend.ReloadTextures();
-                Rebuild();
-                rebuilt = true;
-            }
+        if (probeLaunched && changeProbe.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            reloadRequested = changeProbe.get() || reloadRequested;
+            probeLaunched = false;
         }
+        if (!tree && !rebuildJob.valid() && !probeLaunched && now - sinceCheck > 3.0) {
+            sinceCheck = now;
+            reloadRequested = true;
+        }
+        if (!reloadRequested && !rebuildJob.valid() && !probeLaunched && now - sinceCheck > 3.0) {
+            sinceCheck = now;
+            changeProbe = std::async(std::launch::async, [lib = library.get()] { return lib->Changed(); });
+            probeLaunched = true;
+        }
+        rebuilt = PollRebuild();
         if (!tree)
             return scale;
         if (crosshairTree && (!cursorValid || resized || rebuilt)) {

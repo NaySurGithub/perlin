@@ -5,6 +5,8 @@
 
 #include <cmath>
 #include <iostream>
+#include <random>
+#include <bit>
 
 using namespace perlin;
 
@@ -58,6 +60,61 @@ int main(int argc, char** argv) {
         CHECK(head.x < -.99f);
     }
 
+    {
+        std::mt19937 rng(313);
+        auto same = [](const glm::mat4& a, const glm::mat4& b) {
+            for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r)
+                if (std::bit_cast<uint32_t>(a[c][r]) != std::bit_cast<uint32_t>(b[c][r])) return false;
+            return true;
+        };
+        for (int trial = 0; trial < 1000; ++trial) {
+            attachable::Geometry g;
+            attachable::Pose pose;
+            const auto component = [&] { return static_cast<float>(int(rng() % 100) - 50) * 0.25f; };
+            for (int i = 0, n = 1 + int(rng() % 32); i < n; ++i) {
+                attachable::Bone bone;
+                bone.name = "bone" + std::to_string(i);
+                bone.parent = i > 0 ? int(rng() % i) : -1;
+                bone.pivot = {component(), component(), component()};
+                bone.rotation = {component(), component(), component()};
+                bone.neverRender = (rng() % 5 == 0);
+                if (rng() % 4) bone.cubes.emplace_back();
+                if (rng() % 2) pose[bone.name] = {{component(), component(), component()},
+                    {component(), component(), component()}, glm::vec3(1.0f + component() * 0.01f)};
+                g.bones.push_back(std::move(bone));
+            }
+            std::vector<glm::mat4> matrices;
+            attachable::ComputeBoneMatrices(g, pose, nullptr, nullptr, matrices);
+            attachable::BoneMatrixMemo memo;
+            std::vector<glm::mat4> cached;
+            for (int repeat=0; repeat<3; ++repeat) {
+                attachable::ComputeBoneMatrices(g, pose, nullptr, nullptr, cached, &memo);
+                for (size_t i=0; i<matrices.size(); ++i) CHECK(same(matrices[i], cached[i]));
+                if (repeat==1 && !g.bones.empty()) {
+                    pose[g.bones.front().name].position.x += 1.25f;
+                    attachable::ComputeBoneMatrices(g, pose, nullptr, nullptr, matrices);
+                }
+            }
+            for (const auto& bone : g.bones) {
+                glm::mat4 old, current; glm::vec3 oldPivot, newPivot;
+                CHECK(attachable::BoneWorld(g, pose, bone.name, old, oldPivot));
+                CHECK(attachable::BoneWorldFromMatrices(g, matrices, bone.name, current, newPivot));
+                CHECK(same(old,current));
+                CHECK(oldPivot == newPivot);
+            }
+            for (int group=0; group<3; ++group) {
+                auto masked = matrices;
+                const auto filter = [&](const std::string& name) { return (name.back() - '0') % 3 == group; };
+                size_t expected=0;
+                for(const auto& b:g.bones) expected += !b.neverRender && !b.cubes.empty() && filter(b.name);
+                CHECK(attachable::MaskSkinBones(g, filter, masked) == expected);
+                for(size_t i=0;i<g.bones.size();++i) {
+                    const auto& b=g.bones[i];
+                    CHECK(same(masked[i], !b.neverRender && !b.cubes.empty() && filter(b.name) ? matrices[i] : glm::mat4(0.0f)));
+                }
+            }
+        }
+    }
     TestHost host;
     molang::Scope s;
     s.host = &host;

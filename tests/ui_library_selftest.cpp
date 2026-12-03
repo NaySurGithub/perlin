@@ -1,5 +1,8 @@
 #include "client/ui/JsonUi.hpp"
 #include <chrono>
+#include <future>
+#include <cstdlib>
+#include "client/systems/text/FormatColors.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -14,6 +17,20 @@ int main() {
         ("perlin-ui-library-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(dir / "base");
     fs::create_directories(dir / "pack");
+    // Background building must not publish global color overrides before commit.
+    std::ofstream(dir / "base/_global_variables.json") << R"({"$a_color_format":[1,0,0]})";
+    SetFormatColorOverrides({{'a',0x112233u}});
+    auto candidate = std::async(std::launch::async, [dir] {
+        auto lib = std::make_unique<UiLibrary>();
+        lib->DeferFormatColors(); lib->SetRoots({(dir / "base").string()});
+        lib->Scan(); lib->GlobalVariables();
+        return lib;
+    });
+    auto prepared = candidate.get();
+    uint32_t rgb = 0;
+    if (!FormatColorOverride('a',rgb) || rgb != 0x112233u) std::abort();
+    prepared->PublishFormatColors();
+    if (!FormatColorOverride('a',rgb) || rgb != 0xff0000u) std::abort();
     std::ofstream(dir / "base/hud_screen.json")
         << R"({"namespace":"hud","hud_screen":{"type":"panel","size":[100,100],"controls":[{"sidebar":{"type":"label","text":"original"}}]}})";
 

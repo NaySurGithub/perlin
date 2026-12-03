@@ -312,7 +312,8 @@ namespace perlin {
             s.asyncFreshUploads = advancedQueues;
             s.asyncLiveUploads = advancedQueues;
             s.parallelUploads = advancedQueues && system.logical_cores >= 6;
-            s.parallelSceneRecording = s.parallelUploads && api == conduit::api::vulkan && !diagnostics::Profile().views;
+            s.parallelSceneRecording = s.parallelUploads && !diagnostics::Profile().views &&
+                                       !PERLIN_ENV("PERLIN_NO_PARALLEL_SCENE");
             s.asyncTerrainCompute = s.allowAsyncCompute && !diagnostics::Profile().views;
             settings = s;
             if (gpu.Init(s, pack, &error)) {
@@ -327,7 +328,7 @@ namespace perlin {
                 Log("gpu", "host {} cores ({} performance), frames in flight {}, ring chunk {} MiB, async pipelines {}",
                     system.logical_cores, system.performance_cores, s.framesInFlight, s.ringChunkBytes >> 20,
                     s.asyncPipelines);
-                Log("gpu", "upload scheduling: fresh async {}, live async {}, parallel recording {}",
+                Log("gpu", "upload scheduling: fresh async {}, live async {}, parallel upload recording {}",
                     settings.asyncFreshUploads, settings.asyncLiveUploads, settings.parallelUploads);
                 Log("gpu", "asynchronous terrain compute eligible {}; independent copy and compute queues {}; parallel scene recording eligible {}",
                     settings.asyncTerrainCompute, gpu.Caps().features.independent_copy_compute, settings.parallelSceneRecording);
@@ -736,35 +737,44 @@ namespace perlin {
         if (!pipeline)
             return false;
 
-        const glm::mat4 viewProj = vd.proj * vd.view;
-        const glm::mat4 modelViewProj = modelIdentity ? viewProj : viewProj * model;
         if (builtinIds[0] < 0) {
             static constexpr const char* names[kBuiltinCount] = {
                 "u_modelViewProj", "u_viewProj", "u_view", "u_proj", "u_model", "u_viewRect", "u_viewTexel"};
             for (int i = 0; i < kBuiltinCount; i++)
                 builtinIds[i] = uni.Id(names[i]);
         }
-        uni.Mat4(builtinIds[0], glm::value_ptr(modelViewProj));
-        uni.Mat4(builtinIds[1], glm::value_ptr(viewProj));
-        uni.Mat4(builtinIds[2], glm::value_ptr(vd.view));
-        uni.Mat4(builtinIds[3], glm::value_ptr(vd.proj));
-        uni.Mat4(builtinIds[4], glm::value_ptr(model));
-        const float rect[4] = {static_cast<float>(vd.x), static_cast<float>(vd.y), static_cast<float>(vd.w),
-                               static_cast<float>(vd.h)};
-        uni.Set(builtinIds[5], rect, 4);
-        const float texel[4] = {vd.w ? 1.0f / static_cast<float>(vd.w) : 0.0f,
-                                vd.h ? 1.0f / static_cast<float>(vd.h) : 0.0f, 0.0f, 0.0f};
-        uni.Set(builtinIds[6], texel, 4);
+        const conduit::program_info& info = gpu.ProgramInfo(program);
+        const auto& binder = uni.For(info, program);
+        const uint32_t mask = (javaActive || packActive || PackRunning()) ? 127u : binder.BuiltinMask(builtinIds);
+        if (mask & 3u) {
+            const glm::mat4 viewProj = vd.proj * vd.view;
+            if (mask & 1u) {
+                const glm::mat4 mvp = modelIdentity ? viewProj : viewProj * model;
+                uni.Mat4(builtinIds[0], glm::value_ptr(mvp));
+            }
+            if (mask & 2u) uni.Mat4(builtinIds[1], glm::value_ptr(viewProj));
+        }
+        if (mask & 4u) uni.Mat4(builtinIds[2], glm::value_ptr(vd.view));
+        if (mask & 8u) uni.Mat4(builtinIds[3], glm::value_ptr(vd.proj));
+        if (mask & 16u) uni.Mat4(builtinIds[4], glm::value_ptr(model));
+        if (mask & 32u) {
+            const float rect[4] = {static_cast<float>(vd.x), static_cast<float>(vd.y),
+                                   static_cast<float>(vd.w), static_cast<float>(vd.h)};
+            uni.Set(builtinIds[5], rect, 4);
+        }
+        if (mask & 64u) {
+            const float texel[4] = {vd.w ? 1.0f / static_cast<float>(vd.w) : 0.0f,
+                                    vd.h ? 1.0f / static_cast<float>(vd.h) : 0.0f, 0.0f, 0.0f};
+            uni.Set(builtinIds[6], texel, 4);
+        }
 
         dc = {};
         dc.pipeline = pipeline;
-        const conduit::program_info& info = gpu.ProgramInfo(program);
         if (info.uniform_bytes) {
             if (uniformCache.size() <= static_cast<size_t>(program))
                 uniformCache.resize(static_cast<size_t>(program) + 1);
             UniformCache& cache = uniformCache[static_cast<size_t>(program)];
             const uint64_t frameId = gpu.FrameNumber();
-            const gpu::UniformStore::Binder& binder = uni.For(info, program);
             const uint64_t revision = uni.Revision(binder);
             if (cache.valid && cache.frame == frameId && cache.version == revision) {
                 dc.uniformChunk = cache.chunk;
@@ -1052,7 +1062,7 @@ namespace perlin {
         ResetBindings();
     }
 
-    void RenderContext_rhi::Replay(conduit::command_list& list, const std::vector<DrawCall>& draws) {
+    void RenderContext_rhi::Replay(conduit::command_list& list, std::span<const DrawCall> draws) {
         conduit::pipeline_handle pipeline;
         conduit::bind_group_handle textures;
         conduit::buffer_handle vb, ib, instB;
@@ -1545,6 +1555,7 @@ namespace perlin {
     void RenderContext_rhi::ExecuteFrame() {
         lastGpuWork = {};
         lastGpuWork.safeMode = gpu::SafeModeLevel().load() != 0;
+        parallelDrawPasses = parallelDrawCommands = 0;
         conduit::swapchain::image image{};
         bool acquired = frameImageReady;
         if (acquired && frameAcquireEarly)
@@ -1757,7 +1768,7 @@ namespace perlin {
         if (!RecordParallelStages(shadowStages, list, orderedGraphics)) {
             for (const Stage& stage : shadowStages) {
                 features.Mark(*list, stageLabel(stage));
-                RunStage(*list, stage);
+                if (!RecordParallelDraws(stage, list, orderedGraphics)) RunStage(*list, stage);
             }
         }
         // The first graphics consumer of terrain commands is either a GPU
@@ -1820,7 +1831,7 @@ namespace perlin {
             const Stage& stage = stages[stageIndex];
             // Parallelize contiguous ordinary passes only. Stop at every
             // resource-copy/occlusion/HUD hook boundary; GPU order stays exact.
-            if (gpu.Settings().parallelSceneRecording && stage.kind == Stage::Kind::Pass) {
+            if (gpu.Api() == conduit::api::vulkan && gpu.Settings().parallelSceneRecording && stage.kind == Stage::Kind::Pass) {
                 size_t end = stageIndex;
                 while (end < stages.size() && end - stageIndex < 16 &&
                        (stageIndex >= releaseAt || end < releaseAt)) {
@@ -1854,7 +1865,7 @@ namespace perlin {
                 underHudDone = true;
             }
             features.Mark(*list, stageLabel(stage));
-            RunStage(*list, stage);
+            if (!RecordParallelDraws(stage, list, orderedGraphics)) RunStage(*list, stage);
         }
         features.Mark(*list, "mods_overlay");
         if (!underHudDone)
@@ -1885,7 +1896,7 @@ namespace perlin {
                        gpu::SafeModeLevel().load() != 0,
                        gpuCullFrame && terrain.LocalIndices(), lateSkyFrame, plan.bloomMasked,
                        gpuCullFrame ? terrain.GetStats().hizDispatches : 0u,
-                       gpuCullFrame && terrain.NearFirst()};
+                       gpuCullFrame && terrain.NearFirst(), parallelDrawPasses, parallelDrawCommands};
         gpuCullFrame = fixedCullFrame = false;
         gpu.PresentImage();
         modGpu->EndFrame();

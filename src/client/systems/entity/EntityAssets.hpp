@@ -42,7 +42,7 @@ namespace perlin::entity {
     struct RenderControllerDef {
         ExprPtr geometry;
         std::vector<ExprPtr> textures;
-        std::map<std::string, std::vector<molang::Value>> arrays;
+        std::shared_ptr<const molang::ArrayTable> arrays;
         struct Part {
             std::string pattern;
             ExprPtr visible;
@@ -75,6 +75,7 @@ namespace perlin::entity {
         bool ConfigureAsync(const std::string& root);
         void SyncOverlays();
         bool Loaded() const { return loaded; }
+        uint64_t Revision() const { return revision; }
         const ClientEntityDef* Entity(const std::string& identifier) const;
         const RenderControllerDef* RenderController(const std::string& id) const;
         bool CollisionBox(const std::string& identifier, float& width, float& height) const;
@@ -99,8 +100,11 @@ namespace perlin::entity {
         std::unordered_map<std::string, std::pair<float, float>> collisionBoxes;
         std::unordered_map<std::string, std::array<float, 3>> seats;
         std::shared_ptr<EntityAssets> staged;
-        std::future<void> stagedJob;
+        std::future<void> stagedJob, retiredJob;
         std::string stagedRoot;
+        uint32_t stagedGeneration = 0;
+        material::Mode stagedMode = material::Mode::Fancy, loadedMode = material::Mode::Fancy;
+        uint64_t revision = 0;
     };
 
     std::string AfterDot(const std::string& ref);

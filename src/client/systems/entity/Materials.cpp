@@ -62,20 +62,30 @@ namespace perlin::entity {
 
     void MaterialLibrary::Load(const std::string& root) {
         material::Registry::Instance().SetRoot(root);
-        db.Load(material::Registry::Instance().ModeValue(), root);
+        LoadDetached(root, material::Registry::Instance().ModeValue());
+    }
+
+    void MaterialLibrary::LoadDetached(const std::string& root, material::Mode mode) {
+        resolvedInfo.clear();
+        db.Load(mode, root);
         db.Resolve();
         db.InstallBuiltins();
     }
 
     void MaterialLibrary::AddDirectory(const std::string& dir) {
+        resolvedInfo.clear();
         db.AddPackDirectory(dir);
         db.Resolve();
         db.InstallBuiltins();
     }
 
     MaterialInfo MaterialLibrary::Find(const std::string& name) const {
-        if (const material::Def* d = db.Find(name))
-            return InfoFromDef(*d);
-        return Builtin(str::Lower(name));
+        if (const auto it = resolvedInfo.find(name); it != resolvedInfo.end())
+            return it->second;
+        const material::Def* d = db.Find(name);
+        const MaterialInfo info = d ? InfoFromDef(*d) : Builtin(str::Lower(name));
+        if (resolvedInfo.size() < 4096)
+            resolvedInfo.emplace(name, info);
+        return info;
     }
 }

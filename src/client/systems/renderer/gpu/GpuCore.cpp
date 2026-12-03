@@ -175,6 +175,8 @@ namespace perlin::gpu {
     size_t TextureSetHash::operator()(const TextureSet& s) const {
         size_t h = 0;
         for (size_t i = 0; i < kTextureSlots; i++) {
+            if (!s.texture[i] && s.sampler[i] == SamplerKind{}) continue;
+            Mix(h, i);
             Mix(h, s.texture[i].value);
             Mix(h, static_cast<uint64_t>(s.sampler[i]));
         }
@@ -281,7 +283,7 @@ namespace perlin::gpu {
             (s.api == api::vulkan || s.api == api::d3d12 || s.api == api::none);
         settings.parallelUploads = s.parallelUploads && settings.asyncFreshUploads &&
             (s.api == api::vulkan || s.api == api::none);
-        settings.parallelSceneRecording = s.parallelSceneRecording && queueSafe && s.api == api::vulkan;
+        settings.parallelSceneRecording = s.parallelSceneRecording && queueSafe && (s.api == api::vulkan || s.api == api::d3d12);
         if (settings.asyncFreshUploads) {
             transferFence = device->create_fence();
             settings.asyncFreshUploads = static_cast<bool>(transferFence);
@@ -441,7 +443,8 @@ namespace perlin::gpu {
         for (auto& [set, group] : textureGroups)
             device->destroy(group);
         textureGroups.clear();
-        lastTextureGroup = {};
+        recentTextureGroups = {};
+        nextTextureGroup = 0;
         for (const bind_group_handle& g : retiredGroups)
             device->destroy(g);
         retiredGroups.clear();
@@ -1021,13 +1024,20 @@ namespace perlin::gpu {
     }
 
     bind_group_handle Gpu::TextureGroup(const TextureSet& set) {
-        if (lastTextureGroup && set == lastTextureSet)
-            return lastTextureGroup;
-        if (const auto it = textureGroups.find(set); it != textureGroups.end()) {
-            lastTextureSet = set;
-            return lastTextureGroup = it->second;
+        // Same and alternating material sets commonly recur between entity
+        // layers. Probe the last four successful groups before hashing 48 slots.
+        for (size_t i = 0; i < recentTextureGroups.size(); ++i) {
+            const auto& recent = recentTextureGroups[(nextTextureGroup + recentTextureGroups.size() - 1 - i) % recentTextureGroups.size()];
+            if (recent.group && recent.set == set) return recent.group;
         }
-        std::vector<bind_group_entry> entries;
+        const auto remember = [&](bind_group_handle group) {
+            recentTextureGroups[nextTextureGroup] = {set, group};
+            nextTextureGroup = (nextTextureGroup + 1) % recentTextureGroups.size();
+            return group;
+        };
+        if (const auto it = textureGroups.find(set); it != textureGroups.end()) return remember(it->second);
+        auto& entries = textureEntryScratch;
+        entries.clear();
         entries.reserve(library.texture_slots().size() * 2);
         for (const texture_slot& slot : library.texture_slots()) {
             texture_handle tex = set.texture[slot.slot];
@@ -1050,8 +1060,7 @@ namespace perlin::gpu {
         const bind_group_handle group = device->create_bind_group(gd);
         if (group) {
             textureGroups.emplace(set, group);
-            lastTextureSet = set;
-            lastTextureGroup = group;
+            remember(group);
         }
         return group;
     }
@@ -1110,8 +1119,9 @@ namespace perlin::gpu {
     }
 
     void Gpu::ForgetTexture(texture_handle texture) {
-        if (lastTextureGroup && std::ranges::find(lastTextureSet.texture, texture) != lastTextureSet.texture.end())
-            lastTextureGroup = {};
+        for (auto& recent : recentTextureGroups)
+            if (recent.group && std::ranges::find(recent.set.texture, texture) != recent.set.texture.end())
+                recent.group = {};
         for (auto it = textureGroups.begin(); it != textureGroups.end();) {
             bool uses = false;
             for (const texture_handle& t : it->first.texture)

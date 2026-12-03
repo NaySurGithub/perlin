@@ -7,6 +7,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -73,6 +74,17 @@ namespace perlin::gpu {
             std::vector<Entry> entries;
             uint32_t bytes = 0;
             mutable uint64_t checked = 0, revision = 0;
+            mutable uint32_t builtinMask = 0;
+            mutable bool builtinMaskReady = false;
+            uint32_t BuiltinMask(std::span<const int> ids) const {
+                if (!builtinMaskReady) {
+                    for (size_t i = 0; i < ids.size(); ++i)
+                        if (std::ranges::any_of(entries, [&](const Entry& e) { return e.id == ids[i]; }))
+                            builtinMask |= 1u << i;
+                    builtinMaskReady = true;
+                }
+                return builtinMask;
+            }
         };
 
         const Binder& For(const conduit::program_info& program, int index) {

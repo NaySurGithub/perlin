@@ -47,6 +47,7 @@ namespace perlin::entity {
         void ResolveSeats(std::vector<Entity>& entities) const;
         void Shutdown();
         void ClearCaches();
+        void PrepareAssets();
 
         struct FrameIn {
             double time = 0;
@@ -187,6 +188,9 @@ namespace perlin::entity {
             std::vector<attachable::Quad> quads;
             std::shared_ptr<SkinCache> skin;
             std::vector<glm::mat4> bones;
+            // Model-space bounds depend only on the immutable skin and pose.
+            mutable bool skinBoundsReady = false;
+            mutable std::array<float, 4> skinBounds{0, 0, 0, -1};
             std::string texture;
             bool translucent = false;
             float tint[4] = {1, 1, 1, 1};
@@ -274,6 +278,7 @@ namespace perlin::entity {
 
         RenderContext* renderer = nullptr;
         EntityAssets assets;
+        bool assetsReady = false;
         std::unordered_map<uint64_t, std::unique_ptr<View>> views;
         std::unordered_map<std::string, uint32_t> textures;
         std::unordered_map<uint64_t, uint32_t> skinTextures, capeTextures, capeModelTextures;

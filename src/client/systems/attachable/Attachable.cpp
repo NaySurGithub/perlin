@@ -168,13 +168,16 @@ namespace perlin::attachable {
                 for (const Json& e : t->array)
                     if (e.IsString())
                         rc.textures.push_back(Expr::Parse(e.string));
-            if (const Json* arrays = def.Find("arrays"); arrays && arrays->IsObject())
+            if (const Json* arrays = def.Find("arrays"); arrays && arrays->IsObject()) {
+                auto table = std::make_shared<molang::ArrayTable>();
                 for (const auto& [kind, group] : arrays->object)
                     if (group.IsObject())
                         for (const auto& [name, values] : group.object)
                             if (values.IsArray())
                                 for (const Json& v : values.array)
-                                    rc.arrays[name].push_back(Value::Str(v.StringOr("")));
+                                    (*table)[name].push_back(Value::Str(v.StringOr("")));
+                rc.arrays = std::move(table);
+            }
             controllers[id] = std::move(rc);
         }
     }
@@ -450,9 +453,7 @@ namespace perlin::attachable {
             const auto rc = controllers.find(rcId);
             if (rc == controllers.end())
                 continue;
-            in.scope.arrays.clear();
-            for (const auto& [name, values] : rc->second.arrays)
-                in.scope.arrays[name] = values;
+            in.scope.UseArrays(rc->second.arrays);
             if (rc->second.geometry) {
                 const Value g = rc->second.geometry->Eval(in.scope);
                 if (g.isString)

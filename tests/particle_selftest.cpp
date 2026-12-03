@@ -1,6 +1,7 @@
 #include "client/systems/particle/DataParticles.hpp"
 #include "client/systems/particle/TerrainTile.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -117,6 +118,53 @@ int main() {
     quads.clear();
     system.Collect(view, world, quads);
     Check(quads.empty(), "no quads after expiry");
+    // Identical effects, one using literals, one reading a zero-valued
+    // expression. Exercise the constant fast paths and owner-index remapping.
+    const std::string constant = R"({
+      "particle_effect": {
+        "description": {"identifier":"test:constant", "basic_render_parameters":{"material":"particles_blend", "texture":"textures/particle/test"}},
+        "components": {
+          "minecraft:emitter_rate_instant":{"num_particles":20},
+          "minecraft:emitter_lifetime_once":{"active_time":0.05},
+          "minecraft:particle_lifetime_expression":{"max_lifetime":0.35},
+          "minecraft:particle_initial_speed":2,
+          "minecraft:particle_motion_dynamic":{"linear_acceleration":[0,"-4",0]},
+          "minecraft:particle_appearance_billboard":{"size":["0.125",0.125], "facing_camera_mode":"lookat_xyz"},
+          "minecraft:particle_appearance_tinting":{"color":[1,0.5,0.25,1]}
+        }
+      }
+    })";
+    auto dynamic = constant;
+    auto replace = [&](const std::string& from, const std::string& to) {
+        dynamic.replace(dynamic.find(from), from.size(), to);
+    };
+    replace("test:constant", "test:dynamic");
+    replace("\"-4\"", "\"-4+v.particle_age*0\"");
+    replace("\"0.125\"", "\"0.125+v.particle_age*0\"");
+    std::ofstream(root / "particles" / "constant.json") << constant;
+    std::ofstream(root / "particles" / "dynamic.json") << dynamic;
+    perlin::particle::DataParticles fast, reference;
+    fast.Configure({root.string()});
+    reference.Configure({root.string()});
+    for (int frame=0;frame<120;++frame) {
+        if (frame % 3 == 0) {
+            const glm::dvec3 at(frame,64,10);
+            Check(fast.Spawn("test:constant",at), "constant spawn");
+            Check(reference.Spawn("test:dynamic",at), "dynamic spawn");
+        }
+        fast.Update(0.025f,world); reference.Update(0.025f,world);
+        Check(fast.Count()==reference.Count(), "constant particle count");
+        std::vector<perlin::particle::CustomQuad> a,b;
+        fast.Collect(view,world,a); reference.Collect(view,world,b);
+        Check(a.size()==b.size(), "constant quad count");
+        for(size_t j=0;j<std::min(a.size(),b.size());++j) {
+            Check(a[j].centre==b[j].centre && a[j].right==b[j].right && a[j].up==b[j].up &&
+                  a[j].abgr==b[j].abgr && a[j].u0==b[j].u0 && a[j].v0==b[j].v0 &&
+                  a[j].u1==b[j].u1 && a[j].v1==b[j].v1 && a[j].texture==b[j].texture &&
+                  a[j].blend==b[j].blend && a[j].blockLight==b[j].blockLight && a[j].skyLight==b[j].skyLight,
+                  "constant particle geometry and color equivalence");
+        }
+    }
     fs::remove_all(root);
     std::printf(failures ? "particle_selftest FAILED\n" : "particle_selftest ok\n");
     return failures ? 1 : 0;

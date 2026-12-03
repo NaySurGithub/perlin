@@ -62,15 +62,22 @@ namespace perlin::ui {
         void SetJavaStyle(bool java);
         const std::vector<std::string>& ChatVisibilityExpressions() const { return chatVisibilityExpressions; }
         bool Overrides(const std::string& ns) const {
-            return tree && library.RootCount() > 3 && library.DefinedBefore(ns, library.RootCount() - 3);
+            return tree && library->RootCount() > 3 && library->DefinedBefore(ns, library->RootCount() - 3);
         }
 
     private:
+        struct Prepared;
+        static std::unique_ptr<Prepared> Prepare(std::string data, std::string vanilla,
+             std::vector<std::string> server, uint32_t generation, uint64_t textureGeneration, int slot);
+        bool Publish(std::unique_ptr<Prepared> ready);
         bool Rebuild();
+        bool PollRebuild();
         void WriteDefaults();
 
         UiBackend backend;
-        UiLibrary library;
+        std::unique_ptr<UiLibrary> library = std::make_unique<UiLibrary>();
+        std::future<std::unique_ptr<Prepared>> rebuildJob;
+        int packUiSlot = 0;
         std::vector<std::string> chatVisibilityExpressions;
         std::vector<std::string> builtPackDirs;
         bool builtPackDirsKnown = false;
