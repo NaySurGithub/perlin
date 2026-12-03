@@ -20,3 +20,6 @@ else()
 endif()
 message(STATUS "perlin-api: ${perlin_api_SOURCE_DIR}")
 include("${perlin_api_SOURCE_DIR}/cmake/PerlinApi.cmake")
+
+include("${CMAKE_CURRENT_LIST_DIR}/PerlinApiContract.cmake")
+perlin_check_api_contract("${PERLIN_API_DIR}")
