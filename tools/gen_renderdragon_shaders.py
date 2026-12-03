@@ -229,15 +229,18 @@ void main()
     fragment('fs_cracks', 'Cracks', 'Transparent', UI_IO, UI_ARGS, UI_UNIFORMS + functions, UI_IO, samples=samples)
     fragment('fs_nametag', 'Nametag', 'Transparent', UI_IO, UI_ARGS, UI_UNIFORMS + functions + '#define CurrentColor vec4_splat(1.0)\n', UI_IO,
              replacements={'v_color': 'v_color0'})
-    weather_prefix = UI_UNIFORMS + functions + '''vec4 rdWeather(vec2 uv) { return rdBase(uv); }
-vec4 rdOcclusion(vec2 uv) { return vec4(0.0, 0.0, 15.0 / 255.0, 0.0); }
-'''
-    body = upstream(root, 'Weather', 'Transparent', UI_ARGS, 'rdMain',
-                    {'s_WeatherTexture': 'rdWeather', 's_OcclusionTexture': 'rdOcclusion'},
-                    {'v_occlusionUV': 'vec2_splat(0.5)', 'v_occlusionHeight': '(-1.0)'})
-    body = re.sub(r'texture2D\(s_LightingTexture,\s*var_17770\)', 'vec4(v_color0.rgb, 1.0)', body)
-    write('fs_weather.sc', '$input ' + UI_STAGE_IO + '\n' + COMMON + DEFINES + weather_prefix + body +
-          '\nvoid main() { vec4 color = rdMain(' + UI_IO + '); color.a *= v_color0.a; gl_FragColor = color; }\n', 'Weather.Transparent')
+    # Java-style column geometry and RGBA precipitation tiles do not share
+    # Bedrock's weather atlas/occlusion contract. Preserve texture alpha and
+    # apply light/fade exactly once before straight-alpha blending.
+    write('fs_weather.sc', '$input ' + UI_STAGE_IO + '\n' + COMMON + UI_UNIFORMS + '''
+void main()
+{
+    vec4 color = rdBase(v_texcoord0) * v_color0;
+    if (color.a < u_uiParams.x) discard;
+    color.rgb = mix(color.rgb, v_fog.rgb, v_fog.a);
+    gl_FragColor = color;
+}
+''')
 
     sky_varying = '''vec3 a_position : POSITION;
 vec4 a_color0 : COLOR0;

@@ -2,6 +2,10 @@
 #include "client/systems/renderer/WeatherVisuals.hpp"
 #include "client/systems/resources/TexturePack.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
+#include "client/systems/resources/AssetJobs.hpp"
+#include "client/systems/resources/ClientAssets.hpp"
+#include "util/Paths.hpp"
+#include "util/Log.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -108,34 +112,31 @@ namespace perlin {
 
     void WeatherRenderer::LoadTextures(RenderContext& renderer) {
         texturesTried = true;
-        // Java resource packs supply complete repeating rain/snow tiles. Do not
-        // reinterpret those images as the Bedrock weather atlas.
-        auto& assets = ui::UiAssets::Instance();
+        auto& uiAssets = ui::UiAssets::Instance();
         const auto valid = [](const Texture& t) {
             return t.width > 0 && t.height > 0 && t.width <= 4096 && t.height <= 4096 &&
                    t.pixels.size() == static_cast<size_t>(t.width) * t.height * 4;
         };
-        const auto load = [&](const char* path) -> uint32_t {
+        const std::string dir = clientassets::Directory(paths::DataDir());
+        const auto load = [&](bool snow) -> uint32_t {
+            const char* name = snow ? "snow" : "rain";
             Texture t;
-            if (!assets.Image(path, t) || !valid(t)) return 0;
+            const char* source = "resource pack";
+            if (!uiAssets.PackImage(std::string("textures/environment/") + name + ".png", t) || !valid(t)) {
+                source = "Java assets";
+                // The existing download worker publishes Done only after extraction.
+                if (!clientAssetsReady || !LoadTexture(dir + "/weather_" + name + ".png", t) || !valid(t)) {
+                    source = "procedural fallback";
+                    t.width = weather_visuals::TileWidth;
+                    t.height = weather_visuals::TileHeight;
+                    t.pixels = weather_visuals::FallbackTile(snow);
+                }
+            }
+            Log("weather", "{}: {} ({}x{})", name, source, t.width, t.height);
             return renderer.UiCreateTexture(t.width, t.height, t.pixels.data(), false, true);
         };
-        rainTexture = load("textures/environment/rain");
-        snowTexture = load("textures/environment/snow");
-        if (rainTexture && snowTexture) return;
-        // On Bedrock-only installations, use the actual atlas regions, rather
-        // than padding them into a mostly-transparent 64x64 image and scaling UVs.
-        Texture atlas;
-        if (!assets.Image("textures/environment/weather", atlas) || !valid(atlas) ||
-            atlas.width < 32 || atlas.height < 20) return;
-        const int scale = atlas.width / 32;
-        if (atlas.width != 32 * scale || atlas.height < 20 * scale) return;
-        const auto crop = [&](int row, int count) {
-            const auto first = atlas.pixels.data() + static_cast<size_t>(row * scale) * atlas.width * 4;
-            return renderer.UiCreateTexture(atlas.width, count * scale, first, false, true);
-        };
-        if (!rainTexture) rainTexture = crop(4, 16);
-        if (!snowTexture) snowTexture = crop(0, 4);
+        rainTexture = load(false);
+        snowTexture = load(true);
     }
 
     void WeatherRenderer::Draw(const In& in) {
@@ -143,13 +144,15 @@ namespace perlin {
             return;
         const uint64_t generation = (static_cast<uint64_t>(ServerPacks::Instance().Generation()) << 32) ^
                                     TexturePack::Instance().Generation();
-        if (textureRenderer != in.renderer || generation != packGeneration) {
+        const bool javaReady = assets::Client().stage.load() == assets::Stage::Done;
+        if (textureRenderer != in.renderer || generation != packGeneration || javaReady != clientAssetsReady) {
             if (textureRenderer == in.renderer) {
                 if (rainTexture) in.renderer->UiDestroyTexture(rainTexture);
                 if (snowTexture) in.renderer->UiDestroyTexture(snowTexture);
             }
             textureRenderer = in.renderer;
             packGeneration = generation;
+            clientAssetsReady = javaReady;
             rainTexture = snowTexture = 0;
             texturesTried = false;
         }
@@ -305,7 +308,7 @@ namespace perlin {
             draw.mesh = mesh;
             draw.texture = texture;
             draw.premultiplied = false;
-            draw.alphaCutoff = 0.004f;
+            draw.alphaCutoff = weather_visuals::AlphaCutoff;
             draw.blend = 1;
             draw.depth = true;
             draw.depthWrite = false;

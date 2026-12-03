@@ -258,7 +258,8 @@
   }
 
   async function ensureClientAssets() {
-    if (hasFile(DATA_DIR + '/assets/.ready10') && hasFile(DATA_DIR + '/fonts/unifont.hex')) return;
+    if (hasFile(DATA_DIR + '/assets/.ready11') && hasFile(DATA_DIR + '/assets/weather_rain.png') &&
+        hasFile(DATA_DIR + '/assets/weather_snow.png') && hasFile(DATA_DIR + '/fonts/unifont.hex')) return;
     setStatus('Looking up the current Minecraft version...');
     var manifest = await fetchJson(MOJANG_MANIFEST);
     var entry = manifest.versions.filter(function (v) { return v.id === manifest.latest.release; })[0];

@@ -39,6 +39,7 @@ namespace perlin {
         std::unordered_map<int64_t, Column> columns;
         uint32_t rainTexture = 0, snowTexture = 0;
         bool texturesTried = false;
+        bool clientAssetsReady = false;
         uint64_t packGeneration = 0, levelGeneration = 0;
         RenderContext* textureRenderer = nullptr;
         Level* cachedLevel = nullptr;

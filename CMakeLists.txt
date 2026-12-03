@@ -2069,6 +2069,8 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(weather_visuals_selftest PRIVATE src)
     target_compile_features(weather_visuals_selftest PRIVATE cxx_std_23)
     add_test(NAME weather_visuals_selftest COMMAND weather_visuals_selftest)
+    add_test(NAME weather_shader_selftest COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/weather_shader_selftest.py")
 
     add_executable(rak_mtu_selftest tests/rak_mtu_selftest.cpp src/network/RakNet.cpp)
     target_include_directories(rak_mtu_selftest PRIVATE src "${concurrentqueue_SOURCE_DIR}")
@@ -2103,6 +2105,8 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(clientassets_selftest PRIVATE src "${stb_SOURCE_DIR}")
     target_link_libraries(clientassets_selftest PRIVATE glaze::glaze miniz)
     target_compile_features(clientassets_selftest PRIVATE cxx_std_23)
+    add_test(NAME weather_assets_selftest COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/weather_assets_fixture.py" $<TARGET_FILE:clientassets_selftest>)
 
     add_executable(shaderpack_selftest tests/shaderpack_selftest.cpp src/client/systems/resources/ShaderPack.cpp src/util/JsonValue.cpp tests/BundledShaderStub.cpp)
     target_include_directories(shaderpack_selftest PRIVATE src)

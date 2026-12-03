@@ -30,9 +30,10 @@ The small vertex bridges adapt Perlin's geometry to the upstream interpolants:
 - Entity meshes remain skinned on the CPU and carry lighting/tint in their
   vertex colors. The renderer selects upstream Entity pixel programs for
   alpha testing, color masks, emissive shading, and additive glint.
-- Particles, weather, cracks, and name-tag backgrounds select their own upstream
-  programs instead of sharing the UI fragment shader. Weather keeps Perlin's
-  existing CPU roof occlusion and lighting, supplied through adapter inputs.
+- Particles, cracks, and name-tag backgrounds select their own upstream programs
+  instead of sharing the UI fragment shader. Weather is a dedicated Java-style
+  straight-alpha pass, using full Java precipitation tiles rather than Bedrock's
+  weather atlas and preserving CPU roof occlusion and lightmap tint.
 - Textured UI and name-tag glyphs use upstream `UIText.Transparent` with the
   true-type, alpha-test-off variant, preserving vertex tint and alpha.
 

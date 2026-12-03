@@ -186,7 +186,7 @@ namespace perlin::ui {
         return "built-in face";
     }
 
-    bool UiAssets::FindImage(const std::string& rel, Texture& out) const {
+    bool UiAssets::FindImage(const std::string& rel, Texture& out, bool includeVanilla) const {
         const auto candidates = UiImageCandidates(rel);
         const auto dirs = ServerPacks::Instance().Directories();
         for (auto it = dirs.rbegin(); it != dirs.rend(); ++it)
@@ -196,7 +196,7 @@ namespace perlin::ui {
         if (pack.Active())
             for (const auto& name : candidates)
                 if (pack.Load(name, out)) return true;
-        if (!root.empty())
+        if (includeVanilla && !root.empty())
             for (const auto& name : candidates)
                 if (LoadTexture(root + "/" + name, out)) return true;
         return false;
@@ -205,6 +205,11 @@ namespace perlin::ui {
     bool UiAssets::Image(const std::string& rel, Texture& out) {
         std::lock_guard lock(mutex);
         return FindImage(rel, out);
+    }
+
+    bool UiAssets::PackImage(const std::string& rel, Texture& out) {
+        std::lock_guard lock(mutex);
+        return FindImage(rel, out, false);
     }
 
     bool UiAssets::ModelTexture(const std::string& rel, Texture& out) {

@@ -52,6 +52,7 @@ namespace perlin::ui {
         const std::string& VanillaRoot() const { return root; }
 
         bool Image(const std::string& rel, Texture& out);
+        bool PackImage(const std::string& rel, Texture& out);
         // A special item model's texture: a pack image, or a sheet the client extracted from the Java jar
         // into the data folder (the bed sheets).
         bool ModelTexture(const std::string& rel, Texture& out);
@@ -79,7 +80,7 @@ namespace perlin::ui {
 
     private:
         bool ReadFile(const std::string& rel, std::string& out) const;
-        bool FindImage(const std::string& rel, Texture& out) const;
+        bool FindImage(const std::string& rel, Texture& out, bool includeVanilla = true) const;
         void LoadItemTextureTable();
         std::string FindByStem(const std::string& stem);
         void BuildStemIndex();

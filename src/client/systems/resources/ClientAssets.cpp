@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 
 namespace perlin::clientassets {
     namespace {
-        constexpr const char* kMarker = ".ready10";
+        constexpr const char* kMarker = ".ready11";
         const std::string kBase = "assets/minecraft/textures/";
 
         struct Image {
@@ -135,7 +135,9 @@ namespace perlin::clientassets {
 
     bool Ready(const std::string& dataDir) {
         std::error_code ec;
-        return fs::exists(fs::path(dataDir) / "assets" / kMarker, ec);
+        const fs::path dir = Directory(dataDir);
+        return fs::exists(dir / kMarker, ec) && fs::is_regular_file(dir / "weather_rain.png", ec) &&
+               fs::is_regular_file(dir / "weather_snow.png", ec);
     }
 
     bool BuildFromJar(const fs::path& jarPath, const std::string& dataDir) {
@@ -147,14 +149,19 @@ namespace perlin::clientassets {
         fs::create_directories(dir, ec);
         int saved = 0, missing = 0;
         const auto emit = [&](const std::string& name, const Image& im) {
-            if (Save(dir, name, im))
+            if (Save(dir, name, im)) {
                 saved++;
-            else {
-                missing++;
-                Log("assets", "missing source for {}", name);
+                return true;
             }
+            missing++;
+            Log("assets", "missing source for {}", name);
+            return false;
         };
         const auto gui = [&](const std::string& rel) { return jar.Load(kBase + "gui/" + rel); };
+        // Extract the complete Java precipitation tiles, with original RGBA and
+        // dimensions. Bedrock's short weather atlas regions are not these tiles.
+        const bool rainSaved = emit("weather_rain.png", jar.Load(kBase + "environment/rain.png"));
+        const bool snowSaved = emit("weather_snow.png", jar.Load(kBase + "environment/snow.png"));
 
         emit("ui_inventory.png", Crop(gui("container/inventory.png"), 0, 0, 176, 166));
         const std::pair<const char*, const char*> creative[] = {{"tab_items", "ui_creative_items"},
@@ -317,7 +324,7 @@ namespace perlin::clientassets {
         }
 
         Log("assets", "built {} client images ({} missing)", saved, missing);
-        if (saved < 30)
+        if (saved < 30 || !rainSaved || !snowSaved)
             return false;
         std::ofstream(dir / kMarker) << "1";
         return true;
