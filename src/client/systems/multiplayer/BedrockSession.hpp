@@ -1743,6 +1743,7 @@ namespace perlin {
         bool cacheStatusSent = false;
         bool packsCompletedSent = false;
         bool radiusSent = false;
+        std::atomic<bool> localRadiusLimited{false};
     };
 
 }

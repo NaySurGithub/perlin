@@ -914,6 +914,7 @@ namespace perlin {
         cacheStatusSent = false;
         packsCompletedSent = false;
         radiusSent = false;
+        localRadiusLimited = false;
     }
 
     bool BedrockSession::Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool reliable) {
@@ -1036,21 +1037,18 @@ namespace perlin {
         }
         if (startGameSeen && !initializedSent)
             FinishLoadingIfReady();
+        if (state == State::InGame && initializedSent && localRadiusLimited)
+            SendRequestChunkRadius();
         if (dimAckPending) {
-            const int minX = static_cast<int>(std::floor(pose.x - 16.0)) >> 4;
-            const int maxX = static_cast<int>(std::floor(pose.x + 16.0)) >> 4;
-            const int minZ = static_cast<int>(std::floor(pose.z - 16.0)) >> 4;
-            const int maxZ = static_cast<int>(std::floor(pose.z + 16.0)) >> 4;
-            bool ready = true;
-            {
-                std::lock_guard<std::mutex> lk(reqMutex);
-                for (int cx = minX; cx <= maxX && ready; ++cx)
-                    for (int cz = minZ; cz <= maxZ; ++cz)
-                        if (!seenColumns.contains({cx, cz}) || colPending.contains({cx, cz})) {
-                            ready = false;
-                            break;
-                        }
-            }
+            const auto destination = GetPose();
+            const bool local = net && net->IsLocalLoopback();
+            // Perlite resumes interactions after the ack. Wait for the
+            // destination columns intersecting the player's collision footprint.
+            const bool ready = destination.known &&
+                session::TerrainFootprintReady(destination.x, destination.z, local ? 0.5 : 16.0,
+                    [&](int cx, int cz) {
+                        return ColumnSettled(cx, cz) && (!local || netLevel.HasChunk(cx, cz));
+                    });
             if (ready || std::chrono::steady_clock::now() - dimAckSince > std::chrono::seconds(4))
                 FinishDimensionChange();
         }
@@ -1465,10 +1463,15 @@ namespace perlin {
 
     bool BedrockSession::SendRequestChunkRadius() {
         proto::RequestChunkRadiusPacket p;
-        p.chunkRadius = chunkRadius;
-        p.maxRadius = std::max(chunkRadius, maxViewDistance);
-        Log("bedrock", "RequestChunkRadius {}", chunkRadius);
-        return Send(p);
+        const int requested = chunkRadius;
+        p.chunkRadius = session::RequestedStreamingRadius(requested, net && net->IsLocalLoopback(),
+                                                          initializedSent.load());
+        p.maxRadius = std::max(requested, maxViewDistance);
+        Log("bedrock", "RequestChunkRadius {}", p.chunkRadius);
+        if (!Send(p))
+            return false;
+        localRadiusLimited = p.chunkRadius < requested;
+        return true;
     }
 
     bool BedrockSession::SendSetLocalPlayerAsInitialized() {

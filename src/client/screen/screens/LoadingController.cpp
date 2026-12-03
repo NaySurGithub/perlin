@@ -2,6 +2,7 @@
 
 #include "client/screen/screens/ScreenSupport.hpp"
 #include "client/systems/i18n/Lang.hpp"
+#include "client/systems/multiplayer/SessionPolicy.hpp"
 #include "client/ui/GuiViewport.hpp"
 #include "util/Env.hpp"
 #include "util/Log.hpp"
@@ -108,6 +109,18 @@ namespace perlin::screen {
             !levelRenderer->AssetsBusy() &&
             (levelRenderer->ServerBlocksSettled() || now - loading.startAt > std::chrono::seconds(90));
         const bool placed = session->Initialized();
+        if (ports.InSingleplayer() && assets && placed && freshChunks > 0) {
+            const auto pose = session->GetPose();
+            if (pose.known && perlin::session::TerrainFootprintReady(pose.x, pose.z, 0.5, [&](int x, int z) {
+                    return levelRenderer->HasUploadedChunk(session->NetLevel(), ChunkPos{x, z});
+                })) {
+                const auto started = loading.IsOpen() ? loading.openedAt : loading.startAt;
+                Log("startup", "Singleplayer spawn terrain ready after {} ms",
+                    std::chrono::duration_cast<std::chrono::milliseconds>(now - started).count());
+                loading.done = true;
+                return false;
+            }
+        }
         const size_t meshed =
             levelRenderer ? levelRenderer->MeshedChunks() -
                                 std::min(levelRenderer->MeshedChunks(), levelRenderer->MeshesInFlight())
