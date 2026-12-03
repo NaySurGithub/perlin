@@ -71,9 +71,18 @@ int main() {
         !perlin::CanAppendOverlayStack({"a","b"}, {"b","a"}) &&
         !perlin::CanAppendOverlayStack({"a","b"}, {"a"});
     const auto images=UiImageCandidates("textures/ui/icon");
+    const auto flatTexture = [](std::string_view name) {
+        const char* path = FlatBlockItemTexture(name);
+        return std::string_view(path ? path : "");
+    };
     const bool imageOk=images==std::vector<std::string>{"textures/ui/icon.png","textures/ui/icon.tga","textures/ui/icon.jpg","textures/ui/icon.jpeg"} &&
         UiImageCandidates("textures/ui/Icon.JPG")==std::vector<std::string>{"textures/ui/Icon.JPG","textures/ui/icon.jpg"} &&
-        UiImageCandidates("../outside").empty();
+        UiImageCandidates("../outside").empty() &&
+        SpawnEggTextureKey("zombie_pigman_spawn_egg") == "spawn_egg_zombified_piglin" &&
+        SpawnEggTextureKey("zombified_piglin_spawn_egg") == "spawn_egg_zombified_piglin" &&
+        SpawnEggTextureKey("tropical_fish_spawn_egg") == "spawn_egg_tropicalfish" &&
+        SpawnEggTextureKey("zombie_spawn_egg") == "spawn_egg_zombie" &&
+        SpawnEggTextureKey("spyglass").empty();
     std::ofstream(dir / "pack/dynamic.json") << R"({"namespace":"dynamic","screen":{"type":"panel","$control":"button@dynamic.template","controls":[{"$control":{"size":[21,22]}}]},"template":{"type":"button","marker":"inherited","controls":[{"label":{"type":"label","text":"Play"}}]}})";
     UiLibrary lib3; lib3.SetRoots({(dir / "pack").string()}); lib3.Scan();
     BuildReport dynamicReport;

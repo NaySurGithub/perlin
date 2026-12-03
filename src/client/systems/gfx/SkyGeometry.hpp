@@ -3,6 +3,8 @@
 #include <vector>
 
 namespace perlin {
+    struct Frustum;
+
     struct PositionVertex {
         float x, y, z;
     };
@@ -56,6 +58,7 @@ namespace perlin {
 
     CloudFrame ComputeCloudFrame(double cameraX, double cameraY, double cameraZ, float bottomY,
                                  double gameTicks, const CloudTexture& texture);
+    bool CloudMeshVisible(const Frustum& frustum, float offsetX, float offsetY, float offsetZ, int rangeChunks);
     CloudMesh BuildCloudMesh(const CloudTexture& texture, const CloudFrame& frame, bool fancy,
                              int rangeChunks);
 }

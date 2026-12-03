@@ -572,13 +572,17 @@ namespace perlin {
         return moved;
     }
 
+    static int CraftGridAddress(bool workbench, int cell) {
+        return (workbench ? BedrockSession::kInvWork0 : BedrockSession::kInvCraft0) + cell;
+    }
+
     static void CraftPrelude(Mover& m, BedrockSession::ItemStackInfo outInfo, const ItemV4& outRaw,
-                             uint32_t recipeId, bool workbench) {
+                             uint32_t recipeId, bool workbench, uint8_t crafts = 1) {
         ItemStackRequestActionsEntry craft;
         craft.typeId = ItemStackRequestActionsEntryTypeId::CraftRecipe;
         craft.legacyTypeId = LegacyActionId(craft.typeId);
         craft.recipeNetworkId = recipeId;
-        craft.timesCrafted = 1;
+        craft.timesCrafted = crafts;
         m.r.actions.push_back(craft);
         ItemStackRequestActionsEntry res;
         res.typeId = ItemStackRequestActionsEntryTypeId::ResultsDeprecated;
@@ -591,22 +595,22 @@ namespace perlin {
         d.count = static_cast<int16_t>(outInfo.count);
         d.blockRuntimeId = outRaw.blockRuntimeId;
         res.resultItems.push_back(d);
-        res.timesCrafted = 1;
+        res.timesCrafted = crafts;
         m.r.actions.push_back(res);
         for (int i = 0; i < (workbench ? 9 : 4); ++i) {
-            const int a = (workbench ? BedrockSession::kInvWork0 : BedrockSession::kInvCraft0) + i;
+            const int a = CraftGridAddress(workbench, i);
             if (m.info(a).Empty())
                 continue;
             ItemStackRequestActionsEntry c;
             c.typeId = ItemStackRequestActionsEntryTypeId::Consume;
             c.legacyTypeId = LegacyActionId(c.typeId);
-            c.count = 1;
+            c.count = crafts;
             Address(c.source, a, m.raw(a));
             m.r.actions.push_back(c);
             auto& inf = m.info(a);
             auto& rw = m.raw(a);
-            inf.count -= 1;
-            rw.count = static_cast<uint16_t>(rw.count - 1);
+            inf.count -= crafts;
+            rw.count = static_cast<uint16_t>(rw.count - crafts);
             if (inf.count <= 0) {
                 inf = BedrockSession::ItemStackInfo{};
                 rw = ItemV4{};
@@ -713,16 +717,35 @@ namespace perlin {
             if (addr == kInvOutput) {
                 if (craftedRecipe < 0 || craftedRecipe >= static_cast<int>(recipes.size()))
                     return false;
-                const ItemStackInfo outInfo = S;
+                ItemStackInfo outInfo = S;
                 ItemV4 outRaw = InvRawLocked(addr);
                 int room = 0;
                 for (int d = 0; d < 36; ++d) {
-                    const auto& dst = InvInfoLocked(d);
-                    if (!LockedInSlot(InvRawLocked(d)) && (dst.Empty() || SameStack(InvRawLocked(d), outRaw)))
+                    const auto& dst = m.info(d);
+                    const auto& raw = m.raw(d);
+                    if (raw.count == dst.count && dst.Empty() == (raw.networkId == 0) &&
+                        !LockedInSlot(raw) && (dst.Empty() || SameStack(raw, outRaw)))
                         room += std::max(0, MaxStack(outInfo.name) - dst.count);
                 }
-                if (room < outInfo.count) return false;
-                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId, workbenchOpen);
+                // Perlite accepts up to 64 recipe executions in one request. A
+                // normal crafting-grid stack also holds at most 64 ingredients.
+                int crafts = std::min(64, room / outInfo.count);
+                for (int i = 0; i < (workbenchOpen ? 9 : 4); ++i) {
+                    const int input = CraftGridAddress(workbenchOpen, i);
+                    const auto& stack = m.info(input);
+                    if (!stack.Empty()) {
+                        const auto& raw = m.raw(input);
+                        if (raw.networkId == 0 || raw.count != stack.count || LockedInSlot(raw))
+                            return false;
+                        crafts = std::min(crafts, stack.count);
+                    }
+                }
+                if (crafts == 0)
+                    return false;
+                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId, workbenchOpen,
+                             static_cast<uint8_t>(crafts));
+                outInfo.count *= crafts;
+                outRaw.count = static_cast<uint16_t>(outInfo.count);
                 inventory.output = outInfo;
                 extraRaw[kInvOutput - 36] = outRaw;
                 extraRaw[kInvOutput - 36].stackId = r.requestId;

@@ -69,6 +69,7 @@ namespace perlin {
         std::string Name(uint16_t local) const;
         std::vector<std::pair<std::string, StateValue>> States(uint16_t local) const;
         int StateInt(uint16_t local, const std::string& key, int fallback) const;
+        uint16_t LadderFacing(int face);
         std::string StateString(uint16_t local, const std::string& key, const std::string& fallback) const;
         bool HasState(uint16_t local, const std::string& key) const;
         size_t Count() const { return count.load(std::memory_order_acquire); }

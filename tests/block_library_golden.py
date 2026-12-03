@@ -25,6 +25,15 @@ def run(seed, pack, work):
     return digest.hexdigest()
 
 
+if golden_path == '--liquids':
+    with tempfile.TemporaryDirectory() as work:
+        root = os.path.join(work, 'liquids')
+        subprocess.check_call([sys.executable, '-I', os.path.join(here, 'block_library_fixtures.py'), '2', root, '--liquids'])
+        env = dict(os.environ, PERLIN_RESOURCES=resources, PERLIN_DATA_DIR=os.path.join(root, 'data'))
+        subprocess.check_call([exe, root, os.path.join(root, 'perlin'), '--liquids'], env=env)
+    sys.exit(0)
+
+
 with tempfile.TemporaryDirectory() as work:
     got = {'%d%s' % (s, '+pack' if p else ''): run(s, p, work) for s, p in seeds}
 if update:

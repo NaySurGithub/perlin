@@ -1,6 +1,7 @@
 #include "client/features/servers/ServerBrowser.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
+#include "client/ui/ConnectionMessages.hpp"
 #include "network/Featured.hpp"
 #include "network/Friends.hpp"
 #include "network/Http.hpp"
@@ -424,7 +425,9 @@ namespace perlin::servers {
             xbox::Account acct(authPath);
             std::string error;
             std::vector<ui::ServerEntry> rows;
-            bool ok = acct.SignInSaved(error);
+            const bool signedIn = acct.SignInSaved(error);
+            bool ok = signedIn;
+            auto friendsResult = friends::ListResult::SignInFailed;
             if (ok && forRealms) {
                 std::vector<realms::Realm> list;
                 ok = realms::List(acct, list, error);
@@ -442,7 +445,8 @@ namespace perlin::servers {
                 }
             } else if (ok) {
                 std::vector<friends::Friend> list;
-                ok = friends::List(acct, list, error);
+                friendsResult = friends::List(acct, list, error);
+                ok = friendsResult == friends::ListResult::Success;
                 {
                     std::atomic<size_t> next{0};
                     const auto fetch = [&] {
@@ -485,6 +489,15 @@ namespace perlin::servers {
                                        : "Not hosting a world";
                     rows.push_back(std::move(e));
                 }
+            }
+            if (!ok) {
+                Log(forRealms ? "realms" : "friends", "list failed: {}", error);
+                if (!signedIn)
+                    error = ui::SignInFailureMessage(error);
+                else if (forRealms)
+                    error = ui::RealmsListFailureMessage(error);
+                else
+                    error = ui::FriendsFailureMessage(friendsResult, error);
             }
             std::lock_guard lock(tabMutex);
             auto& target = forRealms ? tabRealms : tabFriends;

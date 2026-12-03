@@ -1,5 +1,6 @@
 #include "client/systems/renderer/CustomSky.hpp"
 #include "client/systems/gfx/SkyGeometry.hpp"
+#include "client/systems/gfx/Frustum.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -48,6 +49,19 @@ int main() {
     CHECK(ranges.heights.size() == 2 && ranges.heights[0] == std::make_pair(-64, 0));
     CHECK(ranges.days.size() == 2 && ranges.daysLoop == 4);
     CHECK(ranges.source == "optifine/sky/x.png");
+
+    const glm::mat4 cloudProjection = glm::perspectiveRH_ZO(glm::radians(70.0f), 1.0f, 0.05f, 512.0f);
+    const auto cloudFrustum = [&](float up) {
+        return Frustum::FromViewProjection(cloudProjection *
+            glm::lookAtRH(glm::vec3(0), glm::vec3(0, up, 0), glm::vec3(0, 0, 1)));
+    };
+    CHECK(!CloudMeshVisible(cloudFrustum(1.0f), 0.0f, -12.0f, 0.0f, 8));
+    CHECK(CloudMeshVisible(cloudFrustum(-1.0f), 0.0f, -12.0f, 0.0f, 8));
+    CHECK(!CloudMeshVisible(cloudFrustum(-1.0f), 0.0f, 12.0f, 0.0f, 8));
+    CHECK(CloudMeshVisible(cloudFrustum(1.0f), 0.0f, 12.0f, 0.0f, 8));
+    CHECK(CloudMeshVisible(cloudFrustum(1.0f), 0.0f, -2.0f, 0.0f, 8));
+    CHECK(!CloudMeshVisible(cloudFrustum(1.0f), 145.0f, 10.0f, 0.0f, 8));
+    CHECK(CloudMeshVisible(cloudFrustum(1.0f), 145.0f, 10.0f, 0.0f, 10));
 
     sky::Set set;
     set.layers.push_back(always);

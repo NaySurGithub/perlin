@@ -5,6 +5,7 @@
 #include "client/selftest/ItemFixtures.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
 #include "network/PacketHeader.hpp"
+#include "util/Json.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -30,9 +31,11 @@ namespace {
     public:
         std::vector<uint8_t> incoming;
         std::vector<uint8_t> outgoing;
+        bool loopback = false;
 
         void Disconnect() override { connected = false; }
         bool IsConnected() const override { return connected; }
+        bool IsLocalLoopback() const override { return loopback; }
         bool SendReliable(const std::vector<uint8_t>& data) override {
             outgoing = data;
             return true;
@@ -50,6 +53,37 @@ namespace {
         bool connected = true;
         perlin::NetherNetServerInfo info{.protocol = perlin::kBedrockProtocol, .version = perlin::kBedrockVersion};
     };
+
+    void EmbeddedLoginWithoutCachedIdentity() {
+        using namespace perlin;
+        BedrockSession session;
+        auto transport = std::make_unique<RoutingTestTransport>();
+        transport->loopback = true;
+
+        proto::NetworkSettingsPacket settings;
+        const auto body = net::Encode(settings);
+        const uint32_t header = wire::PacketHeader{.id = settings.kId}.Encode();
+        wire::WriteVarUint32(transport->incoming, static_cast<uint32_t>(body.size() + wire::VarUint32Size(header)));
+        wire::WriteVarUint32(transport->incoming, header);
+        transport->incoming.insert(transport->incoming.end(), body.begin(), body.end());
+
+        session.SetInjectedTransport(std::move(transport));
+        session.SetEmbeddedAccountCacheKey("selftest-uncached-microsoft-account");
+        bool offlineLogin = false;
+        session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& bytes) {
+            if (id != proto::LoginPacket::kId)
+                return;
+            net::ReadStream stream(bytes.data(), bytes.size());
+            proto::LoginPacket login;
+            if (proto::Read(stream, login)) {
+                if (auto identity = json::Document::Parse(login.tokens.identity))
+                    offlineLogin = identity->root()["AuthenticationType"].integer(-1) == 2;
+            }
+        });
+        session.Connect("singleplayer", 1);
+        Check(offlineLogin, "embedded solo sends an offline login when Microsoft's cached identity is missing");
+        session.SetSentTap({});
+    }
 
     void SubClientRouting() {
         using namespace perlin;
@@ -387,8 +421,9 @@ namespace {
             Inject(session, packet);
         }
 
+        // An idle client accepts authoritative corrections starting at its initial request ID.
         void Respond(perlin::proto::ContainerSlotType type, int slot, int count, int stackId,
-                     int32_t requestId = -1) {
+                     int32_t requestId = -3) {
             using namespace perlin::proto;
             ItemStackResponsePacket packet;
             ItemStackResponsesEntry response;
@@ -413,6 +448,7 @@ namespace {
 
 namespace perlin::selftest {
 int HandlerDispatch() {
+    EmbeddedLoginWithoutCachedIdentity();
     SubClientRouting();
     AbilityLayers();
     PlayerAttributeLifecycle();

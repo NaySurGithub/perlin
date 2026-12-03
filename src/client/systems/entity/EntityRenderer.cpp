@@ -1014,7 +1014,7 @@ namespace perlin::entity {
     }
 
     bool EntityRenderer::Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers,
-                               float& outScale) {
+                               float& outScale, bool paperDoll) {
         struct FpPoseGuard {
             FpPoseGuard(bool on) { attachable::gFirstPersonPose = on; }
             ~FpPoseGuard() { attachable::gFirstPersonPose = false; }
@@ -1069,8 +1069,8 @@ namespace perlin::entity {
             } else {
                 host.using_ = e.Has(flag::UsingItem) || e.AimingBow();
                 host.usedTicks = host.using_ ? static_cast<float>((v.now - v.usingSince) * 20.0) : 0.0f;
-                host.blocking =
-                    host.using_ && (usedItem == "minecraft:shield" || e.offHand == "minecraft:shield");
+                host.blocking = e.Has(flag::Blocking) ||
+                                (host.using_ && (usedItem == "minecraft:shield" || e.offHand == "minecraft:shield"));
             }
         }
         v.blockingShield = host.blocking;
@@ -1107,7 +1107,7 @@ namespace perlin::entity {
         }
         vars["map_face_icon"] = Value::Num(0);
         vars["player_x_rotation"] = Value::Num(v.pitch);
-        vars["is_paperdoll"] = Value::Num(0);
+        vars["is_paperdoll"] = Value::Num(paperDoll);
         vars["is_brandishing_spear"] = Value::Num(0);
         for (const auto& [name, value] : e.molangVariables) vars[name] = Value::Num(value);
         if (!v.initialised) {
@@ -1558,10 +1558,10 @@ namespace perlin::entity {
                 continue;
             addLayer(rcRef.id, false);
         }
-        if (e.isPlayer && e.skin && e.skin->capeWidth > 0 && !e.Has(flag::Invisible) && !v.fp &&
+        if (e.isPlayer && !e.spectator && e.skin && e.skin->capeWidth > 0 && !e.Has(flag::Invisible) && !v.fp &&
             e.armor[1] != "minecraft:elytra" && (!e.isSelf || in.ownParts.cape))
             addLayer("controller.render.player.cape", true);
-        if (itemRenderer && e.isPlayer) {
+        if (itemRenderer && e.isPlayer && !e.spectator) {
             const auto bind = [&](const std::string& name, const glm::mat4& boneWorld, bool left) {
                 if (name.empty() || (v.fp && name != "minecraft:bow"sv))
                     return;
@@ -1607,7 +1607,7 @@ namespace perlin::entity {
             if (v.hasItemL)
                 bind(swapHands ? e.mainHand : e.offHand, v.itemL, true);
         }
-        if (itemRenderer && !layers.empty() && !v.fp) {
+        if (itemRenderer && !layers.empty() && !v.fp && !e.spectator) {
             static const int kOrder[4] = {0, 1, 2, 3};
             attachable::BoneWorlds wornBones;
             for (int slot : kOrder) {
@@ -1763,13 +1763,9 @@ namespace perlin::entity {
             model = glm::translate(model, glm::vec3(0, 0.0f, 0));
             model = glm::rotate(model, f * 90.0f * kDeg, glm::vec3(0, 0, 1));
         }
-        if (e.sleeping && e.isPlayer)
-            model = glm::rotate(model, -90.0f * kDeg, glm::vec3(1, 0, 0));
-        if (v.glideTime > 0.0f && e.isPlayer) {
-            const float t = std::min(v.glideTime * 20.0f, 10.0f);
-            const float amount = std::clamp(t * t / 100.0f, 0.0f, 1.0f);
-            model = glm::rotate(model, -amount * (90.0f + v.pitch) * kDeg, glm::vec3(1, 0, 0));
-        }
+        const float bodyPitch = e.isPlayer ? java::PlayerBodyPitch(e.sleeping, v.glideTime, v.pitch) : 0.0f;
+        if (bodyPitch != 0.0f)
+            model = glm::rotate(model, bodyPitch * kDeg, glm::vec3(1, 0, 0));
         if (e.isSelf && (in.ownPose.x != 0.0f || in.ownPose.y != 0.0f || in.ownPose.z != 0.0f)) {
             model = glm::translate(model, glm::vec3(0.0f, 0.9f, 0.0f));
             model = glm::rotate(model, in.ownPose.y * kDeg, glm::vec3(0, 1, 0));
@@ -1798,8 +1794,10 @@ namespace perlin::entity {
         }
         if (dollModel) {
             const float dollRotation = dollFacing ? *dollFacing : rotation;
-            model = *dollModel * glm::rotate(glm::mat4(1.0f), dollRotation * kDeg, glm::vec3(0, 1, 0)) * mirrorZ *
-                    glm::scale(glm::mat4(1.0f), glm::vec3(scale / 16.0f) * v.axisScale);
+            model = *dollModel * glm::rotate(glm::mat4(1.0f), dollRotation * kDeg, glm::vec3(0, 1, 0)) * mirrorZ;
+            if (dollLayer == UiLayer::HudDoll && bodyPitch != 0.0f)
+                model = glm::rotate(model, bodyPitch * kDeg, glm::vec3(1, 0, 0));
+            model = glm::scale(model, glm::vec3(scale / 16.0f) * v.axisScale);
             light = glm::vec3(1.0f);
         }
         const float hurt = v.hurtTimer > 0.0f ? std::min(1.0f, v.hurtTimer / 0.5f) : 0.0f;
@@ -1815,7 +1813,8 @@ namespace perlin::entity {
             for (const Layer& l : layers) ordered.push_back(&l);
             std::ranges::stable_sort(ordered, [&](const Layer* a, const Layer* b) { return blendLess(*a, *b); });
         }
-        const bool hideBody = e.Has(flag::Invisible) && !v.fp && !dollModel;
+        const bool hideBody = e.Has(flag::Invisible) && !e.spectator && !v.fp &&
+                              (!dollModel || dollLayer == UiLayer::HudDoll);
         for (size_t layerIndex = 0; layerIndex < layers.size(); ++layerIndex) {
             const Layer& layer = ordered.empty() ? layers[layerIndex] : *ordered[layerIndex];
             if (hideBody && layer.body && layer.material.emissive != 3)
@@ -2078,7 +2077,7 @@ namespace perlin::entity {
                 renderer->UiSubmit(target, eyes);
             }
         }
-        if (itemRenderer && !fpModel && (!dollModel || dollClip)) {
+        if (itemRenderer && !e.spectator && !fpModel && (!dollModel || dollClip)) {
             const bool leftMain = e.isSelf && in.ownLeftHanded;
             const auto held = [&](const std::string& name, const glm::mat4& arm, bool left) {
                 if (name.empty())
@@ -2184,7 +2183,7 @@ namespace perlin::entity {
         Track(e, v, in);
         std::vector<Layer> layers;
         float scale = 1.0f;
-        if (Build(e, v, in, layers, scale)) {
+        if (Build(e, v, in, layers, scale, hudLayer)) {
             glm::mat4 m = glm::translate(glm::mat4(1.0f), glm::vec3(cx, feetY, 0.0f)) *
                           glm::scale(glm::mat4(1.0f), glm::vec3(pxPerBlock, -pxPerBlock, pxPerBlock));
             dollModel = &m;
@@ -2824,8 +2823,8 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::QueueBlobShadow(const Entity& e, const View& v, bool modelHidden, const FrameIn& in) {
-        if (!in.blobShadows || modelHidden || e.Has(flag::Invisible) || e.type == "minecraft:cushion" || e.NoBox() ||
-            (e.isSelf && in.firstPerson))
+        if (!in.blobShadows || modelHidden || e.spectator || e.Has(flag::Invisible) ||
+            e.type == "minecraft:cushion" || e.NoBox() || (e.isSelf && in.firstPerson))
             return;
         if (e.isItem) {
             DrawShadow(v.pos, 0.15f, 0.75f, in);
@@ -2839,7 +2838,7 @@ namespace perlin::entity {
     void EntityRenderer::QueueNameTag(const Entity& e, const View& v, const FrameIn::ModStyle* style,
                                       const glm::dvec3& delta, const FrameIn& in) {
         const bool nameHidden = e.Has(flag::Invisible) && (e.isPlayer || !e.Has(flag::AlwaysShowName));
-        if (!in.nametags || e.isItem || nameHidden || (e.isSelf && (in.firstPerson || !in.ownNametag)))
+        if (!in.nametags || e.isItem || e.spectator || nameHidden || (e.isSelf && (in.firstPerson || !in.ownNametag)))
             return;
         const std::string& label = style && style->nameTag == 1   ? std::string()
                                    : style && style->nameTag == 2 ? style->nameText
@@ -3021,7 +3020,7 @@ namespace perlin::entity {
     void EntityRenderer::RenderEntity(const Entity& e, const FrameIn& in) {
         EntityProfileScope profile(2);
         const bool shadowOnlySelf = e.isSelf && in.firstPerson;
-        const bool hiddenSelf = shadowOnlySelf && !in.selfShadow;
+        const bool hiddenSelf = shadowOnlySelf && (!in.selfShadow || e.spectator);
         if (!hiddenSelf) {
             shadowOnlyPass = shadowOnlySelf;
             considered++;

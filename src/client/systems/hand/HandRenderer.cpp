@@ -5,6 +5,7 @@
 
 #include "client/systems/sprites/ItemDisplay.hpp"
 #include "client/systems/sprites/SpecialItemModels.hpp"
+#include "client/systems/sprites/UiImagePath.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 
 #include "client/systems/sprites/Glint.hpp"
@@ -212,12 +213,8 @@ namespace perlin {
                 renderer->UiDestroyTexture(glintTexture);
             if (scopeTexture)
                 renderer->UiDestroyTexture(scopeTexture);
-            if (spyglassTexture)
-                renderer->UiDestroyTexture(spyglassTexture);
         }
         scopeTexture = 0;
-        spyglassTexture = 0;
-        spyglassModel = Model();
         skinTexture = 0;
         glintTexture = 0;
         renderer = nullptr;
@@ -514,14 +511,19 @@ namespace perlin {
             return it->second;
         const itemdisplay::Entry& display = itemdisplay::Lookup(item.name, item.aux, context);
         Model model;
+        if (context == itemdisplay::Context::Hand && item.name == "minecraft:spyglass" &&
+            BuildSpyglassModel(model))
+            return items.emplace(key, std::move(model)).first->second;
         if (display.found && display.kind == itemdisplay::Entry::Kind::Special &&
             BuildSpecialModel(item, display, assets, model))
             return items.emplace(key, std::move(model)).first->second;
         // Use the actual Java inventory mesh for block items. The legacy
         // synthetic cube/post/stair meshes below remain a fallback for packs
         // and states with no Java model, but should not override a real mesh.
-        // Items Java draws as flat sprites (bell, doors, signs, ...) never take a block mesh.
-        const bool flatKind = display.found && display.kind == itemdisplay::Entry::Kind::Flat;
+        // Flat items such as doors and signs skip the block mesh.
+        const std::string_view itemId = item.name;
+        const bool flatBedrock = itemId.starts_with("minecraft:") && ui::FlatBlockItemTexture(itemId.substr(10));
+        const bool flatKind = flatBedrock || (display.found && display.kind == itemdisplay::Entry::Kind::Flat);
         Texture itemAtlas;
         if (!flatKind && assets.ItemMesh(item.name, model.quads, itemAtlas)) {
             model.texture = renderer->UiCreateTexture(itemAtlas.width, itemAtlas.height,
@@ -533,7 +535,7 @@ namespace perlin {
             }
             model.quads.clear();
         }
-        const ui::ItemSprite* sprite = assets.Item(key);
+        const ui::ItemSprite* sprite = assets.Item(item.Key());
         ui::ItemSprite baked;
         if (!sprite || sprite->generic || sprite->fromBlock) {
             // ItemIcon gives the flat Java-style sprite for flat-kind items (lantern, chain) even when the
@@ -727,18 +729,15 @@ namespace perlin {
         return items.emplace(key, std::move(model)).first->second;
     }
 
-    const HandRenderer::Model& HandRenderer::SpyglassModel() {
-        if (spyglassModel.valid)
-            return spyglassModel;
+    bool HandRenderer::BuildSpyglassModel(Model& model) {
         std::string bytes;
         Texture tex;
         if (!resources::Read("spyglass_model.png", bytes) ||
             !LoadTextureMemory(reinterpret_cast<const unsigned char*>(bytes.data()), bytes.size(), tex))
-            return spyglassModel;
-        if (spyglassTexture)
-            renderer->UiDestroyTexture(spyglassTexture);
-        spyglassTexture = renderer->UiCreateTexture(tex.width, tex.height, tex.pixels.data(), false);
-        spyglassModel.texture = spyglassTexture;
+            return false;
+        model.texture = renderer->UiCreateTexture(tex.width, tex.height, tex.pixels.data(), false);
+        if (!model.texture)
+            return false;
         auto box = [&](glm::vec3 from, glm::vec3 to, bool down, glm::vec2 s0, float v0, float v1,
                        glm::vec2 up, glm::vec2 dn) {
             const glm::vec3 l = from / 16.0f, h = to / 16.0f;
@@ -755,7 +754,7 @@ namespace perlin {
                 q.uv[2] = uv(hi.x, hi.y);
                 q.uv[3] = uv(lo.x, hi.y);
                 q.n = n;
-                spyglassModel.quads.push_back(q);
+                model.quads.push_back(q);
             };
             const glm::vec2 sideLo(s0.x, v0), sideHi(s0.y, v1);
             face({l.x, h.y, l.z}, {h.x, h.y, l.z}, {h.x, h.y, h.z}, {l.x, h.y, h.z}, {0, 1, 0}, up,
@@ -774,8 +773,9 @@ namespace perlin {
         };
         box({7, 8.5f, 7}, {9, 13.5f, 9}, false, {0, 2}, 2, 7, {0, 0}, {0, 0});
         box({6.9f, 2.4f, 6.9f}, {9.1f, 8.6f, 9.1f}, true, {0, 2}, 7, 13, {0, 5}, {0, 13});
-        spyglassModel.valid = true;
-        return spyglassModel;
+        model.block = true;
+        model.valid = true;
+        return true;
     }
 
     void HandRenderer::RenderScope(int width, int height, float partial) {
@@ -1382,14 +1382,6 @@ namespace perlin {
             return;
         if (s.attachables && RenderAttachable(in, s, item, rightArm, m))
             return;
-        if (item.name == "minecraft:spyglass") {
-            const Model& spy = SpyglassModel();
-            if (spy.valid) {
-                m = m * S(s.scale) * T(-0.5f, -0.5f, -0.5f);
-                DrawModel(spy.quads, spy.texture, m, in.light, 0.1f, item.enchanted);
-                return;
-            }
-        }
         ui::HudItem pulled;
         if (useAnim && (isBow || isCrossbow)) {
             const float pull = (static_cast<float>(usedTicks) + in.partial) / (isBow ? 20.0f : 25.0f);

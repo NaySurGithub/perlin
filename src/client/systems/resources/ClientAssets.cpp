@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 
 namespace perlin::clientassets {
     namespace {
-        constexpr const char* kMarker = ".ready9";
+        constexpr const char* kMarker = ".ready10";
         const std::string kBase = "assets/minecraft/textures/";
 
         struct Image {
@@ -276,7 +276,7 @@ namespace perlin::clientassets {
                 name.find('/', effects.size()) == std::string::npos)
                 emit("effect_" + name.substr(effects.size()), jar.Load(name));
         }
-        emit("spyglass_model.png", jar.Load(kBase + "item/spyglass.png"));
+        emit("spyglass_model.png", jar.Load(kBase + "item/spyglass_model.png"));
         emit("spyglass_scope.png", jar.Load(kBase + "misc/spyglass_scope.png"));
 
         {

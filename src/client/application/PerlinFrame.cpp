@@ -686,7 +686,8 @@ namespace perlin {
         }
         if (!replayCtl.Playing()) {
             player.SetFovEffects(options.fovEffects);
-            player.Update(*live, inputManager, camera, levelRenderer->Blocks(), dt);
+            player.Update(*live, inputManager, camera, levelRenderer->Blocks(), dt,
+                          [&] { interaction.TickCreativeBreaking(*live); });
         } else {
             double& clock = loop->replayActorClock;
             clock += std::min(static_cast<double>(dt), 0.1) * std::max(0.0, replayCtl.Speed());
@@ -930,9 +931,11 @@ namespace perlin {
                 MeshProfilePrint();
         }
 
-        if (frameStart - animationAt >= frame::kAnimationStep) {
-            animationAt = frameStart;
-            levelRenderer->TickAnimation(++animationStep);
+        const auto elapsedAnimationTicks = (frameStart - animationAt) / BlockLibrary::kAnimationTick;
+        if (elapsedAnimationTicks > 0) {
+            animationAt += elapsedAnimationTicks * BlockLibrary::kAnimationTick;
+            animationStep += static_cast<uint64_t>(elapsedAnimationTicks);
+            levelRenderer->TickAnimation(animationStep);
         }
 
         frames++;

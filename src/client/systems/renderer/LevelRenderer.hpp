@@ -84,6 +84,9 @@ namespace perlin {
         size_t MaxMeshesInFlight() const { return maxInFlight; }
         size_t MeshedChunks() const { return meshKey.size(); }
         size_t UploadedChunks() const { return shown.size(); }
+        bool HasUploadedChunk(const Level& level, const ChunkPos& pos) const {
+            return lastLevel == &level && lastClear == level.clearCounter.load() && shown.contains(pos);
+        }
         size_t PendingChunkColumns() const { return wantKey.size() + inFlight.size(); }
         void BenchmarkMeshing(Level& level, int rounds);
         void PrintLoadProfile() const;

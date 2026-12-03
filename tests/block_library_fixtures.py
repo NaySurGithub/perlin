@@ -130,3 +130,50 @@ for k in rnd.sample(avail, min(len(avail), 30)):
     png(pk + '/%s.png' % k, d, d, lambda x, y: [(x * 3) % 256, (y * 5) % 256, 77, 255 if (x + y) % 7 else 0])
 for k in ('t1', 't2', 'grass_top'):
     png(pk + '/%s.png' % k, 64, 64, lambda x, y: [200, 30, 30, 255])
+
+if '--liquids' in sys.argv:
+    def write(path, data):
+        with open(path, 'w') as f:
+            json.dump(data, f)
+
+    write(rp + '/blocks.json', {
+        'water': {'textures': {'up': 'still_water_grey', 'side': 'flowing_water_grey', 'down': 'still_water_grey'}},
+        'lava': {'textures': {'up': 'still_lava', 'side': 'flowing_lava', 'down': 'still_lava'}},
+        'fire': {'textures': {'up': 'fire_0', 'side': 'fire_1', 'down': 'fire_0'}},
+    })
+    write(rp + '/textures/terrain_texture.json', {'texture_data': {}})
+    flipbooks = []
+
+    def flipbook(name, path, **settings):
+        flipbooks.append({'atlas_tile': name, 'flipbook_texture': 'textures/blocks/' + path, **settings})
+
+    flipbook('still_water_grey', 'water_still_grey', ticks_per_frame=2)
+    flipbook('flowing_water_grey', 'water_flow_grey', replicate=2)
+    flipbook('still_lava', 'lava_still', ticks_per_frame=16, blend_frames=False)
+    flipbook('flowing_lava', 'lava_flow', ticks_per_frame=10, replicate=2, blend_frames=False)
+    flipbook('fire_0', 'fire_shared', frames=[2, 0, 1])
+    flipbook('fire_1', 'fire_shared', frames=[0, 1, 2])
+    write(rp + '/textures/flipbook_textures.json', flipbooks)
+    for path in ('water_still_grey', 'water_flow_grey', 'lava_still', 'lava_flow', 'fire_shared'):
+        dim = 32 if 'flow' in path else 16
+
+        def frame_pixel(x, y):
+            frame = y // dim
+            alpha = 0 if path == 'water_still_grey' and frame == 1 and x == 1 else 240
+            return [10 + 20 * frame, 20 + 20 * frame, 30, alpha]
+
+        png(rp + '/textures/blocks/' + path + '.png', dim, 3 * dim, frame_pixel)
+
+    write(rp + '/biomes_client.json', {'biomes': {
+        'default': {'water_surface_color': '#44AFF5', 'water_surface_transparency': 0.65},
+        'minecraft:swampland': {'water_surface_color': '#4C6559', 'water_surface_transparency': 1.0},
+        'minecraft:desert': {'water_surface_color': '#32A598'},
+    }})
+    os.makedirs(rp + '/biomes')
+    write(rp + '/biomes/swampland.client_biome.json', {'minecraft:client_biome': {
+        'description': {'identifier': 'minecraft:swampland'},
+        'components': {'minecraft:water_appearance': {'surface_color': '#617B64', 'surface_opacity': 0.5}},
+    }})
+    os.makedirs(rp + '/textures/colormap')
+    png(rp + '/textures/colormap/grass.png', 16, 16, lambda x, y: [127, 140, 50, 255])
+    write(out + '/perlin/blocks.json', {})

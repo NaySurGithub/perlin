@@ -630,7 +630,27 @@ namespace perlin {
         return true;
     }
 
+    bool BedrockSession::FinishAuthentication() {
+        if (!authTask.valid())
+            return true;
+        const auto result = authTask.get();
+        if (!result.first) {
+            lastError = "online login failed: " + result.second;
+            state = State::Failed;
+            return false;
+        }
+        if (swapKey) {
+            identity = std::make_unique<ClientIdentity>(swapKey.get());
+            swapKey.reset();
+        }
+        identity->SetMultiplayerToken(onlineCreds.multiplayerToken);
+        if (!onlineCreds.gamertag.empty())
+            playerName = onlineCreds.gamertag;
+        return true;
+    }
+
     bool BedrockSession::ConnectImpl(const std::string& host, uint16_t port, bool transfer, bool retryCurrent) {
+        const bool embedded = injectedTransport && injectedTransport->IsLocalLoopback();
         loginRejectedAsOutdated = false;
         const int previousProtocol = serverProtocol.load(std::memory_order_relaxed);
         const std::string previousVersion = gameVersion;
@@ -696,16 +716,19 @@ namespace perlin {
             int64_t cachedMinutes = 0;
 
             std::shared_future<bool> pendingLogin;
-            if (account && !accountKey.empty()) {
+            onlineCreds = {};
+            if ((account || embedded) && !accountKey.empty()) {
                 std::lock_guard lock(gLoginMutex);
-                const CachedLogin& c = gLogins[accountKey];
-                if (c.pending.valid() &&
-                    c.pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
-                    pendingLogin = c.pending;
-                else if (Fresh(c)) {
-                    cachedKey = c.key;
-                    onlineCreds = c.creds;
-                    cachedMinutes = (c.expires - NowSeconds()) / 60;
+                if (const auto it = gLogins.find(accountKey); it != gLogins.end()) {
+                    const CachedLogin& c = it->second;
+                    if (!embedded && c.pending.valid() &&
+                        c.pending.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+                        pendingLogin = c.pending;
+                    else if (Fresh(c)) {
+                        cachedKey = c.key;
+                        onlineCreds = c.creds;
+                        cachedMinutes = (c.expires - NowSeconds()) / 60;
+                    }
                 }
             }
             identity = cachedKey ? std::make_unique<ClientIdentity>(cachedKey.get())
@@ -739,7 +762,7 @@ namespace perlin {
                         StoreLogin(accountKey, identityPtr->Key(), onlineCreds);
                     return std::make_pair(ok, authError);
                 });
-            } else if (account) {
+            } else if (account && !embedded) {
                 constexpr const char* kServiceGameVersion = "1.26.60";
                 ClientIdentity* identityPtr = identity.get();
                 const std::string publicKey = identity->PublicKeyB64();
@@ -758,24 +781,6 @@ namespace perlin {
                 return false;
             }
         }
-        const auto finishAuth = [this]() -> bool {
-            if (!authTask.valid())
-                return true;
-            const auto result = authTask.get();
-            if (!result.first) {
-                lastError = "online login failed: " + result.second;
-                state = State::Failed;
-                return false;
-            }
-            if (swapKey) {
-                identity = std::make_unique<ClientIdentity>(swapKey.get());
-                swapKey.reset();
-            }
-            identity->SetMultiplayerToken(onlineCreds.multiplayerToken);
-            if (!onlineCreds.gamertag.empty())
-                playerName = onlineCreds.gamertag;
-            return true;
-        };
         bool useRak = transportMode == "raknet";
         if (friendLease) {
             useRak = false;
@@ -785,11 +790,11 @@ namespace perlin {
             useRak = false;
         }
         if (injectedTransport) {
-            if (!finishAuth())
+            if (!FinishAuthentication())
                 return false;
             net = std::move(injectedTransport);
         } else if (!useRak) {
-            if (!finishAuth())
+            if (!FinishAuthentication())
                 return false;
             // The managed server needs the authenticated identity before opening
             // its local endpoint. Do not infer a gamertag from the UI account label.
@@ -883,7 +888,7 @@ namespace perlin {
             return false;
         }
         state = State::WaitingNetworkSettings;
-        if (!finishAuth())
+        if (!FinishAuthentication())
             return false;
 
         auto start = std::chrono::steady_clock::now();
@@ -915,6 +920,7 @@ namespace perlin {
         cacheStatusSent = false;
         packsCompletedSent = false;
         radiusSent = false;
+        localRadiusLimited = false;
     }
 
     bool BedrockSession::Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool reliable) {
@@ -1037,21 +1043,18 @@ namespace perlin {
         }
         if (startGameSeen && !initializedSent)
             FinishLoadingIfReady();
+        if (state == State::InGame && initializedSent && localRadiusLimited)
+            SendRequestChunkRadius();
         if (dimAckPending) {
-            const int minX = static_cast<int>(std::floor(pose.x - 16.0)) >> 4;
-            const int maxX = static_cast<int>(std::floor(pose.x + 16.0)) >> 4;
-            const int minZ = static_cast<int>(std::floor(pose.z - 16.0)) >> 4;
-            const int maxZ = static_cast<int>(std::floor(pose.z + 16.0)) >> 4;
-            bool ready = true;
-            {
-                std::lock_guard<std::mutex> lk(reqMutex);
-                for (int cx = minX; cx <= maxX && ready; ++cx)
-                    for (int cz = minZ; cz <= maxZ; ++cz)
-                        if (!seenColumns.contains({cx, cz}) || colPending.contains({cx, cz})) {
-                            ready = false;
-                            break;
-                        }
-            }
+            const auto destination = GetPose();
+            const bool local = net && net->IsLocalLoopback();
+            // Perlite resumes interactions after the ack. Wait for the
+            // destination columns intersecting the player's collision footprint.
+            const bool ready = destination.known &&
+                session::TerrainFootprintReady(destination.x, destination.z, local ? 0.5 : 16.0,
+                    [&](int cx, int cz) {
+                        return ColumnSettled(cx, cz) && (!local || netLevel.HasChunk(cx, cz));
+                    });
             if (ready || std::chrono::steady_clock::now() - dimAckSince > std::chrono::seconds(4))
                 FinishDimensionChange();
         }
@@ -1394,9 +1397,10 @@ namespace perlin {
 
     bool BedrockSession::SendLogin() {
         std::string error;
+        const bool useOnlineIdentity = !onlineCreds.multiplayerToken.empty();
         const auto login = BuildOfflineLogin(
             serverProtocol, playerName, gameVersion, serverAddress, *identity, maxViewDistance, skin,
-            account ? &onlineCreds : nullptr, friendLease ? friendLease->nonce : std::string(), error);
+            useOnlineIdentity ? &onlineCreds : nullptr, friendLease ? friendLease->nonce : std::string(), error);
         if (!login) {
             lastError = "login build failed: " + error;
             return false;
@@ -1466,10 +1470,15 @@ namespace perlin {
 
     bool BedrockSession::SendRequestChunkRadius() {
         proto::RequestChunkRadiusPacket p;
-        p.chunkRadius = chunkRadius;
-        p.maxRadius = std::max(chunkRadius, maxViewDistance);
-        Log("bedrock", "RequestChunkRadius {}", chunkRadius);
-        return Send(p);
+        const int requested = chunkRadius;
+        p.chunkRadius = session::RequestedStreamingRadius(requested, net && net->IsLocalLoopback(),
+                                                          initializedSent.load());
+        p.maxRadius = std::max(requested, maxViewDistance);
+        Log("bedrock", "RequestChunkRadius {}", p.chunkRadius);
+        if (!Send(p))
+            return false;
+        localRadiusLimited = p.chunkRadius < requested;
+        return true;
     }
 
     bool BedrockSession::SendSetLocalPlayerAsInitialized() {

@@ -18,6 +18,8 @@ namespace perlin::friends {
         std::string presence;
     };
 
-    bool List(xbox::Account& account, std::vector<Friend>& out, std::string& error);
+    enum class ListResult { Success, SignInFailed, Unreachable, AccessDenied, ServiceError };
+
+    ListResult List(xbox::Account& account, std::vector<Friend>& out, std::string& error);
 
 }

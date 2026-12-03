@@ -552,6 +552,14 @@ namespace perlin {
         return best;
     }
 
+    uint16_t BlockPalette::LadderFacing(int face) {
+        if (face < 2 || face > 5)
+            return 0;
+        constexpr const char* name = "minecraft:ladder";
+        const uint16_t placed = Intern(HashState(name, {{"facing_direction", {StateValue::Int, face, {}}}}));
+        return Name(placed) == name && StateInt(placed, "facing_direction", -1) == face ? placed : 0;
+    }
+
     uint16_t BlockPalette::InternRuntime(int32_t runtimeId) {
         if (sequential.load(std::memory_order_acquire)) {
             if (runtimeId >= 0 && runtimeId == sequentialAir.load(std::memory_order_acquire))

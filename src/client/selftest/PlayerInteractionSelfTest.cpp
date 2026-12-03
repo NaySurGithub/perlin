@@ -25,6 +25,10 @@ namespace perlin::interaction {
             player.mining.useClock += frame.dt;
             player.UpdateBlockUse(frame, held, false);
         }
+        static void BreakTick(Player& player, FrameContext& frame, const ui::HudItem& held) {
+            player.mining.breakClock += 0.05;
+            player.UpdateBlockBreaking(frame, held, false);
+        }
         static void ReadyUseRepeat(Player& player) {
             player.mining.useClock = 0.2;
             player.lastUseSent = {};
@@ -330,6 +334,60 @@ namespace perlin::selftest {
         {
             Rig r;
             BedrockSession session;
+            session.BeginReplayMode("held-breaking", 1, kBedrockProtocol);
+            auto& palette = G().blockPalette;
+            const bool sequential = palette.Sequential();
+            palette.SetSequential(false);
+            const auto registerBlock = [&](const char* name) {
+                const int32_t hash = BlockPalette::HashState(name, {});
+                palette.LearnName(hash, name);
+                return palette.Intern(hash);
+            };
+            const uint16_t torch = registerBlock("minecraft:torch");
+            const uint16_t stone = registerBlock("minecraft:stone");
+            session.NetLevel().EnsureChunk(0, 0);
+            for (int x : {2, 4, 8})
+                session.NetLevel().SetBlock(x, 64, 2, torch);
+            session.NetLevel().SetBlock(6, 64, 2, stone);
+            const uint16_t dirt = registerBlock("minecraft:dirt");
+            session.NetLevel().SetBlock(10, 64, 2, dirt);
+            session.NetLevel().SetBlock(12, 64, 2, dirt);
+            physics::State grounded;
+            grounded.onGround = true;
+            MovementProtocolTestAccess::Place(r.player, grounded);
+            ui::HudItem held;
+            FrameContext f;
+            f.live = &session;
+            r.Press(Action::Attack);
+            const auto mine = [&](int x) {
+                auto& aim = r.interactionPlayer.aimHit;
+                aim.kind = AimHit::Kind::Block;
+                aim.bx = x;
+                aim.by = 64;
+                aim.bz = 2;
+                aim.face = 1;
+                interaction::InteractionTestAccess::BreakTick(r.interactionPlayer, f, held);
+                bool loaded = false;
+                return session.NetLevel().GetBlock(x, 64, 2, loaded) == 0 && loaded;
+            };
+            t.Check(mine(2), "a torch breaks in a single Survival tick");
+            t.Check(mine(4), "holding attack breaks the next one-tick block on the next tick");
+            held.name = "minecraft:diamond_shovel";
+            held.count = 1;
+            held.enchants = {{15, 5}};
+            t.Check(mine(10) && mine(12), "Efficiency V also chains successive one-tick Survival breaks");
+            held = {};
+            bool brokeStone = false;
+            for (int tick = 0; tick < 300 && !brokeStone; ++tick)
+                brokeStone = mine(6);
+            t.Check(brokeStone, "the held attack finishes ordinary Survival mining");
+            for (int tick = 0; tick < 4; ++tick)
+                t.Check(!mine(8), "multi-tick Survival mining retains its post-break delay");
+            palette.SetSequential(sequential);
+        }
+        {
+            Rig r;
+            BedrockSession session;
             r.input.SetCaptured(true);
             r.hudState.mode = ui::GameMode::Creative;
             r.hudState.hotbar[0].name = "minecraft:apple";
@@ -413,6 +471,22 @@ namespace perlin::selftest {
             const auto* early = release(1);
             t.Check(early && early->actionType == proto::TransactionTransactionDataCase2ActionType::Release,
                     "letting go early releases the item instead of consuming it");
+
+            sent.clear();
+            r.hudState.mode = ui::GameMode::Creative;
+            r.hudState.food = 20;
+            r.hudState.hotbar[0].name = "minecraft:potion";
+            r.hudState.hotbar[0].count = 1;
+            r.Press(Action::Use);
+            f = FrameContext{};
+            f.live = &session;
+            r.interactionPlayer.UpdateEatingAndDrinking(f, session);
+            t.Check(!f.blockedFoodUse && r.interactionPlayer.usingItem,
+                    "Creative players can drink a potion at full hunger");
+            t.Check(use(0) && use(0)->actionType == proto::TransactionUseItemActionType::ClickAir,
+                    "starting a Creative potion sends an air-use transaction");
+            r.Idle();
+            r.interactionPlayer.UpdateEatingAndDrinking(f, session);
 
             sent.clear();
             const float eye[3] = {1, 2, 3};

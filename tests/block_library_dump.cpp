@@ -13,11 +13,13 @@
 #include <set>
 #include <shared_mutex>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
 #include "client/systems/blocks/BlockLibrary.hpp"
+#include "client/systems/blocks/BiomeTints.hpp"
 
 #include "client/systems/bindings/Keys.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -110,22 +112,82 @@ void perlin::MesherTestAccess::Dump(BlockLibrary& lib, int attempts) {
     }
 }
 
+static int CheckLiquidRendering(BlockLibrary& lib, const std::string& vanillaRoot) {
+    bool ok = true;
+    auto check = [&](bool passed, const char* message) {
+        if (!passed) {
+            std::fprintf(stderr, "%s\n", message);
+            ok = false;
+        }
+    };
+    const auto* water = lib.LookByName("minecraft:water");
+    const auto* lava = lib.LookByName("minecraft:lava");
+    const auto* fire = lib.LookByName("minecraft:fire");
+    if (!water || !lava || !fire)
+        return 1;
+
+    const auto pixels = [&](int tile, uint8_t red) {
+        std::vector<uint8_t> rgba;
+        return lib.TilePixels(tile, rgba) && rgba.size() >= 4 && rgba[0] == red &&
+               rgba[1] == red + 10 && rgba[2] == 30 && rgba[3] == 240;
+    };
+    const auto animate = [&](uint64_t tick) {
+        std::set<int> updated;
+        lib.PollAnimation(tick, [&](int tile, const uint8_t*) { updated.insert(tile); });
+        return updated;
+    };
+    check(water->top != water->side && lava->top != lava->side, "liquids use separate still and flow tiles");
+    check(pixels(water->top, 10), "water texture keeps its source RGB and alpha");
+    check(fire->top != fire->side, "flipbooks sharing a source need independent tiles");
+    check(pixels(fire->top, 50) && pixels(fire->side, 10), "initial flipbook frame comes from its own sequence");
+    const auto first = animate(1);
+    check(first.contains(water->top) && pixels(water->top, 20), "still water blends over two ticks");
+    std::vector<uint8_t> blended;
+    check(lib.TilePixels(water->top, blended) && blended.size() >= 8 && blended[4] == 10 && blended[7] == 240,
+          "flipbook interpolation keeps a visible sample alongside a transparent one");
+    check(first.contains(water->side) && pixels(water->side, 30), "flowing water uses the one-tick default");
+    check(!first.contains(lava->top) && !first.contains(lava->side), "lava holds its frame until its period");
+    check(pixels(fire->top, 10) && pixels(fire->side, 30), "fire sequences advance by their own order");
+    check(animate(1).empty(), "a repeated tick does not upload the same sample again");
+    animate(10);
+    check(pixels(lava->top, 10) && pixels(lava->side, 30), "flowing lava advances at 10 ticks");
+    animate(16);
+    check(pixels(lava->top, 30) && pixels(lava->side, 30), "still lava advances at 16 ticks");
+    animate(48);
+    check(pixels(lava->top, 10) && pixels(fire->top, 50), "flipbook timelines wrap");
+
+    BiomeTints tints;
+    if (!tints.EnsureLoaded(vanillaRoot))
+        tints.EnsureLoaded(vanillaRoot);
+    check(tints.Ready(), "biome water data loaded");
+    check(tints.Water("minecraft:plains") == TintRgb(0x44aff5), "water inherits the Bedrock default tint");
+    check(tints.Water("desert") == TintRgb(0x32a598) && tints.WaterOpacity("desert") == 0.65f,
+          "legacy biome tint inherits the default surface opacity");
+    check(tints.Water("minecraft:swampland") == TintRgb(0x617b64) && tints.WaterOpacity("swampland") == 0.5f,
+          "modern biome water values take precedence over legacy values");
+    return ok ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
     if (argc < 3) {
-        std::fprintf(stderr, "usage: block_library_dump <fixture root> <perlin dir> [pack]\n");
+        std::fprintf(stderr, "usage: block_library_dump <fixture root> <perlin dir> [pack|--liquids]\n");
         return 2;
     }
     const std::string root = argv[1];
     BlockLibrary lib;
-    if (argc > 3) {
+    const bool checkLiquids = argc > 3 && std::string_view(argv[3]) == "--liquids";
+    if (argc > 3 && !checkLiquids) {
         std::string err;
         const bool opened = TexturePack::Instance().Open(root + "/packs", "Fake", err);
         std::printf("pack opened=%d active=%d\n", opened, TexturePack::Instance().Active());
         lib.SetTexturePack(true);
     }
     int attempts = 0;
-    while (attempts < 12 && !lib.EnsureLoaded(argv[2], root + "/vanilla/resource_pack"))
+    const std::string vanillaRoot = root + "/vanilla/resource_pack";
+    while (attempts < 12 && !lib.EnsureLoaded(argv[2], vanillaRoot))
         attempts++;
+    if (checkLiquids)
+        return CheckLiquidRendering(lib, vanillaRoot);
     MesherTestAccess::Dump(lib, attempts);
     return 0;
 }

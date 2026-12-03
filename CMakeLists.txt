@@ -1265,6 +1265,10 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(heldbuild_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(heldbuild_selftest PRIVATE cxx_std_23)
     add_test(NAME heldbuild_selftest COMMAND heldbuild_selftest)
+    add_executable(helddestroy_selftest tests/helddestroy_selftest.cpp)
+    target_include_directories(helddestroy_selftest PRIVATE src "${glm_SOURCE_DIR}")
+    target_compile_features(helddestroy_selftest PRIVATE cxx_std_23)
+    add_test(NAME helddestroy_selftest COMMAND helddestroy_selftest)
     add_executable(entity_animation_selftest tests/entity_animation_selftest.cpp
         src/client/systems/entity/JavaAnimation.cpp src/client/systems/attachable/Geometry.cpp
         src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Molang.cpp src/util/JsonValue.cpp)
@@ -1300,6 +1304,13 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(lang_selftest PRIVATE src)
     target_compile_features(lang_selftest PRIVATE cxx_std_23)
     add_test(NAME lang_selftest COMMAND lang_selftest "${CMAKE_SOURCE_DIR}/resources")
+
+    add_executable(connection_messages_selftest tests/connection_messages_selftest.cpp
+        src/client/systems/i18n/Lang.cpp src/client/systems/i18n/BuiltinEnglish.cpp
+        src/client/systems/resources/ServerPackRegistry.cpp src/util/JsonValue.cpp src/util/Resources.cpp src/util/Paths.cpp)
+    target_include_directories(connection_messages_selftest PRIVATE src)
+    target_compile_features(connection_messages_selftest PRIVATE cxx_std_23)
+    add_test(NAME connection_messages_selftest COMMAND connection_messages_selftest)
 
     add_executable(material_selftest tests/material_selftest.cpp src/client/systems/gfx/MaterialDb.cpp src/client/systems/entity/Materials.cpp src/util/JsonValue.cpp)
     target_include_directories(material_selftest PRIVATE src)
@@ -1959,28 +1970,45 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         add_test(NAME block_library_golden
             COMMAND ${Python3_EXECUTABLE} -I "${CMAKE_SOURCE_DIR}/tests/block_library_golden.py"
                     $<TARGET_FILE:block_library_dump> "${CMAKE_SOURCE_DIR}/tests/block_library_golden.json")
+        add_test(NAME liquid_rendering_selftest
+            COMMAND ${Python3_EXECUTABLE} -I "${CMAKE_SOURCE_DIR}/tests/block_library_golden.py"
+                    $<TARGET_FILE:block_library_dump> --liquids)
     endif()
 
     # The chunk mesher on its own (tools/mesh_bench.cpp): mesh time, a checksum of the vertices, partial
     # rebuilds against full ones, and the merged faces checked point by point against the unmerged ones.
-    add_executable(perlin_meshbench
-        tools/mesh_bench.cpp ${TEXTURE_TEST_SOURCES}
-        src/client/systems/renderer/chunk/MeshBench.cpp src/client/systems/renderer/chunk/ChunkMesher.cpp
-        src/client/systems/gfx/Tessellator.cpp
-        src/client/systems/config/Options.cpp src/client/systems/bindings/KeyMapping.cpp src/client/systems/bindings/Keys.cpp
-        src/util/Json.cpp src/util/Paths.cpp
-        src/world/level/block/BlockPalette.cpp src/util/Resources.cpp
-        src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/resources/ServerBlocks.cpp src/util/JsonValue.cpp
-        src/client/systems/player/BlockCollision.cpp src/world/movement/VoxelShapes.cpp src/world/movement/PlayerPhysics.cpp
-        src/client/systems/resources/BlockBoxDefinition.cpp src/client/systems/resources/BlockOffsetDefinition.cpp
-        src/world/level/Level.cpp src/world/level/chunk/ChunkCodec.cpp
-        src/world/level/lighting/LightRegistry.cpp src/world/level/lighting/ChunkLighting.cpp
-        src/world/level/lighting/LightStore.cpp)
-    target_include_directories(perlin_meshbench PRIVATE src "${stb_SOURCE_DIR}" "${glm_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
-    target_link_libraries(perlin_meshbench PRIVATE glaze::glaze miniz Threads::Threads SDL3::SDL3)
-    target_compile_features(perlin_meshbench PRIVATE cxx_std_23)
+    function(perlin_add_mesher_test target)
+        add_executable(${target}
+            ${ARGN} ${TEXTURE_TEST_SOURCES}
+            src/client/systems/renderer/chunk/ChunkMesher.cpp src/client/systems/gfx/Tessellator.cpp
+            src/client/systems/config/Options.cpp src/client/systems/bindings/KeyMapping.cpp src/client/systems/bindings/Keys.cpp
+            src/util/Json.cpp src/util/Paths.cpp
+            src/world/level/block/BlockPalette.cpp src/util/Resources.cpp
+            src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/resources/ServerBlocks.cpp src/util/JsonValue.cpp
+            src/client/systems/player/BlockCollision.cpp src/world/movement/VoxelShapes.cpp src/world/movement/PlayerPhysics.cpp
+            src/client/systems/resources/BlockBoxDefinition.cpp src/client/systems/resources/BlockOffsetDefinition.cpp
+            src/world/level/Level.cpp src/world/level/chunk/ChunkCodec.cpp
+            src/world/level/lighting/LightRegistry.cpp src/world/level/lighting/ChunkLighting.cpp
+            src/world/level/lighting/LightStore.cpp)
+        target_include_directories(${target} PRIVATE src "${stb_SOURCE_DIR}" "${glm_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+        target_link_libraries(${target} PRIVATE perlin_protocol glaze::glaze miniz Threads::Threads SDL3::SDL3)
+        target_compile_features(${target} PRIVATE cxx_std_23)
+    endfunction()
+    perlin_add_mesher_test(perlin_meshbench tools/mesh_bench.cpp src/client/systems/renderer/chunk/MeshBench.cpp)
     add_test(NAME mesh_exactness COMMAND perlin_meshbench 2 1 WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
     set_tests_properties(mesh_exactness PROPERTIES PASS_REGULAR_EXPRESSION "RESULT mesh=" FAIL_REGULAR_EXPRESSION "FAIL")
+    perlin_add_mesher_test(grass_biome_selftest tests/grass_biome_selftest.cpp)
+    add_test(NAME grass_biome_selftest COMMAND grass_biome_selftest)
+    perlin_add_mesher_test(ground_fire_mesh_selftest tests/ground_fire_mesh_selftest.cpp)
+    add_test(NAME ground_fire_mesh_selftest COMMAND ground_fire_mesh_selftest)
+    if(Python3_FOUND)
+        perlin_add_mesher_test(liquid_mesh_selftest tests/liquid_mesh_selftest.cpp)
+        add_test(NAME liquid_mesh_selftest
+            COMMAND ${Python3_EXECUTABLE} -I "${CMAKE_SOURCE_DIR}/tests/block_library_golden.py"
+                    $<TARGET_FILE:liquid_mesh_selftest> --liquids)
+    endif()
+    set_property(TEST grass_biome_selftest APPEND PROPERTY ENVIRONMENT_MODIFICATION
+        "PERLIN_DATA_DIR=set:${CMAKE_CURRENT_BINARY_DIR}/grass_biome_test_data")
 
     add_executable(javapack_selftest
         tests/javapack_selftest.cpp src/client/systems/resources/JavaPack.cpp src/client/systems/resources/TexturePack.cpp

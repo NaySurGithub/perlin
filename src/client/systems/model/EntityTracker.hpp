@@ -101,6 +101,7 @@ namespace perlin::entity {
             uint64_t bit;
         };
         inline constexpr Extended LayingDown{1ull << 0};
+        inline constexpr Extended Blocking{1ull << 8};
     }
 
     struct Entity {
@@ -111,6 +112,7 @@ namespace perlin::entity {
         bool localOnly = false;
         std::map<std::string, float> molangVariables;
         bool isSelf = false;
+        bool spectator = false;
         std::string name, uuid;
         std::string nameTag, scoreTag;
         glm::dvec3 pos{0.0};

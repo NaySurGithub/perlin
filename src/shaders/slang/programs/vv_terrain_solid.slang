@@ -104,7 +104,7 @@ void stageMain()
 {
     vec4 tex = sampleBlock(v_texcoord0, v_layer);
     vec3 n = faceNormal(v_rel);
-    float lava = isTile(v_layer, u_tiles.y);
+    float lava = max(isTile(v_layer, u_tiles.y), isTile(v_layer, u_tiles.w));
     float leaves = step(0.5, v_foliage) * step(v_foliage, 1.5);
     vec4 color = vec4(vvLit(tex.rgb, v_color0.rgb, n, v_rel, v_light, leaves, lava * 0.9, vvMainLight(), vvSkyAmbient()), tex.a * v_color0.a);
     color = mix(vec4(vvFogColor(v_haze), color.a), color, v_visibility);

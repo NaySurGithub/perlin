@@ -2,7 +2,10 @@
 #include "network/Transport.hpp"
 
 #include <cstdio>
+#include <limits>
+#include <set>
 #include <string>
+#include <utility>
 
 using namespace perlin::session;
 
@@ -90,6 +93,34 @@ namespace {
 }
 
 int main() {
+    for (int radius : {2, 4, 8, 16, 32, 64, 96, 128}) {
+        CHECK(RequestedStreamingRadius(radius, true, false) == 2);
+        CHECK(RequestedStreamingRadius(radius, true, true) == radius);
+        CHECK(RequestedStreamingRadius(radius, false, false) == radius);
+        CHECK(RequestedStreamingRadius(radius, false, true) == radius);
+    }
+
+    for (int x : {-3, -1, 0, 3})
+        for (int z : {-3, -1, 0, 3}) {
+            using Column = std::pair<int, int>;
+            std::set<Column> ready{{x, z}};
+            const auto hasColumn = [&](int cx, int cz) { return ready.contains({cx, cz}); };
+            const double blockX = x * 16.0, blockZ = z * 16.0;
+            CHECK(TerrainFootprintReady(blockX + 8.0, blockZ + 8.0, 0.5, hasColumn));
+            CHECK(!TerrainFootprintReady(blockX, blockZ, 0.5, hasColumn));
+            ready.emplace(x - 1, z);
+            ready.emplace(x, z - 1);
+            CHECK(!TerrainFootprintReady(blockX, blockZ, 0.5, hasColumn));
+            ready.emplace(x - 1, z - 1);
+            CHECK(TerrainFootprintReady(blockX, blockZ, 0.5, hasColumn));
+            CHECK(!TerrainFootprintReady(blockX + 8.0, blockZ + 8.0, 16, hasColumn));
+        }
+
+    const auto anyColumn = [](int, int) { return true; };
+    CHECK(!TerrainFootprintReady(std::numeric_limits<double>::quiet_NaN(), 0, 0.5, anyColumn));
+    CHECK(!TerrainFootprintReady(0, std::numeric_limits<double>::infinity(), 16, anyColumn));
+    CHECK(!TerrainFootprintReady(1e20, 0, 0.5, anyColumn));
+
     using ProtocolSource = LoginProtocolSelection::Source;
     const int latest = perlin::kBedrockProtocol;
     for (const int previous : {944, 2193, latest}) {

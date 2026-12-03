@@ -75,23 +75,26 @@ namespace perlin::inventory {
         if (full.starts_with("minecraft:")) full.remove_prefix(10);
         else if (full.find(':') != std::string_view::npos) return 64;
         const auto n = full;
+        if (n == "straw_bed" || n.ends_with("_cushion")) return 16;
         for (auto s : {"_sword", "_pickaxe", "_axe", "_shovel", "_hoe", "_helmet",
                        "_chestplate", "_leggings", "_boots", "_boat", "_raft", "_minecart",
                        "_bed", "_shulker_box", "_horse_armor", "_harness", "_bucket",
-                       "_bundle"}) {
+                       "_bundle", "_spear", "_nautilus_armor"}) {
             if (n.ends_with(s)) return 1;
         }
         for (auto s : {"bow", "crossbow", "trident", "shield", "elytra", "fishing_rod", "shears",
                        "flint_and_steel", "carrot_on_a_stick", "warped_fungus_on_a_stick", "saddle",
-                       "totem_of_undying", "cake", "mace", "brush", "spyglass", "minecart",
-                       "wolf_armor", "shulker_box", "writable_book", "written_book", "enchanted_book",
+                       "totem_of_undying", "mace", "brush", "spyglass", "minecart", "goat_horn",
+                       "wolf_armor", "shulker_box", "writable_book", "enchanted_book",
                        "boat", "bundle", "bed", "potion", "splash_potion", "lingering_potion",
-                       "mushroom_stew", "rabbit_stew", "beetroot_soup", "suspicious_stew", "banner_pattern"})
+                       "mushroom_stew", "rabbit_stew", "beetroot_soup", "suspicious_stew", "banner_pattern",
+                       "photo_item", "portfolio", "medicine", "sparkler", "glow_stick"})
             if (n == s) return 1;
         if (n.starts_with("music_disc_") || n.ends_with("_banner_pattern")) return 1;
-        for (auto s : {"ender_pearl", "snowball", "egg", "bucket", "honey_bottle", "armor_stand"})
+        for (auto s : {"ender_pearl", "snowball", "egg", "blue_egg", "brown_egg", "bucket",
+                       "honey_bottle", "written_book", "banner", "board", "ice_bomb"})
             if (n == s) return 16;
-        if (n.ends_with("_sign") || n.ends_with("_hanging_sign") || n.ends_with("_banner")) return 16;
+        if (n.ends_with("_sign") || n.ends_with("_banner")) return 16;
         return 64;
     }
 

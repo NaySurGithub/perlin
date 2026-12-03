@@ -4,10 +4,11 @@
 #include "util/Json.hpp"
 #include "util/FileIo.hpp"
 
-#include <cmath>
+#include <algorithm>
 #include <cstring>
-#include <iostream>
 #include <filesystem>
+#include <numeric>
+#include <random>
 #include "util/Log.hpp"
 
 namespace perlin {
@@ -22,6 +23,17 @@ namespace perlin {
             out = {static_cast<float>(r) / 255.0f, static_cast<float>(g) / 255.0f,
                    static_cast<float>(b) / 255.0f};
             return true;
+        }
+
+        std::string WaterBiomeKey(const std::string& name) {
+            return name == "default" || name.contains(':') ? name : "minecraft:" + name;
+        }
+
+        void ApplyWaterAppearance(BiomeColorRule& rule, json::View color, json::View opacity) {
+            if (ParseHex(color.str(), rule.water))
+                rule.hasWater = true;
+            if (opacity.isNumber())
+                rule.waterOpacity = std::clamp(opacity.real(), 0.0f, 1.0f);
         }
 
         bool ResolveTint(json::View value,
@@ -42,12 +54,66 @@ namespace perlin {
             return true;
         }
 
+        int SwampGrassColumn(int x, int z) {
+            // Bedrock samples the last row of the swamp palette with one octave of fixed-seed 2D simplex noise.
+            static const auto permutation = [] {
+                std::array<uint8_t, 512> values{};
+                std::iota(values.begin(), values.begin() + 256, 0);
+                std::mt19937 random(2345);
+                random.discard(3); // The sampler's unused 3D offsets consume three draws before the shuffle.
+                for (int i = 0; i < 256; ++i) {
+                    std::swap(values[i], values[i + random() % (256 - i)]);
+                    values[i + 256] = values[i];
+                }
+                return values;
+            }();
+            constexpr std::array<std::array<int, 2>, 12> gradients{{
+                {1, 1}, {-1, 1}, {1, -1}, {-1, -1}, {1, 0}, {-1, 0},
+                {1, 0}, {-1, 0}, {0, 1}, {0, -1}, {0, 1}, {0, -1},
+            }};
+            constexpr float kSkew = 0.366025388f, kUnskew = 0.211324871f;
+            const float sx = static_cast<float>(x) * 0.0225f;
+            const float sz = static_cast<float>(z) * 0.0225f;
+            const float skew = (sx + sz) * kSkew;
+            const float gx = sx + skew, gz = sz + skew;
+            const int ix = static_cast<int>(gx) - (gx <= 0.0f);
+            const int iz = static_cast<int>(gz) - (gz <= 0.0f);
+            const float unskew = static_cast<float>(ix + iz) * kUnskew;
+            const float dx = sx - (static_cast<float>(ix) - unskew);
+            const float dz = sz - (static_cast<float>(iz) - unskew);
+            const int mx = dx > dz, mz = 1 - mx;
+            const auto corner = [&](int ox, int oz, float px, float pz) -> float {
+                const float px2 = px * px, pz2 = pz * pz;
+                const float weight = (0.5f - px2) - pz2;
+                if (weight < 0)
+                    return 0;
+                const auto& g = gradients[permutation[(ix & 255) + ox + permutation[(iz & 255) + oz]] % 12];
+                const float dotX = g[0] * px, dotZ = g[1] * pz;
+                return (dotX + dotZ) * (((weight * weight) * weight) * weight);
+            };
+            const float noise = (corner(0, 0, dx, dz) + corner(mx, mz, (dx - mx) + kUnskew,
+                                                              (dz - mz) + kUnskew) +
+                                 corner(1, 1, (dx - 1.0f) + 2.0f * kUnskew,
+                                        (dz - 1.0f) + 2.0f * kUnskew)) *
+                                70.0f;
+            return std::clamp(static_cast<int>((noise + 0.6f) * 255.0f), 0, 255);
+        }
+
+        std::array<float, 3> GrassPixel(const std::vector<uint8_t>& map, int x, int y, bool shaded = false) {
+            const auto* pixel = map.data() + (y * 256 + x) * 3;
+            if (!shaded)
+                return {pixel[0] / 255.0f, pixel[1] / 255.0f, pixel[2] / 255.0f};
+            return {((pixel[0] + 0x28) / 2) / 255.0f, ((pixel[1] + 0x34) / 2) / 255.0f,
+                    ((pixel[2] + 0x0a) / 2) / 255.0f};
+        }
+
     }
 
-    bool BiomeTints::EnsureLoaded(const std::string& vanillaRpRoot) {
+    bool BiomeTints::EnsureLoaded(const std::string& vanillaRpRoot, bool hasServerPacks) {
         if (ready.load(std::memory_order_acquire))
             return true;
         attempts++;
+        vanillaGrassBlend = !hasServerPacks && !TexturePack::Instance().Active();
         mapAvg.clear();
         mapRGB.clear();
         packMaps.clear();
@@ -55,8 +121,6 @@ namespace perlin {
         climate.clear();
         idToName.clear();
         nameToId.clear();
-        packWater.clear();
-        packDefaultWater.reset();
 
         static const char* kMaps[] = {"grass",     "foliage",     "dry_foliage",   "birch",
                                       "evergreen", "swamp_grass", "swamp_foliage", "mangrove_swamp_foliage"};
@@ -92,9 +156,10 @@ namespace perlin {
             if (n > 0) {
                 mapAvg[m] = {static_cast<float>(sr / n / 255.0), static_cast<float>(sg / n / 255.0),
                              static_cast<float>(sb / n / 255.0)};
-                anyMap = true;
             }
-            bool wantFull = !strcmp(m, "grass") || !strcmp(m, "foliage") || !strcmp(m, "dry_foliage");
+            anyMap = true;
+            bool wantFull = !strcmp(m, "grass") || !strcmp(m, "swamp_grass") || !strcmp(m, "foliage") ||
+                            !strcmp(m, "dry_foliage");
             if (wantFull) {
                 std::vector<uint8_t> rgb(static_cast<size_t>(256) * 256 * 3, 255);
                 for (int yy = 0; yy < 256; yy++)
@@ -152,6 +217,17 @@ namespace perlin {
                 }
             }
         }
+        const auto applyLegacyWater = [&](const std::string& txt) {
+            if (const auto doc = json::Document::Parse(txt, true))
+                for (const auto member : doc->root()["biomes"].members()) {
+                    const auto value = member.value;
+                    if (value["water_surface_color"].isString() || value["water_surface_transparency"].isNumber())
+                        ApplyWaterAppearance(rules[WaterBiomeKey(member.key)], value["water_surface_color"],
+                                             value["water_surface_transparency"]);
+                }
+        };
+        applyLegacyWater(file::Read(vanillaRpRoot + "/biomes_client.json"));
+
         const auto applyClientBiome = [&](const std::string& txt, bool packLayer) {
             if (txt.empty())
                 return;
@@ -165,10 +241,19 @@ namespace perlin {
                 return;
             BiomeColorRule& rule = rules[ident.str()];
             std::array<float, 3> c;
-            if (const auto v = components["minecraft:grass_appearance"]["color"]; ResolveTint(v, mapAvg, c)) {
+            const json::View grass = components["minecraft:grass_appearance"];
+            const json::View grassColor = grass["color"];
+            if (grassColor.isString() && ParseHex(grassColor.str(), c)) {
                 rule.grass = c;
                 rule.hasGrass = true;
+                rule.swampGrass = false;
+            } else if (const std::string map = grassColor["color_map"].str();
+                       map == "grass" || map == "swamp_grass") {
+                rule.hasGrass = false;
+                rule.swampGrass = map == "swamp_grass";
             }
+            if (const json::View shaded = grass["grass_is_shaded"]; shaded.isBool())
+                rule.shadedGrass = shaded.boolean();
             if (const auto v = components["minecraft:foliage_appearance"]["color"];
                 ResolveTint(v, mapAvg, c)) {
                 rule.foliage = c;
@@ -181,17 +266,10 @@ namespace perlin {
                 rule.hasDry = true;
                 rule.packDry = packLayer;
             }
-            if (const auto v = components["minecraft:water_appearance"]["surface_color"];
-                v.isString() && ParseHex(v.str(), c)) {
-                rule.water = c;
-                rule.hasWater = true;
-                if (packLayer) {
-                    std::string name = ident.str();
-                    packWater[name] = c;
-                    if (name.starts_with("minecraft:"))
-                        packWater[name.substr(10)] = c;
-                }
-            }
+            const auto water = components["minecraft:water_appearance"];
+            if (water.isObject())
+                ApplyWaterAppearance(rules[WaterBiomeKey(ident.str())], water["surface_color"],
+                                     water["surface_opacity"]);
         };
         {
             std::error_code dirEc;
@@ -203,6 +281,9 @@ namespace perlin {
             }
         }
         if (TexturePack::Instance().Active()) {
+            for (const char* path : {"biomes_client.json", "biome_client.json"})
+                for (const auto& layer : TexturePack::Instance().ReadTextLayers(path))
+                    applyLegacyWater(layer);
             const auto names = TexturePack::Instance().ListFiles("biomes", ".client_biome.json");
             for (const std::string& rel : names)
                 for (const std::string& text : TexturePack::Instance().ReadTextLayers(rel))
@@ -210,28 +291,6 @@ namespace perlin {
         }
 
         defaultWater = ResolveDefaultWater(vanillaRpRoot);
-        if (TexturePack::Instance().Active())
-            for (const char* file : {"biomes_client.json", "biome_client.json"})
-                for (const std::string& text : TexturePack::Instance().ReadTextLayers(file)) {
-                    const auto document = json::Document::Parse(text, true);
-                    if (!document)
-                        continue;
-                    const json::View biomes = document->root()["biomes"];
-                    for (const auto member : biomes.members()) {
-                        const std::string key = member.key;
-                        const json::View value = member.value;
-                        std::array<float, 3> c;
-                        if (!ParseHex(value["water_surface_color"].str(), c))
-                            continue;
-                        if (key == "default")
-                            packDefaultWater = c;
-                        else {
-                            packWater[key] = c;
-                            if (key.starts_with("minecraft:"))
-                                packWater[key.substr(10)] = c;
-                        }
-                    }
-                }
 
         auto avg = [&](const char* m, std::array<float, 3> fb) {
             auto it = mapAvg.find(m);
@@ -281,26 +340,32 @@ namespace perlin {
                 static_cast<float>(p[2]) / 255.0f};
     }
 
-    std::array<float, 3> BiomeTints::SampleMapChecked(const std::vector<uint8_t>& rgb, float t, float d,
-                                                      const char* mapName) const {
-        auto c = SampleMap(rgb, t, d);
-        if (c[0] > 0.94f && c[1] > 0.94f && c[2] > 0.94f) {
-            auto it = mapAvg.find(mapName);
-            if (it != mapAvg.end())
-                return it->second;
-        }
-        return c;
+    bool BiomeTints::GrassVariesWithPosition(const std::string& biomeName) const {
+        const auto rule = rules.find(biomeName);
+        return rule != rules.end() && rule->second.swampGrass && mapRGB.contains("swamp_grass");
     }
 
-    std::array<float, 3> BiomeTints::Grass(const std::string& biomeName) const {
-        auto it = rules.find(biomeName);
-        if (it != rules.end() && it->second.hasGrass)
-            return it->second.grass;
+    std::array<float, 3> BiomeTints::Grass(const std::string& biomeName, int x, int z) const {
+        const auto it = rules.find(biomeName);
+        const BiomeColorRule* rule = it != rules.end() ? &it->second : nullptr;
+        if (rule && rule->hasGrass)
+            return rule->grass;
+        if (rule && rule->swampGrass) {
+            const auto map = mapRGB.find("swamp_grass");
+            return map != mapRGB.end() ? GrassPixel(map->second, SwampGrassColumn(x, z), 255) : kDefaultGrass;
+        }
+        const auto gm = mapRGB.find("grass");
         auto cl = climate.find(biomeName);
-        auto gm = mapRGB.find("grass");
-        if (cl != climate.end() && gm != mapRGB.end())
-            return SampleMapChecked(gm->second, cl->second[0], cl->second[1], "grass");
-        return {0.4745f, 0.7529f, 0.3529f};
+        if (cl == climate.end())
+            cl = climate.find("minecraft:plains");
+        if (cl != climate.end() && gm != mapRGB.end()) {
+            const float t = Clamp01(cl->second[0]), d = Clamp01(cl->second[1]);
+            const float humidity = t * d;
+            const int col = static_cast<int>((1.0f - t) * 255.0f);
+            const int row = static_cast<int>((1.0f - humidity) * 255.0f);
+            return GrassPixel(gm->second, col, row, rule && rule->shadedGrass);
+        }
+        return rule && rule->shadedGrass ? TintRgb(0x5d7831) : kDefaultGrass;
     }
 
     std::array<float, 3> BiomeTints::Foliage(const std::string& biomeName) const {
@@ -337,27 +402,25 @@ namespace perlin {
         return TintRgb(0x5c3c32);
     }
 
+    const BiomeColorRule* BiomeTints::WaterRule(const std::string& biomeName) const {
+        auto it = rules.find(biomeName);
+        if (it == rules.end() && !biomeName.contains(':'))
+            it = rules.find(WaterBiomeKey(biomeName));
+        return it == rules.end() ? nullptr : &it->second;
+    }
+
     std::array<float, 3> BiomeTints::Water(const std::string& biomeName) const {
-        struct Entry {
-            const char* name;
-            uint32_t color;
-        };
-        static constexpr Entry kJava[] = {
-            {"mangrove_swamp", 0x3A7A6A}, {"swamp", 0x617B64},        {"meadow", 0x0E4ECF},
-            {"cherry_grove", 0x5DB7EF},   {"warm_ocean", 0x43D5EE},   {"lukewarm_ocean", 0x45ADF2},
-            {"frozen_ocean", 0x3938C9},   {"frozen_river", 0x3938C9}, {"cold_ocean", 0x3D57D6},
-            {"snowy_", 0x3D57D6},         {"ice_spikes", 0x3D57D6},   {"grove", 0x3D57D6},
-            {"frozen_peaks", 0x3D57D6},   {"jagged_peaks", 0x3D57D6},
-        };
-        if (const auto it = packWater.find(biomeName); it != packWater.end())
-            return it->second;
-        for (const Entry& entry : kJava)
-            if (biomeName.contains(entry.name))
-                return {((entry.color >> 16) & 255) / 255.0f, ((entry.color >> 8) & 255) / 255.0f,
-                        (entry.color & 255) / 255.0f};
-        if (packDefaultWater)
-            return *packDefaultWater;
-        return {0x3F / 255.0f, 0x76 / 255.0f, 0xE4 / 255.0f};
+        if (const auto* rule = WaterRule(biomeName); rule && rule->hasWater)
+            return rule->water;
+        return defaultWater;
+    }
+
+    float BiomeTints::WaterOpacity(const std::string& biomeName) const {
+        if (const auto* rule = WaterRule(biomeName); rule && rule->waterOpacity)
+            return *rule->waterOpacity;
+        if (const auto* rule = WaterRule("default"); rule && rule->waterOpacity)
+            return *rule->waterOpacity;
+        return kDefaultWaterOpacity;
     }
 
     std::string BiomeTints::NameForId(int id) const {
@@ -375,7 +438,7 @@ namespace perlin {
     }
 
     std::array<float, 3> ResolveDefaultWater(const std::string& vanillaRpRoot) {
-        std::array<float, 3> water = {0.266f, 0.686f, 0.961f};
+        auto water = TintRgb(0x44aff5);
         if (const auto document =
                 json::Document::Parse(file::Read(vanillaRpRoot + "/biomes_client.json"), true)) {
             const json::View biomes = document->root()["biomes"];

@@ -507,8 +507,10 @@ namespace perlin {
                 }
                 if (first == history.size())
                     futureTeleports.push_back(motion);
-                else
+                else {
+                    ++teleportSerial;
                     ReplayFrom(session, first);
+                }
                 if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
                     Log("move", "teleport_replay stamp={} records={} queued={}", motion.tick,
                         history.size() - first, (first == history.size()));
@@ -648,10 +650,12 @@ namespace perlin {
             state.y = motion.pos[1];
             state.z = motion.pos[2];
             previous = state;
+            tickTravelDistance = 0.0;
             accumulator = 0.0;
             history.clear();
             correctionOffset = {};
             if (motion.teleport) {
+                ++teleportSerial;
                 teleportMotionBoundary = motion.tick ? motion.tick : session.LastAuthTick();
                 futureMotion.clear();
                 futureTeleports.clear();
@@ -675,7 +679,7 @@ namespace perlin {
     }
 
     void LocalPlayer::Tick(BedrockSession& session, const InputManager& input, const Camera& cameraIn,
-                           const physics::World& world) {
+                           const physics::World& world, const BeforeTick& beforeTick) {
         session.TickItemCooldowns();
         const bool asleep = session.Sleeping();
         const int dimension = session.DimensionId();
@@ -704,6 +708,12 @@ namespace perlin {
             }
         }
         ApplyTeleport(state, tickTeleport);
+        if (tickTeleport) {
+            ++teleportSerial;
+            tickTravelDistance = 0.0;
+        }
+        if (beforeTick)
+            beforeTick();
         previous = state;
         const physics::State before = state;
         const auto effects = session.GetEffects();
@@ -1133,8 +1143,12 @@ namespace perlin {
                                static_cast<float>(frozenBox.y1), static_cast<float>(frozenBox.z1),
                                [&](int x, int y, int z) { return world.Query(x, y, z).powderSnow; });
         freezeStrength = physics::bds::FreezeStep(freezeStrength, rec.freezeRising);
-        walkBob.Tick(std::hypot(state.x - before.x, state.z - before.z), state.onGround && !flying,
-                     state.inWater && sprinting, state.y - before.y);
+        const double horizontalTravel = std::hypot(state.x - before.x, state.z - before.z);
+        const double verticalTravel = state.y - before.y;
+        walkBob.Tick(horizontalTravel, state.onGround && !flying, state.inWater && sprinting, verticalTravel);
+        // Measure the simulated step, excluding teleports and prediction corrections.
+        tickTravelDistance = std::hypot(horizontalTravel, verticalTravel);
+        travelDistance += tickTravelDistance;
         ++tickCounter;
 
         const int bowTicks = fovBow ? static_cast<int>(std::min<uint64_t>(
@@ -1554,6 +1568,8 @@ namespace perlin {
         }
         for (const ModCommand& c : list) {
             if (c.teleport) {
+                ++teleportSerial;
+                tickTravelDistance = 0.0;
                 state.x = c.x;
                 state.y = c.y;
                 state.z = c.z;
@@ -1574,7 +1590,7 @@ namespace perlin {
     }
 
     void LocalPlayer::Update(BedrockSession& session, InputManager& input, Camera& camera,
-                             const BlockLibrary& blocks, float dt) {
+                             const BlockLibrary& blocks, float dt, const BeforeTick& beforeTick) {
         BedrockSession::PlayerPose pose = session.GetPose();
         if (!pose.known)
             return;
@@ -1582,6 +1598,7 @@ namespace perlin {
         if (const uint64_t world = session.WorldSerial(); world != worldSeen) {
             worldSeen = world;
             initialised = false;
+            tickTravelDistance = 0.0;
             fov.Reset();
             history.clear();
             futureMotion.clear();
@@ -1679,7 +1696,7 @@ namespace perlin {
             }
             input.SetControlTick(tickCounter);
             session.Entities().TickInterpolation();
-            Tick(session, input, camera, world);
+            Tick(session, input, camera, world, beforeTick);
             correctionOffset.Tick();
             if (forcedYaw)
                 camera.yaw = *forcedYaw;

@@ -1,5 +1,11 @@
 # Contributing
 
+## Commits and pull requests
+
+Use Conventional Commits for every commit subject and pull request title. Write `type: description` or `type(scope): description` with a short, imperative description. Use `feat` for features, `fix` for bug fixes, `docs` for documentation, and the type that best describes other changes.
+
+Examples include `fix(singleplayer): skip Microsoft sign-in prompts` and `docs: document the release process`.
+
 ## Building
 
 See the [README](README.md) for dependencies and CMake options, and `docs/platforms.md` for what each platform ships.

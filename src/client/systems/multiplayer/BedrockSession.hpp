@@ -105,6 +105,9 @@ namespace perlin {
             account = std::move(a);
             accountKey = std::move(loginKey);
         }
+        void SetEmbeddedAccountCacheKey(std::string loginKey) {
+            SetAccount(nullptr, std::move(loginKey));
+        }
         static void PrewarmLogin(std::shared_ptr<xbox::Account> account, const std::string& loginKey);
         void SetChunkRadius(int r) {
             chunkRadius = platform::kAndroidArm32 ? std::clamp(r, 2, platform::kAndroidArm32MaxRenderDistance) : r;
@@ -1263,6 +1266,7 @@ namespace perlin {
         std::thread::id chunkWorkerId;
 
         bool ConnectImpl(const std::string& host, uint16_t port, bool transfer, bool retryCurrent = false);
+        bool FinishAuthentication();
         bool loginRejectedAsOutdated = false;
         void BeginTransfer();
         void ResetForTransfer();
@@ -1747,6 +1751,7 @@ namespace perlin {
         bool cacheStatusSent = false;
         bool packsCompletedSent = false;
         bool radiusSent = false;
+        std::atomic<bool> localRadiusLimited{false};
     };
 
 }

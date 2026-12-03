@@ -24,7 +24,11 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
+#include <optional>
+#include <string_view>
+#include <tuple>
 #include <unordered_map>
 
 #if defined(_MSC_VER)
@@ -39,9 +43,72 @@ namespace perlin {
     static constexpr float kShadeX = 0.6f;
     static constexpr float kShadeZ = 0.8f;
     static constexpr float kAoSolid = 0.2f;
+    static constexpr int kBiomeBlendRadius = 2;
+    static constexpr int kBiomeWidth = 16 + 2 * kBiomeBlendRadius;
+    static constexpr int kGrassBiomeStep = 4;
+    static constexpr int kGrassBiomeMin = -8;
+    static constexpr int kGrassBiomeMax = 20;
+    static constexpr int kGrassBiomeWidth = (kGrassBiomeMax - kGrassBiomeMin) / kGrassBiomeStep + 1;
+    static constexpr int kGrassBiomeRow = kGrassBiomeWidth * kGrassBiomeWidth;
+    static constexpr int kGrassBiomeSection = kGrassBiomeRow * kGrassBiomeWidth;
+    static constexpr std::array kGrassGridOffsets = {-kGrassBiomeStep, 0, kGrassBiomeStep};
+
+    struct GrassBlendSample {
+        int x, y, z, distanceSquared;
+        float weight;
+    };
+
+    static const std::array<GrassBlendSample, 8>& GrassBlendSamples(int dx, int dy, int dz) {
+        // A block is at most three blocks from its snapped point on each axis.
+        constexpr int kReach = kGrassBiomeStep - 1;
+        constexpr int kSize = 2 * kReach + 1;
+        const auto index = [](int x, int y, int z) {
+            return ((x + kReach) * kSize + y + kReach) * kSize + z + kReach;
+        };
+        static const auto samples = [index] {
+            std::array<std::array<GrassBlendSample, 8>, kSize * kSize * kSize> result{};
+            for (int x = -kReach; x <= kReach; ++x)
+                for (int y = -kReach; y <= kReach; ++y)
+                    for (int z = -kReach; z <= kReach; ++z) {
+                        std::array<GrassBlendSample, 27> candidates{};
+                        size_t i = 0;
+                        for (const int sx : kGrassGridOffsets)
+                            for (const int sy : kGrassGridOffsets)
+                                for (const int sz : kGrassGridOffsets) {
+                                    const int dx = x - sx, dy = y - sy, dz = z - sz;
+                                    candidates[i++] = {sx, sy, sz, dx * dx + dy * dy + dz * dz, 0.0f};
+                                }
+                        auto& nearest = result[index(x, y, z)];
+                        std::partial_sort(
+                            candidates.begin(), candidates.begin() + nearest.size(), candidates.end(),
+                            [](const GrassBlendSample& a, const GrassBlendSample& b) {
+                                return std::tie(a.distanceSquared, a.x, a.y, a.z) <
+                                       std::tie(b.distanceSquared, b.x, b.y, b.z);
+                            });
+                        for (size_t j = 0; j < nearest.size(); ++j) {
+                            nearest[j] = candidates[j];
+                            nearest[j].weight =
+                                1.0f / (std::sqrt(static_cast<float>(nearest[j].distanceSquared)) +
+                                        std::numeric_limits<float>::epsilon());
+                        }
+                    }
+            return result;
+        }();
+        return samples[index(dx, dy, dz)];
+    }
 
     static bool TexHas(const std::string& tex, const char* sub) {
         return tex.contains(sub);
+    }
+    static bool IsGrassTintTexture(std::string_view tex) {
+        static constexpr std::string_view kNames[] = {
+            "grass_top", "grass_block_top", "grass_carried", "tallgrass", "tall_grass", "short_grass",
+            "double_plant_grass", "fern", "reeds", "sugar_cane"};
+        return std::ranges::any_of(kNames, [&](std::string_view name) { return tex.contains(name); });
+    }
+
+    static std::array<float, 4> GrassTint(const std::array<float, 3>& rgb) {
+        return {rgb[0], rgb[1], rgb[2], 1};
     }
     static bool IsWaterTex(const std::string& t) {
         return TexHas(t, "still_water") || TexHas(t, "water_flow") || TexHas(t, "flowing_water") ||
@@ -80,6 +147,7 @@ namespace perlin {
         uint8_t fireConn = 0;
         bool kelp = false;
         bool flammable = false;
+        bool grass = false;
     };
     const GeomInfo& GeomFor(uint16_t id) {
         struct Slot {
@@ -113,6 +181,8 @@ namespace perlin {
                             g.fireConn |= static_cast<uint8_t>(1u << c);
                 }
                 g.kelp = nm == "minecraft:kelp" || nm == "minecraft:kelp_plant";
+                g.grass = nm == "minecraft:grass_block" || nm == "minecraft:short_grass" ||
+                          nm == "minecraft:tall_grass";
                 static const char* kBurn[] = {
                     "planks",        "_log",        "_wood",          "leaves",
                     "wool",          "carpet",      "hay_block",      "bookshelf",
@@ -653,13 +723,23 @@ namespace perlin {
         std::vector<uint16_t> cells;
         std::vector<uint8_t> solid;
         std::vector<uint8_t> biome;
+        std::vector<uint8_t> grassBiomes;
         std::vector<uint16_t> liquid;
         bool anyLiquid = false;
         int yBase = 0, yRows = 0;
+        int grassBiomeBaseY = 0;
 
         PERLIN_HOT size_t Idx(int x, int y, int z) const {
             return (static_cast<size_t>(y - yBase) * 18 + static_cast<size_t>(z + 1)) * 18 +
                    static_cast<size_t>(x + 1);
+        }
+        static size_t BiomeColumn(int x, int z) {
+            return (z + kBiomeBlendRadius) * kBiomeWidth + x + kBiomeBlendRadius;
+        }
+        size_t GrassBiomeIndex(int x, int y, int z) const {
+            const size_t row = static_cast<size_t>((y - grassBiomeBaseY) / kGrassBiomeStep);
+            return (row * kGrassBiomeWidth + (z - kGrassBiomeMin) / kGrassBiomeStep) * kGrassBiomeWidth +
+                   (x - kGrassBiomeMin) / kGrassBiomeStep;
         }
         PERLIN_HOT bool InRange(int x, int y, int z) const {
             // One unsigned compare per axis: -1..16 across, yBase..yBase+yRows-1 up.
@@ -667,7 +747,7 @@ namespace perlin {
                    static_cast<unsigned>(y - yBase) < static_cast<unsigned>(yRows);
         }
 
-        void FillRaw(Level& level, const ChunkPos& pos, int yLo, int yHi) {
+        void FillRaw(Level& level, const ChunkPos& pos, int yLo, int yHi, bool blendGrass) {
             yBase = yLo;
             yRows = yHi - yLo + 1;
             const size_t n = static_cast<size_t>(18) * static_cast<size_t>(yRows) * 18;
@@ -675,7 +755,7 @@ namespace perlin {
             liquid.assign(n, 0);
             anyLiquid = false;
             solid.assign(n, 0);
-            biome.assign(n, 1);
+            biome.assign(static_cast<size_t>(yRows) * kBiomeWidth * kBiomeWidth, Chunk::DEFAULT_BIOME);
             aoCell.assign(n, 0xFF);
             const Chunk* around[3][3];
             for (int dz = 0; dz < 3; dz++)
@@ -685,18 +765,43 @@ namespace perlin {
                 }
 
             for (int y = yLo; y <= yHi; y++)
-                for (int z = -1; z <= 16; z++) {
+                for (int z = -kBiomeBlendRadius; z < 16 + kBiomeBlendRadius; z++) {
                     const Chunk* const* row = around[z < 0 ? 0 : (z > 15 ? 2 : 1)];
                     const int zz = z & 15;
-                    const size_t base = Idx(0, y, z);
-                    if (row[1])
-                        row[1]->CopyRun(y, zz, 0, 16, &cells[base], &biome[base], &liquid[base]);
+                    uint8_t* colours = biome.data() + static_cast<size_t>(y - yBase) * kBiomeWidth *
+                                                           kBiomeWidth + BiomeColumn(0, z);
                     if (row[0])
-                        row[0]->CopyRun(y, zz, 15, 1, &cells[base - 1], &biome[base - 1], &liquid[base - 1]);
+                        row[0]->CopyRun(y, zz, 16 - kBiomeBlendRadius, kBiomeBlendRadius, nullptr,
+                                        colours - kBiomeBlendRadius, nullptr);
                     if (row[2])
-                        row[2]->CopyRun(y, zz, 0, 1, &cells[base + 16], &biome[base + 16],
-                                        &liquid[base + 16]);
+                        row[2]->CopyRun(y, zz, 0, kBiomeBlendRadius, nullptr, colours + 16, nullptr);
+                    if (z < -1 || z > 16) {
+                        if (row[1])
+                            row[1]->CopyRun(y, zz, 0, 16, nullptr, colours, nullptr);
+                    } else {
+                        const size_t base = Idx(0, y, z);
+                        if (row[1])
+                            row[1]->CopyRun(y, zz, 0, 16, &cells[base], colours, &liquid[base]);
+                        if (row[0])
+                            row[0]->CopyRun(y, zz, 15, 1, &cells[base - 1], nullptr, &liquid[base - 1]);
+                        if (row[2])
+                            row[2]->CopyRun(y, zz, 0, 1, &cells[base + 16], nullptr, &liquid[base + 16]);
+                    }
                 }
+            grassBiomes.clear();
+            if (!blendGrass)
+                return;
+            grassBiomeBaseY = (yLo & ~15) + kGrassBiomeMin;
+            const int lastY = (yHi & ~15) + kGrassBiomeMax;
+            grassBiomes.resize(GrassBiomeIndex(kGrassBiomeMax, lastY, kGrassBiomeMax) + 1);
+            for (int y = grassBiomeBaseY; y <= lastY; y += kGrassBiomeStep)
+                for (int z = kGrassBiomeMin; z <= kGrassBiomeMax; z += kGrassBiomeStep)
+                    for (int x = kGrassBiomeMin; x <= kGrassBiomeMax; x += kGrassBiomeStep) {
+                        const Chunk* chunk = around[(z >> 4) + 1][(x >> 4) + 1];
+                        // The native biome grid starts with biome ID 0 in cells outside the loaded world.
+                        if (chunk && y >= Chunk::MIN_Y && y < Chunk::MIN_Y + Chunk::HEIGHT)
+                            grassBiomes[GrassBiomeIndex(x, y, z)] = chunk->GetBiome(x & 15, y, z & 15);
+                    }
         }
 
         void Classify(BlockLibrary* library) {
@@ -764,7 +869,7 @@ namespace perlin {
         }
         mutable std::vector<uint8_t> aoCell;
         PERLIN_HOT uint8_t Biome(int x, int y, int z) const {
-            return InRange(x, y, z) ? biome[Idx(x, y, z)] : static_cast<uint8_t>(1);
+            return biome[static_cast<size_t>(y - yBase) * kBiomeWidth * kBiomeWidth + BiomeColumn(x, z)];
         }
     };
 
@@ -790,33 +895,66 @@ namespace perlin {
         return 0;
     }
 
-    static float WaterCornerHeight(const BlockCache& cache, BlockLibrary* library, int kind, int y, int cx,
-                                   int cz) {
-        float total = 0.0f;
-        int weight = 0;
-        for (int i = 0; i < 4; i++) {
-            const int px = cx - 1 + (i & 1), pz = cz - 1 + (i >> 1);
-            const uint16_t above = EffLiquid(cache, library, px, y + 1, pz);
-            if (above && LiquidKind(library, above) == kind)
+    static int LiquidDepthAt(const BlockCache& cache, BlockLibrary* library, int kind, int x, int y, int z) {
+        const uint16_t id = EffLiquid(cache, library, x, y, z);
+        return id && LiquidKind(library, id) == kind ? std::max(GeomFor(id).liquidDepth, 0) : -1;
+    }
+
+    static float LiquidHeightAt(const BlockCache& cache, BlockLibrary* library, int kind, int x, int y, int z) {
+        const int depth = LiquidDepthAt(cache, library, kind, x, y, z);
+        if (depth < 0)
+            return cache.Occ(x, y, z) ? -1.0f : 0.0f;
+        if (LiquidDepthAt(cache, library, kind, x, y + 1, z) >= 0)
+            return 1.0f;
+        return 1.0f - static_cast<float>(depth < 8 ? depth + 1 : 1) / 9.0f;
+    }
+
+    static float LiquidCornerHeight(const BlockCache& cache, BlockLibrary* library, int kind, int x, int y, int z,
+                                    int dx, int dz, float center) {
+        if (center == 1.0f)
+            return 1.0f;
+        const float sideX = LiquidHeightAt(cache, library, kind, x + dx, y, z);
+        const float sideZ = LiquidHeightAt(cache, library, kind, x, y, z + dz);
+        if (sideX == 1.0f || sideZ == 1.0f)
+            return 1.0f;
+        // A diagonal can shape this corner only if liquid reaches it through an adjoining side.
+        const float diagonal = sideX > 0.0f || sideZ > 0.0f
+                                   ? LiquidHeightAt(cache, library, kind, x + dx, y, z + dz)
+                                   : -1.0f;
+        float total = 0.0f, weight = 0.0f;
+        for (const float height : {diagonal, center, sideX, sideZ}) {
+            if (height == 1.0f)
                 return 1.0f;
-            uint16_t id = EffLiquid(cache, library, px, y, pz);
-            if (id != 0 && LiquidKind(library, id) != kind)
-                id = 0;
-            if (id != 0) {
-                const int depth = GeomFor(id).liquidDepth;
-                const float height = static_cast<float>(8 - (depth >= 0 ? (depth & 7) : 0)) / 9.0f;
-                if (height >= 0.8f) {
-                    total += height * 10.0f;
-                    weight += 10;
-                } else {
-                    total += height;
-                    weight++;
-                }
-            } else if (!cache.Occ(px, y, pz)) {
-                weight++;
+            if (height >= 0.0f) {
+                const float sampleWeight = height >= 0.8f ? 10.0f : 1.0f;
+                total += height * sampleWeight;
+                weight += sampleWeight;
             }
         }
-        return weight ? total / static_cast<float>(weight) : 0.0f;
+        return weight > 0.0f ? total / weight : 1.0f;
+    }
+
+    static std::array<int, 2> LiquidFlow(const BlockCache& cache, BlockLibrary* library, int kind, int x, int y,
+                                         int z) {
+        const int depth = LiquidDepthAt(cache, library, kind, x, y, z);
+        const int current = depth >= 8 ? 0 : depth;
+        std::array<int, 2> flow{};
+        static constexpr int directions[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+        for (const auto& [dx, dz] : directions) {
+            const int nx = x + dx, nz = z + dz;
+            int adjacent = LiquidDepthAt(cache, library, kind, nx, y, nz);
+            int drop = 0;
+            if (adjacent < 0 && !cache.Occ(nx, y, nz)) {
+                adjacent = LiquidDepthAt(cache, library, kind, nx, y - 1, nz);
+                drop = 8;
+            }
+            if (adjacent >= 0) {
+                const int delta = (adjacent >= 8 ? 0 : adjacent) - current + drop;
+                flow[0] += dx * delta;
+                flow[1] += dz * delta;
+            }
+        }
+        return flow;
     }
 
     static float AoShadeUncached(const BlockCache& cache, BlockLibrary* library, int x, int y, int z);
@@ -976,12 +1114,12 @@ namespace perlin {
                 const ModelEntry* modelEntry;
                 CellLight cellLight;
                 float bx, by, bz;
-                int biomeId;
                 const std::string* biomeName;
                 const GeomInfo* gi;
                 uint32_t bhash;
                 int blockUniform = -1;
                 int blockCentre = 0;
+                std::optional<std::array<float, 4>> grassTint{};
             };
 
             std::array<int, 2> Sample(int lx, int ly, int lz) const;
@@ -1019,6 +1157,8 @@ namespace perlin {
             }
             std::array<float, 4> BiomeTintFor(BlockCtx& blk, const std::string& tex, int tile, bool isTop,
                                               const TexFacts* facts = nullptr);
+            std::array<float, 3> GrassAnchorTint(int x, int y, int z);
+            std::array<float, 4> BlendGrassTint(int x, int y, int z);
             void EmitStairLike(BlockCtx& blk);
             class ModelEmitter;
             class CubeEmitter;
@@ -1041,6 +1181,9 @@ namespace perlin {
             const int baseX;
             const int baseZ;
             std::vector<std::string> biomeNames;
+            std::array<int8_t, 256> grassVaries{};
+            std::array<std::optional<std::array<float, 4>>, kBiomeWidth * kBiomeWidth> swampGrass;
+            std::vector<std::optional<std::array<float, 3>>> grassAnchorTints;
             std::unordered_map<TintKey, std::array<float, 4>, TintKeyHash> tintMemo;
             std::unordered_map<TintKey, std::array<float, 4>, TintKeyHash> blendMemo;
             std::unordered_set<uint16_t> askedFor;
@@ -1074,31 +1217,9 @@ namespace perlin {
                                                           const std::string& tex, int tile, bool isTop) {
             const BlockAppearance* app = blk.app;
             (void)isTop;
-            if (app) {
-                static const char* kGrassKeys[] = {
-                    "grass_top",          "grass_carried", "tallgrass",  "tall_grass", "short_grass",
-                    "double_plant_grass", "fern",          "large_fern", "reeds",      "sugar_cane"};
-                std::string tpath = library ? library->TilePathOf(tile) : std::string();
-                bool grassLike = false;
-                for (const char* k : kGrassKeys)
-                    if (TexHas(tex, k) || TexHas(tpath, k)) {
-                        grassLike = true;
-                        break;
-                    }
-                if (grassLike) {
-                    std::array<float, 3> c =
-                        haveTints ? tints->Grass(biomeName) : std::array<float, 3>{0.4745f, 0.7529f, 0.3529f};
-                    static int logged = 0;
-                    if (logged < 6) {
-                        logged++;
-                        printf("[tint] grass-like tex='%s' path='%s' tile=%d haveTints=%d "
-                               "biome=%s -> (%.2f,%.2f,%.2f)\n",
-                               tex.c_str(), tpath.c_str(), tile, static_cast<int>(haveTints),
-                               biomeName.c_str(), c[0], c[1], c[2]);
-                    }
-                    return {c[0], c[1], c[2], 1};
-                }
-            }
+            if (app && (IsGrassTintTexture(tex) ||
+                        (library && IsGrassTintTexture(library->TilePathOf(tile)))))
+                return GrassTint(haveTints ? tints->Grass(biomeName) : BiomeTints::kDefaultGrass);
             if (app && (TexHas(tex, "leaf") || TexHas(tex, "leaves") || TexHas(tex, "vine") ||
                         TexHas(app->texTop, "leaves") || TexHas(app->texTop, "leaf"))) {
                 const auto kind = JavaFoliageKind(BlockPalette::Instance().Name(blk.id));
@@ -1135,17 +1256,102 @@ namespace perlin {
                 auto c = tints->Foliage(biomeName);
                 return {c[0], c[1], c[2], 1};
             }
-            if (TexHas(tex, "grass_carried") || tex == "grass_top" || TexHas(tex, "grass_top") ||
-                TexHas(tex, "tallgrass") || TexHas(tex, "tall_grass") || TexHas(tex, "short_grass") ||
-                TexHas(tex, "double_plant_grass") || tex == "fern" || TexHas(tex, "fern_carried")) {
-                auto c = tints->Grass(biomeName);
-                return {c[0], c[1], c[2], 1};
-            }
             if (app->useCarriedColor) {
                 auto c = tints->Foliage(biomeName);
                 return {c[0], c[1], c[2], 1};
             }
             return {app->tintR, app->tintG, app->tintB, 0};
+        }
+
+        std::array<float, 3> BlockMesher::GrassAnchorTint(int x, int y, int z) {
+            auto& cached = grassAnchorTints[cache.GrassBiomeIndex(x, y, z)];
+            if (cached)
+                return *cached;
+
+            struct BiomeCount {
+                uint8_t id;
+                int count;
+            };
+            std::array<BiomeCount, 27> counts;
+            auto end = counts.begin();
+            for (const int dz : kGrassGridOffsets)
+                for (const int dy : kGrassGridOffsets)
+                    for (const int dx : kGrassGridOffsets) {
+                        const auto id = cache.grassBiomes[cache.GrassBiomeIndex(x + dx, y + dy, z + dz)];
+                        auto biome = std::find_if(counts.begin(), end, [id](const BiomeCount& c) {
+                            return c.id == id;
+                        });
+                        if (biome == end)
+                            *end++ = {id, 1};
+                        else
+                            ++biome->count;
+                    }
+
+            // A right-first min-heap preserves Bedrock's selection when biome frequencies tie.
+            const int dominant = std::min(static_cast<int>(end - counts.begin()), 4);
+            const auto sift = [&](int hole, int size, BiomeCount value) {
+                const int start = hole;
+                while (2 * hole + 1 < size) {
+                    int child = 2 * hole + 1;
+                    if (child + 1 < size && counts[child + 1].count <= counts[child].count)
+                        ++child;
+                    counts[hole] = counts[child];
+                    hole = child;
+                }
+                while (hole > start) {
+                    const int parent = (hole - 1) / 2;
+                    if (counts[parent].count <= value.count)
+                        break;
+                    counts[hole] = counts[parent];
+                    hole = parent;
+                }
+                counts[hole] = value;
+            };
+            for (int parent = dominant / 2 - 1; parent >= 0; --parent)
+                sift(parent, dominant, counts[parent]);
+            for (auto biome = counts.begin() + dominant; biome != end; ++biome)
+                if (biome->count > counts[0].count)
+                    sift(0, dominant, *biome);
+            for (int size = dominant - 1; size > 0; --size) {
+                const auto smallest = counts[0];
+                sift(0, size, counts[size]);
+                counts[size] = smallest;
+            }
+            std::array<float, 3> color{};
+            for (auto biome = counts.begin(); biome != counts.begin() + dominant; ++biome) {
+                std::string& name = biomeNames[biome->id];
+                if (name.empty())
+                    name = tints->NameForId(biome->id);
+                const auto tint = tints->Grass(name, baseX + x, baseZ + z);
+                const float weight = static_cast<float>(biome->count) / 27.0f;
+                for (int c = 0; c < 3; ++c)
+                    color[c] += tint[c] * weight;
+            }
+            cached = color;
+            return color;
+        }
+
+        std::array<float, 4> BlockMesher::BlendGrassTint(int x, int y, int z) {
+            if (grassAnchorTints.empty())
+                grassAnchorTints.resize(cache.grassBiomes.size());
+            // Bedrock truncates the signed offset from the subchunk center when snapping to the grid.
+            const auto snap = [](int coord) {
+                const int center = (coord & ~15) + 8;
+                return center + (coord - center) / kGrassBiomeStep * kGrassBiomeStep;
+            };
+            const int gx = snap(x), gy = snap(y), gz = snap(z);
+            const auto& samples = GrassBlendSamples(x - gx, y - gy, z - gz);
+            std::array<float, 3> color{};
+            float weightSum = 0.0f;
+            for (const auto& sample : samples) {
+                const auto tint = GrassAnchorTint(gx + sample.x, gy + sample.y, gz + sample.z);
+                for (int c = 0; c < 3; ++c)
+                    color[c] += std::clamp(tint[c], 0.0f, 1.0f) * sample.weight;
+                weightSum += sample.weight;
+            }
+            for (float& channel : color)
+                channel /= weightSum;
+            return GrassTint(color);
         }
 
         std::array<float, 4> BlockMesher::BiomeTintFor(BlockCtx& blk, const std::string& tex, int tile,
@@ -1164,24 +1370,53 @@ namespace perlin {
                 return {f * 0.6f + (f > 0.0f ? 0.4f : 0.3f), std::clamp(f * f * 0.7f - 0.5f, 0.0f, 1.0f),
                         std::clamp(f * f * 0.6f - 0.7f, 0.0f, 1.0f), 1.0f};
             }
+            if (!cache.grassBiomes.empty() && app && blk.gi->grass &&
+                (IsGrassTintTexture(tex) || (library && IsGrassTintTexture(library->TilePathOf(tile))))) {
+                if (!blk.grassTint)
+                    blk.grassTint = BlendGrassTint(x, y, z);
+                return *blk.grassTint;
+            }
             const size_t texHash = facts->hash;
+            std::optional<bool> grassTexture;
+            const auto grassAt = [&](int biome, int sx, int sz) -> const std::array<float, 4>* {
+                if (!haveTints || !app)
+                    return nullptr;
+                auto& varies = grassVaries[static_cast<size_t>(biome)];
+                std::string& name = biomeNames[static_cast<size_t>(biome)];
+                if (!varies) {
+                    if (name.empty())
+                        name = tints->NameForId(biome);
+                    varies = tints->GrassVariesWithPosition(name) ? 1 : -1;
+                }
+                if (varies < 0)
+                    return nullptr;
+                if (!grassTexture.has_value())
+                    grassTexture = IsGrassTintTexture(tex) ||
+                                   (library && IsGrassTintTexture(library->TilePathOf(tile)));
+                if (!*grassTexture)
+                    return nullptr;
+                // Every biome selecting the swamp map shares the same position-only sample.
+                auto& tint = swampGrass[BlockCache::BiomeColumn(sx, sz)];
+                if (!tint)
+                    tint = GrassTint(tints->Grass(name, baseX + sx, baseZ + sz));
+                return &*tint;
+            };
             std::array<float, 4> sum{0, 0, 0, 0};
             std::array<float, 4> own{0, 0, 0, 0};
             int count = 0;
             if (blk.blockUniform < 0) {
-                blk.blockCentre = cache.Biome(std::clamp(x, -1, 16), y, std::clamp(z, -1, 16));
+                blk.blockCentre = cache.Biome(x, y, z);
                 blk.blockUniform = 1;
-                for (int dz = -2; dz <= 2 && blk.blockUniform; dz++)
-                    for (int dx = -2; dx <= 2; dx++)
-                        if (cache.Biome(std::clamp(x + dx, -1, 16), y, std::clamp(z + dz, -1, 16)) !=
-                            blk.blockCentre) {
+                for (int dz = -kBiomeBlendRadius; dz <= kBiomeBlendRadius && blk.blockUniform; dz++)
+                    for (int dx = -kBiomeBlendRadius; dx <= kBiomeBlendRadius; dx++)
+                        if (cache.Biome(x + dx, y, z + dz) != blk.blockCentre) {
                             blk.blockUniform = 0;
                             break;
                         }
             }
             const int centre = blk.blockCentre;
             const bool uniform = blk.blockUniform == 1;
-            if (uniform) {
+            if (uniform && !grassAt(centre, x, z)) {
                 TintKey k{app, tile, texHash, centre};
                 auto mit = tintMemo.find(k);
                 if (mit == tintMemo.end()) {
@@ -1200,25 +1435,28 @@ namespace perlin {
             auto bit = blendMemo.find(blendKey);
             if (bit != blendMemo.end())
                 return bit->second;
-            for (int dz = -2; dz <= 2; dz++)
-                for (int dx = -2; dx <= 2; dx++) {
-                    const int sx = std::clamp(x + dx, -1, 16), sz = std::clamp(z + dz, -1, 16);
+            for (int dz = -kBiomeBlendRadius; dz <= kBiomeBlendRadius; dz++)
+                for (int dx = -kBiomeBlendRadius; dx <= kBiomeBlendRadius; dx++) {
+                    const int sx = x + dx, sz = z + dz;
                     const int sample = cache.Biome(sx, y, sz);
-                    TintKey k{app, tile, texHash, sample};
-                    auto mit = tintMemo.find(k);
-                    if (mit == tintMemo.end()) {
-                        std::string& bn = biomeNames[static_cast<size_t>(sample) & 255];
-                        if (bn.empty() && haveTints)
-                            bn = tints->NameForId(sample);
-                        mit = tintMemo
-                                  .emplace(
-                                      k, BiomeTintForRaw(blk, haveTints ? bn : kPlainsName, tex, tile, isTop))
-                                  .first;
+                    const auto* tint = grassAt(sample, sx, sz);
+                    if (!tint) {
+                        TintKey k{app, tile, texHash, sample};
+                        auto mit = tintMemo.find(k);
+                        if (mit == tintMemo.end()) {
+                            std::string& bn = biomeNames[static_cast<size_t>(sample) & 255];
+                            if (bn.empty() && haveTints)
+                                bn = tints->NameForId(sample);
+                            mit = tintMemo
+                                      .emplace(k, BiomeTintForRaw(blk, haveTints ? bn : kPlainsName, tex, tile, isTop))
+                                      .first;
+                        }
+                        tint = &mit->second;
                     }
                     for (int c = 0; c < 3; c++)
-                        sum[c] += mit->second[c];
+                        sum[c] += (*tint)[c];
                     if (dx == 0 && dz == 0)
-                        own = mit->second;
+                        own = *tint;
                     count++;
                 }
             std::array<float, 4> r = {sum[0] / count, sum[1] / count, sum[2] / count, own[3]};
@@ -1286,20 +1524,18 @@ namespace perlin {
                   bz = static_cast<float>(baseZ + z);
             tess.SetBlock(id, bx, by, bz);
 
-            const int biomeId = cache.Biome(x, y, z);
-            const std::string* biomeNamePtr = &kPlainsName;
+            const std::string* biomeName = &kPlainsName;
             if (haveTints) {
-                std::string& bn = biomeNames[static_cast<size_t>(biomeId) & 255];
-                if (bn.empty())
-                    bn = tints->NameForId(biomeId);
-                biomeNamePtr = &bn;
+                const auto biome = cache.Biome(x, y, z);
+                std::string& name = biomeNames[biome];
+                if (name.empty())
+                    name = tints->NameForId(biome);
+                biomeName = &name;
             }
-            const std::string& biomeName = *biomeNamePtr;
             const GeomInfo& gi = GeomFor(id);
             uint32_t bhash = PosHash(baseX + x, y, baseZ + z);
 
-            BlockCtx blk{x,  y,  z,  pass,    id,         app, modelEntry, cellLight,
-                         bx, by, bz, biomeId, &biomeName, &gi, bhash};
+            BlockCtx blk{x, y, z, pass, id, app, modelEntry, cellLight, bx, by, bz, biomeName, &gi, bhash};
             if (gi.fire && app) {
                 EmitFire(blk);
                 return;
@@ -2134,6 +2370,49 @@ namespace perlin {
             const float bz = blk.bz;
             const uint32_t bhash = blk.bhash;
 
+            const uint16_t belowId = cache.Get(x, y - 1, z);
+            const bool grounded = belowId != 0 && (cache.Occ(x, y - 1, z) || GeomFor(belowId).flammable);
+            const float white[4][3] = {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}};
+            const float fireBlock = 15.0f;
+            auto tileFor = [&](int variant) {
+                return variant ? (app->bottom ? app->bottom : app->top) : app->top;
+            };
+            if (grounded) {
+                // Bedrock crosses four inner strips and leans four more in from the block edges.
+                struct Strip {
+                    float corners[4][3];
+                    int variant;
+                    bool mirror;
+                };
+                constexpr float h = 1.4f;
+                constexpr Strip strips[] = {
+                    {{{0.2f, h, 1}, {0.7f, 0, 1}, {0.7f, 0, 0}, {0.2f, h, 0}}, 0, true},
+                    {{{0.8f, h, 0}, {0.3f, 0, 0}, {0.3f, 0, 1}, {0.8f, h, 1}}, 0, true},
+                    {{{1, h, 0.8f}, {1, 0, 0.3f}, {0, 0, 0.3f}, {0, h, 0.8f}}, 1, true},
+                    {{{0, h, 0.2f}, {0, 0, 0.7f}, {1, 0, 0.7f}, {1, h, 0.2f}}, 1, true},
+                    {{{0.1f, h, 0}, {0, 0, 0}, {0, 0, 1}, {0.1f, h, 1}}, 1, false},
+                    {{{0.9f, h, 1}, {1, 0, 1}, {1, 0, 0}, {0.9f, h, 0}}, 1, false},
+                    {{{0, h, 0.9f}, {0, 0, 1}, {1, 0, 1}, {1, h, 0.9f}}, 0, false},
+                    {{{1, h, 0.1f}, {1, 0, 0}, {0, 0, 0}, {0, h, 0.1f}}, 0, false},
+                };
+                tess.SetLayer(RenderLayer::Cutout);
+                for (const Strip& strip : strips) {
+                    float u0, v0, u1, v1;
+                    BlockLibrary::TileUV(tileFor(strip.variant), u0, v0, u1, v1);
+                    if (strip.mirror)
+                        std::swap(u0, u1);
+                    const float uv[4][2] = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}};
+                    float vertices[4][3];
+                    for (int i = 0; i < 4; ++i) {
+                        vertices[i][0] = bx + strip.corners[i][0];
+                        vertices[i][1] = by + strip.corners[i][1];
+                        vertices[i][2] = bz + strip.corners[i][2];
+                    }
+                    tess.AddQuad(vertices, white, uv, false, fireBlock, cellLight.sky);
+                }
+                return;
+            }
+
             const uint16_t nIds[5] = {cache.Get(x, y, z - 1), cache.Get(x + 1, y, z), cache.Get(x, y, z + 1),
                                       cache.Get(x - 1, y, z), cache.Get(x, y + 1, z)};
             bool flag[5];
@@ -2142,24 +2421,13 @@ namespace perlin {
                 flag[i] = nIds[i] != 0 && GeomFor(nIds[i]).flammable;
                 any = any || flag[i];
             }
-            const uint16_t belowId = cache.Get(x, y - 1, z);
-            const bool grounded = belowId != 0 && (cache.Occ(x, y - 1, z) || GeomFor(belowId).flammable);
             if (blk.gi->fireConnKnown) {
                 any = false;
                 for (int i = 0; i < 5; i++) {
                     flag[i] = (blk.gi->fireConn >> i) & 1u;
                     any = any || flag[i];
                 }
-            } else if (grounded || !any) {
-                any = false;
-                for (bool& f : flag)
-                    f = false;
             }
-            const float white[4][3] = {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}};
-            const float fireBlock = 15.0f;
-            auto tileFor = [&](int variant) {
-                return variant ? (app->bottom ? app->bottom : app->top) : app->top;
-            };
             auto rotate = [](float p[3], int axis, float deg, const float o[3], bool rescale) {
                 const float r = deg * 3.14159265f / 180.0f, c = std::cos(r), sn = std::sin(r);
                 const int a = (axis + 1) % 3, b = (axis + 2) % 3;
@@ -2405,11 +2673,14 @@ namespace perlin {
                 float yBot = by, yTop = by + 1.0f;
                 float h[4] = {-1, -1, -1, -1};
                 if (water) {
-                    constexpr float kLift = 0.001f;
-                    h[0] = by + WaterCornerHeight(cache(), library(), liquidKind, y, x, z) - kLift;
-                    h[1] = by + WaterCornerHeight(cache(), library(), liquidKind, y, x + 1, z) - kLift;
-                    h[2] = by + WaterCornerHeight(cache(), library(), liquidKind, y, x, z + 1) - kLift;
-                    h[3] = by + WaterCornerHeight(cache(), library(), liquidKind, y, x + 1, z + 1) - kLift;
+                    const float center = LiquidHeightAt(cache(), library(), liquidKind, x, y, z);
+                    const float inset = center == 1.0f || cache().Occ(x, y + 1, z) ? 0.0f : 0.001f;
+                    static constexpr int corners[4][2] = {{-1, -1}, {1, -1}, {-1, 1}, {1, 1}};
+                    for (int i = 0; i < 4; ++i) {
+                        const auto& [dx, dz] = corners[i];
+                        const float height = LiquidCornerHeight(cache(), library(), liquidKind, x, y, z, dx, dz, center);
+                        h[i] = by + (height - inset);
+                    }
                     yTop = std::max(std::max(h[0], h[1]), std::max(h[2], h[3]));
                 } else if (blk.gi->slab) {
                     if (blk.gi->slabTop)
@@ -2495,7 +2766,6 @@ namespace perlin {
                                                     ? m.BiomeTintFor(blk, *bottomTexture, tileBottom, false)
                                                     : kSkip);
                 }
-                LogGrassOnce();
             }
 
             static void ApplyBiomeTint(Style& style, const std::array<float, 4>& tint) {
@@ -2505,22 +2775,6 @@ namespace perlin {
                 style.g = tint[1];
                 style.b = tint[2];
                 style.tinted = true;
-            }
-
-            void LogGrassOnce() const {
-                const BlockAppearance* app = blk.app;
-                if (!app || app->overlayFrac <= 0)
-                    return;
-                static bool logged = false;
-                if (logged)
-                    return;
-                logged = true;
-                std::printf("[blocks] grass top: haveTints=%d known=%d fT=%d tile=%d sat=%.2f biome=%s "
-                            "tint=(%.2f,%.2f,%.2f)\n",
-                            static_cast<int>(m.haveTints), static_cast<int>(known),
-                            static_cast<int>(styleTop.tinted), tileTop,
-                            library() ? library()->SaturationOf(tileTop) : -1.0f, blk.biomeName->c_str(),
-                            styleTop.r, styleTop.g, styleTop.b);
             }
 
             Face MakeFace(int fx, int fy, int fz, int tile, const Style& style, float shade,
@@ -2533,6 +2787,8 @@ namespace perlin {
                     s.tinted = true;
                     return s;
                 };
+                if (liquidKind == 1)
+                    alpha = m.haveTints ? m.tints->WaterOpacity(*blk.biomeName) : BiomeTints::kDefaultWaterOpacity;
                 EmitFace(MakeFace(0, 1, 0, tileTop, water(styleTop), kShadeTop, cTop, top));
                 EmitFace(MakeFace(0, -1, 0, tileBottom ? tileBottom : tileTop, water(styleBottom),
                                   kShadeBottom, cBottom, bottom));
@@ -2659,10 +2915,32 @@ namespace perlin {
                     glassMask = GlassMask(f, tile);
                     tile = library()->GlassTile(tile, mode, glassMask);
                 }
-                float u0, v0, u1, v1;
-                BlockLibrary::TileUV(tile, u0, v0, u1, v1);
                 float fu[4], fv[4], uv[4][2];
                 FaceCoordinates(f, fu, fv);
+                if (water && f.ny == 0) {
+                    // Bedrock uses one quadrant of a flowing frame on the side of a full block.
+                    // Crop within that quadrant to match each vertex's height.
+                    for (int i = 0; i < 4; ++i) {
+                        fu[i] = 0.5f * (1.0f - fu[i]);
+                        fv[i] = 0.5f * (1.0f - (f.verts[i][1] - blk.by));
+                    }
+                } else if (water && f.ny > 0 && tileSide != 0) {
+                    const auto [flowX, flowZ] = LiquidFlow(cache(), library(), liquidKind, x, y, z);
+                    if (flowX != 0 || flowZ != 0) {
+                        tile = tileSide;
+                        // Rotate a half-width square around the center of the flowing frame.
+                        const float scale = 0.5f / std::sqrt(static_cast<float>(flowX * flowX + flowZ * flowZ));
+                        const float sinAngle = -scale * flowX;
+                        const float cosAngle = scale * flowZ;
+                        for (int i = 0; i < 4; ++i) {
+                            const float dx = fu[i] - 0.5f, dz = fv[i] - 0.5f;
+                            fu[i] = 0.5f + cosAngle * dx + sinAngle * dz;
+                            fv[i] = 0.5f - sinAngle * dx + cosAngle * dz;
+                        }
+                    }
+                }
+                float u0, v0, u1, v1;
+                BlockLibrary::TileUV(tile, u0, v0, u1, v1);
                 for (int i = 0; i < 4; i++) {
                     float du = fu[i], dv = fv[i];
                     if (glassMode == 1 || glassMode == 2)
@@ -2716,7 +2994,7 @@ namespace perlin {
                                           : holes     ? RenderLayer::CutoutCull
                                                       : RenderLayer::Solid;
                 tess().SetLayer(layer);
-                tess().AddQuad(f.verts, col, uv, flip, lt, ao, f.shade);
+                tess().AddQuad(f.verts, col, uv, flip, lt, ao, f.shade, alpha);
                 if (water) {
                     static constexpr int kBack[4] = {0, 3, 2, 1};
                     float bv[4][3], bc[4][3], bu[4][2], bl[4][2], ba[4];
@@ -2732,7 +3010,7 @@ namespace perlin {
                         bl[i][1] = lt[j][1];
                         ba[i] = ao[j];
                     }
-                    tess().AddQuad(bv, bc, bu, flip, bl, ba, f.shade);
+                    tess().AddQuad(bv, bc, bu, flip, bl, ba, f.shade, alpha);
                 }
                 if (overlay.tile && f.ny == 0) {
                     tess().PinLastQuad();
@@ -2767,6 +3045,7 @@ namespace perlin {
             const bool water;
             const bool translucent;
             bool known = false;
+            float alpha = 1.0f;
             int tileTop = 0, tileSide = 0, tileBottom = 0;
             Style styleTop, styleSide, styleBottom;
             Overlay overlay;
@@ -2785,6 +3064,7 @@ namespace perlin {
         const LightRegistry& lights = LightRegistry::Instance();
         bool textured = library && library->Ready();
         bool haveTints = tints && tints->Ready();
+        const bool blendGrass = textured && haveTints && tints->UsesVanillaGrassBlend();
 
         static thread_local BlockCache cache;
         int yLo = 0, yHi = 0;
@@ -2797,7 +3077,7 @@ namespace perlin {
                 return;
             int fLo = std::max(yLo - 1, static_cast<int>(Chunk::MIN_Y));
             int fHi = std::min(yHi + 1, static_cast<int>(Chunk::MIN_Y) + Chunk::HEIGHT - 1);
-            cache.FillRaw(level, pos, fLo, fHi);
+            cache.FillRaw(level, pos, fLo, fHi, blendGrass);
         }
         const std::shared_ptr<const BlockRemapTable> remap = CurrentRemap();
         tFullbright = remap && remap->fullbright;
@@ -2858,35 +3138,46 @@ namespace perlin {
                  {static_cast<uint64_t>(reinterpret_cast<uintptr_t>(library)),
                   static_cast<uint64_t>(reinterpret_cast<uintptr_t>(tints)),
                   static_cast<uint64_t>(gMemoGlobal.load()), MesherBlockRemapEpoch(),
-                  static_cast<uint64_t>(textured) | (static_cast<uint64_t>(haveTints) << 1)})
+                  static_cast<uint64_t>(textured) | (static_cast<uint64_t>(haveTints) << 1) |
+                      (static_cast<uint64_t>(blendGrass) << 2)})
                 reuseKey = (reuseKey ^ v) * 1099511628211ull;
         }
         const bool partial = reuse && reuse->mesh && reuse->key == reuseKey &&
                              reuse->cellBase == cache.yBase && reuse->cellRows == cache.yRows &&
                              reuse->lightBase == lighting.yBase && reuse->lightRows == lighting.rows &&
                              reuse->faceLo == faceLo && reuse->cells.size() == cache.cells.size() &&
-                             reuse->light.size() == lighting.packed.size();
+                             reuse->light.size() == lighting.packed.size() &&
+                             reuse->biome.size() == cache.biome.size() &&
+                             reuse->grassBiomes.size() == cache.grassBiomes.size();
         if (partial) {
             constexpr size_t kRow = 18 * 18;
-            const auto rowDiffers = [](const auto& a, const auto& b, int row) {
-                return std::memcmp(&a[static_cast<size_t>(row) * kRow], &b[static_cast<size_t>(row) * kRow],
-                                   kRow * sizeof(a[0])) != 0;
+            const auto rowDiffers = [](const auto& a, const auto& b, int row, size_t width) {
+                return std::memcmp(a.data() + static_cast<size_t>(row) * width,
+                                   b.data() + static_cast<size_t>(row) * width, width * sizeof(a[0])) != 0;
             };
             for (int row = 0; row < cache.yRows; row++)
-                if (rowDiffers(cache.cells, reuse->cells, row) ||
-                    rowDiffers(cache.liquid, reuse->liquid, row) ||
-                    rowDiffers(cache.biome, reuse->biome, row)) {
+                if (rowDiffers(cache.cells, reuse->cells, row, kRow) ||
+                    rowDiffers(cache.liquid, reuse->liquid, row, kRow) ||
+                    rowDiffers(cache.biome, reuse->biome, row, kBiomeWidth * kBiomeWidth)) {
                     const int y = cache.yBase + row;
                     for (int sy = (y - 3) >> 4; sy <= (y + 3) >> 4; sy++)
                         if (sy - sectionBase >= 0 && sy - sectionBase < static_cast<int>(keep.size()))
                             keep[sy - sectionBase] |= 2;
                 }
             for (int row = 0; row < lighting.rows; row++)
-                if (rowDiffers(lighting.packed, reuse->light, row)) {
+                if (rowDiffers(lighting.packed, reuse->light, row, kRow)) {
                     const int y = lighting.yBase + row;
                     for (int sy = (y - 2) >> 4; sy <= (y + 2) >> 4; sy++)
                         if (sy - sectionBase >= 0 && sy - sectionBase < static_cast<int>(keep.size()))
                             keep[sy - sectionBase] |= 2;
+                }
+            if (blendGrass)
+                for (int sy = yLo >> 4; sy <= yHi >> 4; ++sy) {
+                    const size_t start = cache.GrassBiomeIndex(kGrassBiomeMin, sy * 16 + kGrassBiomeMin,
+                                                               kGrassBiomeMin);
+                    if (std::memcmp(cache.grassBiomes.data() + start, reuse->grassBiomes.data() + start,
+                                    kGrassBiomeSection) != 0)
+                        keep[sy - sectionBase] |= 2;
                 }
             for (auto& k : keep)
                 k = k & 2 ? 0 : 1;
@@ -2942,6 +3233,7 @@ namespace perlin {
             reuse->cells = cache.cells;
             reuse->liquid = cache.liquid;
             reuse->biome = cache.biome;
+            reuse->grassBiomes = cache.grassBiomes;
             reuse->light = lighting.packed;
             reuse->rebuilt = rebuiltSections;
             reuse->copied = copiedSections;

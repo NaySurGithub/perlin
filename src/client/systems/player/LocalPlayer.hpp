@@ -20,8 +20,9 @@ namespace perlin {
         friend struct MovementProtocolTestAccess;
 
     public:
+        using BeforeTick = std::function<void()>;
         void Update(BedrockSession& session, InputManager& input, Camera& camera, const BlockLibrary& blocks,
-                    float dt);
+                    float dt, const BeforeTick& beforeTick = {});
 
         const physics::State& State() const { return state; }
         float FovModifier() const { return fov.Sample(PartialTick()); }
@@ -32,6 +33,9 @@ namespace perlin {
             return static_cast<float>(std::clamp(accumulator / physics::kTickSeconds, 0.0, 1.0));
         }
         uint64_t TickCount() const { return tickCounter; }
+        double TravelDistance() const { return travelDistance - tickTravelDistance * (1.0 - PartialTick()); }
+        bool TraveledLastTick() const { return tickTravelDistance > 1e-6; }
+        uint64_t TeleportSerial() const { return teleportSerial; }
 
         glm::vec3 TickDisplacement() const {
             return {static_cast<float>(state.x - previous.x), static_cast<float>(state.y - previous.y),
@@ -128,7 +132,7 @@ namespace perlin {
         bool TickVehicle(BedrockSession& session, float forward, float strafe, bool jump, float riderPitch,
                          const physics::World& world);
         void Tick(BedrockSession& session, const InputManager& input, const Camera& camera,
-                  const physics::World& world);
+                  const physics::World& world, const BeforeTick& beforeTick = {});
 
         struct Record {
             uint64_t tick = 0;
@@ -168,6 +172,9 @@ namespace perlin {
         double accumulator = 0.0;
         WalkBob walkBob;
         uint64_t tickCounter = 0;
+        uint64_t teleportSerial = 0;
+        double travelDistance = 0.0;
+        double tickTravelDistance = 0.0;
 
         struct PlacementProbe {
             bool active = false;

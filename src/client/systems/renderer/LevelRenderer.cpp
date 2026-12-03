@@ -205,6 +205,7 @@ namespace perlin {
 
     void LevelRenderer::ReloadAssetsIfNeeded() {
         ServerBlocks& serverBlocks = ServerBlocks::Instance();
+        const ServerPacks& serverPacks = ServerPacks::Instance();
         if (retiredBlocks && std::chrono::steady_clock::now() - retiredAt > std::chrono::seconds(10)) {
             std::shared_ptr<BlockLibrary> oldBlocks;
             std::shared_ptr<BiomeTints> oldTints;
@@ -219,7 +220,7 @@ namespace perlin {
                 tintsGone.reset();
             }).detach();
         }
-        if (const uint32_t packs = ServerPacks::Instance().Generation(); !serverPackGenerationKnown) {
+        if (const uint32_t packs = serverPacks.Generation(); !serverPackGenerationKnown) {
             serverPackGeneration = packs;
             serverPackGenerationKnown = true;
         } else if (packs != serverPackGeneration) {
@@ -228,7 +229,7 @@ namespace perlin {
             serverPackReloadPending = true;
         }
 
-        if (serverPackReloadPending && !ServerPacks::Instance().Mounting() &&
+        if (serverPackReloadPending && !serverPacks.Mounting() &&
             std::chrono::steady_clock::now() - serverPacksChangedAt > std::chrono::milliseconds(300)) {
             serverPackReloadPending = false;
             Log("packs", "server packs changed: reloading block textures");
@@ -240,7 +241,7 @@ namespace perlin {
 
             const auto now = std::chrono::steady_clock::now();
 
-            const bool packsSettling = serverPackReloadPending || ServerPacks::Instance().Mounting();
+            const bool packsSettling = serverPackReloadPending || serverPacks.Mounting();
             if (!packsSettling && serverBlocks.Pending() &&
                 (fastBuild || now - lastCustomBuild >= std::chrono::milliseconds(60))) {
                 lastCustomBuild = now;
@@ -300,7 +301,7 @@ namespace perlin {
         } else if (!assetsStale && blocks->Complete()) {
 
             blocksOk = true;
-            tintsOk = biomeTints->EnsureLoaded(vanillaDir);
+            tintsOk = biomeTints->EnsureLoaded(vanillaDir, serverPacks.HasServerPacks());
         } else {
             const auto now = std::chrono::steady_clock::now();
             if (now - lastAssetAttempt < kAssetRetry)
@@ -333,11 +334,13 @@ namespace perlin {
                 stagedBlocks->SetBetterGrass(blocks->BetterGrass());
                 stagedTints = std::make_shared<BiomeTints>();
                 stagedEpoch = assetEpoch;
-                stagedPacks = ServerPacks::Instance().Generation();
+                stagedPacks = serverPacks.Generation();
                 serverBlocks.Requeue();
             }
 
-            assetJob = std::async(std::launch::async, [lib = stagedBlocks, tints = stagedTints, packDir, vanillaDir] {
+            const bool hasServerPacks = serverPacks.HasServerPacks();
+            assetJob = std::async(std::launch::async, [lib = stagedBlocks, tints = stagedTints, packDir, vanillaDir,
+                                                      hasServerPacks] {
                 LowerThreadPriority();
                 AssetLoad r;
                 const auto t0 = std::chrono::steady_clock::now();
@@ -346,7 +349,7 @@ namespace perlin {
                 if (r.blocksOk)
                     lib->ApplyCustom(vanillaDir);
                 const auto t1 = std::chrono::steady_clock::now();
-                r.tintsOk = r.blocksOk && tints->EnsureLoaded(vanillaDir);
+                r.tintsOk = r.blocksOk && tints->EnsureLoaded(vanillaDir, hasServerPacks);
                 const auto t2 = std::chrono::steady_clock::now();
                 r.blocksMs = std::chrono::duration_cast<std::chrono::milliseconds>(t1 - t0).count();
                 r.tintsMs = std::chrono::duration_cast<std::chrono::milliseconds>(t2 - t1).count();

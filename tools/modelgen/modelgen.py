@@ -21,8 +21,10 @@ sys.path.insert(0, HERE)
 from javamodels import Models, DIRS, block_rotation
 from blockstates import load_all
 from translate import translate
+from native_models import native_model
+from merge_inventory_models import pack, unpack
 
-JAVA_ASSETS = os.environ["JAVA_ASSETS"]
+JAVA_ASSETS = os.environ.get("JAVA_ASSETS", "")
 OUT = os.environ.get("OUT", os.path.join(HERE, "..", "..", "resources", "data", "blocks", "block_models.bin"))
 
 KEEP_LEGACY = {
@@ -64,7 +66,7 @@ def is_full_cube(model):
 class Gen:
     def __init__(self):
         self.models = Models(JAVA_ASSETS)
-        self.jb = load_all(JAVA_ASSETS)
+        self.jb = load_all(JAVA_ASSETS) if JAVA_ASSETS else {}
         self.texmap = json.load(open(os.path.join(HERE, "texmap.json")))
         manual = os.path.join(HERE, "texalias.json")
         self.alias = json.load(open(manual)) if os.path.exists(manual) else {}
@@ -104,16 +106,6 @@ class Gen:
                 "elements": [{"from": [1, 0, 1], "to": [15, 14, 15], "faces": {
                     "north": face("front"), "south": face("side"), "east": face("side"), "west": face("side"),
                     "up": face("top"), "down": face("top")}}]}
-        for t, f in (("side", "bell_side"), ("top", "bell_top"), ("bottom", "bell_bottom")):
-            self.alias["special/bell_" + t] = "textures/blocks/" + f
-        bell_tex = {"side": "special/bell_side", "top": "special/bell_top", "bottom": "special/bell_bottom"}
-        self.models.raw["special/bell_body"] = {"textures": bell_tex, "elements": [
-            {"from": [5, 6, 5], "to": [11, 13, 11], "faces": {
-                "north": face("side"), "south": face("side"), "east": face("side"), "west": face("side"),
-                "up": face("top")}},
-            {"from": [4, 4, 4], "to": [12, 6, 12], "faces": {
-                "north": face("side"), "south": face("side"), "east": face("side"), "west": face("side"),
-                "up": face("top"), "down": face("bottom")}}]}
 
     PLANKS = {"oak": "planks_oak", "spruce": "planks_spruce", "birch": "planks_birch", "jungle": "planks_jungle",
               "acacia": "planks_acacia", "darkoak": "planks_big_oak", "dark_oak": "planks_big_oak",
@@ -229,9 +221,23 @@ class Gen:
         ry = FD_RY.get(int(st.get("facing_direction", 2)), 0)
         return self.entry_of_variants([self.bake_variant("special/wall_banner", 0, ry, False)])
 
+    def native_entry(self, name, state):
+        model = "native/" + name
+        if name == "bell":
+            model += f'_{state["attachment"]}_{state["direction"]}'
+        if model not in self.models.raw:
+            self.models.raw[model] = native_model(name, state, self.alias)
+        return self.entry_of_variants([self.bake_variant(model, 0, 0, False)])
+
+    def build_native_items(self):
+        for name, state in (("bell", {"attachment": "standing", "direction": 0}), ("heavy_core", {})):
+            self.item_entries[name] = self.native_entry(name, state)
+
     def special_entry(self, rec):
         n = rec["name"].replace("minecraft:", "")
         base = n[6:] if n.startswith("waxed_") else n
+        if n in ("bell", "heavy_core"):
+            return self.native_entry(n, rec["state"])
         if n in ("frame", "glow_frame"):
             return self.frame_entry(rec, n)
         if base not in self.CHEST_SETS:
@@ -380,12 +386,11 @@ class Gen:
                 best, bestp, bests = s, p, s
         return bestp, bests
 
-    def entry_for(self, jname, props, offset, extra=()):
+    def entry_for(self, jname, props, offset):
         jb = self.jb[jname]
         groups = jb.select(props)
         if groups is None:
             return None
-        groups = list(groups) + [[(mid, x, y, False, 1)] for (mid, x, y) in extra]
         gl = []
         total = 0
         for g in groups:
@@ -453,8 +458,7 @@ class Gen:
                 offset = 2
             elif jname in OFFSET_DRIPSTONE:
                 offset = 3
-            extra = [("special/bell_body", 0, 0)] if jname == "bell" else ()
-            eid = self.entry_for(jname, props, offset | (0x80 if self.include(jname) == 2 else 0), extra)
+            eid = self.entry_for(jname, props, offset | (0x80 if self.include(jname) == 2 else 0))
             if eid is None:
                 stats["empty:" + jname] += 1
                 continue
@@ -464,6 +468,7 @@ class Gen:
             stats["emitted"] += 1
         print('values outside java domain:', dict(badval.most_common(60)))
         self.build_item_models()
+        self.build_native_items()
         self.write(blocks)
         print('heaviest blocks (quads):', sorted(qmax.items(), key=lambda kv: -kv[1])[:40])
         print("emitted", len(blocks), "block states;", len(self.variants), "variants;", len(self.entries),
@@ -508,40 +513,63 @@ class Gen:
             self.item_entries[name] = self.entry_ids[key]
 
     def write(self, blocks):
-        out = bytearray()
-        out += b"PBM1"
-        out += struct.pack("<I", len(self.tex_ids))
-        for path in self.tex_ids:
-            bts = path.encode()
-            out += struct.pack("<H", len(bts)) + bts
-        out += struct.pack("<I", len(self.variants))
-        for quads in self.variants:
-            out += struct.pack("<H", len(quads))
-            for (d, sd, cull, tint, shade, light, tex, pos, uv) in quads:
-                out += struct.pack("<BBbbBBH", d, sd, cull, tint, shade, light, tex)
-                for p in pos:
-                    out += struct.pack("<3f", *p)
-                for uvp in uv:
-                    out += struct.pack("<2f", *uvp)
-        out += struct.pack("<I", len(self.entries))
-        for (offset, groups) in self.entries:
-            out += struct.pack("<BB", offset, len(groups))
-            for g in groups:
-                out += struct.pack("<B", len(g))
-                for vid, w in g:
-                    out += struct.pack("<IB", vid, w)
-        out += struct.pack("<I", len(blocks))
-        for h, eid in blocks:
-            out += struct.pack("<iI", h if h < 2 ** 31 else h - 2 ** 32, eid)
-        # Optional inventory-model extension. Existing state hashes and their
-        # indices are unchanged; older decoders simply stop after the states.
-        out += b'IMOD' + struct.pack('<I', len(self.item_entries))
-        for name, eid in sorted(self.item_entries.items()):
-            encoded = name.encode('utf-8')
-            out += struct.pack('<H', len(encoded)) + encoded + struct.pack('<I', eid)
+        textures = [path.encode() for path in self.tex_ids]
+        variants = [b"".join(pack_quad(q) for q in quads) for quads in self.variants]
+        states = b"".join(struct.pack("<II", h & 0xFFFFFFFF, eid) for h, eid in blocks)
+        out = pack(textures, variants, self.entries, states, self.item_entries)
         os.makedirs(os.path.dirname(os.path.abspath(OUT)), exist_ok=True)
-        open(OUT, "wb").write(out)
+        with open(OUT, "wb") as file:
+            file.write(out)
         print("wrote", OUT, len(out), "bytes")
 
+
+def refresh_native_models():
+    """Update just the native meshes in an existing PBM1, preserving all other entries."""
+    gen = Gen()
+    with open(OUT, "rb") as file:
+        textures, variants, entries, states, items = unpack(file.read())
+    gen.tex_ids.update((path.decode(), i) for i, path in enumerate(textures))
+    gen.build_native_items()
+    blocks = dict(struct.iter_unpack("<II", states))
+    native_blocks = {rec["hash"] & 0xFFFFFFFF: gen.native_entry(rec["name"].split(":")[1], rec["state"])
+                     for rec in load_records() if rec["name"] in ("minecraft:bell", "minecraft:heavy_core")}
+
+    # Keep packed quads for untouched variants byte-for-byte, and reuse equal
+    # entries so refreshing an already updated file is idempotent.
+    variant_ids = {quads: i for i, quads in reversed(list(enumerate(variants)))}
+    entry_ids = {(flags, tuple(map(tuple, groups))): i
+                 for i, (flags, groups) in reversed(list(enumerate(entries)))}
+    remap = {}
+    for i, (flags, groups) in enumerate(gen.entries):
+        choices = []
+        for ((variant, weight),) in groups:
+            quads = b"".join(pack_quad(q) for q in gen.variants[variant])
+            vid = variant_ids.setdefault(quads, len(variants))
+            if vid == len(variants):
+                variants.append(quads)
+            choices.append(((vid, weight),))
+        entry = (flags, tuple(choices))
+        eid = entry_ids.setdefault(entry, len(entries))
+        if eid == len(entries):
+            entries.append(entry)
+        remap[i] = eid
+    blocks.update((h, remap[eid]) for h, eid in native_blocks.items())
+    states = b"".join(struct.pack("<II", h, eid) for h, eid in blocks.items())
+    items.update({name: remap[gen.item_entries[name]] for name in ("bell", "heavy_core")})
+    with open(OUT, "wb") as file:
+        file.write(pack([path.encode() for path in gen.tex_ids], variants, entries, states, items))
+
+
+def pack_quad(q):
+    d, sd, cull, tint, shade, light, tex, pos, uv = q
+    return struct.pack("<BBbbBBH20f", d, sd, cull, tint, shade, light, tex,
+                       *itertools.chain.from_iterable(pos), *itertools.chain.from_iterable(uv))
+
+
 if __name__ == "__main__":
-    Gen().run()
+    if sys.argv[1:] == ["--refresh-native-models"]:
+        refresh_native_models()
+    elif JAVA_ASSETS:
+        Gen().run()
+    else:
+        sys.exit("Set JAVA_ASSETS for a full bake or pass --refresh-native-models to update the native meshes.")

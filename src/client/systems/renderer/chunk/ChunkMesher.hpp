@@ -28,7 +28,7 @@ namespace perlin {
         uint64_t key = 0;
         int cellBase = 0, cellRows = 0, lightBase = 0, lightRows = 0, faceLo = 0;
         std::vector<uint16_t> cells, liquid;
-        std::vector<uint8_t> biome, light;
+        std::vector<uint8_t> biome, grassBiomes, light;
         int rebuilt = 0, copied = 0;
     };
 

@@ -1314,8 +1314,15 @@ namespace perlin {
             jpack->QueueDraw(std::move(d));
             return;
         }
-        uni.Vec4("u_cloudOffset", -(now.xInCell + cellDx), now.relativeBottomY, -(now.zInCell + cellDz),
-                 0.0f);
+        const float offsetX = -(now.xInCell + cellDx);
+        const float offsetZ = -(now.zInCell + cellDz);
+        if (!packActive) {
+            const Frustum cloudFrustum = Frustum::FromViewProjection(FromArray(frame.skyViewProjection));
+            if (!CloudMeshVisible(cloudFrustum, offsetX, now.relativeBottomY, offsetZ, cloudBuiltRange))
+                return;
+        }
+
+        uni.Vec4("u_cloudOffset", offsetX, now.relativeBottomY, offsetZ, 0.0f);
         uni.Set("u_cloudColor", clouds.color, 4);
         SetMatrix(skyMvp);
         DrawState s = Base(Program::Cloud, true, true, conduit::compare_op::less_equal);

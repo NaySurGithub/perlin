@@ -163,6 +163,7 @@ namespace perlin {
         float playerLook[3] = {0, 0, -1};
         float waterTile = -1.0f;
         float lavaTile = -1.0f;
+        float lavaFlowTile = -1.0f;
         float waterFlowTile = -1.0f;
         uint8_t lightmap[kLightmapBytes];
     };

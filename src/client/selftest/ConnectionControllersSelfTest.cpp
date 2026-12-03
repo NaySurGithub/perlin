@@ -20,10 +20,11 @@ namespace {
         std::string hint;
         bool modHides = false;
         bool ready = false;
+        BedrockSession* session = nullptr;
 
         int Count(const std::string& s) const { return static_cast<int>(std::count(calls.begin(), calls.end(), s)); }
 
-        BedrockSession* Session() override { return nullptr; }
+        BedrockSession* Session() override { return session; }
         LevelRenderer* Level() override { return nullptr; }
         bool SessionReady() override { return ready; }
         void SetSessionReady(bool value) override {
@@ -112,6 +113,19 @@ namespace perlin::selftest {
                 r.ports.modHides = false;
                 r.loadingController.Update(r.hud, 800, 600);
                 t.Check(!r.loading.modHidden && !r.loading.signature.empty(), "loading returns when the mod stops hiding it");
+            }
+            {
+                BedrockSession session;
+                Rig r;
+                r.titleScreen.active = false;
+                r.ports.session = &session;
+                r.ports.hint = "enter the sign-in code";
+                t.Check(r.loadingController.Update(r.hud, 800, 600), "sign-in opens the loading screen");
+                session.FailConnect("sign-in failed: cannot reach Microsoft sign-in (Could not establish connection)");
+                t.Check(!r.loadingController.Update(r.hud, 800, 600), "failed sign-in ends loading");
+                t.Check(r.disconnectController.Update(r.hud, 800, 600), "failed sign-in opens the disconnect screen");
+                t.Check(r.disconnect.signature.contains("Check your internet connection"), "disconnect shows recovery steps");
+                t.Check(!r.disconnect.signature.contains("Could not establish connection"), "disconnect hides the raw diagnostic");
             }
             {
                 Rig r;

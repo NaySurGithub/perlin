@@ -89,6 +89,20 @@ namespace perlin::selftest {
         }
         {
             Rig r;
+            r.microsoft = true;
+            ui::TitleModel title;
+            for (const auto tab : {ui::ServerTab::Friends, ui::ServerTab::Realms}) {
+                title.tab = tab;
+                r.browser.RefreshTab(tab);
+                t.Check(r.WaitFor([&] {
+                            r.browser.Poll(title);
+                            return title.tabMessage == "Try signing in again with your Microsoft account.";
+                        }),
+                        "missing saved login shows a recovery message on the selected tab");
+            }
+        }
+        {
+            Rig r;
             ui::TitleModel title;
             ui::ServerEntry offlineFriend{.name = "Off", .address = "", .offline = true};
             r.browser.JoinFriend(offlineFriend);

@@ -194,8 +194,13 @@ namespace perlin::interaction {
 
     namespace {
 
-        bool MayStartBreaking(BedrockSession& live, const ui::HudItem& held, bool creative,
-                              const std::string& blockName) {
+        std::string BlockNameAt(BedrockSession& live, BlockPalette& palette, int x, int y, int z) {
+            bool loaded = false;
+            const uint16_t id = live.NetLevel().GetBlock(x, y, z, loaded);
+            return loaded ? palette.Name(id) : std::string();
+        }
+
+        bool MayStartBreaking(BedrockSession& live, const ui::HudItem& held, const std::string& blockName) {
             if (live.Spectator() || !live.MayMine())
                 return false;
             const int type = live.GameType() == 5 ? live.World().worldGameMode : live.GameType();
@@ -209,7 +214,7 @@ namespace perlin::interaction {
                 if (held.Empty() || !listed)
                     return false;
             }
-            return creative || destroy::Lookup(blockName).hardness >= 0.0f;
+            return destroy::Lookup(blockName).hardness >= 0.0f;
         }
     }
 
@@ -235,6 +240,106 @@ namespace perlin::interaction {
         live.SendSwingArm("dropitem");
     }
 
+    bool Player::ExtinguishTargetFire(BedrockSession& live, int x, int y, int z, int face) {
+        static constexpr glm::ivec3 offsets[] = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1},
+                                                {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
+        const auto fire = glm::ivec3{x, y, z} + offsets[face];
+        const std::string name = BlockNameAt(live, blockPalette, fire.x, fire.y, fire.z);
+        if (name != "minecraft:fire" && name != "minecraft:soul_fire")
+            return false;
+        live.SendPlayerAuthInputBlockAction(0, x, y, z, face);
+        live.SendPlayerAuthInputBlockAction(1, x, y, z, face);
+        live.NetLevel().SetBlock(fire.x, fire.y, fire.z, 0);
+        sounds.PlayBlockEvent(name, "break", glm::dvec3(fire) + 0.5);
+        vibrateBlockBroken();
+        return true;
+    }
+
+    bool Player::TrackCreativeHold(BedrockSession& live, const ui::HudItem& held) {
+        const uint64_t world = live.WorldSerial();
+        const uint64_t teleport = player.TeleportSerial();
+        const int dimension = live.DimensionId();
+        if (creativeBreakSession != &live || creativeBreakWorld != world || creativeBreakTeleport != teleport ||
+            creativeBreakDimension != dimension) {
+            heldDestroy.Reset();
+            creativeBreakSession = &live;
+            creativeBreakWorld = world;
+            creativeBreakTeleport = teleport;
+            creativeBreakDimension = dimension;
+        }
+        return live.MayMine() && !live.Spectator() && !live.DimensionChanging() &&
+               !live.Adventure().immutableWorld && !held.name.ends_with("_sword");
+    }
+
+    bool Player::BreakCreativeTarget(BedrockSession& live, helddestroy::Target target) {
+        const int x = target.cell.x, y = target.cell.y, z = target.cell.z;
+        const int face = target.face;
+        bool loaded = false;
+        const uint16_t id = live.NetLevel().GetBlock(x, y, z, loaded);
+        if (!loaded || id == 0)
+            return false;
+        if (dispatchModInteract(abi::InteractKind::StartBreak, x, y, z, face, 0))
+            return false;
+        if (ExtinguishTargetFire(live, x, y, z, face))
+            return true;
+        live.SendPlayerAuthInputBlockAction(0, x, y, z, face);
+        if (live.ServerAuthoritativeBlockBreaking()) {
+            live.SendPlayerAuthInputBlockAction(27, x, y, z, face);
+            live.SendPlayerAuthInputBlockAction(26, x, y, z, face);
+        } else {
+            live.SendPlayerAuthInputBlockAction(2, x, y, z, face);
+        }
+        FinishBlockBreak(live, x, y, z, blockPalette.Name(id));
+        SwingHand();
+        if (mining.swingClock > 0.3) {
+            mining.swingClock = 0;
+            live.SendSwingArm("mine");
+        }
+        return true;
+    }
+
+    void Player::TickCreativeBreaking(BedrockSession& live) {
+        const auto& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
+        if (live.GameType() != 1 || !input.Captured() || input.TextMode() || replayPlaying() ||
+            !inputManager.IsDown(Action::Attack) || inputManager.Pressed(Action::Attack) ||
+            !TrackCreativeHold(live, held)) {
+            heldDestroy.Reset();
+            return;
+        }
+        if (heldDestroy.Tick(player.TickCount() + 1, [&](helddestroy::Target target) {
+                return BreakCreativeTarget(live, target);
+            }))
+            live.EndBlockActionTick();
+    }
+
+    void Player::FinishBlockBreak(BedrockSession& live, int x, int y, int z, const std::string& blockName) {
+        if (!blockName.empty())
+            sounds.PlayBlockEvent(blockName, "break", glm::dvec3(x + 0.5, y + 0.5, z + 0.5));
+        vibrateBlockBroken();
+        {
+            bool loadedHere = false;
+            const uint16_t oldId = live.NetLevel().GetBlock(x, y, z, loadedHere);
+            if (loadedHere && oldId != 0)
+                particles.Destroy(x, y, z, oldId);
+            lastLocalBreak = {x, y, z, std::chrono::steady_clock::now()};
+        }
+        live.NetLevel().SetBlock(x, y, z, 0);
+        std::vector<std::pair<int, uint16_t>> clearedAbove;
+        for (int up = 1; up <= 4; up++) {
+            bool aboveLoaded = false;
+            const uint16_t aboveId = live.NetLevel().GetBlock(x, y + up, z, aboveLoaded);
+            const std::string aboveName = aboveLoaded ? blockPalette.Name(aboveId) : std::string();
+            if (aboveName.empty() || !destroy::NeedsSupportBelow(aboveName))
+                break;
+            live.NetLevel().SetBlock(x, y + up, z, 0);
+            clearedAbove.emplace_back(y + up, aboveId);
+            if (up == 1 && !destroy::BreaksWholeStack(aboveName))
+                break;
+        }
+        if (!clearedAbove.empty())
+            live.NoteBrokenSupport(x, y, z, std::move(clearedAbove));
+    }
+
     void Player::UpdateBlockBreaking(FrameContext& f, const ui::HudItem& held, bool creative) {
         auto& live = f.live;
         const float eyeF[3] = {camera.x, camera.y, camera.z};
@@ -245,12 +350,12 @@ namespace perlin::interaction {
         int& bkFace = mining.face;
         float& breakProgress = mining.progress;
         int& breakDelayTicks = mining.delayTicks;
-        uint64_t& creativeBreakReadyAt = mining.creativeReadyAt;
         int& hitTicks = mining.hitTicks;
         double& breakClock = mining.breakClock;
         double& swingClock = mining.swingClock;
         const bool attackHeld = inputManager.IsDown(Action::Attack);
-        if (inputManager.Pressed(Action::Attack)) {
+        const bool attackPressed = inputManager.Pressed(Action::Attack);
+        if (attackPressed) {
             const bool offAttack =
                 offhand::AttackOffhand(held, hudState.offhand) && aimHit.kind != AimHit::Kind::Block;
             if (offAttack)
@@ -278,39 +383,48 @@ namespace perlin::interaction {
                 live->SetAttackOffhand(false);
             }
         }
-        const bool creativeSword = creative && held.name.ends_with("_sword");
-        if (live && attackHeld && !creativeSword && !live->Adventure().immutableWorld &&
-            (!creative || detail::MsNow() >= creativeBreakReadyAt) && aimHit.kind == AimHit::Kind::Block) {
+        if (creative) {
+            StopBreaking(live);
+            breakDelayTicks = 0;
+            if (!live || !(attackHeld || attackPressed) || !TrackCreativeHold(*live, held)) {
+                heldDestroy.Reset();
+                return;
+            }
+            std::optional<helddestroy::Target> target;
+            if (aimHit.kind == AimHit::Kind::Block)
+                target = helddestroy::Target{{aimHit.bx, aimHit.by, aimHit.bz}, aimHit.face};
+            if (attackPressed) {
+                heldDestroy.Reset();
+                if (target && BreakCreativeTarget(*live, *target)) {
+                    heldDestroy.BrokeOnPress(player.TickCount(), player.TravelDistance());
+                    live->EndBlockActionTick();
+                }
+            } else {
+                heldDestroy.Sample(target, player.TravelDistance(), player.TraveledLastTick());
+            }
+            return;
+        }
+        heldDestroy.Reset();
+        constexpr double tickSeconds = 0.05;
+        if (!attackHeld)
+            breakDelayTicks = 0;
+        while (breakDelayTicks > 0 && breakClock >= tickSeconds) {
+            breakClock -= tickSeconds;
+            --breakDelayTicks;
+        }
+        if (live && attackHeld && !live->Adventure().immutableWorld && aimHit.kind == AimHit::Kind::Block) {
             const bool newTarget = !breaking || aimHit.bx != bkx || aimHit.by != bky || aimHit.bz != bkz;
             if (newTarget && breakDelayTicks > 0 && !breaking) {
             } else if (newTarget && dispatchModInteract(abi::InteractKind::StartBreak, aimHit.bx, aimHit.by,
                                                         aimHit.bz, aimHit.face, 0)) {
             } else if (newTarget) {
                 StopBreaking(live);
-                static const int faceDx[6] = {0, 0, 0, 0, -1, 1};
-                static const int faceDy[6] = {-1, 1, 0, 0, 0, 0};
-                static const int faceDz[6] = {0, 0, -1, 1, 0, 0};
-                const int fx = aimHit.bx + faceDx[aimHit.face], fy = aimHit.by + faceDy[aimHit.face],
-                          fz = aimHit.bz + faceDz[aimHit.face];
-                bool fireLoaded = false;
-                const uint16_t fireId = live->NetLevel().GetBlock(fx, fy, fz, fireLoaded);
-                const std::string fireName =
-                    fireLoaded ? blockPalette.Name(fireId) : std::string();
-                bool targetLoaded = false;
-                const uint16_t targetId = live->NetLevel().GetBlock(aimHit.bx, aimHit.by, aimHit.bz, targetLoaded);
-                const std::string targetName =
-                    targetLoaded ? blockPalette.Name(targetId) : std::string();
-                if (fireName == "minecraft:fire" || fireName == "minecraft:soul_fire") {
-                    live->SendPlayerAuthInputBlockAction(0, aimHit.bx, aimHit.by, aimHit.bz, aimHit.face);
-                    live->SendPlayerAuthInputBlockAction(1, aimHit.bx, aimHit.by, aimHit.bz, aimHit.face);
+                if (ExtinguishTargetFire(*live, aimHit.bx, aimHit.by, aimHit.bz, aimHit.face)) {
                     live->EndBlockActionTick();
-                    live->NetLevel().SetBlock(fx, fy, fz, 0);
-                    sounds.PlayBlockEvent(fireName, "break", glm::dvec3(fx + 0.5, fy + 0.5, fz + 0.5));
-                    vibrateBlockBroken();
+                    breakClock = 0.0;
                     breakDelayTicks = 5;
-                    if (creative)
-                        creativeBreakReadyAt = detail::MsNow() + 250;
-                } else if (!MayStartBreaking(*live, held, creative, targetName)) {
+                } else if (const std::string targetName = BlockNameAt(*live, blockPalette, aimHit.bx, aimHit.by, aimHit.bz);
+                           !MayStartBreaking(*live, held, targetName)) {
 
                 } else {
                     bkx = aimHit.bx;
@@ -319,7 +433,7 @@ namespace perlin::interaction {
                     bkFace = aimHit.face;
                     breaking = true;
                     breakProgress = 0.0f;
-                    breakClock = creative ? 0.05 : 0.0;
+                    breakClock = std::min(breakClock, tickSeconds);
                     hitTicks = 0;
                     live->SendPlayerAuthInputBlockAction(0, bkx, bky, bkz, bkFace);
                 }
@@ -330,24 +444,22 @@ namespace perlin::interaction {
                 if (present && cur == 0)
                     StopBreaking(live);
             }
-            while (breaking && breakClock >= 0.05) {
-                breakClock -= 0.05;
-                if (breakDelayTicks > 0) {
-                    breakDelayTicks--;
-                    continue;
-                }
+            while (breaking && breakClock >= tickSeconds) {
+                breakClock -= tickSeconds;
                 SwingHand();
                 bool loaded = false;
                 const uint16_t id = live->NetLevel().GetBlock(bkx, bky, bkz, loaded);
                 const std::string blockName = loaded ? blockPalette.Name(id) : std::string();
                 float step = 0.0f;
-                if (creative) {
-                    step = 1.0f;
-                } else if (!blockName.empty() && blockName != "minecraft:air") {
+                if (!blockName.empty() && blockName != "minecraft:air") {
                     destroy::Conditions c;
                     c.heldItem = held.Empty() ? std::string() : held.name;
                     c.onGround = player.State().onGround;
                     c.inWater = hudState.inWater;
+                    constexpr int efficiencyEnchantment = 15;
+                    for (const auto& [id, level] : held.enchants)
+                        if (id == efficiencyEnchantment)
+                            c.efficiency = std::max(c.efficiency, level);
                     for (const auto& fx : live->GetEffects()) {
                         if (fx.id == 3 || fx.id == 26)
                             c.haste = std::max(c.haste, fx.amplifier + 1);
@@ -356,58 +468,32 @@ namespace perlin::interaction {
                     }
                     step = destroy::ProgressPerTick(destroy::Lookup(blockName), c);
                 }
-                if (!live->ServerAuthoritativeBlockBreaking() && !creative)
+                if (!live->ServerAuthoritativeBlockBreaking())
                     live->SendPlayerAuthInputBlockAction(18, bkx, bky, bkz, bkFace);
                 else
                     live->SendPlayerAuthInputBlockAction(27, bkx, bky, bkz, bkFace);
                 breakProgress += step;
-                if (!creative) {
+                {
                     bool loadedHere = false;
                     const uint16_t hitId = live->NetLevel().GetBlock(bkx, bky, bkz, loadedHere);
                     if (loadedHere && hitId != 0)
                         particles.Crack(bkx, bky, bkz, bkFace, hitId);
                 }
-                if (!creative && ++hitTicks % 4 == 0 && !blockName.empty())
+                if (++hitTicks % 4 == 0 && !blockName.empty())
                     sounds.PlayBlockEvent(blockName, "hit", glm::dvec3(bkx + 0.5, bky + 0.5, bkz + 0.5));
                 if (breakProgress >= 1.0f) {
                     live->SendPlayerAuthInputBlockAction(26, bkx, bky, bkz, bkFace);
-                    if (!live->ServerAuthoritativeBlockBreaking() && !creative)
+                    if (!live->ServerAuthoritativeBlockBreaking())
                         live->SendPlayerAuthInputBlockAction(2, bkx, bky, bkz, bkFace);
-                    if (!blockName.empty())
-                        sounds.PlayBlockEvent(blockName, "break",
-                                              glm::dvec3(bkx + 0.5, bky + 0.5, bkz + 0.5));
-                    vibrateBlockBroken();
-                    {
-                        bool loadedHere = false;
-                        const uint16_t oldId = live->NetLevel().GetBlock(bkx, bky, bkz, loadedHere);
-                        if (loadedHere && oldId != 0)
-                            particles.Destroy(bkx, bky, bkz, oldId);
-                        lastLocalBreak = {bkx, bky, bkz, std::chrono::steady_clock::now()};
-                    }
-                    live->NetLevel().SetBlock(bkx, bky, bkz, 0);
-                    std::vector<std::pair<int, uint16_t>> clearedAbove;
-                    for (int up = 1; up <= 4; up++) {
-                        bool aboveLoaded = false;
-                        const uint16_t aboveId = live->NetLevel().GetBlock(bkx, bky + up, bkz, aboveLoaded);
-                        const std::string aboveName =
-                            aboveLoaded ? blockPalette.Name(aboveId) : std::string();
-                        if (aboveName.empty() || !destroy::NeedsSupportBelow(aboveName))
-                            break;
-                        live->NetLevel().SetBlock(bkx, bky + up, bkz, 0);
-                        clearedAbove.emplace_back(bky + up, aboveId);
-                        if (up == 1 && !destroy::BreaksWholeStack(aboveName))
-                            break;
-                    }
-                    if (!clearedAbove.empty())
-                        live->NoteBrokenSupport(bkx, bky, bkz, std::move(clearedAbove));
+                    FinishBlockBreak(*live, bkx, bky, bkz, blockName);
                     breaking = false;
                     breakProgress = 0.0f;
                     localCrack.active = false;
                     live->ClearCrack(bkx, bky, bkz);
                     SwingHand();
-                    breakDelayTicks = 5;
-                    if (creative)
-                        creativeBreakReadyAt = detail::MsNow() + 250;
+                    // A Survival break that takes only one tick can chain
+                    // directly into the next target while Attack is held.
+                    breakDelayTicks = hitTicks > 1 ? 5 : 0;
                 } else {
                     localCrack = {breakProgress > 0.0f,
                                   bkx,
@@ -426,12 +512,6 @@ namespace perlin::interaction {
             StopBreaking(live);
         } else {
             localCrack.active = false;
-            if (!attackHeld)
-                breakDelayTicks = 0;
-        }
-        if (breakDelayTicks > 0 && breakClock >= 0.05 && !breaking) {
-            breakClock -= 0.05;
-            breakDelayTicks--;
         }
     }
 
@@ -533,8 +613,11 @@ namespace perlin::interaction {
             use = blockuse::Use::Nothing;
         bool intoBody = false;
         if (use == blockuse::Use::Place && holdsBlock) {
-            const uint16_t placedId =
+            uint16_t placedId =
                 blockPalette.InternRuntime(static_cast<int32_t>(held.blockRuntimeId));
+            if (held.name == "minecraft:ladder")
+                if (const uint16_t oriented = blockPalette.LadderFacing(useAim.face))
+                    placedId = oriented;
             const auto& placed = LevelCollision::ShapeOf(placedId);
             std::vector<physics::Box> shape(placed.boxes.begin(), placed.boxes.end());
             if (placedId == 0)
@@ -690,6 +773,7 @@ namespace perlin::interaction {
             if (live)
                 live->SetUseOffhand(false);
             aimHit = AimHit{};
+            heldDestroy.Reset();
             heldBuild.Stop();
             if (live)
                 live->EndItemUseOn();
@@ -698,7 +782,7 @@ namespace perlin::interaction {
         }
         UpdateHotbar(f);
         const bool spectator = hudState.mode == ui::GameMode::Spectator;
-        const bool creative = hudState.mode == ui::GameMode::Creative;
+        const bool creative = live ? live->GameType() == 1 : hudState.mode == ui::GameMode::Creative;
         const ui::HudItem& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
         if (levelRenderer)
             UpdateTechnicalBlocks(held, creative, live);
@@ -712,6 +796,7 @@ namespace perlin::interaction {
         mining.useClock += dt;
         mining.swingClock += dt;
         if (spectator) {
+            heldDestroy.Reset();
             heldBuild.Stop();
             if (live)
                 live->EndItemUseOn();
@@ -746,12 +831,8 @@ namespace perlin::interaction {
         // the weapon or stop an independently active item-use timer.
         if (live.HeldItemIsChargedCrossbow() && live.TakeChargedItemUseReset())
             useRestartBlocked = use;
-        const bool drink = name == "minecraft:potion" || name == "minecraft:milk_bucket" ||
-                           name == "minecraft:honey_bottle" || name == "minecraft:ominous_bottle";
-        const bool always = drink || name == "minecraft:golden_apple" ||
-                            name == "minecraft:enchanted_golden_apple" || name == "minecraft:chorus_fruit" ||
-                            name == "minecraft:suspicious_stew";
-        const bool eating = hudState.Survival() && ui::IsFood(name) && (always || ui::CanEatNow(name, hudState.food));
+        const bool drinkInCreative = hudState.mode == ui::GameMode::Creative && name == "minecraft:potion";
+        const bool eating = (hudState.Survival() || drinkInCreative) && ui::CanEatNow(name, hudState.food);
         blockedFoodUse = ui::IsFood(name) && !eating;
         bool aimInteracts = false;
         if (aimHit.kind == AimHit::Kind::Block) {

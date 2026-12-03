@@ -108,6 +108,7 @@ namespace perlin {
                 return r == 1;
             }
             bool IsConnected() const override { return Open() && perlite_conn_alive(conn); }
+            bool IsLocalLoopback() const override { return true; }
 
             bool HasLivenessTimeout() const override { return true; }
             std::string LastError() const override { return error; }
