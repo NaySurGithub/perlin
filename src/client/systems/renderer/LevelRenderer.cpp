@@ -52,7 +52,8 @@ namespace perlin {
         // Retain more reusable working memory on large machines, not more
         // simultaneously executing jobs. Low-end/mobile devices keep a small cap.
         const unsigned cores = HardwareThreads();
-        const unsigned defaultMiB = platform::kMobile || cores <= 4 ? 16u : cores <= 8 ? 48u : 96u;
+        const unsigned defaultMiB = platform::kAndroidArm32 ? 8u :
+                                    platform::kMobile || cores <= 4 ? 16u : cores <= 8 ? 48u : 96u;
         const unsigned poolMiB = WorkerOverride(PERLIN_ENV("PERLIN_MESH_CACHE_MIB"), defaultMiB, 0, 512);
         meshObjects = std::make_unique<ReusableObjectPool<Tessellator>>(maxInFlight + 2, size_t(poolMiB) << 20);
         reuseBudget = size_t(poolMiB) << 20;

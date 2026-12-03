@@ -10,7 +10,8 @@ Every push to `main` builds all platforms and replaces the assets of the `nightl
 | `Perlin.flatpak` | Linux Flatpak bundle (updates through Flatpak) |
 | `Perlin-freebsd-x64.zip` | FreeBSD |
 | `Perlin-macos-arm64.zip`, `Perlin-macos-x64.zip` | macOS 12+ (signed app bundle, zipped with `ditto` on the Mac) |
-| `Perlin.apk` | Android phones, tablets, Android TV / Fire TV, Chromebooks |
+| `Perlin.apk` | Android ARM64 devices (legacy asset name) |
+| `Perlin-android-arm32.apk` | Android ARMv7 devices |
 | `Perlin.ipa`, `altstore-source.json` | iOS / iPadOS 15+ |
 | `Perlin-web.zip` | the web build (also deployed to GitHub Pages) |
 

@@ -785,17 +785,31 @@ jobs:
           if-no-files-found: error
 
   android:
-    name: android
+    name: android-${{ matrix.arch }}
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: arm64
+            abi: arm64-v8a
+            compiler: aarch64-linux-android26-clang++
+            openssl: android-arm64
+            asset: Perlin.apk
+          - arch: arm32
+            abi: armeabi-v7a
+            compiler: armv7a-linux-androideabi26-clang++
+            openssl: android-arm
+            asset: Perlin-android-arm32.apk
     env:
-      CCACHE_COMPILERCHECK: string:ndk-27.2.12479018
+      CCACHE_COMPILERCHECK: string:ndk-27.2.12479018-${{ matrix.abi }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/cache@v4
         with:
           path: .cpm-cache
-          key: deps-${{ env.DEPS_CACHE_VERSION }}-android-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
-          restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-android-
+          key: deps-${{ env.DEPS_CACHE_VERSION }}-android-${{ matrix.arch }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
+          restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-android-${{ matrix.arch }}-
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -809,7 +823,7 @@ jobs:
             android/gradle/wrapper/gradle-wrapper.properties
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
-          key: android
+          key: android-${{ matrix.arch }}
           max-size: 800M
       - name: Cache Android NDK and CMake
         id: sdk-cache
@@ -846,20 +860,18 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ossl-android
-          key: openssl-android-${{ env.OPENSSL_VERSION }}-${{ env.NDK_VERSION }}-arm64-v3
+          key: openssl-android-${{ env.OPENSSL_VERSION }}-${{ env.NDK_VERSION }}-${{ matrix.arch }}-v3
       - name: Build OpenSSL for Android
         if: steps.openssl-cache.outputs.cache-hit != 'true'
         run: |
           export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/$NDK_VERSION"
           export PATH="$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
           git clone --depth 1 -b "$OPENSSL_VERSION" https://github.com/openssl/openssl openssl-src
-          for pair in arm64-v8a:android-arm64; do
-            abi="${pair%%:*}"
-            target="${pair##*:}"
-            rm -rf "openssl-build-$abi"
-            mkdir "openssl-build-$abi"
-            (cd "openssl-build-$abi" && ../openssl-src/Configure "$target" -D__ANDROID_API__=26 no-shared no-tests no-ui-console no-engine no-dso --prefix="$GITHUB_WORKSPACE/ossl-android/$abi" --openssldir="$GITHUB_WORKSPACE/ossl-android/$abi/ssl" && make -j"$(nproc)" build_libs && make install_dev)
-          done
+          abi="${{ matrix.abi }}"
+          target="${{ matrix.openssl }}"
+          rm -rf "openssl-build-$abi"
+          mkdir "openssl-build-$abi"
+          (cd "openssl-build-$abi" && ../openssl-src/Configure "$target" -D__ANDROID_API__=26 no-shared no-tests no-ui-console no-engine no-dso --prefix="$GITHUB_WORKSPACE/ossl-android/$abi" --openssldir="$GITHUB_WORKSPACE/ossl-android/$abi/ssl" && make -j"$(nproc)" build_libs && make install_dev)
       - name: Cache bedrock-samples index
         uses: actions/cache@v4
         with:
@@ -890,6 +902,14 @@ jobs:
           else
             echo "::warning::no ANDROID_KEYSTORE_BASE64 secret: this apk cannot update an install from another run"
           fi
+      - name: Check Android ABI configuration
+        run: |
+          python3 tests/android_abi_selftest.py
+          c++ -std=c++23 -O2 -pthread -Isrc tests/android_arm32_selftest.cpp -o "$RUNNER_TEMP/android_arm32_selftest"
+          "$RUNNER_TEMP/android_arm32_selftest"
+          bash tests/android_jni_selftest.sh
+          "$ANDROID_HOME/ndk/$NDK_VERSION/toolchains/llvm/prebuilt/linux-x86_64/bin/${{ matrix.compiler }}" \
+            -std=c++23 -O2 -Isrc -fsyntax-only tests/android_arm32_selftest.cpp
       - name: Build APK
         working-directory: android
         run: |
@@ -900,24 +920,25 @@ jobs:
             -Pccache=true \
             -PndkVersion="$NDK_VERSION" \
             -PcmakeVersion="$CMAKE_VERSION" \
-            -Pabis="arm64-v8a" \
+            -Pabis="${{ matrix.abi }}" \
             --build-cache \
             -PappVersionCode="$GITHUB_RUN_NUMBER" \
             -PappVersionName="1.0.$GITHUB_RUN_NUMBER" \
             ${{ github.ref == 'refs/heads/main' && format('-PbuildCommit={0} -PupdateRepo={1}', github.sha, github.repository) || '' }}
       - name: Check APK contents
         run: |
-          apk=$(ls android/app/build/outputs/apk/release/*.apk | head -n1)
-          unzip -l "$apk" | grep -q 'lib/arm64-v8a/libmain.so'
-          unzip -l "$apk" | grep -q 'lib/arm64-v8a/libSDL3.so'
-          unzip -l "$apk" | grep -q 'assets-manifest.json'
+          shopt -s nullglob
+          apks=(android/app/build/outputs/apk/release/*.apk)
+          if [ "${#apks[@]}" -ne 1 ]; then echo "::error::Expected exactly one APK"; exit 1; fi
+          python3 tools/package/check_android_apk.py "${apks[0]}" "${{ matrix.abi }}"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "${apks[0]}"
       - name: Collect APK
         run: |
-          mkdir dist
-          cp android/app/build/outputs/apk/release/*.apk dist/Perlin.apk
+          mkdir -p dist
+          cp android/app/build/outputs/apk/release/*.apk "dist/${{ matrix.asset }}"
       - uses: actions/upload-artifact@v7
         with:
-          path: dist/Perlin.apk
+          path: dist/${{ matrix.asset }}
           archive: false
           if-no-files-found: error
 

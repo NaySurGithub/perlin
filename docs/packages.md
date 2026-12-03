@@ -15,7 +15,7 @@ these shapes:
 | `Perlin-linux-x64.deb`, `Perlin-linux-arm64.deb` | Debian and Ubuntu package (`sudo apt install ./Perlin-linux-x64.deb`). Installs to `/opt/perlin` with `perlin` on the PATH; apt updates it, so the built-in updater stays off. |
 | `Perlin.flatpak` | Flatpak bundle (`flatpak install Perlin.flatpak`); needs the Flathub remote for the runtime. |
 | `Perlin-linux-*.zip`, `Perlin-freebsd-x64.zip` | The plain program folder. |
-| `Perlin.apk`, `Perlin.ipa` | Android and iOS. |
+| `Perlin.apk`, `Perlin-android-arm32.apk`, `Perlin.ipa` | Android ARM64, Android ARMv7, and iOS. |
 | `Perlin-web.zip` | The web build, ready to host. |
 
 Each release also has `SHA256SUMS.txt` and `downloads.json`, a list of every file with its

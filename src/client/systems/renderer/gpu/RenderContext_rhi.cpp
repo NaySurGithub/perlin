@@ -14,6 +14,7 @@
 #include "util/Env.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/RenderWorkerBudget.hpp"
+#include "util/Platform.hpp"
 #include "util/Paths.hpp"
 #include "util/Resources.hpp"
 
@@ -196,10 +197,19 @@ namespace perlin {
 #ifdef PERLIN_UWP
         user.api = conduit::api::d3d12;
 #endif
+        if constexpr (platform::kAndroidArm32) {
+            // Also handles a saved Vulkan preference from a previous ARM64 install.
+            user.api = conduit::api::gles;
+        }
         user.workload = conduit::workload::draw_heavy;
         user.output_width = static_cast<uint32_t>(std::max(1, width));
         user.output_height = static_cast<uint32_t>(std::max(1, height));
-        const conduit::system_info system = conduit::query_system();
+        conduit::system_info system = conduit::query_system();
+        if constexpr (platform::kAndroidArm32) {
+            const auto tuningBytes = AddressSpaceTuningBytes(system.memory_bytes, true);
+            Log("gpu", "ARM32 address-space tuning: host {} MiB, tuning budget {} MiB", system.memory_bytes >> 20, tuningBytes >> 20);
+            system.memory_bytes = tuningBytes;
+        }
 #if defined(_WIN32)
         constexpr bool kWindows = true;
 #elif defined(__APPLE__)
@@ -270,7 +280,7 @@ namespace perlin {
                                        [&](const auto& o) { return o.first != user.api; }),
                         order.end());
         else if (order.empty())
-            order.emplace_back(conduit::api::vulkan, 0);
+            order.emplace_back(platform::kAndroidArm32 ? conduit::api::gles : conduit::api::vulkan, 0);
 
         for (const auto& [api, adapter] : order) {
             // Each fallback gets its own settings rather than inheriting the
@@ -305,6 +315,11 @@ namespace perlin {
                                                    1ull << 20, 8ull << 20);
             s.terrainPageBytes = TerrainPageBytes(system.memory_bytes, system.logical_cores,
                                                    system.mobile() || system.browser());
+            if constexpr (platform::kAndroidArm32) {
+                s.framesInFlight = std::min(s.framesInFlight, 2u);
+                s.ringChunkBytes = std::min<uint64_t>(s.ringChunkBytes, 4ull << 20);
+                s.pipelineThreads = std::min(s.pipelineThreads, 2u);
+            }
             std::string error;
             if (!debugger && !PERLIN_ENV("PERLIN_NO_PIPELINE_CACHE"))
                 s.pipelineCachePath = paths::DataDir() + "/cache/pipelines_v2_" + std::string(conduit::api_id(api)) + "_" +

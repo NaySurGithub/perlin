@@ -1081,7 +1081,7 @@ namespace perlin {
             };
             integer("maxFps", deps.options.maxFps, 0, 260);
             boolean("vsync", deps.options.vsync);
-            integer("renderDistance", deps.options.renderDistance, 2, 256);
+            integer("renderDistance", deps.options.renderDistance, 2, platform::RenderDistanceLimit(256));
             real("fov", deps.options.fov, 30.0f, 110.0f);
             real("gamma", deps.options.gamma, 0.0f, 1.0f);
             real("mouseSensitivity", deps.options.mouseSensitivity, 0.0f, 1.0f);

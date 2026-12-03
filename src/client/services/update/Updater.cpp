@@ -256,7 +256,7 @@ namespace perlin::update {
             const fs::path dir = StageRoot() / sha;
             std::error_code ec;
             if (kKind == Kind::Android)
-                return fs::exists(dir / "Perlin.apk", ec) ? dir / "Perlin.apk" : fs::path();
+                return fs::exists(dir / std::string(kAsset), ec) ? dir / std::string(kAsset) : fs::path();
             return fs::exists(dir / ".complete", ec) ? dir / "files" : fs::path();
         }
 
@@ -355,8 +355,8 @@ namespace perlin::update {
                 return;
             }
             if (kKind == Kind::Android) {
-                fs::rename(archive, dir / "Perlin.apk", ec);
-                State_().payload = dir / "Perlin.apk";
+                // Keep the ABI-specific filename, including staged updates.
+                State_().payload = archive;
                 Set(State::Ready, "Update downloaded - tap to install");
                 return;
             }

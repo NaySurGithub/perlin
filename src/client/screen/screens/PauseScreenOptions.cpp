@@ -2,6 +2,7 @@
 #include "client/screen/screens/PauseFrame.hpp"
 #include "client/systems/javashaders/ShaderScreens.hpp"
 #include "util/Log.hpp"
+#include "util/Platform.hpp"
 #include <algorithm>
 #include <cmath>
 
@@ -730,7 +731,7 @@ namespace perlin::screen {
 
         void AddVideoWorld(OptionsModel& m, Options& options, BedrockSession* live) {
         m.Header("World");
-        const int maxDistance = 128;
+        const int maxDistance = platform::RenderDistanceLimit(128);
         const auto distanceToSlider = [maxDistance](int d) {
             const float t = static_cast<float>(d - 2) / static_cast<float>(maxDistance - 2);
             return std::sqrt(std::clamp(t, 0.0f, 1.0f));

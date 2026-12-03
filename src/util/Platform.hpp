@@ -33,6 +33,15 @@ namespace perlin::platform {
 
     inline constexpr bool kMobile = kOs == Os::Android || kOs == Os::Ios;
     inline constexpr bool kDesktop = !kMobile && kOs != Os::Web;
+    inline constexpr bool kAndroidArm32 = kOs == Os::Android && sizeof(void*) == 4;
+
+    // Limit user-requested chunk residency on a 32-bit process even on phones
+    // with a lot of physical RAM. Actual loaded memory also depends on packs.
+    inline constexpr int kAndroidArm32MaxRenderDistance = 16;
+    constexpr int RenderDistanceLimit(int normalLimit) {
+        return kAndroidArm32 && normalLimit > kAndroidArm32MaxRenderDistance
+            ? kAndroidArm32MaxRenderDistance : normalLimit;
+    }
 
     constexpr const char* Name(Os os) {
         switch (os) {

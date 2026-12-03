@@ -128,7 +128,7 @@ namespace perlin {
 #else
         constexpr bool browser = false;
 #endif
-        return ChooseRenderWorkers(HardwareThreads(), mobile, browser);
+        return ChooseRenderWorkers(HardwareThreads(), mobile, browser, platform::kAndroidArm32);
     }
     inline unsigned BackgroundThreads() { return DefaultRenderWorkers().assets; }
 

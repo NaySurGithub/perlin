@@ -304,7 +304,7 @@ namespace perlin {
         o.maxFps = stored.maxFps;
         o.vsync = stored.vsync;
         o.eulaAccepted = stored.eulaAccepted;
-        o.renderDistance = std::clamp(stored.renderDistance, 2, 128);
+        o.renderDistance = std::clamp(stored.renderDistance, 2, platform::RenderDistanceLimit(128));
         o.fov = std::clamp(stored.fov, 30.0f, 110.0f);
         o.gamma = std::clamp(stored.gamma, 0.0f, 1.0f);
         o.shaderPack = stored.shaderPack;
@@ -377,6 +377,9 @@ namespace perlin {
 #endif
                          ? stored.renderer
                          : std::string("auto");
+        if constexpr (platform::kAndroidArm32) {
+            if (o.renderer != "auto" && o.renderer != "gles") o.renderer = "auto";
+        }
         o.capePhysics = stored.capePhysics == "off" || stored.capePhysics == "shoulder" ? stored.capePhysics
                                                                                         : std::string("off");
         o.sprintMode = stored.sprintMode == "toggle" ? "toggle" : "hold";

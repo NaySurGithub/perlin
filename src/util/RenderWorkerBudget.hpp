@@ -11,17 +11,28 @@ namespace perlin {
         unsigned mesh, decode, generation, assets, general;
         uint64_t uploadBytes;
     };
-    constexpr RenderWorkerBudget ChooseRenderWorkers(unsigned logical, bool mobile, bool browser = false) {
+    constexpr RenderWorkerBudget ChooseRenderWorkers(unsigned logical, bool mobile, bool browser = false,
+                                                       bool addressSpaceLimited = false) {
         const unsigned cores = std::max(1u, logical);
         const unsigned available = cores > 2 ? cores - 2 : 1u;
         const unsigned decode = browser || cores <= 4 ? 0u : std::min(4u, available / 4);
         const unsigned generation = std::clamp(available / 3, 1u, mobile ? 3u : 8u);
         const unsigned mesh = std::clamp(available - decode - std::min(generation, available - decode - 1),
                                         1u, mobile ? 4u : 16u);
-        return {browser ? 1u : mesh, decode, browser ? 1u : generation,
+        RenderWorkerBudget budget{browser ? 1u : mesh, decode, browser ? 1u : generation,
                 std::clamp(available / 2, 1u, mobile || browser ? 2u : 6u),
                 std::clamp(available / 3, 1u, 4u),
                 (cores <= 4 || mobile || browser ? 4ull : cores <= 8 ? 8ull : 16ull) << 20};
+        if (addressSpaceLimited) {
+            // Each worker owns a stack, decoder state and potentially a mesh.
+            budget.mesh = std::min(budget.mesh, 2u);
+            budget.decode = std::min(budget.decode, 1u);
+            budget.generation = std::min(budget.generation, 2u);
+            budget.assets = 1;
+            budget.general = std::min(budget.general, 2u);
+            budget.uploadBytes = std::min<uint64_t>(budget.uploadBytes, 4ull << 20);
+        }
+        return budget;
     }
     inline unsigned WorkerOverride(const char* value, unsigned fallback, unsigned minimum, unsigned maximum) {
         if (!value || !*value) return fallback;
@@ -39,6 +50,11 @@ namespace perlin {
             queue.resize(limit);
         }
         std::sort(queue.begin(), queue.end(), cmp);
+    }
+    // This is a *tuning* budget, not a claim about OS RAM or GPU memory.
+    constexpr uint64_t AddressSpaceTuningBytes(uint64_t hostBytes, bool addressSpaceLimited) {
+        constexpr uint64_t ceiling = 2ull << 30;
+        return addressSpaceLimited ? (hostBytes ? std::min(hostBytes, ceiling) : ceiling) : hostBytes;
     }
     // Limit initial terrain arena allocations on systems with shared, scarce RAM.
     constexpr uint64_t TerrainPageBytes(uint64_t hostBytes, unsigned cores, bool mobile) {

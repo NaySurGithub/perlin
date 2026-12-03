@@ -11,6 +11,7 @@
 #include "network/XboxAuth.hpp"
 #include "network/Transport.hpp"
 #include "util/ThreadPool.hpp"
+#include "util/Platform.hpp"
 #include "util/SnapshotCache.hpp"
 #include "network/PacketCipher.hpp"
 #include "network/PlayerConstants.hpp"
@@ -99,7 +100,9 @@ namespace perlin {
             accountKey = std::move(loginKey);
         }
         static void PrewarmLogin(std::shared_ptr<xbox::Account> account, const std::string& loginKey);
-        void SetChunkRadius(int r) { chunkRadius = r; }
+        void SetChunkRadius(int r) {
+            chunkRadius = platform::kAndroidArm32 ? std::clamp(r, 2, platform::kAndroidArm32MaxRenderDistance) : r;
+        }
         int RequestedRadius() const { return chunkRadius; }
         void SetProtocolOverride(int protocol, std::string version) {
             protocolOverride = protocol;

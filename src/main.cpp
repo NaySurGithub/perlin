@@ -14,6 +14,7 @@
 #include "util/GraphicsDebugger.hpp"
 #include "util/GamePerformance.hpp"
 #include "util/Paths.hpp"
+#include "util/Platform.hpp"
 
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_main.h>
@@ -895,6 +896,12 @@ int main(int argc, char** argv) {
             return perlin::RunMeshBench(i + 1 < argc ? std::atoi(argv[i + 1]) : 6, i + 2 < argc ? std::atoi(argv[i + 2]) : 3);
     auto launchArgs = ParseArgs(argc, argv);
     ConfigureLaunchProfiling(launchArgs.profile);
+#if defined(__ANDROID__)
+    std::printf("[android] abi=%s pointer_bits=%zu wasm_runtime=%s\n",
+        perlin::platform::kAndroidArm32 ? "armeabi-v7a" : "arm64-v8a", sizeof(void*) * 8,
+        perlin::platform::kAndroidArm32 ? "wasm3" : "WasmEdge");
+    std::fflush(stdout);
+#endif
 #ifndef __EMSCRIPTEN__
     if (!launchArgs.headless) perlin::ProcessTasks().Run([] {
         const std::string exe = perlin::paths::ExePath();

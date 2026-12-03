@@ -4,6 +4,7 @@
 // path cannot complete a request.
 #if defined(__ANDROID__)
 #include "network/Http.hpp"
+#include "network/FastDownload.hpp"
 #include "util/Log.hpp"
 
 #include <SDL3/SDL_system.h>
@@ -26,6 +27,21 @@ namespace perlin::http::android {
         std::mutex gMutex;
         Bridge gBridge;
         bool gReported = false;
+        // PerlinHttp.download is synchronous on its JNI calling thread. Scope
+        // the pointer to that call, with no Java-controlled pointer or layout.
+        thread_local download::Progress* activeProgress = nullptr;
+        struct ProgressScope {
+            download::Progress* previous;
+            explicit ProgressScope(download::Progress& p) : previous(activeProgress) { activeProgress = &p; }
+            ~ProgressScope() { activeProgress = previous; }
+            ProgressScope(const ProgressScope&) = delete;
+            ProgressScope& operator=(const ProgressScope&) = delete;
+        };
+        jboolean JNICALL ReportDownload(JNIEnv*, jclass, jlong done, jlong total) {
+            if (!activeProgress || done < 0 || total < 0) return JNI_FALSE;
+            return download::ReportProgress(*activeProgress, static_cast<uint64_t>(done),
+                                            static_cast<uint64_t>(total)) ? JNI_TRUE : JNI_FALSE;
+        }
 
         JNIEnv* Env() {
             // Attaches the calling thread to the VM if needed; SDL detaches it when the thread exits.
@@ -76,9 +92,15 @@ namespace perlin::http::android {
                 b.request = env->GetStaticMethodID(
                     b.cls, "request", "(Ljava/lang/String;Ljava/lang/String;[Ljava/lang/String;[BI)[Ljava/lang/Object;");
                 b.download = env->GetStaticMethodID(
-                    b.cls, "download", "(Ljava/lang/String;Ljava/lang/String;Ljava/nio/ByteBuffer;I)Ljava/lang/String;");
+                    b.cls, "download", "(Ljava/lang/String;Ljava/lang/String;I)Ljava/lang/String;");
                 b.intValue = env->GetMethodID(b.integer, "intValue", "()I");
-                if (Failed(env) || !b.request || !b.download || !b.intValue) {
+                const bool methodsReady = !Failed(env) && b.request && b.download && b.intValue;
+                JNINativeMethod progressMethod{const_cast<char*>("reportDownload"),
+                                               const_cast<char*>("(JJ)Z"),
+                                               reinterpret_cast<void*>(&ReportDownload)};
+                const bool registered = methodsReady && env->RegisterNatives(b.cls, &progressMethod, 1) == JNI_OK;
+                const bool registrationFailed = Failed(env);
+                if (!registered || registrationFailed) {
                     env->DeleteGlobalRef(b.cls);
                     env->DeleteGlobalRef(b.integer);
                     b = {};
@@ -210,7 +232,7 @@ namespace perlin::http::android {
         return true;
     }
 
-    bool DownloadFile(const std::string& url, const std::string& path, void* state, size_t stateBytes,
+    bool DownloadFile(const std::string& url, const std::string& path, download::Progress& progress,
                       int timeoutSecs, std::string& error) {
         JNIEnv* env = Env();
         if (!env) {
@@ -223,13 +245,11 @@ namespace perlin::http::android {
             error = "the Android HTTPS bridge is unavailable";
             return false;
         }
-        jobject buffer = state ? env->NewDirectByteBuffer(state, static_cast<jlong>(stateBytes)) : nullptr;
-        if (Failed(env))
-            buffer = nullptr;
+        ProgressScope scope(progress);
         jstring jurl = env->NewStringUTF(url.c_str());
         jstring jpath = env->NewStringUTF(path.c_str());
         auto* reason = static_cast<jstring>(
-            env->CallStaticObjectMethod(b.cls, b.download, jurl, jpath, buffer, static_cast<jint>(timeoutSecs * 1000)));
+            env->CallStaticObjectMethod(b.cls, b.download, jurl, jpath, static_cast<jint>(timeoutSecs * 1000)));
         if (Failed(env)) {
             error = "android download bridge threw";
             return false;

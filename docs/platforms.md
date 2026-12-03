@@ -12,9 +12,10 @@ Every platform builds from the same CMake project and ships in the `nightly` rel
 | FreeBSD x64 | `Perlin-freebsd-x64.zip` | Vulkan | wasm3 | built in | self-installs | `freebsd-x64` |
 | macOS 12+ (Apple silicon, Intel) | `Perlin-macos-*.zip` | Metal | WasmEdge | built in | self-installs | `macos-arm64`, `macos-x64` |
 | iOS / iPadOS 15+ | `Perlin.ipa` | Metal | wasm3 | built in | AltStore / SideStore source | `ios` |
-| Android 8+ phones and tablets | `Perlin.apk` | Vulkan | WasmEdge | built in | downloads, system installer | `android` |
-| Android TV, Google TV, Fire TV | the same `Perlin.apk` | Vulkan | WasmEdge | built in | as Android | `android` |
-| Chromebooks (Android apps) | the same `Perlin.apk` | Vulkan | WasmEdge | built in | as Android | `android` |
+| Android 8+ ARM64 phones and tablets | `Perlin.apk` | Vulkan, GLES | WasmEdge | built in | downloads, system installer | `android-arm64` |
+| Android 8+ ARMv7 phones and tablets (initial support) | `Perlin-android-arm32.apk` | GLES 3+ | wasm3 | configured, device test pending | ABI-specific installer | `android-arm32` |
+| Android TV, Google TV, Fire TV | APK matching device ABI | Vulkan on ARM64, GLES | ABI-specific | as Android | as Android | Android matrix |
+| Chromebooks (Android apps with ARM support) | APK matching device ABI | Vulkan on ARM64, GLES | ABI-specific | as Android | as Android | Android matrix |
 | Web (any WebGPU browser) | `Perlin-web.zip`, GitHub Pages | WebGPU | wasm3 | built in | reload | `web` |
 
 ## Bedrock's platforms
@@ -48,4 +49,4 @@ longer targets UWP, and the GDK route needs Microsoft's approval.
   `flatpak install --user Perlin.flatpak` installs the bundle. Flathub is not targeted yet: its builders have no
   network access, and this build fetches pinned sources during configure.
 - **Android TV / Fire TV**: the APK has a TV banner and a `LEANBACK_LAUNCHER` entry, and asks for no touchscreen.
-  Fire TV models without Vulkan 1.0 are not supported.
+  Vulkan is optional. Devices must support the selected renderer; see [Android ARM32](android-arm32.md).

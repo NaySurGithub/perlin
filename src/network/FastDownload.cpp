@@ -109,14 +109,11 @@ namespace perlin::download {
         const fs::path part = target.string() + ".part";
 
 #if defined(__ANDROID__)
-        // Android's own network stack first (one streamed connection); the ranged OpenSSL download below
-        // is the fallback. Java writes the byte counts straight into `prog` and polls its cancel flag.
-        static_assert(sizeof(std::atomic<uint64_t>) == 8 && std::atomic<uint64_t>::is_always_lock_free);
-        static_assert(offsetof(Progress, done) == 0 && offsetof(Progress, total) == 8 &&
-                      offsetof(Progress, cancel) == 16 && sizeof(std::atomic<bool>) == 1);
+        // Android's own network stack first; JNI updates native atomics safely
+        // on both ARM32 and ARM64. Ranged OpenSSL download remains the fallback.
         {
             std::string error;
-            if (http::android::DownloadFile(url, part.string(), &prog, sizeof(Progress), options.timeoutSecs,
+            if (http::android::DownloadFile(url, part.string(), prog, options.timeoutSecs,
                                             error)) {
                 fs::rename(part, target, ec);
                 if (!ec)

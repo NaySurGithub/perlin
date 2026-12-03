@@ -4,6 +4,8 @@
 #include <string>
 #include <string_view>
 
+namespace perlin::download { struct Progress; }
+
 namespace perlin::http {
     struct Response {
         int status = 0;
@@ -34,9 +36,9 @@ namespace perlin::http {
         bool Request(const std::string& url, const std::string& method,
                      const std::map<std::string, std::string>& headers, const std::string& body, int timeoutSecs,
                      Response& out);
-        // Streams a GET into `path`. `state` (optional) is shared with the Java side: uint64 bytes done at
-        // offset 0, uint64 total at 8, and a cancel byte at 16 that may be set while the download runs.
-        bool DownloadFile(const std::string& url, const std::string& path, void* state, size_t stateBytes,
+        // Streams a GET into `path`. JNI callbacks update native atomics on
+        // the same worker thread; no raw native memory is exposed to Java.
+        bool DownloadFile(const std::string& url, const std::string& path, download::Progress& progress,
                           int timeoutSecs, std::string& error);
     }
 #endif

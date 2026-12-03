@@ -8,8 +8,6 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -69,18 +67,19 @@ public final class PerlinHttp {
         }
     }
 
-    /**
-     * Streams a GET to a file. `state` is native memory: long done at 0, long total at 8, and a cancel
-     * flag byte at 16 that the native side may set at any time. Returns null on success, else the reason.
-     */
-    public static String download(String url, String path, ByteBuffer state, int timeoutMs) {
+    // Registered by the JNI bridge. False means cancelled or no active native
+    // download. Long counters keep their full range even in a 32-bit process.
+    private static native boolean reportDownload(long done, long total);
+
+    /** Streams a GET to a file. Returns null on success, else the reason. */
+    public static String download(String url, String path, int timeoutMs) {
         HttpURLConnection connection = null;
-        if (state != null)
-            state.order(ByteOrder.nativeOrder());
         try {
+            if (!reportDownload(0, 0))
+                return "cancelled";
             String current = url;
             for (int hop = 0; ; hop++) {
-                connection = open(current, "GET", new String[] {"User-Agent", "Perlin"}, timeoutMs);
+                connection = open(current, "GET", new String[] {"User-Agent", "Perlin", "Accept-Encoding", "identity"}, timeoutMs);
                 final int status = connection.getResponseCode();
                 final String location = connection.getHeaderField("Location");
                 if (isRedirect(status) && location != null && hop < MAX_REDIRECTS) {
@@ -91,9 +90,10 @@ public final class PerlinHttp {
                 }
                 if (status != 200)
                     return "HTTP " + status;
-                final long total = connection.getContentLengthLong();
-                if (state != null)
-                    state.putLong(8, Math.max(total, 0));
+                final long total = encoding(connection) == null ? connection.getContentLengthLong() : -1;
+                final long reportedTotal = Math.max(total, 0);
+                if (!reportDownload(0, reportedTotal))
+                    return "cancelled";
                 final File target = new File(path);
                 final File parent = target.getParentFile();
                 if (parent != null)
@@ -104,14 +104,16 @@ public final class PerlinHttp {
                     final byte[] buffer = new byte[1 << 16];
                     int n;
                     while ((n = in.read(buffer)) > 0) {
-                        if (state != null && state.get(16) != 0)
+                        if (!reportDownload(done, reportedTotal))
                             return "cancelled";
                         out.write(buffer, 0, n);
                         done += n;
-                        if (state != null)
-                            state.putLong(0, done);
+                        if (!reportDownload(done, reportedTotal))
+                            return "cancelled";
                     }
                 }
+                if (!reportDownload(done, reportedTotal))
+                    return "cancelled";
                 if (total > 0 && done != total)
                     return "connection closed after " + done + " of " + total + " bytes";
                 return null;

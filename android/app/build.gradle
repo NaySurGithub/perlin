@@ -4,7 +4,14 @@ plugins {
 
 def sdlDir = (project.findProperty('sdlDir') ?: "${rootDir}/sdl").toString()
 def opensslBase = (project.findProperty('opensslBase') ?: '').toString()
-def abiList = (project.findProperty('abis') ?: 'arm64-v8a').toString().split(',').collect { it.trim() }.findAll { !it.isEmpty() }
+def abiList = (project.findProperty('abis') ?: 'arm64-v8a').toString().split(',').collect { it.trim() }.findAll { !it.isEmpty() }.unique()
+if (abiList.isEmpty() || abiList.any { !(it in ['arm64-v8a', 'armeabi-v7a']) }) {
+    throw new GradleException('Perlin supports arm64-v8a and armeabi-v7a on Android')
+}
+// Do not ship mixed ABI APKs: each build has a matching self-updater asset.
+if (abiList.size() != 1) {
+    throw new GradleException('Build one ABI per APK using -Pabis=arm64-v8a or -Pabis=armeabi-v7a')
+}
 def useCcache = (project.findProperty('ccache') ?: 'false').toString() == 'true'
 def appVersionCode = (project.findProperty('appVersionCode') ?: '1').toString().toInteger()
 def appVersionName = (project.findProperty('appVersionName') ?: '1.0.0').toString()

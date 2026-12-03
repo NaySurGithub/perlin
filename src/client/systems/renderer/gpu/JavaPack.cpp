@@ -407,13 +407,14 @@ namespace perlin::gpu {
     }
 
     size_t JavaPack::PackSetHash::operator()(const PackSet& s) const {
-        size_t h = 1469598103934665603ull;
+        uint64_t h = 1469598103934665603ull;
         for (size_t i = 0; i < s.texture.size(); i++) {
             h = (h ^ s.texture[i].value) * 1099511628211ull;
             h = (h ^ s.sampler[i]) * 1099511628211ull;
-            h = (h ^ static_cast<size_t>(s.dim[i])) * 1099511628211ull;
+            h = (h ^ static_cast<uint64_t>(s.dim[i])) * 1099511628211ull;
         }
-        return h;
+        if constexpr (sizeof(size_t) == 4) h ^= h >> 32;
+        return static_cast<size_t>(h);
     }
 
     JavaPack::JavaPack(Gpu& g, ChunkMeshStore& store) : gpu(g), meshes(store) {

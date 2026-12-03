@@ -5,6 +5,12 @@ list(TRANSFORM WASM3_CORE_SOURCES PREPEND "${wasm3_SOURCE_DIR}/source/")
 add_library(wasm3_core STATIC ${WASM3_CORE_SOURCES})
 target_include_directories(wasm3_core PUBLIC "${wasm3_SOURCE_DIR}/source")
 target_compile_definitions(wasm3_core PRIVATE d_m3HasTracer=0)
+if(PERLIN_ANDROID_ARM32)
+    # Avoid a multi-GiB reservation on an ILP32 process. These are per-memory
+    # limits; loading many plugins can still exhaust the process address space.
+    target_compile_definitions(wasm3_core PRIVATE d_m3GuardedMemory=0
+        d_m3MaxLinearMemoryPages=4096 d_m3MaxNativeStack=524288)
+endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "FreeBSD")
     target_compile_definitions(wasm3_core PRIVATE MAP_NORESERVE=0)

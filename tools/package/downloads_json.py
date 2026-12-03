@@ -35,6 +35,12 @@ def describe(name):
     if platform is None:
         platform = "android" if lower.endswith(".apk") else "ios" if lower.endswith(".ipa") else "linux" if lower.endswith(".flatpak") else "other"
     arch = "arm64" if ("arm64" in lower or "aarch64" in lower) else "x64" if ("x64" in lower or "x86_64" in lower or lower.endswith(".flatpak")) else None
+    if platform == "android":
+        # Legacy ARM64 name is retained for installed clients' updater URLs.
+        if lower == "perlin.apk":
+            arch = "arm64"
+        elif "arm32" in lower or "armeabi-v7a" in lower:
+            arch = "arm32"
     for pattern, kind, label in KINDS:
         if re.search(pattern, name):
             return platform, arch, kind, label
