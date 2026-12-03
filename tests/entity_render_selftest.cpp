@@ -1,6 +1,7 @@
 #include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/entity/EntityQuery.hpp"
 #include "client/systems/entity/EntityScale.hpp"
+#include "client/systems/entity/JavaAnimation.hpp"
 #include "client/systems/entity/BlockEntityView.hpp"
 #include "world/level/block/BlockPalette.hpp"
 #include <algorithm>
@@ -58,6 +59,32 @@ int main() {
     Check(!query("has_target"), "invalid target still activates bow controller");
 
     tracker.AddPlayer(8, 10, "uuid", "Giant", {}, 0, 0, 0, 0, "");
+    entity::Entity self;
+    self.isSelf = self.isPlayer = true;
+    context.e = &self;
+    Check(!query("is_spectator") && !query("is_sleeping"), "normal local player has the wrong render state");
+    self.flags = entity::flag::Invisible | entity::flag::Gliding | entity::flag::Sneaking;
+    self.sleeping = true;
+    Check(query("is_invisible") && query("is_gliding") && query("is_sneaking") && query("is_sleeping"),
+          "local actor state did not reach animation queries");
+    Check(!query("is_spectator"), "ordinary invisibility selected the spectator model");
+    self.spectator = true;
+    Check(query("is_spectator") && query("is_invisible"),
+          "an invisible spectator did not select the spectator model");
+    self.spectator = self.sleeping = false;
+    self.flags = 0;
+    Check(!query("is_spectator") && !query("is_sleeping") && !query("is_invisible") && !query("is_gliding") &&
+              !query("is_sneaking"),
+          "local render state stayed active after it was cleared");
+
+    using entity::java::PlayerBodyPitch;
+    Check(PlayerBodyPitch(false, 0.0f, 15.0f) == 0.0f, "standing player was tilted");
+    Check(PlayerBodyPitch(false, 0.25f, 0.0f) == -22.5f, "glide tilt did not ease in");
+    Check(PlayerBodyPitch(false, 0.5f, 0.0f) == -90.0f, "level glide did not become horizontal");
+    Check(PlayerBodyPitch(false, 2.0f, 15.0f) == -105.0f, "glide tilt did not follow pitch or cap its easing");
+    Check(PlayerBodyPitch(true, 0.0f, 15.0f) == -90.0f, "sleeping player was upright");
+
+    context.e = &actor;
     tracker.SetScale(8, 2.0f);
     entity::Entity giant;
     Check(tracker.Find(8, giant), "missing scaled player");

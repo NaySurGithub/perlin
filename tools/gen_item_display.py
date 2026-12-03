@@ -241,6 +241,10 @@ for n in sorted(names):
             # draws it as one special model from the same elements, textured from the bed sheet the
             # client extracts from the jar, since the Java bed face textures have no Bedrock counterpart.
             d = dict(d, kind="special:bed", extra=dict(d["extra"], args={"color": item[:-4]}))
+        if item == "bell" and ctx in ("hand", "hand_use"):
+            # Bedrock holds its standing bell model with the usual block-item pose.
+            block_pose = describe(pick({"type": "minecraft:model", "model": "minecraft:block/stone"}, ctx))
+            d = dict(block_pose, model="block/bell")
         entry = [d["kind"], style_of(d["display"]), d["model"]]
         extra = {k: v for k, v in d["extra"].items() if not (k == "light" and v == "side")}
         if extra:

@@ -6,6 +6,7 @@
 
 #include <miniz.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
@@ -125,9 +126,52 @@ int main(int argc, char** argv) {
         const uint8_t* last = p + ((size_t)63 * 64 + 63) * 4;
         CHECK(last[0] == 200);
     }
-    int animated = 0;
-    lib.PollAnimation(1, [&](int, const uint8_t*) { animated++; });
-    CHECK(animated > 0);
+    struct FireLayer {
+        int tile;
+        int phase;
+        Texture strip;
+    };
+    std::vector<FireLayer> fireLayers;
+    for (const std::string name : {"fire", "soul_fire"}) {
+        const BlockAppearance* appearance = lib.LookByName("minecraft:" + name);
+        CHECK(appearance && appearance->top > 0 && appearance->bottom > 0 &&
+              appearance->top != appearance->bottom);
+        if (!appearance)
+            continue;
+        for (int layer = 0; layer < 2; ++layer) {
+            FireLayer fire{layer == 0 ? appearance->top : appearance->bottom, layer == 0 ? 16 : 0, {}};
+            const std::string path = vanilla + "/textures/blocks/" + name + "_" + std::to_string(layer) + ".png";
+            const bool valid = LoadTexture(path, fire.strip) && fire.strip.width == 16 && fire.strip.height == 512;
+            CHECK(valid);
+            if (valid)
+                fireLayers.push_back(std::move(fire));
+        }
+    }
+    const auto checkFireFrames = [&](int tick) {
+        for (const FireLayer& fire : fireLayers) {
+            std::vector<uint8_t> pixels;
+            CHECK(lib.TilePixels(fire.tile, pixels));
+            if (pixels.empty())
+                continue;
+            const size_t frameOffset = static_cast<size_t>((tick + fire.phase) % 32) * 16 * 16 * 4;
+            const auto* expected = fire.strip.pixels.data() + frameOffset;
+            bool matches = true;
+            for (size_t y = 0; y < 16; ++y)
+                for (size_t x = 0; x < 16; ++x) {
+                    const auto* pixel = pixels.data() + (y * 4 * 64 + x * 4) * 4;
+                    const auto* source = expected + (y * 16 + x) * 4;
+                    matches &= std::equal(source, source + 4, pixel);
+                }
+            CHECK(matches);
+        }
+    };
+    checkFireFrames(0);
+    for (int tick : {1, 15, 16, 31, 32}) {
+        int animated = 0;
+        lib.PollAnimation(tick, [&](int, const uint8_t*) { animated++; });
+        CHECK(animated >= 4);
+        checkFireFrames(tick);
+    }
     BlockLibrary::SetLiveTilePx(lib.OwnTilePx());
     CHECK(BlockLibrary::TilePx() == 64);
     float u0, v0, u1, v1;

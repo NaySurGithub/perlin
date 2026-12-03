@@ -1322,7 +1322,7 @@ namespace perlin {
                 sky[i] = mixf(sky[i], grey[i], rain) * sAmbient;
             uni.Set("u_lightSky", sky, 4);
         }
-        const float tiles[4] = {params.waterTile, params.lavaTile, params.waterFlowTile, 0.0f};
+        const float tiles[4] = {params.waterTile, params.lavaTile, params.waterFlowTile, params.lavaFlowTile};
         uni.Set("u_tiles", tiles, 4);
         uni.Vec4("u_chunk", 1.0f, 0.0f, 0.0f, 0.0f);
         if (javaActive)
@@ -1438,7 +1438,7 @@ namespace perlin {
         frame = params;
         if (jpack)
             jpack->SetFluidTiles(static_cast<int>(params.waterTile), static_cast<int>(params.waterFlowTile),
-                                 static_cast<int>(params.lavaTile), -1);
+                                 static_cast<int>(params.lavaTile), static_cast<int>(params.lavaFlowTile));
         PlanViews(params);
         {
             const bool usable = std::isfinite(params.projection[0]) && params.projection[0] != 0.0f &&

@@ -132,9 +132,9 @@ namespace perlin::entity {
         if (name == "is_in_ui"sv)
             return yes(false);
         if (name == "is_spectator"sv)
-            return yes(false);
+            return yes(e.spectator);
         if (name == "is_sleeping"sv)
-            return yes(false);
+            return yes(e.sleeping);
         if (name == "is_levitating"sv)
             return yes(!e.onGround && !e.Has(flag::Gravity) && e.flags != 0);
         if (name == "is_persona_or_premium_skin"sv)

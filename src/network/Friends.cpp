@@ -25,11 +25,11 @@ namespace perlin::friends {
         }
     }
 
-    bool List(xbox::Account& account, std::vector<Friend>& out, std::string& error) {
+    ListResult List(xbox::Account& account, std::vector<Friend>& out, std::string& error) {
         out.clear();
         std::string authorization, xuid;
         if (!account.AuthorizationHeader("http://xboxlive.com", authorization, xuid, error))
-            return false;
+            return ListResult::SignInFailed;
         const http::Response r =
             http::Request("peoplehub.xboxlive.com", 443, true, "GET",
                           "/users/me/people/social/decoration/detail,presenceDetail", {}, {},
@@ -41,12 +41,21 @@ namespace perlin::friends {
         if (r.status == 401)
             account.Invalidate("http://xboxlive.com");
         auto doc = r.status == 200 ? json::Document::Parse(r.body) : std::nullopt;
-        if (!doc) {
-            error = r.status == 0 ? "could not reach the Xbox friends service"
-                                  : "the Xbox friends service answered HTTP " + std::to_string(r.status);
-            return false;
+        const json::View people = doc ? doc->root()["people"] : json::View{};
+        if (!people.isArray()) {
+            if (r.status == 0) {
+                error = "could not reach the Xbox friends service";
+                return ListResult::Unreachable;
+            }
+            error = r.status == 200 ? "the Xbox friends service returned an invalid people list"
+                                    : "the Xbox friends service answered HTTP " + std::to_string(r.status);
+            if (r.status == 401)
+                return ListResult::SignInFailed;
+            if (r.status == 403)
+                return ListResult::AccessDenied;
+            return ListResult::ServiceError;
         }
-        for (const json::View p : doc->root()["people"].items()) {
+        for (const json::View p : people.items()) {
             Friend f;
             f.xuid = TextOf(p["xuid"]);
             f.gamertag = TextOf(p["gamertag"]);
@@ -110,7 +119,7 @@ namespace perlin::friends {
                 return a.online;
             return a.gamertag < b.gamertag;
         });
-        return true;
+        return ListResult::Success;
     }
 
 }

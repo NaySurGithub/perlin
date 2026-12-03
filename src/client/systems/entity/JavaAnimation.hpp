@@ -8,6 +8,11 @@ namespace perlin::entity::java {
     inline float Turn(float a, float b, float t) {
         return a + math::WrapDegrees(b - a) * t;
     }
+    inline float PlayerBodyPitch(bool sleeping, float glideTime, float pitch) {
+        const float glideProgress = std::clamp(glideTime * 2.0f, 0.0f, 1.0f);
+        return (sleeping ? -90.0f : 0.0f) - glideProgress * glideProgress * (90.0f + pitch);
+    }
+
     struct BodyRotation {
         float previous = 0, current = 0, stableHead = 0;
         int stableTicks = 0;

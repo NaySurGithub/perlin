@@ -484,9 +484,13 @@ namespace perlin::worldview {
         auto& frameCounter = loop->frameCounter;
         {
             if ((tileScan++ % 120) == 0 && levelRenderer->Blocks().Ready()) {
-                waterTile = static_cast<float>(levelRenderer->Blocks().TileContaining("water_still"));
-                flowTile = static_cast<float>(levelRenderer->Blocks().TileContaining("water_flow"));
-                lavaTile = static_cast<float>(levelRenderer->Blocks().TileContaining("lava_still"));
+                const auto readLiquidTiles = [&](const char* name, float& top, float& side) {
+                    const auto* app = levelRenderer->Blocks().LookByName(name);
+                    top = app && app->top ? static_cast<float>(app->top) : -1.0f;
+                    side = app && app->side ? static_cast<float>(app->side) : -1.0f;
+                };
+                readLiquidTiles("minecraft:water", waterTile, flowTile);
+                readLiquidTiles("minecraft:lava", lavaTile, lavaFlowTile);
                 std::vector<uint8_t> foliage = levelRenderer->Blocks().FoliageFlags();
                 if (foliage != lastFoliage) {
                     renderer->UploadTileFlags(foliage);
@@ -496,6 +500,7 @@ namespace perlin::worldview {
             params.waterTile = waterTile;
             params.waterFlowTile = flowTile;
             params.lavaTile = lavaTile;
+            params.lavaFlowTile = lavaFlowTile;
             params.heldLight = static_cast<float>(options.heldLight);
             if (const char* h = PERLIN_ENV("PERLIN_HELDLIGHT"))
                 params.heldLight = static_cast<float>(std::atoi(h));

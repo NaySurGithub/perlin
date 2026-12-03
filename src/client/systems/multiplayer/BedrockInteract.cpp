@@ -447,6 +447,13 @@ namespace perlin {
         auto& palette = BlockPalette::Instance();
         const uint16_t held = palette.InternRuntime(heldRuntimeId);
         const std::string name = palette.Name(held);
+        if (name == "minecraft:ladder") {
+            const uint16_t placed = palette.LadderFacing(face);
+            if (placed == 0)
+                return false;
+            const int32_t runtime = palette.RuntimeId(placed);
+            return palette.InternRuntime(runtime) == placed && PredictPlaceState(x, y, z, runtime, true);
+        }
         auto states = palette.States(held);
         const auto bareKey = [](const std::string& key) { return key.starts_with("minecraft:") ? key.substr(10) : key; };
         const bool slab = name.ends_with("_slab") && !name.contains("double");

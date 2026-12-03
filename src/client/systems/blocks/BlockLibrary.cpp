@@ -19,6 +19,9 @@
 #include <exception>
 #include <filesystem>
 #include <iostream>
+#include <iterator>
+#include <limits>
+#include <numeric>
 #include "util/Json.hpp"
 #include "util/Paths.hpp"
 #include "util/ThreadPool.hpp"
@@ -225,19 +228,12 @@ namespace perlin {
         }
     }
 
-    int BlockLibrary::TileContaining(const std::string& part) const {
-        for (const auto& [path, tile] : tileByPng)
-            if (path.contains(part))
-                return tile;
-        return -1;
-    }
-
     std::vector<uint8_t> BlockLibrary::FoliageFlags() const {
         std::vector<uint8_t> flags;
         const auto has = [](const std::string& s, const char* part) { return s.contains(part); };
-        for (const auto& [path, tile] : tileByPng) {
+        const auto mark = [&](const std::string& path, int tile) {
             if (tile < 0)
-                continue;
+                return;
             const size_t slash = path.rfind('/');
             const std::string name = path.substr(slash == std::string::npos ? 0 : slash + 1);
             uint8_t kind = 0;
@@ -258,11 +254,16 @@ namespace perlin {
                 has(name, "nether_wart") || has(name, "_cake"))
                 kind = 0;
             if (!kind)
-                continue;
+                return;
             if (flags.size() <= static_cast<size_t>(tile))
                 flags.resize(static_cast<size_t>(tile) + 1, 0);
             flags[static_cast<size_t>(tile)] = kind;
-        }
+        };
+        for (const auto& [path, tile] : tileByPng)
+            mark(path, tile);
+        for (const auto& [name, tile] : tileByFlipbook)
+            if (const auto it = pathByTile.find(tile); it != pathByTile.end())
+                mark(it->second, tile);
         return flags;
     }
 
@@ -310,8 +311,14 @@ namespace perlin {
     }
 
     int BlockLibrary::FetchTile(const std::string& pngRelPath, const std::string& vanillaRpRoot) {
-        auto it = tileByPng.find(pngRelPath);
-        if (it != tileByPng.end())
+        return FetchTile(pngRelPath, vanillaRpRoot, nullptr);
+    }
+
+    int BlockLibrary::FetchTile(const std::string& pngRelPath, const std::string& vanillaRpRoot,
+                                const Flipbook* flipbook) {
+        auto& tiles = flipbook ? tileByFlipbook : tileByPng;
+        const auto& key = flipbook ? flipbook->atlasTile : pngRelPath;
+        if (const auto it = tiles.find(key); it != tiles.end())
             return it->second;
         if (nextTile >= MaxTiles()) {
 
@@ -375,30 +382,23 @@ namespace perlin {
         w = source->width;
         h = source->height;
         if (w <= 0 || h <= 0) { ++fetchFails; return 0; }
-        if (stem.contains("water_") && !stem.contains("lava")) {
-            if (source != &tex) tex = *source;
-            source = &tex;
-            double luma = 0;
-            size_t count = 0;
-            for (size_t i = 0; i < tex.pixels.size(); i += 4) {
-                luma += 0.299 * tex.pixels[i] + 0.587 * tex.pixels[i + 1] + 0.114 * tex.pixels[i + 2];
-                count++;
-            }
-            const double scale = count && luma > 0 ? 0.82 * 255.0 * count / luma : 1.0;
-            for (size_t i = 0; i < tex.pixels.size(); i += 4) {
-                const double y =
-                    0.299 * tex.pixels[i] + 0.587 * tex.pixels[i + 1] + 0.114 * tex.pixels[i + 2];
-                const unsigned char gray = static_cast<unsigned char>(std::min(255.0, y * scale));
-                tex.pixels[i] = tex.pixels[i + 1] = tex.pixels[i + 2] = gray;
-                tex.pixels[i + 3] = 178;
-            }
-        }
         const unsigned char* data = source->pixels.data();
-        const bool strip = !fetchingGeometry && h > w && h % w == 0;
+        const bool strip = (flipbook || !fetchingGeometry) && h > w && h % w == 0;
         const int fw = w, fh = strip ? w : h;
         const int frames = strip ? h / w : 1;
+        AnimSrc anim;
+        if (flipbook) {
+            anim.ticksPerFrame = flipbook->ticksPerFrame;
+            anim.blendFrames = flipbook->blendFrames && anim.ticksPerFrame > 1;
+            std::ranges::copy_if(flipbook->order, std::back_inserter(anim.order),
+                                 [frames](int frame) { return frame >= 0 && frame < frames; });
+        }
+        if (anim.order.empty() && frames > 1) {
+            anim.order.resize(static_cast<size_t>(frames));
+            std::iota(anim.order.begin(), anim.order.end(), 0);
+        }
         tile = NewTile();
-        tileByPng[pngRelPath] = tile;
+        tiles[key] = tile;
         TileAlpha alpha;
         double satSum = 0;
         int satN = 0;
@@ -406,7 +406,9 @@ namespace perlin {
         int opaqueAll = 0;
         int partialAlpha = 0;
         uint8_t* tilePixels = atlas.data() + static_cast<size_t>(tile) * kTilePx * kTilePx * 4;
-        ResampleFrame(data, fw, fh, static_cast<size_t>(w), kTilePx, tilePixels);
+        const int first = anim.order.empty() ? 0 : anim.order.front();
+        ResampleFrame(data + static_cast<size_t>(first) * fh * w * 4, fw, fh, static_cast<size_t>(w),
+                      kTilePx, tilePixels);
         for (int y = 0; y < kTilePx; y++) {
             for (int x = 0; x < kTilePx; x++) {
                 const uint8_t* src = tilePixels + (static_cast<size_t>(y) * kTilePx + x) * 4;
@@ -439,7 +441,7 @@ namespace perlin {
         alpha.frame = static_cast<float>(frameOpaque) / static_cast<float>(4 * (kTilePx - 1));
         alpha.holeFrac = 1.0f - static_cast<float>(opaqueAll) / static_cast<float>(kTilePx * kTilePx);
         SetAlpha(tile, alpha);
-        if (frames == 1) {
+        if (anim.order.size() <= 1) {
             uint64_t hash = 1469598103934665603ull;
             const uint64_t* words = reinterpret_cast<const uint64_t*>(tilePixels);
             const size_t count = static_cast<size_t>(kTilePx) * kTilePx / 2;
@@ -452,15 +454,13 @@ namespace perlin {
                 EraseAlpha(tile);
                 nextTile--;
                 atlas.resize(static_cast<size_t>(nextTile) * kTilePx * kTilePx * 4);
-                tileByPng[pngRelPath] = same->second;
+                tiles[key] = same->second;
                 return same->second;
             }
             tileByHash[hash] = tile;
         }
         pathByTile[tile] = pngRelPath;
-        if (frames > 1) {
-            AnimSrc anim;
-            anim.frames = frames;
+        if (anim.order.size() > 1) {
             anim.pixels.resize(static_cast<size_t>(frames) * kTilePx * kTilePx * 4);
             for (int f = 0; f < frames; f++)
                 ResampleFrame(data + static_cast<size_t>(f) * fh * w * 4, fw, fh, static_cast<size_t>(w),
@@ -598,15 +598,38 @@ namespace perlin {
         return it == pathByTile.end() ? std::string() : it->second;
     }
 
-    void BlockLibrary::PollAnimation(uint64_t step,
+    void BlockLibrary::PollAnimation(uint64_t tick,
                                      const std::function<void(int tile, const uint8_t* rgba)>& emit) {
         if (!ready || animByTile.empty())
             return;
         const size_t frameBytes = static_cast<size_t>(tilePx) * tilePx * 4;
         for (auto& [tile, src] : animByTile) {
-            if (src.frames <= 1)
+            const uint64_t ticks = static_cast<uint64_t>(src.ticksPerFrame);
+            const size_t frame = static_cast<size_t>((tick / ticks) % src.order.size());
+            const uint64_t subframe = src.blendFrames ? tick % ticks : 0;
+            const uint64_t sample = frame * ticks + subframe;
+            if (sample == src.lastSample)
                 continue;
-            emit(tile, src.pixels.data() + frameBytes * static_cast<size_t>(step % (uint64_t)src.frames));
+            src.lastSample = sample;
+            const auto* current = src.pixels.data() + frameBytes * static_cast<size_t>(src.order[frame]);
+            auto* dst = atlas.data() + frameBytes * static_cast<size_t>(tile);
+            if (subframe == 0) {
+                std::memcpy(dst, current, frameBytes);
+            } else {
+                const int nextFrame = src.order[(frame + 1) % src.order.size()];
+                const auto* next = src.pixels.data() + frameBytes * static_cast<size_t>(nextFrame);
+                for (size_t i = 0; i < frameBytes; i += 4) {
+                    // The flipbook blit keeps the visible sample when the other is below 1% alpha.
+                    if (current[i + 3] <= 2 || next[i + 3] <= 2) {
+                        std::memcpy(dst + i, (current[i + 3] <= 2 ? next : current) + i, 4);
+                        continue;
+                    }
+                    for (size_t channel = i; channel < i + 4; ++channel)
+                        dst[channel] = static_cast<uint8_t>(
+                            (current[channel] * (ticks - subframe) + next[channel] * subframe + ticks / 2) / ticks);
+                }
+            }
+            emit(tile, dst);
         }
     }
 
@@ -622,6 +645,7 @@ namespace perlin {
         synthTiles.clear();
         atlas.clear();
         tileByPng.clear();
+        tileByFlipbook.clear();
         tileByHash.clear();
         animByTile.clear();
         baseTints.clear();
@@ -642,9 +666,9 @@ namespace perlin {
         using Tint = std::array<float, 3>;
 
         struct VanillaDefinitions {
-            std::optional<json::Document> blocksDocument, terrainDocument;
+            std::optional<json::Document> blocksDocument, terrainDocument, flipbookDocument;
             json::View blocks, terrainData;
-            std::unordered_map<std::string, std::string> flipbooks;
+            std::unordered_map<std::string, json::View> flipbooks;
 
             bool Load(const std::string& vanillaRpRoot, bool prefetch,
                       const std::function<void(const std::string&)>& prefetchTextures) {
@@ -674,10 +698,11 @@ namespace perlin {
                 const std::string text = file::Read(vanillaRpRoot + "/textures/flipbook_textures.json");
                 if (text.empty())
                     return;
-                if (const auto doc = json::Document::Parse(text, true))
-                    for (const json::View e : doc->root().items())
+                flipbookDocument = json::Document::Parse(text, true);
+                if (flipbookDocument)
+                    for (const json::View e : flipbookDocument->root().items())
                         if (e.isObject() && e["atlas_tile"].isString() && e["flipbook_texture"].isString())
-                            flipbooks[e["atlas_tile"].str()] = e["flipbook_texture"].str();
+                            flipbooks[e["atlas_tile"].str()] = e;
             }
         };
 
@@ -876,9 +901,23 @@ namespace perlin {
     int TextureResolver::Resolve(const std::string& texName) {
         if (texName.starts_with("path:"))
             return Fetch(texName.substr(5));
-        if (const auto fb = vanilla.flipbooks.find(texName); fb != vanilla.flipbooks.end())
-            if (const int t = Fetch(fb->second))
+        if (const auto fb = vanilla.flipbooks.find(texName); fb != vanilla.flipbooks.end()) {
+            const json::View def = fb->second;
+            BlockLibrary::Flipbook flipbook;
+            flipbook.atlasTile = texName;
+            constexpr int maxInt = std::numeric_limits<int>::max();
+            const double ticks = def["ticks_per_frame"].number(1);
+            if (ticks >= 1 && ticks <= maxInt)
+                flipbook.ticksPerFrame = static_cast<int>(ticks);
+            flipbook.blendFrames = def["blend_frames"].boolean(true);
+            for (const json::View frame : def["frames"].items()) {
+                const double index = frame.number(-1);
+                if (index >= 0 && index <= maxInt && std::floor(index) == index)
+                    flipbook.order.push_back(static_cast<int>(index));
+            }
+            if (const int t = lib.FetchTile(def["flipbook_texture"].str(), root, &flipbook))
                 return t;
+        }
         if (!vanilla.terrainData.contains(texName))
             return ResolveUnlisted(texName);
         const json::View entry = vanilla.terrainData[texName];
@@ -1107,7 +1146,11 @@ namespace perlin {
             flags.ambientOcclusion = vit.contains("ambient_occlusion_exponent");
         }
         const json::View ov = local.overrides[name];
-        const FaceNames names = ChooseFaceNames(ov, VanillaFaces(vit));
+        FaceNames vanillaFaces = VanillaFaces(vit);
+        // The lower half uses the down texture. The side entry is a legacy placeholder.
+        if (bare == "tall_grass" && vanillaFaces.side == "sunflower_additional")
+            vanillaFaces.side = vanillaFaces.bottom;
+        const FaceNames names = ChooseFaceNames(ov, vanillaFaces);
         if (names.Empty())
             return std::nullopt;
 

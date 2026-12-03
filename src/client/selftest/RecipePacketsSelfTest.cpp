@@ -149,6 +149,66 @@ namespace perlin::selftest {
         Check(sends > sendsBeforeStaleSelection && session.GetInventory().craft[0].name == "minecraft:oak_planks",
               "an unlocked recipe remains usable through the normal inventory request path");
         session.SetSentTap({});
+        BedrockSession crafting;
+        crafting.BeginReplayMode("craft-maximum", 7, kBedrockProtocol);
+        Inject(crafting, registry);
+        auto sticks = Recipe("test:bulk_sticks", "minecraft:oak_planks", 3);
+        sticks.output[0].count = 2;
+        data.clearRecipes = true;
+        data.shapelessRecipes = {sticks};
+        Inject(crafting, data);
+        for (int slot = 0; slot < 36; ++slot) {
+            inventory.slot = slot;
+            inventory.item.networkId = slot == 0 ? 3 : 2;
+            inventory.item.count = slot == 0 ? 60 : 64;
+            inventory.item.stackId = 51 + slot;
+            Inject(crafting, inventory);
+        }
+        auto ingredient = inventory;
+        ingredient.windowId = proto::WindowIDVarint::Ui;
+        ingredient.slot = 28;
+        ingredient.item.networkId = 1;
+        ingredient.item.count = 8;
+        ingredient.item.stackId = 99;
+        Inject(crafting, ingredient);
+        std::vector<proto::ItemStackRequest> requests;
+        crafting.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
+            if (id != proto::ItemStackRequestPacket::kId)
+                return;
+            proto::ItemStackRequestPacket packet;
+            net::ReadStream stream(body.data(), body.size());
+            const bool decoded = proto::Read(stream, packet) && stream.remaining() == 0;
+            Check(decoded, "the bulk craft request decodes completely");
+            if (decoded)
+                requests.insert(requests.end(), packet.requests.begin(), packet.requests.end());
+        });
+        crafting.InvShiftClick(BedrockSession::kInvOutput);
+        const auto limited = crafting.GetInventory();
+        Check(limited.hotbar[0].count == 64 && limited.craft[0].count == 6 && limited.cursor.Empty(),
+              "shift-click crafts all whole batches that fit and leaves excess ingredients in the grid");
+        Check(requests.size() == 1 && requests[0].actions.size() == 4 &&
+                  requests[0].actions[0].timesCrafted == 2 && requests[0].actions[2].count == 2 &&
+                  requests[0].actions[3].count == 4,
+              "bulk craft sends a matching recipe count, ingredient consumption and inventory transfer");
+        if (!requests.empty()) {
+            proto::ItemStackResponsePacket ack;
+            proto::ItemStackResponsesEntry response;
+            response.status = proto::ItemStackResponsesEntryStatus::Ok;
+            response.requestId = requests.front().requestId;
+            response.containers.emplace();
+            ack.responses.push_back(response);
+            Inject(crafting, ack);
+        }
+        inventory.slot = 1;
+        inventory.item = {};
+        Inject(crafting, inventory);
+        crafting.InvShiftClick(BedrockSession::kInvOutput);
+        const auto remaining = crafting.GetInventory();
+        Check(requests.size() == 2 && remaining.hotbar[1].count == 12 && remaining.craft[0].Empty() &&
+                  remaining.output.Empty(),
+              "with free space, shift-click crafts every remaining batch and clears the output");
+        crafting.SetSentTap({});
+
         if (failures == 0)
             std::puts("recipe_packets_test: ok");
         return failures == 0 ? 0 : 1;

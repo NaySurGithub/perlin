@@ -357,8 +357,8 @@ namespace perlin {
                         s->SetAccount(nullptr);
                     } else if (!outcome.signedIn) {
                         Log("auth", "sign-in failed: {}", outcome.error);
-                        SetStatusHint(i18n::Tr("perlin.status.sign_in_failed", {outcome.error}));
-                        if (managedBds) s->FailConnect("BDS sign-in failed: " + outcome.error);
+                        SetStatusHint({});
+                        s->FailConnect("sign-in failed: " + outcome.error);
                         return;
                     }
                     SetStatusHint({});
@@ -371,8 +371,8 @@ namespace perlin {
                 }
                 if (connected)
                     sessionReady = true;
-                else if (connect.login)
-                    SetStatusHint(i18n::Tr("perlin.status.login_failed", {s->LastError()}));
+                else if (s->GetState() != BedrockSession::State::Failed)
+                    s->FailConnect(s->LastError());
             });
     }
 

@@ -2,6 +2,7 @@
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/systems/entity/BlockEntityView.hpp"
 #include "client/systems/particle/TerrainTile.hpp"
+#include "client/ui/HudFeed.hpp"
 
 #include <array>
 #include "util/Clock.hpp"
@@ -128,10 +129,14 @@ namespace perlin::worldview {
         self.runtimeId = 0xFFFFFFFFFFFF0001ull;
         self.type = "minecraft:player";
         self.isPlayer = self.isSelf = true;
-        if (live && live->Invisible())
-            self.flags |= entity::flag::Invisible;
         self.name = live ? live->PlayerName() : std::string("Perlin");
         if (live) {
+            const auto actorFlags = live->OwnActorFlags();
+            self.flags = actorFlags[0];
+            self.flagsExtended = actorFlags[1];
+            self.sleeping = live->Sleeping();
+            self.spectator = ui::GameModeFromProtocol(live->GameType()) == ui::GameMode::Spectator;
+            self.onGround = player.State().onGround;
             self.nameTag = live->OwnNameTag();
             self.serverAnimations = live->Entities().LocalServerAnimations();
         }
@@ -169,7 +174,8 @@ namespace perlin::worldview {
         }
         if (player.Sneaking() && !player.Crawling())
             self.flags |= entity::flag::Sneaking;
-        self.crawling = player.Crawling();
+        self.crawling = player.Crawling() ||
+                        (self.flagsExtended & proto::FlagsMetadataFlags2::Crawling) != 0;
         player.SetElytra(hudState.armorItems[1].name == "minecraft:elytra" &&
                          hudState.armorItems[1].aux < 431);
         if (player.Gliding())
@@ -214,12 +220,10 @@ namespace perlin::worldview {
         dollSelf = self;
         if (live) {
             self.scale = live->OwnScale();
-            self.dying = hudState.mode != ui::GameMode::Spectator && live->DeathPending();
+            self.dying = !self.spectator && live->DeathPending();
         }
-        if (live && live->Sleeping()) {
-            self.sleeping = true;
+        if (live && self.sleeping)
             ApplyBedPose(blockPalette, live->NetLevel(), self);
-        }
         return self;
     }
 

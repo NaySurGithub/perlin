@@ -1,7 +1,31 @@
 #include "client/systems/blocks/BlockModels.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
+
+namespace {
+    bool CheckModel(const perlin::BlockModels& models, const perlin::ModelEntry* entry,
+                    size_t faceCount, const std::array<float, 3>& lo, const std::array<float, 3>& hi) {
+        if (!entry || entry->groups.size() != 1 || entry->groups.front().size() != 1)
+            return false;
+        const auto& quads = models.Variant(entry->groups.front().front().variant);
+        if (quads.size() != faceCount)
+            return false;
+        std::array<float, 3> min{1, 1, 1}, max{};
+        for (const auto& q : quads) {
+            if (q.cull != -1 || q.tex >= models.Textures().size())
+                return false;
+            for (const auto& pos : q.pos)
+                for (size_t axis = 0; axis < 3; ++axis) {
+                    min[axis] = std::min(min[axis], pos[axis]);
+                    max[axis] = std::max(max[axis], pos[axis]);
+                }
+        }
+        return min == lo && max == hi;
+    }
+}
 
 int main(int argc, char** argv) {
     const char* path = argc > 1 ? argv[1] : "resources/data/blocks/block_models.bin";
@@ -35,6 +59,34 @@ int main(int argc, char** argv) {
             return 1;
         }
     }
+    const auto* core = m.FindItem("heavy_core");
+    if (core != m.Find(-1125181862) ||
+        !CheckModel(m, core, 6, {0.25f, 0, 0.25f}, {0.75f, 0.5f, 0.75f})) {
+        std::puts("FAIL: heavy core item and block must share the half-size cuboid");
+        return 1;
+    }
+    const auto& coreFaces = m.Variant(core->groups.front().front().variant);
+    for (const auto& face : coreFaces) {
+        const float u0 = face.dir == 0 ? 8.0f : 0.0f;
+        const float v0 = face.dir > 1 ? 8.0f : 0.0f;
+        if (m.Textures()[face.tex] != "textures/blocks/heavy_core" ||
+            std::any_of(std::begin(face.uv), std::end(face.uv), [&](const auto& uv) {
+                return (uv[0] != u0 && uv[0] != u0 + 8) || (uv[1] != v0 && uv[1] != v0 + 8);
+            })) {
+            std::puts("FAIL: heavy core face must use its native texture region");
+            return 1;
+        }
+    }
+    const auto* bell = m.FindItem("bell");
+    if (bell != m.Find(-1475096837) ||
+        !CheckModel(m, bell, 30, {0, 0, 0.25f}, {1, 13.0f / 16, 0.75f}) ||
+        !CheckModel(m, m.Find(3873952), 18, {0.25f, 0.25f, 0.25f}, {0.75f, 1, 0.75f}) ||
+        !CheckModel(m, m.Find(622340948), 18, {0.25f, 0.25f, 0}, {0.75f, 15.0f / 16, 13.0f / 16}) ||
+        !CheckModel(m, m.Find(1374847711), 18, {0.25f, 0.25f, 0}, {0.75f, 15.0f / 16, 1})) {
+        std::puts("FAIL: bell model must include the body and the appropriate mount");
+        return 1;
+    }
+
     size_t quads = 0;
     // The previous random negative-hash scan could visit no entries at all.
     // Verify the actual inventory meshes, including their texture references.

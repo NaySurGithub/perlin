@@ -2,6 +2,7 @@
 
 #include "client/screen/screens/ScreenSupport.hpp"
 #include "client/systems/i18n/Lang.hpp"
+#include "client/ui/ConnectionMessages.hpp"
 #include "client/ui/GuiViewport.hpp"
 #include "util/Env.hpp"
 #include "util/Log.hpp"
@@ -170,8 +171,13 @@ namespace perlin::screen {
             if (info.reason >= 0)
                 t.code = i18n::Tr("perlin.disconnect.code", {std::to_string(info.reason)});
         } else {
-            t.title = i18n::Tr("perlin.disconnect.failed");
-            t.reason = lastError.empty() ? i18n::Tr("perlin.disconnect.no_reason") : lastError;
+            const bool signInFailed = lastError.starts_with("sign-in failed: ") ||
+                                      lastError.starts_with("online login failed: ");
+            t.title = signInFailed ? i18n::TrOr("perlin.sign_in.failed", "Couldn't sign in")
+                                   : i18n::Tr("perlin.disconnect.failed");
+            t.reason = ui::ConnectionFailureMessage(lastError);
+            if (disconnect.signature.empty() && !lastError.empty())
+                Log("ui", "connection failed: {}", lastError);
         }
 
         const auto [scale, guiW, guiH] = ui::OverlayViewport(hud, fbW, fbH);

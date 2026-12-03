@@ -208,9 +208,8 @@ namespace perlin {
         bool scoping = false;
         std::vector<uint32_t> scopeMeshes;
         float scopeScale = 0.5f, oScopeScale = 0.5f;
-        uint32_t scopeTexture = 0, spyglassTexture = 0;
-        Model spyglassModel;
-        const Model& SpyglassModel();
+        uint32_t scopeTexture = 0;
+        bool BuildSpyglassModel(Model& model);
         int glintWidth = 64;
         uint64_t skinSerialUploaded = ~0ull;
         bool skinFallback = true;

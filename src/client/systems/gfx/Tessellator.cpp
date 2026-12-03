@@ -358,7 +358,7 @@ namespace perlin {
     }
 
     void Tessellator::AddQuad(const float v[4][3], const float c[4][3], const float uv[4][2], bool flip,
-                              const float light[4][2], const float* ao, float shade) {
+                              const float light[4][2], const float* ao, float shade, float alpha) {
         if (!building)
             return;
         if (PERLIN_ENV("PERLIN_JAVA_DBG")) {
@@ -459,7 +459,7 @@ namespace perlin {
         for (int i = 0; i < 4; i++) {
             const float u = (uv[i][0] * kTiles - column - kInset) / kSpan;
             const float w = (uv[i][1] * kTiles - row - kInset) / kSpan;
-            vertices.push_back({v[i][0], v[i][1], v[i][2], PackColor(c[i][0], c[i][1], c[i][2]), u, w,
+            vertices.push_back({v[i][0], v[i][1], v[i][2], PackColor(c[i][0], c[i][1], c[i][2], alpha), u, w,
                                 PackLight(light[i][0], light[i][1]) | tile, packedNormal, entity, midU, midV,
                                 tangent + std::clamp(ao ? ao[i] : 1.0f, 0.0f, 1.0f) / 16.0f});
         }

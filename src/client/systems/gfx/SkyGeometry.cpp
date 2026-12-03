@@ -1,4 +1,5 @@
 #include "client/systems/gfx/SkyGeometry.hpp"
+#include "client/systems/gfx/Frustum.hpp"
 
 #include <glm/glm.hpp>
 #include <glm/gtc/matrix_transform.hpp>
@@ -247,6 +248,10 @@ namespace perlin {
         constexpr float kFaceShade[6] = {0.7f, 1.0f, 0.8f, 0.8f, 0.9f, 0.9f};
         enum Direction { Down, Up, North, South, West, East };
 
+        int CloudRadiusCells(int rangeChunks) {
+            return static_cast<int>(std::ceil(static_cast<float>(rangeChunks * 16) / kCloudCellSize));
+        }
+
         struct CloudBuilder {
             const CloudTexture& texture;
             CloudMesh& mesh;
@@ -275,6 +280,13 @@ namespace perlin {
         };
     }
 
+    bool CloudMeshVisible(const Frustum& frustum, float offsetX, float offsetY, float offsetZ, int rangeChunks) {
+        const float radius = static_cast<float>(CloudRadiusCells(rangeChunks)) * kCloudCellSize;
+        return frustum.Visible(offsetX - radius, offsetY, offsetZ - radius,
+                               offsetX + radius + kCloudCellSize, offsetY + kCloudCellHeight,
+                               offsetZ + radius + kCloudCellSize);
+    }
+
     CloudMesh BuildCloudMesh(const CloudTexture& texture, const CloudFrame& frame, bool fancy,
                              int rangeChunks) {
         CloudMesh mesh;
@@ -283,7 +295,7 @@ namespace perlin {
             return mesh;
 
         CloudBuilder builder{texture, mesh};
-        const int radiusCells = static_cast<int>(std::ceil(static_cast<float>(rangeChunks * 16) / 12.0f));
+        const int radiusCells = CloudRadiusCells(rangeChunks);
 
         const auto tryBuild = [&](int rx, int rz) {
             const int ix = FloorMod(frame.cellX + rx, texture.width);

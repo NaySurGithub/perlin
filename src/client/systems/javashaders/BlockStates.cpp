@@ -295,6 +295,20 @@ namespace perlin::jshader {
         }
         if (r.Has("button_pressed_bit"))
             Set(p, "powered", Bool(r.B("button_pressed_bit")));
+        if (r.Has("rail_direction")) {
+            static const char* const shapes[] = {"north_south", "east_west", "ascending_east", "ascending_west",
+                                                 "ascending_north", "ascending_south", "south_east", "south_west",
+                                                 "north_west", "north_east"};
+            const int direction = r.I("rail_direction");
+            if (direction >= 0 && direction < 10)
+                Set(p, "shape", shapes[direction]);
+        }
+        if (n == "ladder") {
+            static const char* const facings[] = {"north", "south", "west", "east"};
+            const int direction = r.I("facing_direction", 2);
+            if (direction >= 2 && direction <= 5)
+                Set(p, "facing", facings[direction - 2]);
+        }
         if (r.Has("rail_data_bit"))
             Set(p, "powered", Bool(r.B("rail_data_bit")));
         if (r.Has("powered_bit"))

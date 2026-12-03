@@ -12,6 +12,7 @@
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include "client/systems/particle/ParticleSystem.hpp"
 #include "client/systems/player/HeldBuild.hpp"
+#include "client/systems/player/HeldDestroy.hpp"
 #include "client/systems/player/Interaction.hpp"
 #include "client/systems/player/LocalPlayer.hpp"
 #include "client/systems/renderer/FrameContext.hpp"
@@ -39,7 +40,6 @@ namespace perlin::interaction {
         float progress = 0.0f;
         int delayTicks = 0;
         int hitTicks = 0;
-        uint64_t creativeReadyAt = 0;
         double breakClock = 0, useClock = 0, swingClock = 0;
     };
 
@@ -87,6 +87,7 @@ namespace perlin::interaction {
         Player& operator=(const Player&) = delete;
 
         void UpdateGameInput(FrameContext& f, const View& frameView);
+        void TickCreativeBreaking(BedrockSession& live);
         void UpdateEatingAndDrinking(FrameContext& f, BedrockSession& live);
         void StopBreaking(BedrockSession* live);
         void SwingHand();
@@ -108,6 +109,10 @@ namespace perlin::interaction {
         void ApplyTouchActions();
         Action touchHoldAction = Action::Count;
         void UpdateBlockBreaking(FrameContext& f, const ui::HudItem& held, bool creative);
+        bool TrackCreativeHold(BedrockSession& live, const ui::HudItem& held);
+        bool BreakCreativeTarget(BedrockSession& live, helddestroy::Target target);
+        bool ExtinguishTargetFire(BedrockSession& live, int x, int y, int z, int face);
+        void FinishBlockBreak(BedrockSession& live, int x, int y, int z, const std::string& blockName);
         void UpdateBlockUse(FrameContext& f, const ui::HudItem& held, bool creative);
         int HeldUseDuration(const ui::HudItem& held, BedrockSession& live) const;
         void UpdateHeldItemMovement(bool active, const std::string& name, BedrockSession& live);
@@ -140,6 +145,10 @@ namespace perlin::interaction {
         std::function<void()> vibrateBlockBroken;
 
         heldbuild::HeldBuild heldBuild;
+        helddestroy::HeldDestroy heldDestroy;
+        const BedrockSession* creativeBreakSession = nullptr;
+        uint64_t creativeBreakWorld = 0, creativeBreakTeleport = 0;
+        int creativeBreakDimension = 0;
         Mining mining;
         View view;
         float scrollAccum = 0.0f;

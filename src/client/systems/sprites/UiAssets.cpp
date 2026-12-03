@@ -484,9 +484,10 @@ namespace perlin::ui {
             if (name == "glow_ink_sac")
                 candidates.push_back("dye_powder_glow");
             // Bedrock's spawn egg sprites are textures/items/spawn_eggs/spawn_egg_<mob>.
-            if (name.ends_with("_spawn_egg")) {
-                const std::string mob = name.substr(0, name.size() - 10);
-                candidates.push_back("spawn_egg_" + (mob == "tropical_fish" ? std::string("tropicalfish") : mob));
+            if (std::string egg = SpawnEggTextureKey(name); !egg.empty()) {
+                if (name == "zombie_pigman_spawn_egg")
+                    candidates.push_back("spawn_egg_zombie_pigman");
+                candidates.push_back(std::move(egg));
             }
             if (name.starts_with("music_disc_"))
                 candidates.push_back("record_" + name.substr(11));
@@ -712,9 +713,9 @@ namespace perlin::ui {
         if (it != items.end())
             return it->second.ok ? &it->second : nullptr;
         ItemSprite sprite;
-        const size_t semi = key.rfind(';');
-        const std::string id = semi == std::string::npos ? key : key.substr(0, semi);
-        const int aux = semi == std::string::npos ? 0 : std::atoi(key.c_str() + semi + 1);
+        const size_t idEnd = key.find_first_of(";@!#");
+        const std::string id = key.substr(0, idEnd);
+        const int aux = idEnd != std::string::npos && key[idEnd] == ';' ? std::atoi(key.c_str() + idEnd + 1) : 0;
         const size_t atAt = key.find('@');
         const int64_t dye = atAt == std::string::npos
                                 ? -1
@@ -748,6 +749,17 @@ namespace perlin::ui {
         if (iconKey.empty() && id.contains(':') && !id.starts_with("minecraft:"))
             iconKey = id;
         bool flat = FlatSprite(name, aux, sprite, dye, iconKey);
+        if (!flat && !customItem && (!id.contains(':') || id.starts_with("minecraft:"))) {
+            const char* path = ui::FlatBlockItemTexture(name);
+            Texture texture;
+            if (path && FindImage(path, texture)) {
+                sprite.ok = true;
+                sprite.w = texture.width;
+                sprite.h = texture.height;
+                sprite.rgba = std::move(texture.pixels);
+                flat = true;
+            }
+        }
         if (!flat) {
             std::vector<std::string> stems;
             if (customItem && !custom.icon.empty())

@@ -80,5 +80,20 @@ int main(int argc, char** argv) {
     Check(palette.SequentialAir() == 12531, "1.26.10 air is not where a 1.26.10 server puts it");
     palette.UseProtocol(2225);
     Check(palette.SequentialAir() == 17713, "switching back to the current protocol did not restore its IDs");
+    for (const int version : {944, 975, 1001, 2168, 2193, 2225}) {
+        palette.UseProtocol(version);
+        for (const bool sequential : {false, true}) {
+            palette.SetSequential(sequential);
+            for (int face = 2; face <= 5; ++face) {
+                const uint16_t placed = palette.LadderFacing(face);
+                Check(palette.Name(placed) == "minecraft:ladder", "ladder placement resolved to another block");
+                Check(palette.StateInt(placed, "facing_direction", -1) == face, "ladder placement used the wrong face");
+                Check(palette.InternRuntime(palette.RuntimeId(placed)) == placed,
+                      "ladder facing does not round trip through the active runtime palette");
+            }
+        }
+    }
+    Check(palette.LadderFacing(0) == 0 && palette.LadderFacing(1) == 0 && palette.LadderFacing(6) == 0,
+          "a ladder can only be placed on horizontal faces");
     std::cout << "conditional block palette passed\n";
 }

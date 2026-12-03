@@ -23,7 +23,6 @@ namespace perlin {
         constexpr float kHorizonHeight = 63.0f;
         constexpr float kFlatHorizonHeight = -64.0f;
         constexpr auto kTitleInterval = std::chrono::milliseconds(500);
-        constexpr auto kAnimationStep = std::chrono::milliseconds(200);
     }
 
     struct FrameContext {

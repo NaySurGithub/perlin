@@ -103,9 +103,9 @@ namespace perlin {
         TileAlpha AlphaOf(int tile) const;
         float SaturationOf(int tile) const;
         std::string TilePathOf(int tile) const;
-        int TileContaining(const std::string& part) const;
         std::vector<uint8_t> FoliageFlags() const;
-        void PollAnimation(uint64_t step, const std::function<void(int tile, const uint8_t* rgba)>& emit);
+        static constexpr auto kAnimationTick = std::chrono::milliseconds(50);
+        void PollAnimation(uint64_t tick, const std::function<void(int tile, const uint8_t* rgba)>& emit);
 
     private:
         static inline std::atomic<int> customBuildDone{0};
@@ -132,6 +132,7 @@ namespace perlin {
         std::unordered_map<std::string, BlockAppearance> appearances;
         std::vector<uint8_t> atlas;
         std::unordered_map<std::string, int> tileByPng;
+        std::unordered_map<std::string, int> tileByFlipbook;
         std::vector<TileAlpha> alphaByTile;
         std::atomic<uint64_t> alphaVersion{1};
         void SetAlpha(int tile, const TileAlpha& alpha);
@@ -140,9 +141,19 @@ namespace perlin {
         std::vector<uint8_t> alphaPresent;
         std::unordered_set<int> overlayMaskTiles;
         std::unordered_map<int, std::string> pathByTile;
+        struct Flipbook {
+            std::string atlasTile;
+            std::vector<int> order;
+            int ticksPerFrame = 1;
+            bool blendFrames = true;
+        };
+        int FetchTile(const std::string& pngRelPath, const std::string& vanillaRpRoot, const Flipbook* flipbook);
         struct AnimSrc {
             std::vector<uint8_t> pixels;
-            int frames = 0;
+            std::vector<int> order;
+            int ticksPerFrame = 4;
+            bool blendFrames = false;
+            uint64_t lastSample = 0;
         };
         std::unordered_map<int, AnimSrc> animByTile;
         int NewTile();

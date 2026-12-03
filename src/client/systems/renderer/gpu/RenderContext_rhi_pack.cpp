@@ -38,7 +38,7 @@ namespace perlin {
         if (!jpack)
             return false;
         jpack->SetFluidTiles(static_cast<int>(frame.waterTile), static_cast<int>(frame.waterFlowTile),
-                             static_cast<int>(frame.lavaTile), -1);
+                            static_cast<int>(frame.lavaTile), static_cast<int>(frame.lavaFlowTile));
 
         jpackStamp++;
         meshes.SetExtension(
