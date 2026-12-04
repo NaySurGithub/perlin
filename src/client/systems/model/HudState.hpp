@@ -118,6 +118,8 @@ namespace perlin::ui {
         uint32_t itemNameSerial = 0;
         std::string actionBar;
         float actionBarAlpha = 0.0f;
+        uint32_t actionBarSerial = 0;
+        double actionBarAge = 0.0;
         std::string title;
         std::string subtitle;
         float titleAlpha = 0.0f;

@@ -811,8 +811,8 @@ namespace perlin::ui {
                     cw.childrenMax = maxW;
                     ch.childrenMax = maxH;
 
-                    cw.children = sumW;
-                    ch.children = sumH;
+                    cw.children = isStack && vertical ? maxW : sumW;
+                    ch.children = isStack && !vertical ? maxH : sumH;
                     for (int pass = 0; pass < 2; ++pass) {
                         cw.parentX = w; cw.parentY = h;
                         if (!Known(w) || needsChildrenW) {

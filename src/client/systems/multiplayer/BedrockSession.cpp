@@ -600,11 +600,11 @@ namespace perlin {
                 return false;
             }
         }
+        std::string netherFailure;
+        Log("perlin", "connecting to {}:{} transport={}", host, port, transportMode);
         bool useRak = transportMode == "raknet";
         if (friendLease) {
             useRak = false;
-        } else if (transfer && transportMode == "auto") {
-            useRak = usedRak;
         } else if (injectedTransport) {
             useRak = false;
         }
@@ -626,7 +626,8 @@ namespace perlin {
                             : nether->Connect(host, route, *identity, probeTimeout)) {
                 net = std::move(nether);
             } else if (!friendLease && transportMode == "auto") {
-                Log("perlin", "nethernet failed ({}), falling back to raknet", nether->LastError());
+                netherFailure = nether->LastError();
+                Log("perlin", "nethernet failed ({}), falling back to raknet", netherFailure);
                 useRak = true;
             } else {
                 lastError = "transport: " + nether->LastError();
@@ -638,12 +639,14 @@ namespace perlin {
         if (useRak) {
             auto rak = std::make_unique<RakNet>();
             if (!rak->Connect(host, port)) {
-                lastError = "transport: " + rak->LastError();
+                lastError = netherFailure.empty() ? "RakNet: " + rak->LastError() :
+                    "NetherNet: " + netherFailure + "; RakNet: " + rak->LastError();
                 state = State::Failed;
                 return false;
             }
             net = std::move(rak);
         }
+        Log("perlin", "connected via {}", useRak ? "RakNet" : "NetherNet");
         serverProtocol = net->Info().protocol;
         if (serverProtocol <= 0) {
             lastError = net->LastError().empty() ? "server reported no protocol version" : net->LastError();

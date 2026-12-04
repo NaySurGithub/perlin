@@ -265,7 +265,7 @@ namespace perlin {
         On<EntityEventPacket>([this](const EntityEventPacket& p) {
             if (p.eventId != EntityEventPacketEventId::ConsumeTotem)
                 return;
-            glm::dvec3 at{pose.x, pose.y + 0.9, pose.z};
+            glm::dvec3 at{pose.x, pose.y - 0.72, pose.z}; // local pose is eye position
             if (runtimeId != 0 && p.runtimeEntityId == runtimeId) {
                 std::lock_guard<std::mutex> lk(worldMutex);
                 screenAnimation = {kTotemScreenAnimation, std::chrono::steady_clock::now()};

@@ -28,6 +28,7 @@ namespace perlin::ui {
         const std::unordered_map<std::string, std::vector<std::pair<std::string, const json::Value*>>>*
         Nested(const std::string& ns);
         const Vars& GlobalVariables();
+        void PreservePackHud(bool preserve) { preservePackHud = preserve; }
         void DeferFormatColors() { deferFormatColors = true; }
         void PublishFormatColors();
         const std::vector<std::string>& Problems() const { return problems; }
@@ -64,6 +65,7 @@ namespace perlin::ui {
         Vars globals;
         bool globalsLoaded = false;
         bool deferFormatColors = false;
+        bool preservePackHud = false;
         std::string globalsPath;
         std::vector<std::string> problems;
         std::vector<std::string> watched;

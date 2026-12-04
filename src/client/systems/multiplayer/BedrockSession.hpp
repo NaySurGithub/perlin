@@ -1300,7 +1300,7 @@ namespace perlin {
         std::atomic<float> transportPingMs{-1.0f};
         std::chrono::steady_clock::time_point nextTransportSample{};
         std::mutex txMutex;
-        std::string transportMode = "nethernet";
+        std::string transportMode = "auto";
         SignalingRoute signalingRoute;
         std::unique_ptr<ClientIdentity> identity;
         std::atomic<State> state{State::Disconnected};

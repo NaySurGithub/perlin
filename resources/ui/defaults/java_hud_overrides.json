@@ -13,11 +13,6 @@
     "offset": [ 0, -11 ]
   },
 
-  "hud_actionbar_text": {
-    "modifications": [],
-    "alpha": 0
-  },
-
   "hud_title_text": {
     "type": "panel",
     "size": [ "100%", "100%" ],

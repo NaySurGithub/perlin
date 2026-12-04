@@ -288,7 +288,7 @@ namespace perlin {
         if (b.device == Binding::Device::Keyboard)
             input.OnKeyDown(b.code);
         else if (b.device == Binding::Device::Mouse)
-            input.OnMouseDown(b.code);
+            input.OnMouseDown(b.code, false);
         return b;
     }
 
@@ -296,7 +296,7 @@ namespace perlin {
         if (b.device == Binding::Device::Keyboard)
             input.OnKeyUp(b.code);
         else if (b.device == Binding::Device::Mouse)
-            input.OnMouseUp(b.code);
+            input.OnMouseUp(b.code, false);
     }
 
     void TouchControls::Tap(Input& input, Action action) {
@@ -467,7 +467,7 @@ namespace perlin {
         EndAim(input, false);
         if (pendingPointerUp > 0) {
             pendingPointerUp = 0;
-            input.OnMouseUp(Mouse::Left);
+            input.OnMouseUp(Mouse::Left, false);
         }
         FlushReleases(input, true);
         stickActive = false;
@@ -482,7 +482,7 @@ namespace perlin {
                 ReleaseButton(input, i);
         for (Finger& f : fingers)
             if (f.role == Role::Pointer && !f.scrolling && !f.pressPending)
-                input.OnMouseUp(Mouse::Left);
+                input.OnMouseUp(Mouse::Left, false);
         if (sneakLatched || sneakMomentary) {
             ReleaseBinding(input, pressedBinding[Sneak]);
             sneakLatched = sneakMomentary = false;
@@ -630,7 +630,7 @@ namespace perlin {
             } else if (!f->scrolling && f->moved && f->pressPending) {
                 f->pressPending = false;
                 input.OnMouseMove(f->startX, f->startY);
-                input.OnMouseDown(Mouse::Left);
+                input.OnMouseDown(Mouse::Left, false);
             }
             if (f->scrolling) {
                 Scroll(input, dy);
@@ -706,11 +706,11 @@ namespace perlin {
         case Role::Pointer:
             input.OnMouseMove(x, y);
             if (f->pressPending) {
-                input.OnMouseDown(Mouse::Left);
+                input.OnMouseDown(Mouse::Left, false);
                 pendingPointerUp = 1;
                 pointerUpAt = Clock::now() + std::chrono::milliseconds(90);
             } else if (!f->scrolling) {
-                input.OnMouseUp(Mouse::Left);
+                input.OnMouseUp(Mouse::Left, false);
             }
             break;
         case Role::Stick:
@@ -764,7 +764,7 @@ namespace perlin {
         if (pendingPointerUp > 0 && Clock::now() >= pointerUpAt) {
             pendingPointerUp = 0;
             if (!std::ranges::any_of(fingers, [](const Finger& o) { return o.role == Role::Pointer && !o.pressPending; }))
-                input.OnMouseUp(Mouse::Left);
+                input.OnMouseUp(Mouse::Left, false);
         }
         if (!gameplay) {
             const auto t = Clock::now();
@@ -772,7 +772,7 @@ namespace perlin {
                 if (f.role == Role::Pointer && f.pressPending && !f.moved &&
                     t - f.downAt >= std::chrono::milliseconds(160)) {
                     f.pressPending = false;
-                    input.OnMouseDown(Mouse::Left);
+                    input.OnMouseDown(Mouse::Left, false);
                 }
             }
             for (Finger& f : fingers)

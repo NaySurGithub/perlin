@@ -357,12 +357,12 @@ namespace perlin {
             }
             if (source) break;
         }
-        if (!source && pack.Active())
-            for (auto& t : tries) {
-                source = localTextureReads.Read("pack/" + t, scratch,
-                    [&](const std::string&, Texture& dst) { return pack.Load(t, dst); });
-                if (source) break;
-            }
+        if (!source && pack.Active()) {
+            std::string key = "pack-candidates/";
+            for (const auto& t : tries) key += t + "|";
+            source = localTextureReads.Read(key, scratch,
+                [&](const std::string&, Texture& dst) { return pack.LoadCandidates(tries, dst); });
+        }
         if (!source)
             for (auto& t : tries) {
                 const std::string full = vanillaRpRoot + "/" + t;

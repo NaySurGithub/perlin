@@ -21,6 +21,7 @@ namespace perlin {
         bool Active() const;
         uint64_t Generation() const { return generation.load(); }
         bool Load(const std::string& rel, Texture& out) const;
+        bool LoadCandidates(const std::vector<std::string>& paths, Texture& out) const;
         bool Has(const std::string& rel) const;
         std::vector<std::string> ReadTextLayers(const std::string& rel) const;
         std::vector<std::string> ListFiles(const std::string& dirRel, const std::string& suffix) const;

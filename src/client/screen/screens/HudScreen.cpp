@@ -380,6 +380,8 @@ namespace perlin::screen {
         const int actionTicks = static_cast<int>(std::ceil(actionRemaining));
         const int titleTicks = static_cast<int>(std::ceil(titleRemaining));
         s.actionBar = actionTicks > 0 ? text.actionBar : std::string{};
+        s.actionBarSerial = text.actionSerial;
+        s.actionBarAge = actionTicks > 0 ? BedrockSession::TitleText::Elapsed(text.actionAt, now) / 20.0 : 0.0;
         s.actionBarAlpha = ui::ActionBarAlpha(actionTicks, static_cast<float>(actionTicks - actionRemaining));
         s.title = titleTicks > 0 ? text.title : std::string{};
         s.titleSerial = text.titleSerial;
@@ -411,6 +413,9 @@ namespace perlin::screen {
     }
 
     void HudScreen::FillHudState(ui::HudState& s, BedrockSession* live, bool preview) {
+        s.screenAnimation = -1;
+        s.screenAnimationT = 0;
+        if (!live) screenAnimation = {};
         applyModSlotOverlays(s);
         s.visible = options.showHud && (live || preview) && !(replayHidesHud()) &&
                     !form.IsOpen() && !inventory.IsOpen() && !worldCovered();
@@ -432,6 +437,7 @@ namespace perlin::screen {
             return;
         FillHudVitals(s, *live);
         FillHudScreenAnimation(s, *live);
+        if (worldCovered()) s.screenAnimation = -1;
         FillHudInventory(s, *live);
         FillHudLocator(s, *live);
         FillHudTabList(s, *live);

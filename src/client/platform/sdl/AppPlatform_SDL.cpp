@@ -976,9 +976,9 @@ void AppPlatform_SDL::OnGamepadButton(const SDL_Event& e, perlin::Input* input) 
         }
         if (code == perlin::Pad::A) {
             if (pressed)
-                input->OnMouseDown(0);
+                input->OnMouseDown(0, false);
             else
-                input->OnMouseUp(0);
+                input->OnMouseUp(0, false);
         } else if ((code == perlin::Pad::B || code == perlin::Pad::Start) && pressed) {
             input->OnKeyDown(perlin::Key::Escape);
             input->OnKeyUp(perlin::Key::Escape);
@@ -1025,7 +1025,7 @@ void AppPlatform_SDL::OnKeyDown(const SDL_KeyboardEvent& k, perlin::Input* input
             break;
         default:
             if (!k.repeat)
-                input->OnMouseDown(0);
+                input->OnMouseDown(0, false);
         }
         return;
     }
@@ -1041,7 +1041,7 @@ void AppPlatform_SDL::OnKeyDown(const SDL_KeyboardEvent& k, perlin::Input* input
 void AppPlatform_SDL::OnKeyUp(const SDL_KeyboardEvent& k, perlin::Input* input) {
     if (input && tvMode && input->TextMode() && !textActive &&
         (k.scancode == SDL_SCANCODE_SELECT || k.scancode == SDL_SCANCODE_RETURN)) {
-        input->OnMouseUp(0);
+        input->OnMouseUp(0, false);
         return;
     }
     if (input)

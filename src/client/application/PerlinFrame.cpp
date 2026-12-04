@@ -361,7 +361,24 @@ namespace perlin {
 
         input.SetPadDeadzone(options.padDeadzone);
         controlBridge.Poll(ControlContext());
-        inputManager.Poll();
+        auto& mouseMods = mods::ModManager::Instance();
+        inputManager.SetPluginGrab(mouseMods.GrabsMouse(), mouseMods.GrabsKeyboard());
+        if (input.Captured() && sessionReady && session &&
+            session->GetState() == BedrockSession::State::InGame && !session->Transferring() &&
+            !replayCtl.Playing() && mouseMods.WantsEvent(abi::Event::MouseButton)) {
+            inputManager.Poll([&](int button, bool down, float x, float y) {
+                abi::EventMouseButton event;
+                event.button = button;
+                event.down = down;
+                event.x = x;
+                event.y = y;
+                abi::Writer payload;
+                payload.write(event);
+                return mouseMods.Dispatch(abi::Event::MouseButton, payload, 5.0);
+            });
+        } else {
+            inputManager.Poll();
+        }
         if (replayStudio.Exporting())
             replayStudio.ExportPreFrame(frameStart, dt);
         if (replayCtl.Playing())
@@ -391,6 +408,7 @@ namespace perlin {
             const bool onMods = pause.IsOpen() && pause.view == 4;
             const bool dropIsCape = str::Lower(src.filename().string()).contains("cape");
             const char* sub = onWardrobe       ? (dropIsCape ? "capes" : "skins")
+                              : ext == ".mcpack" ? "texturepacks"
                               : ext == ".wasm" || ext == ".perlinmod" || onMods ? "mods"
                               : onShaders      ? "shaderpacks"
                                                : "texturepacks";

@@ -28,16 +28,27 @@ namespace perlin {
                 pressed.set(i);
     }
 
-    void InputManager::Poll() {
+    void InputManager::Poll(const MouseButtonFilter& mouseFilter) {
         pressed.reset();
         InputEvent ev;
         typed.clear();
         pluginEvents.clear();
         while (input.events.try_dequeue(ev)) {
-            if (ev.type == InputEvent::MouseDown)
-                polledButtons.set(ev.key & 7);
-            else if (ev.type == InputEvent::MouseUp)
-                polledButtons.reset(ev.key & 7);
+            if (ev.type == InputEvent::MouseDown || ev.type == InputEvent::MouseUp) {
+                if (ev.key < 0 || ev.key >= 8) continue;
+                const bool down = ev.type == InputEvent::MouseDown;
+                if (!down) polledButtons.reset(ev.key);
+                // Observation/cancellation before gameplay dispatch. A rejected press cannot
+                // become a held repeat, even across frames. Releases always clear state.
+                const bool cancel = mouseFilter && ev.physicalMouse && !grabMouse &&
+                    !input.TextMode() && !blocked && !rebinding && input.Captured() &&
+                    mouseFilter(ev.key, down, ev.x, ev.y);
+                if (down && cancel) {
+                    polledButtons.reset(ev.key);
+                    continue;
+                }
+                if (down) polledButtons.set(ev.key);
+            }
             if (grabMouse || grabKeyboard) {
                 PluginInput p;
                 p.ctrl = input.IsKeyDown(Key::Control);
@@ -166,6 +177,12 @@ namespace perlin {
         if (!blocked && !input.TextMode())
             pressed |= controlPressed;
         controlPressed.reset();
+    }
+
+    bool InputManager::InjectedDown(Action action) const {
+        if (!ActionAllowed(action, true) || (modFreeze && Freezable(action))) return false;
+        if (controlled) return controlTick < controlUntil && controlActions.test(static_cast<size_t>(action));
+        return holds[static_cast<size_t>(action)] > std::chrono::steady_clock::now();
     }
 
     bool InputManager::IsDown(Action action) const {

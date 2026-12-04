@@ -25,17 +25,19 @@ namespace perlin {
         events.enqueue({InputEvent::MouseMove, 0, x, y});
     }
 
-    void Input::OnMouseDown(int button) {
+    void Input::OnMouseDown(int button, bool physical) {
+        if (button < 0 || button >= 8) return;
         // A press is a released-to-held transition. A duplicate backend down
         // notification must not restart item use or placement on another frame.
         if (buttons[button & 7].exchange(true, std::memory_order_relaxed))
             return;
-        events.enqueue({InputEvent::MouseDown, button, mouseX, mouseY});
+        events.enqueue({InputEvent::MouseDown, button, mouseX, mouseY, physical});
     }
 
-    void Input::OnMouseUp(int button) {
-        buttons[button & 7] = false;
-        events.enqueue({InputEvent::MouseUp, button, mouseX, mouseY});
+    void Input::OnMouseUp(int button, bool physical) {
+        if (button < 0 || button >= 8) return;
+        if (!buttons[button].exchange(false, std::memory_order_relaxed)) return;
+        events.enqueue({InputEvent::MouseUp, button, mouseX, mouseY, physical});
     }
 
     void Input::OnPadDown(int code) {

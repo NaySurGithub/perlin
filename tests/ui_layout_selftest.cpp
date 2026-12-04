@@ -46,6 +46,14 @@ static bool eq(float a,float b) { return std::abs(a-b)<0.001f; }
 int main() {
     Data data;
     UiServices svc;
+    auto cards = Make("cards", "stack_panel", R"({"size":["100%c","100%c"],"orientation":"horizontal"})");
+    cards->children.push_back(Make("one", "panel", R"({"size":[31,14]})"));
+    cards->children.push_back(Make("two", "panel", R"({"size":[25,12]})"));
+    cards->children.push_back(Make("three", "panel", R"({"size":[18,16]})"));
+    auto outer = Make("outer", "screen", R"({"size":[200,100]})");
+    outer->children.push_back(std::move(cards));
+    const auto layout = EvaluateTree(*outer,data,svc,200,100);
+    CHECK(layout->kids.size()==1 && eq(layout->kids[0]->w,74) && eq(layout->kids[0]->h,16));
     auto root = Make("root", "screen", R"({"size":[50,50]})");
     root->children.push_back(Make("cross", "panel", R"({"size":["200%y + 5px",40],"anchor_from":"top_left","anchor_to":"top_left","offset":["50%x","-25%y"]})"));
     root->children.push_back(Make("other", "panel", R"({"size":["25%","50%x"],"anchor_from":"bottom_right","anchor_to":"bottom_right"})"));

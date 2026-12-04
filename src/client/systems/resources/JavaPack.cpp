@@ -82,6 +82,107 @@ namespace perlin::javapack {
 
         const std::unordered_map<std::string, std::string>& ModernBlocks() {
             static const std::unordered_map<std::string, std::string> map = {
+                {"anvil_top_damaged_0", "anvil_top"},
+                {"anvil_top_damaged_1", "chipped_anvil_top"},
+                {"anvil_top_damaged_2", "damaged_anvil_top"},
+                {"comparator_off", "comparator"},
+                {"dirt_podzol_side", "podzol_side"},
+                {"dirt_podzol_top", "podzol_top"},
+                {"endframe_eye", "end_portal_frame_eye"},
+                {"endframe_side", "end_portal_frame_side"},
+                {"endframe_top", "end_portal_frame_top"},
+                {"flower_allium", "allium"},
+                {"flower_blue_orchid", "blue_orchid"},
+                {"flower_houstonia", "azure_bluet"},
+                {"flower_oxeye_daisy", "oxeye_daisy"},
+                {"itemframe_background", "item_frame"},
+                {"melon_stem_connected", "attached_melon_stem"},
+                {"melon_stem_disconnected", "melon_stem"},
+                {"mushroom_block_skin_brown", "brown_mushroom_block"},
+                {"mushroom_block_skin_red", "red_mushroom_block"},
+                {"mushroom_block_skin_stem", "mushroom_stem"},
+                {"mushroom_brown", "brown_mushroom"},
+                {"mushroom_red", "red_mushroom"},
+                {"piston_top_normal", "piston_top"},
+                {"portal", "nether_portal"},
+                {"pumpkin_stem_connected", "attached_pumpkin_stem"},
+                {"pumpkin_stem_disconnected", "pumpkin_stem"},
+                {"quartz_ore", "nether_quartz_ore"},
+                {"rail_activator_powered", "activator_rail_on"},
+                {"rail_detector_powered", "detector_rail_on"},
+                {"rail_golden_powered", "powered_rail_on"},
+                {"rail_normal_turned", "rail_corner"},
+                {"red_sandstone_carved", "chiseled_red_sandstone"},
+                {"red_sandstone_smooth", "cut_red_sandstone"},
+                {"repeater_off", "repeater"},
+                {"sapling_roofed_oak", "dark_oak_sapling"},
+                {"sponge_wet", "wet_sponge"},
+                {"stone_slab_side", "smooth_stone_slab_side"},
+                {"stone_slab_top", "smooth_stone"},
+                {"trip_wire", "tripwire"},
+                {"trip_wire_source", "tripwire_hook"},
+                {"flower_tulip_orange", "orange_tulip"},
+                {"flower_tulip_pink", "pink_tulip"},
+                {"flower_tulip_red", "red_tulip"},
+                {"flower_tulip_white", "white_tulip"},
+                {"double_plant_fern_bottom", "large_fern_bottom"},
+                {"double_plant_fern_top", "large_fern_top"},
+                {"double_plant_fern_front", "large_fern_front"},
+                {"double_plant_fern_back", "large_fern_back"},
+                {"double_plant_grass_bottom", "tall_grass_bottom"},
+                {"double_plant_grass_top", "tall_grass_top"},
+                {"double_plant_grass_front", "tall_grass_front"},
+                {"double_plant_grass_back", "tall_grass_back"},
+                {"double_plant_paeonia_bottom", "peony_bottom"},
+                {"double_plant_paeonia_top", "peony_top"},
+                {"double_plant_paeonia_front", "peony_front"},
+                {"double_plant_paeonia_back", "peony_back"},
+                {"double_plant_rose_bottom", "rose_bush_bottom"},
+                {"double_plant_rose_top", "rose_bush_top"},
+                {"double_plant_rose_front", "rose_bush_front"},
+                {"double_plant_rose_back", "rose_bush_back"},
+                {"double_plant_sunflower_bottom", "sunflower_bottom"},
+                {"double_plant_sunflower_top", "sunflower_top"},
+                {"double_plant_sunflower_front", "sunflower_front"},
+                {"double_plant_sunflower_back", "sunflower_back"},
+                {"double_plant_syringa_bottom", "lilac_bottom"},
+                {"double_plant_syringa_top", "lilac_top"},
+                {"double_plant_syringa_front", "lilac_front"},
+                {"double_plant_syringa_back", "lilac_back"},
+                {"door_acacia_lower", "acacia_door_bottom"},
+                {"door_acacia_upper", "acacia_door_top"},
+                {"door_birch_lower", "birch_door_bottom"},
+                {"door_birch_upper", "birch_door_top"},
+                {"door_dark_oak_lower", "dark_oak_door_bottom"},
+                {"door_dark_oak_upper", "dark_oak_door_top"},
+                {"door_jungle_lower", "jungle_door_bottom"},
+                {"door_jungle_upper", "jungle_door_top"},
+                {"door_spruce_lower", "spruce_door_bottom"},
+                {"door_spruce_upper", "spruce_door_top"},
+                {"door_big_oak_lower", "dark_oak_door_bottom"},
+                {"door_big_oak_upper", "dark_oak_door_top"},
+                {"carrots_stage_0", "carrots_stage0"},
+                {"carrots_stage_1", "carrots_stage1"},
+                {"carrots_stage_2", "carrots_stage2"},
+                {"carrots_stage_3", "carrots_stage3"},
+                {"cocoa_stage_0", "cocoa_stage0"},
+                {"cocoa_stage_1", "cocoa_stage1"},
+                {"cocoa_stage_2", "cocoa_stage2"},
+                {"nether_wart_stage_0", "nether_wart_stage0"},
+                {"nether_wart_stage_1", "nether_wart_stage1"},
+                {"nether_wart_stage_2", "nether_wart_stage2"},
+                {"potatoes_stage_0", "potatoes_stage0"},
+                {"potatoes_stage_1", "potatoes_stage1"},
+                {"potatoes_stage_2", "potatoes_stage2"},
+                {"potatoes_stage_3", "potatoes_stage3"},
+                {"wheat_stage_0", "wheat_stage0"},
+                {"wheat_stage_1", "wheat_stage1"},
+                {"wheat_stage_2", "wheat_stage2"},
+                {"wheat_stage_3", "wheat_stage3"},
+                {"wheat_stage_4", "wheat_stage4"},
+                {"wheat_stage_5", "wheat_stage5"},
+                {"wheat_stage_6", "wheat_stage6"},
+                {"wheat_stage_7", "wheat_stage7"},
                 {"grass_top", "grass_block_top"},
                 {"grass_side", "grass_block_side"},
                 {"grass_side_carried", "grass_block_side"},
@@ -179,6 +280,7 @@ namespace perlin::javapack {
             }
             for (auto [prefix, suffix] :
                  {std::pair<std::string_view, std::string_view>{"wool_colored_", "_wool"},
+                  {"glass_pane_top_", "_stained_glass_pane_top"},
                   {"glass_", "_stained_glass"},
                   {"hardened_clay_stained_", "_terracotta"},
                   {"concrete_powder_", "_concrete_powder"},
@@ -247,6 +349,10 @@ namespace perlin::javapack {
         }
 
         std::string ModernItemRule(const std::string& name) {
+            if (name.starts_with("spawn_eggs/"))
+                return name.substr(11) + "_spawn_egg";
+            if (name.starts_with("spawn_egg_"))
+                return name.substr(10) + "_spawn_egg";
             if (name.starts_with("wood_"))
                 return "wooden_" + name.substr(5);
             if (name.starts_with("gold_") && name != "gold_ingot" && name != "gold_nugget")
@@ -451,6 +557,11 @@ namespace perlin::javapack {
             const auto dirs = {std::string("textures/") + kind + "s/", std::string("textures/") + kind + "/"};
             const auto& legacy = LegacyBlocks();
             std::vector<std::string> names{name};
+            // Bedrock groups these textures in subdirectories; Java uses flat names.
+            if (block) {
+                for (const char* prefix : {"deepslate/", "candles/", "huge_fungus/", "copper/", "amethyst/"})
+                    if (name.starts_with(prefix)) names.push_back(name.substr(std::string_view(prefix).size()));
+            }
             if (block) {
                 if (const auto it = legacy.find(name); it != legacy.end())
                     names.push_back(it->second);
@@ -487,8 +598,8 @@ namespace perlin::javapack {
 
             if (n3.starts_with("panorama_"))
                 Add(out, "textures/gui/title/background/" + n3 + ".png");
-            else
-                Hud(n3, out);
+            else if (!Hud(n3, out) && n3.ends_with("_effect"))
+                Add(out, "textures/mob_effect/" + n3.substr(0,n3.size()-7) + ".png");
         } else if (path == "font/default8" || path == "textures/font/default8") {
             Add(out, "textures/font/ascii.png");
         } else if (const std::string n4 = after("textures/models/armor/"); !n4.empty()) {
@@ -498,6 +609,8 @@ namespace perlin::javapack {
                 if (material == "cloth")
                     material = "leather";
                 Add(out, "textures/models/armor/" + material + "_layer_" + n4.back() + ".png");
+                Add(out, std::string("textures/entity/equipment/") +
+                    (n4.back() == '1' ? "humanoid/" : "humanoid_leggings/") + material + ".png");
             }
         } else if (path == "textures/gui/icons" || path == "textures/gui/widgets") {
             Add(out, path + ".png");

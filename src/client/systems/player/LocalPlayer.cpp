@@ -729,7 +729,7 @@ namespace perlin {
         if (rideLock && sneakKey && !sneakHeld && !(session.InputLocks() & 256u))
             session.SendLeaveVehicle();
         const bool sprintHeldKey = input.IsDown(Action::Sprint);
-        const bool sprintKey = sprintToggle ? sprintLatch : sprintHeldKey;
+        const bool sprintKey = sprintToggle ? (sprintLatch || input.InjectedDown(Action::Sprint)) : sprintHeldKey;
 
         const bool wasSprinting = sprinting;
 

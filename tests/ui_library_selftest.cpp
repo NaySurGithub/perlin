@@ -50,6 +50,20 @@ int main() {
                     tree->type == "panel" && tree->children.size() == 1 && nested &&
                     nested->count("root_panel") && library.Has("late") && library.DefinedBefore("hud", 1) &&
                     report.missingControls.empty();
+    fs::create_directories(dir / "defaults");
+    std::ofstream(dir / "base/title.json") << R"({"namespace":"hud","hud_title_text":{"type":"panel","marker":"native"}})";
+    std::ofstream(dir / "defaults/_perlin_java.json") << R"({"namespace":"hud","hud_title_text":{"marker":"java"}})";
+    UiLibrary packHud;
+    packHud.SetRoots({(dir / "pack").string(), (dir / "defaults").string(), (dir / "base").string()});
+    if (!packHud.Scan()) std::abort();
+    packHud.PreservePackHud(true);
+    const auto* native = packHud.Find("hud", "hud_title_text");
+    if (!native || native->json->Find("marker")->StringOr("") != "native") std::abort();
+    UiLibrary javaHud;
+    javaHud.SetRoots({(dir / "defaults").string(), (dir / "base").string()});
+    if (!javaHud.Scan()) std::abort();
+    const auto* java = javaHud.Find("hud", "hud_title_text");
+    if (!java || java->json->Find("marker")->StringOr("") != "java") std::abort();
     std::ofstream(dir / "pack/factory.json") << R"({"namespace":"factory","screen":{"type":"panel","$local":"scoped","factory":{"name":"rows","control_ids":{"a":"cell@factory.cell","b":"cell@factory.cell","unused":"factory.unused"}}},"cell":{"type":"label","text":"$local"},"unused":{"type":"panel","controls":[{"missing@factory.missing":{}}]}})";
     UiLibrary lib2; lib2.SetRoots({(dir / "pack").string()}); lib2.Scan();
     BuildReport lazyReport;

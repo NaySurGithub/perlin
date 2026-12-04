@@ -93,9 +93,9 @@ namespace perlin {
             } else if (c.op == "mouse") {
                 input.OnMouseMove(c.x, c.y);
                 if (c.down)
-                    input.OnMouseDown(c.button);
+                    input.OnMouseDown(c.button, false);
                 else
-                    input.OnMouseUp(c.button);
+                    input.OnMouseUp(c.button, false);
             } else if (c.op == "command" || c.op == "chat") {
                 if (!ctx.sessionReady || !session || session->GetState() != BedrockSession::State::InGame)
                     state.commandError = "Not connected";

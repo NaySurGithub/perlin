@@ -103,6 +103,8 @@ with tempfile.TemporaryDirectory(prefix='perlin-leveldb-contract-') as temp:
                     'set_target_properties(other_dependency PROPERTIES LINKER_LANGUAGE CXX)\n')
         (dep / 'CMakeLists.txt').write_text(dep_code)
         (dep / 'dummy.cpp').write_text('int dummy() { return 0; }\n')
+        (dep / 'include/perlite').mkdir(parents=True)
+        (dep / 'include/perlite/perlite.h').write_text('#define PERLITE_NATIVE_GAMEPLAY_AND_HOST_PLUGINS 1\n')
         # Stop before generation after exercising the actual target commands and
         # verifying properties; no compiler is needed for configure-only assertions.
         code = ('cmake_minimum_required(VERSION 3.28)\nproject(leveldb_contract LANGUAGES NONE)\n'

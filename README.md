@@ -119,3 +119,12 @@ See [native frame generation integration and validation](docs/native-frame-gener
 ### Player geometry and UI compatibility
 
 Actor runtime-ID reuse, skin cache identities, custom skeleton selection, legacy geometry inheritance, nametag rendering and server-pack UI cache invalidation have been revised. The renderer preserves intentionally layered custom skins and avoids forcing classic Java poses onto unrelated skeletons. These changes require in-game validation with actual affected player skins. No server resource packs are bundled.
+
+### Pack, input and HUD compatibility
+
+- ZIP and MCPACK resources use a shared native/Java root discovery policy, including hybrid Java UI subtrees. Native files take priority over Java translations in the same pack; higher-priority packs take priority across alternative texture paths.
+- During captured gameplay the existing `MouseButton` event is dispatched for physical input without cursor capture by a mod; cancellation requires the control permission, releases always clear held input, and injected sprint holds work in toggle sprint mode. This is a host behavior change, not a new API revision.
+- Automatic multiplayer transport selection prefers NetherNet with a RakNet fallback. Explicit selections remain available. Old unversioned NetherNet preferences migrate to Auto once.
+- Pack HUDs retain native title templates and actionbars; HUD glyphs follow resource stack priority, horizontal stacks measure their cross axis correctly, and screen effect animations are independent of pack HUD nodes.
+
+Focused local verification: archive/folder pixel comparison of both supplied packs using a minizip/libpng compatibility harness; input edges with a local queue compatibility harness; UI layout and library tests; screen animation math and title timeline tests; Xbox CMake dependency fixtures. Full native client builds and live server screenshots are not yet verified.

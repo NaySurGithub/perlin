@@ -170,10 +170,8 @@ namespace perlin::ui {
     namespace {
         void DecodeGlyphPages(const std::string& vanillaRoot, const std::vector<std::string>& server,
                               std::vector<std::pair<unsigned, Texture>>& out) {
-            std::vector<std::string> dirs{vanillaRoot};
-            for (size_t i = server.size(); i-- > 0;)
-                dirs.push_back(server[i]);
-            for (const std::string& dir : dirs) {
+            // Later glyph pages replace earlier pages, matching the texture stack.
+            const auto readDir = [&](const std::string& dir) {
                 std::error_code ec;
                 for (const auto& entry : fs::directory_iterator(fs::path(dir) / "font", ec)) {
                     const std::string name = entry.path().filename().string();
@@ -186,7 +184,19 @@ namespace perlin::ui {
                         continue;
                     out.emplace_back(page, std::move(t));
                 }
+            };
+            readDir(vanillaRoot);
+            auto& pack = TexturePack::Instance();
+            for (const auto& path : pack.ListFiles("font", ".png")) {
+                const auto name = fs::path(path).filename().string();
+                unsigned page = 0;
+                if (name.size() != 12 || !name.starts_with("glyph_") ||
+                    name.substr(8) != ".png" || std::sscanf(name.c_str() + 6, "%2x", &page) != 1)
+                    continue;
+                Texture t;
+                if (pack.Load(path, t)) out.emplace_back(page, std::move(t));
             }
+            for (const auto& dir : server) readDir(dir);
         }
     }
 
@@ -215,6 +225,8 @@ namespace perlin::ui {
             Log("ui", "no ui folder found under {}/ui (waiting for the Bedrock samples)", vanilla);
             return ready;
         }
+        library.PreservePackHud(library.RootCount() > 3 &&
+                                library.DefinedBefore("hud", library.RootCount() - 3));
         const auto collectRules = [&](const auto& self, const Node& node) -> void {
             auto rules = ChatVisibilityRules(node.bindings);
             ready->rules.insert(ready->rules.end(), rules.begin(), rules.end());
@@ -269,6 +281,7 @@ namespace perlin::ui {
         lastSignature = 0;
         animCache.clear();
         animHost.recs.clear();
+        animHost.bindingRecs.clear();
         animHost.destroyed.clear();
         rebuilds++;
         Log("ui", "hud built: {} controls from {} files", ready->nodes, library->FileCount());
@@ -347,8 +360,8 @@ namespace perlin::ui {
 
         if (serverPacksChangedAt >= 0.0 && now - serverPacksChangedAt > 0.3 && !ServerPacks::Instance().Mounting()) {
             serverPacksChangedAt = -1.0;
-            if (!builtPackDirsKnown || ServerPacks::Instance().Directories() != builtPackDirs)
-                reloadRequested = true;
+            // A new generation can replace files in an existing extraction directory.
+            reloadRequested = true;
         }
         if (probeLaunched && changeProbe.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             reloadRequested = changeProbe.get() || reloadRequested;
@@ -394,6 +407,7 @@ namespace perlin::ui {
 
         auto evaluated = EvaluateTree(*tree, *data, services, guiW, guiH);
         lastDoc = emitter.Emit(*evaluated, guiW, guiH);
+        AppendScreenAnimation(state, lastDoc);
         backend.Resize(static_cast<int>(guiW), static_cast<int>(guiH), scale);
         std::string error;
         if (!backend.SetDocument(lastDoc, error)) {

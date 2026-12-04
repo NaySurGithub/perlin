@@ -334,6 +334,9 @@ namespace perlin::ui {
                 FactoryItem f{"hud_actionbar_text", {}};
                 f.vars["$actionbar_text"] = json::Value(s.actionBar);
                 f.vars["$actionbar_text_background_alpha"] = json::Value(kTextBackgroundOpacity);
+                f.collection = "hud_actionbar_instance";
+                f.identity = "actionbar:" + std::to_string(s.actionBarSerial);
+                f.age = s.actionBarAge;
                 items.push_back(std::move(f));
             }
         } else if (name == "hud_title_text_factory" || name == "hud_transition_image_factory") {
@@ -372,6 +375,9 @@ namespace perlin::ui {
         };
         mix(i18n::Lang::Get().Version());
         mix(s.paperDoll);
+        mix(s.hardcore);
+        mix(static_cast<uint64_t>(s.screenAnimation + 1));
+        if (s.screenAnimation >= 0) mixf(s.screenAnimationT);
         mix(s.bossBars.size());
         for (const auto& bar : s.bossBars) {
             mixs(bar.title);
@@ -423,6 +429,7 @@ namespace perlin::ui {
         mix(s.itemNameSerial);
         mixs(s.actionBar);
         mixq(s.actionBarAlpha);
+        mix(s.actionBarSerial);
         mixs(s.title);
         mixs(s.subtitle);
         mix(s.titleSerial);

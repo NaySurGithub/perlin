@@ -96,7 +96,7 @@ namespace perlin {
             std::string cape;
             bool slimArms = false;
             bool onlineLogin = false;
-            std::string transport = "nethernet";
+            std::string transport = "auto";
             HandSettings hand;
             int guiScale = 0;
             SoundSettings sound;
@@ -164,6 +164,7 @@ namespace perlin {
             ChatSettings chat;
             float paperDollScale = 1.0f;
             float glintSpeed = 1.0f, glintStrength = 1.0f;
+            int transportPolicyVersion = 0;
         };
     }
 
@@ -316,8 +317,10 @@ namespace perlin {
         o.cape = stored.cape;
         o.slimArms = stored.slimArms;
         o.onlineLogin = stored.onlineLogin;
-        o.transport =
-            stored.transport == "raknet" || stored.transport == "auto" ? stored.transport : "nethernet";
+        // Older releases silently defaulted to NetherNet-only. Migrate those
+        // saves to auto once; strict choices made in this release remain strict.
+        o.transport = stored.transport == "raknet" ? "raknet" :
+            (stored.transport == "nethernet" && stored.transportPolicyVersion >= 1 ? "nethernet" : "auto");
         o.resourcePackDir = stored.resourcePackDir;
         o.bedrockSamplesDir = stored.bedrockSamplesDir;
         o.fancyGraphics = stored.graphics != "fast";
@@ -599,6 +602,7 @@ namespace perlin {
         stored.paperDollScale = paperDollScale;
         stored.glintSpeed = glintSpeed;
         stored.glintStrength = glintStrength;
+        stored.transportPolicyVersion = 1;
 
         std::string out;
         if (glz::write<glz::opts{.prettify = true}>(stored, out))

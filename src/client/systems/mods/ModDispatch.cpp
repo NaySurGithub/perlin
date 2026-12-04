@@ -270,7 +270,9 @@ namespace perlin::mods {
                 Call(*mod, event, merged, budgetMs, c);
                 continue;
             }
-            if (Call(*mod, event, payload, budgetMs, c) && c)
+            if (Call(*mod, event, payload, budgetMs, c) && c &&
+                (event != abi::Event::MouseButton ||
+                 (mod->permissions & static_cast<uint32_t>(abi::Permission::Control))))
                 cancelled = true;
         }
         return cancelled;

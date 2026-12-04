@@ -1166,6 +1166,7 @@ namespace perlin::entity {
         // attachment transforms. Stock skeletons are not a valid bind pose for
         // arbitrary player geometry.
         const attachable::Geometry* playerGeometry = nullptr;
+        const attachable::GeometryLibrary* playerGeometryLibrary = nullptr;
         if (e.isPlayer && e.skin) {
             const SkinData& s = *e.skin;
             skinOwners[s.serial] = e.skin;
@@ -1176,7 +1177,8 @@ namespace perlin::entity {
                     library = std::make_unique<attachable::GeometryLibrary>();
                     library->Load(s.geometryJson);
                 }
-                playerGeometry = library->Find(name);
+                playerGeometryLibrary = library.get();
+                playerGeometry = playerGeometryLibrary->Find(name);
             }
             if (!playerGeometry && !name.empty()) playerGeometry = assets.geometries.Find(name);
             if (s.legacyUpgraded && playerGeometry && playerGeometry->textureHeight == 32) playerGeometry = nullptr;
@@ -1649,8 +1651,8 @@ namespace perlin::entity {
                 if (!found)
                     continue;
                 const attachable::Geometry* geometry = assets.geometries.Find(geometryId);
-                if (!geometry && library)
-                    geometry = library->Find(geometryId);
+                if (!geometry && playerGeometryLibrary)
+                    geometry = playerGeometryLibrary->Find(geometryId);
                 if (!geometry) {
                     if (!warned["armor:" + geometryId]) {
                         warned["armor:" + geometryId] = true;

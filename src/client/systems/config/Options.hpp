@@ -97,7 +97,7 @@ namespace perlin {
         std::string skin;
         std::string cape;
         bool slimArms = false;
-        std::string transport = "nethernet";
+        std::string transport = "auto";
         bool onlineLogin = false;
         std::string resourcePackDir;
         std::string bedrockSamplesDir;

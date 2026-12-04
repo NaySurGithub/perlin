@@ -6,6 +6,7 @@
 #include <array>
 #include <bitset>
 #include <chrono>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -25,7 +26,9 @@ namespace perlin {
     public:
         InputManager(Input& input, Options& options) : input(input), options(options) {}
 
-        void Poll();
+        using MouseButtonFilter = std::function<bool(int, bool, float, float)>;
+        void Poll(const MouseButtonFilter& mouseFilter = {});
+        bool InjectedDown(Action action) const;
 
         bool IsDown(Action action) const;
         bool IsDownUnfrozen(Action action) const;

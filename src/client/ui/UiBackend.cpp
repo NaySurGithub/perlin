@@ -198,6 +198,10 @@ namespace perlin::ui {
                             fromPack = PackSpriteFor(name + ".png", base.width, base.height, t);
                     }
                 }
+                if (!fromPack && stem.starts_with("effect_") && stem.ends_with(".png")) {
+                    const auto effect = stem.substr(7, stem.size()-11);
+                    fromPack = UiAssets::Instance().PackImage("textures/ui/" + effect + "_effect", t);
+                }
                 if (!fromPack && (!resources::Read(source.substr(6), bytes) ||
                                   !LoadTextureMemory(reinterpret_cast<const unsigned char*>(bytes.data()),
                                                      bytes.size(), t)))

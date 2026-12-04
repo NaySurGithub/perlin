@@ -1,4 +1,5 @@
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
+#include "client/systems/model/EffectData.hpp"
 
 namespace perlin {
     using namespace proto;
@@ -85,8 +86,11 @@ namespace perlin {
         });
 
         On<OnScreenTextureAnimationPacket>([this](const OnScreenTextureAnimationPacket& p) {
+            ui::EffectInfo info;
+            if (p.animationType > 0x7fffffffu || !ui::GetEffectInfo(static_cast<int>(p.animationType), info)) return;
             std::lock_guard<std::mutex> lk(worldMutex);
-            screenAnimation = {static_cast<int>(p.animationType), std::chrono::steady_clock::now()};
+            if (screenAnimation.effect != kTotemScreenAnimation)
+                screenAnimation = {static_cast<int>(p.animationType), std::chrono::steady_clock::now()};
         });
 
         On<ShowCreditsPacket>([this](const ShowCreditsPacket& p) {

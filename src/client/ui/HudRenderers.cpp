@@ -1,4 +1,5 @@
 #include "client/ui/Scrollbar.hpp"
+#include "client/ui/ScreenAnimation.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/ui/UiExpr.hpp"
 #include "client/systems/model/EffectData.hpp"
@@ -168,33 +169,6 @@ namespace perlin::ui {
             const float right = n.ax + 1;
             for (int i = 0; i < full + partial; i++)
                 Tex(w, n, right - i * 8 - 9, n.ay, 9, i < full ? "bubble" : "bubble_pop");
-        }
-
-        void ScreenAnimation(const HudState& s, const LNode& n, SceneWriter& w) {
-            if (s.screenAnimation < 0)
-                return;
-            const float f = std::clamp(s.screenAnimationT, 0.0f, 1.0f);
-            const float f2 = f * f, f3 = f2 * f;
-            const float rise = 10.25f * f3 * f2 - 24.95f * f2 * f2 + 25.5f * f3 - 13.8f * f2 + 4.0f * f;
-            const float size = s.guiH * (0.12f + 0.55f * std::sin(rise * 3.14159265f));
-            const float x = s.guiW * 0.5f - size * 0.5f;
-            const float y = s.guiH * (0.5f + 0.6f * (1.0f - rise)) - size * 0.5f;
-            const float alpha = f > 0.8f ? (1.0f - f) / 0.2f : 1.0f;
-            if (s.screenAnimation == 1000) {
-                w.Item(x, y, size, size, n.layer + 2, "minecraft:totem_of_undying;0", alpha);
-                return;
-            }
-            EffectInfo info;
-            if (!GetEffectInfo(s.screenAnimation, info))
-                return;
-            ImageStyle st;
-            st.alpha = alpha;
-            w.Image(x, y, size, size, n.layer + 2, std::string("mcres:effect_") + info.texture + ".png", st);
-        }
-
-        void Fire(const HudState& s, const LNode& n, SceneWriter& w) {
-
-            ScreenAnimation(s, n, w);
         }
 
         void Offhand(const HudState& s, float slotX, float slotY, float slotW, float slotH, int layer, float alpha,
@@ -729,6 +703,24 @@ namespace perlin::ui {
         return BrightnessNinety(hash & 0xFFFFFFu);
     }
 
+    void AppendScreenAnimation(const HudState& s, SceneDoc& doc) {
+        if (s.screenAnimation < 0) return;
+        const auto pose = SampleScreenAnimation(s.screenAnimationT, s.guiW, s.guiH);
+        if (pose.alpha <= 0.0f) return;
+        SceneWriter w;
+        constexpr int layer = 100;
+        if (s.screenAnimation == 1000) {
+            w.Item(pose.x, pose.y, pose.w, pose.h, layer, "minecraft:totem_of_undying;0", pose.alpha);
+        } else {
+            EffectInfo info;
+            if (!GetEffectInfo(s.screenAnimation, info)) return;
+            ImageStyle style;
+            style.alpha = pose.alpha;
+            w.Image(pose.x, pose.y, pose.w, pose.h, layer, std::string("mcres:effect_") + info.texture + ".png", style);
+        }
+        for (auto& node : w.Nodes()) doc.scene.nodes.push_back(std::move(node));
+    }
+
     void RegisterHudRenderers(SceneEmitter& emitter, const HudState& state, const UiServices&) {
         const HudState* s = &state;
 
@@ -764,7 +756,7 @@ namespace perlin::ui {
         Reg("debug_renderer", [s](const LNode& n, SceneWriter& w) { Debug(*s, n, w); });
         Reg("chat_renderer", [s](const LNode& n, SceneWriter& w) { Chat(*s, n, w); });
         Reg("subtitle_renderer", [s](const LNode& n, SceneWriter& w) { Subtitles(*s, n, w); });
-        Reg("fire_renderer", [s](const LNode& n, SceneWriter& w) { Fire(*s, n, w); });
+        emitter.Register("fire_renderer", [](const LNode&, SceneWriter&) {});
         Reg("progress_bar_renderer", [s](const LNode& n, SceneWriter& w) { ProgressBar(*s, n, w); });
         Reg("locator_bar", [s](const LNode& n, SceneWriter& w) { LocatorBar(*s, n, w); });
         Reg("mob_effects_renderer", [s](const LNode& n, SceneWriter& w) { MobEffects(*s, n, w); });

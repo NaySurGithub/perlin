@@ -193,9 +193,7 @@ namespace perlin::ui {
             for (const auto& name : candidates)
                 if (LoadTexture(*it + "/" + name, out)) return true;
         auto& pack = TexturePack::Instance();
-        if (pack.Active())
-            for (const auto& name : candidates)
-                if (pack.Load(name, out)) return true;
+        if (pack.Active() && pack.LoadCandidates(candidates, out)) return true;
         if (includeVanilla && !root.empty())
             for (const auto& name : candidates)
                 if (LoadTexture(root + "/" + name, out)) return true;

@@ -344,6 +344,10 @@ namespace perlin::ui {
                 if (member.first == "namespace" || !member.second.IsObject())
                     continue;
                 const std::string name = SplitName(member.first);
+                // Native server factories may inherit the vanilla title definition.
+                // Do not replace that template with the Java title on custom HUDs.
+                if (preservePackHud && nsName == "hud" && file.rel == "_perlin_java.json" &&
+                    name == "hud_title_text") continue;
 
                 if (name.contains('/')) {
                     const size_t slash = name.find('/');

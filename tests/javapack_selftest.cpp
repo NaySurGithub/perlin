@@ -1,4 +1,5 @@
 #include "client/systems/resources/JavaPack.hpp"
+#include "client/systems/resources/PackRoots.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/systems/resources/TexturePack.hpp"
 
@@ -170,6 +171,46 @@ int main() {
         Texture t;
         CHECK(pack.Load("textures/ui/hotbar_3.png", t) && t.width == 40 && t.height == 44 &&
               Pixel(t, 20, 20, 7, 8, 9));
+    }
+
+    {
+        const auto roots = packroots::Discover({"manifest.json", "textures/blocks/stone.png",
+            "assets/minecraft/textures/block/oak_planks.png", "assets/uidx/textures/gui/container/generic_54.png",
+            "../textures/blocks/stone.png"});
+        CHECK(roots.size() == 3);
+        CHECK(roots[0].prefix.empty() && !roots[0].java);
+        CHECK(roots[1].prefix == "assets/minecraft/" && roots[1].java);
+        CHECK(roots[2].prefix == "assets/uidx/" && roots[2].java);
+        const std::string hybrid[][2] = {
+            {"manifest.json", "{}"}, {"textures/blocks/Stone.PNG", stone.png()},
+            {"assets/minecraft/textures/block/anvil_top.png", oak.png()},
+            {"assets/minecraft/textures/block/stone.png", oak.png()},
+            {"assets/uidx/textures/gui/container/generic_54.png", widgets.png()}};
+        mz_zip_archive zip{};
+        CHECK(mz_zip_writer_init_file(&zip, (tmp / "packs/#hybrid.mcpack").string().c_str(), 0));
+        for (const auto& f : hybrid) {
+            WriteFile(tmp / "packs/HybridFolder" / f[0], f[1]);
+            CHECK(mz_zip_writer_add_mem(&zip, f[0].c_str(), f[1].data(), f[1].size(), MZ_DEFAULT_LEVEL));
+        }
+        CHECK(mz_zip_writer_finalize_archive(&zip));
+        CHECK(mz_zip_writer_end(&zip));
+        for (const char* name : {"#hybrid.mcpack", "HybridFolder"}) {
+            std::string error;
+            CHECK(pack.Open((tmp / "packs").string(), name, error));
+            CHECK(pack.LayerCount() == 3);
+            Texture t;
+            CHECK(pack.Load("textures/blocks/stone.png", t) && t.width == 32);
+            CHECK(pack.Load("textures/blocks/anvil_top_damaged_0.png", t) && Pixel(t, 3, 3, 150, 100, 50));
+            CHECK(pack.Load("textures/gui/container/generic_54.png", t) && t.width == 256);
+            CHECK(pack.Has("textures/blocks/anvil_top_damaged_0.png"));
+        }
+        // An exact PNG in the high priority pack beats a lower-priority
+        // matching path/extension, even when the caller prefers that extension.
+        WriteFile(tmp / "packs/Low/textures/blocks/stone.tga", oak.png());
+        std::string error;
+        CHECK(pack.OpenStack((tmp / "packs").string(), {"#hybrid.mcpack", "Low"}, error));
+        Texture t;
+        CHECK(pack.LoadCandidates({"textures/blocks/stone.tga", "textures/blocks/stone.png"}, t) && t.width == 32);
     }
 
     fs::remove_all(tmp);

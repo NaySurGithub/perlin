@@ -183,6 +183,10 @@ namespace perlin {
             locatorWaypoints.clear();
             trackedPlayerLocations.clear();
         }
+        {
+            std::lock_guard lock(worldMutex);
+            screenAnimation = {};
+        }
         std::lock_guard lock(statusMutex);
         ++itemStateRevision;
         itemSlotRevisions.fill(0);

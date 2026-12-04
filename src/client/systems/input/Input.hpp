@@ -12,6 +12,7 @@ namespace perlin {
         Type type;
         int key;
         float x, y;
+        bool physicalMouse = false;
     };
 
     inline void AtomicAdd(std::atomic<float>& target, float value) {
@@ -24,8 +25,8 @@ namespace perlin {
         void OnKeyDown(int key);
         void OnKeyUp(int key);
         void OnMouseMove(float x, float y);
-        void OnMouseDown(int button);
-        void OnMouseUp(int button);
+        void OnMouseDown(int button, bool physical = true);
+        void OnMouseUp(int button, bool physical = true);
         void OnMouseDelta(float dx, float dy) {
             AtomicAdd(lookX, dx);
             AtomicAdd(lookY, dy);
