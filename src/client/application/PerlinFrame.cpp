@@ -13,6 +13,10 @@
 #include <functional>
 #include <ctime>
 #include <vector>
+#ifdef PERLIN_UWP
+#include <windows.h>
+#include <roapi.h>
+#endif
 
 namespace perlin {
     Perlin::Perlin(LaunchArgs args) : args(std::move(args)) {}
@@ -37,6 +41,18 @@ namespace perlin {
 
     void Perlin::RenderThreadMain() {
         NameThisThread("perlin-render");
+#ifdef PERLIN_UWP
+        // std::thread does not initialize the Windows Runtime apartment.
+        const HRESULT apartment = RoInitialize(RO_INIT_MULTITHREADED);
+        if (FAILED(apartment)) {
+            Log("uwp", "render thread apartment failed (HRESULT {})", static_cast<uint32_t>(apartment));
+            platform->exitCode = 1;
+            platform->isRunning = false;
+            return;
+        }
+        struct Apartment { ~Apartment() { RoUninitialize(); } } apartmentScope;
+        Log("uwp", "render thread apartment ready");
+#endif
 #ifndef __EMSCRIPTEN__
         performance::CriticalThreadScope performanceScope;
 #endif
@@ -47,6 +63,9 @@ namespace perlin {
             return;
         }
         InitRenderThread();
+#ifdef PERLIN_UWP
+        Log("uwp", "render services initialized; entering frame loop");
+#endif
 #ifdef __EMSCRIPTEN__
         RunWebMainLoop([this] { return renderRunning && platform->isRunning ? (FrameStep(), true) : false; },
                        [this] { TearDownRenderThread(); });
@@ -159,6 +178,10 @@ namespace perlin {
     }
 
     void Perlin::FrameStep() {
+#ifdef PERLIN_UWP
+        const bool startupTrace = loop->frameCounter == 0;
+        if (startupTrace) Log("uwp", "first game frame: begin");
+#endif
 #ifndef __EMSCRIPTEN__
         performance::SyncCriticalThread();
 #endif
@@ -224,7 +247,13 @@ namespace perlin {
 
         UpdateCameraEffects();
         view.SampleEyeEnvironment(f);
+#ifdef PERLIN_UWP
+        if (startupTrace) Log("uwp", "first game frame: audio update");
+#endif
         audioDirector.Update(f.live, detail::SecondsSince(loop->startedAt, f.frameStart), f.dt);
+#ifdef PERLIN_UWP
+        if (startupTrace) Log("uwp", "first game frame: view preparation");
+#endif
         frameParams.PrepareView(f);
         // Never synthesize loading screens, inventories, menus, or unfocused windows.
         const bool frameGenSafe = (f.live || loop->previewLevel) && FrameGenScreenSafe();
@@ -238,13 +267,25 @@ namespace perlin {
             // geometry or GPU cache handles from the previous snapshot.
             entityRenderer.PrepareAssets();
         }
+#ifdef PERLIN_UWP
+        if (startupTrace) Log("uwp", "first game frame: scene rendering");
+#endif
         levelPass.RenderLevel(f);
         levelPass.HandleLiveScreenshot(f);
         entityPass.RenderEntities(f);
         levelPass.RenderHand(f);
+#ifdef PERLIN_UWP
+        if (startupTrace) Log("uwp", "first game frame: HUD initialization");
+#endif
         UpdateHudAndScreens(f);
         UpdateTouch(f);
+#ifdef PERLIN_UWP
+        if (startupTrace) Log("uwp", "first game frame: submit and present");
+#endif
         EndFrame(f);
+#ifdef PERLIN_UWP
+        if (startupTrace) Log("uwp", "first game frame: end returned");
+#endif
         replayStudio.PublishAutomation();
         if (benchmark && benchmark->Current().Current() == bench::Phase::Recording && levelRenderer) {
             benchmarkTelemetry.Observe(f.width, f.height, f.params.renderScale, levelRenderer->EffectiveDistance(),

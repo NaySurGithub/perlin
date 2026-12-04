@@ -8,6 +8,9 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#ifdef PERLIN_UWP
+#include <thread>
+#endif
 #include <vector>
 
 struct SDL_AudioStream;
@@ -87,7 +90,13 @@ namespace perlin::audio {
 
         bool Open(int sampleRate = 48000);
         void Close();
-        bool DeviceOpen() const { return stream != nullptr; }
+        bool DeviceOpen() const {
+#ifdef PERLIN_UWP
+            return nativePlaying.load();
+#else
+            return stream != nullptr;
+#endif
+        }
         int SampleRate() const { return rate; }
 
         void SetVolumes(const Volumes& volumes);
@@ -136,7 +145,13 @@ namespace perlin::audio {
         Volumes volumes, modVolumes;
         glm::dvec3 listener{0.0};
         float listenerYaw = 0;
+#ifdef PERLIN_UWP
+        void RunNativePlayback(std::stop_token stop);
+        std::jthread nativePlayback;
+        std::atomic<bool> nativePlaying{false};
+#else
         SDL_AudioStream* stream = nullptr;
+#endif
         int rate = 48000;
         uint64_t nextId = 1;
         bool initialisedSubsystem = false;

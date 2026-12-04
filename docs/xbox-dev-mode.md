@@ -5,8 +5,9 @@
 The `xbox` job in the Build GitHub Actions workflow attempts to build the actual Perlin game
 as a native x64 WindowsStore AppContainer executable and package it as a signed
 AppX. The old standalone probe is removed. This is an initial full-game port
-implementation, not a verified playable release: it has not been compiled on
-Windows or tested on an Xbox. No Store submission, licensed GDK, desktop bridge,
+implementation, not a verified playable release. A Windows UWP package has
+started and initialized D3D12 on Intel UHD Graphics, but a user reported a stuck
+Windows splash. Xbox hardware and the startup fix remain unverified. No Store submission, licensed GDK, desktop bridge,
 or full-trust process is used. All existing desktop targets keep their own SDL
 and renderer configuration.
 
@@ -96,3 +97,37 @@ References:
 - https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/system-resource-allocation
 - https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgifactory2-createswapchainforcorewindow
 - https://learn.microsoft.com/en-us/windows/msix/package/sign-app-package-using-signtool
+
+## Windows startup troubleshooting
+
+If installing both the game and the included VCLibs framework returns
+`0x80073D02`, other installed apps may be using that framework. When a
+compatible VCLibs framework is already installed, install only the game:
+
+```powershell
+Add-AppxPackage -Path ".\Perlin-xbox-x64.appx"
+```
+
+For a new package signed by a different development certificate, trust only the
+certificate from your own build. Use a higher package version for updates; do
+not uninstall the existing app unless you have backed up LocalState.
+
+UWP playback now uses the OS XAudio2 interface on a worker thread, rather than
+calling the SDL WinRT WASAPI activation code synchronously on the render thread.
+Microphone capture is unchanged and still needs independent UWP testing.
+The renderer initializes its WinRT apartment and attempts an early clear-frame
+presentation before audio and HUD work. The Windows splash should give way to
+a clear frame while the real menu initializes. If it does not, collect the
+complete log from:
+
+```powershell
+$p = Get-AppxPackage -Name Perlin.Xbox
+Get-Content "$env:LOCALAPPDATA\Packages\$($p.PackageFamilyName)\LocalState\perlin.log" -Tail 100
+```
+
+The `[uwp]` entries identify window creation, render apartment, startup image
+acquisition, Present return, game frame, HUD, and actual game swapchain
+presentation. A returned Present call is not itself proof that the compositor
+has displayed the image. The `[audio]` entries report native playback startup
+or failure. These changes address the suspected first-frame audio deadlock;
+Windows and Xbox runtime validation is still required.

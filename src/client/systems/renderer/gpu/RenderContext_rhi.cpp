@@ -183,6 +183,28 @@ namespace perlin {
         meshes.Init(gpu);
         if (!CreateStaticResources())
             return false;
+#ifdef PERLIN_UWP
+        // Submit an actual CoreWindow back buffer before starting any of the
+        // optional first-frame services. The OS splash is not our game UI.
+        if (!offscreen) {
+            Log("uwp", "startup presentation: extent={}x{} minimized={}", width, height, surface->WindowMinimized());
+            gpu.BeginFrame();
+            conduit::swapchain::image image{};
+            if (!surface->WindowMinimized() && gpu.AcquireImage(image)) {
+                Log("uwp", "startup presentation: image acquired");
+                if (auto* list = gpu.Dev().acquire_command_list(conduit::queue_type::graphics)) {
+                    PresentClearImage(*list, image);
+                    Log("uwp", "startup presentation: Present returned");
+                } else {
+                    gpu.InvalidateSurface();
+                    Log("uwp", "startup presentation: no graphics command list");
+                }
+            } else {
+                Log("uwp", "startup presentation: no image; normal loop will retry");
+            }
+            gpu.EndFrame();
+        }
+#endif
         return true;
     }
 
@@ -1936,7 +1958,17 @@ namespace perlin {
                        gpuCullFrame ? terrain.GetStats().hizDispatches : 0u,
                        gpuCullFrame && terrain.NearFirst(), parallelDrawPasses, parallelDrawCommands};
         gpuCullFrame = fixedCullFrame = false;
+#ifdef PERLIN_UWP
+        static bool firstGamePresent = true;
+        if (firstGamePresent) Log("uwp", "first game swapchain Present entered");
+#endif
         gpu.PresentImage();
+#ifdef PERLIN_UWP
+        if (firstGamePresent) {
+            Log("uwp", "first game swapchain Present returned");
+            firstGamePresent = false;
+        }
+#endif
         modGpu->EndFrame();
     }
 

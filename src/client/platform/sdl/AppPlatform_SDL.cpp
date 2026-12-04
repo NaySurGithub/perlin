@@ -855,6 +855,14 @@ bool AppPlatform_SDL::Initialize() {
     framebufferWidth = w > 0 ? w : 1280;
     framebufferHeight = h > 0 ? h : 720;
 
+#ifdef PERLIN_UWP
+    if (!args.hidden && !SDL_ShowWindow(window))
+        perlin::Log("uwp", "SDL_ShowWindow failed: {}", SDL_GetError());
+    SDL_PumpEvents();
+    perlin::Log("uwp", "window ready: {}x{} flags={} native={}",
+                framebufferWidth.load(), framebufferHeight.load(),
+                static_cast<uint64_t>(SDL_GetWindowFlags(window)), native.window);
+#endif
     game = createApplication(args);
     if (!game->Initialize(this))
         return false;

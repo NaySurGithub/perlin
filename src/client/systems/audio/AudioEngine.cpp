@@ -2,11 +2,19 @@
 #include <array>
 
 #include <SDL3/SDL.h>
+#ifdef PERLIN_UWP
+#include <windows.h>
+#include <roapi.h>
+#include <xaudio2.h>
+#include <mmreg.h>
+#include "client/systems/audio/PlaybackRing.hpp"
+#endif
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <iostream>
+#include <exception>
 #include "util/Log.hpp"
 
 namespace perlin::audio {
@@ -63,7 +71,23 @@ namespace perlin::audio {
 
     bool AudioEngine::Open(int sampleRate) {
         Close();
+        if (sampleRate < 8000 || sampleRate > 192000) return false;
         rate = sampleRate;
+#ifdef PERLIN_UWP
+        // Do not initialize SDL's WinRT WASAPI backend on the rendering thread.
+        // Endpoint activation can block indefinitely on this SDL fork. XAudio2
+        // owns playback on a separate MTA; the game never waits for it to open.
+        Log("audio", "starting UWP XAudio2 playback asynchronously");
+        try {
+            nativePlayback = std::jthread([this](std::stop_token stop) {
+                RunNativePlayback(stop);
+            });
+        } catch (const std::exception& error) {
+            Log("audio", "could not start playback worker: {}", error.what());
+            return false;
+        }
+        return true;
+#else
         if (!SDL_WasInit(SDL_INIT_AUDIO)) {
             if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
                 Log("audio", "no audio subsystem: {}", SDL_GetError());
@@ -84,9 +108,89 @@ namespace perlin::audio {
         SDL_ResumeAudioStreamDevice(stream);
         Log("audio", "playing at {} Hz", sampleRate);
         return true;
+#endif
     }
 
+#ifdef PERLIN_UWP
+    void AudioEngine::RunNativePlayback(std::stop_token stop) {
+        const HRESULT apartment = RoInitialize(RO_INIT_MULTITHREADED);
+        if (FAILED(apartment)) {
+            Log("audio", "UWP audio apartment failed (HRESULT {})", static_cast<uint32_t>(apartment));
+            return;
+        }
+        struct Apartment { ~Apartment() { RoUninitialize(); } } apartmentScope;
+        // XAudio2 retains the PCM data until consumed. Keep three fixed buffers
+        // alive until after DestroyVoice; the worker is their sole producer.
+        constexpr size_t kBuffers = 3;
+        constexpr size_t kFrames = 480; // 10 ms at 48 kHz
+        std::array<std::array<float, kFrames * 2>, kBuffers> buffers{};
+        PlaybackRing<kBuffers> ring;
+        struct NativeVoices {
+            IXAudio2* engine = nullptr;
+            IXAudio2MasteringVoice* master = nullptr;
+            IXAudio2SourceVoice* source = nullptr;
+            ~NativeVoices() {
+                if (source) source->DestroyVoice();
+                if (master) master->DestroyVoice();
+                if (engine) engine->Release();
+            }
+        } voices;
+        const auto failed = [](HRESULT hr, const char* operation) {
+            if (FAILED(hr)) Log("audio", "UWP {} failed (HRESULT {})", operation, static_cast<uint32_t>(hr));
+            return FAILED(hr);
+        };
+        if (failed(XAudio2Create(&voices.engine, 0, XAUDIO2_DEFAULT_PROCESSOR), "XAudio2Create") || stop.stop_requested())
+            return;
+        if (failed(voices.engine->CreateMasteringVoice(&voices.master), "CreateMasteringVoice") || stop.stop_requested())
+            return;
+        WAVEFORMATEX fmt{};
+        fmt.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
+        fmt.nChannels = 2;
+        fmt.nSamplesPerSec = static_cast<DWORD>(rate);
+        fmt.wBitsPerSample = 32;
+        fmt.nBlockAlign = 8;
+        fmt.nAvgBytesPerSec = fmt.nSamplesPerSec * fmt.nBlockAlign;
+        if (failed(voices.engine->CreateSourceVoice(&voices.source, &fmt, 0, 1.0f), "CreateSourceVoice"))
+            return;
+        // Pre-fill before starting so the first sample does not underrun.
+        const auto fill = [&]() {
+            XAUDIO2_VOICE_STATE state{};
+            voices.source->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+            for (size_t written = 0; written < kBuffers && !stop.stop_requested() &&
+                 ring.CanWrite(state.BuffersQueued); ++written) {
+                auto& pcm = buffers[ring.Next()];
+                pcm.fill(0.0f);
+                Mix(pcm.data(), static_cast<int>(kFrames));
+                XAUDIO2_BUFFER buffer{};
+                buffer.AudioBytes = static_cast<UINT32>(pcm.size() * sizeof(float));
+                buffer.pAudioData = reinterpret_cast<const BYTE*>(pcm.data());
+                if (failed(voices.source->SubmitSourceBuffer(&buffer), "SubmitSourceBuffer"))
+                    return false;
+                ring.Submitted();
+                voices.source->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
+            }
+            return true;
+        };
+        if (!fill() || stop.stop_requested() || failed(voices.source->Start(), "Start"))
+            return;
+        nativePlaying = true;
+        Log("audio", "playing at {} Hz (UWP XAudio2)", rate);
+        while (!stop.stop_requested()) {
+            if (!fill()) break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(3));
+        }
+        nativePlaying = false;
+    }
+#endif
+
     void AudioEngine::Close() {
+#ifdef PERLIN_UWP
+        if (nativePlayback.joinable()) {
+            nativePlayback.request_stop();
+            nativePlayback.join();
+        }
+        nativePlaying = false;
+#else
         if (stream) {
             SDL_DestroyAudioStream(stream);
             stream = nullptr;
@@ -95,6 +199,7 @@ namespace perlin::audio {
             SDL_QuitSubSystem(SDL_INIT_AUDIO);
             initialisedSubsystem = false;
         }
+#endif
         std::lock_guard lock(mutex);
         voices.clear();
     }

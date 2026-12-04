@@ -532,7 +532,7 @@ if(EMSCRIPTEN)
     add_custom_command(TARGET Perlin POST_BUILD
         COMMAND "${CMAKE_COMMAND}" -E copy_directory "${PERLIN_WEB_DIR}/static" "$<TARGET_FILE_DIR:Perlin>")
 elseif(PERLIN_UWP)
-    target_link_libraries(Perlin PRIVATE windowsapp runtimeobject d3d12 dxgi d3dcompiler ws2_32 crypt32 bcrypt iphlpapi winhttp)
+    target_link_libraries(Perlin PRIVATE windowsapp runtimeobject d3d12 dxgi d3dcompiler ws2_32 crypt32 bcrypt iphlpapi winhttp xaudio2)
     target_link_options(Perlin PRIVATE /APPCONTAINER)
     # Stage the exact game binary and its CMake-known runtime dependencies.
     add_custom_target(perlin_uwp_stage
@@ -1286,8 +1286,16 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_definitions(audio_selftest PRIVATE PERLIN_LANG_FILE="${CMAKE_SOURCE_DIR}/resources/localization/perlin_en_US.lang")
     target_include_directories(audio_selftest PRIVATE src "${glm_SOURCE_DIR}" "${stb_SOURCE_DIR}")
     target_link_libraries(audio_selftest PRIVATE SDL3::SDL3)
+    if(PERLIN_UWP)
+        target_link_libraries(audio_selftest PRIVATE windowsapp runtimeobject xaudio2)
+    endif()
     target_compile_features(audio_selftest PRIVATE cxx_std_23)
     add_test(NAME audio_selftest COMMAND audio_selftest)
+
+    add_executable(uwp_playback_ring_selftest tests/uwp_playback_ring_selftest.cpp)
+    target_include_directories(uwp_playback_ring_selftest PRIVATE src)
+    target_compile_features(uwp_playback_ring_selftest PRIVATE cxx_std_23)
+    add_test(NAME uwp_playback_ring_selftest COMMAND uwp_playback_ring_selftest)
 
     add_executable(lang_selftest tests/lang_selftest.cpp src/client/systems/i18n/Lang.cpp src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/i18n/BuiltinEnglish.cpp src/util/JsonValue.cpp src/util/Resources.cpp src/util/Paths.cpp)
     target_include_directories(lang_selftest PRIVATE src)
