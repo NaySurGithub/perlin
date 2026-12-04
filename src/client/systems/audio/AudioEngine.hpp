@@ -146,9 +146,10 @@ namespace perlin::audio {
         glm::dvec3 listener{0.0};
         float listenerYaw = 0;
 #ifdef PERLIN_UWP
-        void RunNativePlayback(std::stop_token stop);
-        std::jthread nativePlayback;
+        void RunNativePlayback();
+        std::atomic<bool> nativeStopRequested{false};
         std::atomic<bool> nativePlaying{false};
+        std::thread nativePlayback;
 #else
         SDL_AudioStream* stream = nullptr;
 #endif

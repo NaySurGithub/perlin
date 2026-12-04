@@ -162,11 +162,25 @@ print('Xbox API preflight: updated SDK accepted, stale SDK rejected; compile tar
 # Startup path contracts (these are not runtime/driver tests).
 audio = (root / 'src/client/systems/audio/AudioEngine.cpp').read_text()
 open_body = audio.split('bool AudioEngine::Open(', 1)[1].split('void AudioEngine::RunNativePlayback', 1)[0]
-assert open_body.index('nativePlayback = std::jthread') < open_body.index('#else') < open_body.index('SDL_InitSubSystem')
-assert 'RoInitialize(RO_INIT_MULTITHREADED)' in audio
-assert 'CreateMasteringVoice' in audio and 'CreateSourceVoice' in audio
-assert 'nativePlayback.request_stop();' in audio and 'nativePlayback.join();' in audio
-assert 'ring.CanWrite(state.BuffersQueued)' in audio
+header = (root / 'src/client/systems/audio/AudioEngine.hpp').read_text()
+assert 'std::thread nativePlayback;' in header
+assert 'std::atomic<bool> nativeStopRequested{false};' in header
+assert open_body.index('Close();') < open_body.index('nativeStopRequested.store(false);')
+assert open_body.index('nativeStopRequested.store(false);') < open_body.index('nativePlayback = std::thread')
+assert open_body.index('nativePlayback = std::thread') < open_body.index('#else') < open_body.index('SDL_InitSubSystem')
+worker = audio.split('void AudioEngine::RunNativePlayback()', 1)[1].split('void AudioEngine::Close()', 1)[0]
+assert worker.index('nativeStopRequested.load()') < worker.index('RoInitialize(RO_INIT_MULTITHREADED)')
+assert 'CreateMasteringVoice' in worker and 'CreateSourceVoice' in worker
+assert 'while (!nativeStopRequested.load())' in worker
+assert '!nativeStopRequested.load() &&' in worker
+assert 'ring.CanWrite(state.BuffersQueued)' in worker
+close_body = audio.split('void AudioEngine::Close()', 1)[1].split('void AudioEngine::Callback', 1)[0]
+assert close_body.index('nativeStopRequested.store(true);') < close_body.index('nativePlayback.joinable()')
+assert close_body.index('nativePlayback.joinable()') < close_body.index('nativePlayback.join();')
+assert close_body.index('nativePlayback.join();') < close_body.index('std::lock_guard lock(mutex)')
+# Exercise the same repository-wide portability gate used by CMake, including
+# the UWP-only code paths that are not compiled on Linux or desktop Windows.
+subprocess.run([sys.executable, str(root / 'tools/check_portability.py'), str(root)], check=True)
 rhi = (root / 'src/client/systems/renderer/gpu/RenderContext_rhi.cpp').read_text()
 init = rhi.split('bool RenderContext_rhi::Initialize(', 1)[1].split('bool RenderContext_rhi::StartDevice(', 1)[0]
 assert 'PresentClearImage(*list, image)' in init and 'gpu.EndFrame();' in init

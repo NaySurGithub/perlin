@@ -78,10 +78,9 @@ namespace perlin::audio {
         // Endpoint activation can block indefinitely on this SDL fork. XAudio2
         // owns playback on a separate MTA; the game never waits for it to open.
         Log("audio", "starting UWP XAudio2 playback asynchronously");
+        nativeStopRequested.store(false);
         try {
-            nativePlayback = std::jthread([this](std::stop_token stop) {
-                RunNativePlayback(stop);
-            });
+            nativePlayback = std::thread(&AudioEngine::RunNativePlayback, this);
         } catch (const std::exception& error) {
             Log("audio", "could not start playback worker: {}", error.what());
             return false;
@@ -112,7 +111,8 @@ namespace perlin::audio {
     }
 
 #ifdef PERLIN_UWP
-    void AudioEngine::RunNativePlayback(std::stop_token stop) {
+    void AudioEngine::RunNativePlayback() {
+        if (nativeStopRequested.load()) return;
         const HRESULT apartment = RoInitialize(RO_INIT_MULTITHREADED);
         if (FAILED(apartment)) {
             Log("audio", "UWP audio apartment failed (HRESULT {})", static_cast<uint32_t>(apartment));
@@ -139,9 +139,9 @@ namespace perlin::audio {
             if (FAILED(hr)) Log("audio", "UWP {} failed (HRESULT {})", operation, static_cast<uint32_t>(hr));
             return FAILED(hr);
         };
-        if (failed(XAudio2Create(&voices.engine, 0, XAUDIO2_DEFAULT_PROCESSOR), "XAudio2Create") || stop.stop_requested())
+        if (failed(XAudio2Create(&voices.engine, 0, XAUDIO2_DEFAULT_PROCESSOR), "XAudio2Create") || nativeStopRequested.load())
             return;
-        if (failed(voices.engine->CreateMasteringVoice(&voices.master), "CreateMasteringVoice") || stop.stop_requested())
+        if (failed(voices.engine->CreateMasteringVoice(&voices.master), "CreateMasteringVoice") || nativeStopRequested.load())
             return;
         WAVEFORMATEX fmt{};
         fmt.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
@@ -156,7 +156,7 @@ namespace perlin::audio {
         const auto fill = [&]() {
             XAUDIO2_VOICE_STATE state{};
             voices.source->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
-            for (size_t written = 0; written < kBuffers && !stop.stop_requested() &&
+            for (size_t written = 0; written < kBuffers && !nativeStopRequested.load() &&
                  ring.CanWrite(state.BuffersQueued); ++written) {
                 auto& pcm = buffers[ring.Next()];
                 pcm.fill(0.0f);
@@ -171,11 +171,11 @@ namespace perlin::audio {
             }
             return true;
         };
-        if (!fill() || stop.stop_requested() || failed(voices.source->Start(), "Start"))
+        if (!fill() || nativeStopRequested.load() || failed(voices.source->Start(), "Start"))
             return;
         nativePlaying = true;
         Log("audio", "playing at {} Hz (UWP XAudio2)", rate);
-        while (!stop.stop_requested()) {
+        while (!nativeStopRequested.load()) {
             if (!fill()) break;
             std::this_thread::sleep_for(std::chrono::milliseconds(3));
         }
@@ -185,10 +185,10 @@ namespace perlin::audio {
 
     void AudioEngine::Close() {
 #ifdef PERLIN_UWP
-        if (nativePlayback.joinable()) {
-            nativePlayback.request_stop();
+        nativeStopRequested.store(true);
+        // Join before locking the mixer: the worker may still be inside Mix.
+        if (nativePlayback.joinable())
             nativePlayback.join();
-        }
         nativePlaying = false;
 #else
         if (stream) {
