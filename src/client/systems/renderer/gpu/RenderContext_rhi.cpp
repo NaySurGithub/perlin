@@ -88,6 +88,7 @@ namespace perlin {
             {nullptr, nullptr, gpu::VertexLayout::Position, "java_final"},
             {"particle_instances", nullptr, gpu::VertexLayout::ParticleInstanced},
             {"particle_cutout_instances", nullptr, gpu::VertexLayout::ParticleInstanced},
+            {"framegen_motion", nullptr, gpu::VertexLayout::Position},
         };
 
         bool LoadPackBytes(std::vector<uint8_t>& out) {
@@ -598,6 +599,7 @@ namespace perlin {
         fixedCull.Shutdown();
         auto& dev = gpu.Dev();
         features.Release(dev);
+        generatedFeatures.Release(dev);
         dev.destroy(uiCull.pipeline);
         dev.destroy(uiCull.layout);
         dev.destroy(uiCull.bindLayout);
@@ -669,11 +671,11 @@ namespace perlin {
         // Apply only at the next frame boundary, before any swapchain image is acquired.
     }
 
-    void RenderContext_rhi::ApplyPresentMode(bool generating) {
+    void RenderContext_rhi::ApplyPresentMode() {
         if (!initialized || offscreen)
             return;
         const conduit::present_mode want = vsync ? conduit::present_mode::fifo
-                                      : generating || !gpu.Caps().features.tearing ? conduit::present_mode::mailbox
+                                      : !gpu.Caps().features.tearing ? conduit::present_mode::mailbox
                                                                                    : conduit::present_mode::immediate;
         if (presentApplied == static_cast<int>(want))
             return;
@@ -1416,7 +1418,7 @@ namespace perlin {
             nativeDisplay = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.display));
         }
         if (drawable)
-            ApplyPresentMode(paramsIn.frameGen > 1 && CanGenerateFrames());
+            ApplyPresentMode();
         frameSurfaceReady = gpu.PrepareSurface(static_cast<uint32_t>(std::max(0, w)),
                                                static_cast<uint32_t>(std::max(0, h)), drawable, nativeChanged);
         gpu.BeginFrame();
@@ -1451,6 +1453,10 @@ namespace perlin {
                 cam.prevView = cam.view;
                 cam.prevProj = cam.proj;
                 cam.prevEye = cam.eye;
+                cam.prevRelativeView = cam.relativeView;
+                cam.prevRelativeValid = cam.relativeValid;
+                cam.relativeValid = params.frameGenRequested;
+                cam.prevFirstPerson = cam.firstPerson;
                 const auto widen = [](const float* m) {
                     glm::dmat4 r(1.0);
                     for (int col = 0; col < 4; col++)
@@ -1468,6 +1474,15 @@ namespace perlin {
                 }
                 cam.eye =
                     glm::dvec3(params.cameraPosition[0], params.cameraPosition[1], params.cameraPosition[2]);
+                cam.firstPerson = params.firstPerson;
+                if (params.frameGenRequested && params.hasRelativeViewProjection) {
+                    glm::dmat4 rel = widen(params.relativeViewProjection);
+                    for (int c = 0; c < 4; ++c)
+                        rel[c][2] = rel[c][3] - rel[c][2];
+                    cam.relativeView = glm::inverse(cam.proj) * rel;
+                } else if (params.frameGenRequested) {
+                    cam.relativeView = cam.view * glm::translate(glm::dmat4(1.0), cam.eye);
+                }
                 cam.prevTime = cam.time;
                 cam.time = std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch())
                                .count();
@@ -1538,7 +1553,8 @@ namespace perlin {
     }
 
     void RenderContext_rhi::InvalidatePresentedHistory() {
-        fgen.valid = false;
+        fgen.valid = fgen.historyValid = false;
+        fgen.captureTime = 0.0;
         post.histValid = false;
         cam.haveCur = cam.havePrev = cam.havePrev2 = false;
         gpuCullFrame = fixedCullFrame = false;
@@ -1602,6 +1618,7 @@ namespace perlin {
             PresentClearImage(*list, image);
             return;
         }
+        features.TimeEveryFrame(diagnostics::Profile().enabled || frame.frameGenRequested, diagnostics::Profile().enabled);
         features.GpuBegin(dev, *list, gpu.FrameSlot(), gpu.Frames());
         gpu.SetState(image.texture, conduit::state::undefined);
         if (!modGpu)

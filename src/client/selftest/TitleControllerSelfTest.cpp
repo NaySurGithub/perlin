@@ -1,4 +1,7 @@
 #include "client/screen/screens/TitleController.hpp"
+#include <filesystem>
+#include <fstream>
+#include "client/systems/storage/LegacyWorld.hpp"
 #include "client/screen/screens/TitleSupport.hpp"
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
@@ -9,8 +12,6 @@
 #include "util/Paths.hpp"
 
 #include <algorithm>
-#include <filesystem>
-#include <fstream>
 
 namespace {
     using namespace perlin;
@@ -128,48 +129,13 @@ namespace perlin::selftest {
             Rig r;
             r.Click(ui::kTitleSingle);
             t.Check(r.title.page == ui::TitlePage::CreateWorld, "singleplayer with no worlds opens Create New World");
-            t.Check(r.title.createSoftware == ui::WorldSoftware::Bds, "new worlds default to BDS");
-            r.Click(ui::kCreateSoftware);
-            t.Check(r.title.createSoftware == ui::WorldSoftware::Bds, "software choice is confined to More");
-            r.Click(std::string(ui::kCreateTabPrefix) + "2");
-            r.Click(ui::kCreateSoftware);
-            t.Check(r.title.createSoftware == ui::WorldSoftware::Perlite, "More opts into Perlite");
-            r.Click(ui::kCreateSoftware);
-            t.Check(r.title.createSoftware == ui::WorldSoftware::Bds, "software can return to BDS");
-            r.Click(std::string(ui::kCreateTabPrefix) + "0");
-            r.Click(ui::kCreateMode);
-            t.Check(r.title.createMode == 1 && r.title.createCheats, "BDS Creative defaults to cheats on");
-            r.Click(std::string(ui::kCreateTabPrefix) + "2");
-            r.Click(ui::kBdsRules);
-            t.Check(r.title.page == ui::TitlePage::BdsWorldSettings, "BDS rules opens settings");
-            r.Click(std::string(ui::kBdsSettingPrefix) + "0");
-            r.Click(ui::kBdsSettingDone);
-            r.Click(ui::kBdsExperiments);
-            r.Click(std::string(ui::kBdsSettingPrefix) + "0");
-            r.Click(ui::kBdsSettingDone);
-            r.Click(ui::kBdsProperties);
-            r.Click(std::string(ui::kBdsSettingPrefix) + "0");
-            r.title.bdsSettingText = "Local World";
-            r.Click(ui::kBdsSettingSave);
-            r.Click(ui::kBdsSettingDone);
-
-            r.Click(ui::kCreateDone);
-            t.Check(r.launched.size() == 1 && r.launched[0].software == ui::WorldSoftware::Bds,
-                    "BDS selection reaches world launch");
-            if (!r.launched.empty()) {
-                const auto& world = r.launched[0];
-                t.Check(world.bdsConsent && world.cheats && world.gameMode == 1, "BDS inline consent and Creative options");
-                t.Check(world.bdsRules.contains("pvp") && world.bdsRules.at("pvp") == "false", "BDS rules reach launch");
-                t.Check(world.bdsExperiments.contains("villager_trades_rebalance"), "BDS experiments reach launch");
-                t.Check(world.bdsProperties.contains("server-name") && world.bdsProperties.at("server-name") == "Local World", "BDS properties reach launch");
-            }
-            r.launched.clear();
-            r.Click(ui::kCreateSoftware);
-            r.Click(std::string(ui::kCreateTabPrefix) + "1");
+            r.Click(ui::kCreateMode); // Hardcore
+            r.Click(ui::kCreateMode); // Creative
+            t.Check(r.title.createMode == 1 && r.title.createCheats, "creative starts with cheats");
             r.Click(ui::kCreateBonus);
             r.Click(ui::kCreateDone);
             t.Check(r.launched.size() == 1 && r.launched[0].fresh && r.launched[0].folder == "New World" &&
-                        r.launched[0].bonusChest && r.launched[0].software == ui::WorldSoftware::Perlite,
+                        r.launched[0].bonusChest,
                     "Create New World starts a new world with the chosen settings");
             r.title.page = ui::TitlePage::Main;
             r.Click(ui::kTitleQuit);
@@ -183,28 +149,17 @@ namespace perlin::selftest {
         {
             namespace fs = std::filesystem;
             const auto root = fs::path(paths::DataDir()) / "singleplayer" / "worlds";
-            fs::create_directories(root / "BdsSave");
-            fs::create_directories(root / "LegacySave");
-            std::ofstream(root / "BdsSave" / "level.dat").put('\0');
-            std::ofstream(root / "LegacySave" / "level.dat").put('\0');
-            std::ofstream(root / "BdsSave" / ".perlin-software") << "BDS\n";
+            fs::create_directories(root / "OldExternal");
+            fs::create_directories(root / "Local");
+            std::ofstream(root / "OldExternal" / "level.dat").put('x');
+            std::ofstream(root / "OldExternal" / ".perlin-software") << "BDS\n";
+            std::ofstream(root / "Local" / "level.dat").put('y');
             Rig r;
             r.Click(ui::kTitleSingle);
-            t.Check(r.title.page == ui::TitlePage::Worlds, "saved worlds open the library");
-            for (size_t i = 0; i < r.title.worlds.size(); ++i) {
+            for (size_t i = 0; i < r.title.worlds.size(); ++i)
                 r.Click(std::string(ui::kWorldPlayPrefix) + std::to_string(i));
-            }
-            t.Check(r.launched.size() == 2, "both saved worlds can reopen");
-            for (const auto& world : r.launched) {
-                t.Check(world.software == (world.folder == "BdsSave" ? ui::WorldSoftware::Bds : ui::WorldSoftware::Perlite),
-                        "BDS marker and legacy Perlite routing are preserved");
-            }
-            r.Click(ui::kWorldCreate);
-            r.Click(std::string(ui::kCreateTabPrefix) + "2");
-            r.Click(ui::kCreateSoftware);
-            r.Click(ui::kCreateCancel);
-            r.Click(ui::kWorldCreate);
-            t.Check(r.title.createSoftware == ui::WorldSoftware::Bds, "every new world defaults to BDS");
+            t.Check(r.launched.size() == 1 && r.launched[0].folder == "Local", "only Perlite saves launch");
+            t.Check(fs::exists(root / "OldExternal" / "level.dat"), "external save preserved");
             fs::remove_all(root);
         }
         {

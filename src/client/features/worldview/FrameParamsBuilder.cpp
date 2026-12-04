@@ -226,7 +226,7 @@ namespace perlin::worldview {
     void FrameParamsBuilder::FillSettingsParams(FrameContext& f) {
         auto& dynMode = f.dynMode;
         auto& params = f.params;
-        params.motionBlur = options.frameGen != "off" ? 0.0f : options.motionBlur;
+        params.motionBlur = fgActive > 1 ? 0.0f : options.motionBlur;
         params.bloom = options.bloom;
         params.glintSpeed = options.glintSpeed;
         params.glintStrength = options.glintStrength;
@@ -333,8 +333,8 @@ namespace perlin::worldview {
             if (options.upscaleTargetFps > 0) {
         if (lastChange == std::chrono::steady_clock::time_point{})
                     lastChange = std::chrono::steady_clock::now();
-                const double shownFrames = static_cast<double>(fgActive);
-                frameMs += (static_cast<double>(dt) * 1000.0 / shownFrames - frameMs) * 0.05;
+                // Dynamic resolution follows the real simulation/render rate, not a requested synthetic multiplier.
+                frameMs += (static_cast<double>(dt) * 1000.0 - frameMs) * 0.05;
                 const double targetMs = 1000.0 / static_cast<double>(options.upscaleTargetFps);
                 const auto nowDyn = std::chrono::steady_clock::now();
                 if (nowDyn - lastChange > std::chrono::milliseconds(1200)) {
@@ -356,6 +356,7 @@ namespace perlin::worldview {
             params.upscaleSharpness = static_cast<float>(options.upscaleSharpness) / 100.0f;
         }
         params.frameGen = fgActive;
+        params.frameGenRequested = options.frameGen != "off";
         {
             const glm::mat4 handProjection = HandRenderer::Projection(70.0f, camera.aspect, camera.farPlane);
             std::copy_n(glm::value_ptr(handProjection), 16, params.handProjection);

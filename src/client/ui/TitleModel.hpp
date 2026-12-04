@@ -60,8 +60,7 @@ namespace perlin::ui {
         long long seed = 0;
         int gameType = 0, difficulty = 2, generator = 1;
         bool cheats = false, structures = true, hardcore = false;
-        bds::Values bdsProperties;
-        WorldSoftware software = WorldSoftware::Perlite; // pre-selector saves were Perlite
+        bool legacyExternalSave = false;
     };
 
     enum class TitlePage {
@@ -80,8 +79,7 @@ namespace perlin::ui {
         CreateWorld,
         EditWorld,
         DeleteWorld,
-        SuperflatWorld,
-        BdsWorldSettings
+        SuperflatWorld
     };
 
     struct TitleModel {
@@ -155,11 +153,6 @@ namespace perlin::ui {
         bool createCheats = false;
         int createType = 0; // 0 Default, 1 Superflat
         bool createStructures = true, createBonus = false;
-        WorldSoftware createSoftware = WorldSoftware::Bds;
-        bds::Values createBdsProperties, createBdsRules, createBdsExperiments;
-        bds::SettingsPage bdsSettingsPage = bds::SettingsPage::Rules;
-        int bdsSettingsOffset = 0, bdsSettingEdit = -1, bdsSettingsRows = bds::kPageRows;
-        std::string bdsSettingText;
         // Superflat layers in the game's preset text form, top layer last: "minecraft:bedrock,2*minecraft:dirt,..."
         std::string createFlatLayers = "minecraft:bedrock,2*minecraft:dirt,minecraft:grass_block";
         std::string flatEdit; // the text being edited on the Customize page
@@ -220,22 +213,6 @@ namespace perlin::ui {
     inline constexpr const char* kCreateType = "c_type";
     inline constexpr const char* kCreateStructures = "c_struct";
     inline constexpr const char* kCreateBonus = "c_bonus";
-    inline constexpr const char* kCreateSoftware = "c_software";
-    inline constexpr const char* kBdsDownload = "c_bds_download";
-    inline constexpr const char* kBdsRules = "c_bds_rules";
-    inline constexpr const char* kBdsExperiments = "c_bds_experiments";
-    inline constexpr const char* kBdsProperties = "c_bds_properties";
-    inline constexpr const char* kBdsSettingPrefix = "c_bds_setting_";
-    inline constexpr const char* kBdsSettingPrev = "c_bds_prev";
-    inline constexpr const char* kBdsSettingNext = "c_bds_next";
-    inline constexpr const char* kBdsSettingDone = "c_bds_done";
-    inline constexpr const char* kBdsSettingSave = "c_bds_save";
-    inline constexpr const char* kBdsSettingCancel = "c_bds_cancel";
-    inline constexpr const char* kBdsSettingField = "c_bds_value";
-    inline constexpr const char* kBdsSettingReset = "c_bds_reset";
-    inline constexpr const char* kBdsEula = "c_bds_eula";
-    inline constexpr const char* kBdsPrivacy = "c_bds_privacy";
-    inline constexpr const char* kBdsFolder = "c_bds_folder";
     inline constexpr const char* kCreateDone = "c_done";
     inline constexpr const char* kCreateCancel = "c_cancel";
     inline constexpr const char* kEditWorldName = "ew_name";

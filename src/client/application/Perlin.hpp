@@ -54,7 +54,6 @@
 #include "client/application/ReplayHostAdapter.hpp"
 #include "client/screen/screens/ReplayLibrary.hpp"
 #include "client/screen/screens/WorldLibrary.hpp"
-#include "client/features/singleplayer/BdsServer.hpp"
 #include "util/Paths.hpp"
 #include "client/systems/replay/ReplayController.hpp"
 #include "client/systems/replay/Timeline.hpp"
@@ -129,7 +128,6 @@ namespace perlin {
         using TimePoint = Clock::time_point;
 
         bool AcceptEula();
-        bool AcceptBdsTerms(bool inlineConsent);
         void BindClipboard();
         void NotifyResourcesReloaded();
         void PlatformFramebufferSize(int& w, int& h);
@@ -201,6 +199,7 @@ namespace perlin {
         bool WorldCovered() const;
         void LeaveToServerList(ui::Hud& hud);
         int FrameGenMultiplier();
+        bool FrameGenScreenSafe();
 
         void ApplyActiveAccount();
         void PrewarmSignIn();
@@ -427,7 +426,6 @@ namespace perlin {
         bool benchmarkCliStarted = false;
         bench::Telemetry benchmarkTelemetry;
         screen::ConnectionPorts::VersionOverride versionOverride;
-        std::shared_ptr<BdsServer> bdsServer;
         std::unique_ptr<Transport> pendingSingleplayer;
         bool inSingleplayer = false;
         std::string worldIconPath;
@@ -538,13 +536,6 @@ namespace perlin {
             },
             [this] {
                 screen::ConnectionPorts::SingleplayerSetup out;
-                if (bdsServer) {
-                    const auto status = bdsServer->Status();
-                    out.starting = status.starting;
-                    out.text = status.text;
-                    out.progress = status.progress;
-                    return out;
-                }
 #ifdef PERLIN_SINGLEPLAYER
                 if (singleplayerServer) {
                     const EmbeddedServer::SetupStatus s = singleplayerServer->Status();
@@ -629,7 +620,6 @@ namespace perlin {
             hudState,
             handRenderer,
             entityRenderer,
-            fgPacer,
             camera,
             player,
             cameraDetached,

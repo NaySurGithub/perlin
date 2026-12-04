@@ -86,7 +86,6 @@ namespace perlin {
         bool discordShowServer = true;
         bool discordJoin = true;
         bool eulaAccepted = false;
-        bool bdsDownloadAccepted = false;
         int renderDistance = 8;
         float fov = 70.0f;
         float gamma = 0.5f;

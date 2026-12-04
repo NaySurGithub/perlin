@@ -73,6 +73,7 @@ namespace perlin {
         JavaFinal,
         ParticleInstances,
         ParticleCutoutInstances,
+        FrameGenMotion,
         Count
     };
 
@@ -178,11 +179,14 @@ namespace perlin {
         void BeginFrame(const FrameParams& params) override;
         void EndFrame() override;
         double LastGpuMs() const override { return features.LastGpuMs(); }
+        double TakeGeneratedGpuMs() override { return generatedFeatures.TakeGpuSample(); }
         GpuWork LastGpuWork() const override { return lastGpuWork; }
         bool PresentGenerated(int index, int total, double phase) override;
         bool CanGenerateFrames() const override {
-            return initialized && !offscreen && !fgenBlocked && ProgramIndex(Program::FrameGen) >= 0;
+            return initialized && !offscreen && !fgenBlocked && !PackRunning() && !javaActive && !packActive &&
+                   ProgramIndex(Program::FrameGen) >= 0;
         }
+        bool CanPresentGenerated() const override { return fgen.valid; }
         void RequestScreenshot(const std::string& path) override;
         bool SetExportTarget(bool enabled) override { (void)enabled; return offscreen; }
         void SetForcedSize(int w, int h) override {
@@ -498,6 +502,9 @@ namespace perlin {
 
         struct CameraHistory {
             glm::dmat4 view{1.0}, proj{1.0}, prevView{1.0}, prevProj{1.0}, prev2View{1.0};
+            glm::dmat4 relativeView{1.0}, prevRelativeView{1.0};
+            bool firstPerson = true, prevFirstPerson = true;
+            bool relativeValid = false, prevRelativeValid = false;
             glm::dvec3 eye{0.0}, prevEye{0.0};
             bool haveCur = false, havePrev = false, havePrev2 = false;
             bool teleported = false;
@@ -564,18 +571,22 @@ namespace perlin {
         void RecordSunRays(float W, float H);
         void RunStage(conduit::command_list& list, const Stage& stage);
         struct FrameGenState {
-            conduit::texture_handle final, hudless, depth;
+            conduit::texture_handle final, hudless, depth, previousColor, previousDepth, flow;
             conduit::texture_handle depthSource;
             uint32_t w = 0, h = 0;
             conduit::format format = conduit::format::unknown;
-            bool valid = false;
-            bool havePrev = false;
-            glm::dmat4 view{1.0}, prevView{1.0}, proj{1.0};
-            glm::dvec3 eye{0.0};
+            bool valid = false, historyValid = false, cameraMoving = false;
+            double captureTime = 0.0;
+            glm::dmat4 delta{1.0}, proj{1.0}, prevToCur{1.0};
+            float jitterUv[2]{}, previousJitter[2]{};
+            uint32_t depthW = 0, depthH = 0;
+            uint32_t pendingDepthW = 0, pendingDepthH = 0, stableDepthAttempts = 0;
+            uint32_t flowW = 0, flowH = 0, flowTile = 4;
+            bool flowReady = false;
         } fgen;
         mutable bool fgenBlocked = false;
         int presentApplied = -1;
-        void ApplyPresentMode(bool generating);
+        void ApplyPresentMode();
         bool EnsureFrameGenTargets(uint32_t w, uint32_t h, conduit::format format);
         void DestroyFrameGenTargets();
         bool FrameGenWanted(conduit::texture_handle image) const;
@@ -717,7 +728,7 @@ namespace perlin {
         bool gpuCullFrame = false;
         gpu::GpuChunkCull fixedCull;
         bool fixedCullFrame = false;
-        gpu::GpuFeatures features;
+        gpu::GpuFeatures features, generatedFeatures;
         GpuWork lastGpuWork{};
         uint32_t parallelDrawPasses = 0;
         uint64_t parallelDrawCommands = 0;

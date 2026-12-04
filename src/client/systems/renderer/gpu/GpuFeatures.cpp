@@ -153,6 +153,10 @@ namespace perlin::gpu {
                 bd.name = "gpu pass times";
                 b = dev.create_buffer(bd);
             }
+            if (std::any_of(readback.begin(), readback.end(), [](auto b) { return !b; })) {
+                Release(dev);
+                return;
+            }
             period = dev.timestamp_period_ns();
         }
         curSlot = slot % static_cast<uint32_t>(readback.size());
@@ -165,6 +169,7 @@ namespace perlin::gpu {
                 const uint32_t last = p.used - 1;
                 if (t[last] > t[0]) {
                     lastGpuMs = static_cast<double>(t[last] - t[0]) * period * 1e-6;
+                    peakSampleMs = std::max(peakSampleMs, lastGpuMs);
                     if (p.used > 2) {
                         AddPass("setup", static_cast<double>(t[1] - t[0]) * period * 1e-6);
                         for (uint32_t i = 1; i < last; i++)
@@ -202,7 +207,7 @@ namespace perlin::gpu {
     }
 
     void GpuFeatures::Mark(conduit::command_list& list, const char* label) {
-        if (!frameTimed || used + 1 >= kQueriesPerSlot)
+        if (!frameTimed || !detailed || used + 1 >= kQueriesPerSlot)
             return;
         list.write_timestamp(queries, curSlot * kQueriesPerSlot + used);
         used++;
@@ -219,6 +224,7 @@ namespace perlin::gpu {
         p.valid = true;
         p.used = used;
         p.labels = frameLabels;
+        frameTimed = false;
     }
 
     void GpuFeatures::Release(conduit::device& dev) {
@@ -230,6 +236,8 @@ namespace perlin::gpu {
         if (queries)
             dev.destroy(queries);
         queries = {};
+        frameTimed = false;
+        lastGpuMs = peakSampleMs = -1.0;
     }
 
 }

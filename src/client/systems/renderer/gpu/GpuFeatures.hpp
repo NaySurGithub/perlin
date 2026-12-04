@@ -41,8 +41,9 @@ namespace perlin::gpu {
         void GpuEnd(conduit::command_list& list);
         void Mark(conduit::command_list& list, const char* label);
         void Release(conduit::device& dev);
-        void TimeEveryFrame(bool on) { everyFrame = on; }
+        void TimeEveryFrame(bool on, bool details = true) { everyFrame = on; detailed = details; }
         double LastGpuMs() const { return lastGpuMs; }
+        double TakeGpuSample() { const double ms = peakSampleMs; peakSampleMs = -1.0; return ms; }
         bool TimingActive() const { return frameTimed; }
 
     private:
@@ -67,8 +68,8 @@ namespace perlin::gpu {
         std::vector<Pending> pending;
         uint32_t curSlot = 0;
         bool frameTimed = false;
-        bool everyFrame = false;
-        double lastGpuMs = -1.0;
+        bool everyFrame = false, detailed = false;
+        double lastGpuMs = -1.0, peakSampleMs = -1.0;
         double period = 1.0;
     };
 

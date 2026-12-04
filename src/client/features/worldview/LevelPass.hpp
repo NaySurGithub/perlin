@@ -8,7 +8,6 @@
 #include "client/systems/multiplayer/BedrockSession.hpp"
 #include "client/systems/player/LocalPlayer.hpp"
 #include "client/systems/renderer/FrameContext.hpp"
-#include "client/systems/renderer/FrameGenPacer.hpp"
 #include "client/systems/renderer/FrameLoop.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
 #include "client/systems/replay/ReplayController.hpp"
@@ -27,7 +26,6 @@ namespace perlin::worldview {
             ui::HudState& hudState;
             HandRenderer& handRenderer;
             entity::EntityRenderer& entityRenderer;
-            FrameGenPacer& fgPacer;
             Camera& camera;
             LocalPlayer& player;
             bool& cameraDetached;
@@ -59,7 +57,6 @@ namespace perlin::worldview {
         ui::HudState& hudState;
         HandRenderer& handRenderer;
         entity::EntityRenderer& entityRenderer;
-        FrameGenPacer& fgPacer;
         Camera& camera;
         LocalPlayer& player;
         bool& cameraDetached;

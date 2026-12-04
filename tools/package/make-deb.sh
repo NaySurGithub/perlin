@@ -24,12 +24,6 @@ cp "$root/packaging/linux/io.perlin.client.desktop" "$pkg/usr/share/applications
 cp -a "$root/packaging/linux/icons/." "$pkg/usr/share/icons/hicolor/"
 
 size=$(du -sk "$pkg" | cut -f1)
-# Box64 wraps native host libraries where possible. The x86-64 C++ guest
-# libraries travel with the runtime, never as foreign dpkg dependencies.
-bds_deps=""
-if [ -x "$pkg/opt/perlin/bds-runtime/box64" ]; then
-    bds_deps=", libcurl4t64 | libcurl4, libssl3t64 | libssl3, zlib1g"
-fi
 cat > "$pkg/DEBIAN/control" <<CONTROL
 Package: perlin
 Version: $version
@@ -37,7 +31,7 @@ Section: games
 Priority: optional
 Architecture: $arch
 Installed-Size: $size
-Depends: libc6, libgl1, libasound2t64 | libasound2, libpulse0, libx11-6, libxkbcommon0, libwayland-client0${bds_deps}
+Depends: libc6, libgl1, libasound2t64 | libasound2, libpulse0, libx11-6, libxkbcommon0, libwayland-client0
 Maintainer: The Perlin Project <noreply@github.com>
 Homepage: https://github.com/${GITHUB_REPOSITORY:-theperlinproject/perlin}
 Description: Perlin, a Minecraft: Bedrock Edition compatible client

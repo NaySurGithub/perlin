@@ -1,9 +1,9 @@
 #include "client/screen/screens/WorldLibrary.hpp"
+#include "client/systems/storage/LegacyWorld.hpp"
 
 #include "client/systems/bindings/Keys.hpp"
 #include "client/ui/TextEdit.hpp"
 #include "util/NbtLE.hpp"
-#include "client/systems/storage/BdsConfiguration.hpp"
 
 #include <miniz.h>
 
@@ -156,11 +156,7 @@ namespace perlin::screen {
                 continue;
             ui::WorldEntry w;
             w.folder = dir.path().filename().string();
-            std::ifstream software(dir.path() / ".perlin-software");
-            std::string backend;
-            if (std::getline(software, backend) && backend == "BDS")
-                w.software = ui::WorldSoftware::Bds;
-            if (w.software == ui::WorldSoftware::Bds) w.bdsProperties = bds::ReadWorldProperties(dir.path());
+            w.legacyExternalSave = IsLegacyExternalWorld(dir.path());
             nbtle::Tag tag;
             uint32_t storage = 0;
             std::string version;
@@ -193,8 +189,8 @@ namespace perlin::screen {
                 w.lastPlayed = FileSeconds(levelDat);
             w.line2 = w.folder + " (" + DateText(w.lastPlayed) + ")";
             w.line3 = (w.hardcore ? std::string("Hardcore Mode") : ModeName(w.gameType)) + (w.cheats ? ", Cheats" : "") +
-                      ", Version: " + (version.empty() ? std::string("unknown") : version) +
-                      (w.software == ui::WorldSoftware::Bds ? ", BDS" : ", Perlite");
+                      ", Version: " + (version.empty() ? std::string("unknown") : version);
+            if (w.legacyExternalSave) w.line3 = "External-server save (preserved)";
             const fs::path icon = dir.path() / kIcon;
             if (fs::exists(icon, ec))
                 w.icon = "mcfile:" + icon.string() + "#square" + std::to_string(FileSeconds(icon)) + "_" +
@@ -289,28 +285,15 @@ namespace perlin::screen {
         ui::TitleModel& t = deps.title;
         t.page = ui::TitlePage::CreateWorld;
         t.createTab = 0;
-        t.createSoftware = ui::WorldSoftware::Bds;
-        t.createBdsProperties = from ? from->bdsProperties : bds::Values{};
-        t.createBdsRules.clear();
-        t.createBdsExperiments.clear();
-        t.bdsSettingsOffset = 0;
-        t.bdsSettingEdit = -1;
-        t.worldMessage.clear();
         t.createFocus = 0;
         t.createName = from ? from->name : "New World";
         t.createSeed = from ? std::to_string(from->seed) : std::string();
         t.createMode = from && from->hardcore ? 3 : from && (from->gameType == 1 || from->gameType == 2) ? from->gameType : 0;
         t.createDifficulty = from ? std::clamp(from->difficulty, 0, 3) : 2;
-        t.createCheats = from ? from->cheats : t.createMode == 1;
+        t.createCheats = from ? from->cheats : false;
         t.createType = from && from->generator == 2 ? 1 : 0;
         t.createStructures = from ? from->structures : true;
         t.createBonus = false;
-        if (t.createMode == 3 || t.createType == 1 || !t.createStructures) {
-            t.createMode = t.createMode == 3 ? 0 : t.createMode;
-            t.createType = 0;
-            t.createStructures = true;
-            t.worldMessage = "BDS uses default terrain; select Perlite for other world types.";
-        }
         t.createFolder = FolderFor(deps.worldsDir(), t.createName);
         deps.invalidate();
     }
@@ -321,13 +304,6 @@ namespace perlin::screen {
         w.name = t.createName.empty() ? std::string("New World") : t.createName;
         w.folder = FolderFor(deps.worldsDir(), w.name);
         w.fresh = true;
-        w.software = t.createSoftware;
-        if (w.software == ui::WorldSoftware::Bds) {
-            w.bdsConsent = true;
-            w.bdsProperties = t.createBdsProperties;
-            w.bdsRules = t.createBdsRules;
-            w.bdsExperiments = t.createBdsExperiments;
-        }
         w.seedText = t.createSeed;
         w.hardcore = t.createMode == 3;
         w.gameMode = w.hardcore ? 0 : t.createMode;
@@ -349,18 +325,14 @@ namespace perlin::screen {
         if (row < 0 || row >= static_cast<int>(t.worlds.size()))
             return;
         const ui::WorldEntry& e = t.worlds[static_cast<size_t>(row)];
+        if (e.legacyExternalSave || IsLegacyExternalWorld(fs::path(deps.worldsDir()) / e.folder)) {
+            t.worldMessage = kLegacyWorldMessage;
+            deps.invalidate();
+            return;
+        }
         WorldLaunch w;
         w.folder = e.folder;
         w.name = e.name;
-        w.software = e.software;
-        if (w.software == ui::WorldSoftware::Bds) {
-            w.bdsConsent = true;
-            w.bdsProperties = e.bdsProperties;
-        }
-        w.gameMode = e.gameType;
-        w.difficulty = e.difficulty;
-        w.cheats = e.cheats;
-        w.hardcore = e.hardcore;
         deps.play(w);
     }
 
@@ -389,6 +361,7 @@ namespace perlin::screen {
     }
 
     void WorldLibrary::SaveEdit(const ui::WorldEntry& e) {
+        if (e.legacyExternalSave || IsLegacyExternalWorld(fs::path(deps.worldsDir()) / e.folder)) return;
         std::string name = deps.title.editWorldName;
         while (!name.empty() && name.back() == ' ')
             name.pop_back();
@@ -402,16 +375,6 @@ namespace perlin::screen {
             nbtle::WriteLevelDat((dir / "level.dat").string(), tag, storage);
         }
         std::ofstream(dir / "levelname.txt", std::ios::trunc) << name;
-    }
-
-    namespace {
-        bds::Values& SettingsValues(ui::TitleModel& m) {
-            switch (m.bdsSettingsPage) {
-            case bds::SettingsPage::Rules: return m.createBdsRules;
-            case bds::SettingsPage::Experiments: return m.createBdsExperiments;
-            default: return m.createBdsProperties;
-            }
-        }
     }
 
     bool WorldLibrary::Typed(const InputManager::Typed& t) {
@@ -449,12 +412,6 @@ namespace perlin::screen {
                 ui::TextEdit::Focused().Apply(t, m.createSeed, ui::TextLimits{.maxBytes = kSeedBytes});
             }
             return true;
-        case ui::TitlePage::BdsWorldSettings:
-            if (m.bdsSettingEdit >= 0) {
-                if (special && t.key == Key::Enter) Click(ui::kBdsSettingSave);
-                else ui::TextEdit::Focused().Apply(t, m.bdsSettingText, ui::TextLimits{.maxBytes = 256});
-            } else if (special && t.key == Key::Enter) Click(ui::kBdsSettingDone);
-            return true;
         case ui::TitlePage::EditWorld:
             if (special && t.key == Key::Enter)
                 Click(ui::kEditWorldSave);
@@ -485,12 +442,8 @@ namespace perlin::screen {
         }
         if (m.page != ui::TitlePage::Worlds && m.page != ui::TitlePage::CreateWorld &&
             m.page != ui::TitlePage::EditWorld && m.page != ui::TitlePage::DeleteWorld &&
-            m.page != ui::TitlePage::SuperflatWorld && m.page != ui::TitlePage::BdsWorldSettings)
+            m.page != ui::TitlePage::SuperflatWorld)
             return false;
-        if (hover == ui::kBdsEula || hover == ui::kBdsPrivacy) {
-            deps.openUrl(hover == ui::kBdsEula ? "https://www.minecraft.net/eula" : "https://privacy.microsoft.com/privacystatement");
-            return true;
-        }
         const auto rowOf = [&](const char* prefix) {
             const std::string p = prefix;
             return hover.starts_with(p) ? std::atoi(hover.c_str() + p.size()) : -1;
@@ -541,116 +494,27 @@ namespace perlin::screen {
             } else if (hover == ui::kCreateSeed) {
                 m.createFocus = 1;
             } else if (hover == ui::kCreateMode) {
-                if (m.createSoftware == ui::WorldSoftware::Bds) m.createMode = (m.createMode + 1) % 3;
-                else {
-                    const auto at = std::ranges::find(kModes, m.createMode);
-                    m.createMode = kModes[(at == std::end(kModes) ? 0 : (at - std::begin(kModes) + 1)) % 4];
-                }
+                const auto at = std::ranges::find(kModes, m.createMode);
+                m.createMode = kModes[(at == std::end(kModes) ? 0 : (at - std::begin(kModes) + 1)) % 4];
                 m.createCheats = m.createMode == 1;
             } else if (hover == ui::kCreateDifficulty && m.createMode != 3) {
                 m.createDifficulty = (m.createDifficulty + 1) % 4;
             } else if (hover == ui::kCreateCheats && m.createMode != 3) {
                 m.createCheats = !m.createCheats;
-            } else if (hover == ui::kCreateType && m.createSoftware == ui::WorldSoftware::Perlite) {
+            } else if (hover == ui::kCreateType) {
                 m.createType = (m.createType + 1) % 2;
-            } else if (hover == ui::kCreateCustomize && m.createType == 1 && m.createSoftware == ui::WorldSoftware::Perlite) {
+            } else if (hover == ui::kCreateCustomize && m.createType == 1) {
                 m.flatEdit = m.createFlatLayers;
                 m.page = ui::TitlePage::SuperflatWorld;
-            } else if (hover == ui::kCreateStructures && m.createSoftware == ui::WorldSoftware::Perlite) {
+            } else if (hover == ui::kCreateStructures) {
                 m.createStructures = !m.createStructures;
-            } else if (hover == ui::kBdsDownload && m.createSoftware == ui::WorldSoftware::Bds) {
-                deps.openUrl("https://www.minecraft.net/en-us/download/server/bedrock");
-            } else if ((hover == ui::kBdsRules || hover == ui::kBdsExperiments || hover == ui::kBdsProperties) &&
-                       m.createSoftware == ui::WorldSoftware::Bds && m.createTab == 2) {
-                m.bdsSettingsPage = hover == ui::kBdsRules ? bds::SettingsPage::Rules :
-                    hover == ui::kBdsExperiments ? bds::SettingsPage::Experiments : bds::SettingsPage::Properties;
-                m.bdsSettingsOffset = 0;
-                m.bdsSettingEdit = -1;
-                m.bdsSettingText.clear();
-                m.worldMessage.clear();
-                m.page = ui::TitlePage::BdsWorldSettings;
-            } else if (hover == ui::kBdsFolder && m.createSoftware == ui::WorldSoftware::Bds) {
-                std::error_code ec;
-                const auto folder = fs::path(deps.worldsDir()).parent_path();
-                fs::create_directories(folder, ec);
-                if (!ec) deps.openUrl(FileUrl(folder.string()));
-            } else if (hover == ui::kCreateSoftware && m.createTab == 2) {
-                m.createSoftware = m.createSoftware == ui::WorldSoftware::Bds
-                    ? ui::WorldSoftware::Perlite : ui::WorldSoftware::Bds;
-                m.worldMessage.clear();
-                if (m.createSoftware == ui::WorldSoftware::Bds &&
-                    (m.createType != 0 || !m.createStructures || m.createBonus || m.createMode == 3)) {
-                    m.createType = 0; m.createStructures = true; m.createBonus = false;
-                    if (m.createMode == 3) m.createMode = 0;
-                    m.worldMessage = "Perlite-only creation options reset for BDS.";
-                }
-            } else if (hover == ui::kCreateBonus && m.createSoftware == ui::WorldSoftware::Perlite) {
+            } else if (hover == ui::kCreateBonus) {
                 m.createBonus = !m.createBonus;
             } else if (hover == ui::kCreateDone) {
                 Create();
             } else if (hover == ui::kCreateCancel) {
                 Refresh();
                 m.page = all.empty() ? ui::TitlePage::Main : ui::TitlePage::Worlds;
-            }
-            deps.invalidate();
-            return true;
-        }
-
-        if (m.page == ui::TitlePage::BdsWorldSettings) {
-            const auto settings = bds::Settings(m.bdsSettingsPage);
-            auto& values = SettingsValues(m);
-            if (m.bdsSettingEdit >= 0) {
-                const int edit = m.bdsSettingEdit;
-                if (hover == ui::kBdsSettingSave && edit < static_cast<int>(settings.size())) {
-                    const auto& setting = settings[static_cast<size_t>(edit)];
-                    if (bds::ValidValue(setting, m.bdsSettingText)) {
-                        values[setting.key] = m.bdsSettingText;
-                        m.bdsSettingEdit = -1;
-                        m.worldMessage.clear();
-                    } else m.worldMessage = "Invalid value. Check the permitted range or choices.";
-                } else if (hover == ui::kBdsSettingCancel) {
-                    m.bdsSettingEdit = -1;
-                    m.worldMessage.clear();
-                }
-            } else if (hover == ui::kBdsSettingDone) {
-                m.page = ui::TitlePage::CreateWorld;
-                m.worldMessage.clear();
-            } else if (hover == ui::kBdsSettingReset) {
-                values.clear();
-                m.worldMessage.clear();
-            } else if (hover == ui::kBdsSettingPrev) {
-                m.bdsSettingsOffset = std::max(0, m.bdsSettingsOffset - m.bdsSettingsRows);
-            } else if (hover == ui::kBdsSettingNext) {
-                m.bdsSettingsOffset = std::min(m.bdsSettingsOffset + m.bdsSettingsRows,
-                    std::max(0, static_cast<int>(settings.size()) - m.bdsSettingsRows));
-            } else if (const int row = rowOf(ui::kBdsSettingPrefix); row >= 0 && row < static_cast<int>(settings.size())) {
-                const auto& setting = settings[static_cast<size_t>(row)];
-                const std::string value = bds::Value(values, setting);
-                if (setting.kind == bds::K::Boolean) {
-                    values[setting.key] = value == "true" ? "false" : "true";
-                } else if (setting.kind == bds::K::Choice) {
-                    const std::string_view choices(setting.choices);
-                    auto rest = choices;
-                    auto nextValue = choices.substr(0, choices.find('|'));
-                    while (!rest.empty()) {
-                        const auto split = rest.find('|');
-                        if (rest.substr(0, split) == value) {
-                            if (split != rest.npos) {
-                                rest.remove_prefix(split + 1);
-                                nextValue = rest.substr(0, rest.find('|'));
-                            }
-                            break;
-                        }
-                        if (split == rest.npos) break;
-                        rest.remove_prefix(split + 1);
-                    }
-                    values[setting.key] = std::string(nextValue);
-                } else if (setting.kind != bds::K::Managed) {
-                    m.bdsSettingEdit = row;
-                    m.bdsSettingText = value;
-                    ui::TextEdit::Focused().Reset();
-                }
-                m.worldMessage.clear();
             }
             deps.invalidate();
             return true;
@@ -727,10 +591,7 @@ namespace perlin::screen {
         for (const ui::WorldEntry& w : m.worlds)
             s << '|' << w.folder << w.name << w.line2 << w.line3 << w.icon;
         s << "|c" << m.createTab << m.createFocus << m.createName << '|' << m.createSeed << '|' << m.createFolder << '|'
-          << m.createMode << m.createDifficulty << m.createCheats << m.createType << m.createStructures << m.createBonus << static_cast<int>(m.createSoftware);
-        s << "|bds" << static_cast<int>(m.bdsSettingsPage) << '|' << m.bdsSettingsOffset << '|' << m.bdsSettingEdit << '|' << m.bdsSettingText;
-        for (const auto* values : {&m.createBdsProperties, &m.createBdsRules, &m.createBdsExperiments})
-            for (const auto& [key, value] : *values) s << '|' << key << '=' << value;
+          << m.createMode << m.createDifficulty << m.createCheats << m.createType << m.createStructures << m.createBonus;
         s << "|e" << m.editWorldName << '|' << m.editWorldMessage;
         return s.str();
     }

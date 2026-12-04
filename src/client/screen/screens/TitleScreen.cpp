@@ -674,10 +674,7 @@ namespace perlin::ui {
             const int cx = w / 2;
             const int listTop = TitleWorldListTop(), listBottom = TitleWorldListBottom(h);
             ListBand(b, m, w, listTop, listBottom);
-            Plain(b, 0, 4, w, "Select World", "ctr");
-            Plain(b, 0, 46, w, "Playing BDS accepts the Minecraft EULA and permits official downloads/updates.", "ctr gray");
-            Btn(b, kBdsEula, cx - 104, 58, 100, "Minecraft EULA");
-            Btn(b, kBdsPrivacy, cx + 4, 58, 100, "Privacy Statement");
+            Plain(b, 0, 8, w, "Select World", "ctr");
             HintField(b, kWorldSearch, cx - 100, 22, 200, m.worldSearch, m.worldSearchFocus, m.caret, "Search...");
             const int rows = TitleWorldRows(h);
             const int rowX = cx - kWorldRowW / 2;
@@ -722,8 +719,7 @@ namespace perlin::ui {
         void CreateWorld(Sb& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
-            const bool bdsWorld = m.createSoftware == WorldSoftware::Bds;
-            const int top = bdsWorld ? 46 : 24, bottom = h - 36;
+            const int top = 24, bottom = h - 36;
             ListBand(b, m, w, top + 2, bottom);
             // tab strip: three equal tabs across at most 400 pixels, the chosen one raised and underlined
             static const char* const kTabs[] = {"Game", "World", "More"};
@@ -747,16 +743,12 @@ namespace perlin::ui {
                          text::DefaultTextWidth(kTabs[t]) + 1, 1, "#ffffff", 0);
                 b.End();
             }
-            if (bdsWorld) {
-                Plain(b, 0, 27, w, "Creating a BDS world accepts the Minecraft EULA.", "ctr");
-                Plain(b, 0, 36, w, "Official BDS downloads/updates; Microsoft Privacy Statement applies.", "ctr gray");
-            }
             Separator(b, w, top, true);
             Separator(b, w, bottom, false);
             const int area = bottom - top - 2;
             if (m.createTab == 0) {
                 const int contentH = 13 + 20 + 3 * (8 + 20);
-                int y = top + 2 + std::max(0, (area - contentH) / 6);
+                int y = top + 2 + (area - contentH) / 6;
                 Plain(b, cx - 104, y, 208, "World Name", "");
                 Field(b, kCreateName, cx - 104, y + 13, 208, m.createName, m.createFocus == 0, m.caret);
                 // the save folder shows while the pointer is over the name, as the game's tooltip does
@@ -787,9 +779,9 @@ namespace perlin::ui {
                       hardcore);
             } else if (m.createTab == 1) {
                 const int contentH = 20 + 8 + 13 + 20 + 8 + 2 * 24;
-                const int y = top + 2 + std::max(0, (area - contentH) / 6);
-                Cycle(b, kCreateType, cx - 155, y, 150, "World Type", m.createType == 1 ? "Superflat" : "Default", "Custom flat creation requires Perlite", bdsWorld);
-                Btn(b, !bdsWorld && m.createType == 1 ? kCreateCustomize : "", cx + 5, y, 150, "Customize", bdsWorld || m.createType != 1);
+                const int y = top + 2 + (area - contentH) / 6;
+                Cycle(b, kCreateType, cx - 155, y, 150, "World Type", m.createType == 1 ? "Superflat" : "Default");
+                Btn(b, m.createType == 1 ? kCreateCustomize : "", cx + 5, y, 150, "Customize", m.createType != 1);
                 Plain(b, cx - 154, y + 28, 308, "Seed for the world generator", "");
                 HintField(b, kCreateSeed, cx - 154, y + 41, 308, m.createSeed, m.createFocus == 1, m.caret,
                           "Leave blank for a random seed");
@@ -798,79 +790,17 @@ namespace perlin::ui {
                     const int ry = y + 69 + row * 24;
                     Plain(b, cx - 155, ry + 6, 260, label, "");
                     (void)info;
-                    Btn(b, id, cx + 111, ry, 44, on ? "ON" : "OFF", bdsWorld);
+                    Btn(b, id, cx + 111, ry, 44, on ? "ON" : "OFF");
                 };
                 toggle(0, kCreateStructures, "Generate Structures", m.createStructures, "Villages, Shipwrecks, etc.");
                 toggle(1, kCreateBonus, "Bonus Chest", m.createBonus, "");
             } else {
-                const int y = top + 3 + std::max(0, (area - 96) / 6);
-                Cycle(b, kCreateSoftware, cx - 105, y, 210, "Software", bdsWorld ? "BDS" : "Perlite");
-                if (bdsWorld) {
-                    Btn(b, kBdsRules, cx - 154, y + 24, 150, "Game Rules");
-                    Btn(b, kBdsExperiments, cx + 4, y + 24, 150, "Experiments");
-                    Btn(b, kBdsProperties, cx - 154, y + 48, 308, "Server Properties");
-                    Btn(b, kBdsEula, cx - 154, y + 72, 100, "EULA");
-                    Btn(b, kBdsPrivacy, cx - 50, y + 72, 100, "Privacy");
-                    Btn(b, kBdsFolder, cx + 54, y + 72, 100, "BDS Folder");
-                } else {
-                    Btn(b, "", cx - 105, y + 28, 210, "Game Rules", true);
-                    Btn(b, "", cx - 105, y + 56, 210, "Experiments", true);
-                }
+                const int y = top + 2 + (area - 48) / 6;
+                Btn(b, "", cx - 105, y, 210, "Game Rules", true);
+                Btn(b, "", cx - 105, y + 28, 210, "Experiments", true);
             }
-            if (!m.worldMessage.empty())
-                Plain(b, 0, bottom - 11, w, m.worldMessage, "ctr red");
             Btn(b, kCreateDone, cx - 154, h - 28, 150, "Create New World");
             Btn(b, kCreateCancel, cx + 4, h - 28, 150, "Cancel");
-        }
-
-        void BdsSettings(Sb& b, const TitleModel& m, int w, int h) {
-            Backdrop(b, m, w, h);
-            const int cx = w / 2;
-            const auto settings = bds::Settings(m.bdsSettingsPage);
-            const auto& values = m.bdsSettingsPage == bds::SettingsPage::Rules ? m.createBdsRules :
-                m.bdsSettingsPage == bds::SettingsPage::Experiments ? m.createBdsExperiments : m.createBdsProperties;
-            const char* title = m.bdsSettingsPage == bds::SettingsPage::Rules ? "Game Rules" :
-                m.bdsSettingsPage == bds::SettingsPage::Experiments ? "Experiments" : "Server Properties";
-            Plain(b, 0, 6, w, title, "ctr");
-            const char* note = m.bdsSettingsPage == bds::SettingsPage::Experiments
-                ? "Experiments can break worlds; achievements are disabled."
-                : m.bdsSettingsPage == bds::SettingsPage::Rules ? "Rules apply to the new world before you join."
-                : "Network and owner settings are managed for private singleplayer.";
-            Plain(b, 0, 18, w, note, "ctr gray");
-            ListBand(b, m, w, 30, h - 54);
-            if (m.bdsSettingEdit >= 0 && m.bdsSettingEdit < static_cast<int>(settings.size())) {
-                const auto& setting = settings[static_cast<size_t>(m.bdsSettingEdit)];
-                Plain(b, 0, 39, w, setting.label, "ctr");
-                Plain(b, 0, 52, w, setting.key, "ctr gray");
-                Field(b, kBdsSettingField, cx - 154, 65, 308, m.bdsSettingText, true, m.caret);
-                if (setting.kind == bds::K::Integer || setting.kind == bds::K::Decimal) {
-                    std::string range = "Range: " + std::to_string(setting.min) + " to " + std::to_string(setting.max);
-                    if (setting.kind == bds::K::Integer) range = "Range: " + std::to_string(static_cast<int64_t>(setting.min)) + " to " + std::to_string(static_cast<int64_t>(setting.max));
-                    Plain(b, 0, 92, w, range, "ctr gray");
-                }
-                if (!m.worldMessage.empty()) Plain(b, 0, h - 48, w, m.worldMessage, "ctr red");
-                Btn(b, kBdsSettingSave, cx - 154, h - 28, 150, "Save");
-                Btn(b, kBdsSettingCancel, cx + 4, h - 28, 150, "Cancel");
-                return;
-            }
-            const int count = static_cast<int>(settings.size());
-            const int rows = bds::RowsForHeight(h);
-            const int offset = std::clamp(m.bdsSettingsOffset, 0, std::max(0, count - rows));
-            for (int i = offset; i < count && i < offset + rows; ++i) {
-                const auto& setting = settings[static_cast<size_t>(i)];
-                const int y = 34 + (i - offset) * 23;
-                const std::string value = bds::Value(values, setting);
-                std::string shown = setting.kind == bds::K::Boolean ? (value == "true" ? "ON" : "OFF") : value;
-                if (shown.empty()) shown = "(empty)";
-                if (std::string_view(setting.key) == "script-debugger-passcode" && !value.empty()) shown = "(set)";
-                Plain(b, cx - 168, y + 6, 208, Fit(setting.label, 206), "");
-                Btn(b, std::string(kBdsSettingPrefix) + N(i), cx + 45, y, 123, Fit(shown, 115), setting.kind == bds::K::Managed, setting.key);
-            }
-            Plain(b, 0, h - 46, w, N(offset + 1) + "-" + N(std::min(count, offset + rows)) + " of " + N(count), "ctr");
-            Btn(b, kBdsSettingPrev, cx - 168, h - 28, 64, "Previous", offset == 0);
-            Btn(b, kBdsSettingNext, cx - 100, h - 28, 64, "Next", offset + rows >= count);
-            Btn(b, kBdsSettingReset, cx - 32, h - 28, 100, "Reset Defaults");
-            Btn(b, kBdsSettingDone, cx + 72, h - 28, 96, "Done");
         }
 
         void EditWorld(Sb& b, const TitleModel& m, int w, int h) {
@@ -951,7 +881,7 @@ namespace perlin::ui {
     }
 
     int TitleWorldListTop() {
-        return 82;
+        return 48;
     }
     int TitleWorldListBottom(int guiH) {
         return guiH - 60;
@@ -992,12 +922,6 @@ namespace perlin::ui {
             top = std::max(20, h / 2 - ph / 2 + 8) + 41;
             height = rows * 24 - 2; break;
         }
-        case TitlePage::BdsWorldSettings:
-            if (m.bdsSettingEdit >= 0) return {};
-            count = static_cast<int>(bds::Settings(m.bdsSettingsPage).size());
-            rows = bds::RowsForHeight(h); scroll = m.bdsSettingsOffset;
-            x = std::clamp(float(w / 2 + 176), 0.0f, std::max(0.0f, float(w - 7)));
-            top = 30; height = h - 54 - top; break;
         default: return {};
         }
         return MakeScrollbar(x, top, height, std::max(0.0f, height) * count / std::max(1, rows),
@@ -1048,9 +972,6 @@ namespace perlin::ui {
             break;
         case TitlePage::CreateWorld:
             CreateWorld(b, m, guiW, guiH);
-            break;
-        case TitlePage::BdsWorldSettings:
-            BdsSettings(b, m, guiW, guiH);
             break;
         case TitlePage::EditWorld:
             EditWorld(b, m, guiW, guiH);

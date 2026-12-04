@@ -51,10 +51,6 @@ namespace perlin {
         if (inSingleplayer && singleplayerServer)
             singleplayerServer->Stop();
 #endif
-        if (bdsServer) {
-            bdsServer->Stop();
-            bdsServer.reset();
-        }
         inSingleplayer = false;
     }
 

@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/renderer/gpu/PackFrameWork.hpp"
 #include <chrono>
 #include "client/systems/javashaders/BlockStates.hpp"
 #include "client/systems/javashaders/FrameTracker.hpp"
@@ -228,7 +229,7 @@ namespace perlin::gpu {
             conduit::shader_handle vs, fs;
             int regs = 0;
             std::vector<SamplerBind> samplers;
-            std::vector<UniformSlot> slots;
+            std::vector<UniformSlot> frameSlots, drawSlots;
             std::vector<int> attachments;
             uint32_t silentMask = 0;
             std::shared_ptr<jshader::ProgramSource> source;
@@ -239,6 +240,8 @@ namespace perlin::gpu {
             uint64_t uniformFrame = 0;
             uint32_t uniformChunk = 0, uniformOffset = 0;
             bool uniformReady = false;
+            struct UniformLocation { uint32_t chunk = 0, offset = 0; };
+            PackUniformReuse<UniformLocation> uniformReuse;
             bool anyPerDraw = false;
             bool valid = false;
             float alphaRef = 0.0f;
@@ -475,7 +478,9 @@ namespace perlin::gpu {
             }
         };
         std::unordered_map<PipeKey, conduit::pipeline_handle, PipeKeyHash> pipelines;
+        PackRecent<PipeKey, conduit::pipeline_handle> recentPipelines;
         std::unordered_map<PackSet, conduit::bind_group_handle, PackSetHash> groups;
+        PackRecent<PackSet, conduit::bind_group_handle> recentGroups;
 
         conduit::bind_layout_handle textureLayout, imageLayout, bufferLayout;
         std::vector<Image> images;
@@ -489,6 +494,7 @@ namespace perlin::gpu {
         std::unordered_map<uint32_t, conduit::bind_group_handle> imageGroups;
         bool setupDone = false;
         std::vector<ExternalDraw> queued;
+        std::array<std::vector<size_t>, static_cast<size_t>(ExternalDraw::Kind::Glowing) + 1> externalByKind;
         std::vector<std::vector<uint8_t>> spareVertices;
 
         std::array<std::atomic<int>, 4> fluidTiles{-1, -1, -1, -1};

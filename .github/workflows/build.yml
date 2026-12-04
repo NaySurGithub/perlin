@@ -93,18 +93,7 @@ jobs:
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev \
             libxtst-dev libxrender-dev libwayland-dev wayland-protocols libxkbcommon-dev libasound2-dev \
             libpulse-dev libudev-dev libdbus-1-dev
-          if [ "${{ matrix.name }}" = linux-arm64 ]; then
-            # The cross packages contain x86-64 guest libraries; the compiler
-            # also builds a real translated C++ smoke test. All apt downloads
-            # share the architecture-specific cache above.
-            sudo apt-get install -y -o Dir::Cache::Archives="$PWD/.apt-cache" \
-              g++-x86-64-linux-gnu libstdc++6-amd64-cross libgcc-s1-amd64-cross
-          fi
           sudo chown -R "$(id -u):$(id -g)" .apt-cache
-
-      - name: Stage licensed x86-64 guest libraries (Linux ARM64)
-        if: matrix.name == 'linux-arm64'
-        run: sh tools/ci/stage_box64_guest.sh "$PWD/box64-guest"
 
       - name: Select Xcode
         if: runner.os == 'macOS'
@@ -214,7 +203,6 @@ jobs:
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_OSX_DEPLOYMENT_TARGET=12.0 \
             ${{ env.PERLIN_UPDATE_FLAGS }} \
-            ${{ matrix.name == 'linux-arm64' && '-DPERLIN_BUNDLE_BOX64=ON -DPERLIN_BOX64_GUEST_DIR=box64-guest' || '' }} \
             ${{ runner.os == 'macOS' && format('-DOPENSSL_ROOT_DIR={0}/ossl-mac -DCMAKE_DISABLE_FIND_PACKAGE_fmt=ON', github.workspace) || '' }}
 
       - name: Save dependency cache
@@ -224,21 +212,11 @@ jobs:
           path: .cpm-cache
           key: deps-${{ env.DEPS_CACHE_VERSION }}-${{ matrix.name }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
 
-      - name: Build and smoke-test the bundled BDS runtime (Linux ARM64)
-        if: matrix.name == 'linux-arm64'
-        run: |
-          cmake --build build --target perlin_bds_runtime
-          sh tools/ci/smoke_box64.sh build/bds-runtime
-
       - name: Build
         run: cmake --build build --config Release --parallel
 
       - name: Package
         run: cmake --install build --config Release --prefix dist
-
-      - name: Verify installed BDS runtime (Linux ARM64)
-        if: matrix.name == 'linux-arm64'
-        run: sh tools/ci/smoke_box64.sh dist/bds-runtime
 
       - name: Slim the package
 
@@ -432,11 +410,6 @@ jobs:
           sh tools/package/make-appimage.sh dist "pkg/Perlin-${{ matrix.name }}.AppImage" ${{ matrix.appimage }}
           "pkg/Perlin-${{ matrix.name }}.AppImage" --appimage-extract >/dev/null
           test -x squashfs-root/usr/lib/perlin/Perlin && test -s squashfs-root/io.perlin.client.desktop
-          if [ "${{ matrix.name }}" = linux-arm64 ]; then
-            test -x squashfs-root/usr/lib/perlin/bds-runtime/box64
-            test -s squashfs-root/usr/lib/perlin/bds-runtime/guest-libs/libstdc++.so.6
-            test -s squashfs-root/usr/lib/perlin/bds-runtime/licenses/Box64-LICENSE.txt
-          fi
       - name: Upload AppImage
         if: matrix.appimage
         uses: actions/upload-artifact@v7

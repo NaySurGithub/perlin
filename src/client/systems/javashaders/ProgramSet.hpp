@@ -59,7 +59,7 @@ namespace perlin::jshader {
         const std::string& DimensionToken() const { return dimensionToken; }
 
         std::shared_ptr<ProgramSource> Program(const std::string& name);
-        std::vector<std::string> PassChain(const std::string& base) const;
+        const std::vector<std::string>& PassChain(const std::string& base) const;
         bool ProgramExists(const std::string& name) const;
         bool ProgramEnabled(const std::string& name) const;
 

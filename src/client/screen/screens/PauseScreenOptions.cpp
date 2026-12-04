@@ -910,7 +910,7 @@ namespace perlin::screen {
                             : options.frameGen == "3x" ? 3
                             : options.frameGen == "2x" ? 2
                                                        : 1;
-            const std::string label = gen == 1 ? i18n::TrOr("options.off", "OFF") : std::to_string(gen) + "x";
+            const std::string label = gen == 1 ? i18n::TrOr("options.off", "OFF") : "Up to " + std::to_string(gen) + "x";
             m.Slider("Frame Generation", label, static_cast<float>(gen - 1) / 3.0f, [&options](float f) {
                 const int g = 1 + static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 3.0f));
                 options.frameGen = g == 4 ? "4x" : g == 3 ? "3x" : g == 2 ? "2x" : "off";

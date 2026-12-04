@@ -10,6 +10,7 @@
 #include "util/Platform.hpp"
 #include "util/Resources.hpp"
 #include "util/ServerAddress.hpp"
+#include "client/systems/storage/LegacyWorld.hpp"
 #include "util/ResourcePaths.hpp"
 #include "world/level/block/BlockPalette.hpp"
 
@@ -54,17 +55,6 @@ namespace perlin {
                                      "Do you accept the Minecraft EULA?"))
             return false;
         options.eulaAccepted = true;
-        options.Save();
-        return true;
-    }
-
-    bool Perlin::AcceptBdsTerms(bool inlineConsent) {
-        if (options.bdsDownloadAccepted && options.eulaAccepted) return true;
-        // The world screens show the notice and links before Create/Play. Never
-        // show a second SDL dialog for a BDS world or consent silently in headless mode.
-        if (!inlineConsent || args.headless) return false;
-        options.eulaAccepted = true;
-        options.bdsDownloadAccepted = true;
         options.Save();
         return true;
     }
@@ -234,14 +224,10 @@ namespace perlin {
         if (!args.stun.empty())
             NetherNet::SetIceServers(args.stun);
         const std::shared_ptr<friendworld::Lease>& friendLease = serverBrowser.FriendLease();
-        inSingleplayer = !friendLease && (pendingSingleplayer != nullptr || bdsServer != nullptr);
+        inSingleplayer = !friendLease && pendingSingleplayer != nullptr;
         if (friendLease) {
             host = friendLease->worldName.empty() ? "friend" : friendLease->worldName;
             port = 0;
-        } else if (bdsServer) {
-            host = "127.0.0.1";
-            port = bdsServer->Port();
-            signaling = {port, 0, false};
         } else if (pendingSingleplayer) {
             host = "singleplayer";
             port = 1;
@@ -263,7 +249,7 @@ namespace perlin {
         session = std::make_unique<BedrockSession>();
         if (pendingSingleplayer)
             session->SetInjectedTransport(std::move(pendingSingleplayer));
-        else if (!friendLease && !bdsServer && versionOverride.protocol > 0 && versionOverride.server == options.server)
+        else if (!friendLease && versionOverride.protocol > 0 && versionOverride.server == options.server)
             session->SetProtocolOverride(versionOverride.protocol, versionOverride.version);
         session->SetRecordTap(replayCtl.NewSessionTap());
         session->SetPacketHandler([this](uint32_t id, const std::vector<uint8_t>& body) {
@@ -275,11 +261,7 @@ namespace perlin {
         });
         session->SetPlayerName(options.playerName);
         session->SetNetherNetSignaling(signaling);
-        session->SetTransport(bdsServer ? "nethernet" : (args.transport.empty() ? options.transport : args.transport));
-        if (bdsServer)
-            session->SetLocalServerPrepare([server = bdsServer](const xbox::Credentials& owner, std::string& error) {
-                return server->Start(owner.xuid, owner.gamertag, error);
-            });
+        session->SetTransport(args.transport.empty() ? options.transport : args.transport);
         session->SetFriendLease(friendLease);
         session->SetChunkRadius(options.renderDistance);
         session->SetMaxViewDistance(std::max(32, options.renderDistance));
@@ -320,11 +302,9 @@ namespace perlin {
         if (inSingleplayer) {
             if (const services::AccountEntry* active = Accounts().Active(); active && !active->name.empty())
                 session->SetPlayerName(active->name);
-            if (!bdsServer) {
-                // A local join can reuse a cached identity without starting a sign-in flow.
-                session->SetEmbeddedAccountCacheKey(Accounts().ActiveAuthPath());
-                return;
-            }
+            // A local join can reuse a cached identity without starting a sign-in flow.
+            session->SetEmbeddedAccountCacheKey(Accounts().ActiveAuthPath());
+            return;
         }
         connectLogin = Accounts().OpenConnectLogin();
         session->SetAccount(connectLogin.login->Native(), connectLogin.authPath);
@@ -434,8 +414,6 @@ namespace perlin {
         StopServices();
         if (session)
             session->Disconnect();
-        if (bdsServer)
-            bdsServer->Stop();
         if (workers)
             workers->Stop();
         options.Save();
@@ -474,45 +452,10 @@ namespace perlin {
 
     void Perlin::JoinWorld(const screen::WorldLaunch& world) {
         title.worldMessage.clear();
-        if (world.software == ui::WorldSoftware::Bds) {
-            const std::string root = paths::DataDir() + "/singleplayer";
-            const auto reject = [this](const std::string& message) {
-                title.worldMessage = message;
-                titleScreen.signature.clear();
-                Log("bds", "{}", message);
-            };
-            if (const auto error = BdsServer::Check(root, world); !error.empty()) {
-                reject(error);
-                return;
-            }
-            if (!onlineThisRun) {
-                reject("BDS needs a Microsoft account. Sign in or select Perlite.");
-                return;
-            }
-            if (!AcceptBdsTerms(world.bdsConsent)) {
-                reject("Accept the Minecraft BDS download terms to install and run BDS.");
-                return;
-            }
-#ifdef PERLIN_SINGLEPLAYER
-            if (singleplayerServer) {
-                singleplayerServer->Stop();
-                singleplayerServer.reset(); // wait for the embedded server to close its save
-            }
-#endif
-            if (bdsServer)
-                bdsServer->Stop();
-            bdsServer = std::make_shared<BdsServer>(root, world, options.renderDistance);
-            serverBrowser.ReleaseFriendLease();
-            worldIconPath = root + "/worlds/" + world.folder + "/world_icon.jpeg";
-            worldIconStage = 1;
-            worldIconReadyAt = {};
-            titleScreen.active = false;
-            Connect();
+        if (!world.fresh && screen::IsLegacyExternalWorld(std::filesystem::path(paths::DataDir()) / "singleplayer" / "worlds" / world.folder)) {
+            title.worldMessage = screen::kLegacyWorldMessage;
+            titleScreen.signature.clear();
             return;
-        }
-        if (bdsServer) {
-            bdsServer->Stop();
-            bdsServer.reset();
         }
 #ifndef PERLIN_SINGLEPLAYER
         title.worldMessage = "Perlite is not included in this build.";

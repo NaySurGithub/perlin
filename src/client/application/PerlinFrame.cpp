@@ -22,7 +22,16 @@ namespace perlin {
     int Perlin::FrameGenMultiplier() {
         if (options.frameGen == "off" || !renderer || !renderer->CanGenerateFrames())
             return 1;
-        return options.frameGen == "4x" ? 4 : options.frameGen == "3x" ? 3 : options.frameGen == "2x" ? 2 : 1;
+        const int requested = options.frameGen == "4x" ? 4 : options.frameGen == "3x" ? 3 : 2;
+        return fgPacer.RecommendTotal(requested, FrameGenShownCap());
+    }
+
+    bool Perlin::FrameGenScreenSafe() {
+        return !pause.IsOpen() && !inventory.IsOpen() && !death.IsOpen() && !disconnect.IsOpen() &&
+               !form.IsOpen() && !screens.IsOpen(screen::Id::Loading) && !screens.IsOpen(screen::Id::Bed) &&
+               !screens.IsOpen(screen::Id::Title) && !screens.IsOpen(screen::Id::Credits) &&
+               !screens.IsOpen(screen::Id::Asset) && !chat.IsOpen() && !replayStudio.MenuOpen() &&
+               !replayStudio.Exporting() && platform->WindowFocused() && !platform->WindowMinimized();
     }
 
     void Perlin::RenderThreadMain() {
@@ -216,6 +225,9 @@ namespace perlin {
         view.SampleEyeEnvironment(f);
         audioDirector.Update(f.live, detail::SecondsSince(loop->startedAt, f.frameStart), f.dt);
         frameParams.PrepareView(f);
+        // Never synthesize loading screens, inventories, menus, or unfocused windows.
+        if ((!f.live && !loop->previewLevel) || !FrameGenScreenSafe())
+            fgActive = 1;
         frameParams.BuildFrameParams(f);
         {
             frame::ProfileScope p(frame::Profiler::Prep);
@@ -878,17 +890,13 @@ namespace perlin {
         }
     }
 
-    // The shown-frame rate frame generation paces to. Generated frames can only be shown while the game is not
-    // rendering, so without a limit they would bunch up right before each real frame and motion would stutter.
-    // Unless the player set a limit (or vsync paces the frames), real frames are held to the display's refresh
-    // rate divided by the frame generation factor, and the generated frames fill the idle time evenly.
+    // Frame generation aims at the display (or a lower explicit limit), without
+    // dividing the real-frame cap by the requested multiplier.
     int Perlin::FrameGenShownCap() const {
-        if (options.maxFps > 0)
-            return options.maxFps;
-        if (options.vsync)
-            return 0;
         const double hz = platform ? platform->DisplayRefreshHz() : 0.0;
-        return hz >= 30.0 ? static_cast<int>(std::lround(std::min(hz, 500.0))) : 144;
+        const int displayCap = hz >= 30.0 ? static_cast<int>(std::lround(std::min(hz, 500.0))) : 60;
+        const int cap = options.maxFps > 0 ? std::min(options.maxFps, displayCap) : displayCap;
+        return modHost.ModFrameLimit(cap);
     }
 
     void Perlin::EndFrame(FrameContext& f) {
@@ -908,21 +916,18 @@ namespace perlin {
         }
         if (!replayStudio.Exporting()) {
             const auto realEnd = Clock::now();
-            const double work = std::chrono::duration<double, std::milli>(realEnd - frameStart).count() -
-                                fgPacer.TakeWaitedMs();
-            static const double fgWait = [] {
-                const char* v = PERLIN_ENV("PERLIN_FG_WAIT");
-                return v ? std::atof(v) : 0.5;
-            }();
-            fgPacer.SetWaitFraction(fgWait);
-            fgPacer.RealFrame(realEnd, fgActive, work);
-            if (fgActive > 1) {
-                const int shownCap = FrameGenShownCap();
-                const auto idleUntil =
-                    shownCap > 0 ? frameStart + std::chrono::microseconds(1000000LL * fgActive / shownCap) : realEnd;
-                frames += fgPacer.Pump(FrameGenPacer::Stage::AfterPresent, !options.vsync, idleUntil,
-                                       [&](int i, int n, double phase) { return renderer->PresentGenerated(i, n, phase); });
-            }
+            const double work = std::chrono::duration<double, std::milli>(realEnd - frameStart).count();
+            const int cap = modHost.ModFrameLimit(options.maxFps);
+            const auto idleUntil = cap > 0 ? frameStart + std::chrono::microseconds(1000000LL / cap) : realEnd;
+            const bool canGenerate = f.params.frameGen > 1 && renderer->CanPresentGenerated() && FrameGenScreenSafe();
+            // Where nonblocking timestamp data is available, account for GPU
+            // work as well as CPU submission. Never wait on a new GPU query.
+            const double gpuMs = renderer->LastGpuMs();
+            const double renderCost = std::isfinite(gpuMs) && gpuMs > 0.0 ? std::max(work, gpuMs) : work;
+            fgPacer.ObserveGeneratedGpuMs(renderer->TakeGeneratedGpuMs());
+            fgPacer.RealFrame(realEnd, canGenerate ? f.params.frameGen : 1, renderCost);
+            if (canGenerate)
+                fgPacer.Pump(idleUntil, [&](int i, int n, double phase) { return renderer->PresentGenerated(i, n, phase); });
         }
         if (frame::Profiler::Get().Enabled()) {
             if (const double gpuMs = renderer->LastGpuMs(); gpuMs >= 0)
@@ -972,8 +977,7 @@ namespace perlin {
         }
         if (now - titleAt >= frame::kTitleInterval) {
             const double seconds = std::chrono::duration<double>(now - titleAt).count();
-            // Frames shown: real frames plus the generated ones frame generation put on screen, so 2x or 4x frame
-            // generation reads as twice or four times the rendered rate.
+            // Only real frames increment frames; successful generated presents are counted separately.
             const uint64_t generatedNow = fgPacer.GeneratedShown();
             const uint64_t generated = generatedNow >= titleGeneratedSeen ? generatedNow - titleGeneratedSeen : 0;
             titleGeneratedSeen = generatedNow;
@@ -1120,13 +1124,13 @@ namespace perlin {
                         std::min(target, Clock::now() + std::chrono::milliseconds(5)));
             }
         }
-        int baseCap = fgActive > 1 ? FrameGenShownCap() : options.maxFps;
+        const int baseCap = options.maxFps;
         // Unlimited is uncapped on mobile too. Previously, mobile silently
         // replaced Unlimited with the display rate (or 60 when undetected).
         // VSync presentation and explicit user caps remain separate.
         const int fpsCap = modHost.ModFrameLimit(baseCap);
         if (fpsCap > 0 && !replayStudio.Exporting()) {
-            const auto period = std::chrono::microseconds(1000000LL * std::max(1, fgActive) / fpsCap);
+            const auto period = std::chrono::microseconds(1000000LL / fpsCap);
             auto& deadline = loop->paceDeadline;
             const auto now = Clock::now();
             deadline += period;

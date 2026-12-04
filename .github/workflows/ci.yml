@@ -63,8 +63,6 @@ jobs:
           key: linux-x64-tests
           max-size: 1G
 
-      - name: Check private Box64 build and packaging contract
-        run: python tests/box64_build_selftest.py
 
       - name: Configure
         run: |

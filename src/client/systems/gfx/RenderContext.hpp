@@ -135,6 +135,7 @@ namespace perlin {
         float view[16];
         float projection[16];
         int frameGen = 1;
+        bool frameGenRequested = false;
         bool teleported = false;
         float upscaleSharpness = 0.0f;
         bool crosshair = false;
@@ -227,6 +228,7 @@ namespace perlin {
         virtual void BeginFrame(const FrameParams& params) = 0;
         virtual void EndFrame() = 0;
         virtual double LastGpuMs() const { return -1.0; }
+        virtual double TakeGeneratedGpuMs() { return -1.0; }
         struct GpuWork {
             uint64_t terrainVertexBytes = 0, terrainIndexBytes = 0, packedVertexBytes = 0;
             bool gpuCull = false, occlusion = false, reusedCull = false, asyncCull = false, safeMode = false;
@@ -240,6 +242,7 @@ namespace perlin {
         // phase: how far past the last real frame this one is shown, in real-frame cycles (index/total when unknown)
         virtual bool PresentGenerated(int, int, double) { return false; }
         virtual bool CanGenerateFrames() const { return false; }
+        virtual bool CanPresentGenerated() const { return false; }
         virtual void RequestScreenshot(const std::string& path) = 0;
         using CaptureSink = std::function<void(uint32_t width, uint32_t height, uint32_t pitch,
                                                const uint8_t* bgra, bool flipY)>;

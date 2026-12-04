@@ -670,7 +670,7 @@ namespace perlin::jshader {
         return EvalCondition(v, macros) != 0;
     }
 
-    std::vector<std::string> ShaderPackInstance::PassChain(const std::string& base) const {
+    const std::vector<std::string>& ShaderPackInstance::PassChain(const std::string& base) const {
         if (const auto it = chainCache.find(base); it != chainCache.end())
             return it->second;
         std::vector<std::string>& out = chainCache[base];

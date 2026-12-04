@@ -8,7 +8,7 @@ namespace perlin::worldview {
     using detail::Clock;
 
     LevelPass::LevelPass(Deps d)
-        : uiAssets(d.uiAssets), modHost(d.modHost), replayStudio(d.replayStudio), options(d.options), renderer(d.renderer), levelRenderer(d.levelRenderer), hudState(d.hudState), handRenderer(d.handRenderer), entityRenderer(d.entityRenderer), fgPacer(d.fgPacer), camera(d.camera), player(d.player), cameraDetached(d.cameraDetached), loop(d.loop), previewEntitiesSpawned(d.previewEntitiesSpawned), replayCtl(d.replayCtl), session(d.session), deathOpen(std::move(d.deathOpen)), requestQuit(std::move(d.requestQuit)) {}
+        : uiAssets(d.uiAssets), modHost(d.modHost), replayStudio(d.replayStudio), options(d.options), renderer(d.renderer), levelRenderer(d.levelRenderer), hudState(d.hudState), handRenderer(d.handRenderer), entityRenderer(d.entityRenderer), camera(d.camera), player(d.player), cameraDetached(d.cameraDetached), loop(d.loop), previewEntitiesSpawned(d.previewEntitiesSpawned), replayCtl(d.replayCtl), session(d.session), deathOpen(std::move(d.deathOpen)), requestQuit(std::move(d.requestQuit)) {}
 
     void LevelPass::RenderLevel(FrameContext& f) {
         auto& frameStart = f.frameStart;
@@ -21,14 +21,9 @@ namespace perlin::worldview {
         auto& previewShotFrames = loop->previewShotFrames;
         auto& previewReadyAt = loop->previewReadyAt;
         auto& previewLastMeshed = loop->previewLastMeshed;
-        auto& frames = loop->frames;
         frame::Profiler::Get().AddToAverage(
             frame::Profiler::Logic,
             std::chrono::duration<double, std::milli>(Clock::now() - frameStart).count());
-        fgPacer.PreRenderMs(std::chrono::duration<double, std::milli>(Clock::now() - frameStart).count());
-        if (fgPacer.Pending() && !replayStudio.Exporting())
-            frames += fgPacer.Pump(FrameGenPacer::Stage::BeforeRender, !options.vsync, Clock::now(),
-                                   [&](int i, int n, double phase) { return renderer->PresentGenerated(i, n, phase); });
         renderer->BeginFrame(params);
         if (live) {
             {
