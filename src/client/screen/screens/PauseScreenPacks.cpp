@@ -700,6 +700,10 @@ namespace perlin::screen {
             color = state == "running" ? 2 : state == "disabled" ? 3 : state == "loading" ? 0 : 1;
             if (state == "running")
                 return i18n::TrOr("perlin.mods.running", "Running");
+            if (state == "singleplayer")
+                return i18n::TrOr("perlin.mods.singleplayer", "Singleplayer");
+            if (state == "unsupported target")
+                return i18n::TrOr("perlin.mods.unsupported_target", "Unsupported target");
             if (state == "disabled")
                 return i18n::TrOr("perlin.mods.disabled", "Disabled");
             if (state == "approval")

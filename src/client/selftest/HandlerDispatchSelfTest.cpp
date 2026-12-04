@@ -111,6 +111,9 @@ namespace {
               "custom 64x32 skins preserve the atlas and its geometry UV dimensions");
 
         skin.geometryData.clear();
+        converted = handlers::ConvertSkin(skin);
+        Check(converted->geometryName == "geometry.test.short" && converted->skinHeight == 32,
+              "geometry patch naming a resource-pack rig survives without inline geometry");
         const char* classicPatches[] = {
             "", "{", "{}", R"({"geometry":{}})", R"({"geometry":{"default":""}})",
             R"({"geometry":{"default":null}})", R"({"geometry":{"default":42}})",
@@ -121,7 +124,7 @@ namespace {
             skin.skinResourcePack = patch;
             converted = handlers::ConvertSkin(skin);
             Check(converted->skinWidth == 64 && converted->skinHeight == 64 &&
-                      converted->skinRgba.size() == 64 * 64 * 4,
+                      converted->skinRgba.size() == 64 * 64 * 4 && converted->legacyUpgraded,
                   "classic 64x32 skins still expand to 64x64");
             if (converted->skinRgba.size() == 64 * 64 * 4) {
                 const size_t mirrored = (52 * 64 + 23) * 4;

@@ -211,14 +211,15 @@ namespace perlin::handlers {
     }
 
     std::shared_ptr<const entity::SkinData> ConvertSkin(const Skin& s) {
-        static std::atomic<uint64_t> counter{1};
         auto out = std::make_shared<entity::SkinData>();
-        out->serial = counter++;
+        out->persona = s.persona;
         out->skinId = s.skinId;
         out->skinWidth = s.skinData.width;
         out->skinHeight = s.skinData.height;
         out->skinRgba = s.skinData.data;
-        if (static_cast<size_t>(out->skinWidth) * static_cast<size_t>(out->skinHeight) * 4 !=
+        if (out->skinWidth <= 0 || out->skinHeight <= 0 ||
+            out->skinWidth > 2048 || out->skinHeight > 2048 ||
+            static_cast<size_t>(out->skinWidth) * static_cast<size_t>(out->skinHeight) * 4 !=
             out->skinRgba.size()) {
             out->skinWidth = out->skinHeight = 0;
             out->skinRgba.clear();
@@ -226,7 +227,9 @@ namespace perlin::handlers {
         out->capeWidth = s.capeData.width;
         out->capeHeight = s.capeData.height;
         out->capeRgba = s.capeData.data;
-        if (static_cast<size_t>(out->capeWidth) * static_cast<size_t>(out->capeHeight) * 4 !=
+        if (out->capeWidth <= 0 || out->capeHeight <= 0 ||
+            out->capeWidth > 2048 || out->capeHeight > 2048 ||
+            static_cast<size_t>(out->capeWidth) * static_cast<size_t>(out->capeHeight) * 4 !=
             out->capeRgba.size()) {
             out->capeWidth = out->capeHeight = 0;
             out->capeRgba.clear();
@@ -239,9 +242,12 @@ namespace perlin::handlers {
         if (const json::Value* geometry = patchParsed ? patch.Find("geometry") : nullptr)
             if (const json::Value* name = geometry->Find("default"))
                 patchGeometry = name->StringOr("");
+        out->slim = out->slim || patchGeometry == "geometry.humanoid.customSlim";
+        out->geometryName = patchGeometry;
         if (!s.geometryData.empty() && s.geometryData.contains("geometry")) {
             out->geometryJson = s.geometryData;
-            out->geometryName = patchGeometry.empty() ? "geometry.humanoid.custom" : patchGeometry;
+            if (out->geometryName.empty())
+                out->geometryName = out->slim ? "geometry.humanoid.customSlim" : "geometry.humanoid.custom";
         }
         if (!s.persona) {
             const bool custom = !patchGeometry.empty() && patchGeometry != "geometry.humanoid.custom" &&
@@ -249,6 +255,7 @@ namespace perlin::handlers {
             if (!custom && out->skinWidth == 64 && out->skinHeight == 32) {
                 out->skinRgba = UpgradeLegacySkin(out->skinRgba);
                 out->skinHeight = 64;
+                out->legacyUpgraded = true;
             }
             ValidateSkinAlpha(out->skinRgba, out->skinWidth, out->skinHeight, custom);
         }

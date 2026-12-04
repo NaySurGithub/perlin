@@ -331,6 +331,7 @@ namespace perlin {
         std::unordered_map<uint64_t, entity::EntityRenderer::FrameIn::ModStyle> modFrameStyles;
         std::unordered_map<std::string, entity::EntityRenderer::FrameIn::ModStyle> modFrameTypeStyles;
         std::map<std::string, std::shared_ptr<const entity::SkinData>> modSkinCache;
+        std::map<std::pair<uint64_t, uint64_t>, std::shared_ptr<const entity::SkinData>> composedModSkins;
         uint64_t modSkinCacheSerial = 0;
         std::vector<std::pair<std::string, abi::EventHttp>> modHttp;
         std::atomic<int> modHttpActive{0};

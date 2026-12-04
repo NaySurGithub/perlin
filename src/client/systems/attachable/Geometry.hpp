@@ -61,6 +61,7 @@ namespace perlin::attachable {
         std::string id;
         std::string parentId;
         bool linked = false;
+        bool legacy = false;
         float textureWidth = 64, textureHeight = 64;
         std::vector<Bone> bones;
 
@@ -72,6 +73,9 @@ namespace perlin::attachable {
         void Load(const std::string& text);
         const Geometry* Find(const std::string& id) const;
         size_t Size() const { return geometries.size(); }
+        template<class F> void ForEach(F&& fn) const {
+            for (const auto& [id, geometry] : geometries) fn(geometry);
+        }
         void Detach(const std::string& id, const std::vector<std::string>& bones);
 
     private:

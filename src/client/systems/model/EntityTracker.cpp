@@ -73,14 +73,51 @@ namespace perlin::entity {
             e.skin = it->second;
     }
 
+    void EntityTracker::UnindexLocked(const Entity& e) const {
+        const auto it = byUnique.find(e.uniqueId);
+        if (it != byUnique.end() && it->second == e.runtimeId)
+            byUnique.erase(it);
+    }
+
+    void EntityTracker::EraseActorLocked(uint64_t rid) {
+        if (const auto it = entities.find(rid); it != entities.end()) {
+            UnindexLocked(it->second);
+            entities.erase(it);
+        }
+        deaths.erase(rid);
+        corpses.erase(rid);
+        pickups.erase(rid);
+    }
+
+    Entity& EntityTracker::PrepareSpawnLocked(uint64_t rid, int64_t uid, const std::string& type, const std::string& uuid) {
+        if (const auto previous = byUnique.find(uid); previous != byUnique.end() && previous->second != rid)
+            EraseActorLocked(previous->second);
+        // A retained corpse has already been unindexed by Remove(). A new spawn
+        // supersedes it, even when the server assigns a different runtime ID.
+        for (auto it = corpses.begin(); it != corpses.end();) {
+            const auto actor = entities.find(*it);
+            if (actor != entities.end() && actor->second.uniqueId == uid) {
+                const uint64_t old = *it++;
+                EraseActorLocked(old);
+            } else ++it;
+        }
+        if (const auto existing = entities.find(rid); existing != entities.end() &&
+            existing->second.uniqueId == uid && existing->second.type == type && existing->second.uuid == uuid &&
+            !existing->second.dying && !existing->second.localOnly)
+            return existing->second;
+        EraseActorLocked(rid);
+        Entity& e = entities[rid];
+        e.runtimeId = rid;
+        e.uniqueId = uid;
+        e.spawnSerial = NextSpawnSerial();
+        return e;
+    }
+
     void EntityTracker::AddPlayer(uint64_t rid, int64_t uid, const std::string& uuid, const std::string& name,
                                   glm::dvec3 feetPos, float pitch, float yaw, float headYaw, uint64_t flags,
                                   const std::string& mainHand) {
         std::lock_guard lock(mutex);
-        Entity& e = entities[rid];
-        const bool fresh = e.runtimeId == 0;
-        if (e.uniqueId != uid)
-            e.serverAnimations.clear();
+        Entity& e = PrepareSpawnLocked(rid, uid, "minecraft:player", uuid);
         e.runtimeId = rid;
         e.uniqueId = uid;
         e.type = "minecraft:player";
@@ -102,8 +139,7 @@ namespace perlin::entity {
         e.mainHand = mainHand;
         e.isSelf = rid == selfRuntime && rid != 0;
         ReviveLocked(e);
-        if (fresh)
-            e.moveSerial = 1;
+        ++e.moveSerial;
         byUnique[uid] = rid;
         AttachSkinLocked(e);
     }
@@ -112,9 +148,7 @@ namespace perlin::entity {
                                   float pitch, float yaw, float headYaw, uint64_t flags, float scale,
                                   int variant, int markVariant, int color) {
         std::lock_guard lock(mutex);
-        Entity& e = entities[rid];
-        if (e.uniqueId != uid)
-            e.serverAnimations.clear();
+        Entity& e = PrepareSpawnLocked(rid, uid, type);
         e.runtimeId = rid;
         e.uniqueId = uid;
         e.type = type;
@@ -135,7 +169,7 @@ namespace perlin::entity {
         e.variant = variant;
         e.markVariant = markVariant;
         e.color = color;
-        e.moveSerial = 1;
+        ++e.moveSerial;
         ReviveLocked(e);
         byUnique[uid] = rid;
     }
@@ -143,19 +177,19 @@ namespace perlin::entity {
     void EntityTracker::AddItem(uint64_t rid, int64_t uid, glm::dvec3 pos, const std::string& name, int count,
                                 int aux, uint32_t blockRuntimeId, bool enchanted) {
         std::lock_guard lock(mutex);
-        Entity& e = entities[rid];
+        Entity& e = PrepareSpawnLocked(rid, uid, "minecraft:item");
         e.runtimeId = rid;
         e.uniqueId = uid;
         e.type = "minecraft:item";
         e.isItem = true;
-        e.pos = pos;
+        e.pos = e.prevPos = pos;
         e.itemName = name;
         e.itemCount = count;
         e.itemAux = aux;
         e.itemBlock = blockRuntimeId;
         e.itemEnchanted = enchanted;
         e.scale = 1.0f;
-        e.moveSerial = 1;
+        ++e.moveSerial;
         byUnique[uid] = rid;
         pickups.erase(rid);
     }
@@ -169,7 +203,7 @@ namespace perlin::entity {
             (byUnique.contains(uid) && byUnique.at(uid) != rid)) return false;
         const bool fresh = it == entities.end() || it->second.type != actor.type;
         Entity& e = entities[rid];
-        if (fresh) e = Entity{};
+        if (fresh) { e = Entity{}; e.spawnSerial = NextSpawnSerial(); }
         e.runtimeId = rid; e.uniqueId = uid; e.type = actor.type; e.localOnly = true;
         e.prevPos = fresh ? glm::dvec3(actor.x, actor.y, actor.z) : e.pos;
         e.prevPitch = fresh ? actor.pitch : e.pitch; e.prevYaw = fresh ? actor.yaw : e.yaw;
@@ -189,7 +223,7 @@ namespace perlin::entity {
         std::lock_guard lock(mutex);
         auto it = entities.find(rid);
         if (it == entities.end() || !it->second.localOnly) return false;
-        byUnique.erase(it->second.uniqueId); entities.erase(it); deaths.erase(rid); corpses.erase(rid);
+        EraseActorLocked(rid);
         return true;
     }
 
@@ -198,10 +232,7 @@ namespace perlin::entity {
         const auto it = entities.find(rid);
         if (it == entities.end())
             return;
-        byUnique.erase(it->second.uniqueId);
-        entities.erase(it);
-        deaths.erase(rid);
-        corpses.erase(rid);
+        EraseActorLocked(rid);
     }
 
     void EntityTracker::Remove(int64_t uid) {
@@ -629,6 +660,9 @@ namespace perlin::entity {
 
     void EntityTracker::SetSelf(uint64_t rid, const std::string& uuid) {
         std::lock_guard lock(mutex);
+        if (selfRuntime != rid) {
+            if (const auto old = entities.find(selfRuntime); old != entities.end()) old->second.isSelf = false;
+        }
         selfRuntime = rid;
         selfUuid = uuid;
         const auto it = entities.find(rid);
@@ -649,8 +683,7 @@ namespace perlin::entity {
             return;
         if (!it->second.isItem || pickups.contains(rid)) {
             if (!it->second.isItem) {
-                byUnique.erase(it->second.uniqueId);
-                entities.erase(it);
+                EraseActorLocked(rid);
             }
             return;
         }
@@ -669,7 +702,7 @@ namespace perlin::entity {
             }
             const double t = (now - it->second.startMs) / kPickupMs;
             if (t >= 1.0) {
-                byUnique.erase(item->second.uniqueId);
+                UnindexLocked(item->second);
                 entities.erase(item);
                 it = pickups.erase(it);
                 continue;

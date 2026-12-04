@@ -27,6 +27,13 @@ Singleplayer uses the embedded [Perlite](https://github.com/theperlinproject/per
 
 The build fetches Perlite and links its `perlite_embed` library into the client. Set `PERLITE_SOURCE_DIR` to a local checkout, `PERLITE_TAG` to pin a revision, or `-DPERLIN_SINGLEPLAYER=OFF` to omit the embedded server. Perlin does not ship a standalone dedicated server executable.
 
+### Modded singleplayer worlds
+
+Install a Perlin WASM mod normally and declare `"target": "server"` in its manifest, or `"target": ["client", "server"]` for a mod with both roles. Enable the mod and approve its requested API permissions in the Mods screen. When a local world opens, Perlin supplies the enabled, approved server mods to Perlite. Server-only mods do not run in the client VM; dual-target mods have independent client and server instances. Server-side data is stored per world in `perlite_mods/<mod-id>`. Reopen a world after enabling, disabling, or updating mods. Remote multiplayer servers are not modified by this mechanism.
+
+This release requires the accompanying BDS-independent Perlite revision. Extract the Perlin and Perlite source archives into adjacent `perlin-main` and `perlite-main` directories, or set `-DPERLITE_SOURCE_DIR=/path/to/perlite-main`. For GitHub builds, publish the updated Perlite first or point `PERLITE_TAG` at its commit. The regular client asset pipeline is unchanged.
+
+
 ## Building
 
 | Preset | Use it for |
@@ -108,3 +115,7 @@ Windows compilation and Xbox hardware validation are still required.
 ## Native frame generation
 
 See [native frame generation integration and validation](docs/native-frame-generation.md).
+
+### Player geometry and UI compatibility
+
+Actor runtime-ID reuse, skin cache identities, custom skeleton selection, legacy geometry inheritance, nametag rendering and server-pack UI cache invalidation have been revised. The renderer preserves intentionally layered custom skins and avoids forcing classic Java poses onto unrelated skeletons. These changes require in-game validation with actual affected player skins. No server resource packs are bundled.

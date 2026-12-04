@@ -1040,6 +1040,7 @@ namespace perlin::ui {
         if (worker.joinable())
             worker.join();
         state = 0;
+        ++revision;
         key.clear();
         tree.reset();
         modalTree.reset();
@@ -1058,6 +1059,7 @@ namespace perlin::ui {
     }
 
     void FormUi::Warm(const std::vector<std::string>& packDirs) {
+        if (ServerPacks::Instance().Mounting()) return;
         const std::string wanted = WarmKey(packDirs);
         if (state.load() == 1)
             return;
@@ -1066,6 +1068,7 @@ namespace perlin::ui {
         if (worker.joinable())
             worker.join();
         key = wanted;
+        ++revision;
         state = 1;
         buttonValidation = {};
         textValidation = {};
@@ -1138,9 +1141,11 @@ namespace perlin::ui {
         const auto started = std::chrono::steady_clock::now();
         anim.now = std::chrono::duration<double>(started - animStart).count();
         const bool wantModal = form.type == FormModel::Type::Modal;
-        const Node& screen = wantModal && modalTree ? *modalTree : *tree;
-        if (wantModal && !modalTree)
-            Log("form", "modal requested but no modal tree, using simple screen");
+        if (wantModal && !modalTree) {
+            problem = "modal tree unavailable";
+            return false; // Built-in modal preserves both response buttons.
+        }
+        const Node& screen = wantModal ? *modalTree : *tree;
         services.scrollOffset = scroll;
         const std::unique_ptr<LNode> root =
             EvaluateTree(screen, data, services, static_cast<float>(guiW), static_cast<float>(guiH));
@@ -1339,6 +1344,15 @@ namespace perlin::screen {
             ui::DduiScreen extra;
             while (live->TakeDduiScreen(extra)) live->CloseDduiScreen(extra.formId, "UserBusy");
         }
+        if (uiRevision != ui.Revision()) {
+            uiRevision = ui.Revision();
+            engine = false;
+            engineFailed = false;
+            signature.clear();
+            // A new resource stack can fix an earlier broken tree. Retain the
+            // form model and its responses while its presentation is rebuilt.
+            if (IsOpen() && !ddui) ui.BeginForm();
+        }
         if (IsOpen() && !ddui && engine && !ui.Ready())
             engine = false;
         if (IsOpen() && !ddui && !engine && ui.Ready() && !engineFailed)
@@ -1405,6 +1419,7 @@ namespace perlin::screen {
             animDelay = std::chrono::milliseconds(33);
             lastAnim = now;
             engineFailed = false;
+            uiRevision = ui.Revision();
             engine = !ddui && ui.Ready();
             host.screens.Open(*this);
             scroll = 0.0f;

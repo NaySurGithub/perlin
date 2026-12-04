@@ -56,6 +56,7 @@ namespace perlin::ui {
         void Reset();
         void Warm(const std::vector<std::string>& packDirs);
         bool Ready() const { return state.load() == 2; }
+        uint64_t Revision() const { return revision; }
         bool WaitReady(int timeoutMs);
         bool Build(const FormModel& form, int guiW, int guiH, float scroll, SceneDoc& doc,
                    float& contentHeight, float& viewHeight);
@@ -100,6 +101,7 @@ namespace perlin::ui {
         std::string problem;
         std::thread worker;
         std::atomic<int> state{0};
+        uint64_t revision = 0;
         std::string key;
     };
 
@@ -125,6 +127,7 @@ namespace perlin::screen {
         ui::FormModel model;
         ui::FormUi ui;
         bool engine = false, engineFailed = false;
+        uint64_t uiRevision = 0;
         float scroll = 0.0f, contentH = 0.0f, viewH = 0.0f;
         int dragSlider = -1;
         bool dragScroll = false;

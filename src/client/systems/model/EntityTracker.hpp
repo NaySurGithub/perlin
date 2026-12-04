@@ -1,5 +1,6 @@
 #pragma once
 #include <optional>
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <glm/glm.hpp>
@@ -28,14 +29,25 @@ namespace perlin::entity {
 
     using ServerAnimations = std::vector<std::shared_ptr<const ServerAnimation>>;
 
+    inline uint64_t NextSkinSerial() {
+        static std::atomic<uint64_t> next{1};
+        return next.fetch_add(1, std::memory_order_relaxed);
+    }
+    inline uint64_t NextSpawnSerial() {
+        static std::atomic<uint64_t> next{1};
+        return next.fetch_add(1, std::memory_order_relaxed);
+    }
+
     struct SkinData {
-        uint64_t serial = 0;
+        uint64_t serial = NextSkinSerial();
         std::string skinId;
         int skinWidth = 0, skinHeight = 0;
         std::vector<uint8_t> skinRgba;
         int capeWidth = 0, capeHeight = 0;
         std::vector<uint8_t> capeRgba;
         bool slim = false;
+        bool persona = false;
+        bool legacyUpgraded = false;
         std::string geometryJson;
         std::string geometryName;
     };
@@ -106,6 +118,7 @@ namespace perlin::entity {
 
     struct Entity {
         uint64_t runtimeId = 0;
+        uint64_t spawnSerial = 0;
         int64_t uniqueId = 0;
         std::string type;
         bool isPlayer = false;
@@ -305,6 +318,9 @@ namespace perlin::entity {
 
     private:
         void AttachSkinLocked(Entity& e);
+        Entity& PrepareSpawnLocked(uint64_t rid, int64_t uid, const std::string& type, const std::string& uuid = {});
+        void UnindexLocked(const Entity& e) const;
+        void EraseActorLocked(uint64_t rid);
         struct PickupState {
             uint64_t collector = 0;
             double startMs = 0;

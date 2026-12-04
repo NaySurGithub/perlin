@@ -1,4 +1,5 @@
 #include "client/systems/mods/ModInternal.hpp"
+#include "client/systems/mods/ModTargets.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -349,6 +350,8 @@ namespace perlin::mods {
                          : !mod->enabled       ? "disabled"
                          : mod->stuck          ? "unresponsive"
                          : !mod->error.empty() ? "error"
+                         : !info.clientTarget && info.serverTarget ? "singleplayer"
+                         : !info.clientTarget ? "unsupported target"
                          : mod->loaded         ? "running"
                                                : "loading";
             info.hooks.clear();
@@ -518,6 +521,9 @@ namespace perlin::mods {
             json::Value json;
             std::string error;
             if (json::Value::Parse(text, json, error) && json.IsObject()) {
+                const auto targets = ParseModTargets(json);
+                meta.clientTarget = targets.client;
+                meta.serverTarget = targets.server;
                 const auto get = [&](const char* key) {
                     const json::Value* v = json.Find(key);
                     return v ? v->StringOr("") : std::string();
@@ -565,6 +571,7 @@ namespace perlin::mods {
                 }
         }
         std::lock_guard lock(mutex);
+        mod.manifestText = std::move(manifestText);
         mod.settings = std::move(manifestSettings);
         mod.requested = permissions & DangerousMask();
         mod.safePermissions = permissions & ~DangerousMask();
@@ -679,22 +686,23 @@ namespace perlin::mods {
                 std::lock_guard lock(mutex);
                 mods.push_back(std::move(created));
             }
-            if (mod->path != entry.wasm.string() || mod->root != entry.root.string()) {
+            if (mod->path != entry.wasm.string() || mod->root != entry.root.string() ||
+                mod->manifest != entry.manifest.string()) {
                 mod->path = entry.wasm.string();
                 mod->root = entry.root.string();
                 mod->manifest = entry.manifest.string();
                 mod->meta.path.clear();
             }
-            if (mod->meta.path.empty())
+            const bool first = mod->stamp == fs::file_time_type::min();
+            const bool force = all || std::ranges::find(forced, name) != forced.end();
+            const bool changed = stamp != mod->stamp || size != mod->size;
+            if (mod->meta.path.empty() || changed || force)
                 ReadMeta(*mod);
             {
                 std::lock_guard lock(mutex);
                 ApplyApproval(*mod);
             }
             mod->enabled = std::ranges::find(off, name) == off.end() && !mod->needsApproval;
-            const bool first = mod->stamp == fs::file_time_type::min();
-            const bool force = all || std::ranges::find(forced, name) != forced.end();
-            const bool changed = stamp != mod->stamp || size != mod->size;
             const bool alive = mod->loaded || mod->thread.joinable();
             if (!mod->enabled) {
                 if (alive || mod->stuck)
@@ -710,6 +718,12 @@ namespace perlin::mods {
                     mod->error.clear();
                 }
                 ReadMeta(*mod);
+                continue;
+            }
+            if (!mod->meta.clientTarget) {
+                if (alive || mod->stuck) Unload(*mod);
+                mod->stamp = stamp;
+                mod->size = size;
                 continue;
             }
             const bool needLoad =
@@ -764,6 +778,29 @@ namespace perlin::mods {
         }
     }
 
+    std::string ModManager::LocalServerPluginsJson() {
+        auto list = json::Value::MakeArray();
+        if (!running || tlsPlugin) return list.Dump();
+        Scan();
+        RefreshWanted();
+        std::lock_guard lock(mutex);
+        for (const auto& mod : mods) {
+            if (!mod->enabled || mod->needsApproval || !mod->meta.serverTarget || mod->manifestText.empty()) continue;
+            const auto& id = mod->name;
+            if (id.empty() || id == "." || id == ".." || id.find_first_of("/\\:") != std::string::npos) continue;
+            std::error_code ec;
+            const auto path = fs::absolute(mod->path, ec);
+            if (ec || !fs::is_regular_file(path, ec)) continue;
+            auto entry = json::Value::MakeObject();
+            entry.Set("id", json::Value(id));
+            entry.Set("path", json::Value(path.string()));
+            entry.Set("manifest", json::Value(mod->manifestText));
+            entry.Set("permissions", json::Value(static_cast<double>(mod->permissions)));
+            list.Push(std::move(entry));
+        }
+        return list.Dump();
+    }
+
     void ModManager::Update() {
         if (!running || tlsPlugin)
             return;
@@ -780,7 +817,7 @@ namespace perlin::mods {
             for (const auto& mod : mods) {
                 if (mod->loaded)
                     loaded++;
-                else if (mod->enabled && !mod->needsApproval && mod->error.empty())
+                else if (mod->meta.clientTarget && mod->enabled && !mod->needsApproval && mod->error.empty())
                     pending = true;
             }
         }

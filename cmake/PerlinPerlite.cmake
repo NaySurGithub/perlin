@@ -12,6 +12,10 @@ if(EMSCRIPTEN)
     set(PERLITE_LEVELDB OFF CACHE BOOL "" FORCE)
 endif()
 
+# When both source archives are extracted side by side, build the updated server directly.
+if(NOT PERLITE_SOURCE_DIR AND EXISTS "${CMAKE_CURRENT_LIST_DIR}/../../perlite-main/include/perlite/perlite.h")
+    set(PERLITE_SOURCE_DIR "${CMAKE_CURRENT_LIST_DIR}/../../perlite-main")
+endif()
 if(PERLITE_SOURCE_DIR)
     get_filename_component(_perlite_dir "${PERLITE_SOURCE_DIR}" ABSOLUTE)
     set(_perlite_source "${_perlite_dir}")
@@ -27,6 +31,11 @@ else()
     if(PERLITE_TAG STREQUAL "main")
         message(WARNING "Perlite is tracking the moving 'main' branch; set PERLITE_TAG to a tag or commit for reproducible builds")
     endif()
+endif()
+
+file(STRINGS "${_perlite_source}/include/perlite/perlite.h" _native_contract REGEX "^#define PERLITE_NATIVE_GAMEPLAY_AND_HOST_PLUGINS 1$")
+if(NOT _native_contract)
+    message(FATAL_ERROR "Perlin requires the updated BDS-independent Perlite with host-plugin support. Set PERLITE_SOURCE_DIR to its checkout or update PERLITE_TAG.")
 endif()
 
 # Keep Bedrock-format world storage on Xbox. Only LevelDB needs the

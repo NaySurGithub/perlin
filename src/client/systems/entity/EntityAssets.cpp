@@ -235,6 +235,11 @@ namespace perlin::entity {
         SyncOverlays();
     }
 
+    bool EntityAssets::Current() const {
+        auto& packs = ServerPacks::Instance();
+        return loaded && !packs.Mounting() && overlayGeneration == packs.Generation();
+    }
+
     bool EntityAssets::ConfigureAsync(const std::string& newRoot) {
         if (newRoot.empty()) return false;
         auto& packs = ServerPacks::Instance();

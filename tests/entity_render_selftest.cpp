@@ -17,6 +17,17 @@ static void Check(bool ok, const char* why) {
     }
 }
 int main() {
+    attachable::GeometryLibrary geometries;
+    geometries.Load(R"({"format_version":"1.12.0","minecraft:geometry":[
+      {"description":{"identifier":"geometry.test:rig","texture_width":64,"texture_height":32},"bones":[{"name":"head"},{"name":"hat"}]},
+      {"description":{"identifier":"geometry.test.child:geometry.test:rig"},"bones":[{"name":"eye","parent":"head"}]}]})");
+    const auto* modern=geometries.Find("geometry.test:rig");
+    Check(modern && modern->bones.size()==2 && modern->bones[1].parent==-1,"modern independent hat inherited head");
+    const auto* child=geometries.Find("geometry.test.child:geometry.test:rig");
+    Check(child && child->textureHeight==32 && child->bones.size()==3,"inherited atlas dimensions lost");
+    geometries.Load(R"({"format_version":"1.8.0","geometry.test.legacy":{"bones":[{"name":"head"},{"name":"hat"}]}})");
+    const auto* legacy=geometries.Find("geometry.test.legacy");
+    Check(legacy && legacy->bones[1].parent==0,"legacy implicit hat binding lost");
     Texture sprite;
     sprite.width = 3;
     sprite.height = 1;

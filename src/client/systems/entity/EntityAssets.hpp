@@ -75,6 +75,7 @@ namespace perlin::entity {
         bool ConfigureAsync(const std::string& root);
         void SyncOverlays();
         bool Loaded() const { return loaded; }
+        bool Current() const;
         uint64_t Revision() const { return revision; }
         const ClientEntityDef* Entity(const std::string& identifier) const;
         const RenderControllerDef* RenderController(const std::string& id) const;

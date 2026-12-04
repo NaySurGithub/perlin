@@ -1,3 +1,4 @@
+#include "client/systems/entity/GeometryPolicy.hpp"
 #include <string_view>
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
@@ -146,11 +147,23 @@ namespace perlin::entity {
 
     namespace {
         bool Matches(const std::string& pattern, const std::string& bone) {
-            if (pattern == "*")
-                return true;
-            if (!pattern.empty() && pattern.back() == '*')
-                return bone.compare(0, pattern.size() - 1, pattern, 0, pattern.size() - 1) == 0;
-            return pattern == bone;
+            return policy::BoneMatches(pattern, bone);
+        }
+        bool ClassicRig(const Entity& e, const attachable::Geometry* geometry) {
+            if (!e.isPlayer || !geometry || (e.skin && (e.skin->persona || !policy::ClassicName(e.skin->geometryName))))
+                return false;
+            if (!policy::ClassicName(geometry->id)) return false;
+            // A custom rig may deliberately reuse the stock identifier. Do not
+            // impose Java limb transforms on additional independent bones.
+            if (e.skin && !e.skin->geometryJson.empty() && !e.skin->legacyUpgraded) {
+                for (const auto& b : geometry->bones) {
+                    static constexpr std::string_view allowed[] = {"root", "body", "waist", "head", "hat", "jacket",
+                        "leftarm", "rightarm", "leftleg", "rightleg", "leftsleeve", "rightsleeve", "leftpants", "rightpants",
+                        "leftitem", "rightitem", "cape", "leftarmclothing", "rightarmclothing", "leftlegclothing", "rightlegclothing"};
+                    if (std::ranges::find(allowed, std::string_view(b.name)) == std::end(allowed)) return false;
+                }
+            }
+            return true;
         }
     }
 
@@ -234,6 +247,7 @@ namespace perlin::entity {
         std::unordered_map<std::string, ServerController> serverControllers;
         int64_t serverAnimationOwner = 0;
         std::vector<EntityRenderer::Layer> cachedLayers;
+        uint64_t spawnSerial = 0, cachedSkinSerial = 0;
         float cachedScale = 1.0f;
         glm::vec3 axisScale{1.0f};
         int cacheAge = 1 << 20;
@@ -352,8 +366,8 @@ namespace perlin::entity {
         auto& slot = skinCache[mirror ? 1 : 0][&geometry];
         if (slot && (slot->bones != geometry.bones.size() || slot->textureWidth != geometry.textureWidth ||
                      slot->textureHeight != geometry.textureHeight)) {
-            if (renderer && slot->gpu)
-                renderer->UiDestroySkin(slot->gpu);
+            if (renderer && slot->gpu) renderer->UiDestroySkin(slot->gpu);
+            slot->gpu = 0;
             slot.reset();
         }
         if (!slot) {
@@ -369,9 +383,10 @@ namespace perlin::entity {
     void EntityRenderer::DropSkins() {
         skinUnsupported = false;
         for (auto& map : skinCache) {
-            for (auto& [geometry, skin] : map)
-                if (renderer && skin && skin->gpu)
-                    renderer->UiDestroySkin(skin->gpu);
+            for (auto& [geometry, skin] : map) {
+                if (renderer && skin && skin->gpu) renderer->UiDestroySkin(skin->gpu);
+                if (skin) skin->gpu = 0;
+            }
             map.clear();
         }
     }
@@ -379,7 +394,7 @@ namespace perlin::entity {
     void EntityRenderer::PrepareAssets() {
         const auto before = assets.Revision();
         assetsReady = assets.ConfigureAsync(uiAssets.VanillaRoot());
-        if (assets.Revision() != before) ClearCaches();
+        if (assets.Revision() != before) { ClearCaches(); warned.clear(); }
     }
 
     void EntityRenderer::ClearCaches() {
@@ -426,6 +441,16 @@ namespace perlin::entity {
             geometry.clear();
     }
 
+    void EntityRenderer::ForgetSkinGeometry(const attachable::Geometry* geometry) {
+        for (auto& map : skinCache) {
+            const auto it = map.find(geometry);
+            if (it == map.end()) continue;
+            if (renderer && it->second && it->second->gpu) renderer->UiDestroySkin(it->second->gpu);
+            if (it->second) it->second->gpu = 0;
+            map.erase(it);
+        }
+    }
+
     void EntityRenderer::PruneSkinCaches() {
         for (auto it = skinOwners.begin(); it != skinOwners.end();) {
             if (!it->second.expired()) {
@@ -441,8 +466,14 @@ namespace perlin::entity {
                     cache->erase(texture);
                 }
             }
-            skinGeometry.erase(serial);
-            voxelGeometry.erase(serial);
+            if (const auto geometry = skinGeometry.find(serial); geometry != skinGeometry.end()) {
+                if (geometry->second) geometry->second->ForEach([&](const auto& g) { ForgetSkinGeometry(&g); });
+                skinGeometry.erase(geometry);
+            }
+            if (const auto geometry = voxelGeometry.find(serial); geometry != voxelGeometry.end()) {
+                ForgetSkinGeometry(geometry->second.get());
+                voxelGeometry.erase(geometry);
+            }
             it = skinOwners.erase(it);
         }
     }
@@ -493,7 +524,7 @@ namespace perlin::entity {
                     std::vector<uint8_t> swapped = s.capeRgba;
                     const int sc = std::max(1, s.capeWidth / 64);
                     for (int y = sc; y < 17 * sc && y < s.capeHeight; y++)
-                        for (int x = 0; x < 10 * sc; x++) {
+                        for (int x = 0; x < 10 * sc && 12 * sc + x < s.capeWidth; x++) {
                             const size_t a = (static_cast<size_t>(y) * static_cast<size_t>(s.capeWidth) +
                                               static_cast<size_t>(sc + x)) *
                                              4;
@@ -1131,8 +1162,28 @@ namespace perlin::entity {
                 Value::Num(e.Has(flag::UsingItem) && e.mainHand == "minecraft:brush" ? 1.0 : 0.0);
         }
 
-        const attachable::Geometry* bindGeometry = nullptr;
+        // Resolve the actual network skin before any bone queries, animations or
+        // attachment transforms. Stock skeletons are not a valid bind pose for
+        // arbitrary player geometry.
+        const attachable::Geometry* playerGeometry = nullptr;
+        if (e.isPlayer && e.skin) {
+            const SkinData& s = *e.skin;
+            skinOwners[s.serial] = e.skin;
+            const std::string name = s.geometryName.empty() && s.slim ? "geometry.humanoid.customSlim" : s.geometryName;
+            if (!s.geometryJson.empty() && !s.legacyUpgraded) {
+                auto& library = skinGeometry[s.serial];
+                if (!library) {
+                    library = std::make_unique<attachable::GeometryLibrary>();
+                    library->Load(s.geometryJson);
+                }
+                playerGeometry = library->Find(name);
+            }
+            if (!playerGeometry && !name.empty()) playerGeometry = assets.geometries.Find(name);
+            if (s.legacyUpgraded && playerGeometry && playerGeometry->textureHeight == 32) playerGeometry = nullptr;
+        }
+        const attachable::Geometry* bindGeometry = playerGeometry;
         for (const auto& rcRef : def->renderControllers) {
+            if (bindGeometry) break;
             if (rcRef.condition && !rcRef.condition->Eval(v.scope).Truthy())
                 continue;
             const RenderControllerDef* rc = assets.RenderController(rcRef.id);
@@ -1165,8 +1216,9 @@ namespace perlin::entity {
             for (const auto& [bn, xf] : pose)
                 Log("pose", "{} {} rot {},{},{} pos {},{},{}", e.type, bn, xf.rotation.x, xf.rotation.y,
                     xf.rotation.z, xf.position.x, xf.position.y, xf.position.z);
+        const bool classicRig = ClassicRig(e, bindGeometry);
         bool classicPosed = false;
-        if (!serverPosed && e.isPlayer && !v.fp && ClassicAnimations() && bindGeometry && v.swimAmount < 0.01f &&
+        if (!serverPosed && classicRig && !v.fp && ClassicAnimations() && bindGeometry && v.swimAmount < 0.01f &&
             v.lieAmount < 0.01f && !e.Has(flag::Gliding) && !e.Has(flag::SpinAttack) && !e.sleeping &&
             !e.dying) {
             java::PlayerState ps;
@@ -1222,14 +1274,14 @@ namespace perlin::entity {
             }
         }
         v.classicPose = classicPosed;
-        if (!classicPosed && e.isPlayer && e.Has(flag::Riding) && v.swimAmount < 0.01f && v.lieAmount < 0.01f) {
+        if (!classicPosed && classicRig && e.Has(flag::Riding) && v.swimAmount < 0.01f && v.lieAmount < 0.01f) {
 
             pose["rightleg"].rotation = {-81.0f, 18.0f, 0.0f};
             pose["leftleg"].rotation = {-81.0f, -18.0f, 0.0f};
             pose["rightarm"].rotation.x += -36.0f;
             pose["leftarm"].rotation.x += -36.0f;
         }
-        if (!classicPosed && e.isPlayer && !v.fp && e.Has(flag::Sneaking) && v.swimAmount < 0.01f &&
+        if (!classicPosed && classicRig && !v.fp && e.Has(flag::Sneaking) && v.swimAmount < 0.01f &&
             v.lieAmount < 0.01f && !e.Has(flag::Riding))
             ApplyJavaCrouch(pose, bindGeometry);
         if (e.isPlayer && e.isSelf) {
@@ -1300,26 +1352,6 @@ namespace perlin::entity {
             v.axisScale[axis] = std::clamp(a, -64.0f, 64.0f);
         }
 
-        const attachable::GeometryLibrary* library = &assets.geometries;
-        std::string playerGeometry;
-        if (e.isPlayer && e.skin) {
-            const SkinData& s = *e.skin;
-            skinOwners[s.serial] = e.skin;
-            if (!s.geometryJson.empty()) {
-                auto& g = skinGeometry[s.serial];
-                if (!g) {
-                    g = std::make_unique<attachable::GeometryLibrary>();
-                    g->Load(s.geometryJson);
-                }
-                if (g->Size() > 0) {
-                    library = g.get();
-                    playerGeometry = s.geometryName;
-                }
-            }
-            if (playerGeometry.empty() && s.slim)
-                playerGeometry = "geometry.humanoid.customSlim";
-        }
-
         const auto addLayer = [&](const std::string& controllerId, bool allowCapeOnly) {
             (void)allowCapeOnly;
             const RenderControllerDef* rc = assets.RenderController(controllerId);
@@ -1343,24 +1375,17 @@ namespace perlin::entity {
             if (geoId == def->geometries.end())
                 return;
             std::string geometryId = geoId->second;
-            const attachable::GeometryLibrary* lib = &assets.geometries;
-            if (e.isPlayer && geoKey == "default" && !playerGeometry.empty()) {
-                geometryId = playerGeometry;
-                lib = library;
-            }
-            const attachable::Geometry* geometry = lib->Find(geometryId);
-            if (!geometry && lib != &assets.geometries)
-                geometry = assets.geometries.Find(def->geometries.at(geoKey));
-            if (!geometry)
-                geometry = assets.geometries.Find(geoId->second);
+            const attachable::Geometry* geometry = e.isPlayer && geoKey == "default" && playerGeometry
+                ? playerGeometry : assets.geometries.Find(geometryId);
+            if (geometry) geometryId = geometry->id;
             if (!geometry) {
-                if (!warned[geometryId]) {
+                if (assets.Current() && !warned[geometryId]) {
                     warned[geometryId] = true;
                     Log("entity", "geometry {} not found for {}", geometryId, e.type);
                 }
                 return;
             }
-            if (in.skins3d && e.isPlayer && e.skin && texKey == "default" && !e.skin->skinRgba.empty() &&
+            if (in.skins3d && classicRig && geometry == bindGeometry && e.skin && texKey == "default" && !e.skin->skinRgba.empty() &&
                 geometry && glm::distance(e.pos, in.playerPos) < 16.0) {
                 auto& voxel = voxelGeometry[e.skin->serial];
                 if (!voxel)
@@ -1387,7 +1412,7 @@ namespace perlin::entity {
             }
             attachable::Pose fittedPose;
             const attachable::Pose* layerPose = &pose;
-            if (v.classicPose && geometry != bindGeometry) {
+            if (v.classicPose && geometry != bindGeometry && ClassicRig(e, geometry)) {
                 fittedPose = pose;
                 if (java::ApplyPlayerPose(v.classicLimbs, geometry, fittedPose)) {
                     for (const char* kept :
@@ -1484,8 +1509,6 @@ namespace perlin::entity {
                     if (std::ranges::find(groups, key) == groups.end())
                         groups.push_back(key);
                 }
-            if (groups.size() > 6)
-                groups.resize(6);
             if (rc->hasColor) {
                 for (int i = 0; i < 4; i++) {
                     v.scope.thisValue = 1.0f;
@@ -1553,12 +1576,13 @@ namespace perlin::entity {
             }
         };
 
+        std::unordered_set<std::string> activeControllers;
         for (const auto& rcRef : def->renderControllers) {
             if (rcRef.condition && !rcRef.condition->Eval(v.scope).Truthy())
                 continue;
-            addLayer(rcRef.id, false);
+            if (activeControllers.insert(rcRef.id).second) addLayer(rcRef.id, false);
         }
-        if (e.isPlayer && !e.spectator && e.skin && e.skin->capeWidth > 0 && !e.Has(flag::Invisible) && !v.fp &&
+        if (!activeControllers.contains("controller.render.player.cape") && e.isPlayer && !e.spectator && e.skin && e.skin->capeWidth > 0 && !e.Has(flag::Invisible) && !v.fp &&
             e.armor[1] != "minecraft:elytra" && (!e.isSelf || in.ownParts.cape))
             addLayer("controller.render.player.cape", true);
         if (itemRenderer && e.isPlayer && !e.spectator) {
@@ -2119,8 +2143,10 @@ namespace perlin::entity {
         if (!assetsReady)
             return;
         auto& slot = views[e.runtimeId];
-        if (!slot)
+        if (!slot || slot->spawnSerial != e.spawnSerial) {
             slot = std::make_unique<View>();
+            slot->spawnSerial = e.spawnSerial;
+        }
         View& v = *slot;
         v.lastSeen = in.time;
         v.fp = true;
@@ -2540,6 +2566,10 @@ namespace perlin::entity {
         const glm::vec3 right(-std::cos(yawR), 0.0f, -std::sin(yawR));
         const glm::vec3 up = glm::cross(right, forward);
         constexpr float kScale = 0.025f;
+        std::stable_sort(tags.begin(), tags.end(), [&](const Tag& a, const Tag& b) {
+            const auto da = a.at - in.camera, db = b.at - in.camera;
+            return glm::dot(da, da) > glm::dot(db, db);
+        });
         for (const Tag& tag : tags) {
             std::vector<std::string> rows;
             for (size_t start = 0;;) {
@@ -2594,7 +2624,7 @@ namespace perlin::entity {
                 vv.push_back({p1.x, p1.y, p1.z, color, u1, v1});
                 vv.push_back({p2.x, p2.y, p2.z, color, u1, v0});
                 vv.push_back({p3.x, p3.y, p3.z, color, u0, v0});
-                for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u, 0u, 2u, 1u, 0u, 3u, 2u})
+                for (uint32_t i : {0u, 1u, 2u, 0u, 2u, 3u})
                     ii.push_back(base + i);
             };
 
@@ -2683,20 +2713,25 @@ namespace perlin::entity {
                 draw.blend = 1;
                 draw.customBlend = false;
                 draw.alphaCutoff = 0.004f;
+                draw.cull = CullMode::None;
+                draw.depth = !seeThrough;
+                draw.depthFunc = DepthFunc::LessEqual;
                 draw.depthWrite = false;
                 draw.emissive = 2;
                 renderer->UiSubmit(UiLayer::WorldLate, draw);
                 return mesh;
             };
-            const uint32_t backgroundMesh = submit(bgV, bgI, 0, true, 1.0f);
-            submit(shadowV, shadowI, fontTexture, true, tag.sneaking ? 1.0f : 32.0f / 255.0f);
-            submit(textV, textI, fontTexture, true, tag.sneaking ? 1.0f : 32.0f / 255.0f);
-            submit(badgeV, badgeI, badgeTexture, true, tag.sneaking ? 1.0f : 32.0f / 255.0f);
+            const uint32_t backgroundMesh = submit(bgV, bgI, 0, !tag.sneaking, 1.0f);
+            constexpr float faint = 32.0f / 255.0f;
             if (!tag.sneaking) {
-                submit(shadowV, shadowI, fontTexture, false, 1.0f);
-                submit(textV, textI, fontTexture, false, 1.0f);
-                submit(badgeV, badgeI, badgeTexture, false, 1.0f);
+                submit(shadowV, shadowI, fontTexture, true, faint);
+                submit(textV, textI, fontTexture, true, faint);
+                submit(badgeV, badgeI, badgeTexture, true, faint);
             }
+            const float opacity = tag.sneaking ? 0.5f : 1.0f;
+            submit(shadowV, shadowI, fontTexture, false, opacity);
+            submit(textV, textI, fontTexture, false, opacity);
+            submit(badgeV, badgeI, badgeTexture, false, opacity);
             if (in.nametagDepth && !bgV.empty()) {
                 // The depth-only pass uses the exact same background vertices and indices.
                 const uint32_t mesh = backgroundMesh ? backgroundMesh :
@@ -2838,7 +2873,7 @@ namespace perlin::entity {
     void EntityRenderer::QueueNameTag(const Entity& e, const View& v, const FrameIn::ModStyle* style,
                                       const glm::dvec3& delta, const FrameIn& in) {
         const bool nameHidden = e.Has(flag::Invisible) && (e.isPlayer || !e.Has(flag::AlwaysShowName));
-        if (!in.nametags || e.isItem || e.spectator || nameHidden || (e.isSelf && (in.firstPerson || !in.ownNametag)))
+        if (!in.nametags || e.isItem || e.dying || e.spectator || nameHidden || (e.isSelf && (in.firstPerson || !in.ownNametag)))
             return;
         const std::string& label = style && style->nameTag == 1   ? std::string()
                                    : style && style->nameTag == 2 ? style->nameText
@@ -2865,7 +2900,8 @@ namespace perlin::entity {
         const auto hb = HitBox(e);
         Tag t;
         t.text = label;
-        if (!e.scoreTag.empty() && (!style || style->nameTag == 0))
+        if (!e.scoreTag.empty() && (!style || style->nameTag == 0) &&
+            t.text != e.scoreTag && !t.text.ends_with("\n" + e.scoreTag) && !t.text.ends_with("\n§r" + e.scoreTag))
             t.text += "\n§r" + e.scoreTag;
         t.at = v.pos + glm::dvec3(0.0, static_cast<double>(hb.second) + 0.5, 0.0);
         t.sneaking = e.Has(flag::Sneaking);
@@ -2986,7 +3022,8 @@ namespace perlin::entity {
     void EntityRenderer::DrawModelEntity(const Entity& e, View& v, const FrameIn::ModStyle* style,
                                          const glm::dvec3& delta, const FrameIn& in) {
         const double reuseFor = LayerReuseSeconds(e, glm::dot(delta, delta));
-        if (reuseFor > 0.0 && in.time - v.cacheTime < reuseFor && !v.cachedLayers.empty()) {
+        const uint64_t skinSerial = e.skin ? e.skin->serial : 0;
+        if (reuseFor > 0.0 && v.cachedSkinSerial == skinSerial && in.time - v.cacheTime < reuseFor && !v.cachedLayers.empty()) {
             DrawStyledLayers(e, v, v.cachedLayers, v.cachedScale, style, in);
             drawn++;
             return;
@@ -3004,7 +3041,7 @@ namespace perlin::entity {
             layers.clear();
             v.cacheTime = 0;
             unrenderable++;
-            if (!warned["build:" + e.type]) {
+            if (assets.Current() && !warned["build:" + e.type]) {
                 warned["build:" + e.type] = true;
                 Log("entity", "cannot render {}{}", e.type,
                     (assets.Entity(e.type) ? " (no usable layer)" : " (no definition)"));
@@ -3013,6 +3050,7 @@ namespace perlin::entity {
         }
         DrawStyledLayers(e, v, layers, scale, style, in);
         v.cachedScale = scale;
+        v.cachedSkinSerial = skinSerial;
         v.cacheTime = in.time;
         drawn++;
     }

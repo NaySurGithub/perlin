@@ -631,13 +631,13 @@ namespace perlin {
         if (modSkinCacheSerial != modHooks.skinSerial) {
             modSkinCacheSerial = modHooks.skinSerial;
             modSkinCache.clear();
+            composedModSkins.clear();
             for (const auto& [player, d] : modHooks.skins) {
                 Texture t;
                 if (!LoadTextureMemory(d.png.data(), d.png.size(), t))
                     continue;
                 UpgradeLegacySkinTexture(t);
                 auto skin = std::make_shared<entity::SkinData>();
-                skin->serial = 0x4D4F440000000000ull + modHooks.skinSerial;
                 skin->skinId = "mod:" + player;
                 skin->skinWidth = t.width;
                 skin->skinHeight = t.height;
@@ -653,14 +653,25 @@ namespace perlin {
             const auto it = modSkinCache.find(e.isSelf ? std::string() : e.name);
             if (it == modSkinCache.end())
                 continue;
-            auto skin = std::make_shared<entity::SkinData>(*it->second);
-            if (e.skin) {
+            if (!e.skin || e.skin->capeRgba.empty()) {
+                e.skin = it->second;
+                continue;
+            }
+            // Compose once for this source skin and override, not once per frame.
+            const auto key = std::make_pair(e.skin->serial, it->second->serial);
+            auto& cached = composedModSkins[key];
+            if (!cached) {
+                auto skin = std::make_shared<entity::SkinData>(*it->second);
+                skin->serial = entity::NextSkinSerial();
                 skin->capeWidth = e.skin->capeWidth;
                 skin->capeHeight = e.skin->capeHeight;
                 skin->capeRgba = e.skin->capeRgba;
+                cached = std::move(skin);
             }
-            e.skin = std::move(skin);
+            e.skin = cached;
         }
+        if (composedModSkins.size() > 256)
+            std::erase_if(composedModSkins, [](const auto& pair) { return pair.second.use_count() == 1; });
     }
 
     void ModHost::PrepareModRender(entity::EntityRenderer::FrameIn& in) {

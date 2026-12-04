@@ -1,3 +1,4 @@
+#include "util/JsonValue.hpp"
 #include <filesystem>
 #include <random>
 #include <stb_image_write.h>
@@ -630,26 +631,11 @@ namespace perlin {
             if (!persistent)
                 extra += ",\"world_storage\":\"none\"";
             extra += extraConfig;
-            // The vanilla behavior pack (from the Bedrock Dedicated Server download) is kept once for every
-            // world, beside them, rather than downloaded again for each new world.
-            const std::string packDir = paths::DataDir() + "/perlite";
-            paths::EnsureDir(packDir);
-            const auto quoted = [](const std::string& text) {
-                std::string out = "\"";
-                for (const char c : text) {
-                    if (c == '"' || c == '\\')
-                        out += '\\';
-                    out += c;
-                }
-                return out + "\"";
-            };
-            // Render distance is negotiated by RequestChunkRadius, not fixed when the world opens.
-            // An explicit server.properties maximum (or max_view_distance in extraConfig) still applies.
+            // The embedding host supplies only enabled, approved server mods, never a remote server.
             const std::string config =
-                "{" + threads + extra +
-                ",\"block_data_dir\":" + quoted(dir) + ",\"vanilla_pack_dir\":" + quoted(packDir) + "}";
-            // Perlite sets up on its own thread (pack download, world load) while the loading screen shows
-            // its progress; the loopback transport waits for it on the connect thread.
+                "{" + threads + extra + ",\"block_data_dir\":" + json::Value(dir).Dump() +
+                ",\"host_plugins\":" + mods::ModManager::Instance().LocalServerPluginsJson() + "}";
+            // World load and plugin initialization run on the local server thread.
             singleplayerServer->StartAsync(dir, config);
         }
         pendingSingleplayer = singleplayerServer->Connect();

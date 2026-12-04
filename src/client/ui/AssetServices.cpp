@@ -1,6 +1,7 @@
 #include "client/ui/AssetServices.hpp"
 
 #include "client/systems/resources/TexturePack.hpp"
+#include "client/systems/resources/ServerPacks.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/text/McFont.hpp"
 #include "client/ui/TenFont.hpp"
@@ -33,7 +34,8 @@ namespace perlin::ui {
         for (const std::string& d : packDirs)
             wanted += d + "|";
         wanted += paths::DataDir() + "|" + UiAssets::Instance().VanillaRoot() + "|" +
-                  std::to_string(TexturePack::Instance().Generation());
+                  std::to_string(TexturePack::Instance().Generation()) + "|" +
+                  std::to_string(ServerPacks::Instance().Generation());
         return wanted;
     }
 }

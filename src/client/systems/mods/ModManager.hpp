@@ -22,6 +22,7 @@ namespace perlin::mods {
     struct ModInfo {
         std::string name;
         bool enabled = true;
+        bool clientTarget = true, serverTarget = false;
         std::string state;
         std::string error;
         int loads = 0;
@@ -103,6 +104,8 @@ namespace perlin::mods {
         void SetApproved(const std::vector<std::string>& entries);
         static uint32_t DangerousMask();
         std::vector<ModInfo> List() const;
+        // Main-thread snapshot of enabled, approved server-targeted plugins for a new local world session.
+        std::string LocalServerPluginsJson();
         std::string Directory() const { return directory; }
         void ReloadAll();
         void ReloadMod(const std::string& name);

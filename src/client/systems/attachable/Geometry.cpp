@@ -8,6 +8,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
+#include <limits>
 #include <functional>
 
 namespace perlin::attachable {
@@ -63,17 +64,25 @@ namespace perlin::attachable {
             };
             if (polys->IsArray()) {
                 for (const Json& poly : polys->array) {
-                    if (!poly.IsArray())
+                    if (!poly.IsArray() || poly.array.size() < 3 || poly.array.size() > 4)
                         continue;
                     glm::vec3 p[4], n[4];
                     glm::vec2 uv[4];
                     int count = 0;
                     for (const Json& corner : poly.array) {
-                        if (count == 4 || !corner.IsArray() || corner.array.size() < 3)
-                            break;
-                        const long pi = static_cast<long>(corner.array[0].NumberOr(-1));
-                        const long ni = static_cast<long>(corner.array[1].NumberOr(-1));
-                        const long ui = static_cast<long>(corner.array[2].NumberOr(-1));
+                        if (count == 4 || !corner.IsArray() || corner.array.size() < 3) {
+                            count = 0; break;
+                        }
+                        const auto index = [](const Json& v, const std::vector<Json>* list) -> long {
+                            const double n = v.NumberOr(-1);
+                            if (!list || !std::isfinite(n) || n < 0 || n >= static_cast<double>(list->size()) ||
+                                n >= static_cast<double>(std::numeric_limits<long>::max()) || std::trunc(n) != n) return -1;
+                            return static_cast<long>(n);
+                        };
+                        const long pi = index(corner.array[0], positions);
+                        const long ni = index(corner.array[1], normals);
+                        const long ui = index(corner.array[2], uvs);
+                        if (pi < 0 || (uvs && ui < 0)) { count = 0; break; }
                         p[count] = at3(positions, pi, glm::vec3(0.0f));
                         n[count] = at3(normals, ni, glm::vec3(0.0f));
                         uv[count] = at2(uvs, ui);
@@ -215,7 +224,8 @@ namespace perlin::attachable {
                 if (!desc || !desc->Find("identifier"))
                     continue;
                 g.id = desc->Find("identifier")->StringOr("");
-                if (const size_t colon = g.id.find(':'); colon != std::string::npos) {
+                if (g.id.empty()) continue;
+                if (const size_t colon = g.id.find(":geometry."); colon != std::string::npos) {
                     g.parentId = g.id.substr(colon + 1);
                     g.id.resize(colon);
                 }
@@ -225,6 +235,10 @@ namespace perlin::attachable {
                 g.textureHeight = desc->Find("texture_height")
                                       ? static_cast<float>(desc->Find("texture_height")->NumberOr(64))
                                       : 64.0f;
+                if (!g.parentId.empty()) {
+                    if (!desc->Find("texture_width")) g.textureWidth = 0;
+                    if (!desc->Find("texture_height")) g.textureHeight = 0;
+                }
                 if (const Json* bones = entry.Find("bones"); bones && bones->IsArray())
                     ParseBones(*bones, g);
                 geometries[g.id] = std::move(g);
@@ -234,8 +248,10 @@ namespace perlin::attachable {
             if (!key.starts_with("geometry.") || !value.IsObject())
                 continue;
             Geometry g;
-            g.id = key.substr(0, key.find(':'));
-            if (const size_t colon = key.find(':'); colon != std::string::npos)
+            g.legacy = true;
+            const size_t colon = key.find(":geometry.");
+            g.id = key.substr(0, colon);
+            if (colon != std::string::npos)
                 g.parentId = key.substr(colon + 1);
             g.textureWidth = value.Find("texturewidth")
                                  ? static_cast<float>(value.Find("texturewidth")->NumberOr(64))
@@ -266,7 +282,7 @@ namespace perlin::attachable {
                 {"rightsleeve", "rightarm"}, {"leftpants", "leftleg"},  {"rightpants", "rightleg"},
                 {"leftitem", "leftarm"},   {"rightitem", "rightarm"}};
             for (Bone& b : g.bones) {
-                if (!b.parentName.empty())
+                if (!g.legacy || !b.parentName.empty())
                     continue;
                 for (const auto& [child, parent] : kImplicit)
                     if (b.name == child && byName.contains(parent)) {
@@ -336,7 +352,7 @@ namespace perlin::attachable {
                                 // Inflated cubes over a solid parent bone add a layer to it (sheep wool);
                                 // a layer bone, like geometry.humanoid's hidden hat, is replaced instead
                                 const auto inflated = [](const Cube& c) { return c.inflate > 0.0f; };
-                                const bool overlay = !b.cubes.empty() && !m.cubes.empty() &&
+                                const bool overlay = g.legacy && !b.cubes.empty() && !m.cubes.empty() &&
                                                      std::ranges::all_of(b.cubes, inflated) &&
                                                      std::ranges::none_of(m.cubes, inflated);
                                 if (overlay) {
@@ -369,7 +385,11 @@ namespace perlin::attachable {
     }
 
     const Geometry* GeometryLibrary::Find(const std::string& id) const {
-        const auto it = geometries.find(id);
+        auto it = geometries.find(id);
+        if (it == geometries.end()) {
+            const auto colon = id.find(":geometry.");
+            if (colon != std::string::npos) it = geometries.find(id.substr(0, colon));
+        }
         return it == geometries.end() || !it->second.linked ? nullptr : &it->second;
     }
 

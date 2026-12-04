@@ -187,6 +187,7 @@ namespace perlin::entity {
         std::unordered_map<const attachable::Geometry*, std::shared_ptr<SkinCache>> skinCache[2];
         std::shared_ptr<SkinCache> SkinFor(const attachable::Geometry& geometry, bool mirror);
         void DropSkins();
+        void ForgetSkinGeometry(const attachable::Geometry* geometry);
         bool skinUnsupported = false;
         struct Layer {
             std::vector<attachable::Quad> quads;

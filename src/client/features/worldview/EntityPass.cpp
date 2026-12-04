@@ -189,7 +189,6 @@ namespace perlin::worldview {
             const std::string key = ls.skinId + (ls.slimArms ? "/slim" : "/classic") + "/" + ls.capeId;
             if (!selfSkinData || key != selfSkinKey) {
                 auto sd = std::make_shared<entity::SkinData>();
-                sd->serial = std::hash<std::string>{}(key) | 1ull;
                 sd->skinWidth = ls.skinWidth;
                 sd->skinHeight = ls.skinHeight;
                 sd->skinRgba = ls.skinRgba;
@@ -754,7 +753,6 @@ namespace perlin::worldview {
                 previewEntities.AddPlayer(rid, static_cast<int64_t>(rid), "preview" + std::to_string(i),
                                           "Steve", {p.x, p.y, p.z}, 0.0f, yaw, yaw, 0, "");
                 auto skin = std::make_shared<entity::SkinData>();
-                skin->serial = 100 + i;
                 const bool slim = variant.contains("alex");
                 Texture t;
                 if (uiAssets.Image(slim ? "textures/entity/alex" : "textures/entity/steve",
