@@ -24,29 +24,35 @@ namespace {
 
 int main() {
     using P = FrameGenPacer;
-    Check(P::BudgetTotal(4, 5.0, 0.2, 144) == 1, "skip when real frames fill display");
-    Check(P::BudgetTotal(4, 16.7, 0.7, 144) == 2, "2x budget on 144 Hz at 60 real FPS");
-    Check(P::BudgetTotal(4, 25, 0.7, 144) == 3, "3x budget on 144 Hz at 40 real FPS");
-    Check(P::BudgetTotal(4, 33.0, 0.7, 144) == 4, "4x budget on 144 Hz at 30 real FPS");
-    Check(P::BudgetTotal(4, 16.7, 3.0, 144) == 1, "reject expensive synthesis");
-    Check(P::BudgetTotal(4, 50.0, 0.2, 144) == 1, "reject very low real FPS");
-    Check(P::BudgetTotal(4, 16.7, 0.7, 60) == 1, "60 fps display cap remains independent");
+    Check(P::BudgetTotal(4, 5.0, 0.2, 144) == 1, "skip when real frames fill VSync display");
+    Check(P::BudgetTotal(4, 16.7, 0.7, 144) == 3, "fill 144 Hz from 60 real FPS");
+    Check(P::BudgetTotal(4, 16.7, 0.7, 0) == 4, "unlimited mode permits 4x");
+    Check(P::BudgetTotal(4, 16.7, 3.0, 0) == 2, "moderate cost permits 2x");
+    Check(P::BudgetTotal(4, 16.7, 8.0, 0) == 1, "reject expensive synthesis");
+    Check(P::BudgetTotal(4, 70.0, 0.2, 0) == 1, "reject very low real FPS");
+    Check(P::BudgetTotal(4, 50.0, 2.0, 0) == 3, "allow generation on slower GPUs");
+    Check(P::BudgetTotal(4, 16.7, 0.7, 60) == 1, "VSync display is already filled");
+    Check(P::BudgetTotal(4, 5.0, 0.7, 144, 60) == 3, "real cap idle time is available for generation");
+    Check(P::BudgetTotal(4, 5.0, 2.0, 0, 60) == 4, "capped idle time funds expensive generation");
     Check(P::BudgetTotal(4, std::numeric_limits<double>::quiet_NaN(), 0.7, 144) == 1,
           "nonfinite timing rejected");
-    {
+    for (int multiplier = 2; multiplier <= 4; ++multiplier) {
         P p;
-        Check(p.RecommendTotal(4, 144) == 1, "warmup uses real frames only");
-        for (int i = 0; i < 4; ++i) p.RealFrame(Clock::now(), 1, 16.7);
-        Check(p.RecommendTotal(4, 144) == 2, "recommendation uses observed work");
+        Check(p.RecommendTotal(multiplier, 0) == 1, "warmup uses real frames only");
+        for (int i = 0; i < 4; ++i) p.RealFrame(Clock::now(), 1, 20);
+        const int chosen = p.RecommendTotal(multiplier, 0);
+        Check(chosen == multiplier, "unlimited recommendation preserves multiplier");
         const auto now = Clock::now();
-        p.RealFrame(now, 4, 16.7);
+        p.RealFrame(now, chosen, 20);
         int calls = 0;
         const int shown = p.Pump(now, [&](int i, int total, double phase) {
-            Check(i == 1 && total == 2 && phase == 0.5, "uncapped generation is one midpoint, not a burst");
             ++calls;
+            Check(i == calls && total == multiplier && phase == double(i) / multiplier,
+                  "uncapped generation preserves index and distinct phase");
             return true;
         });
-        Check(shown == 1 && calls == 1 && p.GeneratedShown() == 1, "generated present counted once");
+        Check(shown == multiplier - 1 && calls == shown && p.GeneratedShown() == uint64_t(shown),
+              "all affordable generated presents counted exactly once");
         Check(p.Pump(now, [&](int, int, double) { ++calls; return true; }) == 0,
               "no stale generation after cycle");
     }
@@ -54,7 +60,7 @@ int main() {
         P p;
         p.RealFrame(Clock::now(), 3, 20);
         const int shown = p.Pump(Clock::now(), [](int, int, double) { return false; });
-        Check(shown == 0 && p.GeneratedShown() == 0, "refused present is never counted");
+        Check(shown == 0 && p.GeneratedShown() == 0 && p.RefusedPresents() == 1, "refused present is never counted");
         p.RealFrame(Clock::now(), 1, 20);
         Check(p.Pump(Clock::now() + 100ms, [](int, int, double) { return true; }) == 0,
               "disabled generation never sleeps or presents");
@@ -73,35 +79,42 @@ int main() {
             return true;
         });
         Check(shown == 3 && indices == std::vector<int>({1, 2, 3}), "spaced idle slots in order");
-        if (phases.size() == 3)
-            Check(phases[0] <= phases[1] && phases[1] <= phases[2] && phases[2] <= 0.75,
-                  "bounded monotonically increasing extrapolation");
+        Check(phases == std::vector<double>({0.25, 0.5, 0.75}), "distinct extrapolation phases");
     }
     {
         P p;
         for (int i = 0; i < 4; ++i) p.RealFrame(Clock::now(), 1, 16.7);
         const auto anchor = Clock::now();
-        p.RealFrame(anchor, 2, 16.7);
-        p.Pump(anchor, [](int, int, double) { std::this_thread::sleep_for(8ms); return true; });
-        Check(p.RecommendTotal(4, 144) == 1, "blocking backend enters cooldown");
-        for (int i = 0; i < 90; ++i) p.RealFrame(Clock::now(), 1, 16.7);
-        Check(p.RecommendTotal(4, 144) == 2, "retry after cooldown");
+        p.RealFrame(anchor, 4, 16.7);
+        Check(p.Pump(anchor, [](int, int, double) { std::this_thread::sleep_for(8ms); return true; }) == 1,
+              "blocking backend stops further synthesis");
+        Check(p.RecommendTotal(4, 0) == 1, "blocking backend enters cooldown");
+        for (int i = 0; i < 12; ++i) p.RealFrame(Clock::now(), 1, 16.7);
+        Check(p.RecommendTotal(4, 0) >= 2, "retry after cooldown");
     }
     {
         P p;
         for (int i = 0; i < 4; ++i) p.RealFrame(Clock::now(), 1, 16.7);
         p.ObserveGeneratedGpuMs(4.0);
-        Check(p.RecommendTotal(4, 144) == 1, "GPU-bound generation enters cooldown");
-        for (int i = 0; i < 90; ++i) p.RealFrame(Clock::now(), 1, 16.7);
-        p.ObserveGeneratedGpuMs(0.5);
-        Check(p.RecommendTotal(4, 144) == 2, "GPU cost budget recovers after cooldown");
+        Check(p.RecommendTotal(4, 0) == 2, "GPU cost reduces multiplier rather than disabling it");
+        p.ObserveGeneratedGpuMs(12.0);
+        Check(p.RecommendTotal(4, 0) == 1, "excessive GPU cost suppresses generation");
+        for (int i = 0; i < 26; ++i) p.RealFrame(Clock::now(), 1, 16.7);
+        Check(p.RecommendTotal(4, 0) == 2, "stale GPU cost allows periodic probe");
+        Check(p.RecommendTotal(4, 60) == 1, "probe cannot override refresh ceiling");
+    }
+    {
+        P p;
         const auto anchor = Clock::now();
         p.RealFrame(anchor, 2, 16.7);
-        Check(p.Pump(anchor + 1ms, [](int, int, double) { return true; }) == 0,
-              "generation cannot fit short capped idle window");
-        p.RealFrame(anchor, 2, 16.7);
-        Check(p.Pump(anchor - 1ms, [](int, int, double) { return true; }) == 0,
-              "missed capped deadline must not trigger uncapped synthesis");
+        int calls = 0;
+        Check(p.Pump(anchor, [](int, int, double) { return true; }, [&] { ++calls; return false; }) == 0 && calls == 1 && p.BusySkips() == 1,
+              "uncapped busy GPU never waits or presents");
+        const auto capped = Clock::now();
+        p.RealFrame(capped, 2, 16.7);
+        calls = 0;
+        Check(p.Pump(capped + 30ms, [](int, int, double) { return true; }, [&] { return ++calls >= 2; }) == 1,
+              "temporarily busy capped GPU retries within existing idle time");
     }
     static_assert(gpu::FrameGenFlowTile(1920, 1080, true) == 8);
     static_assert(gpu::FrameGenFlowTile(1920, 1080, false) == 4);

@@ -243,6 +243,7 @@ namespace perlin {
         virtual bool PresentGenerated(int, int, double) { return false; }
         virtual bool CanGenerateFrames() const { return false; }
         virtual bool CanPresentGenerated() const { return false; }
+        virtual bool GeneratedFrameSlotReady() { return true; }
         virtual void RequestScreenshot(const std::string& path) = 0;
         using CaptureSink = std::function<void(uint32_t width, uint32_t height, uint32_t pitch,
                                                const uint8_t* bgra, bool flipY)>;

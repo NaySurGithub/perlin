@@ -23,7 +23,8 @@ namespace perlin {
         if (options.frameGen == "off" || !renderer || !renderer->CanGenerateFrames())
             return 1;
         const int requested = options.frameGen == "4x" ? 4 : options.frameGen == "3x" ? 3 : 2;
-        return fgPacer.RecommendTotal(requested, FrameGenShownCap());
+        return fgPacer.RecommendTotal(requested, FrameGenShownCap(),
+                                      std::max(0, modHost.ModFrameLimit(options.maxFps)));
     }
 
     bool Perlin::FrameGenScreenSafe() {
@@ -890,13 +891,12 @@ namespace perlin {
         }
     }
 
-    // Frame generation aims at the display (or a lower explicit limit), without
-    // dividing the real-frame cap by the requested multiplier.
+    // VSync imposes a physical presentation limit. With VSync disabled the
+    // requested multiplier may exceed the refresh rate; maxFps limits real frames.
     int Perlin::FrameGenShownCap() const {
+        if (!options.vsync) return 0;
         const double hz = platform ? platform->DisplayRefreshHz() : 0.0;
-        const int displayCap = hz >= 30.0 ? static_cast<int>(std::lround(std::min(hz, 500.0))) : 60;
-        const int cap = options.maxFps > 0 ? std::min(options.maxFps, displayCap) : displayCap;
-        return modHost.ModFrameLimit(cap);
+        return hz >= 30.0 ? static_cast<int>(std::lround(std::min(hz, 500.0))) : 0;
     }
 
     void Perlin::EndFrame(FrameContext& f) {
@@ -914,12 +914,22 @@ namespace perlin {
             frame::ProfileScope p(frame::Profiler::EndFrame);
             renderer->EndFrame();
         }
+        bool fgCaptured = false;
         if (!replayStudio.Exporting()) {
             const auto realEnd = Clock::now();
             const double work = std::chrono::duration<double, std::milli>(realEnd - frameStart).count();
             const int cap = modHost.ModFrameLimit(options.maxFps);
-            const auto idleUntil = cap > 0 ? frameStart + std::chrono::microseconds(1000000LL / cap) : realEnd;
+            auto idleUntil = realEnd;
+            if (cap > 0) {
+                const auto period = std::chrono::microseconds(1000000LL / cap);
+                // Use no more idle time than the existing real-frame limiter.
+                const auto nextDeadline = loop->paceDeadline + period;
+                idleUntil = nextDeadline < realEnd - period || nextDeadline > realEnd + period * 2 ||
+                            nextDeadline < frameStart ? std::max(realEnd, frameStart + period)
+                                                     : nextDeadline;
+            }
             const bool canGenerate = f.params.frameGen > 1 && renderer->CanPresentGenerated() && FrameGenScreenSafe();
+            fgCaptured = canGenerate;
             // Where nonblocking timestamp data is available, account for GPU
             // work as well as CPU submission. Never wait on a new GPU query.
             const double gpuMs = renderer->LastGpuMs();
@@ -927,7 +937,8 @@ namespace perlin {
             fgPacer.ObserveGeneratedGpuMs(renderer->TakeGeneratedGpuMs());
             fgPacer.RealFrame(realEnd, canGenerate ? f.params.frameGen : 1, renderCost);
             if (canGenerate)
-                fgPacer.Pump(idleUntil, [&](int i, int n, double phase) { return renderer->PresentGenerated(i, n, phase); });
+                fgPacer.Pump(idleUntil, [&](int i, int n, double phase) { return renderer->PresentGenerated(i, n, phase); },
+                             [&] { return renderer->GeneratedFrameSlotReady(); });
         }
         if (frame::Profiler::Get().Enabled()) {
             if (const double gpuMs = renderer->LastGpuMs(); gpuMs >= 0)
@@ -1010,6 +1021,14 @@ namespace perlin {
                 }
             }
             debugOverlay.state.lowFps = low;
+            if (options.frameGen != "off" && now >= nextFrameGenLog) {
+                Log("framegen", "requested={} planned={} supported={} captured={} real_fps={} generated_fps={} total_fps={} real_ms={} generated_ms={} vsync={} real_cap={} busy_skips={} refused_presents={}",
+                    options.frameGen, fgActive, renderer->CanGenerateFrames(), fgCaptured,
+                    debugOverlay.state.renderedFps, static_cast<int>(generated / seconds + 0.5),
+                    debugOverlay.state.fps, fgPacer.WorkMs(), fgPacer.PredictedGeneratedMs(), options.vsync,
+                    modHost.ModFrameLimit(options.maxFps), fgPacer.BusySkips(), fgPacer.RefusedPresents());
+                nextFrameGenLog = now + std::chrono::seconds(5);
+            }
             UpdateTitle(debugOverlay.state.fps);
             titleAt = now;
             frames = 0;

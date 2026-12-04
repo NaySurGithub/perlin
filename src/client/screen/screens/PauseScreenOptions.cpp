@@ -688,7 +688,7 @@ namespace perlin::screen {
         m.Toggle(i18n::TrOr("options.fullscreen", "Fullscreen"), options.fullscreen);
 #endif
         m.Toggle(i18n::TrOr("options.vsync", "VSync"), options.vsync);
-        m.Slider(i18n::TrOr("options.framerateLimit", "Max Framerate"),
+        m.Slider(options.frameGen != "off" ? "Max Real Framerate" : i18n::TrOr("options.framerateLimit", "Max Framerate"),
                  options.maxFps == 0 ? i18n::TrOr("options.framerateLimit.max", "Unlimited")
                                      : std::to_string(options.maxFps) + " fps",
                  options.maxFps == 0 ? 1.0f : static_cast<float>(options.maxFps - 10) / 250.0f,

@@ -1141,12 +1141,8 @@ namespace perlin {
         const double projection = ProjectionChange(cam.prevProj, cam.proj);
         if (!gpu::FrameGenMotionContinuous(angle, blocks, projection))
             return false;
-        // Stationary camera: only prepare temporal history when scene geometry
-        // may move (entities, particles or weather), not for empty static views.
-        if (!gpu::FrameGenMotionUsable(angle, blocks, projection) &&
-            views[static_cast<size_t>(View::Entity)].draws.empty() &&
-            views[static_cast<size_t>(View::Late)].draws.empty())
-            return false;
+        // Capture consecutive frames even with a stationary camera: animated
+        // blocks and other scene changes need temporal history as well.
         const conduit::texture_desc* d = const_cast<gpu::Gpu&>(gpu).Dev().get_desc(image);
         if (!d)
             return false;
@@ -1237,6 +1233,14 @@ namespace perlin {
         }
     }
 
+    bool RenderContext_rhi::GeneratedFrameSlotReady() {
+        if (!initialized || frameOpen || !fgen.valid) return false;
+#if defined(CONDUIT_FRAME_SLOT_READINESS_ABI)
+        if (auto ready = gpu.Dev().next_frame_ready(); ready && !*ready) return false;
+#endif
+        return true;
+    }
+
     bool RenderContext_rhi::PresentGenerated(int index, int total, double phase) {
         if (!initialized || frameOpen || offscreen || !fgen.valid || !fgen.depthSource || total < 2 ||
             index < 1 || index >= total || ProgramIndex(Program::FrameGen) < 0)
@@ -1267,11 +1271,7 @@ namespace perlin {
         DepthPlanes(fgen.proj, nearZ, farZ);
 
         conduit::device& dev = gpu.Dev();
-#if defined(CONDUIT_FRAME_SLOT_READINESS_ABI)
-        // A synthetic frame must not consume a busy GPU frame slot. Real
-        // rendering keeps the existing synchronization and ownership rules.
-        if (auto ready = dev.next_frame_ready(); ready && !*ready) return false;
-#endif
+        if (!GeneratedFrameSlotReady()) return false;
         gpu.BeginFrame();
         uniformCache.assign(uniformCache.size(), {});
         for (ViewData& v : views)

@@ -187,6 +187,7 @@ namespace perlin {
                    ProgramIndex(Program::FrameGen) >= 0;
         }
         bool CanPresentGenerated() const override { return fgen.valid; }
+        bool GeneratedFrameSlotReady() override;
         void RequestScreenshot(const std::string& path) override;
         bool SetExportTarget(bool enabled) override { (void)enabled; return offscreen; }
         void SetForcedSize(int w, int h) override {

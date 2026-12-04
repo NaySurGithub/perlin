@@ -34,3 +34,16 @@ reconstruction validates motion before using it. This is not a substitute for de
 motion. Java shader submissions now also reuse hot pipeline lookups, skip empty draw groups,
 use conservative clip-plane AABB tests, and reuse per-pass grouping scratch. No measured
 GPU speedup or DLSS quality equivalence is claimed.
+
+Pacing correction: 2x/3x/4x are adaptive presentation targets. With VSync off,
+refresh rate no longer artificially disables them. Max Real Framerate limits
+real rendering when generation is enabled; generated presents can exceed that
+limit. VSync still limits physical presentation. The scheduler can submit all
+budgeted frames in unlimited mode, retry a busy GPU slot within an existing
+capped idle window, and periodically retry after an expensive GPU sample.
+Beyond the real-frame idle window the predicted extra work budget is limited
+to 35% of real work and at most 5 ms; actual work may differ. There are no new
+uncapped pacing sleeps. The `[framegen]` log reports requested/planned multiplier,
+real and generated presentation rates, capture eligibility and cumulative busy
+slot/refused present counts. Presentation submissions are not proof of distinct
+physical display scanouts. Actual FPS, latency and quality require GPU testing.

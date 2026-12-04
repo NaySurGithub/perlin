@@ -252,6 +252,7 @@ namespace perlin {
         int fgActive = 1;
         uint64_t benchmarkGeneratedSeen = 0;
         uint64_t titleGeneratedSeen = 0;
+        Clock::time_point nextFrameGenLog{};
         int FrameGenShownCap() const;
 
         Camera camera;
