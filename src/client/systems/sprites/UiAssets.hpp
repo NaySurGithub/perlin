@@ -53,6 +53,7 @@ namespace perlin::ui {
 
         bool Image(const std::string& rel, Texture& out);
         bool PackImage(const std::string& rel, Texture& out);
+        static uint64_t TextureGeneration();
         // A special item model's texture: a pack image, or a sheet the client extracted from the Java jar
         // into the data folder (the bed sheets).
         bool ModelTexture(const std::string& rel, Texture& out);
