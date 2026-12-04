@@ -43,6 +43,26 @@ script = (root / 'packaging/xbox/Build-Uwp.ps1').read_text()
 assert 'prepare_conduit' not in script and '.perlin-uwp-prepared' not in script
 assert 'git apply' not in script and 'git patch' not in script
 assert '$ConduitDir' in script and '-DPERLIN_CONDUIT_DIR' in script
+# Both direct CMake and CI must default to the corrected fork; an older
+# cached dependency must not trigger another source rewrite.
+cmakelists = (root / 'CMakeLists.txt').read_text()
+for token in ('theperlinproject/SDL3-uwp', 'uwp-3.4.20'):
+    assert token in cmakelists and token in script and token in uwp_job
+assert 'perlin_patch_uwp_pointer_input' not in cmakelists
+assert 'perlin_require_uwp_sdl_input("${SDL3_SOURCE_DIR}")' in cmakelists
+assert 'CPMAddPackage(NAME SDL3 SOURCE_DIR' in cmakelists
+assert '$SdlDir' in script and 'sdl-uwp-source' in script
+assert 'fetch --depth=1 "https://github.com/$SdlRepo.git" $SdlRef' in script
+assert 'checkout --detach FETCH_HEAD' in script
+assert 'SDL UWP resolved source:' in script
+assert '-DPERLIN_UWP_SDL_SOURCE_DIR="$sdlCheckout"' in script
+assert '-DPERLIN_UWP_SDL_APPLY_PATCHES=OFF' in script
+assert script.index('tools/uwp/check_sdl.cmake') < script.index('install openssl:x64-perlin-uwp')
+assert 'uwp-x64-fork-v2-' in uwp_job
+assert not (root / 'cmake/PerlinUwpPointer.cmake').exists()
+assert not (root / 'tools/uwp/patch_sdl.cmake').exists()
+assert 'CPMAddPackage(NAME SDL3 GITHUB_REPOSITORY libsdl-org/SDL GIT_TAG release-3.4.18)' in cmakelists
+print('UWP SDL fork defaults, fresh revision checkout, read-only preflight, isolated desktop SDL: passed')
 integration = (root / 'cmake/PerlinConduit.cmake').read_text()
 assert 'CONDUIT_HAS_UWP=1' in integration and '.perlin-uwp-prepared' not in integration
 assert 'target_link_libraries(conduit' not in integration

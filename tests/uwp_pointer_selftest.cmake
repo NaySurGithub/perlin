@@ -1,104 +1,44 @@
 cmake_minimum_required(VERSION 3.20)
-include("${PERLIN_SOURCE}/cmake/PerlinUwpPointer.cmake")
+if(NOT DEFINED PERLIN_SOURCE OR NOT DEFINED TEST_BINARY)
+    message(FATAL_ERROR "Specify PERLIN_SOURCE and TEST_BINARY")
+endif()
 set(dir "${TEST_BINARY}/src/video/winrt")
 set(core "${TEST_BINARY}/src/core/winrt")
 file(MAKE_DIRECTORY "${dir}" "${core}")
-# Context fixtures for the pinned release's WinRT input API. This exercises
-# the real patch function on unmodified and previously patched dependencies.
-file(WRITE "${dir}/SDL_winrtpointerinput.cpp" [=[
-    outputPosition.X = rawPosition.X / nativeWindow->Bounds.Width;
-    outputPosition.Y = rawPosition.Y / nativeWindow->Bounds.Height;
-        Uint8 button, pressed;
-        WINRT_GetSDLButtonForPointerPoint(pointerPoint, &button, &pressed);
-        SDL_assert(pressed == 1);
-        SDL_SendMouseButton(0, window, SDL_DEFAULT_MOUSE_ID, 0, button);
-        Uint8 button, pressed;
-        WINRT_GetSDLButtonForPointerPoint(pointerPoint, &button, &pressed);
-        SDL_assert(pressed == 0);
-        SDL_SendMouseButton(0, window, SDL_DEFAULT_MOUSE_ID, 1, button);
-    if (!window || WINRT_UsingRelativeMouseMode) { return; }
-        Uint8 button, pressed;
-        if (WINRT_GetSDLButtonForPointerPoint(pointerPoint, &button, &pressed)) {
-            SDL_SendMouseButton(0, window, SDL_DEFAULT_MOUSE_ID, pressed, button);
-        }
-        SDL_SendMouseMotion(0, window, SDL_DEFAULT_MOUSE_ID, false, windowPoint.X, windowPoint.Y);
-        SDL_SetMouseFocus(NULL);
-    SDL_SendMouseWheel(0, window, SDL_DEFAULT_MOUSE_ID, 0.0f, motion, SDL_MOUSEWHEEL_NORMAL);
-    if (!window || !WINRT_UsingRelativeMouseMode) {
-        return;
-    }
-    const Windows::Foundation::Point mouseDeltaInDIPs((float)args->MouseDelta.X, (float)args->MouseDelta.Y);
-    const Windows::Foundation::Point mouseDeltaInSDLWindowCoords = WINRT_TransformCursorPosition(window, mouseDeltaInDIPs, TransformToSDLWindowSize);
-    SDL_SendMouseMotion(0, window, SDL_DEFAULT_MOUSE_ID, true, mouseDeltaInSDLWindowCoords.X, mouseDeltaInSDLWindowCoords.Y);
-]=])
-file(WRITE "${dir}/SDL_winrtkeyboard.cpp" [=[
-    Uint8 state;
-    switch (args->EventType) {
-    case CoreAcceleratorKeyEventType::KeyDown:
-        state = 0;
-        break;
-    case CoreAcceleratorKeyEventType::KeyUp:
-        state = 1;
-        break;
-    }
-    SDL_SendKeyboardKey(0, SDL_DEFAULT_KEYBOARD_ID, rawcode, code, state);
-]=])
-file(WRITE "${dir}/SDL_winrtmouse.cpp" [=[
-    if (!CoreWindow::GetForCurrentThread()) {
-        return true;
-    }
-    coreWindow->PointerCursor = nullptr;
-    WINRT_UsingRelativeMouseMode = enabled;
-]=])
-file(WRITE "${core}/SDL_winrtapp_direct3d.cpp" [=[
-    SDL_SendKeyboardKey(0, SDL_GLOBAL_KEYBOARD_ID, 0, SDL_SCANCODE_AC_BACK, 0);
-    SDL_SendKeyboardKey(0, SDL_GLOBAL_KEYBOARD_ID, 0, SDL_SCANCODE_AC_BACK, 1);
-    SDL_SendMouseMotion(0, window, SDL_GLOBAL_MOUSE_ID, false, cursorPos.X, cursorPos.Y);
-    Windows::Devices::Input::MouseDevice::GetForCurrentView()->MouseMoved +=
-        ref new TypedEventHandler<MouseDevice ^, MouseEventArgs ^>(this, &SDL_WinRTApp::OnMouseMoved);
-]=])
-set(paths "${dir}/SDL_winrtpointerinput.cpp" "${dir}/SDL_winrtkeyboard.cpp" "${dir}/SDL_winrtmouse.cpp" "${core}/SDL_winrtapp_direct3d.cpp")
-# Save untouched fixtures and apply to clean sources.
+# These are preflight fixtures, not a WinRT implementation or runtime test.
+file(WRITE "${dir}/SDL_winrtpointerinput.cpp" "WINRT_ProcessMousePointerEvent\r\nWINRT_ReleaseMouseButtons\r\nIsHorizontalMouseWheel\r\nargs->MouseDelta.X\r\nargs->MouseDelta.Y\r\n")
+file(WRITE "${dir}/SDL_winrtmouse.cpp" "WINRT_RelativeMouseAvailable\nCoreWindow::GetForCurrentThread\nCoreCursorType::Custom, 5000\n")
+file(WRITE "${dir}/SDL_winrtkeyboard.cpp" "down = true;\ndown = false;\nrawcode, code, down\n")
+file(WRITE "${core}/SDL_winrtapp_direct3d.cpp" "WINRT_RelativeMouseAvailable\nWINRT_ReleaseMouseButtons\nSDL_SCANCODE_AC_BACK, true\nSDL_SCANCODE_AC_BACK, false\n")
+set(paths "${dir}/SDL_winrtpointerinput.cpp" "${dir}/SDL_winrtmouse.cpp" "${dir}/SDL_winrtkeyboard.cpp" "${core}/SDL_winrtapp_direct3d.cpp")
 foreach(p IN LISTS paths)
-    file(READ "${p}" source)
-    file(WRITE "${p}.original" "${source}")
+    file(SHA256 "${p}" before)
+    file(WRITE "${p}.hash" "${before}")
 endforeach()
-perlin_patch_uwp_pointer_input("${TEST_BINARY}")
+include("${PERLIN_SOURCE}/cmake/PerlinUwpSdlInput.cmake")
+perlin_require_uwp_sdl_input("${TEST_BINARY}")
+perlin_require_uwp_sdl_input("${TEST_BINARY}")
 foreach(p IN LISTS paths)
-    file(READ "${p}" once)
-    file(WRITE "${p}.patched" "${once}")
-endforeach()
-perlin_patch_uwp_pointer_input("${TEST_BINARY}")
-foreach(p IN LISTS paths)
-    file(READ "${p}" twice)
-    file(READ "${p}.patched" once)
-    if(NOT once STREQUAL twice)
-        message(FATAL_ERROR "UWP patch is not idempotent: ${p}")
+    file(SHA256 "${p}" after)
+    file(READ "${p}.hash" before)
+    if(NOT before STREQUAL after)
+        message(FATAL_ERROR "SDL input preflight modified ${p}")
     endif()
 endforeach()
-file(READ "${dir}/SDL_winrtpointerinput.cpp" pointer)
-file(READ "${dir}/SDL_winrtkeyboard.cpp" keyboard)
-file(READ "${dir}/SDL_winrtmouse.cpp" mouse)
-file(READ "${core}/SDL_winrtapp_direct3d.cpp" app)
-string(REGEX MATCHALL "button, pressed != 0" calls "${pointer}")
-list(LENGTH calls count)
-if(NOT count EQUAL 3 OR pointer MATCHES "SDL_assert\\(pressed" OR pointer MATCHES "if \\(!window \\|\\| WINRT_UsingRelativeMouseMode" OR pointer MATCHES "mouseDeltaInSDLWindowCoords" OR NOT pointer MATCHES "IsHorizontalMouseWheel" OR NOT pointer MATCHES "SDL_GetKeyboardFocus" OR NOT keyboard MATCHES "down = true" OR NOT keyboard MATCHES "down = false" OR NOT mouse MATCHES "transparent cursor resource" OR NOT mouse MATCHES "CoreWindow thread" OR NOT app MATCHES "SDL_WINDOW_MOUSE_RELATIVE_MODE" OR NOT app MATCHES "SDL_SCANCODE_AC_BACK, true" OR NOT app MATCHES "mouseDevice != nullptr")
-    message(FATAL_ERROR "UWP input fixes not applied")
-endif()
-# Verify compatibility with CPM caches containing Perlin's previous pointer patch.
-file(READ "${dir}/SDL_winrtpointerinput.cpp.original" old)
-string(REGEX REPLACE "SDL_assert\\(pressed == [01]\\);" "" old "${old}")
-foreach(arg IN ITEMS 0 1 pressed)
-    string(REPLACE "SDL_SendMouseButton(0, window, SDL_DEFAULT_MOUSE_ID, ${arg}, button);" "if (button) SDL_SendMouseButton(0, window, SDL_DEFAULT_MOUSE_ID, button, pressed != 0);" old "${old}")
+foreach(p IN LISTS paths)
+    file(READ "${p}" original)
+    file(WRITE "${p}" "unpatched SDL\n")
+    execute_process(COMMAND "${CMAKE_COMMAND}" "-DSDL_SOURCE=${TEST_BINARY}" -P "${PERLIN_SOURCE}/tools/uwp/check_sdl.cmake"
+        RESULT_VARIABLE result OUTPUT_VARIABLE output ERROR_VARIABLE error)
+    if(result EQUAL 0 OR NOT error MATCHES "SDL UWP input preflight: .* lacks")
+        message(FATAL_ERROR "Unpatched source was not rejected: ${p}\n${output}\n${error}")
+    endif()
+    file(WRITE "${p}" "${original}")
 endforeach()
-string(REPLACE "if (!window || WINRT_UsingRelativeMouseMode)" "if (!window)" old "${old}")
-string(REPLACE "SDL_SendMouseMotion(0, window, SDL_DEFAULT_MOUSE_ID, false, windowPoint.X, windowPoint.Y);" "if (!WINRT_UsingRelativeMouseMode) SDL_SendMouseMotion(0, window, SDL_DEFAULT_MOUSE_ID, false, windowPoint.X, windowPoint.Y);" old "${old}")
-string(REPLACE "Uint8 button, pressed;" "Uint8 button = 0, pressed = 0;" old "${old}")
-file(WRITE "${dir}/SDL_winrtpointerinput.cpp" "// Perlin SDL3 pointer fix\n${old}")
-perlin_patch_uwp_pointer_input("${TEST_BINARY}")
-file(READ "${dir}/SDL_winrtpointerinput.cpp" upgraded)
-string(REPLACE "// Perlin SDL3 pointer fix\n" "" upgraded "${upgraded}")
-if(NOT upgraded STREQUAL pointer)
-    message(FATAL_ERROR "Old SDL dependency cache was not upgraded correctly")
+file(REMOVE "${core}/SDL_winrtapp_direct3d.cpp")
+execute_process(COMMAND "${CMAKE_COMMAND}" "-DSDL_SOURCE=${TEST_BINARY}" -P "${PERLIN_SOURCE}/tools/uwp/check_sdl.cmake"
+    RESULT_VARIABLE result ERROR_VARIABLE error)
+if(result EQUAL 0 OR NOT error MATCHES "SDL UWP input preflight: missing")
+    message(FATAL_ERROR "Incomplete SDL source was not rejected: ${error}")
 endif()
-message(STATUS "Four-file UWP source transformation, repeat application, old cache upgrade: passed")
+message(STATUS "SDL UWP preflight: read-only, repeatable, unpatched and incomplete checkouts rejected")

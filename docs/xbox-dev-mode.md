@@ -92,7 +92,7 @@ uses Windows DataProtectionProvider; do not copy desktop DPAPI blobs onto Xbox.
   console hardware claims can be made until hardware testing succeeds.
 
 References:
-- https://github.com/XboxEmulationHub/SDL3-uwp
+- https://github.com/theperlinproject/SDL3-uwp (Perlin's corrected SDL UWP fork)
 - https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/device-portal-xbox
 - https://learn.microsoft.com/en-us/windows/uwp/xbox-apps/system-resource-allocation
 - https://learn.microsoft.com/en-us/windows/win32/api/dxgi1_2/nf-dxgi1_2-idxgifactory2-createswapchainforcorewindow

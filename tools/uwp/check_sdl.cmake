@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.20)
+if(NOT DEFINED SDL_SOURCE OR NOT IS_DIRECTORY "${SDL_SOURCE}")
+    message(FATAL_ERROR "Pass -DSDL_SOURCE=/path/to/corrected/SDL3-uwp")
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/PerlinUwpSdlInput.cmake")
+perlin_require_uwp_sdl_input("${SDL_SOURCE}")

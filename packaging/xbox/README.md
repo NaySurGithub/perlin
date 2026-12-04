@@ -20,27 +20,30 @@ The full Windows build and Xbox runtime remain unverified.
 
 ## Maintaining an SDL UWP fork
 
-The default build fetches `XboxEmulationHub/SDL3-uwp` at `release-uwp-3.4.18`
-and applies checked WinRT input corrections. To maintain these changes as
-ordinary commits, fork that repository and check out the same release tag.
-From the Perlin source directory:
+The default Xbox build fetches `theperlinproject/SDL3-uwp` at `uwp-3.4.20`.
+The corrected SDL source must be committed to the selected ref. Perlin does
+not patch SDL during configuration. The packaging script fetches the ref
+freshly, reports its resolved commit, and checks the input contract before
+installing dependencies. No GitHub Actions variables are required.
+
+For reproducible builds, set `PERLIN_UWP_SDL_REF` to the full corrected commit
+SHA in GitHub Actions repository variables. `PERLIN_UWP_SDL_REPOSITORY` is an
+optional override for another corrected fork. `PERLIN_UWP_SDL_PATCHES_IN_FORK`
+and `-SdlPatchesInFork` are no longer required. Remove old overrides pointing
+at the upstream 3.4.18 tag.
+
+For local development before publishing SDL changes, use the corrected source
+checkout (or an extracted source ZIP):
 
 ```powershell
-cmake -DSDL_SOURCE=C:/src/SDL3-uwp -P tools/uwp/patch_sdl.cmake
+.\packaging\xbox\Build-Uwp.ps1 -SdlDir C:\src\SDL3-uwp
 ```
 
-Review and commit the four modified files in the SDL checkout, push the
-branch, and pin its commit (prefer the full 40-character SHA):
-
-```powershell
-.\packaging\xbox\Build-Uwp.ps1 -SdlRepo theperlinproject/SDL3-uwp -SdlRef YOUR_COMMIT_SHA -SdlPatchesInFork
-```
-
-For GitHub Actions, use repository variables `PERLIN_UWP_SDL_REPOSITORY`,
-`PERLIN_UWP_SDL_REF`, and `PERLIN_UWP_SDL_PATCHES_IN_FORK=true`. The third
-variable should only be enabled when the selected fork actually contains the
-corrections. Unset all three to use the default upstream release. Normal
-Windows/Android/BSD builds still use upstream desktop SDL, not this fork.
+For direct CMake configuration, `PERLIN_UWP_SDL_SOURCE_DIR` selects a local
+checkout; otherwise `PERLIN_UWP_SDL_REPOSITORY` and `PERLIN_UWP_SDL_REF` select
+the remote fork. Use a new build directory when switching an old direct-CMake
+configuration to the fork, or explicitly set the new repository and revision.
+Normal Windows/Android/BSD builds continue using upstream SDL3.
 
 The Xbox renderer defaults to SDR output and one frame in flight. This bounds
 render queuing but can reduce throughput compared with multiple frames in

@@ -1209,7 +1209,9 @@ jobs:
     timeout-minutes: 120
     env:
       SCCACHE_GHA_ENABLED: "true"
-      SCCACHE_GHA_VERSION: perlin-uwp-x64-v1
+      SCCACHE_GHA_VERSION: perlin-uwp-x64-v2
+      PERLIN_UWP_SDL_REPOSITORY: ${{ vars.PERLIN_UWP_SDL_REPOSITORY || 'theperlinproject/SDL3-uwp' }}
+      PERLIN_UWP_SDL_REF: ${{ vars.PERLIN_UWP_SDL_REF || 'uwp-3.4.20' }}
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-binary-uwp,readwrite
     steps:
       - uses: actions/checkout@v4
@@ -1220,8 +1222,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cpm-cache
-          key: deps-${{ env.DEPS_CACHE_VERSION }}-uwp-x64-${{ vars.PERLIN_UWP_SDL_REPOSITORY || 'upstream' }}-${{ vars.PERLIN_UWP_SDL_REF || 'release-3.4.18' }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'packaging/xbox/**') }}
-          restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-uwp-x64-
+          key: deps-${{ env.DEPS_CACHE_VERSION }}-uwp-x64-fork-v2-${{ env.PERLIN_UWP_SDL_REPOSITORY }}-${{ env.PERLIN_UWP_SDL_REF }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'packaging/xbox/**') }}
+          restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-uwp-x64-fork-v2-
       - name: Cache Xbox vcpkg binaries
         uses: actions/cache@v4
         with:
@@ -1236,9 +1238,6 @@ jobs:
         shell: powershell
         env:
           CONDUIT_REF: ${{ inputs.conduit_ref || 'main' }}
-          PERLIN_UWP_SDL_REPOSITORY: ${{ vars.PERLIN_UWP_SDL_REPOSITORY }}
-          PERLIN_UWP_SDL_REF: ${{ vars.PERLIN_UWP_SDL_REF }}
-          PERLIN_UWP_SDL_PATCHES_IN_FORK: ${{ vars.PERLIN_UWP_SDL_PATCHES_IN_FORK }}
         run: |
           $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
           $sdk = Get-ChildItem $kits -Directory | Where-Object { $_.Name -match '^10\.0\.\d+\.0$' -and (Test-Path (Join-Path $_.FullName 'x64\makeappx.exe')) } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1

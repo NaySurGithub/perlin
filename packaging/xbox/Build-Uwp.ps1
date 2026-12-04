@@ -12,20 +12,19 @@ param(
     [string]$CompilerLauncher = '',
     [string]$SdlRepo = '',
     [string]$SdlRef = '',
-    [switch]$SdlPatchesInFork
+    [switch]$SdlPatchesInFork, # Retained for compatibility; the fork must always be patched.
+    [string]$SdlDir = ''
 )
 $ErrorActionPreference = 'Stop'
-# A dedicated fork can carry the WinRT changes as normal commits. Defaults
-# preserve the tested upstream release and Perlin's automatic patching.
+# WinRT input fixes are maintained in the SDL fork. Do not modify dependency
+# sources during configure, and do not reuse a moving branch from CPM cache.
 if (!$SdlRepo) { $SdlRepo = $env:PERLIN_UWP_SDL_REPOSITORY }
-if (!$SdlRepo) { $SdlRepo = 'XboxEmulationHub/SDL3-uwp' }
+if (!$SdlRepo) { $SdlRepo = 'theperlinproject/SDL3-uwp' }
 if (!$SdlRef) { $SdlRef = $env:PERLIN_UWP_SDL_REF }
-if (!$SdlRef) { $SdlRef = 'release-uwp-3.4.18' }
+if (!$SdlRef) { $SdlRef = 'uwp-3.4.20' }
 if ($SdlRepo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'SdlRepo must be GitHub owner/repository.' }
 if ($SdlRef -notmatch '^[A-Za-z0-9_./-]+$' -or $SdlRef.StartsWith('-')) { throw 'Invalid SDL revision.' }
-$sdlApply = 'ON'
-if ($SdlPatchesInFork -or $env:PERLIN_UWP_SDL_PATCHES_IN_FORK -eq 'true') { $sdlApply = 'OFF' }
-Write-Host "SDL UWP: $SdlRepo $SdlRef (Perlin source corrections: $sdlApply)"
+Write-Host "SDL UWP: $SdlRepo $SdlRef (fork-provided corrections; no build-time patching)"
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (!$BuildDir) { $BuildDir = Join-Path $root 'build\uwp' }
@@ -57,6 +56,37 @@ if (!$CompilerLauncher -and (Get-Command sccache -ErrorAction SilentlyContinue))
 $launcherArgs = ''
 if ($CompilerLauncher) { $launcherArgs = "-DCMAKE_C_COMPILER_LAUNCHER=`"$CompilerLauncher`" -DCMAKE_CXX_COMPILER_LAUNCHER=`"$CompilerLauncher`"" }
 function Check([string]$name) { if ($LASTEXITCODE -ne 0) { throw "$name failed ($LASTEXITCODE)" } }
+# Resolve the SDL source first, before expensive dependency builds. The managed
+# checkout is separate from CPM so a restored dependency cache cannot select
+# the old upstream fork or a stale revision of a moving branch.
+if ($SdlDir) {
+    $sdlCheckout = (Resolve-Path -LiteralPath $SdlDir).Path
+    $sdlRevision = 'local source (revision unavailable)'
+    if (Test-Path -LiteralPath (Join-Path $sdlCheckout '.git')) {
+        $sdlRevision = (& git -C $sdlCheckout rev-parse HEAD).Trim()
+        Check 'Local SDL revision'
+        if ((& git -C $sdlCheckout status --porcelain)) { $sdlRevision += ' (working tree modified)' }
+    }
+} else {
+    $sdlCheckout = Join-Path $BuildDir 'sdl-uwp-source'
+    if (!(Test-Path -LiteralPath (Join-Path $sdlCheckout '.git'))) {
+        New-Item -ItemType Directory -Path $sdlCheckout -Force | Out-Null
+        & git -C $sdlCheckout init
+        Check 'SDL checkout initialization'
+    }
+    if ((& git -C $sdlCheckout status --porcelain)) { throw "Managed SDL checkout has local changes: $sdlCheckout. Use -SdlDir for your own checkout." }
+    Check 'SDL checkout status'
+    & git -C $sdlCheckout fetch --depth=1 "https://github.com/$SdlRepo.git" $SdlRef
+    Check 'SDL fork revision fetch'
+    & git -C $sdlCheckout checkout --detach FETCH_HEAD
+    Check 'SDL fork checkout'
+    $sdlRevision = (& git -C $sdlCheckout rev-parse HEAD).Trim()
+    Check 'SDL fork revision'
+}
+if (!(Test-Path -LiteralPath (Join-Path $sdlCheckout 'CMakeLists.txt'))) { throw 'SdlDir is not an SDL source directory.' }
+Write-Host "SDL UWP resolved source: $sdlCheckout ($sdlRevision)"
+& cmake "-DSDL_SOURCE=$sdlCheckout" -P (Join-Path $root 'tools/uwp/check_sdl.cmake')
+Check 'SDL UWP input preflight (push the corrected SDL fork before building)'
 # Build dependencies with the WindowsStore ABI, not desktop libraries.
 & (Join-Path $vcpkg 'vcpkg.exe') install openssl:x64-perlin-uwp "--overlay-triplets=$triplet" "--x-install-root=$deps" --classic
 Check 'UWP OpenSSL installation'
@@ -105,7 +135,7 @@ $batch = Join-Path $BuildDir 'build-game.cmd'
 @echo off
 call "$vcvars" x64 store $SdkVersion
 if errorlevel 1 exit /b 1
-cmake -S "$root" -B "$bin" -G Ninja -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=$SdkVersion -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release -DPERLIN_USE_CLANG_CL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPERLIN_BUILD_TESTS=OFF -DPERLIN_CONDUIT_DIR="$checkout" -DPERLIN_API_SOURCE_DIR="$apiSource" -DOPENSSL_ROOT_DIR="$openssl" -DPERLIN_BUILD_COMMIT="$commit" -DPERLIN_COMPILER_CACHE=OFF -DPERLIN_UWP_SDL_REPOSITORY="$SdlRepo" -DPERLIN_UWP_SDL_REF="$SdlRef" -DPERLIN_UWP_SDL_APPLY_PATCHES=$sdlApply $launcherArgs
+cmake -S "$root" -B "$bin" -G Ninja -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=$SdkVersion -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release -DPERLIN_USE_CLANG_CL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPERLIN_BUILD_TESTS=OFF -DPERLIN_CONDUIT_DIR="$checkout" -DPERLIN_API_SOURCE_DIR="$apiSource" -DOPENSSL_ROOT_DIR="$openssl" -DPERLIN_BUILD_COMMIT="$commit" -DPERLIN_COMPILER_CACHE=OFF -DPERLIN_UWP_SDL_REPOSITORY="$SdlRepo" -DPERLIN_UWP_SDL_REF="$SdlRef" -DPERLIN_UWP_SDL_SOURCE_DIR="$sdlCheckout" -DPERLIN_UWP_SDL_APPLY_PATCHES=OFF $launcherArgs
 if errorlevel 1 exit /b 1
 echo Checking shared plugin host adapter with the Xbox compiler...
 cmake --build "$bin" --target perlin_uwp_api_check
