@@ -627,6 +627,13 @@ else()
     endif()
 endif()
 
+if(PERLIN_OPENBSD)
+    set(_perlin_openbsd_notes "${CMAKE_CURRENT_SOURCE_DIR}/cmake/openbsd-notes.ld")
+    target_link_options(Perlin PRIVATE "LINKER:-T,${_perlin_openbsd_notes}")
+    set_property(TARGET Perlin APPEND PROPERTY LINK_DEPENDS "${_perlin_openbsd_notes}")
+    unset(_perlin_openbsd_notes)
+endif()
+
 option(PERLIN_FAST_MATH "Relax floating-point rules (faster maths, results differ in the last digits)" OFF)
 if(PERLIN_FAST_MATH)
     if(MSVC AND NOT PERLIN_CLANG_CL_BUILD)

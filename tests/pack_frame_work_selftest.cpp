@@ -40,6 +40,17 @@ int main() {
         for (unsigned i = 0; i < reads.size(); ++i)
             assert(reads[i].texture == expected[i].texture && reads[i].to == expected[i].to);
     }
+    struct Key {
+        unsigned value = 0;
+        explicit Key() = default;
+        explicit Key(unsigned v) : value(v) {}
+        bool operator==(const Key&) const = default;
+    };
+    PackRecent<Key, unsigned> explicitKey;
+    explicitKey.put(Key{42}, 7);
+    unsigned explicitValue = 0;
+    assert(explicitKey.get(Key{42}, explicitValue) && explicitValue == 7);
+
     PackRecent<unsigned, unsigned> hot;
     for (unsigned i = 1; i <= 4; ++i) hot.put(i, i * 10);
     unsigned got = 0;

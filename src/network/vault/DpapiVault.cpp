@@ -11,6 +11,7 @@
 #include <filesystem>
 #ifdef PERLIN_UWP
 #include <future>
+#include <winrt/Windows.Foundation.h>
 #include <winrt/Windows.Security.Cryptography.h>
 #include <winrt/Windows.Security.Cryptography.DataProtection.h>
 #include <winrt/Windows.Storage.Streams.h>

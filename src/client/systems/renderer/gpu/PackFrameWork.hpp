@@ -16,14 +16,18 @@ namespace perlin::gpu {
     template <class Key, class Value, std::size_t Count = 4>
     class PackRecent {
         static_assert(Count > 0);
-        std::array<std::pair<Key, Value>, Count> entries{};
+        struct Entry {
+            Key key{};
+            Value value{};
+        };
+        std::array<Entry, Count> entries{};
         std::size_t used = 0;
     public:
         void clear() { used = 0; }
         bool get(const Key& key, Value& value) {
             for (std::size_t i = 0; i < used; ++i) {
-                if (!(entries[i].first == key)) continue;
-                value = entries[i].second;
+                if (!(entries[i].key == key)) continue;
+                value = entries[i].value;
                 if (i) {
                     auto hit = std::move(entries[i]);
                     for (; i > 0; --i) entries[i] = std::move(entries[i - 1]);
@@ -35,8 +39,8 @@ namespace perlin::gpu {
         }
         void put(const Key& key, Value value) {
             for (std::size_t i = 0; i < used; ++i) {
-                if (entries[i].first == key) {
-                    entries[i].second = value;
+                if (entries[i].key == key) {
+                    entries[i].value = value;
                     Value ignored{};
                     get(key, ignored);
                     return;
