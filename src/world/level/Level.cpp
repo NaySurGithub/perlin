@@ -803,6 +803,12 @@ namespace perlin {
         return chunks.contains({cx, cz});
     }
 
+    bool Level::ColumnReady(int cx, int cz) const {
+        std::lock_guard lock(mutex);
+        const auto it = chunks.find({cx, cz});
+        return it != chunks.end() && !it->second.streaming && !it->second.lodOnly;
+    }
+
     void Level::SetSubChunk(int cx, int cz, int absSubY, const uint16_t* cells, const uint16_t* liquidCells) {
         if (absSubY < Chunk::MIN_Y / 16 || absSubY >= (Chunk::MIN_Y + Chunk::HEIGHT) / 16)
             return;

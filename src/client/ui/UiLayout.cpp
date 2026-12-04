@@ -1207,7 +1207,12 @@ namespace perlin::ui {
                             const std::string control = ControlName(sc->string);
                             if (control != n.id) {
                                 source = FindControl(control, b.Find("resolve_sibling_scope") && Truthy(*b.Find("resolve_sibling_scope")));
-                                if (!source) continue;
+                                if (!source) {
+                                    // A missing cross-control source must not expose the default visible label.
+                                    // The deferred binding pass can restore visibility once its source exists.
+                                    if (target->string == "#visible") n.bag.Set("#visible", json::Value(false));
+                                    continue;
+                                }
                             }
                         }
                         json::Value result;

@@ -13,6 +13,7 @@
 #include <string>
 #include <unordered_map>
 #include "client/systems/model/LocalActor.hpp"
+#include "client/systems/model/EntityVisibility.hpp"
 #include <unordered_set>
 #include <vector>
 
@@ -133,6 +134,10 @@ namespace perlin::entity {
         bool onGround = true;
         uint64_t flags = 0;
         uint64_t flagsExtended = 0;
+        bool flagsKnown = false;
+        bool nameTagKnown = false;
+        bool HiddenByMetadata() const { return entity::HiddenByMetadata(flags, scale); }
+        bool NameAllowedByMetadata() const { return entity::NameAllowedByMetadata(flags, scale, flagsKnown); }
         bool crawling = false;
         float scale = 1.0f;
 

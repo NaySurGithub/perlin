@@ -1,4 +1,5 @@
 #include "client/features/mods/ModsInternal.hpp"
+#include "network/NetherNet.hpp"
 #include "client/features/mods/ModHost.hpp"
 
 #include "client/systems/mods/ModManager.hpp"
@@ -6,7 +7,6 @@
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/ui/HudRenderers.hpp"
 #include "client/ui/ItemTooltip.hpp"
-#include "network/RakNet.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -432,28 +432,20 @@ namespace perlin {
             const uint32_t id = modHooks.nextPing++;
             deps.tasks.Run([this, plugin = ctx.plugin, q, id] {
                 const auto start = Clock::now();
-                std::string ad, error;
+                std::string error;
+                NetherNetServerInfo info;
+                const bool https = q.host != "localhost" && q.host != "127.0.0.1" && q.host != "::1";
+                SignalingRoute route{q.port, static_cast<uint16_t>(https && q.port == 19132 ? 443 : 0), https};
                 abi::EventServerPing e;
                 e.id = id;
-                e.ok = RakNet::Ping(q.host, q.port, ad, error, 2500);
+                e.ok = NetherNet::Probe(q.host, route, info, error, 3);
                 e.latencyMs = std::chrono::duration<float, std::milli>(Clock::now() - start).count();
                 if (e.ok) {
-
-                    std::vector<std::string> f;
-                    size_t from = 0;
-                    for (size_t at; (at = ad.find(';', from)) != std::string::npos; from = at + 1)
-                        f.push_back(ad.substr(from, at - from));
-                    f.push_back(ad.substr(from));
-                    if (f.size() > 1)
-                        e.motd = f[1];
-                    if (f.size() > 2)
-                        e.protocol = std::atoi(f[2].c_str());
-                    if (f.size() > 3)
-                        e.version = f[3];
-                    if (f.size() > 5) {
-                        e.players = std::atoi(f[4].c_str());
-                        e.maxPlayers = std::atoi(f[5].c_str());
-                    }
+                    e.motd = info.name;
+                    e.protocol = info.protocol;
+                    e.version = info.version;
+                    e.players = info.players;
+                    e.maxPlayers = info.maxPlayers;
                 }
                 std::lock_guard lock(modHooks.mutex);
                 modHooks.pings.emplace_back(plugin, std::move(e));

@@ -4,7 +4,7 @@ Build Perlin, then start a background client with a loopback-only HTTP endpoint:
 
 ```sh
 build/Perlin --hidden --control-port 19180 --offline --name PhysicsLab \
-  --join 127.0.0.1:19142 --raknet
+  --join 127.0.0.1:19142 --nethernet
 ```
 
 `--hidden` does not show the SDL window or capture the desktop mouse. The normal
@@ -32,7 +32,7 @@ must be available there (asset directories can be symlinked).
 
 Open the printed `http://127.0.0.1:19180/?token=…` URL for the live rendered view, keyboard movement,
 mouse look, state telemetry and server command entry. The page controls the
-native hidden client; its connection to BDS still uses RakNet. Keyboard holds
+native hidden client; its connection to the server uses NetherNet; the server must expose a compatible signaling endpoint. Keyboard holds
 expire after six simulation ticks unless refreshed, and losing tab focus releases
 input. HTTP requests remain available for precise automated tests.
 

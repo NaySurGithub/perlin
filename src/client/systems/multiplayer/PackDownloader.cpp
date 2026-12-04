@@ -199,7 +199,7 @@ namespace perlin {
             return r;
         }
         a.chunkCount = info.chunkCount;
-        // A 256 KiB chunk takes hundreds of RakNet datagrams. Wait for it
+        // A 256 KiB chunk may span many transport frames. Wait for it
         // before asking the server to send another such burst.
         if (info.maxChunkSize >= 256u * 1024u)
             a.window = 1;
@@ -252,7 +252,7 @@ namespace perlin {
             return {};
         Active& a = cur->second;
         // Retry the oldest missing chunk even if NO chunk has arrived yet.
-        // Reliable RakNet handles datagram loss; this additionally handles
+        // Reliable NetherNet handles packet loss; this additionally handles
         // stalled application requests and missing responses. Back off, and
         // report a real error rather than spinning until a generic join timeout.
         const auto delay = std::chrono::seconds(std::min(15u, 5u + retryCount * 3u));

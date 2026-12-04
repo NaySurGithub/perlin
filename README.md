@@ -11,7 +11,7 @@ This tree includes the Bedrock movement, item, camera, inventory and packet corr
 | Path | Contents |
 |------|----------|
 | `src/client` | the game client: screens, input, player, entities, UI, resource packs, plugin manager |
-| `src/network` | transports (RakNet, NetherNet), authentication, packet handling |
+| `src/network` | NetherNet transport, authentication, packet handling |
 | `src/world` | level, chunk and block data |
 | `src/render`, `src/shaders` | chunk meshing and shader sources |
 | `src/util` | shared helpers: strings, paths, file I/O, logging, JSON |
@@ -124,7 +124,7 @@ Actor runtime-ID reuse, skin cache identities, custom skeleton selection, legacy
 
 - ZIP and MCPACK resources use a shared native/Java root discovery policy, including hybrid Java UI subtrees. Native files take priority over Java translations in the same pack; higher-priority packs take priority across alternative texture paths.
 - During captured gameplay the existing `MouseButton` event is dispatched for physical input without cursor capture by a mod; cancellation requires the control permission, releases always clear held input, and injected sprint holds work in toggle sprint mode. This is a host behavior change, not a new API revision.
-- Automatic multiplayer transport selection prefers NetherNet with a RakNet fallback. Explicit selections remain available. Old unversioned NetherNet preferences migrate to Auto once.
+- Multiplayer uses NetherNet exclusively. Existing transport preferences migrate automatically. Servers without compatible NetherNet signaling cannot be joined.
 - Pack HUDs retain native title templates and actionbars; HUD glyphs follow resource stack priority, horizontal stacks measure their cross axis correctly, and screen effect animations are independent of pack HUD nodes.
 
 Focused local verification: archive/folder pixel comparison of both supplied packs using a minizip/libpng compatibility harness; input edges with a local queue compatibility harness; UI layout and library tests; screen animation math and title timeline tests; Xbox CMake dependency fixtures. Full native client builds and live server screenshots are not yet verified.

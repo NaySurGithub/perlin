@@ -18,7 +18,6 @@
 
 #include <openssl/ec.h>
 #include "network/NetherNet.hpp"
-#include "network/RakNet.hpp"
 #include "util/VarInt.hpp"
 #include "network/LoginClaims.hpp"
 #include "network/LoginBuilder.hpp"
@@ -237,7 +236,7 @@ namespace perlin {
                 chunkBusy = true;
             }
             for (auto& packet : batch) {
-                if (packet.generation == netLevel.IngestGeneration()) {
+                if (!Cancelled() && packet.generation == netLevel.IngestGeneration()) {
                     const ChunkDispatchScope chunkScope(netLevel, packet.generation);
                     const net::context::ScopedSettings codecScope(packet.codec);
                     dispatcher.Dispatch(packet.id, packet.body.data(), packet.body.size());
@@ -462,6 +461,7 @@ namespace perlin {
     }
 
     bool BedrockSession::ConnectImpl(const std::string& host, uint16_t port, bool transfer, bool retryCurrent) {
+        if (Cancelled()) return false;
         const bool embedded = injectedTransport && injectedTransport->IsLocalLoopback();
         loginRejectedAsOutdated = false;
         const int previousProtocol = serverProtocol.load(std::memory_order_relaxed);
@@ -600,53 +600,28 @@ namespace perlin {
                 return false;
             }
         }
-        std::string netherFailure;
-        Log("perlin", "connecting to {}:{} transport={}", host, port, transportMode);
-        bool useRak = transportMode == "raknet";
-        if (friendLease) {
-            useRak = false;
-        } else if (injectedTransport) {
-            useRak = false;
-        }
+        Log("perlin", "connecting to {}:{} transport=nethernet", host, port);
+        if (!FinishAuthentication() || Cancelled()) return false;
         if (injectedTransport) {
-            if (!FinishAuthentication())
-                return false;
             net = std::move(injectedTransport);
-        } else if (!useRak) {
-            if (!FinishAuthentication())
-                return false;
+        } else {
             SignalingRoute route = signalingRoute;
             if (transfer || route.port == 0) {
                 route.port = port;
-                route.fallbackPort = 0;
+                if (transfer) route.https = host != "localhost" && host != "127.0.0.1" && host != "::1";
+                route.fallbackPort = route.https && port == 19132 ? 443 : 0;
             }
-            const int probeTimeout = transportMode == "auto" ? 3 : 15;
             auto nether = std::make_unique<NetherNet>();
-            if (friendLease ? nether->ConnectFriend(*friendLease, *identity)
-                            : nether->Connect(host, route, *identity, probeTimeout)) {
-                net = std::move(nether);
-            } else if (!friendLease && transportMode == "auto") {
-                netherFailure = nether->LastError();
-                Log("perlin", "nethernet failed ({}), falling back to raknet", netherFailure);
-                useRak = true;
-            } else {
-                lastError = "transport: " + nether->LastError();
+            if (!(friendLease ? nether->ConnectFriend(*friendLease, *identity)
+                              : nether->Connect(host, route, *identity, 10))) {
+                lastError = "transport: NetherNet: " + nether->LastError();
                 state = State::Failed;
                 return false;
             }
+            net = std::move(nether);
         }
-        usedRak = useRak;
-        if (useRak) {
-            auto rak = std::make_unique<RakNet>();
-            if (!rak->Connect(host, port)) {
-                lastError = netherFailure.empty() ? "RakNet: " + rak->LastError() :
-                    "NetherNet: " + netherFailure + "; RakNet: " + rak->LastError();
-                state = State::Failed;
-                return false;
-            }
-            net = std::move(rak);
-        }
-        Log("perlin", "connected via {}", useRak ? "RakNet" : "NetherNet");
+        if (Cancelled()) { net->Disconnect(); return false; }
+        Log("perlin", "connected via NetherNet");
         serverProtocol = net->Info().protocol;
         if (serverProtocol <= 0) {
             lastError = net->LastError().empty() ? "server reported no protocol version" : net->LastError();
@@ -698,7 +673,7 @@ namespace perlin {
 
         auto start = std::chrono::steady_clock::now();
         uint64_t seenPackets = diagPackets;
-        while (state != State::InGame && state != State::Failed) {
+        while (!Cancelled() && state != State::InGame && state != State::Failed) {
             Update();
             if (diagPackets != seenPackets) {
                 seenPackets = diagPackets;
@@ -714,7 +689,13 @@ namespace perlin {
             else
                 std::this_thread::sleep_for(std::chrono::milliseconds(10));
         }
-        return state == State::InGame;
+        return !Cancelled() && state == State::InGame;
+    }
+
+    void BedrockSession::Retire() {
+        CancelConnect();
+        Disconnect();
+        StopChunkWorker();
     }
 
     void BedrockSession::Disconnect() {
@@ -840,11 +821,13 @@ namespace perlin {
     }
 
     void BedrockSession::Update() {
+        if (Cancelled()) return;
         if (transferring && std::this_thread::get_id() != transferThreadId)
             return;
         std::unique_lock<std::mutex> updateLock(updateMutex, std::defer_lock);
         if (std::this_thread::get_id() != transferThreadId)
             updateLock.lock();
+        if (Cancelled()) return;
         if (transferRequested && !transferring && std::this_thread::get_id() != transferThreadId) {
             BeginTransfer();
             return;
@@ -979,12 +962,14 @@ namespace perlin {
         PreparedBatch msg;
         const auto receiveStart = std::chrono::steady_clock::now();
         int handled = 0;
-        while (NextBatch(msg)) {
+        const auto receiveBudget = std::chrono::milliseconds(
+            batchPipeline.PendingCount() >= 32 || batchPipeline.PendingBytes() >= 1024 * 1024 ? 8 : 4);
+        while (!Cancelled() && NextBatch(msg)) {
             HandleBatch(std::move(msg));
             if (state == State::Failed)
                 return;
             if ((++handled & 3) == 0 && std::chrono::steady_clock::now() - receiveStart >
-                                            std::chrono::microseconds(handled > 400 ? 9000 : 4000)) {
+                                            receiveBudget) {
                 if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
                     Log("net", "receive budget reached batches={} afterAuthTick={}", handled, LastAuthTick());
                 break;
@@ -1005,9 +990,8 @@ namespace perlin {
 
     void BedrockSession::StartBatchPipeline() {
         batchPipelineAttempted = true;
-        // NetherNet is already transport-encrypted. Keep Bedrock's separately
-        // keyed, stateful RakNet cipher on the owner thread, including plugin
-        // injected handshake packets; never prefetch across a possible rekey.
+        // NetherNet is already transport-encrypted. Keep the ordered codec
+        // barriers for settings, handshake, transfer and disconnect.
         if (!net || replayMode || !compressEnabled || cipher || !net->SupportsReceiveWait()) return;
         if (batchPipeline.Start(*net, [](ReceivedBatch&& incoming) {
                 constexpr uint32_t barriers[] = {proto::NetworkSettingsPacket::kId,
@@ -1039,6 +1023,7 @@ namespace perlin {
     }
 
     void BedrockSession::HandleBatch(PreparedBatch batch) {
+        if (Cancelled()) return;
         const auto dispatchStarted = NetworkClock::now();
         if (batch.received != NetworkClock::time_point{})
             receiveLatency.Add(std::chrono::duration<double, std::milli>(dispatchStarted - batch.received).count());
@@ -1072,8 +1057,9 @@ namespace perlin {
                 continue;
             }
             const std::vector<uint8_t> body(packet.body.begin(), packet.body.end());
+            if (Cancelled()) return;
             OnGamePacket(packet.header.id, body);
-            if (state == State::Failed) return;
+            if (Cancelled() || state == State::Failed) return;
         }
     }
 
@@ -1150,6 +1136,7 @@ namespace perlin {
     }
 
     void BedrockSession::OnGamePacket(uint32_t id, const std::vector<uint8_t>& body, bool injected) {
+        if (Cancelled()) return;
         const net::context::Settings codec = PacketCodecSettings();
         const net::context::ScopedSettings codecScope(codec);
         diagPackets++;
@@ -1274,28 +1261,12 @@ namespace perlin {
 
     void BedrockSession::FinishLoadingIfReady() {
         const auto now = std::chrono::steady_clock::now();
-        bool ready = false;
-        if (spawnSeen) {
-            if (repeatSpawn) {
-                // An in-session spawn may be in a completely different region.
-                // Old lobby columns must not satisfy the new loading cycle.
-                const auto current = GetPose();
-                if (current.known) {
-                    const int cx = static_cast<int>(std::floor(current.x)) >> 4;
-                    const int cz = static_cast<int>(std::floor(current.z)) >> 4;
-                    ready = ColumnSettled(cx, cz) && netLevel.HasChunk(cx, cz);
-                }
-            } else {
-                std::lock_guard<std::mutex> lk(reqMutex);
-                ready = seenColumns.size() >= 9;
-            }
-            ready = ready || now - spawnAt > std::chrono::seconds(3);
-        } else if (now - startGameAt > std::chrono::seconds(8)) {
-            Log("bedrock", "no PlayerSpawn after 8s, initialising anyway");
-            ready = true;
-        }
-        if (!ready)
-            return;
+        const auto current = GetPose();
+        const bool ready = current.known && session::TerrainFootprintReady(current.x, current.z, 0.5,
+            [&](int cx, int cz) { return ColumnSettled(cx, cz) && netLevel.ColumnReady(cx, cz); });
+        if (!ready) return;
+        // Some older proxies omit PlayerSpawn; tolerate that only after terrain actually exists.
+        if (!spawnSeen && now - startGameAt <= std::chrono::seconds(8)) return;
         // The initial StartGame starts a loading screen. A subsequent
         // PlayerSpawn on the same connection does not necessarily do so.
         if (!repeatSpawn) SendLoadingScreen(false);
@@ -1341,6 +1312,7 @@ namespace perlin {
 
     void BedrockSession::BeginTransfer() {
         transferRequested = false;
+        if (Cancelled()) return;
         if (transferThread.joinable())
             transferThread.join();
         transferring = true;
@@ -1350,11 +1322,12 @@ namespace perlin {
         transferThread = std::thread([this, host, port] {
             transferThreadId = std::this_thread::get_id();
             Log("bedrock", "transferring to {}:{}", host, port);
+            if (Cancelled()) { transferring = false; return; }
             ResetForTransfer();
             bool connected = ConnectImpl(host, port, true);
             if (!connected && !friendLease &&
                 session::ShouldRetryTransferProtocol(serverProtocol.load(), protocolOverride,
-                                                     usedRak, loginRejectedAsOutdated)) {
+                                                     !Cancelled() && loginRejectedAsOutdated)) {
                 Log("bedrock", "destination rejected protocol {} as outdated; reconnecting once with {}",
                     serverProtocol.load(), kBedrockProtocol);
                 // Use a fresh transport, compressor and cipher. Keep the existing
@@ -1383,7 +1356,7 @@ namespace perlin {
                 net->Disconnect();
         }
         ResetWorldForDimension();
-        entities.ClearServerAnimations();
+        entities.Clear();
         compressEnabled = false;
         cacheStatusSent = false;
         packsCompletedSent = false;

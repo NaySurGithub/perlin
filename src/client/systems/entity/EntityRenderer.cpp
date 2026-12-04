@@ -1372,7 +1372,13 @@ namespace perlin::entity {
                 if (t.isString)
                     textureRef = t.s;
             }
-            const std::string geoKey = AfterDot(geometryRef), texKey = AfterDot(textureRef);
+            std::string geoKey = AfterDot(geometryRef), texKey = AfterDot(textureRef);
+            if (controllerId == "controller.render.perlin_implicit_default") {
+                if (!def->geometries.contains(geoKey) && def->geometries.size() == 1)
+                    geoKey = def->geometries.begin()->first;
+                if (!def->textures.contains(texKey) && def->textures.size() == 1)
+                    texKey = def->textures.begin()->first;
+            }
             const auto geoId = def->geometries.find(geoKey);
             if (geoId == def->geometries.end())
                 return;
@@ -2874,12 +2880,12 @@ namespace perlin::entity {
 
     void EntityRenderer::QueueNameTag(const Entity& e, const View& v, const FrameIn::ModStyle* style,
                                       const glm::dvec3& delta, const FrameIn& in) {
-        const bool nameHidden = e.Has(flag::Invisible) && (e.isPlayer || !e.Has(flag::AlwaysShowName));
+        const bool nameHidden = !e.NameAllowedByMetadata();
         if (!in.nametags || e.isItem || e.dying || e.spectator || nameHidden || (e.isSelf && (in.firstPerson || !in.ownNametag)))
             return;
         const std::string& label = style && style->nameTag == 1   ? std::string()
                                    : style && style->nameTag == 2 ? style->nameText
-                                   : !e.nameTag.empty()           ? e.nameTag
+                                   : (e.nameTagKnown || !e.nameTag.empty()) ? e.nameTag
                                    : e.isPlayer                   ? e.name
                                                                   : e.nameTag;
         const double d2 = glm::dot(delta, delta);
@@ -3065,6 +3071,7 @@ namespace perlin::entity {
             shadowOnlyPass = shadowOnlySelf;
             considered++;
         }
+        if (e.HiddenByMetadata()) return;
         if (e.type == "minecraft:painting") {
             DrawPainting(e, in);
             return;
@@ -3091,20 +3098,14 @@ namespace perlin::entity {
         const glm::dvec3 delta = v.pos - in.camera;
         if (glm::dot(delta, delta) > static_cast<double>(in.maxDistance) * in.maxDistance)
             return;
-        const bool gearless =
-            e.mainHand.empty() && e.offHand.empty() &&
-            std::all_of(std::begin(e.armor), std::end(e.armor), [](const std::string& a) { return a.empty(); });
-        const bool modelHidden = e.scale == 0.0f || (!e.isPlayer && e.Has(flag::Invisible) && gearless);
         if (e.dying && v.deathTime >= 1.0f)
             return;
         if (in.frustum && !shadowOnlySelf && OutsideFrustum(e, v, in)) {
             culled++;
             return;
         }
-        QueueBlobShadow(e, v, modelHidden, in);
+        QueueBlobShadow(e, v, false, in);
         QueueNameTag(e, v, style, delta, in);
-        if (modelHidden)
-            return;
         if ((e.type == "minecraft:falling_block" || e.type == "minecraft:tnt") && itemRenderer)
             DrawBlockEntity(e, v, in);
         else if (e.isItem) {
@@ -3131,7 +3132,7 @@ namespace perlin::entity {
     void EntityRenderer::QueueHitboxes(const std::vector<Entity>& entities, const FrameIn& in) {
         const uint32_t white = 0xFFFFFFFFu, red = 0xFF0000FFu, blue = 0xFFFF0000u;
         for (const Entity& e : entities) {
-            if (e.isSelf && in.firstPerson)
+            if (e.HiddenByMetadata() || (e.isSelf && in.firstPerson))
                 continue;
             const auto v = views.find(e.runtimeId);
             const glm::dvec3 pos = v != views.end() ? v->second->pos : e.pos;

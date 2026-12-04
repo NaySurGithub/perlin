@@ -110,24 +110,9 @@ namespace perlin {
             state = State::Failed;
         });
 
-        On<ServerToClientHandshakePacket>([this](const ServerToClientHandshakePacket& p) {
-            if (!usedRak) {
-                Log("bedrock", "ServerToClientHandshake over NetherNet -> replying without encryption");
-                Send(ClientToServerHandshakePacket{});
-                return;
-            }
-            auto fresh = std::make_unique<PacketCipher>();
-            std::string error;
-            if (!fresh->InitFromHandshake(*identity, p.token, error)) {
-                lastError = "encryption handshake failed: " + error;
-                state = State::Failed;
-                return;
-            }
-            Log("bedrock", "ServerToClientHandshake -> encryption on");
-            {
-                std::lock_guard<std::mutex> lock(txMutex);
-                cipher = std::move(fresh);
-            }
+        On<ServerToClientHandshakePacket>([this](const ServerToClientHandshakePacket&) {
+            // NetherNet already provides DTLS protection.
+            Log("bedrock", "ServerToClientHandshake over NetherNet -> replying without encryption");
             Send(ClientToServerHandshakePacket{});
         });
 

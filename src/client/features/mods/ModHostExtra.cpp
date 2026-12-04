@@ -503,7 +503,7 @@ namespace perlin {
             deps.joinServer(join);
 
         const bool connected = live && live->GetState() == BedrockSession::State::InGame;
-        // Measure the active session, not a second RakNet socket to an address
+        // Measure the active session, not a second probe to an address
         // which might actually be a NetherNet server, Realm or transfer target.
         modExtra.pingMs.store(connected ? live->TransportPingMs() : -1.0f);
 

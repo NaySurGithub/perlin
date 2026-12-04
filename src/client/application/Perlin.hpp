@@ -448,6 +448,7 @@ namespace perlin {
         std::atomic<bool> sessionReady{false};
         std::atomic<uint64_t> connectGeneration{0};
         std::atomic<int> connectsInFlight{0};
+        std::mutex connectWorkMutex;
         ModWindow modWindow{platform};
         mods::UiRequest modUi;
         ModHost modHost{ModHost::Deps{

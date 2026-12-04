@@ -406,9 +406,7 @@ namespace {
                     std::exit(2);
                 }
                 args.controlPort = static_cast<int>(value);
-            } else if (arg == "--raknet")
-                args.transport = "raknet";
-            else if (arg == "--nethernet")
+            } else if (arg == "--nethernet")
                 args.transport = "nethernet";
             else if (arg == "--logout")
                 args.logout = true;
@@ -459,8 +457,7 @@ namespace {
                     "  --keep-running       remain running after automatic export\n"
                     "  --headless-timeout <seconds>  quit with status 124 on timeout\n"
                     "  --logout             forget the saved Microsoft login\n"
-                    "  --raknet             connect over RakNet (Lifeboat, The Hive, any public server)\n"
-                    "  --nethernet          connect over NetherNet (BDS with the nethernet transport)\n"
+                    "  --nethernet          connect over NetherNet (only supported transport)\n"
                     "  --tls                use https for the NetherNet signaling requests\n"
                     "  --stun <urls>        comma separated STUN servers for NetherNet\n"
                     "  --profile          enable CPU/GPU profiling and paced frame statistics (normal rendering)\n"

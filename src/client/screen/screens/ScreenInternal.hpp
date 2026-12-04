@@ -56,7 +56,6 @@
 #include "network/Friends.hpp"
 #include "network/Http.hpp"
 #include "network/NetherNet.hpp"
-#include "network/RakNet.hpp"
 #include "network/Realms.hpp"
 #include "network/XboxAuth.hpp"
 #include <conduit/device.hpp>

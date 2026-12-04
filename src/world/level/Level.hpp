@@ -194,6 +194,7 @@ namespace perlin {
         bool RemoveLodOnly(int cx, int cz);
         void MarkComplete(int cx, int cz);
         bool HasChunk(int cx, int cz) const;
+        bool ColumnReady(int cx, int cz) const;
         uint64_t AreaVersion(int cx, int cz) const;
         bool HasSectionAt(int x, int y, int z) const;
         // Appends only loaded columns outside the publisher square.

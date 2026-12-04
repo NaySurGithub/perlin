@@ -208,6 +208,8 @@ namespace perlin::ui {
             return set(N(s.actionBarAlpha));
         if (name == "#title_alpha")
             return set(N(s.titleAlpha));
+        if (name == "#hud_actionbar_text_string")
+            return set(json::Value(s.actionBar));
         if (name == "#hud_title_text_string")
             return set(json::Value(s.title));
         if (name == "#hud_subtitle_text_string")

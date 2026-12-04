@@ -25,7 +25,7 @@ namespace perlin::entity {
 
     std::string AfterDot(const std::string& ref) {
         const size_t d = ref.find('.');
-        return d == std::string::npos ? ref : ref.substr(d + 1);
+        return str::Lower(d == std::string::npos ? ref : ref.substr(d + 1));
     }
 
     namespace {
@@ -62,7 +62,7 @@ namespace perlin::entity {
             if (!desc || !desc->Find("identifier"))
                 return;
             ClientEntityDef d;
-            d.identifier = desc->Find("identifier")->StringOr("");
+            d.identifier = str::Lower(desc->Find("identifier")->StringOr(""));
             const auto readMap = [&](const char* key, std::map<std::string, std::string>& dest) {
                 if (const Json* m = desc->Find(key); m && m->IsObject())
                     for (const auto& [k, v] : m->object)
@@ -622,7 +622,8 @@ namespace perlin::entity {
     }
 
     const ClientEntityDef* EntityAssets::Entity(const std::string& identifier) const {
-        const auto it = entities.find(identifier);
+        auto it = entities.find(identifier);
+        if (it == entities.end()) it = entities.find(str::Lower(identifier));
         return it == entities.end() ? nullptr : &it->second;
     }
 

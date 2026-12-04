@@ -225,8 +225,8 @@ namespace perlin::ui {
             Log("ui", "no ui folder found under {}/ui (waiting for the Bedrock samples)", vanilla);
             return ready;
         }
-        library.PreservePackHud(library.RootCount() > 3 &&
-                                library.DefinedBefore("hud", library.RootCount() - 3));
+        library.PreservePackHud(!ready->server.empty() || (library.RootCount() > 3 &&
+                                library.DefinedBefore("hud", library.RootCount() - 3)));
         const auto collectRules = [&](const auto& self, const Node& node) -> void {
             auto rules = ChatVisibilityRules(node.bindings);
             ready->rules.insert(ready->rules.end(), rules.begin(), rules.end());

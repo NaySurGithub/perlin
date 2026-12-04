@@ -251,6 +251,18 @@ int main() {
     forward->children.push_back(Make("producer","panel",R"({"property_bag":{"#foo":42}})"));
     auto result=EvaluateTree(*forward,data,svc,320,180);
     CHECK(result->kids[0]->id=="consumer" && result->kids[0]->bag.Find("#value") && result->kids[0]->bag.Find("#value")->NumberOr(0)==42);
+    // A missing source must not expose raw server title-routing labels.
+    auto hiddenRoute=Make("route_root","screen","{}");
+    auto raw=Make("raw_title","label",R"({"text":"Dku2V9T1KHXdR"})");
+    json::Value routeVisible;
+    CHECK(json::Value::Parse(R"({"binding_type":"view","source_control_name":"route_gate","resolve_sibling_scope":true,"source_property_name":"#allow","target_property_name":"#visible"})",routeVisible,error));
+    raw->bindings.push_back(routeVisible);
+    hiddenRoute->children.push_back(std::move(raw));
+    auto hiddenFrame=EvaluateTree(*hiddenRoute,data,svc,320,180);
+    CHECK(hiddenFrame->kids.size()==1 && !hiddenFrame->kids[0]->visible);
+    hiddenRoute->children.push_back(Make("route_gate","panel",R"({"property_bag":{"#allow":true}})"));
+    hiddenFrame=EvaluateTree(*hiddenRoute,data,svc,320,180);
+    CHECK(hiddenFrame->kids[0]->visible);
     // Sibling scope may reach a nested source in a neighboring container.
     auto scoped=Make("scoped","screen","{}");
     auto counts=Make("counts","panel","{}");

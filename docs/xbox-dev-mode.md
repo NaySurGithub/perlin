@@ -84,7 +84,7 @@ uses Windows DataProtectionProvider; do not copy desktop DPAPI blobs onto Xbox.
   binding compatibility, stock terrain/entity/UI rendering, Java shader packs,
   and GPU memory budget behavior. Conduit has a `uwp` compile job in its existing CI workflow;
   successful compilation still does not guarantee console device compatibility.
-- Audio output, authentication (including device/browser flow), TLS, UDP, RakNet,
+- Audio output, authentication (including device/browser flow), TLS, UDP, NetherNet,
   ICE/NetherNet, joining multiplayer servers, storage and world saves, mods and
   suspension/resumption. No authentication or platform restrictions are bypassed.
 - Real frame times, 1% lows and memory usage on Xbox One and Series X/S separately.

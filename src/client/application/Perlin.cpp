@@ -268,7 +268,6 @@ namespace perlin {
         });
         session->SetPlayerName(options.playerName);
         session->SetNetherNetSignaling(signaling);
-        session->SetTransport(args.transport.empty() ? options.transport : args.transport);
         session->SetFriendLease(friendLease);
         session->SetChunkRadius(options.renderDistance);
         session->SetMaxViewDistance(std::max(32, options.renderDistance));
@@ -318,14 +317,23 @@ namespace perlin {
     }
 
     void Perlin::StartConnectWorker(const std::string& host, uint16_t port, uint64_t gen) {
+        std::vector<BedrockSession*> retired;
+        retired.reserve(retiredSessions.size());
+        for (auto& old : retiredSessions) retired.push_back(old.get());
         connectsInFlight++;
         workers->Submit(
-            [this, host, port, gen, s = session.get(), connect = connectLogin] {
+            [this, host, port, gen, s = session.get(), connect = connectLogin, retired = std::move(retired)] {
                 struct InFlight {
                     std::atomic<int>& n;
                     ~InFlight() { n--; }
                 } inFlight{connectsInFlight};
-                const auto current = [&] { return connectGeneration.load() == gen; };
+                std::lock_guard serial(connectWorkMutex);
+                const auto current = [&] { return connectGeneration.load() == gen && !s->Cancelled(); };
+                if (!current()) return;
+                // The objects remain owned by retiredSessions while connectsInFlight is nonzero.
+                // Stop transfer threads and their chunk workers before shared registries can be reused.
+                for (auto* old : retired) old->Retire();
+                if (!current()) return;
                 if (connect.login) {
                     const auto outcome = Accounts().SignInForConnect(
                         connect, [this, &current](const std::string& url, const std::string& code) {
@@ -346,11 +354,7 @@ namespace perlin {
                     SetStatusHint({});
                 }
                 const bool connected = s->Connect(host, port);
-                if (!current()) {
-                    if (connected)
-                        s->Disconnect();
-                    return;
-                }
+                if (!current()) { s->Retire(); return; }
                 if (connected)
                     sessionReady = true;
                 else if (s->GetState() != BedrockSession::State::Failed)
@@ -369,8 +373,7 @@ namespace perlin {
             return;
         particleLevel = nullptr;
         const uint64_t gen = ++connectGeneration;
-        if (session)
-            retiredSessions.push_back(std::move(session));
+        if (session) { session->CancelConnect(); retiredSessions.push_back(std::move(session)); }
         replayStudio.FinishRecording("the connection was reset");
         ConfigureSession(signaling);
         LoadSessionSkin();
@@ -651,7 +654,7 @@ namespace perlin {
             SetStatusHint("Singleplayer could not open a connection.");
             inSingleplayer = true;
             sessionReady = false;
-            if (session) retiredSessions.push_back(std::move(session));
+            if (session) { session->CancelConnect(); retiredSessions.push_back(std::move(session)); }
             session = std::make_unique<BedrockSession>();
             session->FailConnect("local server could not open a connection");
             titleScreen.active = false;

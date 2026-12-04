@@ -153,13 +153,12 @@ int main() {
     // The real Hive log: an older entry proxy transfers to a destination
     // advertising a placeholder and rejecting the older wire protocol.
     CHECK(SelectLoginProtocol(latest, 121, 944, true).protocol == 944);
-    CHECK(ShouldRetryTransferProtocol(944, 0, true, true));
+    CHECK(ShouldRetryTransferProtocol(944, 0, true));
     auto retried = SelectLoginProtocol(latest, 121, 944, true, 0, true);
     CHECK(retried.protocol == latest && retried.source == ProtocolSource::CurrentRetry);
-    CHECK(!ShouldRetryTransferProtocol(latest, 0, true, true));
-    CHECK(!ShouldRetryTransferProtocol(944, 944, true, true));
-    CHECK(!ShouldRetryTransferProtocol(944, 0, false, true));
-    CHECK(!ShouldRetryTransferProtocol(944, 0, true, false));
+    CHECK(!ShouldRetryTransferProtocol(latest, 0, true));
+    CHECK(!ShouldRetryTransferProtocol(944, 944, true));
+    CHECK(!ShouldRetryTransferProtocol(944, 0, false));
     CHECK(!IsInformativeAdvertisement(121, "1.0"));
     CHECK(IsInformativeAdvertisement(944, "1.26.14.1"));
     CHECK(IsInformativeAdvertisement(latest, "1.26.60"));

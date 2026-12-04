@@ -96,7 +96,7 @@ int main() {
     }
     CHECK(!perlin::ParseServerTarget("https://"));
     CHECK(!perlin::ParseServerTarget("example.org:0"));
-    CHECK(perlin::Options{}.transport == "auto");
+    CHECK(perlin::Options{}.transport == "nethernet");
 
     if (failures) {
         std::fprintf(stderr, "launch_overrides_selftest FAILED (%d)\n", failures);

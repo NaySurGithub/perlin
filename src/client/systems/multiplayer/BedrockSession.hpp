@@ -90,7 +90,6 @@ namespace perlin {
         void SetPlayerName(const std::string& name) {
             playerName = name.empty() ? std::string("Perlin") : name;
         }
-        void SetTransport(const std::string& mode) { transportMode = mode; }
         void SetNetherNetSignaling(SignalingRoute route) { signalingRoute = route; }
         void FailConnect(std::string error) { lastError = std::move(error); state = State::Failed; }
         void SetInjectedTransport(std::unique_ptr<Transport> transport) {
@@ -124,6 +123,10 @@ namespace perlin {
 
         bool Connect(const std::string& host, uint16_t port);
         void Disconnect();
+        // Retirement is sticky: an abandoned session must never publish another world.
+        void CancelConnect() noexcept { cancelled.store(true, std::memory_order_release); }
+        bool Cancelled() const noexcept { return cancelled.load(std::memory_order_acquire); }
+        void Retire();
         void SetPackDirectory(const std::string& dir) { packs.SetDirectory(dir); }
         std::vector<PackDownloader::PackFile> ServerPackFiles() const { return packs.Files(); }
         bool Transferring() const { return transferring; }
@@ -1276,6 +1279,7 @@ namespace perlin {
         PackDownloader packs;
         std::future<std::pair<bool, std::string>> authTask;
         size_t packsExpected = 0;
+        std::atomic<bool> cancelled{false};
         std::atomic<bool> transferring{false};
         std::atomic<bool> transferRequested{false};
         std::thread transferThread;
@@ -1289,7 +1293,6 @@ namespace perlin {
         DisconnectInfo disconnectInfo;
         void SetDisconnectInfo(int reason, const std::string& message, bool lost);
         void SetOutdated(int who);
-        bool usedRak = false;
         std::unique_ptr<Transport> injectedTransport;
 
         std::unique_ptr<Transport> net;
@@ -1300,7 +1303,6 @@ namespace perlin {
         std::atomic<float> transportPingMs{-1.0f};
         std::chrono::steady_clock::time_point nextTransportSample{};
         std::mutex txMutex;
-        std::string transportMode = "auto";
         SignalingRoute signalingRoute;
         std::unique_ptr<ClientIdentity> identity;
         std::atomic<State> state{State::Disconnected};

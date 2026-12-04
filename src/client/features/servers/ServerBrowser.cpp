@@ -7,7 +7,6 @@
 #include "network/Http.hpp"
 #include "network/Interfaces.hpp"
 #include "network/NetherNet.hpp"
-#include "network/RakNet.hpp"
 #include "network/Realms.hpp"
 #include "network/XboxAuth.hpp"
 #include "util/FileIo.hpp"
@@ -185,35 +184,19 @@ namespace perlin::servers {
             }
             workers->Submit([this, address] {
                 ui::ServerEntry r;
-                std::string ad, error;
+                std::string error;
                 auto target = ParseServerTarget(address);
                 const auto start = Clock::now();
-                const bool ok = target && RakNet::Ping(target->host, target->gamePort, ad, error, 2500);
                 NetherNetServerInfo info;
-                const bool nether = target && !ok && NetherNet::Probe(target->host, target->signaling, info, error, 3);
+                const bool nether = target && NetherNet::Probe(target->host, target->signaling, info, error, 3);
                 r.pingMs = static_cast<int>(
                     std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
-                r.status = ok || nether ? ui::ServerEntry::Status::Online : ui::ServerEntry::Status::Offline;
+                r.status = nether ? ui::ServerEntry::Status::Online : ui::ServerEntry::Status::Offline;
                 if (nether) {
                     r.motd = str::StripFormatting(info.name);
                     r.version = info.version;
                     r.players = info.players;
                     r.maxPlayers = info.maxPlayers;
-                }
-                if (ok) {
-                    std::vector<std::string> f;
-                    size_t from = 0;
-                    for (size_t at; (at = ad.find(';', from)) != std::string::npos; from = at + 1)
-                        f.push_back(ad.substr(from, at - from));
-                    f.push_back(ad.substr(from));
-                    if (f.size() > 1)
-                        r.motd = str::StripFormatting(f[1]);
-                    if (f.size() > 3)
-                        r.version = f[3];
-                    if (f.size() > 5) {
-                        r.players = std::atoi(f[4].c_str());
-                        r.maxPlayers = std::atoi(f[5].c_str());
-                    }
                 }
                 std::lock_guard lock(pingMutex);
                 pingResults[address] = std::move(r);
@@ -271,9 +254,6 @@ namespace perlin::servers {
                 tabDirty = true;
             }
             tasks.Run([this] {
-                std::vector<RakNet::LanServer> found;
-                std::string error;
-                RakNet::Discover(found, error, 2000);
                 std::vector<ui::ServerEntry> rows;
                 std::set<std::string> discoveredIps;
                 {
@@ -306,35 +286,6 @@ namespace perlin::servers {
                     } else if (!lanError.empty()) {
                         Log("lan", "discovery unavailable: {}", lanError);
                     }
-                }
-                for (const RakNet::LanServer& f : found) {
-                    if (discoveredIps.contains(f.host))
-                        continue;
-                    std::vector<std::string> parts;
-                    size_t a = 0;
-                    for (size_t i = 0; i <= f.advertisement.size(); i++)
-                        if (i == f.advertisement.size() || f.advertisement[i] == ';') {
-                            parts.push_back(f.advertisement.substr(a, i - a));
-                            a = i + 1;
-                        }
-                    ui::ServerEntry e;
-                    e.kind = ui::ServerEntry::Kind::Lan;
-                    e.address = f.host + ":" + std::to_string(f.port);
-                    e.name = parts.size() > 1 && !parts[1].empty() ? parts[1] : "LAN Game";
-                    std::string plain;
-                    for (size_t i = 0; i < e.name.size(); i++) {
-                        if (static_cast<unsigned char>(e.name[i]) == 0xC2 && i + 2 < e.name.size() &&
-                            static_cast<unsigned char>(e.name[i + 1]) == 0xA7) {
-                            i += 2;
-                            continue;
-                        }
-                        plain += e.name[i];
-                    }
-                    e.name = plain;
-                    e.right = parts.size() > 5 ? parts[4] + "/" + parts[5] : "";
-                    e.motd = parts.size() > 7 ? parts[7] : "";
-                    e.note = e.address + (parts.size() > 3 ? "  -  " + parts[3] : "");
-                    rows.push_back(std::move(e));
                 }
                 {
                     std::vector<std::string> hosts{"127.0.0.1"};

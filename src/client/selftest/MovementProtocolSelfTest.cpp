@@ -467,11 +467,19 @@ namespace perlin::selftest {
             MovementProtocolTestAccess::FinishSpawn(rig.session);
             t.Check(!rig.session.Initialized() && !rig.session.SendMoveInput(rig.move),
                     "movement waits for current spawn terrain");
-            rig.session.NetLevel().EnsureChunk(20, 0);
-            MovementProtocolTestAccess::SettleColumn(rig.session, 20, 0);
+            // At the corner of four columns, merely announcing the central
+            // column cannot prove that the collision footprint is loaded.
+            for (int z = -1; z <= 0; ++z) for (int x = 19; x <= 20; ++x) {
+                rig.session.NetLevel().EnsureChunk(x, z, true);
+                MovementProtocolTestAccess::SettleColumn(rig.session, x, z);
+            }
+            MovementProtocolTestAccess::FinishSpawn(rig.session);
+            t.Check(!rig.session.Initialized(), "streaming placeholders are not ready terrain");
+            for (int z = -1; z <= 0; ++z) for (int x = 19; x <= 20; ++x)
+                rig.session.NetLevel().MarkComplete(x, z);
             MovementProtocolTestAccess::FinishSpawn(rig.session);
             t.Check(rig.session.Initialized() && !MovementProtocolTestAccess::RepeatedSpawn(rig.session),
-                    "new spawn is acknowledged when its current column is ready");
+                    "new spawn is acknowledged when its collision footprint is ready");
             t.Check(rig.session.LastAuthTick() == tick && rig.session.SendMoveInput(rig.move) &&
                         rig.session.LastAuthTick() == tick + 1,
                     "same-connection spawn preserves the movement tick sequence");

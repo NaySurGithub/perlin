@@ -270,7 +270,7 @@ namespace perlin::worldview {
         }
         ein.ownNametag = options.thirdPersonNametag;
         ein.ownLeftHanded = options.hand.leftHanded;
-        ein.nametags = options.showHud || replayCtl.Playing();
+        ein.nametags = replayCtl.Playing() || (options.showHud && (!f.live || f.live->Adventure().showNameTags));
         ein.nametagBackground = options.nametagBackground;
         ein.nametagShadow = options.nametagShadow;
         ein.perlinBadges = options.perlinBadges;

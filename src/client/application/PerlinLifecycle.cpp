@@ -14,6 +14,7 @@ namespace perlin {
         SetStatusHint({});
         sessionReady = false;
         if (session) {
+            session->CancelConnect();
             if (connectsInFlight.load() == 0 && !session->Transferring()) {
                 session->Disconnect();
                 session->SetFriendLease(nullptr);

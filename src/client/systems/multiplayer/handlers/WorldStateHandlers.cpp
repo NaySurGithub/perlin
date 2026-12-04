@@ -84,7 +84,7 @@ namespace perlin {
         });
 
         On<SetTimePacket>([this](const SetTimePacket& p) {
-            Log("bedrock", "SetTime {}", p.time);
+            if (PERLIN_ENV("PERLIN_NETWORK_DEBUG")) Log("bedrock", "SetTime {}", p.time);
             NoteTime(p.time);
         });
 

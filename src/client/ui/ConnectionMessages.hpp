@@ -37,9 +37,7 @@ namespace perlin::ui {
         }
         if (error.starts_with("transport: cannot resolve "))
             return TrOr("perlin.disconnect.address", "The server address couldn't be found. Check the address and try again.");
-        if (error.starts_with("handshake timed out") || error.starts_with("transport: no RakNet answer") ||
-            error.starts_with("transport: no answer to the RakNet handshake") ||
-            (error.starts_with("transport: the RakNet handshake") && error.contains("second request unanswered")))
+        if (error.starts_with("handshake timed out"))
             return TrOr("perlin.disconnect.timeout", "The connection timed out. Check that the server is online and try again.");
         if (error.starts_with("resource pack download failed"))
             return TrOr("perlin.disconnect.packs", "The server's resource packs couldn't be downloaded. Try joining again.");

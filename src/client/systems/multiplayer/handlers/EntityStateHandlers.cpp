@@ -291,7 +291,8 @@ namespace perlin {
                 ridingUid = p.link.type == 0 ? 0 : p.link.riddenEntityId;
                 ridingDriver = p.link.type == 1;
             }
-            Log("bedrock", "link rider={} vehicle={} type={}", rider, p.link.riddenEntityId,
+            if (PERLIN_ENV("PERLIN_NETWORK_DEBUG"))
+                Log("bedrock", "link rider={} vehicle={} type={}", rider, p.link.riddenEntityId,
                 int(p.link.type));
         });
     }

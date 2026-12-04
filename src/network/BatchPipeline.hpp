@@ -93,6 +93,10 @@ namespace perlin {
             }
             return true;
         }
+        size_t PendingCount() const {
+            std::lock_guard lock(mutex);
+            return queue.size();
+        }
         size_t PendingBytes() const {
             std::lock_guard lock(mutex);
             return queuedBytes;

@@ -135,7 +135,7 @@ namespace perlin::entity {
         e.lerp.steps = 0;
         e.hasQueued = false;
         e.haveNet = false;
-        e.flags = flags;
+        if (!e.flagsKnown || flags != 0) e.flags = flags;
         e.mainHand = mainHand;
         e.isSelf = rid == selfRuntime && rid != 0;
         ReviveLocked(e);
@@ -164,7 +164,7 @@ namespace perlin::entity {
         e.lerp.steps = 0;
         e.hasQueued = false;
         e.haveNet = false;
-        e.flags = flags;
+        if (!e.flagsKnown || flags != 0) e.flags = flags;
         e.scale = scale;
         e.variant = variant;
         e.markVariant = markVariant;
@@ -585,7 +585,7 @@ namespace perlin::entity {
         Entity& e = it->second;                                                                              \
         body;                                                                                                \
     }
-    PERLIN_ENTITY_SET(SetFlags(uint64_t rid, uint64_t flags), e.flags = flags)
+    PERLIN_ENTITY_SET(SetFlags(uint64_t rid, uint64_t flags), e.flags = flags; e.flagsKnown = true)
     PERLIN_ENTITY_SET(SetFlagsExtended(uint64_t rid, uint64_t flags), e.flagsExtended = flags)
     PERLIN_ENTITY_SET(SetCrawling(uint64_t rid, bool crawling), e.crawling = crawling)
     PERLIN_ENTITY_SET(SetScale(uint64_t rid, float scale), e.scale = scale)
@@ -593,7 +593,7 @@ namespace perlin::entity {
     PERLIN_ENTITY_SET(SetBoundingBox(uint64_t rid, float width, float height),
                       if (width >= 0.0f) e.boxWidth = width;
                       if (height >= 0.0f) e.boxHeight = height; e.boxSent = true)
-    PERLIN_ENTITY_SET(SetNameTag(uint64_t rid, const std::string& nameTag), e.nameTag = nameTag)
+    PERLIN_ENTITY_SET(SetNameTag(uint64_t rid, const std::string& nameTag), e.nameTag = nameTag; e.nameTagKnown = true)
     PERLIN_ENTITY_SET(SetScoreTag(uint64_t rid, const std::string& scoreTag), e.scoreTag = scoreTag)
     PERLIN_ENTITY_SET(SetVariant(uint64_t rid, std::optional<int> variant, std::optional<int> markVariant,
                                  std::optional<int> color),

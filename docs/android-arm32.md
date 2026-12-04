@@ -40,7 +40,7 @@ with the corresponding ABI's install in its own subdirectory, as the workflow do
   compiler sibling-call optimisation remains enabled, but very large straight-line
   functions or deep calls can trap at the native-stack budget. WASM execution
   is not yet benchmarked on ARM32. No wasm3 sources are patched.
-- Singleplayer (embedded Perlite), touch/controller input, RakNet/NetherNet and
+- Singleplayer (embedded Perlite), touch/controller input, NetherNet and
   normal plugin loading remain enabled. This is not a guarantee that every mod,
   shader pack or older device will work.
 - Android HTTP downloads now report progress through JNI to native atomics,
