@@ -89,7 +89,7 @@ namespace {
         }
     }
 
-#ifndef PERLIN_UWP
+#if !defined(PERLIN_UWP) && !defined(__NetBSD__) && !defined(__OpenBSD__)
     struct BootMarker {
         BootMarker() { BootMark("process started"); }
     } gBootMarker;
@@ -835,9 +835,22 @@ namespace {
 }
 
 int main(int argc, char** argv) {
+    const bool traceBoot = std::getenv("PERLIN_BOOT_TRACE") != nullptr;
+    if (traceBoot) {
+        std::fputs("[boot-trace] main reached\n", stderr);
+        std::fflush(stderr);
+    }
     perlin::paths::RememberExecutablePath(argc > 0 ? argv[0] : nullptr);
+    if (traceBoot) {
+        std::fputs("[boot-trace] executable path initialized\n", stderr);
+        std::fflush(stderr);
+    }
     if (argc == 2 && (std::string_view(argv[1]) == "--help" || std::string_view(argv[1]) == "-h")) {
         perlin::RegisterEmbeddedResources();
+        if (traceBoot) {
+            std::fputs("[boot-trace] embedded provider registered\n", stderr);
+            std::fflush(stderr);
+        }
         (void)ParseArgs(argc, argv); // prints directly, exits without log capture or display initialization
     }
     if (argc >= 3 && std::string_view(argv[1]) == "--selftest") {

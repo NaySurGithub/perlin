@@ -166,7 +166,10 @@ namespace perlin::gpu {
             spareVertices.pop_back();
             return v;
         }
-        void WriteEngineDepth(conduit::command_list& list, const Output& out) { DepthToEngine(list, out); }
+        bool WriteEngineDepth(conduit::command_list& list, const Output& out) {
+            return engineDepthReady = DepthToEngine(list, out);
+        }
+        bool EngineDepthReady() const { return engineDepthReady; }
 
         struct WarmProgress {
             int done = 0, total = 0;
@@ -421,7 +424,8 @@ namespace perlin::gpu {
         void DrawTerrain(conduit::command_list& list);
         bool DrawLayers(conduit::command_list& list, const char* program, const std::vector<RenderLayer>& layers,
                         bool translucent, bool shadow, int stage, float alphaRef);
-        void DepthToEngine(conduit::command_list& list, const Output& out);
+        bool DepthToEngine(conduit::command_list& list, const Output& out);
+        bool engineDepthReady = false;
         void CopyDepth(conduit::command_list& list, conduit::texture_handle src, conduit::texture_handle dst);
 
         Gpu& gpu;

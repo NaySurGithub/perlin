@@ -1,5 +1,7 @@
 #include "client/systems/renderer/WeatherRenderer.hpp"
 #include "client/systems/renderer/WeatherVisuals.hpp"
+#include "client/systems/resources/TexturePack.hpp"
+#include "client/systems/resources/ServerPacks.hpp"
 #include "client/systems/resources/AssetJobs.hpp"
 #include "client/systems/resources/ClientAssets.hpp"
 #include "util/Paths.hpp"
@@ -140,7 +142,8 @@ namespace perlin {
     void WeatherRenderer::Draw(const In& in) {
         if (!in.enabled || !in.renderer || !in.level || in.rain < 0.01f)
             return;
-        const uint64_t generation = ui::UiAssets::TextureGeneration();
+        const uint64_t generation = (static_cast<uint64_t>(ServerPacks::Instance().Generation()) << 32) ^
+                                    TexturePack::Instance().Generation();
         const bool javaReady = assets::Client().stage.load() == assets::Stage::Done;
         if (textureRenderer != in.renderer || generation != packGeneration || javaReady != clientAssetsReady) {
             if (textureRenderer == in.renderer) {

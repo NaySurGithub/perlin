@@ -104,6 +104,7 @@ namespace perlin {
     }
 
     void RenderContext_rhi::ClearJavaShaderPack() {
+        InvalidatePresentedHistory();
         ClearBakedJavaShaderPack();
         if (!jpack && jpackPath.empty())
             return;

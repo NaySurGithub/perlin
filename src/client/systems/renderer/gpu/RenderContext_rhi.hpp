@@ -183,7 +183,7 @@ namespace perlin {
         GpuWork LastGpuWork() const override { return lastGpuWork; }
         bool PresentGenerated(int index, int total, double phase) override;
         bool CanGenerateFrames() const override {
-            return initialized && !offscreen && !fgenBlocked && !PackRunning() && !javaActive && !packActive &&
+            return initialized && !offscreen && !fgenBlocked && !packActive &&
                    ProgramIndex(Program::FrameGen) >= 0;
         }
         bool CanPresentGenerated() const override { return fgen.valid; }
@@ -499,7 +499,7 @@ namespace perlin {
             bool overwrite = false;
             uint32_t copyW = 0, copyH = 0;
         };
-        std::vector<Stage> stages;
+        std::vector<Stage> stages, overlayStageScratch;
 
         struct CameraHistory {
             glm::dmat4 view{1.0}, proj{1.0}, prevView{1.0}, prevProj{1.0}, prev2View{1.0};
@@ -577,7 +577,8 @@ namespace perlin {
             uint32_t w = 0, h = 0;
             conduit::format format = conduit::format::unknown;
             bool valid = false, historyValid = false, cameraMoving = false;
-            double captureTime = 0.0;
+            bool packScene = false, blurred = false;
+            double captureTime = 0.0, interval = 0.0;
             glm::dmat4 delta{1.0}, proj{1.0}, prevToCur{1.0};
             float jitterUv[2]{}, previousJitter[2]{};
             uint32_t depthW = 0, depthH = 0;

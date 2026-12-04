@@ -283,7 +283,9 @@ namespace perlin::screen {
                 t.detail = setup.text;
                 t.progress = setup.progress;
             } else if (!hint.empty()) {
-                t.message = tr("connect.authorizing", "Logging in...");
+                t.message = singleplayer ? tr("perlin.loading.joining", "Joining the world")
+                                         : ports.OnlineThisRun() ? tr("connect.authorizing", "Logging in...")
+                                                                 : tr("connect.connecting", "Connecting to the server...");
                 t.detail = hint;
             } else if (!session || st == BedrockSession::State::Disconnected) {
                 t.message = tr("progressScreen.message.resourceLoading", "Loading Resources");
@@ -295,7 +297,8 @@ namespace perlin::screen {
             } else if (st == BedrockSession::State::ResourcePacks) {
                 ComposePackProgressText(t, progress, now);
             } else {
-                t.message = tr("connect.connecting", "Connecting to the server...");
+                t.message = singleplayer ? tr("perlin.loading.joining", "Joining the world")
+                                         : tr("connect.connecting", "Connecting to the server...");
             }
         } else if (sessionReady && !loading.done) {
             show = EvaluateWorldLoad(t, now);

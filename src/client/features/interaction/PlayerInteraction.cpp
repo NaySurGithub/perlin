@@ -620,6 +620,11 @@ namespace perlin::interaction {
                     placedId = oriented;
             const auto& placed = LevelCollision::ShapeOf(placedId);
             std::vector<physics::Box> shape(placed.boxes.begin(), placed.boxes.end());
+            if (placed.randomOffset) {
+                const auto offset = placed.OffsetAt(destination.x, destination.y, destination.z);
+                for (auto& box : shape)
+                    box = box.Offset(offset.x, offset.y, offset.z);
+            }
             if (placedId == 0)
                 shape = {physics::Box{0, 0, 0, 1, 1, 1}};
             if (heldbuild::OverlapsBody(destination, shape,

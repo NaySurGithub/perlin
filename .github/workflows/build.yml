@@ -438,8 +438,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .apt-cache
-          key: apt-linux-x64-${{ hashFiles('.github/workflows/build.yml') }}
-          restore-keys: apt-linux-x64-
+          key: apt-shader-pack-linux-x64-${{ hashFiles('.github/workflows/build.yml') }}
+          restore-keys: |
+            apt-shader-pack-linux-x64-
+            apt-linux-x64-
       - name: Install Linux packages
         run: |
           mkdir -p .apt-cache/partial
@@ -746,19 +748,43 @@ jobs:
           cpu: 4
           envs: "PERLIN_UPDATE_FLAGS CPM_SOURCE_CACHE OPENSSL_VERSION"
           usesh: true
+          # The preinstalled rsync version can conflict with the current pkgsrc mirror.
+          sync: tar
+          copyback: true
           prepare: |
             set -e
             export PATH="/usr/pkg/bin:/usr/pkg/sbin:$PATH"
+            export PKG_PATH="https://cdn.NetBSD.org/pub/pkgsrc/packages/NetBSD/x86_64/10.2/All"
+            printf 'NetBSD package source: %s\n' "$PKG_PATH"
             pkg_add -u cmake ninja-build git-base python312 gcc14 pkgconf gmake perl zip libxkbcommon xdg-utils mozilla-rootcerts-openssl bash ccache
           run: |
-            sh tools/ci/build_bsd.sh netbsd "$PWD/prebuilt/perlin_shaders.pack"
+            # Always copy the logs back to the host, then propagate the real
+            # failure in a separate step. Failed builds never publish a ZIP.
+            rm -f bsd-build-status.txt
+            status=0
+            sh tools/ci/build_bsd.sh netbsd "$PWD/prebuilt/perlin_shaders.pack" || status=$?
+            printf '%s\n' "$status" > bsd-build-status.txt
+            # Do not copy intermediate object files back through the VM archive.
+            rm -rf build dist openssl-src-netbsd openssl-build-netbsd
       - name: Preserve BSD smoke diagnostics
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: netbsd-smoke-logs
-          path: bsd-*.log
+          path: |
+            bsd-*.log
+            bsd-smoke-data/boot.log
+            bsd-build-status.txt
           if-no-files-found: ignore
+      - name: Check NetBSD build and smoke status
+        run: |
+          test -s bsd-build-status.txt
+          status=$(cat bsd-build-status.txt)
+          if [ "$status" != 0 ]; then
+            echo "NetBSD build/smoke test failed (exit $status)"
+            if [ -f bsd-boot.log ]; then cat bsd-boot.log; fi
+            exit 1
+          fi
       - uses: actions/upload-artifact@v7
         with:
           path: pkg/Perlin-netbsd-x64.zip

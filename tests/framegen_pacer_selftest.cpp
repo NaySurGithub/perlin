@@ -24,6 +24,10 @@ namespace {
 
 int main() {
     using P = FrameGenPacer;
+    Check(P::BudgetTotal(2, 2.5, 0.9, 0) == 2, "400 FPS can afford a 0.9ms synthesis");
+    Check(P::BudgetTotal(4, 2.5, 0.4, 0) == 4, "400 FPS can afford three inexpensive syntheses");
+    Check(P::BudgetTotal(2, 2.5, 2.5, 0) == 1, "no synthesis when it costs a real frame");
+    Check(P::BudgetTotal(2, 1.25, 0.4, 0) == 2, "800 FPS can afford lightweight synthesis");
     Check(P::BudgetTotal(4, 5.0, 0.2, 144) == 1, "skip when real frames fill VSync display");
     Check(P::BudgetTotal(4, 16.7, 0.7, 144) == 3, "fill 144 Hz from 60 real FPS");
     Check(P::BudgetTotal(4, 16.7, 0.7, 0) == 4, "unlimited mode permits 4x");
@@ -116,6 +120,9 @@ int main() {
         Check(p.Pump(capped + 30ms, [](int, int, double) { return true; }, [&] { return ++calls >= 2; }) == 1,
               "temporarily busy capped GPU retries within existing idle time");
     }
+    Check(gpu::FrameGenSearchRadius(.0025) == 8.0f, "short high-FPS motion search");
+    Check(gpu::FrameGenSearchRadius(.008) == 16.0f, "medium motion search");
+    Check(gpu::FrameGenSearchRadius(.016) == 24.0f, "full motion search");
     static_assert(gpu::FrameGenFlowTile(1920, 1080, true) == 8);
     static_assert(gpu::FrameGenFlowTile(1920, 1080, false) == 4);
     static_assert(gpu::FrameGenFlowTile(7680, 4320, true) == 12);

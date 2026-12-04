@@ -421,7 +421,8 @@ namespace perlin {
         // nothing to draw and no colour clear is dropped: on tiled GPUs every pass costs a full tile load
         // and store of the screen.
         const bool doll = !views[static_cast<size_t>(View::HudDoll)].draws.empty();
-        std::vector<Stage> out;
+        auto& out = overlayStageScratch;
+        out.clear();
         out.reserve(stages.size() + 1);
         for (Stage& s : stages) {
             if (s.kind == Stage::Kind::Pass && !s.views.empty()) {
@@ -454,7 +455,8 @@ namespace perlin {
             }
             out.push_back(std::move(s));
         }
-        stages = std::move(out);
+        stages.swap(out);
+        out.clear();
     }
 
     void RenderContext_rhi::PlanDirectFrame(const FrameParams& params) {
@@ -1126,10 +1128,9 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::FrameGenWanted(conduit::texture_handle image) const {
-        // Runtime Java packs may include the hand, lens distortion, animated
-        // screen-space effects, or nonstandard depth in the world image. A
-        // camera-only warp is not valid for arbitrary pack output.
-        if (frame.frameGen < 2 || !CanGenerateFrames() || !image || PackRunning() || javaActive || packActive ||
+        // Capture history independently of the current presentation budget.
+        // Java packs use their converted engine depth and stricter color checks.
+        if (!frame.frameGenRequested || !CanGenerateFrames() || !image ||
             !cam.haveCur || !cam.havePrev || !cam.relativeValid || !cam.prevRelativeValid ||
             cam.teleported || cam.firstPerson != cam.prevFirstPerson ||
             frame.cameraMedium != 0 || frame.menuBlur > 0.0f || frame.portalOverlay > 0.0f || frame.modPost.enabled)
@@ -1165,7 +1166,13 @@ namespace perlin {
             list.copy_texture(dst, src, std::span<const conduit::texture_copy>(&c, 1));
             gpu.Transition(list, dst, conduit::state::shader_read);
         };
-        fgen.historyValid = gpu::FrameGenConsecutive(fgen.captureTime, cam.prevTime, cam.time);
+        const bool packScene = PackRunning() || javaActive;
+        const bool blurred = frame.motionBlur > 0.001f;
+        fgen.historyValid = gpu::FrameGenConsecutive(fgen.captureTime, cam.prevTime, cam.time) &&
+                            fgen.packScene == packScene && fgen.blurred == blurred;
+        fgen.packScene = packScene;
+        fgen.blurred = blurred;
+        fgen.interval = cam.time - cam.prevTime;
         fgen.flowReady = false;
         // Ping-pong textures instead of copying the previous frame again.
         std::swap(fgen.hudless, fgen.previousColor);
@@ -1193,20 +1200,25 @@ namespace perlin {
     void RenderContext_rhi::CaptureFinal(conduit::command_list& list, const Target& screen) {
         if (!fgen.depthSource)
             return;
-        gpu.Transition(list, screen.color, conduit::state::copy_src);
-        gpu.Transition(list, fgen.final, conduit::state::copy_dst);
-        conduit::texture_copy c;
-        c.width = fgen.w;
-        c.height = fgen.h;
-        list.copy_texture(fgen.final, screen.color, std::span<const conduit::texture_copy>(&c, 1));
-        gpu.Transition(list, fgen.final, conduit::state::shader_read);
+        // The HUD-less/depth pair is still useful when the budget skips a
+        // synthetic present; avoid the extra final-image copy on those frames.
+        if (frame.frameGen > 1) {
+            gpu.Transition(list, screen.color, conduit::state::copy_src);
+            gpu.Transition(list, fgen.final, conduit::state::copy_dst);
+            conduit::texture_copy c;
+            c.width = fgen.w;
+            c.height = fgen.h;
+            list.copy_texture(fgen.final, screen.color, std::span<const conduit::texture_copy>(&c, 1));
+            gpu.Transition(list, fgen.final, conduit::state::shader_read);
+        }
         fgen.delta = CameraDelta(cam.prevRelativeView, cam.relativeView, cam.prevEye, cam.eye);
         fgen.proj = cam.proj;
         fgen.prevToCur = cam.proj * fgen.delta * glm::inverse(cam.prevProj);
         fgen.captureTime = cam.time;
         fgen.cameraMoving = gpu::FrameGenMotionUsable(2.0 * std::acos(std::clamp(DeltaRotation(fgen.delta).w, 0.0, 1.0)),
             glm::length(glm::dvec3(fgen.delta[3])), ProjectionChange(cam.prevProj, cam.proj));
-        fgen.valid = fgen.cameraMoving || fgen.historyValid;
+        fgen.valid = frame.frameGen > 1 && (fgen.cameraMoving || fgen.historyValid) &&
+                     (!fgen.packScene || fgen.historyValid);
     }
 
     namespace {
@@ -1273,13 +1285,13 @@ namespace perlin {
         conduit::device& dev = gpu.Dev();
         if (!GeneratedFrameSlotReady()) return false;
         gpu.BeginFrame();
-        uniformCache.assign(uniformCache.size(), {});
-        for (ViewData& v : views)
-            v.draws.clear();
+        views[static_cast<size_t>(View::Up0)].draws.clear();
+        views[static_cast<size_t>(View::Top)].draws.clear();
         frameOpen = true;
         ResetBindings();
         uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
-        uni.Vec4("u_gen", nearZ, farZ, kOrigin > 0.5f ? 1.0f : -1.0f, 0.0f);
+        uni.Vec4("u_gen", nearZ, farZ, kOrigin > 0.5f ? 1.0f : -1.0f,
+                 fgen.packScene || fgen.blurred ? 1.0f : 0.0f);
         uni.Vec4("u_genSize", static_cast<float>(fgen.w), static_cast<float>(fgen.h),
                  static_cast<float>(fgen.depthW), static_cast<float>(fgen.depthH));
         uni.Vec4("u_genJitter", fgen.jitterUv[0], fgen.jitterUv[1], 0.0f, 0.0f);
@@ -1298,7 +1310,7 @@ namespace perlin {
             BindTexture("s_final", fgen.final, gpu::SamplerKind::PointClamp);
             BindTexture("s_cur", motion, gpu::SamplerKind::PointClamp);
         };
-        const float radius = 24.0f;
+        const float radius = gpu::FrameGenSearchRadius(fgen.interval);
         // Compute the residual motion once, on the first generated present.
         // Later generated frames reuse it. The estimation pass cannot sample
         // its own output; use the HUD-less image as a harmless dummy binding.

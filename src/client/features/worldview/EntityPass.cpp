@@ -558,10 +558,14 @@ namespace perlin::worldview {
                                 return true;
                             if (id == 0)
                                 continue;
-                            for (const auto& b : LevelCollision::ShapeOf(id).boxes)
+                            const auto& shape = LevelCollision::ShapeOf(id);
+                            const auto offset = shape.OffsetAt(bx, by, bz);
+                            for (const auto& local : shape.boxes) {
+                                const auto b = local.Offset(offset.x, offset.y, offset.z);
                                 if (x0 < bx + b.x1 && x1 > bx + b.x0 && y0 < by + b.y1 && y1 > by + b.y0 &&
                                     z0 < bz + b.z1 && z1 > bz + b.z0)
                                     return true;
+                            }
                         }
                 return false;
             };

@@ -20,6 +20,8 @@ namespace {
         std::string hint;
         bool modHides = false;
         bool ready = false;
+        bool local = false;
+        bool online = false;
         BedrockSession* session = nullptr;
 
         int Count(const std::string& s) const { return static_cast<int>(std::count(calls.begin(), calls.end(), s)); }
@@ -32,8 +34,8 @@ namespace {
             calls.push_back("SetSessionReady");
         }
         std::string StatusHint() override { return hint; }
-        bool OnlineThisRun() override { return false; }
-        bool InSingleplayer() override { return false; }
+        bool OnlineThisRun() override { return online; }
+        bool InSingleplayer() override { return local; }
         bool ReplayPlaying() override { return false; }
         bool ModHidesLoading() override { return modHides; }
         bool TakeLeaseJoinFailed() override { return false; }
@@ -102,6 +104,23 @@ namespace perlin::selftest {
                 r.loadingController.Update(r.hud, 800, 600);
                 t.Check(r.loading.signature != before, "changed text changes the signature");
                 t.Check(!r.loading.signature.contains("hint-for-test"), "cleared hint disappears");
+            }
+            {
+                Rig r;
+                r.titleScreen.active = false;
+                r.ports.local = true;
+                r.ports.online = true; // Cached account does not make loopback online.
+                r.ports.hint = "local setup";
+                BedrockSession session;
+                r.ports.session = &session;
+                t.Check(r.loadingController.Update(r.hud, 800, 600), "local setup opens loading");
+                t.Check(r.loading.signature.contains("local setup"), "local setup retains its status");
+                t.Check(!r.loading.signature.contains("Logging in") && !r.loading.signature.contains("connect.authorizing"),
+                        "local setup never advertises Microsoft login");
+                session.FailConnect("sign-in failed: stale diagnostic");
+                t.Check(r.disconnectController.Update(r.hud, 800, 600), "local failure opens disconnect");
+                t.Check(!r.disconnect.signature.contains("Couldn't sign in") &&
+                        !r.disconnect.signature.contains("Check your internet connection"), "local failure has local recovery text");
             }
             {
                 Rig r;

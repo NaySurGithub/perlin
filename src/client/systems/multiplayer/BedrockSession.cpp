@@ -430,7 +430,7 @@ namespace perlin {
     }
 
     bool BedrockSession::RequestReconnect() {
-        if (lastHost.empty() || transferring)
+        if (lastHost.empty() || transferring || (net && net->IsLocalLoopback()))
             return false;
         transferHost = lastHost;
         transferPort = lastPort;

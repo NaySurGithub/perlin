@@ -1,5 +1,6 @@
 #include "client/systems/player/BlockCollision.hpp"
 #include "world/movement/VoxelShapes.hpp"
+#include "world/movement/BambooShape.hpp"
 #include "client/systems/blocks/BlockGeometry.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
 
@@ -151,11 +152,10 @@ namespace perlin {
             }
 
             if (n == "bamboo") {
-                const double side =
-                    StateText(id, "bamboo_stalk_thickness", "thin") == "thick" ? 0.6875 : 0.625;
-                Add(s, 0.5, 0, 0.5, side, 1, side);
-                s.randomOffset =
-                    physics::bds::BlockRandomOffset{{{{-0.25f, 0.25f, 16}, {0, 0, 0}, {-0.25f, 0.25f, 16}}}};
+                const bool thick = StateText(id, "bamboo_stalk_thickness", "thin") == "thick";
+                const double lo = physics::kBambooMin, hi = lo + physics::BambooWidth(thick);
+                Add(s, lo, 0, lo, hi, 1, hi);
+                s.randomOffset = physics::kBambooOffset;
                 return true;
             }
 
@@ -468,6 +468,11 @@ namespace perlin {
         const Info& info = Lookup(id, blocks);
         if (info.selectionDefined) {
             out = info.selection;
+            if (info.selectionUsesOffset) {
+                const auto offset = info.shape.OffsetAt(x, y, z);
+                for (auto& box : out)
+                    box = box.Offset(offset.x, offset.y, offset.z);
+            }
             return !out.empty();
         }
         if (info.kind == Kind::Plain || info.kind == Kind::Door) {
@@ -569,6 +574,8 @@ namespace perlin {
                     selection = &set;
         if (selection) {
             info.selectionDefined = true;
+            info.selectionUsesOffset = false;
+            info.selection.clear();
             for (const auto& b : selection->boxes)
                 info.selection.push_back({b[0], b[1], b[2], b[3], b[4], b[5]});
         } else if (voxelShaped) {
@@ -869,6 +876,14 @@ namespace perlin {
         if (n.starts_with("minecraft:"))
             n.erase(0, 10);
 
+        if (n == "bamboo") {
+            AddComputedShape(n, id, s);
+            // The selection registry contains a position-specific sample, not local bounds.
+            info.selectionDefined = true;
+            info.selectionUsesOffset = true;
+            info.selection = s.boxes;
+            return info;
+        }
         if (ClassifyMedium(n, id, info) || ClassifyLadderOrDoor(n, id, info) || AddComputedShape(n, id, s) ||
             ClassifyFromRegistry(n, id, info) || Passable(n) || ClassifyByName(n, id, info))
             return info;

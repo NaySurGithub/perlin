@@ -72,7 +72,7 @@ namespace perlin::ui {
         }
     }
 
-    uint64_t UiAssets::TextureGeneration() {
+    static uint64_t TextureGeneration() {
         return (static_cast<uint64_t>(ServerPacks::Instance().Generation()) << 32) ^
                TexturePack::Instance().Generation();
     }

@@ -11,6 +11,13 @@ namespace perlin::gpu {
                             : (pixels > 3840ull * 2160 ? 8u : pixels > 1920ull * 1080 ? 6u : 4u);
     }
 
+    // Short real-frame intervals need a smaller motion-search footprint.
+    // Keep the complete search for slower frames and rapid scene changes.
+    inline float FrameGenSearchRadius(double seconds) {
+        if (!std::isfinite(seconds) || seconds <= 0.0) return 24.0f;
+        return seconds < 0.005 ? 8.0f : seconds < 0.010 ? 16.0f : 24.0f;
+    }
+
     // Temporal reconstruction has limited motion and visibility information.
     // Prefer real frames on camera or history discontinuities.
     inline bool FrameGenMotionContinuous(double angleRadians, double blocks, double projectionChange) {

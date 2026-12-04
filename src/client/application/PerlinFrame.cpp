@@ -227,9 +227,11 @@ namespace perlin {
         audioDirector.Update(f.live, detail::SecondsSince(loop->startedAt, f.frameStart), f.dt);
         frameParams.PrepareView(f);
         // Never synthesize loading screens, inventories, menus, or unfocused windows.
-        if ((!f.live && !loop->previewLevel) || !FrameGenScreenSafe())
+        const bool frameGenSafe = (f.live || loop->previewLevel) && FrameGenScreenSafe();
+        if (!frameGenSafe)
             fgActive = 1;
         frameParams.BuildFrameParams(f);
+        f.params.frameGenRequested = frameGenSafe && f.params.frameGenRequested;
         {
             frame::ProfileScope p(frame::Profiler::Prep);
             // Publish new CPU asset snapshots before any frame draw can retain

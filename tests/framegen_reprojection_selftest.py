@@ -90,11 +90,11 @@ print('5000 clip-space round trips, 500 temporal transforms and confidence-polic
 # Model the coarse and refined residual search with a smooth unique patch cost.
 # This checks the search positions and confidence gates, not GPU texture sampling.
 directions = [(1,0),(-1,0),(0,1),(0,-1),(1,1),(-1,1),(1,-1),(-1,-1)]
-def search(cost):
+def search(cost, radius=24):
     initial = best = cost(0,0)
     if initial < .045: return None
     second, winner = 2., (0,0)
-    for step in (4,12,20):
+    for step in ((2,6) if radius == 8 else (4,radius*.5,radius-4)):
         for dx,dy in directions:
             x,y = dx*step,dy*step
             c = cost(x,y)
@@ -105,7 +105,7 @@ def search(cost):
         cx,cy = winner
         for dx,dy in directions:
             x,y = cx+dx*step,cy+dy*step
-            if max(abs(x),abs(y)) > 24: continue
+            if max(abs(x),abs(y)) > radius: continue
             c=cost(x,y)
             if c < best: best,winner = c,(x,y)
     return winner if best < .035 and initial-best > .025 else None
@@ -123,3 +123,16 @@ for _ in range(1000):
     target=r.uniform(0,1920)
     assert abs((target+decoded*phase-v*phase)-target)<=24/255+1e-12
 print('residual motion search, ambiguous matches and 1000 quantization checks passed')
+
+# Faster high-FPS searches and algebraically identical depth checks.
+for radius, offsets in [(8, [(2.5, -2), (6, 0)]), (16, [(8.5, 8), (0, -13)])]:
+    for cx, cy in offsets:
+        assert search(lambda x,y: min(2., .025*((x-cx)**2+(y-cy)**2)), radius) == (cx,cy)
+for _ in range(20000):
+    a,b=r.random(),r.random()
+    da,db=n+a*(f-n),n+b*(f-n)
+    equivalent=(a<=1e-6)==(b<=1e-6) and n*f*abs(da-db)<=max(.12*da*db,.10*n*f*min(da,db))
+    assert equivalent == safe(a,b)
+assert 'u_gen.w < 0.5 && recoverHistory' in shader
+assert 'u_gen.w > 0.5 && u_genHistory.w < 0.5' in shader
+print('short-radius searches and 20000 reciprocal-depth equivalence checks passed')

@@ -17,11 +17,32 @@ case "$os:$(uname -s):$(uname -m)" in
         export PATH="/usr/pkg/gcc14/bin:/usr/pkg/bin:/usr/pkg/sbin:/usr/X11R7/bin:$PATH"
         export CC=/usr/pkg/gcc14/bin/gcc CXX=/usr/pkg/gcc14/bin/g++
         x11=/usr/X11R7
-        rpath="/usr/pkg/gcc14/lib;/usr/pkg/lib;/usr/X11R7/lib"
+        # Ask the selected compiler where its runtime actually lives; using the
+        # base system libstdc++/libgcc with GCC 14 can resolve a SONAME but fail
+        # on newer C++ symbols at startup.
+        cxx_runtime=$("$CXX" -print-file-name=libstdc++.so)
+        case "$cxx_runtime" in /*) ;; *) echo "GCC C++ runtime not found: $cxx_runtime" >&2; exit 1 ;; esac
+        test -f "$cxx_runtime" || { echo "Missing GCC C++ runtime: $cxx_runtime" >&2; exit 1; }
+        cxx_lib=$(cd "$(dirname "$cxx_runtime")" && pwd -P)
+        gcc_lib=/usr/pkg/gcc14/lib
+        for runtime_name in libgcc_s.so libgcc_s.so.1; do
+            gcc_runtime=$("$CXX" -print-file-name="$runtime_name")
+            case "$gcc_runtime" in
+                /*) if [ -f "$gcc_runtime" ]; then
+                        gcc_lib=$(cd "$(dirname "$gcc_runtime")" && pwd -P)
+                        break
+                    fi ;;
+            esac
+        done
+        runtime_libs="$cxx_lib:$gcc_lib:/usr/pkg/gcc14/lib:/usr/pkg/lib:/usr/X11R7/lib"
+        rpath="$cxx_lib;$gcc_lib;/usr/pkg/gcc14/lib;/usr/pkg/lib;/usr/X11R7/lib"
         ;;
     *) echo "Expected a native amd64 OpenBSD or NetBSD VM, not $(uname -sm)" >&2; exit 1 ;;
 esac
 root=$(pwd -P)
+# Do not let a runner/VM LD override hide a broken installed binary.
+unset LD_LIBRARY_PATH LD_PRELOAD LD_BIND_NOW LD_DEBUG
+printf 'Runtime search path: %s\n' "$rpath"
 export CPM_SOURCE_CACHE="$root/.cpm-cache"
 export CCACHE_DIR="$root/.ccache-bsd"
 export CCACHE_BASEDIR="$root"
@@ -57,11 +78,23 @@ fi
 # Fail before fetching the full client dependency graph if C++23 or the
 # OS-specific platform code is incompatible with this VM's actual headers.
 "$CXX" --version
-"$CXX" -std=c++23 -O2 -pthread -Isrc tests/bsd_platform_selftest.cpp \
+# Exercise the same runtime search path as the installed client before the
+# expensive dependency build. Keep the native compiler's exact error output.
+probe_rpath=$(printf '%s' "$rpath" | tr ';' ':')
+"$CXX" -std=c++23 -O2 -pthread "-Wl,-rpath,$probe_rpath" -Isrc tests/bsd_platform_selftest.cpp \
     src/util/Paths.cpp src/util/SystemInfo.cpp src/util/GamePerformance.cpp -o bsd_platform_selftest
-./bsd_platform_selftest
+if ./bsd_platform_selftest > bsd-platform.log 2>&1; then
+    cat bsd-platform.log
+else
+    status=$?
+    cat bsd-platform.log >&2
+    ldd ./bsd_platform_selftest >&2 || true
+    echo "Native C++ runtime/platform probe failed (exit $status)" >&2
+    exit "$status"
+fi
 "$python" tests/android_abi_selftest.py
 "$python" tests/bsd_config_selftest.py
+"$python" tests/bsd_smoke_selftest.py
 # No GNU-only linker arguments, no downloaded Linux Slang executable, no JIT.
 # OpenBSD/NetBSD stay experimental until the VM compiles and runs the client.
 # shellcheck disable=SC2086
@@ -96,29 +129,8 @@ cmake --install build --prefix dist
 rm -rf dist/include dist/lib dist/lib64 dist/cmake dist/share/pkgconfig
 find dist -name '*.a' -delete
 test -x dist/Perlin
-# Launch the actual linked client in a display-free smoke test. If its dynamic
-# libraries can't load or its embedded data is missing, don't publish an archive.
-if ! (cd dist && PERLIN_DATA_DIR="$root/bsd-smoke-data" ./Perlin --help) > bsd-boot.log 2>&1; then
-    cat bsd-boot.log >&2
-    file dist/Perlin >&2 || true
-    readelf -n -l dist/Perlin >&2 || true
-    ldd dist/Perlin >&2 || true
-    echo "Installed Perlin --help failed" >&2
-    exit 1
-fi
-cat bsd-boot.log
-if ! grep -q 'Perlin options:' bsd-boot.log || grep -q 'required resource missing' bsd-boot.log; then
-    echo "Installed client help/resource smoke check failed" >&2
-    exit 1
-fi
-for test in title_ports title_controller; do
-    if ! (cd dist && PERLIN_DATA_DIR="$root/bsd-smoke-data" ./Perlin --selftest "$test") > "bsd-$test.log" 2>&1; then
-        cat "bsd-$test.log" >&2
-        echo "Installed Perlin selftest $test failed" >&2
-        exit 1
-    fi
-    cat "bsd-$test.log"
-done
+# Keep the real smoke check mandatory, including when collecting diagnostics.
+sh tools/ci/bsd_smoke.sh "$root/dist" "$root/bsd-smoke-data" "$os" "${runtime_libs:-}"
 {
     printf '%s\n' 'Experimental native BSD build; install on the matching OS release.'
     uname -sr -m

@@ -1434,7 +1434,7 @@ namespace perlin {
         FinishReadbacks();
         ReleaseFrameMeshes();
         BeginSkinFrame();
-        uniformCache.assign(uniformCache.size(), {});
+        // Uniform-ring entries are keyed by the monotonic device frame number.
         gpuCullFrame = fixedCullFrame = false;
         frameOpen = true;
         frame = params;
@@ -1707,8 +1707,9 @@ namespace perlin {
                 if (!stage.useScreenDepth)
                     stage.target.depth = {};
             }
-        const bool generate = FrameGenWanted(image.texture) &&
-                              EnsureFrameGenTargets(screen.w, screen.h, screen.colorFormat);
+        bool generate = FrameGenWanted(image.texture) &&
+                        EnsureFrameGenTargets(screen.w, screen.h, screen.colorFormat);
+        if (PackRunning() && !jpackGathered) generate = false;
         if (PackRunning() && jpackGathered) {
             gpu::JavaPack::Output po;
             po.color = image.texture;
@@ -1733,12 +1734,14 @@ namespace perlin {
 
             const bool recorded = jpack->Record(*list, frame, po);
             if (recorded && plan.packUpscale && post.packLow) {
-                jpack->WriteEngineDepth(*list, full);
+                const bool depthReady = jpack->WriteEngineDepth(*list, full);
+                generate = generate && depthReady;
                 gpu.Transition(*list, post.packLow, conduit::state::shader_read);
             } else if (plan.packUpscale) {
                 views[static_cast<size_t>(View::Up0)].draws.clear();
                 views[static_cast<size_t>(View::Up1)].draws.clear();
             }
+            if (!recorded || (!plan.packUpscale && !jpack->EngineDepthReady())) generate = false;
             jpack->DropQueued();
             if (std::getenv("JSHADER_TRACE"))
                 std::fprintf(stderr, "[jshader] pack frame recorded: %d (stages %zu, first views %zu)\n",
@@ -1827,6 +1830,7 @@ namespace perlin {
             }
         }
         fgen.valid = false;
+        if (!generate) fgen.captureTime = 0.0;
         bool hudlessTaken = false;
         bool underHudDone = false;
         conduit::texture_handle passDepth;
@@ -1905,6 +1909,8 @@ namespace perlin {
         modGpu->Record(*list, gpu::ModStage::Overlay, &modScreen);
         if (generate && hudlessTaken)
             CaptureFinal(*list, screen);
+        else
+            fgen.captureTime = 0.0;
 
         if (!pendingSinks.empty() || !pendingShots.empty())
             ResolveCapture(*list, screen);

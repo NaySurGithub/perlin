@@ -210,6 +210,7 @@ namespace perlin {
                               bool persistent = true, const std::string& extraConfig = {});
         // A world from the world list: an existing one by folder, or a new one with its creation settings.
         void JoinWorld(const screen::WorldLaunch& world);
+        void RejoinConnection();
         // A few seconds into a singleplayer world, one frame without the HUD becomes its preview icon.
         void UpdateWorldIcon();
         void RequestWorldIcon();
@@ -422,6 +423,12 @@ namespace perlin {
         std::vector<std::unique_ptr<BedrockSession>> retiredSessions;
 #ifdef PERLIN_SINGLEPLAYER
         std::unique_ptr<EmbeddedServer> singleplayerServer;
+        struct LocalLaunch {
+            std::string dir, extra;
+            uint64_t seed = 0;
+            int mode = -1;
+            bool persistent = true;
+        } localLaunch;
 #endif
         std::unique_ptr<bench::Driver> benchmark;
         bool benchmarkCliStarted = false;
@@ -527,7 +534,7 @@ namespace perlin {
                 std::lock_guard lock(modHost.modHooks.mutex);
                 return !modHost.modHooks.loadingHidden.empty();
             },
-            [this] { Connect(); },
+            [this] { RejoinConnection(); },
             [this](ui::Hud& hud) { LeaveToServerList(hud); },
             [this] { StartAssetDownloads(); },
             [this] {

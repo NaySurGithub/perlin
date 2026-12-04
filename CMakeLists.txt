@@ -1794,6 +1794,11 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_link_libraries(voxel_shapes_selftest PRIVATE perlin_protocol)
     add_test(NAME voxel_shapes_selftest COMMAND voxel_shapes_selftest)
 
+    add_executable(bamboo_shape_selftest tests/bamboo_shape_selftest.cpp)
+    target_include_directories(bamboo_shape_selftest PRIVATE src)
+    target_compile_features(bamboo_shape_selftest PRIVATE cxx_std_23)
+    add_test(NAME bamboo_shape_selftest COMMAND bamboo_shape_selftest)
+
     add_executable(bds_block_offset_selftest tests/bds_block_offset_selftest.cpp)
     target_include_directories(bds_block_offset_selftest PRIVATE src)
     target_compile_features(bds_block_offset_selftest PRIVATE cxx_std_23)

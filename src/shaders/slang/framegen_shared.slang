@@ -113,9 +113,13 @@ bool projectClip(mat4 transform, vec2 uv, float depth, out vec2 mapped)
 
 bool sameSurface(float a, float b)
 {
-    float za = linearDepth(a), zb = linearDepth(b);
+    // Compare in reciprocal-depth space without two divisions per candidate.
+    float n = u_gen.x, f = u_gen.y;
+    float da = max(n + a * (f - n), 1.0e-6);
+    float db = max(n + b * (f - n), 1.0e-6);
+    float nf = n * f;
     return (a <= 1.0e-6) == (b <= 1.0e-6) &&
-           abs(za - zb) <= max(0.12, 0.10 * min(za, zb));
+           nf * abs(da - db) <= max(0.12 * da * db, 0.10 * nf * min(da, db));
 }
 
 float colorError(vec3 a, vec3 b)
@@ -189,7 +193,7 @@ vec4 estimateMotion(vec2 src)
 {
     const vec4 invalid = vec4(0.5, 0.5, 0.0, 1.0);
     float raw = rawDepth(src);
-    if (raw <= 1.0e-6 || linearDepth(raw) < 0.20) return invalid;
+    if (raw <= 1.0e-6 || linearDepth(raw) < (u_gen.w > 0.5 ? 0.30 : 0.20)) return invalid;
     vec2 predicted;
     float expectedDepth;
     if (!projectDepth(u_genCurToPrev, src, raw, predicted, expectedDepth) || !inside(predicted)) return invalid;
@@ -200,8 +204,10 @@ vec4 estimateMotion(vec2 src)
     float best = initial, second = 2.0;
     // A bounded coarse search followed by three local refinements. The expensive
     // work runs once per 4x4 (or 8x8 on UMA) tile, not per synthesized pixel.
-    for (int i = 0; i < 24; ++i) {
-        float step = i < 8 ? 4.0 : i < 16 ? u_genFlow.z * 0.5 : u_genFlow.z - 4.0;
+    int coarseCount = u_genFlow.z <= 8.0 ? 16 : 24;
+    for (int i = 0; i < coarseCount; ++i) {
+        float step = u_genFlow.z <= 8.0 ? (i < 8 ? 2.0 : 6.0)
+            : i < 8 ? 4.0 : i < 16 ? u_genFlow.z * 0.5 : u_genFlow.z - 4.0;
         vec2 offset = searchDirection(i % 8) * step;
         float cost = patchCost(src, raw, predicted + offset / u_genSize.xy, expectedDepth);
         if (cost < best) { second = best; best = cost; winner = offset; }
@@ -271,7 +277,7 @@ bool refineMotion(vec2 src, float raw, out vec2 refined)
                     vec4 local = texture2DLod(s_cur, candidate, 0.0);
                     vec2 disagreement = abs((flowResidual(local) - residual) * u_genSize.xy);
                     if (visible && local.z > 0.5 && max(disagreement.x, disagreement.y) <= 2.0 &&
-                        matchHistory(candidate, candidateRaw, residual, 0.055)) {
+                        matchHistory(candidate, candidateRaw, residual, u_gen.w > 0.5 ? 0.035 : 0.055)) {
                         refined = candidate;
                         return true;
                     }
@@ -282,7 +288,7 @@ bool refineMotion(vec2 src, float raw, out vec2 refined)
     }
     // In a stationary or camera-only region, the geometrical prediction is
     // preferable to a weak motion guess. Never synthesize a color-only blend.
-    return matchHistory(src, raw, vec2_splat(0.0), 0.045);
+    return matchHistory(src, raw, vec2_splat(0.0), u_gen.w > 0.5 ? 0.025 : 0.045);
 }
 
 bool recoverHistory(vec2 uv, float originalRaw, out vec3 recovered)
@@ -330,7 +336,10 @@ void stageMain()
     vec3 diff = abs(shown - world);
     if (max(diff.x, max(diff.y, diff.z)) > 0.002) return;
     float originalRaw = rawDepth(uv);
-    if (linearDepth(originalRaw) < 0.20) return;
+    if (linearDepth(originalRaw) < (u_gen.w > 0.5 ? 0.30 : 0.20)) return;
+    // Pack composites and motion blur may contain screen-space shading that
+    // has no corresponding world-space surface. Require matching history.
+    if (u_gen.w > 0.5 && u_genHistory.w < 0.5) return;
     vec2 src;
     float raw;
     if (traceSource(uv, originalRaw, false, src, raw) &&
@@ -346,7 +355,7 @@ void stageMain()
         return;
     }
     vec3 recovered;
-    if (recoverHistory(uv, originalRaw, recovered)) gl_FragColor = vec4(recovered, 1.0);
+    if (u_gen.w < 0.5 && recoverHistory(uv, originalRaw, recovered)) gl_FragColor = vec4(recovered, 1.0);
 #endif
 }
 }

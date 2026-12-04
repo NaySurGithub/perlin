@@ -40,6 +40,7 @@ namespace perlin {
             uint64_t voxelRevision = 0;
             physics::BlockShape shape;
             bool selectionDefined = false;
+            bool selectionUsesOffset = false;
             std::vector<physics::Box> selection;
         };
 

@@ -15,6 +15,7 @@
 #include "world/level/lighting/LightRegistry.hpp"
 #include "world/level/lighting/LightStore.hpp"
 #include "client/systems/player/BlockCollision.hpp"
+#include "world/movement/BambooShape.hpp"
 
 #include <algorithm>
 #include <array>
@@ -420,6 +421,7 @@ namespace perlin {
         std::vector<int8_t> leaves = std::vector<int8_t>(65536, -1);
         std::vector<const ModelEntry*> model = std::vector<const ModelEntry*>(65536, nullptr);
         std::vector<int8_t> modelKnown = std::vector<int8_t>(65536, 0);
+        std::vector<int8_t> bambooKind = std::vector<int8_t>(65536, -1);
         std::vector<uint32_t> stamp = std::vector<uint32_t>(65536, 0);
         uint32_t epoch = 1;
         uint32_t seenGlobal = 0;
@@ -441,6 +443,7 @@ namespace perlin {
             ao[id] = -1;
             leaves[id] = -1;
             modelKnown[id] = 0;
+            bambooKind[id] = -1;
             model[id] = nullptr;
         }
     };
@@ -459,6 +462,29 @@ namespace perlin {
         if (!slot)
             slot = &library->Look(id);
         return slot;
+    }
+
+    // Only consulted for position-offset models, cached with the existing mesher epoch.
+    static int BambooKind(uint16_t id) {
+        auto& memo = Memo();
+        memo.Touch(id);
+        auto& kind = memo.bambooKind[id];
+        if (kind < 0) {
+            const auto& palette = BlockPalette::Instance();
+            const auto name = palette.Name(id);
+            if (name.empty())
+                return 0;
+            if (name == "minecraft:bamboo" || name == "bamboo") {
+                const auto thickness = palette.StateString(id, "bamboo_stalk_thickness",
+                    palette.StateString(id, "minecraft:bamboo_stalk_thickness", "thin"));
+                kind = thickness == "thick" ? 2 : 1;
+            } else if (name == "minecraft:bamboo_sapling" || name == "bamboo_sapling") {
+                kind = 3;
+            } else {
+                kind = 0;
+            }
+        }
+        return kind;
     }
 
     static uint16_t ResolveDoor(uint16_t self, uint16_t other, bool selfUpper) {
@@ -1837,9 +1863,19 @@ namespace perlin {
         public:
             ModelEmitter(BlockMesher& mesher, BlockCtx& blk, const ModelEntry& entry)
                 : m(mesher), blk(blk), entry(entry), models(mesher.library->Models()) {
-                if (entry.offset)
-                    ModelOffset(m.baseX + blk.x, m.baseZ + blk.z, entry.offset, offset[0], offset[1],
-                                offset[2]);
+                if (entry.offset) {
+                    const int bamboo = BambooKind(blk.id);
+                    if (bamboo == 1 || bamboo == 2) {
+                        const auto delta = physics::BambooModelOffset(
+                            {m.baseX + blk.x, blk.y, m.baseZ + blk.z}, bamboo == 2);
+                        offset[0] = delta.x;
+                        offset[1] = delta.y;
+                        offset[2] = delta.z;
+                    } else if (bamboo != 3) {
+                        ModelOffset(m.baseX + blk.x, m.baseZ + blk.z, entry.offset, offset[0], offset[1],
+                                    offset[2]);
+                    }
+                }
             }
 
             void EmitAll() {

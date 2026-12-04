@@ -226,7 +226,7 @@ namespace perlin::worldview {
     void FrameParamsBuilder::FillSettingsParams(FrameContext& f) {
         auto& dynMode = f.dynMode;
         auto& params = f.params;
-        params.motionBlur = fgActive > 1 ? 0.0f : options.motionBlur;
+        params.motionBlur = options.motionBlur;
         params.bloom = options.bloom;
         params.glintSpeed = options.glintSpeed;
         params.glintStrength = options.glintStrength;

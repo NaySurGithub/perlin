@@ -2995,7 +2995,8 @@ namespace perlin::gpu {
             std::array<float, 4> color;
             uint32_t w, h;
         };
-        std::vector<Target> targets;
+        static thread_local std::vector<Target> targets;
+        targets.clear();
         targets.reserve(jshader::kMaxColorTex * 2);
         for (int i = 0; i < jshader::kMaxColorTex; i++) {
             Buffer& b = bufs[static_cast<size_t>(i)];
@@ -3024,8 +3025,8 @@ namespace perlin::gpu {
         }
 
         bool depthCleared = false;
-        std::vector<conduit::texture_handle> tex;
-        std::vector<std::array<float, 4>> clears;
+        static thread_local std::vector<conduit::texture_handle> tex;
+        static thread_local std::vector<std::array<float, 4>> clears;
         tex.reserve(conduit::max_color_targets);
         clears.reserve(conduit::max_color_targets);
         while (!targets.empty()) {
@@ -3646,7 +3647,8 @@ namespace perlin::gpu {
             std::pmr::monotonic_buffer_resource groupMemory(groupScratch.data(), groupScratch.size());
             std::pmr::map<TextureKey, conduit::bind_group_handle> textureGroups(&groupMemory);
             PackRecent<TextureKey, conduit::bind_group_handle> recentTextures;
-            std::vector<std::pair<float, Program*>> programByAlpha;
+            static thread_local std::vector<std::pair<float, Program*>> programByAlpha;
+            programByAlpha.clear();
             jshader::PackDrawState baseState = TerrainDraw();
             if (shadowPass) {
                 std::memcpy(baseState.modelView, shadowDrawView, sizeof(baseState.modelView));
@@ -3785,6 +3787,8 @@ namespace perlin::gpu {
                       shadowPass ? "pack entity shadows" : programName);
             bool anyStorage = false;
             conduit::pipeline_handle boundPipeline{};
+            conduit::bind_group_handle boundTextures{};
+            Program* boundStorageProgram = nullptr;
             conduit::buffer_handle boundVertex{};
             uint64_t boundOffset = 0;
             for (Ready& r : ready) {
@@ -3793,9 +3797,15 @@ namespace perlin::gpu {
                         Log("jshader", "{}: uniform binding failed in the shadow pass", programName);
                     continue;
                 }
-                list.set_bind_group(1, r.textures);
-                BindStorage(list, *r.program);
                 const bool pipelineChanged = boundPipeline != r.pipe;
+                if (pipelineChanged || boundTextures != r.textures) {
+                    list.set_bind_group(1, r.textures);
+                    boundTextures = r.textures;
+                }
+                if (pipelineChanged || boundStorageProgram != r.program) {
+                    BindStorage(list, *r.program);
+                    boundStorageProgram = r.program;
+                }
                 if (pipelineChanged) {
                     list.set_pipeline(r.pipe);
                     boundPipeline = r.pipe;
@@ -4100,14 +4110,14 @@ namespace perlin::gpu {
         gpu.Transition(list, dst, conduit::state::shader_read);
     }
 
-    void JavaPack::DepthToEngine(conduit::command_list& list, const Output& out) {
-        if (!out.depth)
-            return;
+    bool JavaPack::DepthToEngine(conduit::command_list& list, const Output& out) {
+        if (!out.depth || !depth[0])
+            return false;
         static const jshader::ExpandedSource vs = MakeSource(kFullscreenVertex),
                                              fs = MakeSource(kReverseDepthFragment);
         Program* p = GetProgram("builtin_reverse_depth", true, &vs, &fs);
         if (!p)
-            return;
+            return false;
         PipeState st;
         st.scene = false;
         st.colors[0] = out.colorFormat;
@@ -4120,13 +4130,14 @@ namespace perlin::gpu {
         const conduit::bind_group_handle textures = Textures(list, *p, {out.color, out.depth});
         const conduit::pipeline_handle pipe = PipelineFor(*p, st);
         if (!textures || !pipe)
-            return;
+            return false;
         BeginPass(list, {out.color}, out.depth, out.width, out.height, false, nullptr, "pack depth");
         jshader::PackDrawState d;
         const float mv[16] = {2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1};
         std::memcpy(d.modelView, mv, sizeof(mv));
         d.viewHeight = static_cast<int>(out.height);
-        if (BindUniforms(list, *p, d)) {
+        const bool bound = BindUniforms(list, *p, d);
+        if (bound) {
             list.set_bind_group(1, textures);
             BindStorage(list, *p);
             list.set_pipeline(pipe);
@@ -4134,6 +4145,7 @@ namespace perlin::gpu {
             list.draw(6, 1, 0, 0);
         }
         list.end_rendering();
+        return bound;
     }
 
     namespace {
@@ -4288,7 +4300,8 @@ namespace perlin::gpu {
         const float mv[16] = {2, 0, 0, 0, 0, 2, 0, 0, 0, 0, 1, 0, -1, -1, 0, 1};
         std::memcpy(d.modelView, mv, sizeof(mv));
         d.viewHeight = static_cast<int>(out.height);
-        if (BindUniforms(list, *p, d)) {
+        const bool bound = BindUniforms(list, *p, d);
+        if (bound) {
             list.set_bind_group(1, textures);
             BindStorage(list, *p);
             list.set_pipeline(pipe);
@@ -4296,10 +4309,11 @@ namespace perlin::gpu {
             list.draw(6, 1, 0, 0);
         }
         list.end_rendering();
-        return true;
+        return bound;
     }
 
     bool JavaPack::Record(conduit::command_list& list, const FrameParams& params, const Output& out) {
+        engineDepthReady = false;
         if (!instance || !out.color || out.width == 0 || out.height == 0)
             return false;
         const CpuTimer cpuTimer(timing.cpuMs, timing.on);
@@ -4321,7 +4335,7 @@ namespace perlin::gpu {
         if (!finished && !CopyColorToOutput(list, out, debugTex))
             return false;
         GpuMark(list, "depth to engine");
-        DepthToEngine(list, out);
+        engineDepthReady = DepthToEngine(list, out);
         GpuTimesEnd(list);
         return true;
     }

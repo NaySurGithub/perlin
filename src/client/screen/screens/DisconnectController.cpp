@@ -163,7 +163,8 @@ namespace perlin::screen {
                 t.reason += "\n\n" + i18n::Tr("perlin.disconnect.hint.version");
                 break;
             case 46:
-                t.reason += "\n\n" + i18n::Tr("perlin.disconnect.hint.login");
+                if (!ports.InSingleplayer())
+                    t.reason += "\n\n" + i18n::Tr("perlin.disconnect.hint.login");
                 break;
             default:
                 break;
@@ -171,11 +172,14 @@ namespace perlin::screen {
             if (info.reason >= 0)
                 t.code = i18n::Tr("perlin.disconnect.code", {std::to_string(info.reason)});
         } else {
-            const bool signInFailed = lastError.starts_with("sign-in failed: ") ||
-                                      lastError.starts_with("online login failed: ");
+            const bool local = ports.InSingleplayer();
+            const bool signInFailed = !local && (lastError.starts_with("sign-in failed: ") ||
+                                      lastError.starts_with("online login failed: "));
             t.title = signInFailed ? i18n::TrOr("perlin.sign_in.failed", "Couldn't sign in")
                                    : i18n::Tr("perlin.disconnect.failed");
-            t.reason = ui::ConnectionFailureMessage(lastError);
+            t.reason = local ? i18n::TrOr("perlin.disconnect.local_retry",
+                    "Could not open the local world. Try again or check perlin.log for details. No Microsoft sign-in is required.")
+                             : ui::ConnectionFailureMessage(lastError);
             if (disconnect.signature.empty() && !lastError.empty())
                 Log("ui", "connection failed: {}", lastError);
         }
@@ -209,7 +213,7 @@ namespace perlin::screen {
                 hud.Overlay().ClearOverlay();
                 screens.Close(disconnect);
                 disconnect.signature.clear();
-                if (ports.SessionReady() && session && session->RequestReconnect()) {
+                if (!ports.InSingleplayer() && ports.SessionReady() && session && session->RequestReconnect()) {
                 } else {
                     ports.SetSessionReady(false);
                     ports.Connect();

@@ -48,7 +48,13 @@ release separately from the OS SSL library. OpenBSD's base LibreSSL is not a
 substitute for the required OpenSSL APIs. OpenSSL headers and static libraries
 must match; configure rejects incompatible versions. The script checks SDL's
 actual X11 configuration, builds the game and tests the installed executable
-before packaging. Builds depend on the existing Perlin API, Perlite and Conduit
+before packaging. The NetBSD job takes its GCC runtime paths from the selected
+compiler and performs an early native C++ runtime probe. If the installed
+executable fails, the smoke runner prints and preserves its direct output, exit
+status, ELF metadata and loader diagnostics, and checks immediate symbol binding
+and explicit runtime paths without treating diagnostic retries as a pass.
+The NetBSD VM copies the diagnostic logs back before propagating the failure.
+Builds depend on the existing Perlin API, Perlite and Conduit
 repositories and the usual CPM downloads. No dependency source is included in
 this source archive.
 

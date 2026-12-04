@@ -353,6 +353,8 @@ namespace perlin {
 
     void Perlin::Connect() {
         ResetLoadingForConnect();
+        SetStatusHint({});
+        sessionReady = false;
         std::string host;
         uint16_t port = 0;
         SignalingRoute signaling;
@@ -579,10 +581,29 @@ namespace perlin {
         });
     }
 
+    void Perlin::RejoinConnection() {
+        if (!inSingleplayer) {
+            Connect();
+            return;
+        }
+#ifdef PERLIN_SINGLEPLAYER
+        // A loopback transport is single-use. Never route a local retry through
+        // the remote server address or the Microsoft authentication flow.
+        if (connectsInFlight.load() != 0 || (session && session->Transferring()))
+            return;
+        if (session)
+            session->Disconnect();
+        const auto launch = localLaunch;
+        JoinSingleplayer(launch.dir, launch.seed, launch.mode, launch.persistent, launch.extra);
+#endif
+    }
+
     void Perlin::JoinSingleplayer(const std::string& worldDir, uint64_t seed, int gameMode, bool persistent,
                                   const std::string& extraConfig) {
 #ifdef PERLIN_SINGLEPLAYER
         serverBrowser.ReleaseFriendLease();
+        localLaunch = {worldDir, extraConfig, seed, gameMode, persistent};
+        SetStatusHint({});
         if (!singleplayerServer)
             singleplayerServer = std::make_unique<EmbeddedServer>();
         if (!singleplayerServer->Running()) {
@@ -633,7 +654,15 @@ namespace perlin {
         }
         pendingSingleplayer = singleplayerServer->Connect();
         if (!pendingSingleplayer) {
+            ++connectGeneration;
+            ResetLoadingForConnect();
             SetStatusHint("Singleplayer could not open a connection.");
+            inSingleplayer = true;
+            sessionReady = false;
+            if (session) retiredSessions.push_back(std::move(session));
+            session = std::make_unique<BedrockSession>();
+            session->FailConnect("local server could not open a connection");
+            titleScreen.active = false;
             return;
         }
         titleScreen.active = false;

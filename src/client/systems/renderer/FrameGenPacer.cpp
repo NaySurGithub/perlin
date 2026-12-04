@@ -25,9 +25,14 @@ namespace perlin {
     }
 
     namespace {
-        constexpr double kExtraWorkFraction = 0.35;
-        constexpr unsigned kRetryFrames = 30;
-        double ExtraWorkBudget(double realMs) { return std::min(5.0, realMs * kExtraWorkFraction); }
+        constexpr unsigned kRetryFrames = 10;
+        double ExtraWorkBudget(double realMs) {
+            // More headroom for sub-5ms frames: a 0.9ms resolve should not
+            // disable 2x at 400 FPS. Bound absolute latency, and remain more
+            // conservative when real rendering itself is slow.
+            const double fraction = 0.35 + 0.25 * std::clamp((10.0 - realMs) / 5.0, 0.0, 1.0);
+            return std::min(5.0, realMs * fraction);
+        }
         constexpr double kMaxRealMs = 65.0;
     }
 
@@ -41,7 +46,7 @@ namespace perlin {
         const double baseHz = 1000.0 / period;
         if (targetHz > 0.0 && baseHz >= targetHz * 0.90)
             return 1;
-        const double cost = std::max(0.2, generatedMs);
+        const double cost = std::max(0.05, generatedMs);
         // Use otherwise idle real-cap time first. Allow bounded extra work
         // when uncapped; synthesis cannot be free on a saturated GPU.
         const double budget = period - realMs + ExtraWorkBudget(realMs);
@@ -58,7 +63,7 @@ namespace perlin {
         // A stale expensive sample must not permanently disable the feature.
         // Probe one synthetic frame periodically, but never bypass the refresh cap.
         if (total == 1 && framesSinceGenerated >= kRetryFrames && framesSinceGenerated % kRetryFrames == 0)
-            return std::min(2, BudgetTotal(requested, workMs, 0.8, targetHz, realCapHz));
+            return std::min(2, BudgetTotal(requested, workMs, std::min(0.8, ExtraWorkBudget(workMs)), targetHz, realCapHz));
         return total;
     }
 
@@ -96,7 +101,7 @@ namespace perlin {
         double spent = 0.0;
         while (next > 0 && next < total) {
             const auto now = Clock::now();
-            const double cost = std::max(0.2, PredictedGeneratedMs());
+            const double cost = std::max(0.05, PredictedGeneratedMs());
             // The first frame is an allowed probe. Stop additional submissions
             // when their predicted cost would consume the remaining budget.
             if (shown && spent + cost > budget)
@@ -123,7 +128,7 @@ namespace perlin {
             const double phase = std::min(0.75, static_cast<double>(next) / total);
             if (!present(next, total, phase)) { ++refusedPresents; break; }
             const auto end = Clock::now();
-            const double actual = std::max(0.2, Ms(end - start));
+            const double actual = std::max(0.05, Ms(end - start));
             generatedMs += (actual - generatedMs) * 0.25;
             spent += std::max(actual, cost);
             NoteShown(end);
@@ -132,7 +137,7 @@ namespace perlin {
             ++next;
             framesSinceGenerated = 0;
             if (spent > budget) {
-                cooldown = 12;
+                if (spent > budget + 1.0) cooldown = 12;
                 break;
             }
         }

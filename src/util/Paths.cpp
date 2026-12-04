@@ -39,10 +39,16 @@ namespace fs = std::filesystem;
 
 namespace perlin::paths {
 #if defined(__OpenBSD__) || defined(__NetBSD__)
-    namespace { std::string startupExecutable; }
+    namespace {
+        std::string& StartupExecutable() {
+            static std::string path;
+            return path;
+        }
+    }
 #endif
     void RememberExecutablePath(const char* argv0) {
 #if defined(__OpenBSD__) || defined(__NetBSD__)
+        auto& startupExecutable = StartupExecutable();
         if (!startupExecutable.empty())
             return;
 #if defined(__NetBSD__)
@@ -88,7 +94,7 @@ namespace perlin::paths {
             return {};
         return fs::path(buf).generic_string();
 #elif defined(__OpenBSD__) || defined(__NetBSD__)
-        return startupExecutable;
+        return StartupExecutable();
 #else
         char buf[PATH_MAX] = {};
         ssize_t n = readlink("/proc/self/exe", buf, sizeof(buf) - 1);

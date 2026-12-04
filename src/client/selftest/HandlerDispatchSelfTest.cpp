@@ -82,6 +82,7 @@ namespace {
         });
         session.Connect("singleplayer", 1);
         Check(offlineLogin, "embedded solo sends an offline login when Microsoft's cached identity is missing");
+        Check(!session.RequestReconnect(), "embedded solo never requests a remote reconnect");
         session.SetSentTap({});
     }
 
