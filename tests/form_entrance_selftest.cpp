@@ -49,8 +49,8 @@ int main() {
     AnimHost anim;
     UiServices svc;
     svc.anim = &anim;
-    svc.textWidth = [](const std::string& s, float scale, bool) { return McFont::Instance().Width(s, scale); };
-    svc.lineHeight = [](float scale, bool) { return 9 * scale; };
+    svc.textWidth = [](const std::string& s, float scale, FontKind) { return McFont::Instance().Width(s, scale); };
+    svc.lineHeight = [](float scale, FontKind) { return 9 * scale; };
     svc.animDef = [](const std::string& ref, const std::string&) {
         if (ref == "@test.delay") return Parse(R"({"anim_type":"alpha","duration":0.05,"from":0,"to":0,"next":"@test.fade"})");
         if (ref == "@test.fade") return Parse(R"({"anim_type":"alpha","duration":0.25,"from":0,"to":1})");

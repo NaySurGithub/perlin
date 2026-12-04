@@ -1,4 +1,5 @@
 #include "client/systems/blocks/BiomeTints.hpp"
+#include "client/systems/blocks/JavaGrass.hpp"
 #include "client/systems/resources/TextureLoader.hpp"
 #include "client/systems/resources/TexturePack.hpp"
 #include "util/Json.hpp"
@@ -192,6 +193,13 @@ namespace perlin {
             }
         }
 
+        // Java grass uses horizontal biome blending, shared with foliage. Retain the
+        // legacy volumetric blend only for registries with no recognized vanilla biomes.
+        if (std::any_of(idToName.begin(), idToName.end(), [](const auto& entry) {
+                return JavaFoliageBiome(entry.second) != nullptr;
+            }))
+            vanillaGrassBlend = false;
+
         {
             std::error_code dirEc;
             for (const auto& dirEntry :
@@ -247,13 +255,17 @@ namespace perlin {
                 rule.grass = c;
                 rule.hasGrass = true;
                 rule.swampGrass = false;
+                rule.packGrass = packLayer;
             } else if (const std::string map = grassColor["color_map"].str();
                        map == "grass" || map == "swamp_grass") {
                 rule.hasGrass = false;
                 rule.swampGrass = map == "swamp_grass";
+                rule.packGrass = packLayer;
             }
-            if (const json::View shaded = grass["grass_is_shaded"]; shaded.isBool())
+            if (const json::View shaded = grass["grass_is_shaded"]; shaded.isBool()) {
                 rule.shadedGrass = shaded.boolean();
+                if (packLayer) rule.packGrass = true;
+            }
             if (const auto v = components["minecraft:foliage_appearance"]["color"];
                 ResolveTint(v, mapAvg, c)) {
                 rule.foliage = c;
@@ -342,12 +354,33 @@ namespace perlin {
 
     bool BiomeTints::GrassVariesWithPosition(const std::string& biomeName) const {
         const auto rule = rules.find(biomeName);
+        if (rule == rules.end() || !rule->second.packGrass) {
+            if (const auto* java = JavaFoliageBiome(biomeName))
+                return JavaSwampGrass(java->biome);
+        }
         return rule != rules.end() && rule->second.swampGrass && mapRGB.contains("swamp_grass");
     }
 
     std::array<float, 3> BiomeTints::Grass(const std::string& biomeName, int x, int z) const {
         const auto it = rules.find(biomeName);
         const BiomeColorRule* rule = it != rules.end() ? &it->second : nullptr;
+        if (!rule || !rule->packGrass) {
+            if (const auto* java = JavaFoliageBiome(biomeName)) {
+                if (JavaSwampGrass(java->biome)) return TintRgb(JavaSwampGrassRgb(x, z));
+                if (!JavaFixedGrass(java->biome) && packMaps.contains("grass")) {
+                    const auto map = mapRGB.find("grass");
+                    if (map != mapRGB.end()) {
+                        auto rgb = SampleMap(map->second, java->temperature, java->downfall);
+                        if (java->biome == "dark_forest") {
+                            const auto byte = [](float c) { return static_cast<uint32_t>(c * 255.0f + 0.5f); };
+                            return TintRgb(JavaDarkForestGrass((byte(rgb[0]) << 16) | (byte(rgb[1]) << 8) | byte(rgb[2])));
+                        }
+                        return rgb;
+                    }
+                }
+                return TintRgb(JavaGrassRgb(*java));
+            }
+        }
         if (rule && rule->hasGrass)
             return rule->grass;
         if (rule && rule->swampGrass) {
@@ -357,7 +390,7 @@ namespace perlin {
         const auto gm = mapRGB.find("grass");
         auto cl = climate.find(biomeName);
         if (cl == climate.end())
-            cl = climate.find("minecraft:plains");
+            cl = climate.find(NameForId(1));
         if (cl != climate.end() && gm != mapRGB.end()) {
             const float t = Clamp01(cl->second[0]), d = Clamp01(cl->second[1]);
             const float humidity = t * d;
@@ -427,6 +460,7 @@ namespace perlin {
         auto it = idToName.find(id);
         if (it != idToName.end())
             return it->second;
+        if (const auto plains = idToName.find(1); plains != idToName.end()) return plains->second;
         return "minecraft:plains";
     }
 

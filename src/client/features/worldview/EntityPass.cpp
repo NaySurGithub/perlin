@@ -1,3 +1,4 @@
+#include "client/systems/blocks/JavaGrass.hpp"
 #include "client/features/worldview/EntityPass.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "client/systems/entity/BlockEntityView.hpp"
@@ -476,7 +477,7 @@ namespace perlin::worldview {
                 const bool untinted = !pick.tintable || pHas("cherry_leaves") || pHas("azalea") ||
                                       pHas("pale_oak_leaves");
                 const bool foliageLike = !untinted && (pHas("leaves") || pHas("vine") || pHas("leaf_litter"));
-                const bool grassLike = !untinted && (pHas("grass") || pHas("fern") || pHas("sugar_cane"));
+                const bool grassLike = !untinted && (JavaGrassBlock(pname) || JavaGrassPlant(pname));
                 out.tile = pick.tile;
                 out.tint =
                     (foliageLike || grassLike ||
@@ -505,12 +506,12 @@ namespace perlin::worldview {
                                 sum += glm::vec3(c[0], c[1], c[2]);
                             }
                         out.tint = sum / 25.0f;
-                    } else if (has("grass") || has("fern") || has("sugar_cane")) {
+                    } else if (JavaGrassBlock(name) || JavaGrassPlant(name)) {
                         glm::vec3 sum(0.0f);
                         for (int dz = -2; dz <= 2; dz++)
                             for (int dx = -2; dx <= 2; dx++) {
                                 const auto c = tints.Grass(
-                                    tints.NameForId(particleLevel->GetBiome(bx + dx, by, bz + dz)));
+                                    tints.NameForId(particleLevel->GetBiome(bx + dx, by, bz + dz)), bx + dx, bz + dz);
                                 sum += glm::vec3(c[0], c[1], c[2]);
                             }
                         out.tint = sum / 25.0f;

@@ -1,6 +1,7 @@
 #pragma once
 #include "util/JsonValue.hpp"
 #include "client/ui/JsonUi.hpp"
+#include "client/systems/resources/FontKind.hpp"
 #include "client/systems/sprites/UiTextureMeta.hpp"
 
 #include <algorithm>
@@ -91,8 +92,8 @@ namespace perlin::ui {
         std::function<std::shared_ptr<Node>(DeferredFactory&)> factoryTemplate;
         std::function<json::Value(const std::string& ref, const std::string& ns)> animDef;
         AnimHost* anim = nullptr;
-        std::function<float(const std::string& text, float scale, bool ten)> textWidth;
-        std::function<float(float scale, bool ten)> lineHeight;
+        std::function<float(const std::string& text, float scale, FontKind font)> textWidth;
+        std::function<float(float scale, FontKind font)> lineHeight;
         std::function<bool(const std::string& texture, int& width, int& height)> textureSize;
         std::function<bool(const std::string& texture, int& width, int& height)> textureBaseSize;
         std::function<std::shared_ptr<const AsepriteAnimation>(const std::string& texture)> textureAnimation;

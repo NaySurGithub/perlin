@@ -145,8 +145,9 @@ namespace perlin::gpu {
         static const char* kTargets[] = {"spirv", "dxil", "hlsl", "msl", "wgsl"};
         info.shaderTarget = kTargets[static_cast<size_t>(info.target)];
         (void)rendererName;
-        ModGpuHub::Instance().RendererUp(info);
-        generation = ModGpuHub::Instance().Generation();
+        auto& hub = ModGpuHub::Instance();
+        hub.RendererUp(info);
+        generation = hub.Generation();
         screenW = gpu.TargetWidth();
         screenH = gpu.TargetHeight();
         screenFormat = gpu.TargetFormat();

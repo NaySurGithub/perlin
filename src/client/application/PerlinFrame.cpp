@@ -1,6 +1,7 @@
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
 #include "client/application/PerlinFrame.hpp"
+#include "client/ui/TenFont.hpp"
 #include "client/systems/diagnostics/ProfileSettings.hpp"
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
@@ -430,6 +431,8 @@ namespace perlin {
         packManager.PollHotReload();
         if (fontsDownloaded.exchange(false))
             ui::UiAssets::Instance().LoadFont(paths::DataDir());
+        if (themeFontsDownloaded.exchange(false))
+            ui::TenFont::ReloadMissing();
     }
 
     void Perlin::ImportDroppedFiles() {

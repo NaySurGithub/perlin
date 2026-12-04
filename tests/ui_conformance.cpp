@@ -109,11 +109,11 @@ int main(int argc, char** argv) {
     TenFont::Instance().EnsureLoaded();
 
     UiServices services;
-    services.textWidth = [](const std::string& text, float s, bool ten) {
-        return ten ? TenFont::Instance().Width(text, s) : McFont::Instance().Width(text, s);
+    services.textWidth = [](const std::string& text, float s, FontKind font) {
+        return font != FontKind::Bitmap ? TenFont::Instance(font).Width(text, s) : McFont::Instance().Width(text, s);
     };
-    services.lineHeight = [](float s, bool ten) {
-        return ten ? TenFont::Instance().LineHeight(s) : static_cast<float>(McFont::kLineHeight) * s;
+    services.lineHeight = [](float s, FontKind font) {
+        return font != FontKind::Bitmap ? TenFont::Instance(font).LineHeight(s) : static_cast<float>(McFont::kLineHeight) * s;
     };
 
     int totalFailed = 0;

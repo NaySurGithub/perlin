@@ -155,7 +155,7 @@ namespace perlin {
             }
             const auto roots = packroots::Discover(files);
             if (roots.empty()) {
-                error = "no textures or sounds folder inside " + source.generic_string();
+                error = "no supported resource-pack contents inside " + source.generic_string();
                 return false;
             }
             std::vector<std::unique_ptr<Layer>> opened;

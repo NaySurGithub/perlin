@@ -36,7 +36,7 @@ namespace perlin::ui {
         float r = 1, g = 1, b = 1, a = 1;
         bool shadow = false;
         bool outline = false;
-        bool ten = false;
+        FontKind font = FontKind::Bitmap;
         std::string align = "left";
         float linePadding = 0;
     };

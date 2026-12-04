@@ -1,5 +1,5 @@
 {
-  "client/application": 50,
+  "client/application": 49,
   "client/features": 18,
   "client/screen/screens": 20,
   "client/selftest": 11,
@@ -19,7 +19,7 @@
   "client/systems/resources": 6,
   "client/systems/sprites": 19,
   "client/systems/text": 1,
-  "client/ui": 72,
+  "client/ui": 62,
   "world/level": 6,
   "world/movement": 1
 }

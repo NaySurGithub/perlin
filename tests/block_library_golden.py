@@ -43,6 +43,12 @@ if update:
 want = json.load(open(golden_path))
 bad = [k for k in got if want.get(k) != got[k]]
 for k in bad:
-    print('MISMATCH', k)
+    print('MISMATCH', k, 'expected', want.get(k), 'actual', got[k])
+if bad:
+    candidate = os.path.join(os.getcwd(), 'block_library_golden.candidate.json')
+    with open(candidate, 'w') as f:
+        json.dump(got, f, indent=1, sort_keys=True)
+        f.write('\n')
+    print('Candidate hashes for review (golden unchanged):', candidate)
 print('block_library_golden', 'FAILED' if bad else 'passed')
 sys.exit(1 if bad else 0)

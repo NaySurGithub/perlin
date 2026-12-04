@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/resources/FontKind.hpp"
 #include <atomic>
 #include <cstdint>
 #include <memory>
@@ -13,7 +14,11 @@ namespace perlin::ui {
 
         static constexpr float kEm = 10.0f;
 
-        static TenFont& Instance();
+        explicit TenFont(FontKind kind = FontKind::Ten) : kind(kind) {}
+        static TenFont& Instance(FontKind kind = FontKind::Ten);
+        static FontKind Resolve(FontKind kind);
+        static void ReloadMissing();
+        static uint32_t Revision();
 
         bool Load();
 
@@ -21,7 +26,7 @@ namespace perlin::ui {
         bool Available() const { return ready; }
         const std::string& Path() const { return path; }
 
-        float Em(float scale) const { return kEm * scale; }
+        float Em(float scale) const { return FontEm(kind) * scale; }
         float Ascent(float scale) const;
         float Descent(float scale) const;
         float XHeight(float scale) const;
@@ -45,13 +50,14 @@ namespace perlin::ui {
         const Page* FindPage(int emPx) const;
 
     private:
+        const FontKind kind;
         struct Impl;
         bool LoadLocked();
         std::shared_ptr<Impl> impl;
         std::string path;
         std::atomic<bool> ready{false};
         std::atomic<bool> attempted{false};
-        bool tried = false;
+
         mutable std::mutex mutex;
         std::unordered_map<int, std::unique_ptr<Page>> pages;
         uint32_t pageVersion = 0;

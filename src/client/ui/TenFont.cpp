@@ -1,6 +1,7 @@
 #include "client/ui/TenFont.hpp"
 
 #include "client/systems/text/McFont.hpp"
+#include "client/systems/resources/ThemeFontCache.hpp"
 
 #include <stb_truetype.h>
 
@@ -41,15 +42,24 @@ namespace perlin::ui {
                     Collect(it->path(), depth - 1, out);
         }
 
-        std::vector<fs::path> Candidates() {
+        std::vector<fs::path> Candidates(FontKind kind) {
             std::vector<fs::path> out;
+            const fs::path data(paths::DataDir()), exe(paths::ExeDir());
+            if (kind != FontKind::Ten) {
+                for (const auto& root : {data, exe}) {
+                    out.push_back(root / "font" / ThemeFontFile(kind));
+                    out.push_back(root / ThemeFontFile(kind));
+                }
+                out.push_back(themefonts::CachePath(data, kind));
+                return out;
+            }
             if (const char* env = std::getenv("PERLIN_TEN_FONT"); env && *env)
                 out.emplace_back(env);
-            const fs::path data(paths::DataDir()), exe(paths::ExeDir());
             for (const auto& root : {data, exe, data / "bedrock-samples" / "repo" / "resource_pack"}) {
                 if (!root.empty()) {
                     out.push_back(root / "font" / "minecraft-ten.ttf");
                     out.push_back(root / "minecraft-ten.ttf");
+                    out.push_back(root / "font" / ThemeFontFile(kind));
                 }
             }
             std::vector<fs::path> found;
@@ -83,6 +93,7 @@ namespace perlin::ui {
             std::ranges::sort(found,
                               [](const fs::path& a, const fs::path& b) { return a.string() > b.string(); });
             out.insert(out.end(), found.begin(), found.end());
+            out.push_back(themefonts::CachePath(data, kind));
             return out;
         }
 
@@ -94,18 +105,37 @@ namespace perlin::ui {
         }
     }
 
-    bool IsTenFontType(const std::string& fontType) {
-        std::string lower;
-        for (char c : fontType)
-            if (c != '_' && c != ' ' && c != '-')
-                lower += static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-        return lower == "minecraftten";
+    namespace { std::atomic<uint32_t> fontRevision{0}; }
+
+    bool IsTenFontType(const std::string& fontType) { return ParseFontKind(fontType) == FontKind::Ten; }
+
+    TenFont& TenFont::Instance(FontKind kind) {
+        static TenFont ten(FontKind::Ten), seven(FontKind::Seven), five(FontKind::Five);
+        if (kind == FontKind::Seven) return seven;
+        if (kind == FontKind::Five) return five;
+        return ten;
     }
 
-    TenFont& TenFont::Instance() {
-        static TenFont font;
-        return font;
+    FontKind TenFont::Resolve(FontKind kind) {
+        if (kind == FontKind::Bitmap) return kind;
+        auto& font = Instance(kind);
+        font.EnsureLoaded();
+        return font.Available() ? kind : FontKind::Bitmap;
     }
+
+    void TenFont::ReloadMissing() {
+        // Invoked on the render thread after the download worker publishes a complete cache file.
+        for (auto kind : kThemeFonts) {
+            auto& font = Instance(kind);
+            std::lock_guard lock(font.mutex);
+            if (!font.ready && font.attempted) {
+                font.attempted = false;
+                font.LoadLocked();
+            }
+        }
+    }
+
+    uint32_t TenFont::Revision() { return fontRevision.load(std::memory_order_acquire); }
 
     bool TenFont::Load() {
         std::lock_guard lock(mutex);
@@ -120,19 +150,20 @@ namespace perlin::ui {
     }
 
     bool TenFont::LoadLocked() {
-        if (ready || tried) {
-            attempted.store(true, std::memory_order_release);
-            return ready;
-        }
-        tried = true;
-        attempted.store(true, std::memory_order_release);
-        for (const fs::path& p : Candidates()) {
+        if (ready || attempted.load(std::memory_order_acquire)) return ready;
+        for (const fs::path& p : Candidates(kind)) {
+            std::error_code ec;
+            const auto bytes = fs::file_size(p, ec);
+            if (ec || bytes < 64 || bytes > themefonts::kMaxFontBytes) continue;
             std::ifstream in(p, std::ios::binary);
             if (!in)
                 continue;
             auto loaded = std::make_shared<Impl>();
             file::ReadRest(in, loaded->data);
             if (loaded->data.size() < 64) continue;
+            if (p == themefonts::CachePath(paths::DataDir(), kind) &&
+                !themefonts::ValidTrueType(std::string_view(reinterpret_cast<const char*>(loaded->data.data()), loaded->data.size())))
+                continue;
             const int offset = stbtt_GetFontOffsetForIndex(loaded->data.data(), 0);
             if (offset < 0 || !stbtt_InitFont(&loaded->info, loaded->data.data(), offset))
                 continue;
@@ -145,12 +176,14 @@ namespace perlin::ui {
             }
             impl = std::move(loaded);
             path = p.string();
-            ready = true;
-            Log("ui", "MinecraftTen font from the Bedrock install: {}", path);
+            ready.store(true, std::memory_order_release);
+            attempted.store(true, std::memory_order_release);
+            ++fontRevision;
+            Log("ui", "{} font loaded: {}", FontFamily(kind), path);
             return true;
         }
-        Log("ui",
-            "MinecraftTen unavailable; copy your installed game font to {}/font/minecraft-ten.ttf or set PERLIN_TEN_FONT", paths::DataDir());
+        attempted.store(true, std::memory_order_release);
+        Log("ui", "{} unavailable; using bitmap fallback until the font is available", FontFamily(kind));
         return false;
     }
 
@@ -200,7 +233,7 @@ namespace perlin::ui {
             float adv = Advance(cp, scale);
 
             if (adv == 0.0f && cp != ' ')
-                adv = static_cast<float>(McFont::Instance().Get(cp).advance) * scale * (kEm / 8.0f);
+                adv = static_cast<float>(McFont::Instance().Get(cp).advance) * Em(scale) / 8.0f;
             width += adv;
         }
         return width;

@@ -18,6 +18,7 @@ namespace perlin {
         std::array<float, 3> water = {0, 0, 0};
         std::optional<float> waterOpacity;
         bool hasGrass = false;
+        bool packGrass = false;
         bool swampGrass = false, shadedGrass = false;
         bool hasFoliage = false;
         bool hasDry = false;
@@ -41,7 +42,7 @@ namespace perlin {
 
         std::array<float, 3> Grass(const std::string& biomeName, int x = 0, int z = 0) const;
         bool GrassVariesWithPosition(const std::string& biomeName) const;
-        static constexpr auto kDefaultGrass = TintRgb(0x92bc58);
+        static constexpr auto kDefaultGrass = TintRgb(0x91bd59);
         std::array<float, 3> Foliage(const std::string& biomeName) const;
         std::array<float, 3> DryFoliage(const std::string& biomeName) const;
         std::array<float, 3> FoliageFor(FoliageTintKind kind, const std::string& biomeName) const {

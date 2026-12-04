@@ -227,17 +227,17 @@ namespace perlin::ui {
         ax -= ox;
         ay -= oy;
         count++;
-        const float size = (st.ten ? TenFont::kEm : 8.0f) * st.scale;
+        const float size = FontEm(st.font) * st.scale;
         const float lineHeight =
-            (st.ten ? TenFont::Instance().LineHeight(st.scale) : 9.0f * st.scale) + st.linePadding;
+            (st.font != FontKind::Bitmap ? TenFont::Instance(st.font).LineHeight(st.scale) : 9.0f * st.scale) + st.linePadding;
         SceneNode n;
         n.kind = SceneNode::Text;
-        n.cls = st.ten ? "t ten" : "t";
+        n.cls = st.font == FontKind::Ten ? "t ten" : "t";
         if (st.outline)
             n.cls += " o";
         else if (st.shadow)
             n.cls += " s";
-        n.family = st.ten ? "minecraft-ten" : "minecraft";
+        n.family = FontFamily(st.font);
         if (st.outline)
             n.family += "-outline";
         else if (st.shadow)
@@ -388,10 +388,7 @@ namespace perlin::ui {
                        anchor.find("right") != std::string::npos ? "right" : "center";
         }
         st.linePadding = static_cast<float>(n.Num("line_padding", 0));
-        if (IsTenFontType(n.Str("font_type"))) {
-            TenFont::Instance().EnsureLoaded();
-            st.ten = TenFont::Instance().Available();
-        }
+        st.font = TenFont::Resolve(ParseFontKind(n.Str("font_type")));
         out.Text(n.ax, n.ay, n.w, n.h, n.layer, n.lines, st);
     }
 

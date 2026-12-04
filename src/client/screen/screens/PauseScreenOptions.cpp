@@ -1198,14 +1198,15 @@ namespace perlin::screen {
                 std::error_code ec;
                 const std::string stamp = std::to_string(static_cast<long long>(
                     std::filesystem::last_write_time(full, ec).time_since_epoch().count()));
+                auto& assets = ui::UiAssets::Instance();
                 std::string& seen = packUi.modIconStamp[key];
                 if (seen != stamp) {
                     seen = stamp;
                     Texture t;
                     if (LoadTexture(full, t))
-                        ui::UiAssets::Instance().SetHead(key, t);
+                        assets.SetHead(key, t);
                 }
-                return ui::UiAssets::Instance().HasHead(key) ? "mchead:" + key : std::string();
+                return assets.HasHead(key) ? "mchead:" + key : std::string();
             }
             return {};
         };

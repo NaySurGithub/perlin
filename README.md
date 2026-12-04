@@ -128,3 +128,14 @@ Actor runtime-ID reuse, skin cache identities, custom skeleton selection, legacy
 - Pack HUDs retain native title templates and actionbars; HUD glyphs follow resource stack priority, horizontal stacks measure their cross axis correctly, and screen effect animations are independent of pack HUD nodes.
 
 Focused local verification: archive/folder pixel comparison of both supplied packs using a minizip/libpng compatibility harness; input edges with a local queue compatibility harness; UI layout and library tests; screen animation math and title timeline tests; Xbox CMake dependency fixtures. Full native client builds and live server screenshots are not yet verified.
+
+### Runtime UI fonts
+
+Perlin retrieves `MinecraftTen.ttf`, `MinecraftSeven.ttf` and `MinecraftFive-Regular.ttf` from
+[Mojang's archived web-theme-bootstrap repository](https://github.com/Mojang/web-theme-bootstrap/tree/main/assets/fonts)
+on a background asset worker. The files are cached in `fonts/mojang-web-theme` under the Perlin data directory
+and reused offline. Missing fonts use the existing bitmap fallback; installed or manually supplied Minecraft Ten
+fonts retain priority. JSON UI selects the vector faces explicitly by `font_type`. Ordinary Bedrock bitmap text
+and resource-pack glyphs are unchanged. These are website font assets, not a guarantee of identical game-font
+metrics; confirm applicable Mojang font usage rights before distributing or deploying the client. No font binaries
+are included in the source tree.

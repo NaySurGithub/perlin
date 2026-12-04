@@ -6,6 +6,7 @@
 #include "util/Log.hpp"
 #include "world/level/Level.hpp"
 #include "client/systems/blocks/BiomeTints.hpp"
+#include "client/systems/blocks/JavaGrass.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
 #include "client/systems/blocks/BlockModels.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
@@ -103,7 +104,7 @@ namespace perlin {
     }
     static bool IsGrassTintTexture(std::string_view tex) {
         static constexpr std::string_view kNames[] = {
-            "grass_top", "grass_block_top", "grass_carried", "tallgrass", "tall_grass", "short_grass",
+            "grass_top", "grass_block_top", "grass_block_side_overlay", "grass_side_overlay", "grass_carried", "tallgrass", "tall_grass", "short_grass",
             "double_plant_grass", "fern", "reeds", "sugar_cane"};
         return std::ranges::any_of(kNames, [&](std::string_view name) { return tex.contains(name); });
     }
@@ -149,6 +150,8 @@ namespace perlin {
         bool kelp = false;
         bool flammable = false;
         bool grass = false;
+        bool grassPlant = false;
+        FoliageTintKind foliage = FoliageTintKind::Other;
     };
     const GeomInfo& GeomFor(uint16_t id) {
         struct Slot {
@@ -182,8 +185,9 @@ namespace perlin {
                             g.fireConn |= static_cast<uint8_t>(1u << c);
                 }
                 g.kelp = nm == "minecraft:kelp" || nm == "minecraft:kelp_plant";
-                g.grass = nm == "minecraft:grass_block" || nm == "minecraft:short_grass" ||
-                          nm == "minecraft:tall_grass";
+                g.grassPlant = JavaGrassPlant(nm);
+                g.grass = JavaGrassBlock(nm) || g.grassPlant;
+                g.foliage = JavaFoliageKind(nm);
                 static const char* kBurn[] = {
                     "planks",        "_log",        "_wood",          "leaves",
                     "wool",          "carpet",      "hay_block",      "bookshelf",
@@ -1243,12 +1247,12 @@ namespace perlin {
                                                           const std::string& tex, int tile, bool isTop) {
             const BlockAppearance* app = blk.app;
             (void)isTop;
-            if (app && (IsGrassTintTexture(tex) ||
+            if (app && (blk.gi->grassPlant || IsGrassTintTexture(tex) ||
                         (library && IsGrassTintTexture(library->TilePathOf(tile)))))
                 return GrassTint(haveTints ? tints->Grass(biomeName) : BiomeTints::kDefaultGrass);
             if (app && (TexHas(tex, "leaf") || TexHas(tex, "leaves") || TexHas(tex, "vine") ||
                         TexHas(app->texTop, "leaves") || TexHas(app->texTop, "leaf"))) {
-                const auto kind = JavaFoliageKind(BlockPalette::Instance().Name(blk.id));
+                const auto kind = blk.gi->foliage;
                 if (kind != FoliageTintKind::Other) {
                     const auto c = haveTints ? tints->FoliageFor(kind, biomeName) :
                         JavaFoliageFallback(kind, biomeName);
@@ -1397,7 +1401,7 @@ namespace perlin {
                         std::clamp(f * f * 0.6f - 0.7f, 0.0f, 1.0f), 1.0f};
             }
             if (!cache.grassBiomes.empty() && app && blk.gi->grass &&
-                (IsGrassTintTexture(tex) || (library && IsGrassTintTexture(library->TilePathOf(tile))))) {
+                (blk.gi->grassPlant || IsGrassTintTexture(tex) || (library && IsGrassTintTexture(library->TilePathOf(tile))))) {
                 if (!blk.grassTint)
                     blk.grassTint = BlendGrassTint(x, y, z);
                 return *blk.grassTint;
@@ -1417,7 +1421,7 @@ namespace perlin {
                 if (varies < 0)
                     return nullptr;
                 if (!grassTexture.has_value())
-                    grassTexture = IsGrassTintTexture(tex) ||
+                    grassTexture = blk.gi->grassPlant || IsGrassTintTexture(tex) ||
                                    (library && IsGrassTintTexture(library->TilePathOf(tile)));
                 if (!*grassTexture)
                     return nullptr;

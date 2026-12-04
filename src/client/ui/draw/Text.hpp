@@ -1,5 +1,6 @@
 #pragma once
 #include "client/ui/draw/Color.hpp"
+#include "client/systems/resources/FontKind.hpp"
 
 #include <cstdint>
 #include <string>
@@ -7,7 +8,7 @@
 
 namespace perlin::ui::draw {
     struct Face {
-        bool ten = false;
+        FontKind font = FontKind::Bitmap;
         bool shadow = false;
         bool outline = false;
         bool bold = false;

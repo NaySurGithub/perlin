@@ -396,13 +396,13 @@ namespace perlin::ui {
         const bool animTick = animHost.animating && now - lastAnimEval >= 1.0 / 60.0;
         const uint64_t signature = stateChanged || resized || rebuilt ? HudSignature(state) : lastSignature;
         if (!rebuilt && !resized && !animTick && signature == lastSignature &&
-            fontVersion == McFont::Instance().Version() && filterVersion == HudFilterVersion()) {
+            fontVersion == uint64_t(McFont::Instance().Version()) + TenFont::Revision() && filterVersion == HudFilterVersion()) {
             backend.Update();
             return scale;
         }
         lastSignature = signature;
         lastAnimEval = now;
-        fontVersion = McFont::Instance().Version();
+        fontVersion = uint64_t(McFont::Instance().Version()) + TenFont::Revision();
         filterVersion = HudFilterVersion();
 
         auto evaluated = EvaluateTree(*tree, *data, services, guiW, guiH);

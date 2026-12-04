@@ -129,6 +129,18 @@ cmake --install build --prefix dist
 rm -rf dist/include dist/lib dist/lib64 dist/cmake dist/share/pkgconfig
 find dist -name '*.a' -delete
 test -x dist/Perlin
+if [ "$os" = netbsd ]; then
+    # Capture the ELF metadata even if the loader refuses to execute the client.
+    {
+        file dist/Perlin
+        readelf -W -l -n dist/Perlin
+    } > bsd-elf.log 2>&1 || true
+    "$python" tools/ci/check_netbsd_elf.py dist/Perlin >> bsd-elf.log 2>&1 || {
+        cat bsd-elf.log >&2
+        exit 2
+    }
+    "$python" tests/netbsd_elf_selftest.py
+fi
 # Keep the real smoke check mandatory, including when collecting diagnostics.
 sh tools/ci/bsd_smoke.sh "$root/dist" "$root/bsd-smoke-data" "$os" "${runtime_libs:-}"
 {

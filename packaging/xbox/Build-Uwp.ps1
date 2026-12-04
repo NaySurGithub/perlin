@@ -9,9 +9,24 @@ param(
     [string]$CertificateThumbprint = '',
     [switch]$Unsigned,
     [string]$ApiDir = '',
-    [string]$CompilerLauncher = ''
+    [string]$CompilerLauncher = '',
+    [string]$SdlRepo = '',
+    [string]$SdlRef = '',
+    [switch]$SdlPatchesInFork
 )
 $ErrorActionPreference = 'Stop'
+# A dedicated fork can carry the WinRT changes as normal commits. Defaults
+# preserve the tested upstream release and Perlin's automatic patching.
+if (!$SdlRepo) { $SdlRepo = $env:PERLIN_UWP_SDL_REPOSITORY }
+if (!$SdlRepo) { $SdlRepo = 'XboxEmulationHub/SDL3-uwp' }
+if (!$SdlRef) { $SdlRef = $env:PERLIN_UWP_SDL_REF }
+if (!$SdlRef) { $SdlRef = 'release-uwp-3.4.18' }
+if ($SdlRepo -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'SdlRepo must be GitHub owner/repository.' }
+if ($SdlRef -notmatch '^[A-Za-z0-9_./-]+$' -or $SdlRef.StartsWith('-')) { throw 'Invalid SDL revision.' }
+$sdlApply = 'ON'
+if ($SdlPatchesInFork -or $env:PERLIN_UWP_SDL_PATCHES_IN_FORK -eq 'true') { $sdlApply = 'OFF' }
+Write-Host "SDL UWP: $SdlRepo $SdlRef (Perlin source corrections: $sdlApply)"
+
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 if (!$BuildDir) { $BuildDir = Join-Path $root 'build\uwp' }
 if (!$OutputDir) { $OutputDir = Join-Path $root 'dist\uwp' }
@@ -90,7 +105,7 @@ $batch = Join-Path $BuildDir 'build-game.cmd'
 @echo off
 call "$vcvars" x64 store $SdkVersion
 if errorlevel 1 exit /b 1
-cmake -S "$root" -B "$bin" -G Ninja -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=$SdkVersion -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release -DPERLIN_USE_CLANG_CL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPERLIN_BUILD_TESTS=OFF -DPERLIN_CONDUIT_DIR="$checkout" -DPERLIN_API_SOURCE_DIR="$apiSource" -DOPENSSL_ROOT_DIR="$openssl" -DPERLIN_BUILD_COMMIT="$commit" -DPERLIN_COMPILER_CACHE=OFF $launcherArgs
+cmake -S "$root" -B "$bin" -G Ninja -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=$SdkVersion -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release -DPERLIN_USE_CLANG_CL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPERLIN_BUILD_TESTS=OFF -DPERLIN_CONDUIT_DIR="$checkout" -DPERLIN_API_SOURCE_DIR="$apiSource" -DOPENSSL_ROOT_DIR="$openssl" -DPERLIN_BUILD_COMMIT="$commit" -DPERLIN_COMPILER_CACHE=OFF -DPERLIN_UWP_SDL_REPOSITORY="$SdlRepo" -DPERLIN_UWP_SDL_REF="$SdlRef" -DPERLIN_UWP_SDL_APPLY_PATCHES=$sdlApply $launcherArgs
 if errorlevel 1 exit /b 1
 echo Checking shared plugin host adapter with the Xbox compiler...
 cmake --build "$bin" --target perlin_uwp_api_check
@@ -128,7 +143,7 @@ Remove-Item -LiteralPath $appx -Force -ErrorAction SilentlyContinue
 & $makeappx pack /d $stage /p $appx /o
 Check 'MakeAppx'
 Copy-Item -LiteralPath $framework.FullName -Destination (Join-Path $OutputDir $framework.Name) -Force
-@("Perlin commit: $commit", "Conduit commit: $revision", 'SDL3: XboxEmulationHub/SDL3-uwp release-uwp-3.4.18', "SDK: $SdkVersion", "Package: $PackageVersion", "Initial package unsigned: true") | Set-Content (Join-Path $OutputDir 'build-info.txt')
+@("Perlin commit: $commit", "Conduit commit: $revision", "SDL3: $SdlRepo $SdlRef (Perlin source corrections: $sdlApply)", "SDK: $SdkVersion", "Package: $PackageVersion", "Initial package unsigned: true") | Set-Content (Join-Path $OutputDir 'build-info.txt')
 if (!$Unsigned) {
     & (Join-Path $PSScriptRoot 'Sign-Uwp.ps1') -SdkVersion $SdkVersion -OutputDir $OutputDir -CertificateThumbprint $CertificateThumbprint
 } else { Write-Warning 'Unsigned package is not installable until signed.' }

@@ -74,28 +74,28 @@ namespace {
             });
             const auto metadata = root / "metadata/vanilladata_modules";
             Write(metadata / "mojang-biomes.json", R"({"data_items":[
-                {"id":1,"name":"minecraft:plains"},
-                {"id":6,"name":"minecraft:swampland"},
-                {"id":12,"name":"minecraft:ice_plains"},
-                {"id":29,"name":"minecraft:roofed_forest"},
-                {"id":192,"name":"minecraft:cherry_grove"}]})");
+                {"id":1,"name":"fixture:plains"},
+                {"id":6,"name":"fixture:swampland"},
+                {"id":12,"name":"fixture:ice_plains"},
+                {"id":29,"name":"fixture:roofed_forest"},
+                {"id":192,"name":"fixture:cherry_grove"}]})");
             Write(root / "behavior_pack/biomes/plains.biome.json", R"({"minecraft:biome":{
-                "description":{"identifier":"minecraft:plains"},
+                "description":{"identifier":"fixture:plains"},
                 "components":{"minecraft:climate":{"temperature":0.8,"downfall":0.4}}}})");
             Write(root / "behavior_pack/biomes/roofed_forest.biome.json", R"({"minecraft:biome":{
-                "description":{"identifier":"minecraft:roofed_forest"},
+                "description":{"identifier":"fixture:roofed_forest"},
                 "components":{"minecraft:climate":{"temperature":0.7,"downfall":0.8}}}})");
             Write(root / "behavior_pack/biomes/ice_plains.biome.json", R"({"minecraft:biome":{
-                "description":{"identifier":"minecraft:ice_plains"},
+                "description":{"identifier":"fixture:ice_plains"},
                 "components":{"minecraft:climate":{"temperature":0.0,"downfall":0.5}}}})");
             Write(rp / "biomes/roofed_forest.client_biome.json", R"({"minecraft:client_biome":{
-                "description":{"identifier":"minecraft:roofed_forest"},
+                "description":{"identifier":"fixture:roofed_forest"},
                 "components":{"minecraft:grass_appearance":{"grass_is_shaded":true}}}})");
             Write(rp / "biomes/swampland.client_biome.json", R"({"minecraft:client_biome":{
-                "description":{"identifier":"minecraft:swampland"},
+                "description":{"identifier":"fixture:swampland"},
                 "components":{"minecraft:grass_appearance":{"color":{"color_map":"swamp_grass"}}}}})");
             Write(rp / "biomes/cherry_grove.client_biome.json", R"({"minecraft:client_biome":{
-                "description":{"identifier":"minecraft:cherry_grove"},
+                "description":{"identifier":"fixture:cherry_grove"},
                 "components":{"minecraft:grass_appearance":{"color":"#b6db61"}}}})");
             Write(metadata / "mojang-blocks.json", R"({
                 "block_properties":[{"name":"upper_block_bit","type":"bool","values":[
@@ -103,21 +103,25 @@ namespace {
                 "data_items":[
                     {"name":"minecraft:grass_block","serialization_id":"tile.grass"},
                     {"name":"minecraft:short_grass","serialization_id":"tile.short_grass"},
+                    {"name":"minecraft:bush","serialization_id":"tile.bush"},
                     {"name":"minecraft:tall_grass","serialization_id":"tile.tall_grass",
                      "properties":[{"name":"upper_block_bit"}]}]})");
             Write(rp / "blocks.json", R"({
                 "grass":{"textures":{"up":"grass_top","down":"dirt","side":"grass_side"}},
                 "short_grass":{"textures":"short_grass"},
+                "bush":{"textures":"bush"},
                 "tall_grass":{"textures":{"up":"tall_grass_top","down":"tall_grass_bottom","side":"sunflower_additional"}}})");
             Write(rp / "textures/terrain_texture.json", R"({"texture_data":{
                 "grass_side":{"textures":{"path":"textures/blocks/grass_side","overlay_color":"#df6827"}},
                 "short_grass":{"textures":"textures/blocks/tallgrass"},
+                "bush":{"textures":"textures/blocks/bush"},
                 "tall_grass_top":{"textures":"textures/blocks/double_plant_grass_top"},
                 "tall_grass_bottom":{"textures":"textures/blocks/double_plant_grass_bottom"}}})");
             Texture("textures/blocks/grass_top.png", 16, [](int, int) { return 0xffcdcdcd; });
             Texture("textures/blocks/dirt.png", 16, [](int, int) { return 0xff835d3c; });
             Texture("textures/blocks/grass_side.png", 16,
                     [](int, int y) { return y < 5 ? 0xffcdcdcd : 0x00835d3cu; });
+            Texture("textures/blocks/bush.png", 16, [](int x, int) { return x < 6 ? 0xff939393u : 0u; });
             Texture("textures/blocks/tallgrass.png", 16, [](int x, int) { return x < 6 ? 0xff939393u : 0u; });
             Texture("textures/blocks/double_plant_grass_top.png", 16,
                     [](int x, int) { return x < 6 ? 0xff9a9a9au : 0u; });
@@ -136,7 +140,7 @@ namespace {
         for (size_t i = 0; i < mesh.Quads().size(); i++) {
             const QuadInfo& quad = mesh.Quads()[i];
             const Vertex* vertices = mesh.Vertices().data() + i * 4;
-            if (quad.bx != x || quad.by != y || quad.bz != z || (vertices[0].light >> 16) != tile)
+            if (quad.bx != x || quad.by != y || quad.bz != z || (tile >= 0 && (vertices[0].light >> 16) != tile))
                 continue;
             const float shade = static_cast<float>(vertices[0].normal >> 24) / 255.0f;
             ++found;
@@ -161,12 +165,17 @@ int main() {
     const auto rp = fixture.rp.string();
     BiomeTints tints;
     Check(tints.EnsureLoaded(rp), "grass biome assets did not load");
-    Check(tints.Grass("minecraft:plains") == TintRgb(0x92bc58), "wrong plains climate sample");
-    Check(tints.Grass("minecraft:roofed_forest") == TintRgb(0x507932), "wrong dark forest shading");
-    Check(tints.Grass("minecraft:cherry_grove") == TintRgb(0xb6db61), "wrong explicit grass color");
-    Check(tints.Grass("minecraft:ice_plains") == TintRgb(0xffffff), "white map sample was replaced");
-    Check(tints.Grass("minecraft:swampland", 0, 0) == TintRgb(0x6a7039), "wrong swamp color at origin");
-    Check(tints.Grass("minecraft:swampland", -10, -10) == TintRgb(0x4c763c),
+    Check(tints.Grass("minecraft:plains") == TintRgb(0x91bd59), "wrong Java plains grass");
+    Check(tints.Grass("minecraft:roofed_forest") == TintRgb(0x507a32), "wrong Java dark forest grass");
+    Check(tints.Grass("minecraft:pale_garden") == TintRgb(0x778272), "wrong Java pale garden grass");
+    Check(tints.Grass("minecraft:ice_plains") == TintRgb(0x80b497), "wrong Java snowy grass");
+    Check(tints.Grass("minecraft:swampland", 0, 0) == TintRgb(0x6a7039), "wrong Java swamp grass");
+    Check(tints.Grass("fixture:plains") == TintRgb(0x92bc58), "wrong plains climate sample");
+    Check(tints.Grass("fixture:roofed_forest") == TintRgb(0x507932), "wrong dark forest shading");
+    Check(tints.Grass("fixture:cherry_grove") == TintRgb(0xb6db61), "wrong explicit grass color");
+    Check(tints.Grass("fixture:ice_plains") == TintRgb(0xffffff), "white map sample was replaced");
+    Check(tints.Grass("fixture:swampland", 0, 0) == TintRgb(0x6a7039), "wrong swamp color at origin");
+    Check(tints.Grass("fixture:swampland", -10, -10) == TintRgb(0x4c763c),
           "wrong swamp color at negative coordinates");
 
     BlockLibrary blocks;
@@ -325,16 +334,15 @@ int main() {
           "server-pack biomes selected the stock grass blend");
 
     Fixture::Write(fixture.root / "packs/Override/biomes/swampland.client_biome.json", R"({
-        "minecraft:client_biome":{"description":{"identifier":"minecraft:swampland"},
+        "minecraft:client_biome":{"description":{"identifier":"fixture:swampland"},
         "components":{"minecraft:grass_appearance":{"color":{"color_map":"grass"}}}}})");
-    fs::create_directories(fixture.root / "packs/Override/textures");
     std::string error;
     Check(TexturePack::Instance().Open((fixture.root / "packs").string(), "Override", error),
           "grass override pack did not load");
     BiomeTints overrideTints;
     Check(overrideTints.EnsureLoaded(rp), "grass override biome did not load");
-    Check(overrideTints.Grass("minecraft:swampland", 0, 0) == TintRgb(0x92bc58) &&
-              !overrideTints.GrassVariesWithPosition("minecraft:swampland"),
+    Check(overrideTints.Grass("fixture:swampland", 0, 0) == TintRgb(0x92bc58) &&
+              !overrideTints.GrassVariesWithPosition("fixture:swampland"),
           "the regular grass map did not replace the swamp map");
     Level packBorder;
     packBorder.EnsureChunk(0, 0);
@@ -349,6 +357,25 @@ int main() {
     mesh.End();
     Check(CheckQuads(mesh, 15, 0, 8, blocks.Look(shortGrass).side, 0x99c25a, 2),
           "custom pack grass lost the second biome column across the chunk edge");
+
+    // Test the actual vanilla registry, rather than the synthetic Bedrock
+    // blend fixture above. A bush and short grass share the Java biome tint.
+    TexturePack::Instance().Close();
+    Fixture::Write(fixture.root / "metadata/vanilladata_modules/mojang-biomes.json", R"({"data_items":[
+        {"id":1,"name":"minecraft:plains"}, {"id":192,"name":"minecraft:cherry_grove"}]})");
+    BiomeTints javaTints;
+    Check(javaTints.EnsureLoaded(rp) && !javaTints.UsesVanillaGrassBlend(), "Java biome blending not selected");
+    Level javaLevel;
+    javaLevel.EnsureChunk(0, 0);
+    javaLevel.SetBlock(4, 0, 4, shortGrass);
+    javaLevel.SetBlock(8, 0, 8, id("minecraft:bush"));
+    biomes.fill(192);
+    javaLevel.SetBiomeSubChunk(0, 0, 0, biomes.data());
+    mesh.Begin();
+    BuildChunkMesh(javaLevel, {0, 0}, mesh, &blocks, &javaTints);
+    mesh.End();
+    Check(CheckQuads(mesh, 4, 0, 4, -1, 0xb6db61, 2), "short grass lacks Java cherry tint");
+    Check(CheckQuads(mesh, 8, 0, 8, -1, 0xb6db61, 2), "bush lacks Java cherry tint");
 
     return failures ? 1 : 0;
 }

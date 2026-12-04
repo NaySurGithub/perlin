@@ -327,6 +327,13 @@ namespace perlin {
                               : (selected.tearing ? conduit::present_mode::immediate : conduit::present_mode::mailbox);
             s.framesInFlight = std::max(1u, selected.frames_in_flight);
             s.hdr = selected.hdr;
+#ifdef PERLIN_UWP
+            // The game's tone-mapping/UI output is SDR. Do not ask DXGI for an
+            // HDR swapchain until the output transform and metadata are supported.
+            // Limit CPU/GPU queuing by default on Xbox to reduce input-to-present latency.
+            s.hdr = false;
+            s.framesInFlight = 1;
+#endif
             s.asyncPipelines = selected.async_pipelines;
             s.pipelineThreads = selected.pipeline_threads;
             // Native capabilities and workload size are checked by Gpu and the schedulers.
@@ -363,6 +370,10 @@ namespace perlin {
                             << used.driver_version << '\n';
                 }
                 deviceTier = selected.tier;
+#ifdef PERLIN_UWP
+                Log("uwp", "SDR output: requested {}x{}, frames in flight {} (low-latency policy)",
+                    settings.width, settings.height, settings.framesInFlight);
+#endif
                 Log("gpu", "host {} cores ({} performance), frames in flight {}, ring chunk {} MiB, async pipelines {}",
                     system.logical_cores, system.performance_cores, s.framesInFlight, s.ringChunkBytes >> 20,
                     s.asyncPipelines);
@@ -502,7 +513,8 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::ReloadShaders() {
-        const bool want = ShaderPack::Instance().Active() && ShaderPack::Instance().Bundled();
+        const auto& pack = ShaderPack::Instance();
+        const bool want = pack.Active() && pack.Bundled();
         if (!initialized)
             return false;
         if (frameOpen) {

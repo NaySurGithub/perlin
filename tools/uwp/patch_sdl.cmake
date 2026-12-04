@@ -1,0 +1,7 @@
+cmake_minimum_required(VERSION 3.20)
+if(NOT DEFINED SDL_SOURCE OR NOT IS_DIRECTORY "${SDL_SOURCE}/src/video/winrt")
+    message(FATAL_ERROR "Pass -DSDL_SOURCE=/path/to/SDL3-uwp")
+endif()
+include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/PerlinUwpPointer.cmake")
+perlin_patch_uwp_pointer_input("${SDL_SOURCE}")
+message(STATUS "Perlin UWP input corrections applied")

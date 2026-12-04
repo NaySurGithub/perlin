@@ -1,6 +1,9 @@
 #include <algorithm>
 #include "client/platform/sdl/AppPlatform_SDL.hpp"
 #include "client/platform/sdl/DesktopEntry.hpp"
+#ifdef PERLIN_UWP
+#include "client/platform/sdl/UwpInputPolicy.hpp"
+#endif
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
@@ -323,15 +326,16 @@ void AppPlatform_SDL::Vibrate(int milliseconds) {
 
 bool AppPlatform_SDL::WindowFocused() const {
 #ifdef PERLIN_UWP
-    if (backgrounded.load()) return false;
-#endif
+    return !backgrounded.load() && uwpFocused.load();
+#else
     return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+#endif
 }
 
 bool AppPlatform_SDL::WindowMinimized() const {
 #ifdef PERLIN_UWP
-    if (backgrounded.load()) return true;
-#endif
+    return backgrounded.load() || uwpMinimized.load();
+#else
 #ifdef SDL_PLATFORM_ANDROID
     if (backgrounded.load() || surfaceLost.load())
         return true;
@@ -340,10 +344,14 @@ bool AppPlatform_SDL::WindowMinimized() const {
         return true;
 #endif
     return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
+#endif
 }
 
 double AppPlatform_SDL::DisplayRefreshHz() {
     if (args.headless) return 0;
+#ifdef PERLIN_UWP
+    return uwpRefreshHz.load(std::memory_order_relaxed);
+#else
     static double cached = 0.0;
     static auto checked = std::chrono::steady_clock::time_point{};
     const auto now = std::chrono::steady_clock::now();
@@ -365,6 +373,7 @@ double AppPlatform_SDL::DisplayRefreshHz() {
         &query, true);
     cached = query.hz;
     return cached;
+#endif
 }
 
 #ifdef __EMSCRIPTEN__
@@ -606,6 +615,14 @@ void AppPlatform_SDL::SetTouchMode(bool on) {
     if (game)
         touch.Cancel(game->GetInput());
     touchMode = on;
+#ifdef PERLIN_UWP
+    SyncUwpCursor();
+    if (!on) {
+        keyboardRequested = false;
+        keyboardShown = false;
+        SDL_StopTextInput(window);
+    }
+#else
     if (on) {
         if (cursorCaptured) {
             SDL_SetWindowRelativeMouseMode(window, false);
@@ -619,6 +636,7 @@ void AppPlatform_SDL::SetTouchMode(bool on) {
         keyboardShown = false;
         SDL_StopTextInput(window);
     }
+#endif
 }
 
 void AppPlatform_SDL::MovePointer(float dx, float dy) {
@@ -632,8 +650,8 @@ void AppPlatform_SDL::MovePointer(float dx, float dy) {
         pointerY = in.MouseY() > 0 ? in.MouseY() : h * 0.5f;
         pointerShown = true;
     }
-    pointerX = std::clamp(pointerX + dx, 0.0f, w - 1.0f);
-    pointerY = std::clamp(pointerY + dy, 0.0f, h - 1.0f);
+    pointerX = std::clamp(pointerX.load() + dx, 0.0f, std::max(0.0f, w - 1.0f));
+    pointerY = std::clamp(pointerY.load() + dy, 0.0f, std::max(0.0f, h - 1.0f));
     game->GetInput().OnMouseMove(pointerX, pointerY);
 }
 
@@ -711,6 +729,14 @@ bool AppPlatform_SDL::Initialize() {
 #endif
     SDL_SetHint(SDL_HINT_TOUCH_MOUSE_EVENTS, "0");
     SDL_SetHint(SDL_HINT_MOUSE_TOUCH_EVENTS, "0");
+#ifdef PERLIN_UWP
+    // Use the same unscaled relative motion convention as desktop mouselook.
+    SDL_SetHint(SDL_HINT_MOUSE_RELATIVE_SYSTEM_SCALE, "0");
+    // The Xbox fork already consumes system BackRequested, while we
+    // receive controller B via SDL_GAMEPAD_BUTTON events.
+    SDL_SetHint(SDL_HINT_WINRT_HANDLE_BACK_BUTTON, "1");
+    SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "auto");
+#endif
     if (const char* t = std::getenv("PERLIN_TOUCH"))
         touchMode = touchMode || std::atoi(t) != 0;
     SDL_SetAppMetadata("Perlin", nullptr, "io.perlin.client");
@@ -859,6 +885,9 @@ bool AppPlatform_SDL::Initialize() {
     if (!args.hidden && !SDL_ShowWindow(window))
         perlin::Log("uwp", "SDL_ShowWindow failed: {}", SDL_GetError());
     SDL_PumpEvents();
+    SyncUwpWindowState();
+    SyncUwpRefresh();
+    SyncUwpFramebuffer();
     perlin::Log("uwp", "window ready: {}x{} flags={} native={}",
                 framebufferWidth.load(), framebufferHeight.load(),
                 static_cast<uint64_t>(SDL_GetWindowFlags(window)), native.window);
@@ -873,8 +902,13 @@ bool AppPlatform_SDL::Initialize() {
 #ifndef __EMSCRIPTEN__
     if (!args.hidden)
         SDL_RaiseWindow(window);
+#ifdef PERLIN_UWP
+    if (!args.hidden)
+        SyncUwpCursor();
+#else
     if (!args.hidden && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS))
         SetCursorCaptured(true);
+#endif
 #endif
     return true;
 }
@@ -906,6 +940,14 @@ void AppPlatform_SDL::SetCursorCaptured(bool captured) {
             game->GetInput().SetCaptured(cursorCaptured);
         return;
     }
+#ifdef PERLIN_UWP
+    // Screens and mods request capture on the render thread. CoreWindow and
+    // SDL video calls must run on the window-owning thread, without blocking
+    // rendering or reporting success before native capture is applied.
+    uwpCaptureRequested.store(captured, std::memory_order_release);
+    if (SDL_IsMainThread())
+        SyncUwpCursor();
+#else
     if (touchMode) {
         if (game)
             game->GetInput().SetCaptured(true);
@@ -913,18 +955,110 @@ void AppPlatform_SDL::SetCursorCaptured(bool captured) {
     }
     if (!window || captured == cursorCaptured)
         return;
-#ifdef PERLIN_UWP
-    // Controller capture is logical even if the system cursor cannot be captured.
-    SDL_SetWindowRelativeMouseMode(window, captured);
-    {
-#else
     if (SDL_SetWindowRelativeMouseMode(window, captured)) {
-#endif
         cursorCaptured = captured;
         if (game)
             game->GetInput().SetCaptured(captured);
     }
+#endif
 }
+
+#ifdef PERLIN_UWP
+void AppPlatform_SDL::SyncUwpRefresh() {
+    const auto now = std::chrono::steady_clock::now();
+    if (!window || !SDL_IsMainThread() || now - uwpRefreshChecked < std::chrono::seconds(2)) return;
+    uwpRefreshChecked = now;
+    const auto display = SDL_GetDisplayForWindow(window);
+    if (const SDL_DisplayMode* mode = display ? SDL_GetCurrentDisplayMode(display) : nullptr) {
+        double hz = mode->refresh_rate;
+        if (hz <= 0 && mode->refresh_rate_denominator > 0)
+            hz = static_cast<double>(mode->refresh_rate_numerator) / mode->refresh_rate_denominator;
+        if (hz > 0) uwpRefreshHz = hz;
+    }
+}
+
+void AppPlatform_SDL::SyncUwpWindowState() {
+    if (!window || !SDL_IsMainThread()) return;
+    const auto flags = SDL_GetWindowFlags(window);
+    uwpFocused = (flags & SDL_WINDOW_INPUT_FOCUS) != 0 && SDL_GetKeyboardFocus() == window;
+    uwpMinimized = (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0;
+}
+
+void AppPlatform_SDL::SyncUwpCursor() {
+    if (!window || !game || args.hidden || !SDL_IsMainThread())
+        return;
+    SyncUwpWindowState();
+    auto& input = game->GetInput();
+    const bool active = WindowFocused() && !WindowMinimized();
+    const bool want = perlin::uwp::WantsRelative(uwpCaptureRequested.load(std::memory_order_acquire),
+                                                active, input.TextMode(), touchMode);
+    if (want != uwpPreviousWant) {
+        uwpPreviousWant = want;
+        uwpCaptureRetry = {};
+    }
+    const bool relative = SDL_GetWindowRelativeMouseMode(window);
+    const auto now = std::chrono::steady_clock::now();
+    if (want != relative && now >= uwpCaptureRetry) {
+        float dx, dy;
+        input.TakeMouseDelta(dx, dy);
+        if (!SDL_SetWindowRelativeMouseMode(window, want)) {
+            perlin::Log("uwp", "relative mouse mode {} failed: {}", want, SDL_GetError());
+            uwpCaptureRetry = now + std::chrono::milliseconds(250);
+        } else {
+            uwpCaptureRetry = {};
+            uwpRelativeChangeTimestamp = SDL_GetTicksNS();
+            perlin::Log("uwp", "relative mouse mode {}", want ? "enabled" : "disabled");
+        }
+    }
+    const bool wasCaptured = cursorCaptured;
+    cursorCaptured = want && SDL_GetWindowRelativeMouseMode(window);
+    // Gamepads do not need a system mouse capture. A physical mouse must
+    // never be treated as captured if SDL refused the request.
+    input.SetCaptured(perlin::uwp::LogicalCaptured(want, cursorCaptured,
+        input.ActiveDevice() == perlin::InputDevice::Gamepad, touchMode, active));
+    if (wasCaptured != cursorCaptured) {
+        float dx, dy;
+        input.TakeMouseDelta(dx, dy);
+        if (!cursorCaptured) {
+            float x, y;
+            SDL_GetMouseState(&x, &y);
+            SyncUwpPointer(x, y, input);
+        }
+    }
+    if (cursorCaptured) {
+        pointerShown = false;
+    } else if (!want && active) {
+        // The controller draws its own pointer; a hardware mouse uses the
+        // native one. Do not ask WinRT to warp a physical cursor.
+        const bool controllerPointer = pointerShown && input.ActiveDevice() == perlin::InputDevice::Gamepad;
+        if (controllerPointer && SDL_CursorVisible())
+            SDL_HideCursor();
+        else if (!controllerPointer && !SDL_CursorVisible())
+            SDL_ShowCursor();
+    }
+}
+
+void AppPlatform_SDL::SyncUwpPointer(float x, float y, perlin::Input& input) {
+    int w = 0, h = 0;
+    if (SDL_GetWindowSize(window, &w, &h) && w > 0 && h > 0) {
+        // CoreWindow logical coordinates and the HDMI back buffer can use
+        // different, non-integer scales. Map each axis independently.
+        input.OnMouseMove(perlin::uwp::PixelCoordinate(x, w, framebufferWidth.load()),
+                          perlin::uwp::PixelCoordinate(y, h, framebufferHeight.load()));
+    }
+}
+
+void AppPlatform_SDL::SyncUwpFramebuffer() {
+    int w = 0, h = 0;
+    if (SDL_GetWindowSizeInPixels(window, &w, &h) && w > 0 && h > 0 &&
+        (w != framebufferWidth || h != framebufferHeight)) {
+        framebufferWidth = w;
+        framebufferHeight = h;
+        ResizeRenderSurface();
+        perlin::Log("uwp", "framebuffer extent {}x{}", w, h);
+    }
+}
+#endif
 
 float AppPlatform_SDL::PointerStep() const {
     return static_cast<float>(std::min(framebufferWidth.load(), framebufferHeight.load())) / 18.0f;
@@ -933,9 +1067,28 @@ float AppPlatform_SDL::PointerStep() const {
 void AppPlatform_SDL::OnFocusLost(const SDL_Event& e, perlin::Input* input) {
     if (args.hidden)
         return;
+#ifdef PERLIN_UWP
+    (void)e;
+    if (input) {
+        input->ReleaseAll();
+        float dx, dy;
+        input->TakeMouseDelta(dx, dy);
+        input->TakeWheel();
+        input->SetTouchHold(false);
+        input->TakeTouchTaps();
+        touch.Cancel(*input);
+    }
+    padLast = {};
+    uwpPadUiClick = false;
+    std::fill(std::begin(padState), std::end(padState), false);
+    padScroll = 0.0f;
+    pointerShown = false;
+    SyncUwpCursor();
+#else
     if (input && (input->pauseOnLostFocus || e.type != SDL_EVENT_WINDOW_FOCUS_LOST))
         input->ReleaseAll();
     SetCursorCaptured(false);
+#endif
 }
 
 void AppPlatform_SDL::OnGamepadAdded(const SDL_Event& e, perlin::Input* input) {
@@ -950,6 +1103,9 @@ void AppPlatform_SDL::OnGamepadRemoved(const SDL_Event& e, perlin::Input* input)
     gamepad = nullptr;
     if (!input)
         return;
+#ifdef PERLIN_UWP
+    if (uwpPadUiClick) { input->OnMouseUp(0, false); uwpPadUiClick = false; }
+#endif
     input->SetPadConnected(false);
     input->SetPadMove(0, 0);
     input->SetPadLook(0, 0);
@@ -964,6 +1120,9 @@ void AppPlatform_SDL::OnGamepadButton(const SDL_Event& e, perlin::Input* input) 
     if (!input || !gamepad || SDL_GetGamepadID(gamepad) != e.gbutton.which)
         return;
     const bool pressed = e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN;
+#ifdef PERLIN_UWP
+    if (!WindowFocused()) return;
+#endif
     const int code = e.gbutton.button;
     if (code < 0 || code >= 15)
         return;
@@ -971,6 +1130,13 @@ void AppPlatform_SDL::OnGamepadButton(const SDL_Event& e, perlin::Input* input) 
         input->NoteDevice(perlin::InputDevice::Gamepad);
     if (pressed && touchMode)
         SetTouchMode(false);
+#ifdef PERLIN_UWP
+    if (!pressed && code == perlin::Pad::A && uwpPadUiClick) {
+        uwpPadUiClick = false;
+        input->OnMouseUp(0, false);
+        return;
+    }
+#endif
     if (input->TextMode() && !input->PadCapture()) {
         if (virtualPointer && pressed && code >= perlin::Pad::DpadUp && code <= perlin::Pad::DpadRight) {
             const float step = PointerStep();
@@ -983,6 +1149,10 @@ void AppPlatform_SDL::OnGamepadButton(const SDL_Event& e, perlin::Input* input) 
             return;
         }
         if (code == perlin::Pad::A) {
+#ifdef PERLIN_UWP
+            if (pressed && virtualPointer && !pointerShown) MovePointer(0, 0);
+            if (pressed) uwpPadUiClick = true;
+#endif
             if (pressed)
                 input->OnMouseDown(0, false);
             else
@@ -1007,13 +1177,24 @@ void AppPlatform_SDL::OnGamepadButton(const SDL_Event& e, perlin::Input* input) 
 }
 
 bool AppPlatform_SDL::IsTvPointerKey(const SDL_KeyboardEvent& k, perlin::Input* input) const {
+#ifdef PERLIN_UWP
+    (void)k;
+    (void)input;
+    return false;
+#else
     return input && tvMode && input->TextMode() && !textActive &&
            (k.scancode == SDL_SCANCODE_UP || k.scancode == SDL_SCANCODE_DOWN ||
             k.scancode == SDL_SCANCODE_LEFT || k.scancode == SDL_SCANCODE_RIGHT ||
             k.scancode == SDL_SCANCODE_SELECT || k.scancode == SDL_SCANCODE_RETURN);
+#endif
 }
 
 void AppPlatform_SDL::OnKeyDown(const SDL_KeyboardEvent& k, perlin::Input* input) {
+#ifdef PERLIN_UWP
+    // System BackRequested is also delivered for controller B. Do not
+    // switch away from gamepad navigation on its duplicate synthetic key.
+    if (!WindowFocused() || k.scancode == SDL_SCANCODE_AC_BACK) return;
+#endif
     if (input && !k.repeat)
         input->NoteDevice(perlin::InputDevice::Mouse);
     if (IsTvPointerKey(k, input)) {
@@ -1047,7 +1228,10 @@ void AppPlatform_SDL::OnKeyDown(const SDL_KeyboardEvent& k, perlin::Input* input
 }
 
 void AppPlatform_SDL::OnKeyUp(const SDL_KeyboardEvent& k, perlin::Input* input) {
-    if (input && tvMode && input->TextMode() && !textActive &&
+#ifdef PERLIN_UWP
+    if (k.scancode == SDL_SCANCODE_AC_BACK) return;
+#endif
+    if (IsTvPointerKey(k, input) &&
         (k.scancode == SDL_SCANCODE_SELECT || k.scancode == SDL_SCANCODE_RETURN)) {
         input->OnMouseUp(0, false);
         return;
@@ -1079,6 +1263,9 @@ bool AppPlatform_SDL::LeaveTouchModeForMouse() {
 }
 
 void AppPlatform_SDL::OnMouseMotion(const SDL_MouseMotionEvent& m, perlin::Input* input) {
+#ifdef PERLIN_UWP
+    if (!WindowFocused() || (m.timestamp && m.timestamp < uwpRelativeChangeTimestamp)) return;
+#endif
     if (m.which == SDL_TOUCH_MOUSEID)
         return;
     if (!touchMode && touch.Editing() && input) {
@@ -1098,17 +1285,35 @@ void AppPlatform_SDL::OnMouseMotion(const SDL_MouseMotionEvent& m, perlin::Input
     } else if (touchMode) {
         return;
     }
+#ifdef PERLIN_UWP
+    if (m.xrel != 0 || m.yrel != 0) pointerShown = false;
+    else if (pointerShown && input && input->ActiveDevice() == perlin::InputDevice::Gamepad) return;
+#else
     pointerShown = false;
+#endif
     if (input) {
+#ifdef PERLIN_UWP
+        // Avoid enqueuing an absolute UI motion event for every raw mouse
+        // sample in gameplay. Relative motion is accumulated atomically.
+        if (cursorCaptured) {
+            input->OnMouseDelta(m.xrel, m.yrel);
+            return;
+        }
+        SyncUwpPointer(m.x, m.y, *input);
+#else
         if (cursorCaptured)
             input->OnMouseDelta(m.xrel, m.yrel);
         input->OnMouseMove(m.x * SDL_GetWindowPixelDensity(window), m.y * SDL_GetWindowPixelDensity(window));
+#endif
     }
 }
 
 void AppPlatform_SDL::OnMouseButtonDown(const SDL_MouseButtonEvent& b, perlin::Input* input) {
     if (b.which == SDL_TOUCH_MOUSEID)
         return;
+#ifdef PERLIN_UWP
+    if (!WindowFocused()) return;
+#endif
     if (!touchMode && touch.Editing() && input) {
         const float d = SDL_GetWindowPixelDensity(window);
         touch.SetViewport(framebufferWidth, framebufferHeight);
@@ -1121,6 +1326,11 @@ void AppPlatform_SDL::OnMouseButtonDown(const SDL_MouseButtonEvent& b, perlin::I
     if (input)
         input->NoteDevice(perlin::InputDevice::Mouse);
     pointerShown = false;
+#ifdef PERLIN_UWP
+    if (input && !cursorCaptured)
+        SyncUwpPointer(b.x, b.y, *input);
+    SyncUwpCursor();
+#endif
     if (!cursorCaptured && !(input && (input->TextMode() || input->FreeCursor()))) {
         SetCursorCaptured(true);
         return;
@@ -1139,6 +1349,10 @@ void AppPlatform_SDL::OnMouseButtonUp(const SDL_MouseButtonEvent& b, perlin::Inp
         touch.FingerUp(*input, 9999, b.x * d, b.y * d);
         return;
     }
+#ifdef PERLIN_UWP
+    if (input && !cursorCaptured)
+        SyncUwpPointer(b.x, b.y, *input);
+#endif
     if (input)
         if (int idx = ButtonIndex(b.button); idx >= 0)
             input->OnMouseUp(idx);
@@ -1197,26 +1411,46 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
             ResizeRenderSurface();
         }
         break;
+#ifdef PERLIN_UWP
+    case SDL_EVENT_WINDOW_FOCUS_GAINED:
+        uwpCaptureRetry = {};
+        SyncUwpCursor();
+        break;
+#endif
     case SDL_EVENT_WINDOW_FOCUS_LOST:
     case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WINDOW_HIDDEN:
         OnFocusLost(e, input);
         break;
+#ifdef PERLIN_UWP
+    case SDL_EVENT_SCREEN_KEYBOARD_SHOWN:
+        keyboardShown = true;
+        break;
+#endif
     case SDL_EVENT_SCREEN_KEYBOARD_HIDDEN:
         keyboardShown = false;
         break;
 #if defined(PERLIN_IOS) || defined(PERLIN_UWP)
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
         backgrounded = true;
+#ifdef PERLIN_UWP
+        OnFocusLost(e, input);
+#else
         if (input)
             input->ReleaseAll();
         SetCursorCaptured(false);
+#endif
         if (game)
             game->OnBackground();
         break;
     case SDL_EVENT_DID_ENTER_FOREGROUND:
         backgrounded = false;
         surfaceChanged = true;
+#ifdef PERLIN_UWP
+        uwpCaptureRetry = {};
+        SyncUwpFramebuffer();
+        SyncUwpCursor();
+#endif
         break;
 #elif defined(SDL_PLATFORM_ANDROID)
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
@@ -1283,6 +1517,10 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
         OnMouseButtonUp(e.button, input);
         break;
     case SDL_EVENT_MOUSE_WHEEL:
+#ifdef PERLIN_UWP
+        if (!WindowFocused()) break;
+        if (e.wheel.x != 0 || e.wheel.y != 0) pointerShown = false;
+#endif
         if (input && e.wheel.which != SDL_TOUCH_MOUSEID) {
             if (e.wheel.x != 0 || e.wheel.y != 0)
                 input->NoteDevice(perlin::InputDevice::Mouse);
@@ -1338,7 +1576,11 @@ void AppPlatform_SDL::PumpGamepad() {
         if (sx != 0.0f || sy != 0.0f) {
             if (virtualPointer || tvMode) {
 
+#ifdef PERLIN_UWP
+                const float speed = perlin::uwp::PointerSpeed(dt, framebufferHeight.load());
+#else
                 const float speed = 700.0f * dt * 1.4f;
+#endif
                 MovePointer(sx * std::fabs(sx) * speed, sy * std::fabs(sy) * speed);
             } else {
                 float x = 0, y = 0;
@@ -1381,9 +1623,25 @@ void AppPlatform_SDL::PumpGamepad() {
 }
 
 void AppPlatform_SDL::PumpFrame() {
+#ifdef PERLIN_UWP
+    SyncUwpCursor();
+    SDL_PumpEvents();
+    SyncUwpWindowState();
+    SDL_Event events[64];
+    // Do not pump CoreDispatcher on every dequeue. A high-polling mouse
+    // should not starve controller sampling or window/keyboard work.
+    for (int batch = 0; batch < 16; ++batch) {
+        const int count = SDL_PeepEvents(events, 64, SDL_GETEVENT, SDL_EVENT_FIRST, SDL_EVENT_LAST);
+        for (int i = 0; i < count; ++i)
+            HandleEvent(events[i]);
+        if (count < 64 || !isRunning)
+            break;
+    }
+#else
     SDL_Event e;
     while (SDL_PollEvent(&e))
         HandleEvent(e);
+#endif
 #ifdef PERLIN_IOS
 
     while (backgrounded && isRunning && SDL_WaitEvent(&e))
@@ -1391,7 +1649,16 @@ void AppPlatform_SDL::PumpFrame() {
 #endif
     if (args.headless) return;
     perlin::performance::SetForeground(!args.hidden && WindowFocused() && !WindowMinimized());
+#ifdef PERLIN_UWP
+    if (WindowFocused() && !WindowMinimized()) {
+        SyncUwpRefresh();
+        PumpGamepad();
+    }
+    else
+        padLast = {};
+#else
     PumpGamepad();
+#endif
 
 #if !defined(PERLIN_MOBILE) && !defined(__EMSCRIPTEN__)
 
@@ -1450,40 +1717,63 @@ void AppPlatform_SDL::PumpFrame() {
         const bool text = in.TextMode();
         if (text != textActive) {
             textActive = text;
+#ifdef PERLIN_UWP
+            if (!text && uwpPadUiClick) {
+                in.OnMouseUp(0, false);
+                uwpPadUiClick = false;
+            }
+            // Normal gameplay resumes captured; the replay editor explicitly
+            // owns its free cursor and requests temporary capture as needed.
+            if (!text && !in.FreeCursor())
+                uwpCaptureRequested.store(true, std::memory_order_release);
+            SyncUwpCursor();
+#else
             if (text) {
                 recaptureAfterText = cursorCaptured;
                 SetCursorCaptured(false);
-#ifndef PERLIN_UWP
                 if (!touchMode)
                     SDL_StartTextInput(window);
-#endif
             } else {
-#ifndef PERLIN_UWP
                 if (!touchMode)
                     SDL_StopTextInput(window);
-#endif
                 if (recaptureAfterText)
                     SetCursorCaptured(true);
                 recaptureAfterText = false;
             }
+#endif
         }
 
         if (in.TakeCursorCenter() && !cursorCaptured && !touchMode && !args.hidden) {
+#ifdef PERLIN_UWP
+            // WinRT does not implement pointer warping. Center only the
+            // controller's virtual pointer; keep physical coordinates honest.
+            if (in.ActiveDevice() == perlin::InputDevice::Gamepad) {
+                pointerX = static_cast<float>(framebufferWidth.load()) * 0.5f;
+                pointerY = static_cast<float>(framebufferHeight.load()) * 0.5f;
+                pointerShown = true;
+                in.OnMouseMove(pointerX, pointerY);
+            }
+#else
             int w = 0, h = 0;
             SDL_GetWindowSize(window, &w, &h);
             SDL_WarpMouseInWindow(window, static_cast<float>(w) * 0.5f, static_cast<float>(h) * 0.5f);
+#endif
         }
 #ifdef PERLIN_UWP
-        // Menu navigation sets TextMode too, but only focused editable fields
-        // should request the console's on-screen keyboard.
-        if (in.Keyboard() != keyboardRequested) {
-            keyboardRequested = in.Keyboard();
-            if (keyboardRequested)
-                keyboardShown = SDL_StartTextInput(window);
-            else {
-                SDL_StopTextInput(window);
-                keyboardShown = false;
-            }
+        // Keep hardware text entry enabled in menus and chat; request the
+        // console keyboard only for a focused editable field.
+        const bool wantText = (in.TextMode() || in.Keyboard()) && WindowFocused() && !WindowMinimized();
+        const bool wantSoft = wantText && in.Keyboard() && in.ActiveDevice() != perlin::InputDevice::Mouse;
+        if (keyboardRequested && (!wantText || wantSoft != uwpSoftKeyboard)) {
+            SDL_StopTextInput(window);
+            keyboardRequested = false;
+            keyboardShown = false;
+        }
+        if (wantText && !keyboardRequested) {
+            SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, wantSoft ? "1" : "0");
+            keyboardRequested = SDL_StartTextInput(window);
+            uwpSoftKeyboard = wantSoft;
+            keyboardShown = keyboardRequested && SDL_ScreenKeyboardShown(window);
         }
 #else
         if (touchMode) {
@@ -1502,16 +1792,27 @@ void AppPlatform_SDL::PumpFrame() {
 #endif
     }
 
+#ifdef PERLIN_UWP
+    SyncUwpCursor();
+#else
     if (!args.hidden && cursorCaptured && !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS))
         SetCursorCaptured(false);
+#endif
 }
 
 void AppPlatform_SDL::Run() {
     while (isRunning) {
         PumpFrame();
         SDL_Event e;
+#ifdef PERLIN_UWP
+        // Keep the CoreWindow dispatcher responsive without tying input to
+        // the render thread or refresh rate. Do not spin while suspended.
+        if (isRunning && SDL_WaitEventTimeout(&e, 1))
+            HandleEvent(e);
+#else
         if (isRunning && SDL_WaitEventTimeout(&e, 2))
             HandleEvent(e);
+#endif
     }
 }
 
@@ -1524,7 +1825,14 @@ void AppPlatform_SDL::Shutdown() {
         SDL_Metal_DestroyView(static_cast<SDL_MetalView>(metalView));
         metalView = nullptr;
     }
+    if (gamepad) {
+        SDL_CloseGamepad(gamepad);
+        gamepad = nullptr;
+    }
     if (window) {
+#ifdef PERLIN_UWP
+        SDL_SetWindowRelativeMouseMode(window, false);
+#endif
         SDL_DestroyWindow(window);
         window = nullptr;
     }

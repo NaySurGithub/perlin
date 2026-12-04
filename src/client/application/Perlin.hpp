@@ -369,6 +369,7 @@ namespace perlin {
 
 
         std::atomic<bool> fontsDownloaded{false};
+        std::atomic<bool> themeFontsDownloaded{false};
 
         screen::TitleScreen& titleScreen = screens.Emplace<screen::TitleScreen>(screen::Id::Title, screen::Traits{true});
         ui::TitleModel title;

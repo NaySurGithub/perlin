@@ -8,11 +8,14 @@
 #include <chrono>
 using namespace perlin;
 using namespace perlin::ui;
-// Layout-only test: font measurement is not under test and no game assets are loaded.
+// Layout-only test: simulate availability and font metrics without loading game assets.
 namespace perlin::ui {
     bool IsTenFontType(const std::string&) { return false; }
-    TenFont& TenFont::Instance() { static TenFont font; return font; }
+    TenFont& TenFont::Instance(FontKind) { static TenFont font; return font; }
     void TenFont::EnsureLoaded() {}
+static bool mockFontsAvailable = false;
+    FontKind TenFont::Resolve(FontKind kind) { return mockFontsAvailable ? kind : FontKind::Bitmap; }
+uint32_t TenFont::Revision() { return 0; }
 }
 class Data : public UiData {
 public:
@@ -46,6 +49,32 @@ static bool eq(float a,float b) { return std::abs(a-b)<0.001f; }
 int main() {
     Data data;
     UiServices svc;
+    {
+        UiServices fontServices;
+        fontServices.textWidth = [](const std::string& text, float scale, FontKind font) {
+            return static_cast<float>(text.size()) * (5 + static_cast<int>(font)) * scale;
+        };
+        fontServices.lineHeight = [](float scale, FontKind font) {
+            return (9 + static_cast<int>(font)) * scale;
+        };
+        auto root = Make("font_test", "screen", R"({"size":[200,100]})");
+        root->children.push_back(Make("ten", "label", R"({"text":"same","font_type":"MinecraftTen"})"));
+        root->children.push_back(Make("seven", "label", R"({"text":"same","font_type":"minecraft_seven"})"));
+        root->children.push_back(Make("five", "label", R"({"text":"same","font_type":"MinecraftFive-Regular"})"));
+        mockFontsAvailable = true;
+        auto withFonts = EvaluateTree(*root, data, fontServices, 200, 100);
+        CHECK(withFonts->kids.size() == 3);
+        for (int i = 0; i < 3; ++i) {
+            CHECK(eq(withFonts->kids[i]->textWidth, 24 + 4*i));
+            CHECK(eq(withFonts->kids[i]->h, 10 + i));
+        }
+        mockFontsAvailable = false;
+        auto withoutFonts = EvaluateTree(*root, data, fontServices, 200, 100);
+        for (const auto& kid : withoutFonts->kids) {
+            CHECK(eq(kid->textWidth, 20));
+            CHECK(eq(kid->h, 9));
+        }
+    }
     auto cards = Make("cards", "stack_panel", R"({"size":["100%c","100%c"],"orientation":"horizontal"})");
     cards->children.push_back(Make("one", "panel", R"({"size":[31,14]})"));
     cards->children.push_back(Make("two", "panel", R"({"size":[25,12]})"));

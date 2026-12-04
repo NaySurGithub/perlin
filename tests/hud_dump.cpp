@@ -110,11 +110,11 @@ int main(int argc, char** argv) {
         state.itemName = argv[4], state.itemNameAlpha = 1;
     HudData data(state);
     UiServices services;
-    services.textWidth = [](const std::string& t, float s, bool ten) {
-        return ten ? TenFont::Instance().Width(t, s) : McFont::Instance().Width(t, s);
+    services.textWidth = [](const std::string& t, float s, FontKind font) {
+        return font != FontKind::Bitmap ? TenFont::Instance(font).Width(t, s) : McFont::Instance().Width(t, s);
     };
-    services.lineHeight = [](float s, bool ten) {
-        return ten ? TenFont::Instance().LineHeight(s) : McFont::kLineHeight * s;
+    services.lineHeight = [](float s, FontKind font) {
+        return font != FontKind::Bitmap ? TenFont::Instance(font).LineHeight(s) : McFont::kLineHeight * s;
     };
     services.textureSize = [&](const std::string& tex, int& w, int& h) {
         std::string p = pack + "/" + tex;

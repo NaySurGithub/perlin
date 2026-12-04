@@ -1031,7 +1031,7 @@ namespace perlin::ui {
 
             void WrapFinal(LNode& n) {
                 const float scale = FontScale(n);
-                const bool ten = TenLabel(n);
+                const FontKind font = LabelFont(n);
                 int lines = 1;
                 float width = 0;
                 n.lines.clear();
@@ -1039,14 +1039,14 @@ namespace perlin::ui {
                     return;
 
                 const float wrap = std::max(n.w, n.textWidth) + 0.01f;
-                WrapLines(n.text, scale, ten, wrap, n.lines);
+                WrapLines(n.text, scale, font, wrap, n.lines);
                 (void)lines;
                 (void)width;
             }
 
-            void WrapLines(const std::string& text, float scale, bool ten, float wrapWidth,
+            void WrapLines(const std::string& text, float scale, FontKind font, float wrapWidth,
                            std::vector<std::string>& out) const {
-                const auto measure = [&](const std::string& s) { return Measure(s, scale, ten); };
+                const auto measure = [&](const std::string& s) { return Measure(s, scale, font); };
                 for (std::string& l : WrapLabelText(text, wrapWidth, measure))
                     out.push_back(std::move(l));
             }
@@ -1686,7 +1686,7 @@ namespace perlin::ui {
             void Intrinsic(LNode& n, float pw, const Dim& wd, float& iw, float& ih) {
                 if (n.type == "label") {
                     float scale = FontScale(n);
-                    const bool ten = TenLabel(n);
+                    const FontKind font = LabelFont(n);
 
                     const std::string& plain = n.text;
                     float wrap = kUnknown;
@@ -1712,14 +1712,14 @@ namespace perlin::ui {
                     }
                     if (!Known(wrap) && Known(maxW))
                         wrap = maxW;
-                    const float line = LineHeight(scale, ten);
+                    const float line = LineHeight(scale, font);
                     int lines = 1;
                     float width = 0;
                     std::string measured = plain;
                     while (!measured.empty() && (measured.back() == ' ' || measured.back() == '\t'))
                         measured.pop_back();
-                    LayoutText(measured, scale, ten, wrap, lines, width);
-                    iw = LabelDefaultWidth(width, !ten);
+                    LayoutText(measured, scale, font, wrap, lines, width);
+                    iw = LabelDefaultWidth(width, font == FontKind::Bitmap);
                     ih = static_cast<float>(lines) * line +
                          (lines - 1) * static_cast<float>(n.Num("line_padding", 0));
                     n.textLines = lines;
@@ -1760,48 +1760,45 @@ namespace perlin::ui {
                 return scale;
             }
 
-            bool TenLabel(const LNode& n) const {
-                if (!IsTenFontType(n.Str("font_type")))
-                    return false;
-                TenFont::Instance().EnsureLoaded();
-                return TenFont::Instance().Available();
+            FontKind LabelFont(const LNode& n) const {
+                return TenFont::Resolve(ParseFontKind(n.Str("font_type")));
             }
 
             struct WidthKey {
                 std::string text;
                 uint32_t scale;
-                bool ten;
+                FontKind font;
                 bool operator==(const WidthKey&) const = default;
             };
             struct WidthHash {
                 size_t operator()(const WidthKey& key) const {
-                    return std::hash<std::string>{}(key.text) ^ (static_cast<size_t>(key.scale) * 0x9e3779b9u) ^ key.ten;
+                    return std::hash<std::string>{}(key.text) ^ (static_cast<size_t>(key.scale) * 0x9e3779b9u) ^ static_cast<size_t>(key.font);
                 }
             };
             mutable std::unordered_map<WidthKey, float, WidthHash> widths;
-            float Measure(const std::string& text, float scale, bool ten) const {
+            float Measure(const std::string& text, float scale, FontKind font) const {
                 if (!services.textWidth) return 6.0f * static_cast<float>(text.size()) * scale;
-                if (text.size() > 256 || widths.size() >= 4096) return services.textWidth(text, scale, ten);
-                WidthKey key{text, std::bit_cast<uint32_t>(scale), ten};
+                if (text.size() > 256 || widths.size() >= 4096) return services.textWidth(text, scale, font);
+                WidthKey key{text, std::bit_cast<uint32_t>(scale), font};
                 if (const auto it = widths.find(key); it != widths.end()) return it->second;
-                const float result = services.textWidth(text, scale, ten);
+                const float result = services.textWidth(text, scale, font);
                 widths.emplace(std::move(key), result);
                 return result;
             }
 
-            float LineHeight(float scale, bool ten) const {
+            float LineHeight(float scale, FontKind font) const {
                 if (services.lineHeight)
-                    return services.lineHeight(scale, ten);
+                    return services.lineHeight(scale, font);
                 return 9.0f * scale;
             }
 
-            void LayoutText(const std::string& text, float scale, bool ten, float wrapWidth, int& lines,
+            void LayoutText(const std::string& text, float scale, FontKind font, float wrapWidth, int& lines,
                             float& width) const {
                 lines = 1;
                 width = 0;
                 if (text.empty())
                     return;
-                const auto measure = [&](const std::string& s) { return Measure(s, scale, ten); };
+                const auto measure = [&](const std::string& s) { return Measure(s, scale, font); };
                 const std::vector<std::string> wrapped =
                     WrapLabelText(text, Known(wrapWidth) && wrapWidth > 0 ? wrapWidth : 0.0f, measure);
                 lines = std::max<int>(1, static_cast<int>(wrapped.size()));

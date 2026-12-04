@@ -2,8 +2,10 @@
 #include "client/ui/TenFont.hpp"
 #include "client/systems/text/McFont.hpp"
 namespace perlin::ui {
-TenFont& TenFont::Instance() { static TenFont f; return f; }
+TenFont& TenFont::Instance(FontKind) { static TenFont f; return f; }
 void TenFont::EnsureLoaded() {}
+FontKind TenFont::Resolve(FontKind) { return FontKind::Bitmap; }
+uint32_t TenFont::Revision() { return 0; }
 bool TenFont::Load() { return false; }
 float TenFont::Ascent(float s) const { return 7*s; }
 float TenFont::Descent(float s) const { return 2*s; }

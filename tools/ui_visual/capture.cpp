@@ -189,7 +189,7 @@ int main(int argc,char** argv) try {
     UiServices svc;svc.factoryTemplate=[&](DeferredFactory& factory){return CompileFactory(lib,factory,report);};svc.textureSize=[&](const std::string& k,int& w,int& h){auto& t=textures.Image(k);w=t.w;h=t.h;return w>0&&h>0;};
     svc.textureAnimation=[&](const std::string& k){return textures.Sidecar(k).animation;};
     svc.textureBaseSize=[&](const std::string& k,int& w,int& h){auto meta=textures.Sidecar(k);w=meta.baseW;h=meta.baseH;return w>0&&h>0;};
-    svc.textWidth=[](const std::string& str,float s,bool){return McFont::Instance().Width(str,s);};svc.lineHeight=[](float s,bool){return 9*s;};svc.localize=[](const std::string& s){return s;};
+    svc.textWidth=[](const std::string& str,float s,FontKind){return McFont::Instance().Width(str,s);};svc.lineHeight=[](float s,FontKind){return 9*s;};svc.localize=[](const std::string& s){return s;};
     const auto built=std::chrono::steady_clock::now();
     AnimHost anim;
     std::unordered_map<std::string,json::Value> animDefs;

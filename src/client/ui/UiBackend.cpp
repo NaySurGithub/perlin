@@ -12,6 +12,7 @@
 #include "client/ui/TenFont.hpp"
 #include "client/ui/UiSprite.hpp"
 #include "client/ui/draw/SceneView.hpp"
+#include "client/ui/draw/Text.hpp"
 #include "client/ui/draw/MeshLifetime.hpp"
 #include "util/Log.hpp"
 #include "util/Resources.hpp"
@@ -171,9 +172,13 @@ namespace perlin::ui {
                 t.width = f.AtlasWidth();
                 t.height = f.AtlasHeight();
                 t.pixels = f.Atlas();
-            } else if (source.starts_with("mcten:atlas#")) {
-                const int emPx = std::atoi(source.c_str() + 12);
-                const TenFont::Page* page = TenFont::Instance().PageFor(emPx);
+            } else if (source.starts_with("mcvector:")) {
+                const auto separator = source.find('#', 9);
+                if (separator == std::string::npos) return none;
+                const auto kind = ParseFontKind(source.substr(9, separator - 9));
+                if (kind == FontKind::Bitmap) return none;
+                const int emPx = std::atoi(source.c_str() + separator + 1);
+                const TenFont::Page* page = TenFont::Instance(kind).PageFor(emPx);
                 if (!page || page->rgba.empty())
                     return none;
                 t.width = page->width;
@@ -344,7 +349,7 @@ namespace perlin::ui {
         }
 
         static const McFont& Font() { return McFont::Instance(); }
-        static uint32_t FontStampNow() { return Font().Version(); }
+        static uint32_t FontStampNow() { return draw::FontStamp(); }
 
         void UpdateAll() {
             if (slots[kSlotExit].current) {

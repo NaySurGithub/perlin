@@ -56,7 +56,9 @@ namespace perlin::packroots {
                     break;
                 }
                 if (rest.starts_with("assets/")) break; // not a Bedrock wrapper
-                if (rest.starts_with("textures/") || rest.starts_with("sounds/")) {
+                if (rest.starts_with("textures/") || rest.starts_with("sounds/") ||
+                    rest.starts_with("biomes/") || rest.starts_with("ui/") ||
+                    rest == "biomes_client.json" || rest == "biome_client.json") {
                     candidate(path.substr(0, at)).native = true;
                     break;
                 }

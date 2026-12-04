@@ -3,6 +3,7 @@
 #include <random>
 #include <stb_image_write.h>
 #include "client/application/PerlinInternal.hpp"
+#include "client/systems/resources/ThemeFontCache.hpp"
 #include "client/application/LaunchOverrides.hpp"
 #include "client/systems/storage/CacheStorage.hpp"
 #include "client/services/update/Updater.hpp"
@@ -93,19 +94,21 @@ namespace perlin {
 #endif
         i18n::Lang::Get().Configure(std::string(), paths::DataDir(), options.language);
         if (const char* test = PERLIN_ENV("PERLIN_TEST_SERVER_PACKS")) {
-            ServerPacks::Instance().SetRoot(paths::DataDir() + "/server_packs_extracted");
+            auto& packs = ServerPacks::Instance();
+            packs.SetRoot(paths::DataDir() + "/server_packs_extracted");
             std::stringstream list(test);
             for (std::string dir; std::getline(list, dir, ':');)
                 if (!dir.empty())
-                    ServerPacks::Instance().AddDirectory(dir);
+                    packs.AddDirectory(dir);
         }
     }
 
     void Perlin::StartMods() {
         modHost.SetupMods();
-        mods::ModManager::Instance().SetApproved(options.approvedMods);
-        mods::ModManager::Instance().SetDisabled(options.disabledMods);
-        mods::ModManager::Instance().Start(paths::DataDir() + "/mods");
+        auto& manager = mods::ModManager::Instance();
+        manager.SetApproved(options.approvedMods);
+        manager.SetDisabled(options.disabledMods);
+        manager.Start(paths::DataDir() + "/mods");
     }
 
     bool Perlin::StartControl() {
@@ -206,6 +209,9 @@ namespace perlin {
                 if (std::string versions; resources::Read(resources::path::kBlockVersions, versions))
                     palette.LoadVersionDeltas(versions);
             }
+        });
+        workers->Submit([this] {
+            themefonts::Ensure(paths::DataDir(), [this] { themeFontsDownloaded = true; });
         });
         workers->Submit([this] {
             if (MojangFonts::Ensure(paths::DataDir()))

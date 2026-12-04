@@ -1,6 +1,7 @@
 #include "client/systems/renderer/chunk/BlockColours.hpp"
 
 #include "client/systems/blocks/BiomeTints.hpp"
+#include "client/systems/blocks/JavaGrass.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
 #include "world/level/block/BlockPalette.hpp"
 
@@ -67,10 +68,9 @@ namespace perlin {
                                                                !Has(name, "twisting") && !Has(name, "weeping")))) {
             if (tile > 0 && blocks.SaturationOf(tile) <= 0.25f)
                 tint = tints.Foliage(biomeName);
-        } else if (tints.Ready() && (name == "minecraft:grass_block" || name == "minecraft:short_grass" ||
-                                     name == "minecraft:tall_grass" || name == "minecraft:fern" ||
-                                     name == "minecraft:large_fern" || name == "minecraft:sugar_cane" ||
-                                     name == "minecraft:reeds" || look.tintTop)) {
+        } else if (JavaGrassBlock(name) || JavaGrassPlant(name)) {
+            tint = tints.Ready() ? tints.Grass(biomeName) : BiomeTints::kDefaultGrass;
+        } else if (tints.Ready() && look.tintTop) {
             tint = tints.Grass(biomeName);
         } else {
             tint = {look.tintR, look.tintG, look.tintB};

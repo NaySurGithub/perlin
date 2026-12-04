@@ -61,8 +61,9 @@ namespace perlin::entity {
     }
 
     void MaterialLibrary::Load(const std::string& root) {
-        material::Registry::Instance().SetRoot(root);
-        LoadDetached(root, material::Registry::Instance().ModeValue());
+        auto& registry = material::Registry::Instance();
+        registry.SetRoot(root);
+        LoadDetached(root, registry.ModeValue());
     }
 
     void MaterialLibrary::LoadDetached(const std::string& root, material::Mode mode) {

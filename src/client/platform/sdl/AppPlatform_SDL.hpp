@@ -80,6 +80,20 @@ private:
     bool keyboardShown = false;
 #ifdef PERLIN_UWP
     bool keyboardRequested = false;
+    bool uwpSoftKeyboard = false;
+    bool uwpPadUiClick = false;
+    std::atomic<double> uwpRefreshHz{0.0};
+    std::chrono::steady_clock::time_point uwpRefreshChecked{};
+    void SyncUwpRefresh();
+    std::atomic<bool> uwpCaptureRequested{true};
+    std::atomic<bool> uwpFocused{false}, uwpMinimized{true};
+    uint64_t uwpRelativeChangeTimestamp = 0;
+    bool uwpPreviousWant = false;
+    void SyncUwpWindowState();
+    std::chrono::steady_clock::time_point uwpCaptureRetry{};
+    void SyncUwpCursor();
+    void SyncUwpPointer(float x, float y, perlin::Input& input);
+    void SyncUwpFramebuffer();
 #endif
     int keyboardPending = 0;
     bool editMouseDown = false;
@@ -95,8 +109,8 @@ private:
     bool tvMode = false;
 
     bool virtualPointer = false;
-    bool pointerShown = false;
-    float pointerX = 0.0f, pointerY = 0.0f;
+    std::atomic<bool> pointerShown{false};
+    std::atomic<float> pointerX{0.0f}, pointerY{0.0f};
     uint32_t pointerTexture = 0;
     void MovePointer(float dx, float dy);
     perlin::TouchControls touch;

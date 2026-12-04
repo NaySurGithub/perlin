@@ -36,6 +36,7 @@ namespace perlin {
     };
     constexpr const JavaFoliageEntry* JavaFoliageBiome(std::string_view name) {
         if (name.starts_with("minecraft:")) name.remove_prefix(10);
+        else if (name.contains(':')) return nullptr;
         // Bedrock names for otherwise equivalent vanilla biomes.
         if (name == "swampland") name = "swamp";
         else if (name == "roofed_forest") name = "dark_forest";

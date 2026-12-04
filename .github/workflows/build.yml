@@ -782,7 +782,9 @@ jobs:
           status=$(cat bsd-build-status.txt)
           if [ "$status" != 0 ]; then
             echo "NetBSD build/smoke test failed (exit $status)"
-            if [ -f bsd-boot.log ]; then cat bsd-boot.log; fi
+            for log in bsd-elf.log bsd-loader.log bsd-boot.log; do
+              if [ -f "$log" ]; then cat "$log"; fi
+            done
             exit 1
           fi
       - uses: actions/upload-artifact@v7
@@ -1218,7 +1220,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cpm-cache
-          key: deps-${{ env.DEPS_CACHE_VERSION }}-uwp-x64-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'packaging/xbox/**') }}
+          key: deps-${{ env.DEPS_CACHE_VERSION }}-uwp-x64-${{ vars.PERLIN_UWP_SDL_REPOSITORY || 'upstream' }}-${{ vars.PERLIN_UWP_SDL_REF || 'release-3.4.18' }}-${{ hashFiles('CMakeLists.txt', 'cmake/**', 'packaging/xbox/**') }}
           restore-keys: deps-${{ env.DEPS_CACHE_VERSION }}-uwp-x64-
       - name: Cache Xbox vcpkg binaries
         uses: actions/cache@v4
@@ -1234,6 +1236,9 @@ jobs:
         shell: powershell
         env:
           CONDUIT_REF: ${{ inputs.conduit_ref || 'main' }}
+          PERLIN_UWP_SDL_REPOSITORY: ${{ vars.PERLIN_UWP_SDL_REPOSITORY }}
+          PERLIN_UWP_SDL_REF: ${{ vars.PERLIN_UWP_SDL_REF }}
+          PERLIN_UWP_SDL_PATCHES_IN_FORK: ${{ vars.PERLIN_UWP_SDL_PATCHES_IN_FORK }}
         run: |
           $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
           $sdk = Get-ChildItem $kits -Directory | Where-Object { $_.Name -match '^10\.0\.\d+\.0$' -and (Test-Path (Join-Path $_.FullName 'x64\makeappx.exe')) } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
