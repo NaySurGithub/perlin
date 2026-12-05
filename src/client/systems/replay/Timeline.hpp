@@ -22,13 +22,31 @@ namespace perlin::replay {
         float yaw = 0, pitch = 0, roll = 0, fov = 70;
     };
 
+    enum class MediaKind { Image, Video, Audio };
+    struct MediaClip {
+        MediaKind kind = MediaKind::Image;
+        std::string file, label;
+        double startMs = 0, endMs = 5000, offsetMs = 0;
+        float x = 0.05f, y = 0.05f, width = 0.3f, height = 0.3f, volume = 1.0f;
+    };
+    struct SceneSettings {
+        bool hideHud = true, showPlayers = true, showEntities = true, showNametags = true;
+        int fog = 0, fogColor = 0, weather = 0; // recorded, custom; recorded, clear, rain, storm
+        float fogDistance = 96.0f;
+        bool operator==(const SceneSettings&) const = default;
+    };
+    bool SafeMediaName(const std::string& name);
+    bool ClassifyMedia(const std::string& extension, MediaKind& kind);
     struct Timeline {
         std::vector<CamKey> camera;
         std::vector<ValueKey> speed;
         std::vector<ValueKey> timeOfDay;
         bool freezeTimeOfDay = false;
+        SceneSettings scene;
+        std::vector<MediaClip> media;
 
-        bool Empty() const { return camera.empty() && speed.empty() && timeOfDay.empty(); }
+        bool Empty() const { return camera.empty() && speed.empty() && timeOfDay.empty() && media.empty() &&
+                                    scene == SceneSettings{}; }
         bool EvaluateCamera(double tMs, CamPose& out) const;
         float SpeedAt(double tMs, float fallback = 1.0f) const;
         bool TimeOfDayAt(double tMs, float& ticks) const;
@@ -43,5 +61,9 @@ namespace perlin::replay {
         static bool FromJson(const std::string& text, Timeline& out);
     };
 
+    // Map sorted replay-time boundaries onto the exact exported frame clock.
+    // Returned seconds are relative to the selected export range.
+    std::vector<double> ExportTimes(const Timeline& tl, double startMs, double endMs, double fps,
+                                    const std::vector<double>& boundaries);
     long long CountExportFrames(const Timeline& tl, double startMs, double endMs, double fps);
 }

@@ -190,7 +190,11 @@ namespace perlin {
         bool CanPresentGenerated() const override { return fgen.valid; }
         bool GeneratedFrameSlotReady() override;
         void RequestScreenshot(const std::string& path) override;
-        bool SetExportTarget(bool enabled) override { (void)enabled; return offscreen; }
+        bool SetExportTarget(bool enabled) override {
+            offscreen = gpu.SetExportTarget(enabled, static_cast<uint32_t>(std::max(0, forcedW)),
+                                            static_cast<uint32_t>(std::max(0, forcedH)));
+            return offscreen;
+        }
         void SetForcedSize(int w, int h) override {
             forcedW = w;
             forcedH = h;
@@ -912,5 +916,9 @@ namespace perlin {
         std::deque<CaptureSink> pendingSinks;
         std::vector<std::string> pendingShots;
         std::vector<Readback> readbacks;
+        struct CaptureBuffer { conduit::buffer_handle handle; uint64_t bytes; };
+        std::vector<CaptureBuffer> capturePool;
+        std::vector<uint8_t> captureSwizzle;
+        void ClearCapturePool();
     };
 }

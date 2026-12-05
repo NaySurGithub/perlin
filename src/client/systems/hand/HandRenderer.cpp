@@ -1,6 +1,8 @@
+#include "client/systems/model/ProjectileMotion.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
+#include "client/systems/entity/ClassicVisuals.hpp"
 #include "util/Env.hpp"
 
 #include "client/systems/sprites/ItemDisplay.hpp"
@@ -253,7 +255,7 @@ namespace perlin {
     bool HandRenderer::ModernItem(const std::string& full) {
         const std::string n = ShortName(full);
         return n == "shield" || n == "trident" || n == "crossbow" || n == "spyglass" || n == "goat_horn" ||
-               n == "brush" || ui::IsFood(full);
+               n == "brush";
     }
 
     void HandRenderer::Tick(const TickIn& in, const HandSettings& s) {
@@ -487,10 +489,10 @@ namespace perlin {
         return model.special ? itemdisplay::Pose(t, leftHand) : itemdisplay::ModelPose(display, t, leftHand);
     }
 
-    void HandRenderer::DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light, bool glint) {
-        DrawModel(model.quads, model.texture, m, light * model.tint, 0.1f, glint, 0.0f, &model);
+    void HandRenderer::DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light, bool glint, float whiteFlash) {
+        DrawModel(model.quads, model.texture, m, light * model.tint, 0.1f, glint, 0.0f, &model, whiteFlash);
         for (const Model& part : model.parts)
-            DrawModel(part.quads, part.texture, m, light * part.tint, 0.1f, glint, 0.0f, &part);
+            DrawModel(part.quads, part.texture, m, light * part.tint, 0.1f, glint, 0.0f, &part, whiteFlash);
     }
 
     const HandRenderer::Model& HandRenderer::ItemModel(const ui::HudItem& item, itemdisplay::Context context) {
@@ -852,7 +854,7 @@ namespace perlin {
 
     void HandRenderer::DrawModel(const std::vector<Quad>& quads, uint32_t texture, const glm::mat4& model,
                                  const glm::vec3& light, float alphaCutoff, bool glint, float redTint,
-                                 const Model* cacheable) {
+                                 const Model* cacheable, float whiteFlash) {
         if (!renderer || quads.empty())
             return;
         static const glm::vec3 l0 = glm::normalize(glm::vec3(0.2f, 1.0f, -0.7f));
@@ -966,7 +968,10 @@ namespace perlin {
         draw.alphaCutoff = alphaCutoff;
         draw.blend = 1;
         draw.depth = true;
-        if (redTint > 0.0f) {
+        if (whiteFlash > 0.0f) {
+            draw.overlay[0] = draw.overlay[1] = draw.overlay[2] = 1.0f;
+            draw.overlay[3] = whiteFlash;
+        } else if (redTint > 0.0f) {
             draw.overlay[0] = 1.0f;
             draw.overlay[1] = 0.0f;
             draw.overlay[2] = 0.0f;
@@ -1061,7 +1066,7 @@ namespace perlin {
     }
 
     void HandRenderer::DrawWorldBlock(const ui::HudItem& item, const glm::dvec3& feet, float scale,
-                                      const glm::vec3& light) {
+                                      const glm::vec3& light, float whiteFlash) {
         currentItem = item.name;
         if (!renderer || item.Empty())
             return;
@@ -1069,9 +1074,9 @@ namespace perlin {
         if (!model.valid)
             return;
         const glm::mat4 m = T(static_cast<float>(feet.x), static_cast<float>(feet.y), static_cast<float>(feet.z)) *
-                            T(0.0f, 0.5f, 0.0f) * S(scale) * T(-0.5f, -0.5f, -0.5f);
+                            T(0.0f, entity::motion::BlockCentreAboveFeet(scale), 0.0f) * S(scale) * T(-0.5f, -0.5f, -0.5f);
         worldPass = true;
-        DrawItemModel(model, m, light, false);
+        DrawItemModel(model, m, light, false, whiteFlash);
         worldPass = false;
     }
 
@@ -1274,8 +1279,15 @@ namespace perlin {
             m = m * kMirrorX;
         const bool isMain = (&item == &mainShown) != useOffhandAnim;
         const bool drawing = isMain && useHeld && item.name == "minecraft:bow";
+        const bool eating = isMain && eatTicks > 0 && ui::IsFood(item.name);
+        swing = drawing || eating ? 0.0f : std::clamp(swing, 0.0f, 1.0f);
+        if (eating) {
+            const auto pose = entity::classic::Eating(33.0f - static_cast<float>(eatTicks) - in.partial);
+            m = m * T(0.0f, pose.bob, 0.0f) * T(pose.ease * 0.6f, -pose.ease * 0.5f, 0.0f) *
+                Ry(pose.ease * 90.0f) * Rx(pose.ease * 10.0f) * Rz(pose.ease * 30.0f);
+        }
         const float sq = std::sqrt(swing);
-        if (!drawing)
+        if (!drawing && !eating)
             m = m * T(-std::sin(sq * kPi) * 0.4f, std::sin(sq * kPi * 2.0f) * 0.2f, -std::sin(swing * kPi) * 0.2f);
         m = m * T(0.7f * 0.8f, -0.65f * 0.8f - equip * 0.6f, -0.9f * 0.8f);
         m = m * Ry(45.0f);
@@ -1284,7 +1296,7 @@ namespace perlin {
         m = m * S(0.4f);
         ui::HudItem shown = item;
         if (drawing) {
-            const float used = static_cast<float>(usedTicks) - 1.0f + in.partial;
+            const float used = std::max(0.0f, static_cast<float>(usedTicks) - 1.0f + in.partial);
             m = m * Rz(-18.0f) * Ry(-12.0f) * Rx(-8.0f) * T(-0.9f, 0.2f, 0.0f);
             float pull = used / 20.0f;
             pull = std::min((pull * pull + pull * 2.0f) / 3.0f, 1.0f);

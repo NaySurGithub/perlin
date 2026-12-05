@@ -570,6 +570,17 @@ namespace perlin::worldview {
                 return false;
             };
             live->Entities().SetItemCollider(itemHit);
+            live->Entities().SetProjectileLiquid([itemLevel](double x, double y, double z) {
+                const int bx = static_cast<int>(std::floor(x)), by = static_cast<int>(std::floor(y)),
+                    bz = static_cast<int>(std::floor(z));
+                if (itemLevel->GetLiquid(bx, by, bz) != 0) return true;
+                bool loaded = false;
+                const auto id = itemLevel->GetBlock(bx, by, bz, loaded);
+                if (!loaded || !id) return false;
+                const auto name = BlockPalette::Instance().Name(id);
+                return name == "minecraft:water" || name == "minecraft:flowing_water" ||
+                    name == "minecraft:lava" || name == "minecraft:flowing_lava";
+            });
         }
         pw.light = ein.light;
         if (renderer && renderer->JavaPackDrawing())

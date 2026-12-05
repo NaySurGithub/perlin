@@ -101,6 +101,9 @@ namespace perlin::ui {
         bool hideHud = true;
         std::vector<double> keyMs[3];
         std::vector<double> markerMs;
+        struct Clip { int kind; double start, end; std::string label; };
+        std::vector<Clip> clips;
+        int inspectorTab = 0, mediaSelection = -1;
         int selTrack = -1, selIndex = -1;
         std::vector<EditorRow> rows;
         int sideScroll = 0;
@@ -115,7 +118,7 @@ namespace perlin::ui {
         int sideVisibleRows = 1;
     };
     inline Scrollbar EditorSideScrollbar(const EditorLayout& l, int total, int scroll) {
-        return MakeScrollbar(l.guiW - 6, l.sideTop + 8, l.sideVisibleRows * l.rowH, total * l.rowH,
+        return MakeScrollbar(l.guiW - 6, l.sideTop + 32, l.sideVisibleRows * l.rowH, total * l.rowH,
                              static_cast<float>(scroll), static_cast<float>(std::max(0, total - l.sideVisibleRows)), 8);
     }
     struct EditorHit {

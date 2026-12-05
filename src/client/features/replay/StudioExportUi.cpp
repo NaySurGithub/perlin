@@ -94,6 +94,7 @@ namespace perlin::replay {
 
     void Studio::ExportOpenMenu() {
         LoadExportConfig();
+        exportUi.cfg.hideGui = replayUi.hideHud;
         if (!exportUi.catQueried) {
             exportUi.catQueried = true;
             exportUi.cat = replay::ffmpeg::LibavCompiledIn()

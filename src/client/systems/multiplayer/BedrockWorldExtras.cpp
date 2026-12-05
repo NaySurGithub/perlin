@@ -1230,10 +1230,12 @@ namespace perlin {
                 blockEntities.SetLidOpen(p.position.x, p.position.y, p.position.z, p.data > 0);
         });
         On<MotionPredictionHintsPacket>([this](const MotionPredictionHintsPacket& p) {
-            if (runtimeId == 0 || p.entityRuntimeId != runtimeId)
+            if (runtimeId != 0 && p.entityRuntimeId == runtimeId) {
+                NoteKnockback(p.velocity.x, p.velocity.z);
                 return;
-
-            NoteKnockback(p.velocity.x, p.velocity.z);
+            }
+            if (p.entityRuntimeId != predictedVehicleRuntime.load())
+                entities.SetMotion(p.entityRuntimeId, {p.velocity.x, p.velocity.y, p.velocity.z}, p.onGround);
         });
     }
 

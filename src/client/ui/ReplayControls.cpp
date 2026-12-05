@@ -287,7 +287,7 @@ namespace perlin::ui {
         EditorLayout l;
         l.guiW = static_cast<float>(guiW);
         l.guiH = static_cast<float>(guiH);
-        l.dockH = 126;
+        l.dockH = std::min(181.0f, std::max(126.0f, l.guiH * 0.48f));
         l.dockY = std::max(l.menuH + 40.0f, l.guiH - l.dockH);
         l.dockH = l.guiH - l.dockY;
         l.sideW = std::clamp(l.guiW * 0.27f, 120.0f, 156.0f);
@@ -299,8 +299,9 @@ namespace perlin::ui {
         l.transportY = l.dockY + 3;
         l.rulerY = l.dockY + 27;
         l.tracksY = l.rulerY + l.rulerH + 1;
-        l.scrollY = l.tracksY + 4 * l.trackH + 3;
-        l.sideVisibleRows = std::max(1, static_cast<int>((l.sideBottom - l.sideTop - 18) / l.rowH));
+        l.trackH = std::clamp((l.dockH - 55.0f) / 7.0f, 10.0f, 18.0f);
+        l.scrollY = l.tracksY + 7 * l.trackH + 3;
+        l.sideVisibleRows = std::max(1, static_cast<int>((l.sideBottom - l.sideTop - 40) / l.rowH));
         return l;
     }
 
@@ -333,7 +334,7 @@ namespace perlin::ui {
                                         {"m_options", "Options"},
                                         {"m_camera", m.cameraLabel},
                                         {"m_hud", m.hideHud ? "HUD: Hidden" : "HUD: Shown"},
-                                        {"m_marker", "Add marker"}};
+                                        {"m_preview", "Preview [P]"}, {"m_marker", "Marker"}};
             float x = 3;
             for (const B& b : bar) {
                 const float w = static_cast<float>(std::max(24, text::DefaultTextWidth(b.label) + 12));
@@ -351,6 +352,11 @@ namespace perlin::ui {
         {
             float y = l.sideTop + 8;
             const float lx = l.sideX + 6, rw = l.sideW - 12;
+            const float tabW = (rw - 4) / 3;
+            const char* tabs[] = {"Keys", "Scene", "Media"};
+            for (int i = 0; i < 3; ++i)
+                button("inspector_" + N(i), lx + i * (tabW + 2), y - 2, tabW, tabs[i], m.inspectorTab == i);
+            y += 24;
             const int total = static_cast<int>(m.rows.size());
             for (int i = m.sideScroll; i < total && i < m.sideScroll + l.sideVisibleRows; i++, y += l.rowH) {
                 const EditorRow& r = m.rows[static_cast<size_t>(i)];
@@ -468,10 +474,10 @@ namespace perlin::ui {
                 }
             }
         }
-        static const char* const kTrackName[4] = {"Camera", "Speed", "Time of day", "Markers"};
+        static const char* const kTrackName[7] = {"Camera", "Speed", "Time of day", "Markers", "Images", "Video", "Audio"};
         static const char* const kTrackColor[4] = {"#ffd84d", "#4dc3ff", "#ff7a4d", "#7dff7d"};
         static const char* const kClipColor[3] = {"#5a4a1a", "#1a4a5a", "#5a2a1a"};
-        for (int tr = 0; tr < 4; tr++) {
+        for (int tr = 0; tr < 7; tr++) {
             const float y = l.tracksY + static_cast<float>(tr) * l.trackH;
             Rect(d, 0, y, l.guiW, l.trackH - 1, tr % 2 ? "#14161d" : "#191c25", 3);
             Text(d, 6, y + 5, l.labelW - 8, kTrackName[tr], "gray");
@@ -483,7 +489,7 @@ namespace perlin::ui {
             const float a = std::clamp(xAt(m.inMs >= 0 ? m.inMs : 0.0), l.tlX0, l.tlX1);
             const float b = std::clamp(xAt(m.outMs >= 0 ? m.outMs : m.durationMs), l.tlX0, l.tlX1);
             if (b > a)
-                Rect(d, a, l.rulerY, b - a, l.rulerH + 4 * l.trackH, "#3d5a7a40", 4);
+                Rect(d, a, l.rulerY, b - a, l.rulerH + 7 * l.trackH, "#3d5a7a40", 4);
         }
         for (int tr = 0; tr < 3; tr++) {
             const auto& keys = m.keyMs[tr];
@@ -515,10 +521,20 @@ namespace perlin::ui {
                 Rect(d, x - 1, y + 2, 3, 13, kTrackColor[3], 7);
             }
         }
+        for (size_t i = 0; i < m.clips.size(); ++i) {
+            const auto& c = m.clips[i];
+            const float y = l.tracksY + (4 + std::clamp(c.kind, 0, 2)) * l.trackH;
+            const float a = std::clamp(xAt(c.start), l.tlX0, l.tlX1), b = std::clamp(xAt(c.end), l.tlX0, l.tlX1);
+            if (b <= a) continue;
+            static const char* colors[] = {"#7652a8", "#326b9c", "#287c68"};
+            Rect(d, a, y + 1, b - a, l.trackH - 2, m.mediaSelection == static_cast<int>(i) ? "#b69cda" : colors[std::clamp(c.kind, 0, 2)], 6);
+            if (b - a > 20) Text(d, a + 3, y + 3, b - a - 6, c.label, "white");
+            hit("clip:" + N(static_cast<int>(i)), a, y, b - a, l.trackH - 1);
+        }
         {
             const float x = xAt(m.timeMs);
             if (visible(x)) {
-                Rect(d, x, l.rulerY, 1, l.rulerH + 4 * l.trackH, "#ffffff", 9);
+                Rect(d, x, l.rulerY, 1, l.rulerH + 7 * l.trackH, "#ffffff", 9);
                 Rect(d, x - 3, l.rulerY, 7, 5, "#ffffff", 9);
             }
         }

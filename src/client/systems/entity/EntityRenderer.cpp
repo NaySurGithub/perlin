@@ -1,7 +1,9 @@
+#include "client/systems/model/ProjectileMotion.hpp"
 #include "client/systems/entity/GeometryPolicy.hpp"
 #include <string_view>
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
+#include "client/systems/entity/ClassicVisuals.hpp"
 #include "client/systems/text/FontTexture.hpp"
 #include "client/systems/entity/EntityColor.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -605,14 +607,7 @@ namespace perlin::entity {
             v.hurtSerial = e.hurtSerial;
             v.swingSerial = e.swingSerial;
         }
-        const bool projectile = e.type == "minecraft:arrow" || e.type == "minecraft:thrown_trident" ||
-                                e.type == "minecraft:snowball" || e.type == "minecraft:egg" ||
-                                e.type == "minecraft:ender_pearl" || e.type == "minecraft:splash_potion" ||
-                                e.type == "minecraft:lingering_potion" || e.type == "minecraft:xp_bottle" ||
-                                e.type == "minecraft:fireball" || e.type == "minecraft:wither_skull" ||
-                                e.type == "minecraft:small_fireball" ||
-                                e.type == "minecraft:shulker_bullet" || e.type == "minecraft:llama_spit" ||
-                                e.type == "minecraft:dragon_fireball";
+        const bool projectile = motion::Profile(e.type).has_value();
 
         const bool buffered = !e.isSelf;
         const double follow = e.isSelf ? 1.0 : 1.0 - std::exp(-static_cast<double>(dt) / 0.06);
@@ -659,13 +654,13 @@ namespace perlin::entity {
         }
         if (projectile) {
 
-            glm::dvec3 flight = e.pos - e.prevPos;
+            glm::dvec3 flight = e.vel;
             double len = glm::length(flight);
             if (!(len > 0.01 && len < 16.0)) {
-                flight = e.vel;
+                flight = e.pos - e.prevPos;
                 len = glm::length(flight);
             }
-            if (len > 0.01 && len < 16.0) {
+            if (!e.arrowStopped && !e.projGrounded && !e.projBlocked && len > 0.01 && len < 64.0) {
                 v.flightYaw = static_cast<float>(std::atan2(-flight.x, flight.z) * 180.0 / 3.14159265358979);
                 v.flightPitch = static_cast<float>(-std::asin(std::clamp(flight.y / len, -1.0, 1.0)) * 180.0 /
                                                    3.14159265358979);
@@ -676,7 +671,7 @@ namespace perlin::entity {
                 v.pitch = v.flightPitch;
             }
 
-            v.headingPending = !v.flightKnown && in.time - v.born < 0.3;
+            v.headingPending = false; // never hide a newly spawned projectile
             v.headYaw = v.yaw;
             v.yawSpeed = 0.0f;
         }
@@ -1805,8 +1800,12 @@ namespace perlin::entity {
             model = glm::rotate(model, in.ownPose.z * kDeg, glm::vec3(0, 0, 1));
             model = glm::translate(model, glm::vec3(0.0f, -0.9f, 0.0f));
         }
-        if (e.type == "minecraft:arrow")
+        if (e.type == "minecraft:arrow") {
             model = glm::rotate(model, 180.0f * kDeg, glm::vec3(0, 1, 0));
+            if (ClassicAnimations() && e.arrowShakeTicks > 0)
+                model = glm::rotate(model, classic::ArrowShake(e.arrowShakeTicks - in.partialTick) * kDeg,
+                                    glm::vec3(1, 0, 0));
+        }
         if (e.type == "minecraft:thrown_trident") {
             model = glm::rotate(model, (90.0f + v.pitch) * kDeg, glm::vec3(1, 0, 0));
             model = glm::translate(model, glm::vec3(0.0f, -12.0f / 16.0f * scale, 0.0f));
@@ -2940,20 +2939,18 @@ namespace perlin::entity {
         glm::vec3 light(1.0f);
         if (in.light)
             light = in.light(centre);
-        float scale = 1.0f;
+        float scale = 1.0f, whiteFlash = 0.0f;
         if (e.type == "minecraft:tnt") {
-            const double ticks = (in.time - v.born) * 20.0;
-            const double left = 80.0 - ticks;
-            if (left < 10.0) {
-                const float grow = static_cast<float>(std::clamp(1.0 - left / 10.0, 0.0, 1.0));
-                scale = 1.0f + grow * grow * grow * grow * 0.3f;
-            }
-            if ((static_cast<int>(ticks) / 5) % 2 == 0)
+            const float left = std::max(0.0f, e.fuseTicks >= 0 ? static_cast<float>(e.fuseTicks) - in.partialTick
+                : 80.0f - static_cast<float>((in.time - v.born) * 20.0));
+            scale = classic::TntScale(left);
+            if (ClassicAnimations()) whiteFlash = classic::TntFlash(left);
+            else if (classic::TntFlash(left) > 0.0f)
                 light = glm::min(light * 1.8f + glm::vec3(0.35f), glm::vec3(2.0f));
         }
         SetPackLightAt(centre, in);
         itemRenderer->SetPackEntity(e.type.c_str());
-        itemRenderer->DrawWorldBlock(item, v.pos, scale, light);
+        itemRenderer->DrawWorldBlock(item, v.pos, scale, light, whiteFlash);
         itemRenderer->SetPackEntity(nullptr);
         itemRenderer->SetPackLight(-1, -1);
         drawn++;

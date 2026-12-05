@@ -169,6 +169,9 @@ namespace perlin::handlers {
             case MetadataDictionaryEntryKey::BoundingboxHeight:
                 boxHeight = static_cast<float>(n);
                 break;
+            case MetadataDictionaryEntryKey::FuseLength:
+                tracker.SetFuseLength(rid, static_cast<int>(std::clamp(n, 0.0, 72000.0)));
+                break;
             case MetadataDictionaryEntryKey::Variant:
                 variant = static_cast<int>(n);
                 break;

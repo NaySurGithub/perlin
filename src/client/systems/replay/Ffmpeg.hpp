@@ -45,6 +45,13 @@ namespace perlin::replay::ffmpeg {
     std::string FindExecutable();
     Catalog Query(const std::string& path);
 
+    struct MediaInput {
+        enum class Kind { Image, Video, Audio } kind = Kind::Image;
+        std::string path;
+        double start = 0, end = 0, offset = 0; // output seconds
+        float x = 0, y = 0, width = 0.3f, height = 0.3f, volume = 1;
+        bool hasAudio = false;
+    };
     struct Settings {
         std::string ffmpegPath;
         std::string container = "mp4";
@@ -64,8 +71,14 @@ namespace perlin::replay::ffmpeg {
         std::string extraArgs;
         std::string outputPath;
         std::string audioPath;
+        std::vector<MediaInput> media;
+        double duration = 0;
+        bool automaticHardware = false;
     };
 
+    // A listed hardware encoder is not necessarily usable on this device. Probe
+    // an actual encode before opening the long-running raw-frame pipe.
+    std::string ProbeHardwareEncoder(const Settings& s, const Catalog& cat);
     bool BuildArgs(const Settings& s, const Catalog& cat, std::vector<std::string>& argv, std::string& error);
     std::vector<std::string> SplitArgs(const std::string& line);
 

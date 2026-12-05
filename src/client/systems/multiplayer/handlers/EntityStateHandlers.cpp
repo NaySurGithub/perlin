@@ -120,6 +120,8 @@ namespace perlin {
         });
 
         On<EntityEventPacket>([this](const EntityEventPacket& p) {
+            if (p.eventId == EntityEventPacketEventId::ArrowShake)
+                entities.ArrowShake(p.runtimeEntityId);
             if (p.eventId == EntityEventPacketEventId::HurtAnimation &&
                 !(runtimeId != 0 && p.runtimeEntityId == runtimeId))
                 entities.Hurt(p.runtimeEntityId);

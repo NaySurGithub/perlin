@@ -159,9 +159,12 @@ namespace perlin::entity {
         bool itemPending = false;
         glm::dvec3 itemTarget{0.0};
         int8_t projectile = -1;
-        bool projPending = false, projHaveServer = false;
-        glm::dvec3 projTarget{0.0}, projLastServer{0.0};
-        int projTicksSince = 0;
+        bool projHaveServer = false, projBlocked = false;
+        glm::dvec3 projCorrection{0.0}, projLastServer{0.0};
+        int projTicksSince = 0, projMotionAge = 0;
+        bool projMotionFresh = false, arrowStopped = false, projGrounded = false;
+        bool projInLiquid = false;
+        int arrowShakeTicks = 0, fuseTicks = -1;
         bool sleeping = false, sleepExt = false, sleepPlayer = false;
         bool simulated = false;
         // Falling blocks and primed TNT fly on the client from their motion between the server's
@@ -269,11 +272,14 @@ namespace perlin::entity {
         bool RemoveLocalActor(uint64_t rid);
         void Pickup(uint64_t rid, uint64_t collector);
         void SetViewer(uint64_t rid, glm::dvec3 feet);
-        void SetMotion(uint64_t rid, glm::dvec3 velocity);
+        void SetMotion(uint64_t rid, glm::dvec3 velocity, std::optional<bool> onGround = {});
+        void SetFuseLength(uint64_t rid, int ticks);
+        void ArrowShake(uint64_t rid);
         void SetSleeping(uint64_t rid, bool sleeping, bool playerFlag = false);
 
         using ItemCollider = std::function<bool(double, double, double, double, double, double)>;
         void SetItemCollider(ItemCollider hit);
+        void SetProjectileLiquid(std::function<bool(double, double, double)> liquid);
 
         enum class MoveKind { Place, Lerp, Teleport };
         void Move(uint64_t rid, glm::dvec3 pos, float pitch, float yaw, float headYaw, bool onGround,
@@ -337,10 +343,12 @@ namespace perlin::entity {
         void StepPickupsLocked(std::vector<uint64_t>* finished) const;
         void StepItemLocked(Entity& e);
         void StepBallisticLocked(Entity& e);
+        void StepProjectileLocked(Entity& e);
         void MarkDyingLocked(Entity& e);
         void ReviveLocked(Entity& e);
         void StepCorpsesLocked() const;
         ItemCollider itemCollider;
+        std::function<bool(double, double, double)> projectileLiquid;
         mutable std::mutex mutex;
         mutable std::unordered_map<uint64_t, Entity> entities;
         mutable std::unordered_map<int64_t, uint64_t> byUnique;

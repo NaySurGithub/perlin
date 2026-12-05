@@ -1421,6 +1421,22 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(timeline_selftest PRIVATE cxx_std_23)
     add_test(NAME timeline_selftest COMMAND timeline_selftest)
 
+    add_executable(replay_media_selftest tests/replay_media_selftest.cpp
+        src/client/systems/replay/Timeline.cpp src/util/JsonValue.cpp)
+    target_include_directories(replay_media_selftest PRIVATE src)
+    target_compile_features(replay_media_selftest PRIVATE cxx_std_23)
+    add_test(NAME replay_media_selftest COMMAND replay_media_selftest)
+
+    add_executable(classic_visuals_selftest tests/classic_visuals_selftest.cpp)
+    target_include_directories(classic_visuals_selftest PRIVATE src)
+    target_compile_features(classic_visuals_selftest PRIVATE cxx_std_23)
+    add_test(NAME classic_visuals_selftest COMMAND classic_visuals_selftest)
+    add_executable(projectile_motion_selftest tests/projectile_motion_selftest.cpp)
+    target_include_directories(projectile_motion_selftest PRIVATE src)
+    target_compile_features(projectile_motion_selftest PRIVATE cxx_std_23)
+    add_test(NAME projectile_motion_selftest COMMAND projectile_motion_selftest)
+
+
     add_executable(level_undo_selftest
         tests/level_undo_selftest.cpp
         src/world/level/Level.cpp)

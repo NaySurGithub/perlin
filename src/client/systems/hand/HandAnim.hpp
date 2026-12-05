@@ -7,7 +7,7 @@ namespace perlin::hand {
 
     inline int SwingTicks(int itemTicks, int fastAmplifier, int slowAmplifier) {
         if (fastAmplifier >= 0)
-            return itemTicks - (fastAmplifier + 1);
+            return std::max(1, itemTicks - (fastAmplifier + 1));
         if (slowAmplifier >= 0)
             return itemTicks + 2 * slowAmplifier + 2;
         return itemTicks;
@@ -27,7 +27,7 @@ namespace perlin::hand {
         }
 
         void Tick(int ticks) {
-            duration = ticks;
+            duration = std::max(1, ticks);
             oAnim = anim;
             if (swinging && ++time >= duration) {
                 swinging = false;

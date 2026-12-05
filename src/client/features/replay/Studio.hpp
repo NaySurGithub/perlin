@@ -81,6 +81,8 @@ namespace perlin::replay {
         void ToggleRecording(bool start);
         void FinishRecording(const char* why);
         void StartPlayback(const std::string& path);
+        bool ImportMedia(const std::string& path);
+        const SceneSettings& Scene() const { return timeline.scene; }
         void Pump(float dt);
         bool UpdateScreen(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
 
@@ -149,6 +151,7 @@ namespace perlin::replay {
         void EditorDrag(const EditorFrame& f);
         void LoadTimeline();
         void SaveTimeline();
+        std::string MediaPath(const MediaClip& clip) const;
 
     struct ExportRequest {
         replay::ExportConfig cfg;
@@ -219,7 +222,8 @@ namespace perlin::replay {
             bool open = false, leftDown = false;
             replay::TimelineViewport view;
             replay::KeySelection sel;
-            int sideScroll = 0;
+            int sideScroll = 0, mediaSelection = -1, inspectorTab = 0;
+            bool cleanPreview = false;
             ui::ScrollbarDrag sideDrag;
             int drag = 0, dragTrack = -1;
             double dragOffset = 0;
@@ -246,7 +250,7 @@ namespace perlin::replay {
             bool downloadHandled = false;
         } exportUi;
         struct ExportJob {
-            bool offscreen = false;
+            bool offscreen = false, targetInitialized = false;
             bool active = false, screenshot = false, useFfmpeg = true, imageSeq = false, finishing = false,
                  advanceNow = false;
             replay::ExportConfig cfg;
@@ -284,7 +288,9 @@ namespace perlin::replay {
             bool hasOverlay = false;
             TimePoint lastTitle, lastProgress;
             long long lastWritten = 0;
-            bool savedHideHud = true, savedPaused = false, savedMenu = false;
+            bool savedHideHud = true, savedPaused = false, savedMenu = false, savedEditor = false;
+            std::shared_ptr<int> captureEpoch;
+            std::vector<std::vector<uint8_t>> recycled;
             double savedSpeed = 1, savedTimeMs = 0;
             replay::CameraMode savedMode = replay::CameraMode::Free;
             ~ExportJob() {

@@ -256,6 +256,41 @@ int main() {
         t.TickInterpolation();
         CHECK(Get(t, 9).pos.y - before < 0.4);
     }
+    // Real tracker regressions: sparse motion updates, ground anchor, and impacts.
+    {
+        EntityTracker t;
+        t.SetItemCollider([](double x0, double y0, double, double x1, double, double) {
+            return y0 < 0 || (x0 < 5.125 && x1 > 5.0);
+        });
+        t.AddEntity(10, 10, "minecraft:arrow", {0,3,0}, 0, 0, 0, 0, 1, 0, 0, 0);
+        t.SetMotion(10, {0.7,0.2,0});
+        for(int i=0;i<6;++i) t.TickInterpolation();
+        CHECK(Get(t,10).pos.x > 4.0);
+        double before = Get(t,10).pos.x;
+        float yaw=50;
+        t.MoveDelta(10,nullptr,nullptr,nullptr,nullptr,&yaw,nullptr,false);
+        t.TickInterpolation();
+        CHECK(Get(t,10).pos.x > before);
+        for(int i=0;i<6;++i) t.TickInterpolation();
+        CHECK(Get(t,10).pos.x < 5.0 && Get(t,10).pos.x > 4.99);
+        t.ArrowShake(10);
+        const auto impacted=Get(t,10).pos;
+        t.TickInterpolation(); CHECK(Near(Get(t,10).pos.x,impacted.x));
+        t.SetMotion(10, {-1,0.1,0},false); t.TickInterpolation();
+        CHECK(Get(t,10).pos.x < impacted.x-.9);
+    }
+    {
+        EntityTracker t;
+        t.SetItemCollider([](double,double y0,double,double,double,double){return y0 < 0.5;});
+        t.AddEntity(11,11,"minecraft:tnt",{0,0.4,0},0,0,0,0,1,0,0,0);
+        t.SetMotion(11,{0,-0.2,0});
+        t.SetFuseLength(11,12);
+        for(int i=0;i<10;++i) {
+            t.TickInterpolation();
+            CHECK(Get(t,11).pos.y >= 0.5 && Get(t,11).pos.y < 0.5001);
+        }
+        CHECK(Get(t,11).fuseTicks == 2);
+    }
     std::printf("ActorLerp: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

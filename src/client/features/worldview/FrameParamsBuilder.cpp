@@ -28,6 +28,10 @@ namespace perlin::worldview {
         rain = glm::mix(previousRainLevel, rainLevel, partial);
         thunder = glm::mix(previousThunderLevel, thunderLevel, partial) * rain;
         modHost.ModClientWeather(rain, thunder);
+        if (replayCtl.Playing() && replayStudio.Scene().weather != 0) {
+            rain = replayStudio.Scene().weather >= 2 ? 1.0f : 0.0f;
+            thunder = replayStudio.Scene().weather == 3 ? 1.0f : 0.0f;
+        }
 
         EnvironmentInput envIn;
         envIn.ticks = worldTicks;
@@ -175,6 +179,20 @@ namespace perlin::worldview {
         }
 
         modHost.ApplyModFog(fog);
+        if (replayCtl.Playing()) {
+            const auto& scene = replayStudio.Scene();
+            if (scene.fog == 1) {
+                fog.environmentalStart = fog.environmentalEnd = 100000.0f;
+            } else if (scene.fog == 2) {
+                fog.environmentalStart = scene.fogDistance * 0.2f;
+                fog.environmentalEnd = scene.fogDistance;
+                fog.skyEnd = std::min(fog.skyEnd, scene.fogDistance);
+            }
+            static const glm::vec3 colors[] = {{0,0,0}, {0.77f,0.84f,0.95f}, {0.96f,0.66f,0.39f},
+                {0.32f,0.52f,0.68f}, {0.30f,0.40f,0.32f}, {0.50f,0.35f,0.60f}};
+            if (scene.fogColor > 0 && scene.fogColor < 6)
+                fog.color = glm::vec4(colors[scene.fogColor], fog.color.w);
+        }
         if (preview) {
             if (once++ == 20)
                 Log("preview", "fog env {}..{} rd {}..{} sky {} rdchunks {} ticks {} sun {}",
@@ -328,7 +346,7 @@ namespace perlin::worldview {
     void FrameParamsBuilder::FillUpscaleParams(FrameContext& f) {
         auto& dt = f.dt;
         auto& params = f.params;
-        if (options.upscaler != "off") {
+        if (!replayStudio.Exporting() && options.upscaler != "off") {
             float scale = static_cast<float>(options.upscaleCustom) / 100.0f;
             if (options.upscaleTargetFps > 0) {
         if (lastChange == std::chrono::steady_clock::time_point{})

@@ -79,7 +79,7 @@ namespace perlin {
         void BeginWorldItems();
         void DrawWorldItem(const ui::HudItem& item, const glm::dvec3& feet, float age, uint64_t seed,
                            const glm::vec3& light, float size = 1.0f);
-        void DrawWorldBlock(const ui::HudItem& item, const glm::dvec3& feet, float scale, const glm::vec3& light);
+        void DrawWorldBlock(const ui::HudItem& item, const glm::dvec3& feet, float scale, const glm::vec3& light, float whiteFlash = 0.0f);
 
         // Third person, at the arm's hand (after ModelPart.translateAndRotate); `raised` selects the in-use
         // model, i.e. shield_blocking.
@@ -138,7 +138,7 @@ namespace perlin {
                               const glm::vec3& light);
         void DrawModel(const std::vector<Quad>& quads, uint32_t texture, const glm::mat4& model,
                        const glm::vec3& light, float alphaCutoff, bool glint = false, float redTint = 0.0f,
-                       const Model* cacheable = nullptr);
+                       const Model* cacheable = nullptr, float whiteFlash = 0.0f);
         struct CachedMesh {
             uint32_t mesh = 0;
             uint64_t used = 0;
@@ -155,7 +155,7 @@ namespace perlin {
                                itemdisplay::Context context = itemdisplay::Context::Hand);
         bool BuildSpecialModel(const ui::HudItem& item, const itemdisplay::Entry& display, ui::UiAssets& assets,
                                Model& out);
-        void DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light, bool glint);
+        void DrawItemModel(const Model& model, const glm::mat4& m, const glm::vec3& light, bool glint, float whiteFlash = 0.0f);
         // The display pose of `model` for transform `t` (ItemTransform.apply, then the local transformation
         // for models that do not carry it already).
         static glm::mat4 DisplayPose(const Model& model, const itemdisplay::Entry& display,

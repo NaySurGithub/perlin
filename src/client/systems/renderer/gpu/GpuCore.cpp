@@ -930,8 +930,46 @@ namespace perlin::gpu {
     }
 
     void Gpu::PresentImage() {
-        if (swapchain)
+        if (swapchain && !offscreen)
             swapchain->present();
+    }
+
+    bool Gpu::SetExportTarget(bool enabled, uint32_t w, uint32_t h) {
+        if (!device || frameOpen)
+            return false;
+        if (settings.offscreen)
+            return static_cast<bool>(offscreen);
+        if (!enabled) {
+            if (offscreen) {
+                device->wait_idle();
+                DestroyTexture(offscreen);
+                offscreen = {};
+                RefreshSurfaceExtent();
+                surfaceResize.RequireRecreate();
+            }
+            return false;
+        }
+        if (offscreen)
+            return true;
+        if (!w || !h)
+            return false;
+        // Keep the native swapchain untouched; the export can use arbitrary
+        // output sizes without a compositor, refresh-rate or window-size limit.
+        texture_desc td;
+        td.format = format::rgba8_unorm;
+        td.width = w;
+        td.height = h;
+        td.usage = texture_usage::color_target | texture_usage::copy_src | texture_usage::sampled;
+        td.name = "replay export target";
+        const auto next = device->create_texture(td);
+        if (!next)
+            return false;
+        device->wait_idle();
+        offscreen = next;
+        targetFormat = td.format;
+        targetWidth = w;
+        targetHeight = h;
+        return true;
     }
 
     bool Gpu::PrepareSurface(uint32_t w, uint32_t h, bool drawable, bool nativeChanged) {

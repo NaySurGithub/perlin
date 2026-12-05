@@ -465,6 +465,7 @@ namespace perlin {
             std::error_code e;
             const fsys::path src(dropped);
             const std::string ext = str::Lower(src.extension().string());
+            if (replayStudio.ImportMedia(dropped)) continue;
             const bool onShaders = pause.IsOpen() && pause.view == 1 && pause.optionsUi.page == 8;
             const bool onWardrobe = pause.IsOpen() && pause.view == 5 && ext == ".png";
             const bool onMods = pause.IsOpen() && pause.view == 4;
@@ -738,7 +739,11 @@ namespace perlin {
         if (width > 0 && height > 0)
             camera.aspect = static_cast<float>(width) / static_cast<float>(height);
 
+        const double replayBefore = replayCtl.Playing() ? replayCtl.TimeMs() : 0.0;
+        const bool replaySeeking = replayCtl.Playing() && replayCtl.SeekPending();
         replayStudio.Pump(dt);
+        if (!replayCtl.Playing() || replaySeeking || replayCtl.TimeMs() < replayBefore)
+            loop->replayActorClock = 0.0;
 
         if (connectsInFlight.load() == 0)
             std::erase_if(retiredSessions,
@@ -785,7 +790,10 @@ namespace perlin {
                           [&] { interaction.TickCreativeBreaking(*live); });
         } else {
             double& clock = loop->replayActorClock;
-            clock += std::min(static_cast<double>(dt), 0.1) * std::max(0.0, replayCtl.Speed());
+            // Paused previews and export settling frames must not move actors or
+            // burn TNT fuses. Advance by actual recorded time, including speed keys.
+            if (!replaySeeking && replayCtl.TimeMs() >= replayBefore)
+                clock += std::min((replayCtl.TimeMs() - replayBefore) / 1000.0, 0.5);
             for (int i = 0; clock >= physics::kTickSeconds && i < 10; ++i) {
                 clock -= physics::kTickSeconds;
                 live->Entities().TickInterpolation();

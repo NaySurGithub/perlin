@@ -453,6 +453,7 @@ namespace perlin {
         gpu.Dev().wait_idle();
         SavePipelineCache();
         FinishReadbacks();
+        ClearCapturePool();
         {
             std::unique_lock jpackLock(jpackMutex);
             jpack.reset();
@@ -2077,7 +2078,14 @@ namespace perlin {
         bd.usage = conduit::buffer_usage::copy_dst;
         bd.memory = conduit::memory_class::readback;
         bd.name = "capture";
-        const conduit::buffer_handle buffer = gpu.Dev().create_buffer(bd);
+        conduit::buffer_handle buffer{};
+        const auto reusable = std::ranges::find_if(capturePool, [&](const CaptureBuffer& b) { return b.bytes == bd.size; });
+        if (reusable != capturePool.end()) {
+            buffer = reusable->handle;
+            capturePool.erase(reusable);
+        } else {
+            buffer = gpu.Dev().create_buffer(bd);
+        }
         if (!buffer)
             return;
         gpu.Transition(list, target.color, conduit::state::copy_src);
@@ -2109,9 +2117,9 @@ namespace perlin {
             gpu.Dev().invalidate(r.buffer, 0, static_cast<uint64_t>(r.pitch) * r.h);
             const uint8_t* data = gpu.Dev().map(r.buffer);
             if (data) {
-                std::vector<uint8_t> swapped;
                 const uint8_t* bgra = data;
                 if (!r.bgra) {
+                    auto& swapped = captureSwizzle;
                     swapped.assign(data, data + static_cast<size_t>(r.pitch) * r.h);
                     for (uint32_t y = 0; y < r.h; y++)
                         for (uint32_t x = 0; x < r.w; x++)
@@ -2125,9 +2133,31 @@ namespace perlin {
                     SaveBmp(path, r.w, r.h, r.pitch, bgra);
             }
             gpu.ForgetBuffer(r.buffer);
-            gpu.Dev().destroy(r.buffer);
+            const uint64_t bytes = static_cast<uint64_t>(r.pitch) * r.h;
+            uint64_t pooled = 0;
+            for (const auto& b : capturePool) pooled += b.bytes;
+            if (capturePool.size() < gpu.Frames() + 1 && pooled + bytes <= (128ull << 20))
+                capturePool.push_back({r.buffer, bytes});
+            else
+                gpu.Dev().destroy(r.buffer);
             readbacks.erase(readbacks.begin() + static_cast<std::ptrdiff_t>(i));
         }
+    }
+
+    void RenderContext_rhi::ClearCapturePool() {
+        for (auto& b : capturePool) {
+            gpu.ForgetBuffer(b.handle);
+            gpu.Dev().destroy(b.handle);
+        }
+        capturePool.clear();
+        std::vector<uint8_t>().swap(captureSwizzle);
+        // Device is idle at these call sites; any remaining readbacks belong
+        // to the retired device, not the replacement device.
+        for (auto& r : readbacks) {
+            gpu.ForgetBuffer(r.buffer);
+            gpu.Dev().destroy(r.buffer);
+        }
+        readbacks.clear();
     }
 
     void RenderContext_rhi::SaveBmp(const std::string& path, uint32_t w, uint32_t h, uint32_t pitch,
@@ -2278,6 +2308,7 @@ namespace perlin {
         }
         gpu.Dev().wait_idle();
         FinishReadbacks();
+        ClearCapturePool();
         ReleaseFrameMeshes();
 
         const bool hadPack = jpack != nullptr;

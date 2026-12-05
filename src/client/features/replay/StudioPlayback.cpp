@@ -135,6 +135,12 @@ namespace perlin::replay {
         kfUi = KeyframeUi{};
         editorUi = EditorUi{};
         LoadTimeline();
+        editorUi.open = true;
+        editorUi.openedAt = Clock::now();
+        replayUi.menuOpen = false;
+        replayCtl.Seek(0);
+        replayCtl.SetPaused(true);
+        if (!timeline.camera.empty()) replayCtl.cameraMode = replay::CameraMode::Keyframes;
     }
 
     void Studio::ExitPlayback(ui::Hud& hud) {

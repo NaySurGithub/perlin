@@ -38,8 +38,10 @@ namespace perlin::entity::java {
         void ClassicPlayerTick(double dx, double dz, float facing, bool swinging) {
             previous = current;
             float target = current;
-            if (dx * dx + dz * dz > 0.0025000002)
-                target = static_cast<float>(std::atan2(dz, dx) * 180.0 / 3.1415927 - 90.0);
+            if (dx * dx + dz * dz > 0.0025000002) {
+                const float direction = static_cast<float>(std::atan2(dz, dx) * 180.0 / 3.1415927 - 90.0);
+                target = std::abs(math::WrapDegrees(facing - direction)) > 95.0f ? direction - 180.0f : direction;
+            }
             if (swinging)
                 target = facing;
             current += math::WrapDegrees(target - current) * 0.3f;

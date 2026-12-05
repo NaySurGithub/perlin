@@ -201,6 +201,7 @@ namespace perlin::gpu {
 
         bool AcquireImage(conduit::swapchain::image& out);
         void PresentImage();
+        bool SetExportTarget(bool enabled, uint32_t width, uint32_t height);
 
         bool PrepareSurface(uint32_t width, uint32_t height, bool drawable, bool nativeChanged);
         bool SurfaceReadyFor(uint32_t w, uint32_t h) const { return surfaceResize.ReadyFor({w, h}); }

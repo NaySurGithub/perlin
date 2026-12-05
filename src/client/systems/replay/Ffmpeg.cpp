@@ -1,4 +1,5 @@
 #include "client/systems/replay/Ffmpeg.hpp"
+#include "client/systems/replay/MediaFilters.hpp"
 
 #include <algorithm>
 #include <filesystem>
@@ -266,6 +267,10 @@ namespace perlin::replay::ffmpeg {
                 a.insert(a.end(), {"-preset", s.preset.empty() ? "p5" : s.preset});
                 if (enc.starts_with("hevc"))
                     a.insert(a.end(), {"-tag:v", "hvc1"});
+            } else if (enc.contains("videotoolbox")) {
+                a.insert(a.end(), {"-allow_sw", "0"});
+                if (br) a.insert(a.end(), {"-b:v", b});
+                else a.insert(a.end(), {"-q:v", std::to_string(std::clamp(100 - crf * 2, 1, 100))});
             } else if (enc.contains("qsv")) {
                 if (br)
                     a.insert(a.end(), {"-b:v", b});
@@ -325,6 +330,7 @@ namespace perlin::replay::ffmpeg {
         }
 
         std::string DefaultPixFmt(const std::string& enc, bool alpha) {
+            if (enc.contains("qsv") || enc.contains("amf") || enc.contains("videotoolbox")) return "nv12";
             if (enc == "libx264" || enc == "libx265" || enc.contains("nvenc") || enc.contains("qsv") ||
                 enc.contains("amf") || enc == "libsvtav1" || enc == "libaom-av1" || enc == "librav1e" ||
                 enc == "mpeg4" || enc == "mpeg2video" || enc == "libopenh264" || enc.contains("_mf") ||
@@ -480,6 +486,30 @@ namespace perlin::replay::ffmpeg {
         return true;
     }
 
+    std::string ProbeHardwareEncoder(const Settings& s, const Catalog& cat) {
+        if (!s.automaticHardware || !s.encoderOverride.empty() || !s.preset.empty() ||
+            !s.pixelFormat.empty() || !s.extraArgs.empty() || s.transparent || cat.builtin || cat.path.empty()) return {};
+        const std::string prefix = s.codec == "h264" ? "h264" : s.codec == "h265" ? "hevc" : s.codec == "av1" ? "av1" : "";
+        if (prefix.empty()) return {};
+        const auto* cont = FindContainer(s.container);
+        if (!cont || cont->imageSequence || std::ranges::find(cont->codecs, s.codec) == cont->codecs.end()) return {};
+        for (const char* suffix : {"_nvenc", "_qsv", "_amf", "_videotoolbox"}) {
+            const std::string encoder = prefix + suffix;
+            if (!cat.HasEncoder(encoder)) continue;
+            // Probe the requested dimensions and encoder options; ffmpeg can list encoders
+            // for absent devices, drivers, unsupported resolutions and disabled sessions.
+            std::vector<std::string> args = {cat.path, "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                "color=size=" + std::to_string(s.width) + "x" + std::to_string(s.height) + ":rate=" + Num(s.fps),
+                "-frames:v", "2", "-pix_fmt", DefaultPixFmt(encoder, false), "-c:v", encoder};
+            QualityArgs(s, encoder, args);
+            args.insert(args.end(), {"-f", "null", "-"});
+            int result = -1;
+            RunCapture(args, &result);
+            if (result == 0) return encoder;
+        }
+        return {};
+    }
+
     bool BuildArgs(const Settings& s, const Catalog& cat, std::vector<std::string>& argv,
                    std::string& error) {
         argv.clear();
@@ -519,10 +549,19 @@ namespace perlin::replay::ffmpeg {
         if (!s.audioPath.empty()) {
             argv.insert(argv.end(), {"-i", s.audioPath});
         }
+        if (!s.media.empty()) {
+            if (cont->imageSequence || s.container == "builtin" || s.container == "gif" || s.container == "webp" || s.container == "apng" || s.duration <= 0) {
+                error = "media tracks require a regular video format and duration";
+                return false;
+            }
+            for (const auto& clip : s.media) argv.insert(argv.end(), {"-i", clip.path});
+        }
         std::vector<std::string> vf;
         if ((s.inputWidth > 0 && s.inputWidth != s.width) || (s.inputHeight > 0 && s.inputHeight != s.height))
             vf.push_back("scale=" + std::to_string(s.width) + ":" + std::to_string(s.height) + ":flags=area");
         vf.push_back("setsar=1");
+        std::string baseFilters;
+        for (const auto& v : vf) baseFilters += (baseFilters.empty() ? "" : ",") + v;
 
         if (cont->imageSequence) {
             if (s.container == "png")
@@ -616,8 +655,14 @@ namespace perlin::replay::ffmpeg {
                 vfs += (vf[i].starts_with("split") ? "," : ",");
             vfs += vf[i];
         }
-        argv.insert(argv.end(), {"-vf", vfs});
-        if (!s.audioPath.empty())
+        if (!s.media.empty()) {
+            bool audio = false;
+            const std::string graph = MediaGraph(s, baseFilters, vf.back(), audio);
+            argv.insert(argv.end(), {"-filter_complex_threads", "2", "-filter_complex", graph, "-map", "[vout]"});
+            if (audio) argv.insert(argv.end(), {"-map", "[aout]", "-c:a", cont->id == "webm" || cont->id == "ogv" ? "libopus" : "aac"});
+            argv.insert(argv.end(), {"-t", FilterNumber(s.duration)});
+        } else argv.insert(argv.end(), {"-vf", vfs});
+        if (s.media.empty() && !s.audioPath.empty())
             argv.insert(argv.end(), {"-map", "0:v:0", "-map", "1:a:0", "-c:a",
                                      cont->id == "webm" ? "libopus" : "aac", "-shortest"});
         if (cont->id == "mp4" || cont->id == "mov")
@@ -636,6 +681,10 @@ namespace perlin::replay::ffmpeg {
     Encoder::~Encoder() = default;
 
     bool Encoder::Start(const Settings& s, const Catalog& cat, std::string& error) {
+        if (!s.media.empty() && (cat.builtin || s.container == "builtin")) {
+            error = "Media layers require external FFmpeg";
+            return false;
+        }
         if (cat.builtin && s.container != "builtin") {
             inW = s.inputWidth > 0 ? s.inputWidth : s.width;
             inH = s.inputHeight > 0 ? s.inputHeight : s.height;
