@@ -119,6 +119,8 @@ namespace perlin::ui {
              "Adjust the speed of the camera when looking around.", 0},
             {"Invert Mouse", "options.invertMouse", "options.invertYAxis.Mouse.description",
              "Reverses up and down when looking around.", 0},
+            {"Scroll Wheel Hotbar", "perlin.options.mouseWheelHotbar", "perlin.options.mouseWheelHotbar.description",
+             "Use the mouse wheel to select hotbar slots. Off keeps menu scrolling and other controls unchanged.", 0},
             {"Sprint", "key.sprint", "",
              "Hold: sprint while the key is held. Toggle: press once to keep sprinting.", 0},
             {"Sneak", "key.sneak", "options.sneakOption.description",

@@ -165,6 +165,7 @@ namespace perlin {
             float paperDollScale = 1.0f;
             float glintSpeed = 1.0f, glintStrength = 1.0f;
             int transportPolicyVersion = 0;
+            bool mouseWheelHotbar = true;
         };
     }
 
@@ -311,6 +312,7 @@ namespace perlin {
         o.shaderPack = stored.shaderPack;
         o.mouseSensitivity = std::clamp(stored.mouseSensitivity, 0.01f, 2.0f);
         o.invertMouse = stored.invertMouse;
+        o.mouseWheelHotbar = stored.mouseWheelHotbar;
         o.server = stored.server;
         o.playerName = stored.playerName;
         o.skin = stored.skin;
@@ -601,6 +603,7 @@ namespace perlin {
         stored.glintSpeed = glintSpeed;
         stored.glintStrength = glintStrength;
         stored.transportPolicyVersion = 2;
+        stored.mouseWheelHotbar = mouseWheelHotbar;
 
         std::string out;
         if (glz::write<glz::opts{.prettify = true}>(stored, out))

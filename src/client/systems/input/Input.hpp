@@ -58,8 +58,16 @@ namespace perlin {
         float PadDeadzone() const { return padDeadzone; }
         bool PadConnected() const { return padConnected; }
         void SetPadConnected(bool on) { padConnected = on; }
-        void OnMouseWheel(float dy) { AtomicAdd(wheel, dy); }
-        float TakeWheel() { return wheel.exchange(0.0f, std::memory_order_relaxed); }
+        void OnMouseWheel(float dy, bool physical = true) { AtomicAdd(physical ? mouseWheel : otherWheel, dy); }
+        struct WheelDelta {
+            float mouse = 0.0f, other = 0.0f;
+            constexpr float Total() const { return mouse + other; }
+        };
+        WheelDelta TakeWheelSources() {
+            return {mouseWheel.exchange(0.0f, std::memory_order_relaxed),
+                    otherWheel.exchange(0.0f, std::memory_order_relaxed)};
+        }
+        float TakeWheel() { return TakeWheelSources().Total(); }
         void SetCaptured(bool c) { captured = c; }
         bool Captured() const { return captured; }
         bool pauseOnLostFocus = true;
@@ -121,7 +129,7 @@ namespace perlin {
         std::atomic<float> padDeadzone{0.15f};
         std::atomic<float> mouseX{0}, mouseY{0};
         std::atomic<float> lookX{0}, lookY{0};
-        std::atomic<float> wheel{0};
+        std::atomic<float> mouseWheel{0}, otherWheel{0};
         std::atomic<bool> captured{false};
         std::atomic<bool> freeCursor{false};
         std::atomic<bool> centerRequested{false};

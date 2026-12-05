@@ -796,8 +796,12 @@ namespace perlin {
             if (effect.id == 15)
                 blind = true;
 
-        if (itemSlow)
+        if (itemSlow) {
             sprintTapTicks = 0;
+            // Starting use must end an existing sprint as well as prevent
+            // a new one. Retain the toggle latch so sprint can resume on release.
+            sprinting = false;
+        }
         if (sprintTapTicks > 0)
             --sprintTapTicks;
 

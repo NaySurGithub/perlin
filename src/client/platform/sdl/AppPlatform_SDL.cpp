@@ -914,7 +914,10 @@ bool AppPlatform_SDL::Initialize() {
 }
 
 void AppPlatform_SDL::SetFullscreen(bool fullscreen) {
-#if defined(PERLIN_MOBILE) || defined(PERLIN_UWP)
+#if defined(PERLIN_UWP)
+    uwpFullscreenRequest.store(fullscreen ? 1 : 0, std::memory_order_release);
+    if (SDL_IsMainThread()) SyncUwpFullscreen();
+#elif defined(PERLIN_MOBILE)
     (void)fullscreen;
 #else
     if (!window || args.hidden || touchMode)
@@ -925,7 +928,7 @@ void AppPlatform_SDL::SetFullscreen(bool fullscreen) {
 
 bool AppPlatform_SDL::IsFullscreen() const {
 #ifdef PERLIN_UWP
-    return window != nullptr;
+    return uwpFullscreen.load(std::memory_order_acquire);
 #elif defined(PERLIN_MOBILE)
     return false;
 #else
@@ -982,6 +985,16 @@ void AppPlatform_SDL::SyncUwpWindowState() {
     const auto flags = SDL_GetWindowFlags(window);
     uwpFocused = (flags & SDL_WINDOW_INPUT_FOCUS) != 0 && SDL_GetKeyboardFocus() == window;
     uwpMinimized = (flags & (SDL_WINDOW_MINIMIZED | SDL_WINDOW_HIDDEN)) != 0;
+    uwpFullscreen = (flags & SDL_WINDOW_FULLSCREEN) != 0;
+}
+
+void AppPlatform_SDL::SyncUwpFullscreen() {
+    if (!window || args.hidden || !SDL_IsMainThread() || !WindowFocused() || WindowMinimized()) return;
+    const int request = uwpFullscreenRequest.exchange(-1, std::memory_order_acq_rel);
+    if (request < 0 || (request != 0) == uwpFullscreen.load()) return;
+    if (!SDL_SetWindowFullscreen(window, request != 0))
+        perlin::Log("uwp", "fullscreen request {} failed: {}", request, SDL_GetError());
+    SyncUwpWindowState();
 }
 
 void AppPlatform_SDL::SyncUwpCursor() {
@@ -1027,6 +1040,7 @@ void AppPlatform_SDL::SyncUwpCursor() {
     }
     if (cursorCaptured) {
         pointerShown = false;
+        if (SDL_CursorVisible()) SDL_HideCursor();
     } else if (!want && active) {
         // The controller draws its own pointer; a hardware mouse uses the
         // native one. Do not ask WinRT to warp a physical cursor.
@@ -1164,9 +1178,9 @@ void AppPlatform_SDL::OnGamepadButton(const SDL_Event& e, perlin::Input* input) 
         return;
     }
     if (code == perlin::Pad::LeftShoulder && pressed)
-        input->OnMouseWheel(1.0f);
+        input->OnMouseWheel(1.0f, false);
     else if (code == perlin::Pad::RightShoulder && pressed)
-        input->OnMouseWheel(-1.0f);
+        input->OnMouseWheel(-1.0f, false);
     if (padState[code] != pressed) {
         padState[code] = pressed;
         if (pressed)
@@ -1592,7 +1606,7 @@ void AppPlatform_SDL::PumpGamepad() {
         }
         padScroll += -shape(ry) * dt * 9.0f;
         if (std::fabs(padScroll) >= 1.0f) {
-            in.OnMouseWheel(std::trunc(padScroll));
+            in.OnMouseWheel(std::trunc(padScroll), false);
             padScroll -= std::trunc(padScroll);
         }
         return;
@@ -1627,6 +1641,7 @@ void AppPlatform_SDL::PumpFrame() {
     SyncUwpCursor();
     SDL_PumpEvents();
     SyncUwpWindowState();
+    SyncUwpFullscreen();
     SDL_Event events[64];
     // Do not pump CoreDispatcher on every dequeue. A high-polling mouse
     // should not starve controller sampling or window/keyboard work.
@@ -1722,10 +1737,8 @@ void AppPlatform_SDL::PumpFrame() {
                 in.OnMouseUp(0, false);
                 uwpPadUiClick = false;
             }
-            // Normal gameplay resumes captured; the replay editor explicitly
-            // owns its free cursor and requests temporary capture as needed.
-            if (!text && !in.FreeCursor())
-                uwpCaptureRequested.store(true, std::memory_order_release);
+            // Keep the most recent screen/gameplay capture request. Ending
+            // text entry in a menu must not forcibly grab the physical mouse.
             SyncUwpCursor();
 #else
             if (text) {

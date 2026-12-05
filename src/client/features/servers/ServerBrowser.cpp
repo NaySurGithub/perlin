@@ -14,7 +14,6 @@
 #include "util/Paths.hpp"
 #include "util/ServerAddress.hpp"
 #include "util/Log.hpp"
-#include "network/Interfaces.hpp"
 
 #include <algorithm>
 #include <set>
@@ -256,8 +255,8 @@ namespace perlin::servers {
             tasks.Run([this] {
                 std::vector<ui::ServerEntry> rows;
                 std::set<std::string> discoveredIps;
+                std::string lanError;
                 {
-                    std::string lanError;
                     std::shared_ptr<lan::Session> session;
                     {
                         std::lock_guard lock(lanSessionMutex);
@@ -339,7 +338,7 @@ namespace perlin::servers {
                 std::lock_guard lock(tabMutex);
                 tabLan = std::move(rows);
                 tabLanMsg = tabLan.empty() ? "No games found on your local network" +
-                                                 (error.empty() ? std::string() : " (" + error + ")")
+                                                 (lanError.empty() ? std::string() : " (" + lanError + ")")
                                            : "";
                 tabDirty = true;
                 lanBusy = false;

@@ -330,9 +330,10 @@ namespace perlin {
 #ifdef PERLIN_UWP
             // The game's tone-mapping/UI output is SDR. Do not ask DXGI for an
             // HDR swapchain until the output transform and metadata are supported.
-            // Limit CPU/GPU queuing by default on Xbox to reduce input-to-present latency.
             s.hdr = false;
-            s.framesInFlight = 1;
+            // One frame serializes render preparation with the GPU fence. Two
+            // allow CPU/GPU overlap without a deep latency-inducing queue.
+            s.framesInFlight = (debugger || s.validation || gpu::SafeModeLevel().load() != 0) ? 1u : 2u;
 #endif
             s.asyncPipelines = selected.async_pipelines;
             s.pipelineThreads = selected.pipeline_threads;
@@ -371,7 +372,7 @@ namespace perlin {
                 }
                 deviceTier = selected.tier;
 #ifdef PERLIN_UWP
-                Log("uwp", "SDR output: requested {}x{}, frames in flight {} (low-latency policy)",
+                Log("uwp", "SDR output: requested {}x{}, frames in flight {} (bounded GPU overlap)",
                     settings.width, settings.height, settings.framesInFlight);
 #endif
                 Log("gpu", "host {} cores ({} performance), frames in flight {}, ring chunk {} MiB, async pipelines {}",
@@ -715,6 +716,12 @@ namespace perlin {
             return;
         presentApplied = static_cast<int>(want);
         gpu.SetPresentMode(want);
+#ifdef PERLIN_UWP
+        Log("uwp", "presentation policy: vsync={} mode={} tearing_supported={} frames_in_flight={}",
+            vsync, want == conduit::present_mode::fifo ? "fifo" :
+                want == conduit::present_mode::immediate ? "immediate" : "mailbox",
+            gpu.Caps().features.tearing, gpu.Frames());
+#endif
     }
 
     bool RenderContext_rhi::QueryNativeHandles(NativeHandleInfo& out) const {

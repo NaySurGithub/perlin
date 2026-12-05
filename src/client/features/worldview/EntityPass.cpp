@@ -332,7 +332,7 @@ namespace perlin::worldview {
             entity::EntityRenderer::FrameIn::Crack crack{x, y, z, stage, {}};
             if (live) {
                 bool loaded = false;
-                const std::string_view name = blockPalette.Name(live->NetLevel().GetBlock(x, y, z, loaded));
+                const std::string name = blockPalette.Name(live->NetLevel().GetBlock(x, y, z, loaded));
                 if (loaded && name.starts_with("minecraft:") && name.ends_with("chest")) {
                     std::array<float, 6> box{1.0f / 16, 0.0f, 1.0f / 16, 15.0f / 16, 14.0f / 16, 15.0f / 16};
                     BlockEntity be;

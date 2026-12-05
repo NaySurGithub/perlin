@@ -6,7 +6,7 @@
 #include <cstdio>
 #include <cstdint>
 
-#if defined(_WIN32) && !defined(PERLIN_UWP)
+#if defined(_WIN32)
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -110,7 +110,7 @@ namespace perlin::performance {
 
         struct ThreadPolicy {
             bool active = false, changed = false;
-#if defined(_WIN32) && !defined(PERLIN_UWP)
+#if defined(_WIN32)
             int original = THREAD_PRIORITY_ERROR_RETURN, applied = THREAD_PRIORITY_NORMAL;
 #elif defined(__APPLE__)
             qos_class_t original = QOS_CLASS_UNSPECIFIED;
@@ -121,13 +121,17 @@ namespace perlin::performance {
             bool deniedLogged = false;
 #endif
             void Enter() {
-#if defined(_WIN32) && !defined(PERLIN_UWP)
+#if defined(_WIN32)
                 HANDLE thread = GetCurrentThread();
                 original = GetThreadPriority(thread);
                 // High class already has a base priority of 13. Do not make busy
                 // rendering time-critical or starve driver/audio threads.
+#ifdef PERLIN_UWP
+                applied = THREAD_PRIORITY_ABOVE_NORMAL;
+#else
                 applied = ClassRank(GetPriorityClass(GetCurrentProcess())) >= ClassRank(HIGH_PRIORITY_CLASS)
                     ? THREAD_PRIORITY_NORMAL : THREAD_PRIORITY_ABOVE_NORMAL;
+#endif
                 changed = original != THREAD_PRIORITY_ERROR_RETURN && original < applied && SetThreadPriority(thread, applied);
                 if (changed)
                     std::printf("[performance] critical thread %lu priority raised to %d\n", static_cast<unsigned long>(GetCurrentThreadId()), applied);
@@ -152,7 +156,7 @@ namespace perlin::performance {
             }
             void Leave() {
                 if (changed) {
-#if defined(_WIN32) && !defined(PERLIN_UWP)
+#if defined(_WIN32)
                     if (GetThreadPriority(GetCurrentThread()) == applied && !SetThreadPriority(GetCurrentThread(), original))
                         std::printf("[performance] could not restore thread priority (Win32 %lu)\n", static_cast<unsigned long>(GetLastError()));
 #elif defined(__APPLE__)

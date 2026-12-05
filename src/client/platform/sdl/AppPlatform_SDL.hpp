@@ -86,7 +86,9 @@ private:
     std::chrono::steady_clock::time_point uwpRefreshChecked{};
     void SyncUwpRefresh();
     std::atomic<bool> uwpCaptureRequested{true};
-    std::atomic<bool> uwpFocused{false}, uwpMinimized{true};
+    std::atomic<bool> uwpFocused{false}, uwpMinimized{true}, uwpFullscreen{false};
+    std::atomic<int> uwpFullscreenRequest{-1};
+    void SyncUwpFullscreen();
     uint64_t uwpRelativeChangeTimestamp = 0;
     bool uwpPreviousWant = false;
     void SyncUwpWindowState();

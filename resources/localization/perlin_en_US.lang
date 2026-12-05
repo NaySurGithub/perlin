@@ -87,3 +87,5 @@ menu.game=Game Menu
 menu.returnToGame=Back to Game
 menu.options=Options...
 menu.disconnect=Disconnect
+perlin.options.mouseWheelHotbar=Scroll Wheel Hotbar
+perlin.options.mouseWheelHotbar.description=Use the mouse wheel to select hotbar slots. Off keeps menu scrolling and other controls unchanged.

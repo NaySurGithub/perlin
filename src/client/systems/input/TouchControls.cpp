@@ -594,11 +594,11 @@ namespace perlin {
     void TouchControls::Scroll(Input& input, float dy) {
         scrollAccum += dy;
         while (scrollAccum >= kScrollStep) {
-            input.OnMouseWheel(1.0f);
+            input.OnMouseWheel(1.0f, false);
             scrollAccum -= kScrollStep;
         }
         while (scrollAccum <= -kScrollStep) {
-            input.OnMouseWheel(-1.0f);
+            input.OnMouseWheel(-1.0f, false);
             scrollAccum += kScrollStep;
         }
     }

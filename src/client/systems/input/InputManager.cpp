@@ -135,7 +135,9 @@ namespace perlin {
         const float mx = input.MouseX();
         const float my = input.MouseY();
         look = {};
-        scroll = input.TakeWheel();
+        const auto wheel = input.TakeWheelSources();
+        scroll = wheel.Total();
+        nonMouseScroll = wheel.other;
         if (grabMouse && scroll != 0.0f) {
             PluginInput p;
             p.type = PluginInput::Type::Wheel;
@@ -143,6 +145,7 @@ namespace perlin {
             pluginEvents.push_back(p);
             scroll = 0.0f;
         }
+        if (grabMouse) nonMouseScroll = 0.0f;
         float dx = 0, dy = 0;
         input.TakeMouseDelta(dx, dy);
         if (blocked) {

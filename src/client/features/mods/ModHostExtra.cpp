@@ -64,10 +64,9 @@ namespace perlin {
 
     void ModHost::SetupModExtra() {
         using abi::Op;
-        auto& mm = deps.manager;
         RegisterModGpuOps(deps.gpuHub, scope);
 
-        scope.Register(Op::ItemInfo, [this](CallContext&, abi::Reader& r, abi::Writer& w) {
+        scope.Register(Op::ItemInfo, [](CallContext&, abi::Reader& r, abi::Writer& w) {
             const std::string name = r.str();
             if (!r.Ok() || name.empty() || name.size() > 128)
                 return Status::BadArguments;

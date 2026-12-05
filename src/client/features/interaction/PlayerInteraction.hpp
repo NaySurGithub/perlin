@@ -152,6 +152,7 @@ namespace perlin::interaction {
         Mining mining;
         View view;
         float scrollAccum = 0.0f;
+        bool previousWheelHotbar = true, previousSpectatorWheel = false;
         int spectatorSpeed = 0;
         uint64_t useStartTick = 0;
         int useDuration = 0;

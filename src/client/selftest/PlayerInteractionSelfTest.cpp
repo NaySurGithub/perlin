@@ -319,6 +319,30 @@ namespace perlin::selftest {
         }
         {
             Rig r;
+            r.input.SetCaptured(true);
+            r.input.OnMouseWheel(0.75f);
+            r.Idle(); r.Update(nullptr, true);
+            r.options.mouseWheelHotbar = false;
+            r.input.OnMouseWheel(-3.0f);
+            r.Idle(); r.Update(nullptr, true);
+            t.Equal(r.hudState.selectedSlot, 0, "disabled physical wheel does not select hotbar");
+            t.Check(r.inputManager.Scroll() == -3.0f, "menu scroll remains available");
+            r.input.OnMouseWheel(-1.0f, false);
+            r.Idle(); r.Update(nullptr, true);
+            t.Equal(r.hudState.selectedSlot, 1, "controller and touch wheel still select hotbar");
+            r.Press(static_cast<Action>(static_cast<int>(Action::Hotbar1) + 3));
+            r.Update(nullptr, true);
+            t.Equal(r.hudState.selectedSlot, 3, "number key works with mouse wheel disabled");
+            r.options.mouseWheelHotbar = true;
+            r.input.OnMouseWheel(-0.5f);
+            r.Idle(); r.Update(nullptr, true);
+            t.Equal(r.hudState.selectedSlot, 3, "reenabling does not replay old fractional wheel");
+            r.input.OnMouseWheel(-0.5f);
+            r.Idle(); r.Update(nullptr, true);
+            t.Equal(r.hudState.selectedSlot, 4, "reenabled wheel accumulates new fractional notches");
+        }
+        {
+            Rig r;
             const uint32_t before = r.interactionPlayer.selfSwing;
             r.interactionPlayer.SwingHand();
             t.Equal(r.interactionPlayer.selfSwing, before + 1, "swinging increments the swing counter");
@@ -632,10 +656,17 @@ namespace perlin::selftest {
         {
             UseRig r;
             r.Held(EnchantedUseItem(17, 0, 0), "minecraft:bow");
+            r.input.OnKeyDown(r.options.GetKey(Action::Forward).code);
+            r.input.OnKeyDown(r.options.GetKey(Action::Sprint).code);
+            r.Frame();
+            t.Check(r.player.Sprinting(), "forward sprint is active before drawing the bow");
             r.input.OnMouseDown(Mouse::Right);
             r.Frame();
             t.Check(r.interactionPlayer.usingItem && MovementProtocolTestAccess::ItemSlow(r.player),
                     "starting a bow draw activates its slowdown immediately");
+            t.Check(!r.player.Sprinting() && r.lastMovement &&
+                        std::fabs(r.lastMovement->moveVector.z - 0.35f * 0.35f) < 0.00001f,
+                    "first air-draw movement packet is slowed and stops the existing sprint");
 
             proto::SetEntityDataPacket update;
             update.runtimeEntityId = 7;
@@ -655,6 +686,8 @@ namespace perlin::selftest {
             r.Frame();
             t.Check(r.releases == 1 && !MovementProtocolTestAccess::ItemSlow(r.player),
                     "releasing the bow ends its movement slowdown");
+            t.Check(r.lastMovement && std::fabs(r.lastMovement->moveVector.z - 1.0f) < 0.00001f,
+                    "bow release restores ordinary forward input");
         }
         {
             UseRig r;

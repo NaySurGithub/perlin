@@ -180,6 +180,13 @@ namespace perlin::selftest {
                 },
                 30000);
             t.Check(settled, "lan scan completes and replaces the scanning message");
+            if (settled) {
+                if (title.lan.empty())
+                    t.Check(title.tabMessage.starts_with("No games found on your local network"),
+                            "empty LAN scan reports no games");
+                else
+                    t.Check(title.tabMessage.empty(), "successful LAN scan clears its status message");
+            }
         }
         return t.Finish();
     }

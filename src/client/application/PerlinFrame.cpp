@@ -153,7 +153,7 @@ namespace perlin {
                     ui::CommandInfo c;
                     c.name = n;
                     c.overloads.push_back(
-                        {ui::CommandParam{.name = "target", .target = true},
+                        {ui::CommandParam{.name = "target", .values = {}, .target = true},
                          ui::CommandParam{.name = "mode", .values = {"survival", "creative", "adventure"}, .optional = true}});
                     fake.push_back(std::move(c));
                 }

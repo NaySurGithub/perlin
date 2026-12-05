@@ -36,8 +36,14 @@ namespace perlin::interaction {
         const bool wheelFliesFaster = live && hudState.mode == ui::GameMode::Spectator;
         if (!wheelFliesFaster)
             spectatorSpeed = 0;
+        // A fractional notch collected in one mode must not leak into another.
+        if (previousWheelHotbar != options.mouseWheelHotbar || previousSpectatorWheel != wheelFliesFaster) {
+            scrollAccum = 0.0f;
+            previousWheelHotbar = options.mouseWheelHotbar;
+            previousSpectatorWheel = wheelFliesFaster;
+        }
         if (!inputManager.IsDown(Action::Zoom)) {
-            scrollAccum += inputManager.Scroll();
+            scrollAccum += wheelFliesFaster ? inputManager.Scroll() : inputManager.HotbarScroll();
             while (scrollAccum >= 1.0f || scrollAccum <= -1.0f) {
                 const int step = scrollAccum > 0.0f ? 1 : -1;
                 scrollAccum -= static_cast<float>(step);
@@ -849,7 +855,13 @@ namespace perlin::interaction {
             entity::Entity target;
             aimInteracts = !live.Entities().Find(aimHit.entity, target) || frame::TakesItemUse(target.type);
         }
-        if (use && !usingItem && eating && !aimInteracts && inputManager.Pressed(Action::Use) &&
+        // An unobstructed bow draw starts before the first movement tick, like
+        // eating. Block and entity interactions retain their existing precedence.
+        const bool bowDraw = use && !usingItem && inputManager.Pressed(Action::Use) &&
+                             name == "minecraft:bow" && aimHit.kind == AimHit::Kind::None &&
+                             !useRestartBlocked && detail::HasAmmo(hudState, &live, name) &&
+                             live.CanStartUsingHeldItem(false) && !live.HeldItemUseOnCooldown();
+        if (use && !usingItem && (eating || bowDraw) && !aimInteracts && inputManager.Pressed(Action::Use) &&
             !dispatchModInteract(abi::InteractKind::UseItem, 0, 0, 0, 0, 0)) {
             const float eye[3] = {static_cast<float>(camera.x), static_cast<float>(camera.y),
                                   static_cast<float>(camera.z)};

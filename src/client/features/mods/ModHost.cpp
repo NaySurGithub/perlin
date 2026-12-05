@@ -1135,7 +1135,7 @@ namespace perlin {
             return t;
         };
 
-        scope.Register(Op::Options, [this, optionTable](CallContext&, abi::Reader&, abi::Writer& w) {
+        scope.Register(Op::Options, [optionTable](CallContext&, abi::Reader&, abi::Writer& w) {
             json::Value json = json::Value::MakeObject();
             for (const OptionAccess& o : optionTable())
                 json.Set(o.key, json::Value(o.get()));

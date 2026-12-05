@@ -1073,6 +1073,7 @@ namespace perlin::screen {
                              std::round(std::clamp(f, 0.0f, 1.0f) * 200.0f) / 100.0f * 0.15f;
                      });
             m.Toggle(i18n::TrOr("options.invertMouse", "Invert Mouse"), services.options.invertMouse);
+            m.Toggle(i18n::TrOr("perlin.options.mouseWheelHotbar", "Scroll Wheel Hotbar"), services.options.mouseWheelHotbar);
             m.Toggle(i18n::TrOr("perlin.options.centerCursor", "Center Cursor"), services.options.centerCursor);
             m.Choice(i18n::TrOr("key.sprint", "Sprint"), services.options.sprintMode,
                      {{"hold", i18n::TrOr("options.key.hold", "Hold")},

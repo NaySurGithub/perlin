@@ -92,6 +92,7 @@ namespace perlin {
         std::string shaderPack;
         float mouseSensitivity = 0.15f;
         bool invertMouse = false;
+        bool mouseWheelHotbar = true;
         std::string server = "127.0.0.1:19132";
         std::string playerName = "Perlin";
         std::string skin;

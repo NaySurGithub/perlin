@@ -70,6 +70,7 @@ namespace perlin {
         }
         LookDelta Look() const { return (locks & 2u) ? LookDelta{} : look; }
         float Scroll() const { return scroll; }
+        float HotbarScroll() const { return options.mouseWheelHotbar ? scroll : nonMouseScroll; }
 
         struct Typed {
             bool character = false;
@@ -131,7 +132,7 @@ namespace perlin {
         std::optional<Action> rebinding;
         std::vector<Typed> typed;
         LookDelta look;
-        float scroll = 0;
+        float scroll = 0, nonMouseScroll = 0;
         float lastMouseX = 0, lastMouseY = 0;
         bool haveMouse = false;
         std::chrono::steady_clock::time_point lastPoll;
