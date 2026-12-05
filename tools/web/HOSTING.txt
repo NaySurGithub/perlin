@@ -2,7 +2,7 @@ Perlin web - hosting your own copy
 ==================================
 
 This folder is the whole site. Put it on any static host (GitHub Pages, Netlify, Cloudflare Pages,
-nginx, S3 + CDN, ...) and open index.html. Nothing is built in and no server code is needed.
+nginx, S3 + CDN, ...) and open index.html. No remote relay or Cloudflare Worker is required to launch the static client. Online services must allow browser requests.
 
 Requirements
   * https (or http://localhost). The page makes itself cross-origin isolated with coi-sw.js, a
@@ -17,18 +17,25 @@ Requirements
     browser afterwards.
 
 Try it locally
-    python3 serve.py 8080      then open http://localhost:8080/
+    python serve.py 8080       then open http://localhost:8080/
 
-The game opens on its own start screen. Web builds join NetherNet (WebRTC) servers, friends' worlds and
-Realms that offer NetherNet, and play singleplayer (the server runs inside the page).
+The game opens on its own start screen. Web builds can join compatible public NetherNet (WebRTC) servers and play
+singleplayer (the server runs inside the page). Friend-world joining is not
+implemented by the browser transport.
 
-MICROSOFT SIGN-IN
-  Microsoft, Xbox Live and Minecraft services send no CORS headers, so the page reaches them through a
-  relay. serve.py has one built in. On a static host, deploy tools/web/auth-relay (a free Cloudflare
-  Worker) and put perlin-config.json beside index.html:
-        {"authRelay": "https://perlin-auth-relay.<you>.workers.dev"}
-  (or open the page with ?relay=<url>). See tools/web/auth-relay/README.md.
+MICROSOFT SIGN-IN AND NETHERNET SIGNALING
+  GitHub Pages: deploy the web artifact normally (DEPLOY_PAGES=true). The client
+  attempts the existing Microsoft device-code flow and HTTPS NetherNet signaling
+  directly. Each remote endpoint must permit cross-origin requests from the page's
+  origin, e.g. https://theperlinproject.github.io (the /perlin/ path is not part of
+  the origin). A successful first OAuth request does not guarantee all subsequent
+  Xbox, PlayFab and Minecraft token exchanges will work. No browser-only code can
+  read a response blocked by CORS. Do not use public CORS proxies for credentials.
 
-LOCAL / LAN SERVERS
-  serve.py relays /__relay/<host>/<port>/... to servers on this machine or private network, so a
-  NetherNet server with no CORS headers (e.g. localhost:19132) can be joined from the page.
+  Local development: python serve.py 8080
+  The supplied local server has both relays built in; the loader detects them on
+  loopback. It supports public HTTPS signaling and private LAN HTTP. Do not expose
+  the local development relay as an internet-facing proxy. Neither relay forwards
+  WebRTC gameplay traffic. Servers must implement NetherNet and accept the
+  browser's ICE/DTLS connection. Rebuild the complete web package after source
+  changes (loader, WASM and serve.py must match).

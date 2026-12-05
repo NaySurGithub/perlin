@@ -915,13 +915,9 @@ jobs:
           cp build-web/*.data site/ 2>/dev/null || true
           cp build-web/perlin-*.js build-web/coi-sw.js build-web/perlin.css build-web/assets-manifest.json site/
           cp tools/web/serve.py tools/web/HOSTING.txt site/
-          cp -r tools/web/auth-relay site/
 
           printf '{"commit":"%s","run":%s}\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" > site/version.json
 
-          if [ -n "${{ vars.WEB_AUTH_RELAY }}" ]; then
-            printf '{"authRelay":"%s"}\n' "${{ vars.WEB_AUTH_RELAY }}" > site/perlin-config.json
-          fi
 
       - uses: actions/upload-artifact@v7
         with:

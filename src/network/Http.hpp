@@ -74,5 +74,10 @@ namespace perlin::http {
     bool WebRelayReady();
 
     bool NeedsWebRelay(std::string_view host);
+    void SetWebSignalingRelay(std::string base);
+    Response RequestWebSignaling(const std::string& host, uint16_t port, bool tls,
+                                 const std::string& method, const std::string& path,
+                                 const std::string& body, const std::string& contentType,
+                                 int timeoutSecs);
 #endif
 }

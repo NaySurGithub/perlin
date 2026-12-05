@@ -24,13 +24,6 @@ namespace perlin {
             workers->Submit(std::move(job));
             return true;
         };
-#ifdef __EMSCRIPTEN__
-        config.signInUnavailable = [] {
-            return http::WebRelayReady()
-                       ? std::string()
-                       : std::string("Microsoft sign-in in the browser needs the site's sign-in relay (see HOSTING.txt)");
-        };
-#endif
         services::AccountService::Hooks hooks;
         hooks.showSignInCode = [this](const std::string& url, const std::string& code) {
             platform->ShowSignInCode(url, code);

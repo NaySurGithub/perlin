@@ -76,14 +76,12 @@ namespace perlin {
     bool NetherNet::ProbeAt(const std::string& host, SignalingRoute route, NetherNetServerInfo& info,
                           std::string& error, int timeoutSecs) {
         http::Response r =
-            http::Request(host, route.port, route.https, "GET", "/v1/join", "", "", {}, timeoutSecs);
+            http::RequestWebSignaling(host, route.port, route.https, "GET", "/v1/join", "", "", timeoutSecs);
         if (r.status == 0) {
             error =
-                "could not reach the signaling endpoint from the browser (server down, blocked by CORS, "
-                "or http:// from an https:// page - the server must answer /v1/join with "
-                "Access-Control-Allow-Origin and be served over https unless it is localhost; a server on "
-                "this "
-                "machine or LAN also works when Perlin is served by the bundled serve.py, which relays it)";
+                "could not reach the NetherNet signaling endpoint (server down, relay unavailable, or blocked by CORS). "
+                "For servers without CORS support, run serve.py locally or ask the server operator to enable CORS.";
+            if (!r.error.empty()) error += " (" + r.error + ")";
             return false;
         }
         if (r.status < 200 || r.status >= 300) {
@@ -185,11 +183,11 @@ namespace perlin {
 
         const std::string netIdStr = std::to_string(netId);
         Log("nethernet", "offer ready ({} bytes), POSTing to /v1/join/{}...", offer.size(), netIdStr);
-        http::Response answer = http::Request(host, route.port, route.https, "POST",
-                                              "/v1/join/" + netIdStr, offer, "application/sdp", {}, 15);
+        http::Response answer = http::RequestWebSignaling(host, route.port, route.https, "POST",
+                                              "/v1/join/" + netIdStr, offer, "application/sdp", 15);
         Log("nethernet", "POST status {}, answer {} bytes", answer.status, answer.body.size());
         if (answer.status == 0) {
-            lastError = "POST offer: request failed (CORS or connection)";
+            lastError = "POST offer: request failed (CORS or connection). " + answer.error;
             Disconnect();
             return false;
         }

@@ -339,21 +339,30 @@
     Module.preinitializedWebGPUDevice = device;
   }
 
-  async function authRelay() {
-    var fromUrl = new URLSearchParams(location.search).get('relay');
-    if (fromUrl) return fromUrl;
+  // Static hosting needs no relay configuration. Only probe the optional
+  // bundled development relay on the page's own loopback origin. Never send
+  // Microsoft tokens to an arbitrary URL supplied by a query string.
+  async function localRelayProbe(base, expected) {
+    var controller = new AbortController();
+    var timer = setTimeout(function () { controller.abort(); }, 3000);
     try {
-      var r = await fetch('perlin-config.json', { cache: 'no-store' });
-      if (r.ok) {
-        var cfg = await r.json();
-        if (cfg && cfg.authRelay) return String(cfg.authRelay);
-      }
-    } catch (e) {}
-    try {
-      var probe = await fetch('__relay-https/ping', { cache: 'no-store' });
-      if (probe.ok && (await probe.text()) === 'perlin-relay') return new URL('__relay-https', location.href).href;
-    } catch (e) {}
-    return '';
+      var probe = await fetch(base + '/ping', {cache: 'no-store', credentials: 'omit', redirect: 'error', signal: controller.signal});
+      return probe.ok && (await probe.text()) === expected ? base : '';
+    } catch (e) { return ''; }
+    finally { clearTimeout(timer); }
+  }
+
+  async function resolveRelays() {
+    var urls = ['', ''];
+    if (['localhost', '127.0.0.1', '[::1]'].includes(location.hostname)) {
+      urls = await Promise.all([
+        localRelayProbe(new URL('__relay-https', location.href).href, 'perlin-relay'),
+        localRelayProbe(new URL('__relay-nethernet', location.href).href, 'perlin-nethernet-relay-v1')
+      ]);
+    }
+    if (!urls[0]) console.info('[web] Direct Microsoft sign-in; remote endpoints must allow browser requests');
+    if (!urls[1]) console.info('[web] Direct NetherNet signaling; remote servers must support HTTPS and CORS');
+    return urls;
   }
 
   async function start() {
@@ -384,7 +393,9 @@
       window.addEventListener('pagehide', saveState);
       document.addEventListener('visibilitychange', function () { if (document.hidden) saveState(); });
       document.getElementById('canvas').focus();
-      Module.perlinAuthRelay = await authRelay();
+      var relays = await resolveRelays();
+      Module.perlinAuthRelay = relays[0];
+      Module.perlinSignalingRelay = relays[1];
       Module.callMain(['--nethernet']);
     } catch (e) {
       setProgress(-1);

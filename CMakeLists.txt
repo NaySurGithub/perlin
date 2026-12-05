@@ -1470,6 +1470,11 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(nethernet_signal_selftest PRIVATE src)
     target_compile_features(nethernet_signal_selftest PRIVATE cxx_std_23)
     add_test(NAME nethernet_signal_selftest COMMAND nethernet_signal_selftest)
+    add_executable(web_signaling_route_selftest tests/web_signaling_route_selftest.cpp)
+    target_include_directories(web_signaling_route_selftest PRIVATE src)
+    target_compile_features(web_signaling_route_selftest PRIVATE cxx_std_23)
+    add_test(NAME web_signaling_route_selftest COMMAND web_signaling_route_selftest)
+    add_test(NAME web_signaling_relay_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_signaling_relay_selftest.py")
     add_executable(url_handler_selftest
         tests/url_handler_selftest.cpp
         src/util/UrlHandlerRegistration.cpp)
@@ -1569,6 +1574,11 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(pack_sky_mesh_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(pack_sky_mesh_selftest PRIVATE cxx_std_23)
     add_test(NAME pack_sky_mesh_selftest COMMAND pack_sky_mesh_selftest)
+    add_executable(pack_target_policy_selftest tests/pack_target_policy_selftest.cpp)
+    target_include_directories(pack_target_policy_selftest PRIVATE src)
+    target_link_libraries(pack_target_policy_selftest PRIVATE conduit::conduit)
+    target_compile_features(pack_target_policy_selftest PRIVATE cxx_std_23)
+    add_test(NAME pack_target_policy_selftest COMMAND pack_target_policy_selftest)
     add_executable(shader_usage_selftest
         tests/shader_usage_selftest.cpp
         src/client/systems/javashaders/ShaderUsage.cpp)

@@ -25,6 +25,13 @@ EM_JS(char*, perlin_js_auth_relay, (), {
     stringToUTF8(relay, ptr, size);
     return ptr;
 });
+EM_JS(char*, perlin_js_signaling_relay, (), {
+    var relay = Module["perlinSignalingRelay"] || "";
+    var size = lengthBytesUTF8(relay) + 1;
+    var ptr = _malloc(size);
+    stringToUTF8(relay, ptr, size);
+    return ptr;
+});
 #endif
 
 namespace perlin {
@@ -89,6 +96,12 @@ namespace perlin {
 #ifdef __EMSCRIPTEN__
         if (char* relay = perlin_js_auth_relay()) {
             http::SetWebRelay(relay);
+            Log("web", "Microsoft sign-in relay {}", *relay ? "available" : "unavailable (direct requests only)");
+            std::free(relay);
+        }
+        if (char* relay = perlin_js_signaling_relay()) {
+            http::SetWebSignalingRelay(relay);
+            Log("web", "NetherNet signaling relay {}", *relay ? "available" : "unavailable (direct requests only)");
             std::free(relay);
         }
 #endif

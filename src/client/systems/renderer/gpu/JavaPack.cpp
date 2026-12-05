@@ -1,4 +1,5 @@
 #include "client/systems/renderer/gpu/FeedbackPoolPlan.hpp"
+#include "client/systems/renderer/gpu/PackTargetPolicy.hpp"
 #include "client/systems/renderer/gpu/PackFrameWork.hpp"
 #include "client/systems/renderer/gpu/JavaPack.hpp"
 #include "client/systems/javashaders/Biomes.hpp"
@@ -909,22 +910,37 @@ namespace perlin::gpu {
     bool JavaPack::CreateTargets(uint32_t w, uint32_t h) {
         width = w;
         height = h;
-        const auto renderable = [&](jshader::BufferFormat& f) {
+        const auto renderable = [&](jshader::BufferFormat& f, bool& linear) {
             const conduit::format_use use = gpu.Caps().format_support(ToFormat(f));
-            if (use == conduit::format_use::none)
-                return;
-            if (!conduit::has(use, conduit::format_use::color_target) || !conduit::has(use, conduit::format_use::blendable) ||
-                !conduit::has(use, conduit::format_use::sampled)) {
-                Log("jshader", "buffer format {} is not a blendable render target on this GPU; using RGBA16F",
+            if (gpu.Api() != conduit::api::gles && use == conduit::format_use::none)
+                return true;
+            const auto choice = ChoosePackTarget(use,
+                gpu.Caps().format_support(conduit::format::rgba16_float), linear,
+                gpu.Api() == conduit::api::gles);
+            if (!choice.valid) {
+                Log("jshader", "buffer format {} and RGBA16F cannot be used as sampled blendable render targets on this GPU",
+                    static_cast<int>(f));
+                return false;
+            }
+            if (choice.fallback) {
+                Log("jshader", "buffer format {} is unsupported for the requested render/sampler usage; using RGBA16F",
                     static_cast<int>(f));
                 f = jshader::BufferFormat::RGBA16F;
             }
+            if (linear && !choice.linear)
+                Log("jshader", "linear sampling unsupported for this buffer; using nearest sampling");
+            linear = choice.linear;
+            return true;
         };
-        for (int i = 0; i < jshader::kMaxColorTex; i++)
-            if (bufs[static_cast<size_t>(i)].used && !bufs[static_cast<size_t>(i)].asImage)
-                renderable(config.color[static_cast<size_t>(i)].format);
-        for (auto& f : config.shadowColorFormat)
-            renderable(f);
+        for (int i = 0; i < jshader::kMaxColorTex; i++) {
+            const size_t index = static_cast<size_t>(i);
+            if (bufs[index].used && !bufs[index].asImage &&
+                !renderable(config.color[index].format, config.color[index].linear))
+                return false;
+        }
+        for (int i = 0; i < 2; ++i)
+            if (shadowColorUsed[i] && !renderable(config.shadowColorFormat[i], config.shadowColorLinear[i]))
+                return false;
         constexpr conduit::texture_usage kColor =
             conduit::texture_usage::color_target | conduit::texture_usage::sampled | conduit::texture_usage::copy_src;
         for (int i = 0; i < jshader::kMaxColorTex; i++) {
@@ -955,9 +971,11 @@ namespace perlin::gpu {
         }
         constexpr conduit::texture_usage kDepth = conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
                                              conduit::texture_usage::copy_src | conduit::texture_usage::copy_dst;
-        for (auto& k : depth) {
-            k = MakeTexture(w, h, conduit::format::d32_float, kDepth, "pack depth");
-            if (!k)
+        for (size_t i = 0; i < 3; ++i) {
+            if (i && !depthTexUsed[i])
+                continue;
+            depth[i] = MakeTexture(w, h, conduit::format::d32_float, kDepth, "pack depth");
+            if (!depth[i])
                 return false;
         }
         if (shadowUsed) {

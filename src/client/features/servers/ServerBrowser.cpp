@@ -328,12 +328,17 @@ namespace perlin::servers {
                                 rows.push_back(std::move(e));
                         }
                     };
-                    std::vector<std::thread> pool;
-                    pool.reserve(48);
-                    for (int i = 0; i < 48; i++)
-                        pool.emplace_back(worker);
-                    for (std::thread& t : pool)
-                        t.join();
+                    const size_t concurrency = std::min<size_t>(48, hosts.size());
+                    if (concurrency <= 1) {
+                        worker();
+                    } else {
+                        std::vector<std::thread> pool;
+                        pool.reserve(concurrency);
+                        for (size_t i = 0; i < concurrency; i++)
+                            pool.emplace_back(worker);
+                        for (std::thread& t : pool)
+                            t.join();
+                    }
                 }
                 std::lock_guard lock(tabMutex);
                 tabLan = std::move(rows);

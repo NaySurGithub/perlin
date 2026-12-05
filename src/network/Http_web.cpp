@@ -1,4 +1,6 @@
 #include "network/Http.hpp"
+#include "network/WebSignalingRoute.hpp"
+#include "util/Strings.hpp"
 
 #include <emscripten/fetch.h>
 
@@ -16,6 +18,7 @@ namespace perlin::http {
     namespace {
         std::mutex relayMutex;
         std::string relayBase;
+        std::string signalingRelayBase;
 
         std::string ThroughRelay(const std::string& url) {
             constexpr std::string_view kHttps = "https://";
@@ -62,6 +65,9 @@ namespace perlin::http {
                 headerStrings.push_back(contentType);
             }
             for (const auto& [k, v] : extra) {
+                // XMLHttpRequest owns this header; trying to set it produces a browser warning.
+                if (str::Lower(k) == "user-agent")
+                    continue;
                 headerStrings.push_back(k);
                 headerStrings.push_back(v);
             }
@@ -82,6 +88,9 @@ namespace perlin::http {
                 return {};
             Response out;
             out.status = fetch->status;
+            if (!out.status)
+                out.error = "browser request failed (CORS, mixed content, TLS, timeout, or network); "
+                            "the remote endpoint must allow cross-origin requests";
             if (fetch->data && fetch->numBytes > 0)
                 out.body.assign(fetch->data, static_cast<size_t>(fetch->numBytes));
 
@@ -142,6 +151,38 @@ namespace perlin::http {
             base.pop_back();
         std::lock_guard lock(relayMutex);
         relayBase = std::move(base);
+    }
+
+    void SetWebSignalingRelay(std::string base) {
+        while (!base.empty() && base.back() == '/')
+            base.pop_back();
+        std::lock_guard lock(relayMutex);
+        signalingRelayBase = std::move(base);
+    }
+
+    Response RequestWebSignaling(const std::string& host, uint16_t port, bool tls,
+                                 const std::string& method, const std::string& path,
+                                 const std::string& body, const std::string& contentType,
+                                 int timeoutSecs) {
+        std::string base;
+        {
+            std::lock_guard lock(relayMutex);
+            base = signalingRelayBase;
+        }
+        if (!base.empty()) {
+            const auto url = web::SignalingRelayUrl(base, host, port, tls, method, path);
+            if (!url) {
+                Response invalid;
+                invalid.error = "invalid NetherNet signaling target";
+                return invalid;
+            }
+            return Fetch(*url, method, body, contentType, {}, timeoutSecs);
+        }
+        // A static host has no proxy. Do not probe a nonexistent /__relay path
+        // or downgrade an HTTPS endpoint to a different origin.
+        const std::string url = std::string(tls ? "https://" : "http://") + host + ":" +
+                                std::to_string(port) + path;
+        return Fetch(url, method, body, contentType, {}, timeoutSecs);
     }
 
     bool WebRelayReady() {
