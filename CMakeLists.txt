@@ -872,6 +872,10 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(uwp_input_policy_selftest PRIVATE src)
     target_compile_features(uwp_input_policy_selftest PRIVATE cxx_std_23)
     add_test(NAME uwp_input_policy_selftest COMMAND uwp_input_policy_selftest)
+    add_executable(display_metrics_selftest tests/display_metrics_selftest.cpp)
+    target_include_directories(display_metrics_selftest PRIVATE src)
+    target_compile_features(display_metrics_selftest PRIVATE cxx_std_23)
+    add_test(NAME display_metrics_selftest COMMAND display_metrics_selftest)
     add_test(NAME uwp_pointer_selftest COMMAND ${CMAKE_COMMAND}
         -DPERLIN_SOURCE=${CMAKE_CURRENT_SOURCE_DIR} -DTEST_BINARY=${CMAKE_CURRENT_BINARY_DIR}/uwp-pointer-test
         -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/uwp_pointer_selftest.cmake)
@@ -1478,6 +1482,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     if(PERLIN_TEST_NODE)
         add_test(NAME web_nethernet_handshake_selftest COMMAND "${PERLIN_TEST_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_nethernet_handshake_selftest.mjs")
         add_test(NAME web_gpu_startup_selftest COMMAND "${PERLIN_TEST_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_gpu_startup_selftest.mjs")
+        add_test(NAME web_display_density_selftest COMMAND "${PERLIN_TEST_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_display_density_selftest.mjs")
     endif()
     add_test(NAME web_signaling_relay_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_signaling_relay_selftest.py")
     add_executable(url_handler_selftest

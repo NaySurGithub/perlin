@@ -2,6 +2,7 @@
 #include "client/platform/Application.hpp"
 #include "client/systems/input/TouchControls.hpp"
 #include "client/platform/AppPlatform.hpp"
+#include "client/platform/sdl/DisplayMetrics.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -94,8 +95,9 @@ private:
     void SyncUwpWindowState();
     std::chrono::steady_clock::time_point uwpCaptureRetry{};
     void SyncUwpCursor();
-    void SyncUwpPointer(float x, float y, perlin::Input& input);
-    void SyncUwpFramebuffer();
+    bool uwpDesktop = false;
+    void DetectUwpDisplay();
+    perlin::display::Extent UwpDesktopPixels() const;
 #endif
     int keyboardPending = 0;
     bool editMouseDown = false;
@@ -125,8 +127,15 @@ private:
     perlin::NativeWindowInfo native;
     perlin::ApplicationFactory createApplication;
     std::unique_ptr<perlin::Application> game;
-    std::atomic<int> framebufferWidth{1280};
-    std::atomic<int> framebufferHeight{720};
+    // The SDL event thread owns logical coordinates; the renderer reads an atomic pixel extent.
+    perlin::display::Metrics windowMetrics{{1280, 720}, {1280, 720}, 1.0f};
+    std::atomic<uint64_t> framebuffer{perlin::display::Pack({1280, 720})};
+    perlin::display::Extent FramebufferExtent() const {
+        return perlin::display::Unpack(framebuffer.load(std::memory_order_acquire));
+    }
+    std::chrono::steady_clock::time_point metricsChecked{};
+    void SyncWindowMetrics(bool force = false);
+    void SyncPointer(float x, float y, perlin::Input& input);
     std::mutex titleMutex;
     std::string pendingTitle;
     bool titleDirty = false;

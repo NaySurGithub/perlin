@@ -18,6 +18,12 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#ifdef PERLIN_UWP
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Graphics.Display.h>
+#include <winrt/Windows.System.Profile.h>
+#include <winrt/Windows.UI.Core.h>
+#endif
 #endif
 
 #include <atomic>
@@ -219,8 +225,9 @@ perlin::NativeWindowInfo AppPlatform_SDL::GetNativeWindowInfo() {
 }
 
 void AppPlatform_SDL::GetFramebufferSize(int& width, int& height) {
-    width = framebufferWidth;
-    height = framebufferHeight;
+    const auto pixels = FramebufferExtent();
+    width = pixels.width;
+    height = pixels.height;
 #if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
     // SDL's last resize event can precede the native render child's resize. Use the extent
     // of the HWND the swapchain actually presents to (not the outer window bounds).
@@ -642,8 +649,8 @@ void AppPlatform_SDL::SetTouchMode(bool on) {
 void AppPlatform_SDL::MovePointer(float dx, float dy) {
     if (!game)
         return;
-    const float w = static_cast<float>(framebufferWidth.load()),
-                h = static_cast<float>(framebufferHeight.load());
+    const auto pixels = FramebufferExtent();
+    const float w = static_cast<float>(pixels.width), h = static_cast<float>(pixels.height);
     if (!pointerShown) {
         perlin::Input& in = game->GetInput();
         pointerX = in.MouseX() > 0 ? in.MouseX() : w * 0.5f;
@@ -676,7 +683,7 @@ void AppPlatform_SDL::DrawPointerOverlay(perlin::RenderContext& renderer) {
             }
         pointerTexture = renderer.UiCreateTexture(12, 19, px.data(), false);
     }
-    const float s = std::max(1.0f, std::round(static_cast<float>(framebufferHeight.load()) / 360.0f));
+    const float s = std::max(1.0f, std::round(static_cast<float>(FramebufferExtent().height) / 360.0f));
     const float x0 = pointerX, y0 = pointerY, x1 = x0 + 12.0f * s, y1 = y0 + 19.0f * s;
     const perlin::UiVertex v[4] = {{x0, y0, 0.0f, 0xFFFFFFFFu, 0.0f, 0.0f},
                                    {x1, y0, 0.0f, 0xFFFFFFFFu, 1.0f, 0.0f},
@@ -696,7 +703,8 @@ void AppPlatform_SDL::DrawPointerOverlay(perlin::RenderContext& renderer) {
 void AppPlatform_SDL::DrawTouchOverlay(perlin::RenderContext& renderer) {
     if ((!touchMode && !touch.Editing()) || !game)
         return;
-    touch.SetViewport(framebufferWidth, framebufferHeight);
+    const auto pixels = FramebufferExtent();
+    touch.SetViewport(pixels.width, pixels.height);
     touch.Draw(renderer, touch.Gameplay(game->GetInput()));
 }
 
@@ -780,9 +788,7 @@ bool AppPlatform_SDL::Initialize() {
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, startH);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN, args.hidden);
-#ifndef __EMSCRIPTEN__
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_HIGH_PIXEL_DENSITY_BOOLEAN, true);
-#endif
 #if defined(PERLIN_MOBILE) || defined(PERLIN_UWP)
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, true);
 #endif
@@ -840,7 +846,8 @@ bool AppPlatform_SDL::Initialize() {
     perlin::platform::RegisterDesktopEntry();
 
 #ifdef __EMSCRIPTEN__
-    SDL_SetWindowFillDocument(window, true);
+    if (!SDL_SetWindowFillDocument(window, true))
+        perlin::Log("display", "fill-document request failed: {}", SDL_GetError());
 #endif
 
     SDL_PropertiesID wp = SDL_GetWindowProperties(window);
@@ -876,21 +883,20 @@ bool AppPlatform_SDL::Initialize() {
     }
     perlin::Log("sdl", "video driver: {}", drv);
 
-    int w = 0, h = 0;
-    SDL_GetWindowSizeInPixels(window, &w, &h);
-    framebufferWidth = w > 0 ? w : 1280;
-    framebufferHeight = h > 0 ? h : 720;
-
 #ifdef PERLIN_UWP
+    DetectUwpDisplay();
     if (!args.hidden && !SDL_ShowWindow(window))
         perlin::Log("uwp", "SDL_ShowWindow failed: {}", SDL_GetError());
     SDL_PumpEvents();
     SyncUwpWindowState();
     SyncUwpRefresh();
-    SyncUwpFramebuffer();
+    SyncWindowMetrics(true);
+    const auto pixels = FramebufferExtent();
     perlin::Log("uwp", "window ready: {}x{} flags={} native={}",
-                framebufferWidth.load(), framebufferHeight.load(),
+                pixels.width, pixels.height,
                 static_cast<uint64_t>(SDL_GetWindowFlags(window)), native.window);
+#else
+    SyncWindowMetrics(true);
 #endif
     game = createApplication(args);
     if (!game->Initialize(this))
@@ -1035,7 +1041,7 @@ void AppPlatform_SDL::SyncUwpCursor() {
         if (!cursorCaptured) {
             float x, y;
             SDL_GetMouseState(&x, &y);
-            SyncUwpPointer(x, y, input);
+            SyncPointer(x, y, input);
         }
     }
     if (cursorCaptured) {
@@ -1052,30 +1058,79 @@ void AppPlatform_SDL::SyncUwpCursor() {
     }
 }
 
-void AppPlatform_SDL::SyncUwpPointer(float x, float y, perlin::Input& input) {
-    int w = 0, h = 0;
-    if (SDL_GetWindowSize(window, &w, &h) && w > 0 && h > 0) {
-        // CoreWindow logical coordinates and the HDMI back buffer can use
-        // different, non-integer scales. Map each axis independently.
-        input.OnMouseMove(perlin::uwp::PixelCoordinate(x, w, framebufferWidth.load()),
-                          perlin::uwp::PixelCoordinate(y, h, framebufferHeight.load()));
+void AppPlatform_SDL::DetectUwpDisplay() {
+    // Preserve the Xbox SDL fork's negotiated HDMI extent and console limits.
+    try {
+        uwpDesktop = winrt::Windows::System::Profile::AnalyticsInfo::VersionInfo().DeviceFamily() == L"Windows.Desktop";
+    } catch (const winrt::hresult_error&) {
+        uwpDesktop = false;
     }
 }
 
-void AppPlatform_SDL::SyncUwpFramebuffer() {
-    int w = 0, h = 0;
-    if (SDL_GetWindowSizeInPixels(window, &w, &h) && w > 0 && h > 0 &&
-        (w != framebufferWidth || h != framebufferHeight)) {
-        framebufferWidth = w;
-        framebufferHeight = h;
-        ResizeRenderSurface();
-        perlin::Log("uwp", "framebuffer extent {}x{}", w, h);
+perlin::display::Extent AppPlatform_SDL::UwpDesktopPixels() const {
+    if (!uwpDesktop) return {};
+    try {
+        const auto core = winrt::Windows::UI::Core::CoreWindow::GetForCurrentThread();
+        if (core) {
+            const auto bounds = core.Bounds();
+            const auto display = winrt::Windows::Graphics::Display::DisplayInformation::GetForCurrentView();
+            return perlin::display::PixelsFromDips(bounds.Width, bounds.Height, display.LogicalDpi());
+        }
+    } catch (const winrt::hresult_error&) {
+        // CoreWindow can be temporarily unavailable when suspended.
     }
+    return {};
 }
 #endif
 
+void AppPlatform_SDL::SyncWindowMetrics(bool force) {
+    if (!window || !SDL_IsMainThread()) return;
+    const auto now = std::chrono::steady_clock::now();
+    // Window events handle normal resizing immediately; poll for DPI-only
+    // changes, delayed native surface resizes and mobile resume as a fallback.
+    if (!force && now - metricsChecked < std::chrono::milliseconds(100)) return;
+    metricsChecked = now;
+    perlin::display::Metrics next;
+    if (!SDL_GetWindowSize(window, &next.logical.width, &next.logical.height) ||
+        !SDL_GetWindowSizeInPixels(window, &next.pixels.width, &next.pixels.height)) return;
+    next.contentScale = SDL_GetWindowDisplayScale(window);
+    if (!std::isfinite(next.contentScale) || next.contentScale <= 0.0f)
+        next.contentScale = 1.0f;
+#ifdef PERLIN_UWP
+    if (const auto physical = UwpDesktopPixels(); physical.Valid())
+        next.pixels = physical;
+#elif defined(SDL_PLATFORM_WIN32)
+    ResizeRenderSurface();
+    RECT rect{};
+    if (native.window && !WindowMinimized() && GetClientRect(static_cast<HWND>(native.window), &rect) &&
+        rect.right > 0 && rect.bottom > 0)
+        next.pixels = {static_cast<int>(rect.right), static_cast<int>(rect.bottom)};
+#endif
+    if (!next.Valid()) return;
+    const auto old = windowMetrics;
+    if (next == old && game) return;
+    windowMetrics = next;
+    framebuffer.store(perlin::display::Pack(next.pixels), std::memory_order_release);
+    if (next.pixels != old.pixels && pointerShown) {
+        pointerX = std::clamp(perlin::display::PixelCoordinate(pointerX.load(), old.pixels.width, next.pixels.width),
+                              0.0f, static_cast<float>(next.pixels.width - 1));
+        pointerY = std::clamp(perlin::display::PixelCoordinate(pointerY.load(), old.pixels.height, next.pixels.height),
+                              0.0f, static_cast<float>(next.pixels.height - 1));
+        if (game) game->GetInput().OnMouseMove(pointerX, pointerY);
+    }
+    if (next != old || !game)
+        perlin::Log("display", "logical {}x{}, framebuffer {}x{}, content scale {}, pixel scale {}x{}",
+                    next.logical.width, next.logical.height, next.pixels.width, next.pixels.height,
+                    next.contentScale, next.X(1.0f), next.Y(1.0f));
+}
+
+void AppPlatform_SDL::SyncPointer(float x, float y, perlin::Input& input) {
+    input.OnMouseMove(windowMetrics.X(x), windowMetrics.Y(y));
+}
+
 float AppPlatform_SDL::PointerStep() const {
-    return static_cast<float>(std::min(framebufferWidth.load(), framebufferHeight.load())) / 18.0f;
+    const auto pixels = FramebufferExtent();
+    return static_cast<float>(std::min(pixels.width, pixels.height)) / 18.0f;
 }
 
 void AppPlatform_SDL::OnFocusLost(const SDL_Event& e, perlin::Input* input) {
@@ -1284,8 +1339,8 @@ void AppPlatform_SDL::OnMouseMotion(const SDL_MouseMotionEvent& m, perlin::Input
         return;
     if (!touchMode && touch.Editing() && input) {
         if (editMouseDown) {
-            const float d = SDL_GetWindowPixelDensity(window);
-            touch.FingerMove(*input, 9999, m.x * d, m.y * d, m.xrel * d, m.yrel * d);
+            touch.FingerMove(*input, 9999, windowMetrics.X(m.x), windowMetrics.Y(m.y),
+                             windowMetrics.X(m.xrel), windowMetrics.Y(m.yrel));
         }
         return;
     }
@@ -1313,11 +1368,11 @@ void AppPlatform_SDL::OnMouseMotion(const SDL_MouseMotionEvent& m, perlin::Input
             input->OnMouseDelta(m.xrel, m.yrel);
             return;
         }
-        SyncUwpPointer(m.x, m.y, *input);
+        SyncPointer(m.x, m.y, *input);
 #else
         if (cursorCaptured)
             input->OnMouseDelta(m.xrel, m.yrel);
-        input->OnMouseMove(m.x * SDL_GetWindowPixelDensity(window), m.y * SDL_GetWindowPixelDensity(window));
+        SyncPointer(m.x, m.y, *input);
 #endif
     }
 }
@@ -1329,10 +1384,10 @@ void AppPlatform_SDL::OnMouseButtonDown(const SDL_MouseButtonEvent& b, perlin::I
     if (!WindowFocused()) return;
 #endif
     if (!touchMode && touch.Editing() && input) {
-        const float d = SDL_GetWindowPixelDensity(window);
-        touch.SetViewport(framebufferWidth, framebufferHeight);
+        const auto pixels = FramebufferExtent();
+        touch.SetViewport(pixels.width, pixels.height);
         editMouseDown = true;
-        touch.FingerDown(*input, 9999, b.x * d, b.y * d);
+        touch.FingerDown(*input, 9999, windowMetrics.X(b.x), windowMetrics.Y(b.y));
         return;
     }
     if (!LeaveTouchModeForMouse())
@@ -1341,10 +1396,10 @@ void AppPlatform_SDL::OnMouseButtonDown(const SDL_MouseButtonEvent& b, perlin::I
         input->NoteDevice(perlin::InputDevice::Mouse);
     pointerShown = false;
 #ifdef PERLIN_UWP
-    if (input && !cursorCaptured)
-        SyncUwpPointer(b.x, b.y, *input);
     SyncUwpCursor();
 #endif
+    if (input && !cursorCaptured)
+        SyncPointer(b.x, b.y, *input);
     if (!cursorCaptured && !(input && (input->TextMode() || input->FreeCursor()))) {
         SetCursorCaptured(true);
         return;
@@ -1358,15 +1413,12 @@ void AppPlatform_SDL::OnMouseButtonUp(const SDL_MouseButtonEvent& b, perlin::Inp
     if (b.which == SDL_TOUCH_MOUSEID)
         return;
     if (editMouseDown && input) {
-        const float d = SDL_GetWindowPixelDensity(window);
         editMouseDown = false;
-        touch.FingerUp(*input, 9999, b.x * d, b.y * d);
+        touch.FingerUp(*input, 9999, windowMetrics.X(b.x), windowMetrics.Y(b.y));
         return;
     }
-#ifdef PERLIN_UWP
     if (input && !cursorCaptured)
-        SyncUwpPointer(b.x, b.y, *input);
-#endif
+        SyncPointer(b.x, b.y, *input);
     if (input)
         if (int idx = ButtonIndex(b.button); idx >= 0)
             input->OnMouseUp(idx);
@@ -1381,8 +1433,9 @@ void AppPlatform_SDL::OnFinger(const SDL_Event& e, perlin::Input* input) {
         return;
     if (e.type == SDL_EVENT_FINGER_DOWN || e.type == SDL_EVENT_FINGER_MOTION)
         input->NoteDevice(perlin::InputDevice::Touch);
-    touch.SetViewport(framebufferWidth, framebufferHeight);
-    const float w = static_cast<float>(framebufferWidth), h = static_cast<float>(framebufferHeight);
+    const auto pixels = FramebufferExtent();
+    touch.SetViewport(pixels.width, pixels.height);
+    const float w = static_cast<float>(pixels.width), h = static_cast<float>(pixels.height);
     const int64_t id = static_cast<int64_t>(e.tfinger.fingerID);
     const float x = e.tfinger.x * w, y = e.tfinger.y * h;
     switch (e.type) {
@@ -1416,14 +1469,12 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
         break;
     case SDL_EVENT_WINDOW_RESTORED:
     case SDL_EVENT_WINDOW_MAXIMIZED:
-        ResizeRenderSurface();
-        break;
+    case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
-        if (e.window.data1 > 0 && e.window.data2 > 0) {
-            framebufferWidth = e.window.data1;
-            framebufferHeight = e.window.data2;
-            ResizeRenderSurface();
-        }
+    case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
+    case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+    case SDL_EVENT_WINDOW_SHOWN:
+        SyncWindowMetrics(true);
         break;
 #ifdef PERLIN_UWP
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
@@ -1460,9 +1511,9 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
     case SDL_EVENT_DID_ENTER_FOREGROUND:
         backgrounded = false;
         surfaceChanged = true;
+        SyncWindowMetrics(true);
 #ifdef PERLIN_UWP
         uwpCaptureRetry = {};
-        SyncUwpFramebuffer();
         SyncUwpCursor();
 #endif
         break;
@@ -1482,6 +1533,7 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
         perlin::Log("app", "back in the foreground");
         surfaceLost = true;
         backgrounded = false;
+        SyncWindowMetrics(true);
         break;
     case SDL_EVENT_LOW_MEMORY:
         perlin::Log("app", "warning: the system is low on memory");
@@ -1589,19 +1641,14 @@ void AppPlatform_SDL::PumpGamepad() {
         const float sx = shape(lx), sy = shape(ly);
         if (sx != 0.0f || sy != 0.0f) {
             if (virtualPointer || tvMode) {
-
-#ifdef PERLIN_UWP
-                const float speed = perlin::uwp::PointerSpeed(dt, framebufferHeight.load());
-#else
-                const float speed = 700.0f * dt * 1.4f;
-#endif
+                const float speed = perlin::display::PointerSpeed(dt, FramebufferExtent().height);
                 MovePointer(sx * std::fabs(sx) * speed, sy * std::fabs(sy) * speed);
             } else {
                 float x = 0, y = 0;
                 SDL_GetMouseState(&x, &y);
-                const float speed = 700.0f * dt / std::max(1.0f, SDL_GetWindowPixelDensity(window));
-                SDL_WarpMouseInWindow(window, x + sx * std::fabs(sx) * speed * 1.4f,
-                                      y + sy * std::fabs(sy) * speed * 1.4f);
+                const float speed = perlin::display::PointerSpeed(dt, FramebufferExtent().height);
+                SDL_WarpMouseInWindow(window, x + sx * std::fabs(sx) * speed / windowMetrics.X(1.0f),
+                                      y + sy * std::fabs(sy) * speed / windowMetrics.Y(1.0f));
             }
         }
         padScroll += -shape(ry) * dt * 9.0f;
@@ -1664,6 +1711,7 @@ void AppPlatform_SDL::PumpFrame() {
 #endif
     if (args.headless) return;
     perlin::performance::SetForeground(!args.hidden && WindowFocused() && !WindowMinimized());
+    SyncWindowMetrics();
 #ifdef PERLIN_UWP
     if (WindowFocused() && !WindowMinimized()) {
         SyncUwpRefresh();
@@ -1675,24 +1723,8 @@ void AppPlatform_SDL::PumpFrame() {
     PumpGamepad();
 #endif
 
-#if !defined(PERLIN_MOBILE) && !defined(__EMSCRIPTEN__)
-
-    if (window) {
-        int w = 0, h = 0;
-        if (SDL_GetWindowSizeInPixels(window, &w, &h) && w > 0 && h > 0) {
-            if (w != framebufferWidth || h != framebufferHeight) {
-                framebufferWidth = w;
-                framebufferHeight = h;
-                ResizeRenderSurface();
-            }
 #if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
-            else if (renderSurface) {
-                // Retry native child sizing even if SDL's cached dimensions did not change.
-                ResizeRenderSurface();
-            }
-#endif
-        }
-    }
+    if (renderSurface) ResizeRenderSurface();
 #endif
 
 #ifdef SDL_PLATFORM_ANDROID
@@ -1761,8 +1793,9 @@ void AppPlatform_SDL::PumpFrame() {
             // WinRT does not implement pointer warping. Center only the
             // controller's virtual pointer; keep physical coordinates honest.
             if (in.ActiveDevice() == perlin::InputDevice::Gamepad) {
-                pointerX = static_cast<float>(framebufferWidth.load()) * 0.5f;
-                pointerY = static_cast<float>(framebufferHeight.load()) * 0.5f;
+                const auto pixels = FramebufferExtent();
+                pointerX = static_cast<float>(pixels.width) * 0.5f;
+                pointerY = static_cast<float>(pixels.height) * 0.5f;
                 pointerShown = true;
                 in.OnMouseMove(pointerX, pointerY);
             }

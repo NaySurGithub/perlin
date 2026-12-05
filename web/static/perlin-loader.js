@@ -463,6 +463,29 @@
     return urls;
   }
 
+  // SDL owns canvas backing-buffer resizing. Some browsers change DPR when
+  // moving between monitors without a resize event; notify SDL in that case.
+  function watchDisplayDensity() {
+    if (!window.matchMedia || !window.requestAnimationFrame) return;
+    var readDensity = function () { return window.devicePixelRatio || 1; };
+    var lastResizeDensity = readDensity();
+    window.addEventListener('resize', function () { lastResizeDensity = readDensity(); });
+    function arm() {
+      var media = window.matchMedia('(resolution: ' + readDensity() + 'dppx)');
+      function changed() {
+        if (media.removeEventListener) media.removeEventListener('change', changed);
+        else if (media.removeListener) media.removeListener(changed);
+        arm();
+        window.requestAnimationFrame(function () {
+          if (lastResizeDensity !== readDensity()) window.dispatchEvent(new Event('resize'));
+        });
+      }
+      if (media.addEventListener) media.addEventListener('change', changed);
+      else if (media.addListener) media.addListener(changed);
+    }
+    arm();
+  }
+
   async function start() {
     if (starting || !runtimeReady) return;
     starting = true;
@@ -494,6 +517,7 @@
       var relays = await resolveRelays();
       Module.perlinAuthRelay = relays[0];
       Module.perlinSignalingRelay = relays[1];
+      watchDisplayDensity();
       Module.callMain(['--nethernet']);
     } catch (e) {
       setProgress(-1);

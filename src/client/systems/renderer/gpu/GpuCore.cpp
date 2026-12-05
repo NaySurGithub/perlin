@@ -396,6 +396,7 @@ namespace perlin::gpu {
             if (!swapchain)
                 return fail("could not create the swapchain");
             RefreshSurfaceExtent();
+            Log("display", "swapchain requested {}x{}, actual {}x{}", sc.width, sc.height, targetWidth, targetHeight);
         }
         surfaceResize.Complete({std::max(1u, s.width), std::max(1u, s.height)}, true);
         return true;
@@ -980,9 +981,10 @@ namespace perlin::gpu {
             device->wait_idle();
         const bool ok = swapchain->resize(w, h) && swapchain->width() && swapchain->height();
         surfaceResize.Complete(desired, ok);
-        if (ok)
+        if (ok) {
             RefreshSurfaceExtent();
-        else
+            Log("display", "swapchain requested {}x{}, actual {}x{}", w, h, targetWidth, targetHeight);
+        } else
             Log("render", "swapchain resize to {}x{} failed; retrying before the next frame", w, h);
         return ok;
     }
@@ -1005,8 +1007,10 @@ namespace perlin::gpu {
         swapchain = device->create_swapchain(sc);
         const bool ok = swapchain && swapchain->width() && swapchain->height();
         surfaceResize.Complete({w, h}, ok);
-        if (ok)
+        if (ok) {
             RefreshSurfaceExtent();
+            Log("display", "swapchain requested {}x{}, actual {}x{}", w, h, targetWidth, targetHeight);
+        }
         Log("render", "swapchain recreation {}x{}: {}", w, h, ok ? "ok" : "failed");
         return ok;
     }
