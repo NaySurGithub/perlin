@@ -2,6 +2,7 @@
 
 #include "client/systems/multiplayer/NbtJson.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
+#include "client/systems/resources/ItemVisualDefinition.hpp"
 #include "client/systems/resources/BlockBoxDefinition.hpp"
 #include "client/systems/resources/BlockOffsetDefinition.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -87,21 +88,6 @@ namespace perlin {
                     return hit;
             return nullptr;
         }
-
-        std::string IconKey(const json::Value* icon) {
-            if (!icon)
-                return {};
-            if (icon->IsString())
-                return icon->string;
-            if (!icon->IsObject())
-                return {};
-            if (const json::Value* textures = icon->Find("textures"); textures && textures->IsObject())
-                if (const json::Value* d = textures->Find("default"); d && d->IsString())
-                    return d->string;
-            if (const json::Value* t = icon->Find("texture"); t && t->IsString())
-                return t->string;
-            return {};
-        }
     }
 
     size_t RegisterCustomItems(const std::vector<proto::ItemstatesEntry>& items,
@@ -127,9 +113,12 @@ namespace perlin {
                 continue;
             CustomItemDef def;
             def.name = item.name;
-            def.icon = IconKey(FindKey(nbt, "minecraft:icon"));
+            def.icon = itemvisual::IconKey(FindKey(nbt, "minecraft:icon"));
             if (def.icon.empty())
-                def.icon = IconKey(FindKey(nbt, "icon"));
+                def.icon = itemvisual::IconKey(FindKey(nbt, "icon"));
+            def.blockIcon = itemvisual::BlockIcon(FindKey(nbt, "minecraft:block_placer"));
+            if (def.blockIcon.empty())
+                def.blockIcon = itemvisual::BlockIcon(FindKey(nbt, "block_placer"));
             if (const json::Value* dn = FindKey(nbt, "minecraft:display_name")) {
                 if (dn->IsString())
                     def.displayName = dn->string;

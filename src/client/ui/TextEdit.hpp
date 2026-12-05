@@ -1,6 +1,6 @@
 #pragma once
 #include "client/systems/input/InputManager.hpp"
-#include "client/ui/Scene.hpp"
+#include "client/ui/TextFieldRuns.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -47,6 +47,4 @@ namespace perlin::ui {
         bool typing = false;
     };
 
-    std::vector<SceneRun> TextFieldRuns(const std::string& value, bool caretOn);
-    std::string TextFieldPlain(const std::string& value, bool caretOn);
 }

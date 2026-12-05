@@ -6,6 +6,8 @@
 #include "client/systems/attachable/Geometry.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
+#include "client/systems/resources/ItemVisualDefinition.hpp"
+#include "world/level/block/BlockPalette.hpp"
 #include "client/systems/i18n/Lang.hpp"
 #include "client/systems/text/McFont.hpp"
 #include "util/Paths.hpp"
@@ -422,8 +424,20 @@ namespace perlin::ui {
                               const std::string& iconKey) {
         LoadItemTextureTable();
         std::vector<std::string> candidates;
-        if (!iconKey.empty())
+        if (!iconKey.empty()) {
             candidates.push_back(iconKey);
+            // Component icon values may also be direct resource-pack paths.
+            if (iconKey.starts_with("textures/")) {
+                Texture t;
+                if (FindImage(iconKey, t) && t.width > 0 && t.height > 0) {
+                    out.ok = true;
+                    out.w = t.width;
+                    out.h = t.height;
+                    out.rgba = std::move(t.pixels);
+                    return true;
+                }
+            }
+        }
         candidates.push_back(name);
         const auto replaceWord = [&](const std::string& from, const std::string& to) {
             std::string s;
@@ -594,35 +608,36 @@ namespace perlin::ui {
         stemIndexBuilt = true;
         stemIndex.clear();
         namespace fs = std::filesystem;
-        for (const std::string& dir : ServerPacks::Instance().Directories()) {
+        const auto dirs = ServerPacks::Instance().Directories();
+        for (auto layer = dirs.rbegin(); layer != dirs.rend(); ++layer) {
+            const auto& dir = *layer;
             std::error_code ec;
             const fs::path base = fs::path(dir) / "textures";
-            for (const char* sub : {"items", "blocks"}) {
-                for (fs::recursive_directory_iterator
-                         it(base / sub, fs::directory_options::skip_permission_denied, ec),
-                     end;
-                     !ec && it != end; it.increment(ec)) {
-                    if (!it->is_regular_file(ec))
+            for (fs::recursive_directory_iterator
+                     it(base, fs::directory_options::skip_permission_denied, ec),
+                 end;
+                 !ec && it != end; it.increment(ec)) {
+                if (!it->is_regular_file(ec))
+                    continue;
+                const std::string name = it->path().filename().string();
+                constexpr std::string_view kSet = ".texture_set.json";
+                std::string stem;
+                size_t extSize = 0;
+                if (name.size() > kSet.size() &&
+                    name.compare(name.size() - kSet.size(), kSet.size(), kSet) == 0) {
+                    stem = name.substr(0, name.size() - kSet.size());
+                    extSize = kSet.size();
+                } else {
+                    const std::string ext = it->path().extension().string();
+                    if (ext != ".png" && ext != ".tga")
                         continue;
-                    const std::string name = it->path().filename().string();
-                    constexpr std::string_view kSet = ".texture_set.json";
-                    std::string stem;
-                    size_t extSize = 0;
-                    if (name.size() > kSet.size() &&
-                        name.compare(name.size() - kSet.size(), kSet.size(), kSet) == 0) {
-                        stem = name.substr(0, name.size() - kSet.size());
-                        extSize = kSet.size();
-                    } else {
-                        const std::string ext = it->path().extension().string();
-                        if (ext != ".png" && ext != ".tga")
-                            continue;
-                        stem = it->path().stem().string();
-                        extSize = ext.size();
-                    }
-                    std::string rel = fs::relative(it->path(), dir, ec).generic_string();
-                    rel.resize(rel.size() - extSize);
-                    stemIndex.emplace(std::move(stem), std::move(rel));
+                    stem = it->path().stem().string();
+                    extSize = ext.size();
                 }
+                std::string rel = fs::relative(it->path(), dir, ec).generic_string();
+                if (ec || rel.size() < extSize) continue;
+                rel.resize(rel.size() - extSize);
+                stemIndex.emplace(std::move(stem), std::move(rel));
             }
         }
     }
@@ -751,10 +766,17 @@ namespace perlin::ui {
 
         CustomItemDef custom;
         const bool customItem = ServerBlocks::Instance().Item(id, custom);
-        std::string iconKey = customItem ? custom.icon : std::string();
-        if (iconKey.empty() && id.contains(':') && !id.starts_with("minecraft:"))
-            iconKey = id;
-        bool flat = FlatSprite(name, aux, sprite, dye, iconKey);
+        const bool customId = id.contains(':') && !id.starts_with("minecraft:");
+        bool flat = false;
+        if (customId) {
+            for (const auto& icon : itemvisual::IconCandidates(id, custom.icon)) {
+                // FlatSprite normally also tries the short name. Do not let
+                // that fallback mask a valid namespaced atlas key.
+                if (FlatSprite(icon, aux, sprite, dye, icon)) { flat = true; break; }
+            }
+        } else {
+            flat = FlatSprite(name, aux, sprite, dye);
+        }
         if (!flat && !customItem && (!id.contains(':') || id.starts_with("minecraft:"))) {
             const char* path = ui::FlatBlockItemTexture(name);
             Texture texture;
@@ -768,9 +790,8 @@ namespace perlin::ui {
         }
         if (!flat) {
             std::vector<std::string> stems;
-            if (customItem && !custom.icon.empty())
-                stems.push_back(custom.icon);
-            stems.push_back(name);
+            if (customId) stems = itemvisual::IconCandidates(id, custom.icon);
+            else stems.push_back(name);
             if (customItem && !custom.icon.empty()) {
                 const size_t slash = custom.icon.find_last_of('/');
                 if (slash != std::string::npos)
@@ -789,8 +810,19 @@ namespace perlin::ui {
                 }
             }
         }
+        std::string blockIcon = itemvisual::FallbackBlock(id, custom.blockIcon);
+        if (!flat && customId && blockIcon.empty()) {
+            const size_t hashAt = key.find('#');
+            if (hashAt != std::string::npos) {
+                const auto hash = static_cast<int32_t>(std::strtoul(key.c_str() + hashAt + 1, nullptr, 10));
+                auto& palette = BlockPalette::Instance();
+                const auto block = palette.Name(palette.InternRuntime(hash));
+                if (block != "minecraft:air") blockIcon = block;
+            }
+        }
         if (!flat && blocks && blocks->Ready()) {
             const BlockAppearance* a = id.contains(':') ? blocks->LookByName(id) : nullptr;
+            if (!a && !blockIcon.empty()) a = blocks->LookByName(blockIcon);
             if (!a)
                 a = blocks->LookByName("minecraft:" + name);
             if (a) {
@@ -873,6 +905,19 @@ namespace perlin::ui {
                         sprite.rgba = useTop ? std::move(top) : std::move(side);
                     }
                 }
+            }
+        }
+        if (!sprite.ok && blockIcon == "minecraft:tnt") {
+            // The block atlas may still be building on the first inventory frame.
+            // Prefer real TNT faces from the active pack to a generic placeholder.
+            Texture top, side;
+            if (FindImage("textures/blocks/tnt_top", top) && FindImage("textures/blocks/tnt_side", side) &&
+                top.width > 0 && top.width == top.height && top.width == side.width && side.width == side.height) {
+                sprite.ok = sprite.block = sprite.fromBlock = true;
+                sprite.tile = top.width;
+                sprite.top = std::move(top.pixels);
+                sprite.left = side.pixels;
+                sprite.right = std::move(side.pixels);
             }
         }
         if (!sprite.ok) {

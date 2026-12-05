@@ -176,7 +176,7 @@ namespace perlin::entity {
         bool squishWasOnGround = true;
         int8_t ballistic = -1;
         glm::dvec3 fallCorrection{0.0};
-        bool fallHaveServer = false;
+        bool fallHaveServer = false, fallServerGrounded = false, fallMotionFresh = false;
         glm::dvec3 fallLastServer{0.0};
         int fallTicksSince = 0;
 

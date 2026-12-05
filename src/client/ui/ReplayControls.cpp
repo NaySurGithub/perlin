@@ -1,12 +1,12 @@
 #include "client/ui/ReplayControls.hpp"
-#include "util/Resources.hpp"
+#include "util/TextMetrics.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
 
 #include "client/ui/SceneKit.hpp"
-#include "client/ui/TextEdit.hpp"
+#include "client/ui/TextFieldRuns.hpp"
 
 namespace perlin::ui {
     namespace {

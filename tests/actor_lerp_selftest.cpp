@@ -162,23 +162,18 @@ int main() {
     {
         EntityTracker t;
         t.AddEntity(2, 2, "minecraft:arrow", {0, 10, 0}, 0, 0, 0, 0, 1, 0, 0, 0);
-        t.TickInterpolation();
-        t.Move(2, {1, 10, 0}, 0, 0, 0, true, Kind::Lerp);
+        t.SetMotion(2, {1.0, 0.0, 0.0}, false);
         t.TickInterpolation();
         CHECK(Near(Get(t, 2).pos.x, 1));
-        t.Move(2, {2, 9.95, 0}, 0, 0, 0, true, Kind::Lerp);
         t.TickInterpolation();
-        CHECK(Near(Get(t, 2).pos.x, 2));
-        CHECK(Near(Get(t, 2).prevPos.x, 1));
+        CHECK(Near(Get(t, 2).pos.x, 1.99));
+        CHECK(Near(Get(t, 2).pos.y, 9.95));
+        t.Move(2, {2.1, 9.9, 0}, 0, 0, 0, true, Kind::Lerp);
         t.TickInterpolation();
-        CHECK(Near(Get(t, 2).pos.x, 3));
+        CHECK(Near(Get(t, 2).pos.x, 2.1));
         CHECK(Near(Get(t, 2).pos.y, 9.9));
         t.TickInterpolation();
-        CHECK(Near(Get(t, 2).pos.x, 3.99));
-        CHECK(std::fabs(Get(t, 2).pos.y - 9.8005) < 1e-9);
-        const double held = Get(t, 2).pos.x;
-        t.TickInterpolation();
-        CHECK(Near(Get(t, 2).pos.x, held));
+        CHECK(Near(Get(t, 2).pos.x, 2.1));
     }
     {
         EntityTracker t;
@@ -290,6 +285,35 @@ int main() {
             CHECK(Get(t,11).pos.y >= 0.5 && Get(t,11).pos.y < 0.5001);
         }
         CHECK(Get(t,11).fuseTicks == 2);
+    }
+    // Grounded updates cannot push primed TNT into a support between ticks.
+    {
+        EntityTracker t;
+        t.SetItemCollider([](double,double y0,double,double,double,double) { return y0 < 1.0; });
+        t.AddEntity(12,12,"minecraft:tnt",{0.5,3.0,0.5},0,0,0,0,1,0,0,0);
+        t.SetMotion(12,{0,-4.0,0});
+        t.TickInterpolation();
+        CHECK(Get(t,12).pos.y >= 1.0 && Get(t,12).pos.y < 1.001);
+        for (int i=0;i<8;++i) {
+            t.Move(12,{0.5,0.1,0.5},0,0,0,true,Kind::Lerp);
+            CHECK(Get(t,12).pos.y >= 1.0 && Get(t,12).prevPos.y >= 1.0);
+            t.SetMotion(12,{0,-0.1,0});
+            t.TickInterpolation();
+            CHECK(Get(t,12).pos.y >= 1.0 && Get(t,12).pos.y < 1.001);
+        }
+        t.SetMotion(12,{0,0.5,0},false);
+        t.TickInterpolation();
+        CHECK(Get(t,12).pos.y > 1.4);
+    }
+    {
+        EntityTracker t;
+        t.AddEntity(13,13,"minecraft:tnt",{0.5,4.0,0.5},0,0,0,0,1,0,0,0);
+        t.SetMotion(13,{0,-1,0});
+        for (int i=0;i<10;++i) t.TickInterpolation();
+        CHECK(Near(Get(t,13).pos.y,4.0));
+        t.Move(13,{0.5,3.0,0.5},0,0,0,true,Kind::Lerp);
+        t.TickInterpolation();
+        CHECK(Near(Get(t,13).pos.y,3.0));
     }
     std::printf("ActorLerp: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

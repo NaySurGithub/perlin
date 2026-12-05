@@ -1373,6 +1373,10 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(projectile_motion_selftest PRIVATE src)
     target_compile_features(projectile_motion_selftest PRIVATE cxx_std_23)
     add_test(NAME projectile_motion_selftest COMMAND projectile_motion_selftest)
+    add_executable(custom_item_visual_selftest tests/custom_item_visual_selftest.cpp src/util/JsonValue.cpp)
+    target_include_directories(custom_item_visual_selftest PRIVATE src)
+    target_compile_features(custom_item_visual_selftest PRIVATE cxx_std_23)
+    add_test(NAME custom_item_visual_selftest COMMAND custom_item_visual_selftest)
 
 
     add_executable(level_undo_selftest

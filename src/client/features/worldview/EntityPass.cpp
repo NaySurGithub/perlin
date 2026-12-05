@@ -545,43 +545,6 @@ namespace perlin::worldview {
             }
             return s == 1;
         };
-        if (live) {
-            Level* itemLevel = &entityLevel;
-            const auto itemHit = [itemLevel](double x0, double y0, double z0, double x1, double y1, double z1) {
-                for (int bx = static_cast<int>(std::floor(x0)); bx <= static_cast<int>(std::floor(x1)); bx++)
-                    for (int by = static_cast<int>(std::floor(y0)); by <= static_cast<int>(std::floor(y1)); by++)
-                        for (int bz = static_cast<int>(std::floor(z0)); bz <= static_cast<int>(std::floor(z1));
-                             bz++) {
-                            bool loaded = false;
-                            const uint16_t id = itemLevel->GetBlock(bx, by, bz, loaded);
-                            if (!loaded)
-                                return true;
-                            if (id == 0)
-                                continue;
-                            const auto& shape = LevelCollision::ShapeOf(id);
-                            const auto offset = shape.OffsetAt(bx, by, bz);
-                            for (const auto& local : shape.boxes) {
-                                const auto b = local.Offset(offset.x, offset.y, offset.z);
-                                if (x0 < bx + b.x1 && x1 > bx + b.x0 && y0 < by + b.y1 && y1 > by + b.y0 &&
-                                    z0 < bz + b.z1 && z1 > bz + b.z0)
-                                    return true;
-                            }
-                        }
-                return false;
-            };
-            live->Entities().SetItemCollider(itemHit);
-            live->Entities().SetProjectileLiquid([itemLevel](double x, double y, double z) {
-                const int bx = static_cast<int>(std::floor(x)), by = static_cast<int>(std::floor(y)),
-                    bz = static_cast<int>(std::floor(z));
-                if (itemLevel->GetLiquid(bx, by, bz) != 0) return true;
-                bool loaded = false;
-                const auto id = itemLevel->GetBlock(bx, by, bz, loaded);
-                if (!loaded || !id) return false;
-                const auto name = BlockPalette::Instance().Name(id);
-                return name == "minecraft:water" || name == "minecraft:flowing_water" ||
-                    name == "minecraft:lava" || name == "minecraft:flowing_lava";
-            });
-        }
         pw.light = ein.light;
         if (renderer && renderer->JavaPackDrawing())
             pw.lightLevels = ein.lightLevels;

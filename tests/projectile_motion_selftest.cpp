@@ -1,4 +1,7 @@
 #include "client/systems/model/ProjectileMotion.hpp"
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include <cassert>
 #include <cmath>
 #include <cstdio>
@@ -35,6 +38,16 @@ int main() {
         double f=SweepFraction(Vec{0,4,0},Vec{0,-9,0},ground);
         assert(4-9*f >= floor && near(4-9*f,floor,0.0001));
     }
+    for (double floor : {0.0, 0.5, 1.0, 1.5}) {
+        for (double overlap : {0.01, 0.51, 0.97}) {
+            Vec p{0.5, floor - overlap, 0.5};
+            assert(ResolveSupportOverlap(p, [=](Vec at) { return at.y < floor; }));
+            assert(p.y >= floor && near(p.y, floor, 0.00001));
+        }
+    }
+    // No collision-free interval within the repair bound: do not jump upward.
+    Vec blocked{0.5, -2.0, 0.5};
+    assert(!ResolveSupportOverlap(blocked, [](Vec) { return true; }) && blocked.y == -2.0);
     for(float scale : {1.0f,1.1f,1.3f}) assert(near(BlockCentreAboveFeet(scale)-scale*.5,0));
     assert(kMaxPredictionTicks>=8);
     std::puts("projectile_motion_selftest ok");

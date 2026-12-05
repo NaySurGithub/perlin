@@ -73,5 +73,27 @@ namespace perlin::entity::motion {
         }
         return 1.0;
     }
+    // Resolve a late/quantized ground sample against the actual collision surface.
+    // Search upward in small increments so a ceiling cannot hide the first free interval.
+    template<class V, class Blocked>
+    inline bool ResolveSupportOverlap(V& pos, Blocked&& blocked) {
+        if (!blocked(pos)) return true;
+        const V start = pos;
+        for (int step = 1; step <= 16; ++step) {
+            V candidate = start;
+            candidate.y += step / 16.0;
+            if (blocked(candidate)) continue;
+            double lo = (step - 1) / 16.0, hi = step / 16.0;
+            for (int i = 0; i < 14; ++i) {
+                V probe = start;
+                const double mid = (lo + hi) * 0.5;
+                probe.y += mid;
+                (blocked(probe) ? lo : hi) = mid;
+            }
+            pos.y = start.y + hi;
+            return true;
+        }
+        return false;
+    }
     inline constexpr float BlockCentreAboveFeet(float scale) { return scale * 0.5f; }
 }

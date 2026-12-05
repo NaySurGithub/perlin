@@ -39,6 +39,7 @@ namespace perlin {
     struct CustomItemDef {
         std::string name;
         std::string icon;
+        std::string blockIcon;
         std::string displayName;
         int armorSlot = -1;
         int useTicks = 0;

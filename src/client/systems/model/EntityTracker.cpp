@@ -155,6 +155,14 @@ namespace perlin::entity {
         e.uniqueId = uid;
         e.type = type;
         if (type == "minecraft:tnt" && e.fuseTicks < 0) e.fuseTicks = 80;
+        if (type == "minecraft:tnt" || type == "minecraft:falling_block") {
+            e.fallHaveServer = true;
+            e.fallLastServer = feetPos;
+            e.fallTicksSince = 0;
+            e.fallCorrection = glm::dvec3(0.0);
+            e.fallServerGrounded = e.fallMotionFresh = false;
+            e.onGround = false;
+        }
         e.isPlayer = type == "minecraft:player";
         e.pos = feetPos;
         e.pitch = SignedPitch(pitch);
@@ -325,13 +333,39 @@ namespace perlin::entity {
             return e.ballistic;
         }
 
+        double BallisticHalfWidth(const Entity& e) {
+            return e.boxSent && e.boxWidth > 0 ? std::clamp(e.boxWidth * 0.5, 0.01, 2.0) : 0.49;
+        }
+
+        double BallisticHeight(const Entity& e) {
+            return e.boxSent && e.boxHeight > 0 ? std::clamp(static_cast<double>(e.boxHeight), 0.01, 4.0) : 0.98;
+        }
+
+        // A contact packet can arrive between two client ticks. Resolve its
+        // penetration before the renderer can interpolate a sunken TNT frame.
+        bool RepairTntContact(Entity& e, const EntityTracker::ItemCollider& hit) {
+            if (!hit || BallisticKind(e) != kPrimedTnt) return true;
+            const double half = BallisticHalfWidth(e), height = BallisticHeight(e);
+            const auto blocked = [&](const glm::dvec3& p) {
+                return hit(p.x-half, p.y, p.z-half, p.x+half, p.y+height, p.z+half);
+            };
+            glm::dvec3 pos = e.pos;
+            if (!blocked(pos)) return true;
+            if (!motion::ResolveSupportOverlap(pos, blocked)) return false;
+            e.pos = e.prevPos = pos;
+            e.vel.y = 0.0;
+            if (e.fallCorrection.y < 0.0) e.fallCorrection.y = 0.0;
+            return true;
+        }
+
         // A server position for a falling block or primed TNT: the simulated path is pulled onto it
         // over a few ticks instead of jumping, and a large miss (a teleport, a missed motion packet) snaps.
-        bool ReceiveBallistic(Entity& e, const glm::dvec3& next) {
+        bool ReceiveBallistic(Entity& e, const glm::dvec3& next, bool onGround) {
             if (!e.ticked || BallisticKind(e) == kNotBallistic)
                 return false;
             const glm::dvec3 miss = next - e.pos;
-            if (e.fallHaveServer && e.fallTicksSince > 0 && glm::dot(miss, miss) > 1.0) {
+            if (e.fallHaveServer && e.fallTicksSince > 0 && !e.fallMotionFresh && !onGround &&
+                e.fallTicksSince <= motion::kMaxPredictionTicks && glm::dot(miss, miss) > 1.0) {
                 // Far off, so the motion this client has is wrong: take it from the server's own path
                 // (the mean over the gap, plus the gravity of half of it).
                 const double n = static_cast<double>(e.fallTicksSince);
@@ -343,11 +377,19 @@ namespace perlin::entity {
             e.fallHaveServer = true;
             e.fallLastServer = next;
             e.fallTicksSince = 0;
+            e.fallMotionFresh = false;
+            e.fallServerGrounded = onGround;
+            if (onGround) {
+                // A grounded sample is a contact point, not a falling target.
+                // Never ease the vertical position through the supporting block.
+                e.pos.y = e.prevPos.y = next.y;
+                e.vel.y = 0.0;
+            }
             if (glm::dot(miss, miss) > 4.0) {
                 e.pos = e.prevPos = next;
                 e.fallCorrection = glm::dvec3(0.0);
             } else {
-                e.fallCorrection = miss;
+                e.fallCorrection = next - e.pos;
             }
             e.lerp.steps = 0;
             e.hasQueued = false;
@@ -384,7 +426,7 @@ namespace perlin::entity {
             const glm::dvec3 jump = next - e.pos;
             const bool farTeleport =
                 kind == EntityTracker::MoveKind::Teleport && glm::dot(jump, jump) >= 0.25;
-            if (kind != EntityTracker::MoveKind::Place && !farTeleport && ReceiveBallistic(e, next)) {
+            if (kind != EntityTracker::MoveKind::Place && !farTeleport && ReceiveBallistic(e, next, onGround)) {
                 e.pitch = pitch;
                 e.yaw = yaw;
                 e.headYaw = headYaw;
@@ -442,7 +484,12 @@ namespace perlin::entity {
                     if (onGround) e.vel = glm::dvec3(0.0);
                 }
                 e.projMotionFresh = false;
-                e.fallHaveServer = false;
+                e.fallHaveServer = BallisticKind(e) != kNotBallistic;
+                e.fallLastServer = next;
+                e.fallTicksSince = 0;
+                e.fallServerGrounded = onGround && e.fallHaveServer;
+                e.fallMotionFresh = false;
+                if (e.fallServerGrounded) e.vel.y = 0.0;
                 e.fallCorrection = glm::dvec3(0.0);
                 PlaceNow(e, to);
             }
@@ -467,6 +514,7 @@ namespace perlin::entity {
             e.dying = false;
         Receive(e, next, SignedPitch(pitch), yaw, headYaw, kind, ticks, forceCompletion, onGround);
         e.onGround = onGround;
+        if (onGround) RepairTntContact(e, itemCollider);
         e.moveSerial++;
     }
 
@@ -495,7 +543,15 @@ namespace perlin::entity {
             if (yaw) e.yaw = e.netYaw = *yaw;
             if (headYaw) e.headYaw = e.netHeadYaw = *headYaw;
             if (onGround && IsProjectile(e)) { e.projGrounded = true; e.vel = glm::dvec3(0.0); }
+            if (BallisticKind(e) != kNotBallistic) {
+                e.fallServerGrounded = onGround;
+                if (onGround) {
+                    e.pos.y = e.prevPos.y = e.netPos.y;
+                    e.vel.y = e.fallCorrection.y = 0.0;
+                }
+            }
             e.onGround = onGround;
+            if (onGround) RepairTntContact(e, itemCollider);
             return;
         }
         const glm::dvec3 next(x ? *x : e.netPos.x, y ? (e.isPlayer ? *y - kPlayerEye : *y) : e.netPos.y,
@@ -504,6 +560,7 @@ namespace perlin::entity {
                 headYaw ? *headYaw : e.netHeadYaw, teleport ? MoveKind::Teleport : MoveKind::Lerp, ticks,
                 forceCompletion, onGround);
         e.onGround = onGround;
+        if (onGround) RepairTntContact(e, itemCollider);
         e.moveSerial++;
     }
 
@@ -787,6 +844,12 @@ namespace perlin::entity {
         if (!std::isfinite(velocity.x) || !std::isfinite(velocity.y) || !std::isfinite(velocity.z) ||
             glm::dot(velocity, velocity) > 4096.0) return;
         e.vel = velocity;
+        if (BallisticKind(e) != kNotBallistic) {
+            e.fallMotionFresh = true;
+            if (onGround) e.fallServerGrounded = *onGround;
+            else if (velocity.y > 1e-6) e.fallServerGrounded = false;
+            if (e.fallServerGrounded) e.vel.y = 0.0;
+        }
         if (onGround) {
             e.onGround = *onGround;
             if (*onGround && BallisticKind(e) != kNotBallistic && e.vel.y < 0.0) e.vel.y = 0.0;
@@ -882,8 +945,14 @@ namespace perlin::entity {
     void EntityTracker::StepBallisticLocked(Entity& e) {
         e.fallTicksSince = std::min(e.fallTicksSince + 1, 1000000);
         const bool tnt = e.ballistic == kPrimedTnt;
-        const double half = e.boxSent && e.boxWidth > 0 ? std::clamp(e.boxWidth * 0.5, 0.01, 2.0) : 0.49;
-        const double height = e.boxSent && e.boxHeight > 0 ? std::clamp(static_cast<double>(e.boxHeight), 0.01, 4.0) : 0.98;
+        if (!itemCollider) {
+            // Before collision is available, only show received positions.
+            // Free-falling here creates permanent penetration on late chunk loads.
+            if (e.fallHaveServer) e.pos = e.fallLastServer;
+            e.fallCorrection = glm::dvec3(0.0);
+            return;
+        }
+        const double half = BallisticHalfWidth(e), height = BallisticHeight(e);
         const auto blocked = [&](const glm::dvec3& p) {
             return itemCollider && itemCollider(p.x-half, p.y, p.z-half, p.x+half, p.y+height, p.z+half);
         };
@@ -894,43 +963,39 @@ namespace perlin::entity {
                               std::max(from.x, to.x)+half, std::max(from.y, to.y)+height, std::max(from.z, to.z)+half)) return 1.0;
             return motion::SweepFraction(from, delta, blocked);
         };
+        // Repair shallow support overlap before stepping; if the world is not
+        // loaded or the actor is fully obstructed, wait for the next sample.
+        if (tnt && e.vel.y <= 0.0 && !RepairTntContact(e, itemCollider)) return;
         glm::dvec3 p = e.pos;
-        // A late packet can place a TNT slightly inside its support. Resolve
-        // a shallow vertical overlap instead of applying more gravity there.
-        if (tnt && blocked(p)) {
-            constexpr double maxLift = 0.5;
-            const glm::dvec3 up(0.0, maxLift, 0.0);
-            if (!blocked(p + up)) {
-                double lo = 0.0, hi = maxLift;
-                for (int i = 0; i < 14; ++i) {
-                    const double mid = (lo + hi) * 0.5;
-                    (blocked(p + glm::dvec3(0.0, mid, 0.0)) ? lo : hi) = mid;
-                }
-                p.y += hi;
-                e.prevPos.y = std::max(e.prevPos.y, p.y);
-                if (e.vel.y < 0) e.vel.y = 0;
-            }
-        }
         const glm::dvec3 pull = e.fallCorrection * 0.5;
         if (glm::dot(pull, pull) > 1e-10) {
-            p += pull * sweep(p, pull);
-            e.fallCorrection -= pull;
+            // Reconcile axis by axis so a blocked vertical correction does not
+            // prevent the horizontal position from catching up.
+            for (int axis : {1, 0, 2}) {
+                glm::dvec3 delta(0.0);
+                delta[axis] = pull[axis];
+                if (std::abs(delta[axis]) < 1e-12) continue;
+                const double f = sweep(p, delta);
+                p += delta * f;
+                if (f < 1.0) e.fallCorrection[axis] = 0.0;
+                else e.fallCorrection[axis] -= delta[axis];
+            }
         } else e.fallCorrection = glm::dvec3(0.0);
-        if (tnt) e.vel.y -= 0.04;
+        if (e.fallServerGrounded) e.vel.y = 0.0;
+        else if (tnt) e.vel.y -= 0.04;
         else e.vel.y = (e.vel.y - 0.04) * 0.98;
-        bool grounded = false;
+        bool grounded = e.fallServerGrounded;
         const auto moveAxis = [&](int axis) {
             if (std::abs(e.vel[axis]) < 1e-12) return;
             glm::dvec3 delta(0.0);
             delta[axis] = e.vel[axis];
-            // Before chunk collision data is available, honor ground packets.
-            if (axis == 1 && !itemCollider && e.onGround && e.fallHaveServer && delta.y < 0) {
-                e.vel.y = 0.0; grounded = true; return;
-            }
             const double f = sweep(p, delta);
             p += delta * f;
             if (f < 1.0) {
-                if (axis == 1 && e.vel.y < 0) grounded = true;
+                if (axis == 1 && e.vel.y < 0) {
+                    grounded = true;
+                    if (e.fallCorrection.y < 0.0) e.fallCorrection.y = 0.0;
+                }
                 e.vel[axis] = 0.0;
             }
         };
