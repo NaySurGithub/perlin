@@ -103,7 +103,7 @@ namespace perlin::handlers {
     }
 
     void ApplyMetadata(entity::EntityTracker& tracker, uint64_t rid,
-                       const std::vector<MetadataDictionaryEntry>& metadata) {
+                       const std::vector<MetadataDictionaryEntry>& metadata, bool playerSpawn) {
         std::optional<int> variant, mark, color;
         float boxWidth = -1.0f, boxHeight = -1.0f;
         static const bool debugTags = std::getenv("PERLIN_DEBUG_NAMETAGS") != nullptr;
@@ -117,6 +117,9 @@ namespace perlin::handlers {
             if (m.key == MetadataDictionaryEntryKey::Nametag) {
                 if (const auto* inner = std::get_if<4>(&m.value))
                     if (const auto* str = std::get_if<5>(inner)) {
+                        // AddPlayer has a separate username; an empty initial override is not a removal.
+                        if (!entity::AcceptNameTagUpdate(*str, playerSpawn))
+                            continue;
                         tracker.SetNameTag(rid, *str);
                         if (debugTags) {
                             std::string flat = *str;
@@ -126,6 +129,13 @@ namespace perlin::handlers {
                             Log("nametag", "set rid={} text={}", rid, flat);
                         }
                     }
+                continue;
+            }
+            if (m.key == MetadataDictionaryEntryKey::AlwaysShowNametag) {
+                int64_t value = 0;
+                if (m.type == MetadataDictionaryEntryType::Byte && MetaInt(m, value))
+                    if (const auto show = entity::DecodeAlwaysShowName(value); show.has_value())
+                        tracker.SetAlwaysShowNameTag(rid, *show);
                 continue;
             }
             double n = 0;

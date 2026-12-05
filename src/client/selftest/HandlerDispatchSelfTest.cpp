@@ -627,6 +627,78 @@ int HandlerDispatch() {
               "score tag: an empty update removes the previous secondary nametag");
     }
     {
+        using namespace perlin;
+        using namespace proto;
+        BedrockSession session;
+        AddPlayerPacket spawn;
+        spawn.runtimeId = 91;
+        spawn.uniqueId = 910;
+        spawn.username = "Visible player";
+        MetadataDictionaryEntry tag;
+        tag.key = MetadataDictionaryEntryKey::Nametag;
+        tag.type = MetadataDictionaryEntryType::String;
+        tag.value.emplace<4>().emplace<5>("");
+        MetadataDictionaryEntry flags;
+        flags.key = MetadataDictionaryEntryKey::Flags;
+        flags.type = MetadataDictionaryEntryType::Long;
+        flags.value.emplace<1>(0);
+        spawn.metadata = {flags, tag};
+        Inject(session, spawn);
+        entity::Entity actor;
+        Check(session.Entities().Find(91, actor) && actor.NameAllowedByMetadata() &&
+                  actor.NameTagText() == "Visible player",
+              "nametag: empty spawn metadata does not erase the player username");
+        SetEntityDataPacket update;
+        update.runtimeEntityId = 91;
+        update.metadata = {tag};
+        Inject(session, update);
+        Check(session.Entities().Find(91, actor) && actor.NameTagText().empty(),
+              "nametag: a subsequent explicit empty update removes the tag");
+        tag.value.emplace<4>().emplace<5>("Custom name");
+        update.metadata = {tag};
+        Inject(session, update);
+        Check(session.Entities().Find(91, actor) && actor.NameTagText() == "Custom name",
+              "nametag: explicit name can be restored");
+        flags.value.emplace<1>(static_cast<int64_t>(entity::flag::Invisible));
+        update.metadata = {flags};
+        Inject(session, update);
+        Check(session.Entities().Find(91, actor) && actor.HiddenByMetadata() && !actor.NameAllowedByMetadata(),
+              "nametag: invisible player stays hidden");
+        flags.value.emplace<1>(0);
+        update.metadata = {flags};
+        Inject(session, update);
+        Check(session.Entities().Find(91, actor) && actor.NameAllowedByMetadata() && actor.NameTagText() == "Custom name",
+              "nametag: visibility returns without requiring show-name bits");
+
+        session.Entities().AddEntity(92, 920, "minecraft:armor_stand", {}, 0, 0, 0,
+                                     entity::flag::Invisible, 0, 0, 0, 0);
+        tag.value.emplace<4>().emplace<5>("Hologram");
+        MetadataDictionaryEntry always;
+        always.key = MetadataDictionaryEntryKey::AlwaysShowNametag;
+        always.type = MetadataDictionaryEntryType::Byte;
+        always.value.emplace<4>().emplace<1>(1);
+        update.runtimeEntityId = 92;
+        update.metadata = {tag, always};
+        Inject(session, update);
+        Check(session.Entities().Find(92, actor) && actor.HiddenByMetadata() && actor.NameAllowedByMetadata() &&
+                  actor.NameTagText() == "Hologram",
+              "nametag: server can display text without displaying an invisible model");
+        always.value.emplace<4>().emplace<1>(-1);
+        update.metadata = {always};
+        Inject(session, update);
+        Check(session.Entities().Find(92, actor) && actor.NameAllowedByMetadata(),
+              "nametag: 0xff leaves the dedicated always-show state unchanged");
+        always.value.emplace<4>().emplace<1>(0);
+        update.metadata = {always};
+        Inject(session, update);
+        Check(session.Entities().Find(92, actor) && !actor.NameAllowedByMetadata(),
+              "nametag: removing always-show hides a text-only actor's tag");
+        session.Entities().AddEntity(92, 921, "minecraft:armor_stand", {}, 0, 0, 0,
+                                     entity::flag::Invisible, 0, 0, 0, 0);
+        Check(session.Entities().Find(92, actor) && !actor.alwaysShowNameTag.has_value() && actor.NameTagText().empty(),
+              "nametag: reused runtime ID cannot inherit prior actor's label or display policy");
+    }
+    {
         perlin::proto::MetadataDictionaryEntry e;
         e.value.emplace<1>(7);
         double d = 0;

@@ -2883,11 +2883,9 @@ namespace perlin::entity {
         const bool nameHidden = !e.NameAllowedByMetadata();
         if (!in.nametags || e.isItem || e.dying || e.spectator || nameHidden || (e.isSelf && (in.firstPerson || !in.ownNametag)))
             return;
-        const std::string& label = style && style->nameTag == 1   ? std::string()
-                                   : style && style->nameTag == 2 ? style->nameText
-                                   : (e.nameTagKnown || !e.nameTag.empty()) ? e.nameTag
-                                   : e.isPlayer                   ? e.name
-                                                                  : e.nameTag;
+        const std::string_view label = style && style->nameTag == 1 ? std::string_view{}
+                                     : style && style->nameTag == 2 ? std::string_view(style->nameText)
+                                                                    : e.NameTagText();
         const double d2 = glm::dot(delta, delta);
         if (label.empty() || d2 >= (e.isPlayer ? 64.0 * 64.0 : 16.0 * 16.0))
             return;
@@ -2895,9 +2893,9 @@ namespace perlin::entity {
             static std::unordered_set<std::string> seen;
             if (seen.size() > 20000)
                 seen.clear();
-            std::string key = std::to_string(e.runtimeId) + "|" + label;
+            std::string key = std::to_string(e.runtimeId) + "|" + std::string(label);
             if (seen.insert(key).second) {
-                std::string flat = label;
+                std::string flat(label);
                 for (char& c : flat)
                     if (c == '\n')
                         c = '|';
@@ -3071,9 +3069,12 @@ namespace perlin::entity {
             shadowOnlyPass = shadowOnlySelf;
             considered++;
         }
-        if (e.HiddenByMetadata()) return;
+        const bool modelHidden = e.HiddenByMetadata();
+        if (modelHidden && (!in.nametags || !e.NameAllowedByMetadata() || e.NameTagText().empty()))
+            return;
         if (e.type == "minecraft:painting") {
-            DrawPainting(e, in);
+            if (!modelHidden)
+                DrawPainting(e, in);
             return;
         }
         auto& slot = views[e.runtimeId];
@@ -3104,8 +3105,10 @@ namespace perlin::entity {
             culled++;
             return;
         }
-        QueueBlobShadow(e, v, false, in);
+        QueueBlobShadow(e, v, modelHidden, in);
         QueueNameTag(e, v, style, delta, in);
+        if (modelHidden)
+            return;
         if ((e.type == "minecraft:falling_block" || e.type == "minecraft:tnt") && itemRenderer)
             DrawBlockEntity(e, v, in);
         else if (e.isItem) {

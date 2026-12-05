@@ -136,8 +136,10 @@ namespace perlin::entity {
         uint64_t flagsExtended = 0;
         bool flagsKnown = false;
         bool nameTagKnown = false;
+        std::optional<bool> alwaysShowNameTag;
         bool HiddenByMetadata() const { return entity::HiddenByMetadata(flags, scale); }
-        bool NameAllowedByMetadata() const { return entity::NameAllowedByMetadata(flags, scale, flagsKnown); }
+        bool NameAllowedByMetadata() const { return entity::NameAllowedByMetadata(flags, scale, isPlayer, alwaysShowNameTag); }
+        std::string_view NameTagText() const { return entity::NameTagText(isPlayer, nameTagKnown, nameTag, name); }
         bool crawling = false;
         float scale = 1.0f;
 
@@ -288,6 +290,7 @@ namespace perlin::entity {
         void SetScale(uint64_t rid, float scale);
         void SetBoundingBox(uint64_t rid, float width, float height);
         void SetNameTag(uint64_t rid, const std::string& nameTag);
+        void SetAlwaysShowNameTag(uint64_t rid, bool alwaysShow);
         void SetScoreTag(uint64_t rid, const std::string& scoreTag);
 
         void SetVariant(uint64_t rid, std::optional<int> variant, std::optional<int> markVariant,

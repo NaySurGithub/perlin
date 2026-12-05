@@ -38,7 +38,7 @@ namespace perlin::handlers {
     bool MetaInt(const MetadataDictionaryEntry& m, int64_t& out);
 
     void ApplyMetadata(entity::EntityTracker& tracker, uint64_t rid,
-                       const std::vector<MetadataDictionaryEntry>& metadata);
+                       const std::vector<MetadataDictionaryEntry>& metadata, bool playerSpawn = false);
 
     uint64_t MetaFlags(const std::vector<MetadataDictionaryEntry>& metadata);
 

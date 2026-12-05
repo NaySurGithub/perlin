@@ -29,7 +29,7 @@ namespace perlin {
                         c = '|';
                 Log("npcname", "addplayer rid={} user={}", p.runtimeId, flat);
             }
-            ApplyMetadata(entities, p.runtimeId, p.metadata);
+            ApplyMetadata(entities, p.runtimeId, p.metadata, true);
             ApplyEntityProperties(p.runtimeId, "minecraft:player", p.properties);
         });
 
