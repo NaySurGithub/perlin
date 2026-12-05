@@ -92,7 +92,17 @@ Check 'SDL UWP input preflight (push the corrected SDL fork before building)'
 Check 'UWP OpenSSL installation'
 $openssl = Join-Path $deps 'x64-perlin-uwp'
 $ffmpegInstall = Join-Path $root '.ffmpeg-cache/uwp'
-& (Join-Path $root 'tools/ci/install_ffmpeg_windows.ps1') -Triplet x64-perlin-uwp -InstallRoot $ffmpegInstall -VcpkgRoot $vcpkg
+# Build the same pinned FFmpeg source used by the other library targets,
+# using exactly the WindowsStore compiler, SDK and CRT used for Perlin.
+$ffmpegBatch = Join-Path $BuildDir 'build-ffmpeg.cmd'
+@"
+@echo off
+call "$vcvars" x64 store $SdkVersion
+if errorlevel 1 exit /b 1
+python "$root\tools\ci\build_ffmpeg.py" --target uwp --arch x64 --cache "$ffmpegInstall"
+if errorlevel 1 exit /b 1
+"@ | Set-Content -LiteralPath $ffmpegBatch -Encoding ASCII
+& cmd.exe /d /c "`"$ffmpegBatch`""
 Check 'UWP FFmpeg installation'
 $ffmpeg = Join-Path $ffmpegInstall 'x64-perlin-uwp'
 
@@ -166,6 +176,8 @@ $manifest.Package.Identity.Version = $PackageVersion
 $manifest.Package.Identity.ProcessorArchitecture = 'x64'
 $manifest.Save((Join-Path $stage 'AppxManifest.xml'))
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'Assets') -Destination $stage -Recurse -Force
+& cmake -E copy_directory (Join-Path $ffmpeg 'licenses') (Join-Path $stage 'ffmpeg-licenses')
+Check 'FFmpeg license staging'
 # Include the Microsoft-signed UWP runtime package, never a desktop CRT package.
 $roots = @((Join-Path ${env:ProgramFiles(x86)} 'Microsoft SDKs\Windows Kits\10\ExtensionSDKs\Microsoft.VCLibs'), (Join-Path $vs 'VC\Redist\MSVC'))
 $roots = @($roots | Where-Object { Test-Path $_ })

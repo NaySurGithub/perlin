@@ -1340,12 +1340,24 @@ jobs:
       VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-binary-uwp,readwrite
     steps:
       - uses: actions/checkout@v4
+      - name: Resolve WindowsStore SDK and compiler cache identity
+        id: uwp-toolchain
+        shell: powershell
+        run: |
+          $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
+          $sdk = Get-ChildItem $kits -Directory | Where-Object { $_.Name -match '^10\.0\.\d+\.0$' -and (Test-Path (Join-Path $_.FullName 'x64\makeappx.exe')) } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
+          if (!$sdk) { throw 'No Windows SDK with MakeAppx is installed.' }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products '*' -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (!$vs) { throw 'No Visual Studio x64 compiler.' }
+          $vc = (Get-Content (Join-Path $vs 'VC\Auxiliary\Build\Microsoft.VCToolsVersion.default.txt') -Raw).Trim()
+          "sdk=$($sdk.Name)" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          "vc=$vc" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
       - name: Restore pinned FFmpeg SDK
         id: ffmpeg-cache
         uses: actions/cache/restore@v4
         with:
           path: .ffmpeg-cache
-          key: ffmpeg-uwp-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}
+          key: ffmpeg-uwp-x64-${{ steps.uwp-toolchain.outputs.sdk }}-${{ steps.uwp-toolchain.outputs.vc }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'packaging/xbox/Build-Uwp.ps1') }}
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -1365,19 +1377,25 @@ jobs:
         uses: mozilla-actions/sccache-action@v0.0.11
       - name: Check native UWP dependency and packaging contract
         run: python tests/uwp_packaging_selftest.py
+      - name: Prepare FFmpeg build tools (MSYS2, not MinGW compiler)
+        id: ffmpeg-msys
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          path-type: inherit
+          install: make diffutils mingw-w64-x86_64-nasm
       - name: Build and validate actual Perlin x64 AppX
         shell: powershell
         env:
           CONDUIT_REF: ${{ inputs.conduit_ref || 'main' }}
+          PERLIN_MSYS2_ROOT: ${{ steps.ffmpeg-msys.outputs.msys2-location }}
+          PERLIN_SELECTED_UWP_SDK: ${{ steps.uwp-toolchain.outputs.sdk }}
         run: |
-          $kits = Join-Path ${env:ProgramFiles(x86)} 'Windows Kits\10\bin'
-          $sdk = Get-ChildItem $kits -Directory | Where-Object { $_.Name -match '^10\.0\.\d+\.0$' -and (Test-Path (Join-Path $_.FullName 'x64\makeappx.exe')) } | Sort-Object { [version]$_.Name } -Descending | Select-Object -First 1
-          if (!$sdk) { throw 'No Windows SDK with MakeAppx is installed.' }
           $n = [long]$env:GITHUB_RUN_NUMBER
           $attempt = [long]$env:GITHUB_RUN_ATTEMPT
           $version = "1.$([math]::Floor($n / 65536)).$($n % 65536).$attempt"
-          .\packaging\xbox\Build-Uwp.ps1 -SdkVersion $sdk.Name -PackageVersion $version -ConduitRef $env:CONDUIT_REF -Unsigned
-          "PERLIN_UWP_SDK=$($sdk.Name)" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          .\packaging\xbox\Build-Uwp.ps1 -SdkVersion $env:PERLIN_SELECTED_UWP_SDK -PackageVersion $version -ConduitRef $env:CONDUIT_REF -Unsigned
+          "PERLIN_UWP_SDK=$env:PERLIN_SELECTED_UWP_SDK" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready
         if: always() && steps.ffmpeg-cache.outputs.cache-hit != 'true'

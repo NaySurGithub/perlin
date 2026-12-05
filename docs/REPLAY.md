@@ -5,10 +5,11 @@
 * **Keyframes** (Studio -> Keys): camera path (position, rotation, roll, FOV), playback speed (timelapse/slow motion), time of day (with freeze). Smooth, linear, hold and ease interpolation. Stored in `editor.json` inside the replay.
 * **Export** (Studio -> Export): any resolution up to 16384, any frame rate (e.g. `23.976`, `30000/1001`, `144`), 1-4x supersampling, range (whole / in-out / custom), hide GUI, file name template, output folder, screenshot, queue. Video goes through ffmpeg (`<data dir>/ffmpeg/ffmpeg(.exe)` or PATH; Windows can download it from the Advanced tab). Formats: MP4, MKV, WebM, MOV, AVI, MXF, TS, FLV, OGV, GIF, WebP, APNG and PNG/JPEG/BMP/TIFF/EXR/WebP sequences, plus *Custom* where any ffmpeg encoder/muxer/extension/extra arguments can be typed in. PNG sequences work without ffmpeg.
 
-## Built-in encoders (no ffmpeg program)
-Perlin links FFmpeg's libraries (libavcodec / libavformat / libswscale) statically, so video export does not use or need any `ffmpeg.exe`. The Windows CI build installs them with vcpkg (`ffmpeg[...x264,x265,vpx,aom,webp,nvcodec,amf,qsv]:x64-windows-static`, which makes the binary GPL because of x264/x265) and passes `-DFFMPEG_ROOT=...`; Linux/macOS pick them up via pkg-config. The export dialog lists exactly the encoders and muxers that were compiled in, and "Custom" accepts any of them by name plus `-option value` extras.
+## FFmpeg and platform encoders
 
-If a build has no FFmpeg libraries (`-DPERLIN_LIBAV=OFF` or they were not found) Perlin falls back to an `ffmpeg` executable next to it / in `<data dir>/ffmpeg` / on PATH, and if that is missing too to its own MJPEG `.avi` encoder. PNG sequences and screenshots never need FFmpeg.
+Desktop Windows x64 bundles a pinned standalone FFmpeg executable. Other native Unix targets can build and cache a small pinned FFmpeg SDK and executable. Android, iOS, Web and Xbox/WindowsStore use in-process libraries, because launching a desktop executable is not supported on those platforms. Windows ARM64 uses its native vcpkg SDK. The build script pins FFmpeg 7.1.6 for the source-built targets, and its cache key includes the target ABI, SDK, compiler and configuration. End users do not compile FFmpeg.
+
+Xbox uses a minimal WindowsStore software encoder build. Hardware Media Foundation and desktop capture APIs are not enabled in this SDK; H.264 hardware encoding availability varies by platform. Android MediaCodec and Apple VideoToolbox are enabled in their respective recipes. The export dialog reports actual encoder/muxer availability. If an encoder cannot be initialized, choose another supported encoder or format; requesting an unavailable format does not silently change it to AVI. PNG sequences and explicitly selected legacy AVI work without FFmpeg.
 
 ## Smooth rewinding, skins and server packs
 

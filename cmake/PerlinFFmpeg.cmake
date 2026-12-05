@@ -126,7 +126,7 @@ if(PERLIN_LIBAV AND FFMPEG_ROOT AND EXISTS "${FFMPEG_ROOT}/include/libavcodec/av
         set(PERLIN_LIBAV_FOUND ON)
         if(WIN32)
             if(PERLIN_UWP)
-                target_link_libraries(Perlin PRIVATE windowsapp bcrypt mfplat mfuuid ole32)
+                target_link_libraries(Perlin PRIVATE windowsapp bcrypt mfplat mfuuid ole32 dxguid)
             else()
                 target_link_libraries(Perlin PRIVATE ws2_32 secur32 bcrypt ole32 oleaut32 uuid user32 mfuuid mfplat strmiids shlwapi ncrypt advapi32 gdi32 psapi mf mfreadwrite)
             endif()
