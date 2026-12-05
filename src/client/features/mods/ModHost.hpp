@@ -349,6 +349,7 @@ namespace perlin {
             uint32_t gpu = 0;
             uint64_t version = 0;
             int width = 0, height = 0;
+            bool linear = true;
         };
         std::unordered_map<std::string, ModGfxTexture> modGfxTextures;
         struct ModGfxCached {

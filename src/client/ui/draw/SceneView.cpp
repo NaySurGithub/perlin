@@ -504,16 +504,23 @@ namespace perlin::ui::draw {
                     spec.baseW = base[0]; spec.baseH = base[1];
                 }
                 spec.clip = n.clipDirection;
+                float tintAlpha = 1.0f;
                 if (!n.tint.empty()) {
-                    const auto v = Floats(n.tint);
-                    if (v.size() >= 3) {
-                        const auto byte = [](float f) {
-                            return static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(f * 255.0f)), 0, 255));
-                        };
-                        spec.tint = {byte(v[0]), byte(v[1]), byte(v[2]), 255};
+                    Color tint;
+                    if (ParseColor(n.tint, tint)) {
+                        spec.tint = tint;
+                        tintAlpha = tint.a / 255.0f;
+                    } else {
+                        const auto v = Floats(n.tint);
+                        if (v.size() >= 3) {
+                            const auto byte = [](float f) {
+                                return static_cast<uint8_t>(std::clamp(static_cast<int>(std::lround(f * 255.0f)), 0, 255));
+                            };
+                            spec.tint = {byte(v[0]), byte(v[1]), byte(v[2]), 255};
+                        }
                     }
                 }
-                spec.alpha = n.alpha.empty() ? 1.0f : std::strtof(n.alpha.c_str(), nullptr);
+                spec.alpha = tintAlpha * (n.alpha.empty() ? 1.0f : std::strtof(n.alpha.c_str(), nullptr));
                 spec.keep = !n.keep.empty() && std::atoi(n.keep.c_str()) != 0;
                 spec.cover = n.keep == "cover";
                 spec.bilinear = n.bilinear;
@@ -628,23 +635,6 @@ namespace perlin::ui::draw {
                 label.align = 1;
                 label.nowrap = true;
                 label.color = off ? Rgb(0xa0a0a0) : Rgb(0xffffff);
-                if (HasClass(n, "studio_button")) {
-                    const bool primary = HasClass(n, "studio_primary");
-                    const uint32_t face = off ? 0x1c2530 : primary ? (hot ? 0x25998c : 0x167b70)
-                        : on ? (hot ? 0x395d69 : 0x294653) : hot ? 0x35485b : 0x263444;
-                    canvas.Solid(x, y, w, h, Rgb(off ? 0x2b3744 : on || primary ? 0x3c9b91 : 0x3a495b));
-                    canvas.Solid(x + 1, y + 1, w - 2, h - 2, Rgb(face));
-                    label.family = "minecraft";
-                    label.color = off ? Rgb(0x728092) : Rgb(0xeaf1f8);
-                    Ctx lc = c;
-                    lc.ay = y + (h - 9) * .5f;
-                    if (w > 4 && h > 4) {
-                        PushPaintClip(x + 2, y + 2, x + w - 2, y + h - 2);
-                        PaintText(lc, label, 2, 0, w - 4, n.runs);
-                        PopPaintClip();
-                    }
-                    return;
-                }
                 const bool useSprites = scene.sprites || tex.Get("mcres:ui_menu_btn.png").handle != 0;
                 if (useSprites) {
                     ImageSpec spec;
@@ -657,6 +647,11 @@ namespace perlin::ui::draw {
                     for (float& f : spec.slice)
                         f = 3;
                     canvas.Image(spec);
+                    if (scene.theme == Theme::Replay && on && !off) {
+                        // Use the normal game button, with a thin green selection cue.
+                        canvas.Solid(x + 2, y + 2, std::max(0.0f, w - 4), 1, Rgb(0x80c65a));
+                        label.color = Rgb(0xbaff94);
+                    }
                     if (slider) {
                         ImageSpec knob;
                         knob.src = hot ? "mcres:ui_menu_btn_hi.png" : "mcres:ui_menu_btn.png";

@@ -47,10 +47,6 @@ namespace perlin {
             return o;
         }
 
-        std::set<std::string>& Owners() {
-            static std::set<std::string> owners;
-            return owners;
-        }
     }
 
     void RegisterModGpuOps(gpu::ModGpuHub& hub, mods::OpScope& scope) {
@@ -88,16 +84,18 @@ namespace perlin {
             if (!r.Ok())
                 return Status::BadArguments;
             gpu::ModPackSummary s;
-            const HubStatus st = hub.LoadPack(ctx.plugin, q.data, s);
+            const HubStatus st = hub.LoadPack(ctx.plugin, std::move(q.data), s);
             if (st != HubStatus::Ok)
                 return ToStatus(st);
-            Owners().insert(ctx.plugin);
             abi::GpuPackInfo o;
             o.pack = s.id;
+            o.programs.reserve(s.programs.size());
+            o.slots.reserve(s.slots.size());
             for (const gpu::ModProgram& p : s.programs) {
                 abi::GpuProgramInfo pi;
                 pi.name = p.name;
                 pi.uniformBytes = p.uniformBytes;
+                pi.uniforms.reserve(p.uniforms.size());
                 for (const gpu::ModUniform& u : p.uniforms)
                     pi.uniforms.push_back({u.name, u.offset, u.bytes, u.elements});
                 pi.vertex = p.vertex;
@@ -122,10 +120,8 @@ namespace perlin {
             d.name = std::move(q.name);
             uint32_t id = 0;
             const HubStatus st = hub.CreateBuffer(ctx.plugin, std::move(d), id);
-            if (st == HubStatus::Ok) {
-                Owners().insert(ctx.plugin);
+            if (st == HubStatus::Ok)
                 w.put<uint32_t>(id);
-            }
             return ToStatus(st);
         });
 
@@ -162,10 +158,8 @@ namespace perlin {
             d.name = std::move(q.name);
             uint32_t id = 0;
             const HubStatus st = hub.CreateTexture(ctx.plugin, std::move(d), id);
-            if (st == HubStatus::Ok) {
-                Owners().insert(ctx.plugin);
+            if (st == HubStatus::Ok)
                 w.put<uint32_t>(id);
-            }
             return ToStatus(st);
         });
 
@@ -204,10 +198,8 @@ namespace perlin {
             d.border = q.border;
             uint32_t id = 0;
             const HubStatus st = hub.CreateSampler(ctx.plugin, d, id);
-            if (st == HubStatus::Ok) {
-                Owners().insert(ctx.plugin);
+            if (st == HubStatus::Ok)
                 w.put<uint32_t>(id);
-            }
             return ToStatus(st);
         });
 
@@ -241,10 +233,8 @@ namespace perlin {
             d.name = std::move(q.name);
             uint32_t id = 0;
             const HubStatus st = hub.CreatePipeline(ctx.plugin, std::move(d), id);
-            if (st == HubStatus::Ok) {
-                Owners().insert(ctx.plugin);
+            if (st == HubStatus::Ok)
                 w.put<uint32_t>(id);
-            }
             return ToStatus(st);
         });
 
@@ -261,10 +251,8 @@ namespace perlin {
             d.name = std::move(q.name);
             uint32_t id = 0;
             const HubStatus st = hub.CreatePipeline(ctx.plugin, std::move(d), id);
-            if (st == HubStatus::Ok) {
-                Owners().insert(ctx.plugin);
+            if (st == HubStatus::Ok)
                 w.put<uint32_t>(id);
-            }
             return ToStatus(st);
         });
 
@@ -281,8 +269,6 @@ namespace perlin {
                 return Status::BadArguments;
             const HubStatus st = hub.Submit(ctx.plugin, q.layer, static_cast<gpu::ModStage>(B(q.stage)),
                                                               q.z, q.once, std::move(q.stream));
-            if (st == HubStatus::Ok)
-                Owners().insert(ctx.plugin);
             return ToStatus(st);
         });
 
@@ -327,17 +313,18 @@ namespace perlin {
         if (now < nextSweep)
             return;
         nextSweep = now + std::chrono::seconds(1);
+        const auto owners = hub.Plugins();
+        if (owners.empty()) return;
         std::set<std::string> running;
         for (const mods::ModInfo& info : mm.List())
             if (info.state == "running")
                 running.insert(info.name);
-        for (const std::string& owner : hub.Plugins())
+        for (const std::string& owner : owners)
             if (!running.contains(owner))
                 hub.DropPlugin(owner);
     }
 
     void DropModGpu(gpu::ModGpuHub& hub, const std::string& plugin) {
         hub.DropPlugin(plugin);
-        Owners().erase(plugin);
     }
 }

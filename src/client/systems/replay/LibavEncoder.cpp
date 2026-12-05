@@ -205,6 +205,8 @@ namespace perlin::replay::ffmpeg {
         AVDictionary* opts = nullptr;
         for (const auto& kv : plan.options)
             av_dict_set(&opts, kv.first.c_str(), kv.second.c_str(), 0);
+        if (plan.encoder.ends_with("_mf") && s.automaticHardware && !av_dict_get(opts, "hw_encoding", nullptr, 0))
+            av_dict_set(&opts, "hw_encoding", "1", 0);
         const AVPixFmtDescriptor* desc = av_pix_fmt_desc_get(pix);
         const bool yuv = desc && !(desc->flags & AV_PIX_FMT_FLAG_RGB) && desc->nb_components >= 3 &&
                          !(desc->flags & AV_PIX_FMT_FLAG_PAL);
@@ -310,6 +312,10 @@ namespace perlin::replay::ffmpeg {
         int r = avcodec_send_frame(m.ctx, nullptr);
         if (r >= 0)
             ok = m.Drain(error) >= 0;
+        else {
+            error = "cannot flush encoder: " + Err(r);
+            ok = false;
+        }
         if (ok && m.headerWritten) {
             r = av_write_trailer(m.fmt);
             if (r < 0) {

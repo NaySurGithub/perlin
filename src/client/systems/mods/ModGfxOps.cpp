@@ -90,6 +90,13 @@ namespace perlin::mods {
             Plugin::Registrations::Tex& tex = it->second;
             if (static_cast<int64_t>(x) + width > tex.w || static_cast<int64_t>(y) + height > tex.h)
                 return abi::Status::BadArguments;
+            const size_t rowBytes = static_cast<size_t>(width) * 4;
+            const size_t texPitch = static_cast<size_t>(tex.w) * 4;
+            bool changed = false;
+            for (int32_t row = 0; row < height && !changed; ++row)
+                changed = std::memcmp(tex.rgba->data() + static_cast<size_t>(y + row) * texPitch + size_t(x) * 4,
+                                      rgba.data() + static_cast<size_t>(row) * rowBytes, rowBytes) != 0;
+            if (!changed) return abi::Status::Ok;
             std::vector<uint8_t>* target = nullptr;
             if (tex.rgba && tex.rgba.use_count() == 1) {
                 target = tex.rgba.get();
@@ -193,9 +200,11 @@ namespace perlin::mods {
                 ++reg.gfxUnchanged;
                 return abi::Status::Ok;
             }
+            if (!commands && !gfx_detail::ValidateVertices(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(r.Cursor()), r.Remaining())))
+                return abi::Status::BadArguments;
             auto data = std::make_shared<std::vector<uint8_t>>(*layer.data);
             std::memcpy(data->data() + offset, r.Cursor(), r.Remaining());
-            if (!gfx_detail::Decode(*data)) return abi::Status::BadArguments;
+            if (commands && !gfx_detail::Decode(*data)) return abi::Status::BadArguments;
             layer.data = std::move(data);
             layer.serial = ++gfxVersion;
             ++reg.gfxAccepted;

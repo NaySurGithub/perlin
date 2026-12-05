@@ -131,6 +131,10 @@ namespace perlin::ui {
                 java = AppendStory(lines, "end.txt", builtFor);
                 java = AppendJavaCredits(lines) && java;
                 AppendStory(lines, "postcredits.txt", builtFor);
+#ifdef PERLIN_HAVE_LIBAV
+                lines.push_back({"Uses FFmpeg libraries (LGPL 2.1 or later)", "sub"});
+                lines.push_back({"https://ffmpeg.org/", "name"});
+#endif
                 lines.push_back({"Perlin is not affiliated with Mojang Studios or Microsoft.", "note"});
             }
             return lines;

@@ -1,4 +1,5 @@
 #include "client/systems/renderer/gpu/ModGpu.hpp"
+#include "client/systems/renderer/gpu/ModBindingCache.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -34,10 +35,12 @@ namespace perlin::gpu {
         };
         struct Slot {
             uint32_t texture = 0, sampler = 0, layer = 0;
+            bool operator==(const Slot&) const = default;
         };
         struct Vb {
             uint32_t buffer = 0;
             uint64_t offset = 0;
+            bool operator==(const Vb&) const = default;
         };
 
         ModGpu& g;
@@ -53,8 +56,15 @@ namespace perlin::gpu {
         uint32_t pipelineId = 0;
         Pipeline* pipeline = nullptr;
         std::array<uint8_t, kUniformMax> uniforms{};
+        RingSlice uniformSlice{};
+        uint32_t uploadedUniformBytes = 0;
+        bool uniformDirty = true;
         std::array<Slot, 48> slots{};
-        std::map<uint32_t, uint32_t> storage;
+        std::array<uint32_t, 16> storage{};
+        ModBindingCache bound;
+        conduit::bind_group_handle resolvedTextures, resolvedStorage;
+        bool texturesDirty = true, storageDirty = true;
+        bool gatherDirty = true, gatheredIndex = false;
         std::array<Vb, 8> vbs{};
         Vb ib;
         bool ibWide = false;
@@ -63,6 +73,9 @@ namespace perlin::gpu {
 
         Run(ModGpu& gpuIn, PluginResources& resIn, const ModLayer& layer, conduit::command_list* l, const Screen* s)
             : g(gpuIn), res(resIn), plugin(layer.plugin), layerName(layer.name), list(l), screen(s) {}
+
+        Run(ModGpu& gpuIn, PluginResources& resIn, const std::string& pluginIn, const std::string& layerIn)
+            : g(gpuIn), res(resIn), plugin(pluginIn), layerName(layerIn) {}
 
         void Err(const std::string& message) {
             if (collect || errors >= kMaxLayerErrors)
@@ -124,15 +137,15 @@ namespace perlin::gpu {
                     if (slots[s.slot].texture)
                         u.sampled.insert(slots[s.slot].texture);
             for (const ModStorageBinding& s : pipeline->desc.storage) {
-                const auto it = storage.find(s.binding);
-                if (it == storage.end())
+                const uint32_t resource = storage[s.binding];
+                if (!resource)
                     continue;
                 if (s.kind == 2)
-                    u.storageTex.insert(it->second);
+                    u.storageTex.insert(resource);
                 else if (s.kind == 1)
-                    u.storageBufRw.insert(it->second);
+                    u.storageBufRw.insert(resource);
                 else
-                    u.storageBufRo.insert(it->second);
+                    u.storageBufRo.insert(resource);
             }
             if (!pipeline->compute) {
                 for (uint32_t i = 0; i < pipeline->streamCount && i < vbs.size(); i++)
@@ -167,32 +180,19 @@ namespace perlin::gpu {
             return true;
         }
 
-        bool BindCommon(bool compute) {
+        conduit::bind_group_handle ResolveTextures(Pack& pack) {
             conduit::device& dev = g.gpu.Dev();
-            const auto packIt = res.packs.find(pipeline->desc.pack);
-            if (packIt == res.packs.end()) {
-                Err("the shader pack of the pipeline was destroyed");
-                return false;
-            }
-            Pack& pack = packIt->second;
-
-            const uint64_t ringBytes = std::max<uint64_t>(256, (pipeline->uniformBytes + 255) / 256 * 256);
-            const RingSlice ring = g.gpu.Ring(ringBytes, 256);
-            if (!ring.data) {
-                Err("out of uniform memory");
-                return false;
-            }
-            std::memset(ring.data, 0, ringBytes);
-            std::memcpy(ring.data, uniforms.data(), std::min<uint32_t>(pipeline->uniformBytes, kUniformMax));
-            const uint32_t offset = static_cast<uint32_t>(ring.offset);
-
             GroupKey key;
+            const auto& textureSlots = pack.library.texture_slots();
+            key.values.reserve(1 + textureSlots.size() * 3);
             key.values.push_back(pack.textureLayout.value);
             std::vector<conduit::bind_group_entry> entries;
-            for (const conduit::texture_slot& s : pack.library.texture_slots()) {
+            entries.reserve(textureSlots.size() * 2);
+            for (const conduit::texture_slot& s : textureSlots) {
                 const Slot& b = slots[s.slot];
                 conduit::texture_handle handle = s.array ? g.gpu.WhiteArray() : g.gpu.White2D();
                 uint32_t layer = 0;
+                bool singleLayer = false;
                 if (b.texture) {
                     Texture* t = Tex(b.texture);
                     const bool attached = pass.attach.contains(b.texture) && inPass;
@@ -210,7 +210,8 @@ namespace perlin::gpu {
                         Err("slot " + s.name + " needs a 2D texture");
                     else {
                         handle = t->handle;
-                        layer = (!s.array && t->desc.dim == 1) ? b.layer : 0;
+                        singleLayer = !s.array && t->desc.dim == 1;
+                        layer = singleLayer ? b.layer : 0;
                     }
                 }
                 conduit::sampler_handle sampler =
@@ -229,7 +230,7 @@ namespace perlin::gpu {
                 t.binding = s.slot * 2;
                 t.texture.texture = handle;
                 t.texture.view_dim = s.array ? conduit::texture_dim::tex2d_array : conduit::texture_dim::tex2d;
-                if (layer) {
+                if (singleLayer) {
                     t.texture.range.base_layer = layer;
                     t.texture.range.layer_count = 1;
                 }
@@ -242,46 +243,59 @@ namespace perlin::gpu {
             conduit::bind_group_handle textures;
             if (const auto it = g.textureGroups.find(key); it != g.textureGroups.end()) {
                 textures = it->second;
+            } else if (const auto it = g.transientTextureGroups.find(key); it != g.transientTextureGroups.end()) {
+                textures = it->second;
             } else {
                 conduit::bind_group_desc gd;
                 gd.layout = pack.textureLayout;
                 gd.entries = entries;
+                gd.per_frame = g.textureGroups.size() >= 4096;
                 gd.name = "mod textures";
                 textures = dev.create_bind_group(gd);
                 if (!textures) {
                     Err("could not create the texture bind group");
-                    return false;
+                    return {};
                 }
-                g.textureGroups.emplace(std::move(key), textures);
+                if (g.textureGroups.size() < 4096)
+                    g.textureGroups.emplace(std::move(key), textures);
+                else
+                    g.transientTextureGroups.emplace(std::move(key), textures);
             }
 
+            return textures;
+        }
+
+        conduit::bind_group_handle ResolveStorage() {
+            conduit::device& dev = g.gpu.Dev();
             conduit::bind_group_handle storageGroup;
             if (!pipeline->desc.storage.empty()) {
                 GroupKey sk;
+                sk.values.reserve(1 + pipeline->desc.storage.size() * 2);
                 sk.values.push_back(pipeline->storageLayout.value);
                 std::vector<conduit::bind_group_entry> se;
+                se.reserve(pipeline->desc.storage.size());
                 for (const ModStorageBinding& s : pipeline->desc.storage) {
-                    const auto it = storage.find(s.binding);
-                    if (it == storage.end()) {
+                    const uint32_t resource = storage[s.binding];
+                    if (!resource) {
                         Err("storage binding " + std::to_string(s.binding) + " has nothing bound");
-                        return false;
+                        return {};
                     }
                     conduit::bind_group_entry e;
                     e.binding = s.binding;
                     if (s.kind == 2) {
-                        Texture* t = Tex(it->second);
+                        Texture* t = Tex(resource);
                         if (!t || !(t->desc.usage & kUsageStorage)) {
                             Err("storage binding " + std::to_string(s.binding) + " needs a texture with the Storage usage");
-                            return false;
+                            return {};
                         }
                         e.texture.texture = t->handle;
                         sk.values.push_back(s.binding);
                         sk.values.push_back(t->handle.value);
                     } else {
-                        Buffer* b = Buf(it->second);
+                        Buffer* b = Buf(resource);
                         if (!b || !(b->usage & kBufStorage)) {
                             Err("storage binding " + std::to_string(s.binding) + " needs a buffer with the Storage usage");
-                            return false;
+                            return {};
                         }
                         e.buffer = {b->handle, 0, 0};
                         sk.values.push_back(s.binding);
@@ -300,25 +314,75 @@ namespace perlin::gpu {
                     storageGroup = dev.create_bind_group(gd);
                     if (!storageGroup) {
                         Err("could not create the storage bind group");
-                        return false;
+                        return {};
                     }
                     g.storageGroups.emplace(std::move(sk), storageGroup);
                 }
             }
-            (void)compute;
-            list->set_pipeline(pipeline->handle);
-            list->set_bind_group(0, g.gpu.UniformGroup(ring.chunk), std::span<const uint32_t>(&offset, 1));
-            list->set_bind_group(1, textures);
-            if (storageGroup)
-                list->set_bind_group(2, storageGroup);
+            return storageGroup;
+        }
+
+        bool BindCommon(bool compute) {
+            const auto packIt = res.packs.find(pipeline->desc.pack);
+            if (packIt == res.packs.end()) {
+                Err("the shader pack of the pipeline was destroyed");
+                return false;
+            }
+
+            if (uniformDirty || !uniformSlice.data || uploadedUniformBytes != pipeline->uniformBytes) {
+                const uint64_t ringBytes = std::max<uint64_t>(256, (pipeline->uniformBytes + 255) / 256 * 256);
+                uniformSlice = g.gpu.Ring(ringBytes, 256);
+                if (!uniformSlice.data) {
+                    Err("out of uniform memory");
+                    return false;
+                }
+                const auto bytes = std::min<uint32_t>(pipeline->uniformBytes, kUniformMax);
+                std::memcpy(uniformSlice.data, uniforms.data(), bytes);
+                std::memset(uniformSlice.data + bytes, 0, ringBytes - bytes);
+                uploadedUniformBytes = pipeline->uniformBytes;
+                uniformDirty = false;
+            }
+            const RingSlice& ring = uniformSlice;
+            const uint32_t offset = static_cast<uint32_t>(ring.offset);
+
+            if (texturesDirty) {
+                resolvedTextures = ResolveTextures(packIt->second);
+                if (!resolvedTextures) return false;
+                texturesDirty = false;
+            }
+            if (storageDirty) {
+                resolvedStorage = ResolveStorage();
+                if (!pipeline->desc.storage.empty() && !resolvedStorage) return false;
+                storageDirty = false;
+            }
+            if (compute || bound.Pipeline(pipeline->handle.value))
+                list->set_pipeline(pipeline->handle);
+            const auto group = g.gpu.UniformGroup(ring.chunk);
+            if (compute || bound.Uniform(group.value, offset))
+                list->set_bind_group(0, group, std::span<const uint32_t>(&offset, 1));
+            if (compute || bound.Textures(resolvedTextures.value))
+                list->set_bind_group(1, resolvedTextures);
+            if (resolvedStorage && (compute || bound.Storage(resolvedStorage.value)))
+                list->set_bind_group(2, resolvedStorage);
             return true;
+        }
+
+        void ResetPassBindings() {
+            bound.Reset();
+            texturesDirty = storageDirty = true;
         }
 
         void Draw(bool indexed, uint32_t count, uint32_t instances, uint32_t first, int32_t vertexOffset,
                   uint32_t firstInstance, uint32_t indirectBuffer, uint64_t indirectOffset, uint32_t indirectDraws,
                   uint32_t indirectStride) {
             if (collect) {
-                Gather(*collect, indexed, indirectBuffer);
+                if (gatherDirty || (indexed && !gatheredIndex)) {
+                    Gather(*collect, indexed, indirectBuffer);
+                    gatherDirty = false;
+                    gatheredIndex = indexed;
+                } else if (indirectBuffer && pipeline && pipeline->handle && !pipeline->compute) {
+                    collect->indirect.insert(indirectBuffer);
+                }
                 return;
             }
             if (!inPass) {
@@ -337,8 +401,9 @@ namespace perlin::gpu {
             }
             if (!PassCompatible())
                 return;
+            std::array<Buffer*, 8> vertexBuffers{};
             for (uint32_t i = 0; i < pipeline->streamCount; i++) {
-                Buffer* b = Buf(vbs[i].buffer);
+                Buffer* b = vertexBuffers[i] = Buf(vbs[i].buffer);
                 if (!b || !(b->usage & kBufVertex) || vbs[i].offset >= b->size) {
                     Err("vertex buffer slot " + std::to_string(i) + " is missing or invalid");
                     return;
@@ -357,7 +422,7 @@ namespace perlin::gpu {
                 indirect = Buf(indirectBuffer);
                 if (!indirect || !(indirect->usage & kBufIndirect) || indirectDraws == 0 ||
                     indirectStride < sizeof(conduit::draw_indexed_indirect_command) ||
-                    indirectOffset + static_cast<uint64_t>(indirectDraws) * indirectStride > indirect->size) {
+                    (indirectOffset > indirect->size || static_cast<uint64_t>(indirectDraws) * indirectStride > indirect->size - indirectOffset)) {
                     Err("indirect draw needs a buffer with the Indirect usage and a range that fits");
                     return;
                 }
@@ -369,8 +434,9 @@ namespace perlin::gpu {
             if (!BindCommon(false))
                 return;
             for (uint32_t i = 0; i < pipeline->streamCount; i++)
-                list->set_vertex_buffer(i, Buf(vbs[i].buffer)->handle, vbs[i].offset);
-            if (indexed)
+                if (bound.Vertex(i, vertexBuffers[i]->handle.value, vbs[i].offset))
+                    list->set_vertex_buffer(i, vertexBuffers[i]->handle, vbs[i].offset);
+            if (indexed && bound.Index(indexBuffer->handle.value, ib.offset, ibWide))
                 list->set_index_buffer(indexBuffer->handle, ibWide ? conduit::index_type::u32 : conduit::index_type::u16,
                                        ib.offset);
             if (indirect)
@@ -417,6 +483,7 @@ namespace perlin::gpu {
             }
             inPass = true;
             skip = true;
+            ResetPassBindings();
             PassInfo info;
             conduit::rendering_desc rd;
             std::vector<conduit::texture_handle> toColor, toResolve;
@@ -525,12 +592,27 @@ namespace perlin::gpu {
 
             Uses uses;
             {
-                Run scan(*this);
+                Run scan(g, res, plugin, layerName);
+                scan.pipeline = pipeline;
+                scan.pipelineId = pipelineId;
+                scan.slots = slots;
+                scan.storage = storage;
+                scan.vbs = vbs;
+                scan.ib = ib;
+                scan.ibWide = ibWide;
                 scan.collect = &uses;
                 scan.inPass = true;
-                scan.skip = false;
-                for (size_t k = index + 1; k < cmds.size() && cmds[k].op != Cmd::EndPass; k++)
-                    scan.Exec(cmds[k]);
+                for (size_t k = index + 1; k < cmds.size() && cmds[k].op != Cmd::EndPass; k++) {
+                    // Only resource binding changes and draw commands affect barriers.
+                    switch (cmds[k].op) {
+                    case Cmd::SetPipeline: case Cmd::SetVertexBuffer: case Cmd::SetIndexBuffer:
+                    case Cmd::BindTexture: case Cmd::BindStorage:
+                    case Cmd::Draw: case Cmd::DrawIndexed: case Cmd::DrawIndexedIndirect:
+                        scan.Exec(cmds[k]);
+                        break;
+                    default: break;
+                    }
+                }
             }
             ApplyUses(uses);
             for (conduit::texture_handle h : toColor)
@@ -556,6 +638,7 @@ namespace perlin::gpu {
             inPass = false;
             skip = false;
             pass = {};
+            ResetPassBindings();
         }
 
         void CopyBuffer(const stream::CopyBuffer& c) {
@@ -569,7 +652,7 @@ namespace perlin::gpu {
             Buffer* src = Buf(c.src);
             const uint64_t dOff = stream::join(c.dstOffsetLo, c.dstOffsetHi), sOff = stream::join(c.srcOffsetLo, c.srcOffsetHi),
                            size = stream::join(c.sizeLo, c.sizeHi);
-            if (!dst || !src || size == 0 || dOff + size > dst->size || sOff + size > src->size) {
+            if (!dst || !src || size == 0 || dOff > dst->size || size > dst->size - dOff || sOff > src->size || size > src->size - sOff) {
                 Err("CopyBuffer: bad buffer or range");
                 return;
             }
@@ -591,7 +674,7 @@ namespace perlin::gpu {
             }
             Buffer* dst = Buf(f.dst);
             const uint64_t off = stream::join(f.offsetLo, f.offsetHi), size = stream::join(f.sizeLo, f.sizeHi);
-            if (!dst || size == 0 || off % 4 || size % 4 || off + size > dst->size) {
+            if (!dst || size == 0 || off % 4 || size % 4 || off > dst->size || size > dst->size - off) {
                 Err("FillBuffer: bad buffer, range or alignment (multiples of 4)");
                 return;
             }
@@ -675,10 +758,15 @@ namespace perlin::gpu {
                 if (it == res.pipelines.end() || !it->second.handle) {
                     Err("SetPipeline: pipeline " + std::to_string(p.pipeline) + " does not exist or failed to build");
                     pipeline = nullptr;
+                    pipelineId = 0;
+                    gatherDirty = texturesDirty = storageDirty = true;
                     return;
                 }
-                pipeline = &it->second;
-                pipelineId = p.pipeline;
+                if (pipeline != &it->second) {
+                    pipeline = &it->second;
+                    pipelineId = p.pipeline;
+                    gatherDirty = texturesDirty = storageDirty = true;
+                }
                 return;
             }
             case Cmd::SetViewport: {
@@ -725,7 +813,9 @@ namespace perlin::gpu {
                     Err("bad SetVertexBuffer");
                     return;
                 }
-                vbs[v.slot] = {v.buffer, stream::join(v.offsetLo, v.offsetHi)};
+                const Vb next{v.buffer, stream::join(v.offsetLo, v.offsetHi)};
+                if (vbs[v.slot] != next) gatherDirty = true;
+                vbs[v.slot] = next;
                 return;
             }
             case Cmd::SetIndexBuffer: {
@@ -734,7 +824,9 @@ namespace perlin::gpu {
                     Err("bad SetIndexBuffer");
                     return;
                 }
-                ib = {v.buffer, stream::join(v.offsetLo, v.offsetHi)};
+                const Vb next{v.buffer, stream::join(v.offsetLo, v.offsetHi)};
+                if (ib != next) gatherDirty = true;
+                ib = next;
                 ibWide = v.wide != 0;
                 return;
             }
@@ -749,7 +841,10 @@ namespace perlin::gpu {
                     Err("SetUniforms: data does not fit the 4096 byte uniform block");
                     return;
                 }
-                std::memcpy(uniforms.data() + u.offset, data.data(), u.bytes);
+                if (u.bytes && std::memcmp(uniforms.data() + u.offset, data.data(), u.bytes) != 0) {
+                    std::memcpy(uniforms.data() + u.offset, data.data(), u.bytes);
+                    uniformDirty = true;
+                }
                 return;
             }
             case Cmd::BindTexture: {
@@ -758,7 +853,9 @@ namespace perlin::gpu {
                     Err("bad BindTexture");
                     return;
                 }
-                slots[b.slot] = {b.texture, b.sampler, b.layer};
+                const Slot next{b.texture, b.sampler, b.layer};
+                if (slots[b.slot] != next) gatherDirty = texturesDirty = true;
+                slots[b.slot] = next;
                 return;
             }
             case Cmd::BindStorage: {
@@ -767,6 +864,7 @@ namespace perlin::gpu {
                     Err("bad BindStorage");
                     return;
                 }
+                if (storage[b.binding] != b.resource) gatherDirty = storageDirty = true;
                 storage[b.binding] = b.resource;
                 return;
             }
@@ -889,9 +987,10 @@ namespace perlin::gpu {
         bb.after = want;
         list.barrier(bb);
         b.current = want;
-        const auto key = std::make_pair(plugin, id);
-        if (std::ranges::find(touched, key) == touched.end())
-            touched.push_back(key);
+        if (!b.touched) {
+            b.touched = true;
+            touched.emplace_back(plugin, id);
+        }
     }
 
     void ModGpu::RestoreBuffers(conduit::command_list& list) {
@@ -900,8 +999,9 @@ namespace perlin::gpu {
             if (p == plugins.end())
                 continue;
             const auto it = p->second.buffers.find(id);
-            if (it == p->second.buffers.end() || it->second.current == it->second.resting)
-                continue;
+            if (it == p->second.buffers.end()) continue;
+            it->second.touched = false;
+            if (it->second.current == it->second.resting) continue;
             conduit::buffer_barrier bb;
             bb.buffer = it->second.handle;
             bb.before = it->second.current;
@@ -913,9 +1013,7 @@ namespace perlin::gpu {
     }
 
     void ModGpu::FlushWrites(conduit::command_list& list) {
-        std::vector<PendingWrite> work;
-        work.swap(pending);
-        for (const PendingWrite& w : work) {
+        for (const PendingWrite& w : pending) {
             const auto p = plugins.find(w.plugin);
             if (p == plugins.end())
                 continue;
@@ -931,6 +1029,7 @@ namespace perlin::gpu {
             UseBuffer(list, w.plugin, w.id, it->second, conduit::state::copy_dst);
             list.copy_buffer(it->second.handle, w.offset, staging.buffer, staging.offset, w.bytes->size());
         }
+        pending.clear();
     }
 
     void ModGpu::FlushReads(conduit::command_list& list) {
@@ -954,15 +1053,7 @@ namespace perlin::gpu {
         if (!layer.stream)
             return;
         PluginResources& res = plugins[layer.plugin];
-        stream::Reader reader(std::span<const uint8_t>(layer.stream->data(), layer.stream->size()));
-        std::vector<stream::Command> cmds;
-        stream::Command c;
-        while (reader.next(c))
-            cmds.push_back(c);
-        if (!reader.complete()) {
-            Report(layer.plugin, "layer " + layer.name + ": malformed command stream");
-            return;
-        }
+        const auto& cmds = layer.stream->commands;
         Run run(*this, res, layer, &list, screen);
         for (size_t i = 0; i < cmds.size(); i++) {
             if (cmds[i].op == Cmd::BeginPass)
@@ -988,9 +1079,8 @@ namespace perlin::gpu {
         if (stage == ModStage::Pre) {
             FlushWrites(list);
         }
-        std::vector<ModLayer> layers;
-        ModGpuHub::Instance().Layers(stage, layers);
-        for (const ModLayer& layer : layers)
+        const auto layers = ModGpuHub::Instance().SnapshotLayers(stage);
+        for (const ModLayer& layer : *layers)
             RunLayer(list, layer, screen);
         if (stage == ModStage::Overlay)
             FlushReads(list);

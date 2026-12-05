@@ -25,18 +25,22 @@ namespace perlin {
                 ModGfxTexture& slot = modGfxTextures[key];
                 if (slot.gpu == 0 || slot.version != t.version) {
                     const bool partial = slot.gpu != 0 && slot.version == t.rectFrom && slot.width == t.width &&
-                                         slot.height == t.height && t.rx1 > t.rx0 && t.ry1 > t.ry0;
-                    const bool updated =
+                                         slot.height == t.height && slot.linear == t.linear && t.rx1 > t.rx0 && t.ry1 > t.ry0;
+                    bool updated =
                         partial &&
                         deps.renderer->UiUpdateTexture(slot.gpu, t.rx0, t.ry0, t.rx1 - t.rx0, t.ry1 - t.ry0,
                                                   t.rgba->data() + (static_cast<size_t>(t.ry0) * t.width + t.rx0) * 4,
                                                   t.width * 4);
+                    if (!updated && slot.gpu && slot.width == t.width && slot.height == t.height && slot.linear == t.linear)
+                        updated = deps.renderer->UiUpdateTexture(slot.gpu, 0, 0, t.width, t.height,
+                                                                t.rgba->data(), t.width * 4);
                     if (!updated) {
                         if (slot.gpu)
                             deps.renderer->UiDestroyTexture(slot.gpu);
                         slot.gpu = deps.renderer->UiCreateTexture(t.width, t.height, t.rgba->data(), t.linear);
                         slot.width = t.width;
                         slot.height = t.height;
+                        slot.linear = t.linear;
                     }
                     slot.version = t.version;
                 }

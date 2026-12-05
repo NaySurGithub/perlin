@@ -51,6 +51,7 @@ namespace perlin::entity {
         void ResolveSeats(std::vector<Entity>& entities) const;
         void Shutdown();
         void ClearCaches();
+        void ResetReplayViews();
         void PrepareAssets();
 
         struct FrameIn {
@@ -58,6 +59,7 @@ namespace perlin::entity {
             float dt = 0.016f;
 
             float partialTick = 1.0f;
+            bool replay = false;
             glm::dvec3 camera{0.0};
             std::function<glm::vec3(const glm::dvec3&)> light;
             std::function<glm::ivec2(const glm::dvec3&)> lightLevels;

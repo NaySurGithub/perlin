@@ -167,9 +167,13 @@ namespace perlin::gpu {
             if (r.staging)
                 dev.destroy(r.staging);
         reads.clear();
+        pending.clear();
+        touched.clear();
+        opScratch.clear();
         for (auto& [key, group] : textureGroups)
             dev.destroy(group);
         textureGroups.clear();
+        transientTextureGroups.clear();
         storageGroups.clear();
         ModGpuHub::Instance().RendererDown();
     }
@@ -273,6 +277,7 @@ namespace perlin::gpu {
     }
 
     void ModGpu::Resize(uint32_t width, uint32_t height, conduit::format fmt) {
+        const bool formatChanged = screenFormat != fmt;
         screenW = width;
         screenH = height;
         screenFormat = fmt;
@@ -292,7 +297,7 @@ namespace perlin::gpu {
                 BuildTexture(t, w, h, name, id);
             }
             for (auto& [id, p] : res.pipelines) {
-                if (!p.screenFormat || p.compute)
+                if (!formatChanged || !p.screenFormat || p.compute)
                     continue;
                 const ModPipelineDesc desc = p.desc;
                 const bool screen = p.screenFormat;
@@ -314,19 +319,18 @@ namespace perlin::gpu {
             for (auto& [name, res] : plugins)
                 res.reported.clear();
         }
-        for (auto& [key, group] : storageGroups)
-            (void)group;
         storageGroups.clear();
+        transientTextureGroups.clear();
         const conduit::format fmt = gpu.TargetFormat();
         if (width != screenW || height != screenH || fmt != screenFormat)
             Resize(width, height, fmt);
-        std::vector<ModOp> ops;
-        hub.Drain(ops);
-        for (ModOp& op : ops) {
+        hub.Drain(opScratch);
+        for (ModOp& op : opScratch) {
             if (op.generation != generation)
                 continue;
             Apply(op);
         }
+        opScratch.clear();
         CollectReads();
     }
 
@@ -393,7 +397,7 @@ namespace perlin::gpu {
             break;
         }
         case ModOp::Kind::Texture:
-            CreateTexture(res, op.id, op.texture, op.plugin);
+            CreateTexture(res, op.id, std::move(op.texture), op.plugin);
             break;
         case ModOp::Kind::TextureWrite: {
             const auto it = res.textures.find(op.id);
@@ -407,8 +411,12 @@ namespace perlin::gpu {
                 break;
             }
             const uint32_t bpp = conduit::get_format_info(td->format).bytes_per_block;
+            if (w.mip >= td->mips || w.mip >= 32 || w.layer >= td->depth_or_layers) {
+                Report(op.plugin, "GpuTextureWrite: mip or layer is out of range");
+                break;
+            }
             const uint32_t mw = std::max(1u, td->width >> w.mip), mh = std::max(1u, td->height >> w.mip);
-            if (w.mip >= td->mips || w.layer >= td->depth_or_layers || w.x + w.width > mw || w.y + w.height > mh ||
+            if (w.x > mw || w.width > mw - w.x || w.y > mh || w.height > mh - w.y ||
                 w.data.size() != static_cast<uint64_t>(w.width) * w.height * bpp) {
                 Report(op.plugin, "GpuTextureWrite: region or data size does not match the texture");
                 break;
@@ -618,26 +626,28 @@ namespace perlin::gpu {
         return true;
     }
 
-    void ModGpu::CreateTexture(PluginResources& res, uint32_t id, const ModTextureDesc& desc, const std::string& plugin) {
+    void ModGpu::CreateTexture(PluginResources& res, uint32_t id, ModTextureDesc desc, const std::string& plugin) {
         Texture t;
-        t.desc = desc;
-        t.desc.data.clear();
-        t.screenFormat = desc.format == 1;
-        uint32_t w = desc.width, h = desc.height;
-        if (desc.screenSized) {
-            w = std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(std::max(screenW, 1u) * desc.scale)));
-            h = std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(std::max(screenH, 1u) * desc.scale)));
+        // Move the upload bytes out before retaining the descriptor. A cleared
+        // copied vector still held the entire initial texture allocation.
+        auto data = std::move(desc.data);
+        t.desc = std::move(desc);
+        t.screenFormat = t.desc.format == 1;
+        uint32_t w = t.desc.width, h = t.desc.height;
+        if (t.desc.screenSized) {
+            w = std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(std::max(screenW, 1u) * t.desc.scale)));
+            h = std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(std::max(screenH, 1u) * t.desc.scale)));
         }
         if (!BuildTexture(t, w, h, plugin, id)) {
             t.handle = {};
             res.textures[id] = std::move(t);
             return;
         }
-        if (!desc.data.empty()) {
+        if (!data.empty()) {
             const uint32_t bpp = conduit::get_format_info(t.format).bytes_per_block;
-            if (!conduit::is_depth_format(t.format) && desc.samples == 1 &&
-                desc.data.size() == static_cast<uint64_t>(w) * h * bpp)
-                gpu.WriteTexture(t.handle, 0, 0, 0, w, h, desc.data.data());
+            if (!conduit::is_depth_format(t.format) && t.desc.samples == 1 &&
+                data.size() == static_cast<uint64_t>(w) * h * bpp)
+                gpu.WriteTexture(t.handle, 0, 0, 0, w, h, data.data());
             else
                 Report(plugin, "initial texture data does not match the texture");
         }

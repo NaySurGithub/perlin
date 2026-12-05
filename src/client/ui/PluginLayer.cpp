@@ -2,6 +2,7 @@
 
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/ui/SceneKit.hpp"
+#include "client/ui/draw/Color.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -10,10 +11,7 @@
 namespace perlin::ui {
     namespace {
         std::string Color(uint32_t packed) {
-            const int r = static_cast<int>(packed >> 24) & 255, g = static_cast<int>(packed >> 16) & 255,
-                      b = static_cast<int>(packed >> 8) & 255, a = static_cast<int>(packed) & 255;
-            return "rgba(" + std::to_string(r) + "," + std::to_string(g) + "," + std::to_string(b) + "," +
-                   std::to_string(a) + ")";
+            return draw::HexRgba(packed);
         }
 
         bool Valid(float v) {
@@ -51,10 +49,11 @@ namespace perlin::ui {
                     } else {
                         const uint32_t tint = r.get<uint32_t>();
                         const std::string path = r.str();
-                        (void)tint;
-                        if (r.Ok() && Valid(x) && Valid(y) && Valid(w) && Valid(h) && !path.empty() &&
-                            path.size() < 256 && !path.contains("..") && !path.contains("://"))
-                            kit::Image(out, x, y, w, h, path);
+                        if (r.Ok() && Valid(x) && Valid(y) && Valid(w) && Valid(h) && (tint & 255) &&
+                            !path.empty() && path.size() < 256 && !path.contains("..") && !path.contains("://")) {
+                            auto& image = kit::Image(out, x, y, w, h, path);
+                            if (tint != 0xffffffffu) image.tint = Color(tint);
+                        }
                     }
                 } else if (kind == abi::Draw::Line) {
                     const float x0 = r.get<float>(), y0 = r.get<float>(), x1 = r.get<float>(),
@@ -83,7 +82,7 @@ namespace perlin::ui {
                     const bool shadow = r.get<uint8_t>() != 0;
                     const uint8_t align = r.get<uint8_t>();
                     const std::string text = r.str();
-                    if (!r.Ok() || !Valid(x) || !Valid(y) || text.empty() || text.size() > 2000)
+                    if (!r.Ok() || !Valid(x) || !Valid(y) || text.empty() || text.size() > 2000 || !(c & 255))
                         continue;
                     const float boxW = 2000.0f;
                     const float left = align == 1 ? x - boxW / 2 : align == 2 ? x - boxW : x;
@@ -99,7 +98,7 @@ namespace perlin::ui {
                     n.lineHeight = 9 * scale;
                     n.align = alignName;
                     n.color = Color(c);
-                    n.runs = kit::Formatted(text);
+                    n.runs = ParseFormatRuns(text, n.color, static_cast<float>(c & 255) / 255.0f);
                     out.Add(std::move(n));
                 } else if (kind == abi::Draw::Item) {
                     const float x = r.get<float>(), y = r.get<float>(),

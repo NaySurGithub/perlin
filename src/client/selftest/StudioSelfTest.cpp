@@ -158,6 +158,9 @@ namespace perlin::selftest {
             t.Check(r.controller.TimeMs() == 0.0, "playback waits while the world is still loading");
             r.host.loadingDone = true;
             r.studio.Pump(0.1f);
+            t.Check(r.controller.Paused() && r.controller.TimeMs() == 0.0, "editor opens paused");
+            r.controller.SetPaused(false);
+            r.studio.Pump(0.1f);
             t.Check(r.controller.TimeMs() > 0.0, "playback advances once loading is done");
             const double first = r.controller.TimeMs();
             r.studio.Pump(0.1f);

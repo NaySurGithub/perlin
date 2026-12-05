@@ -11,6 +11,7 @@
 #include "client/ui/TextEdit.hpp"
 #include "util/Paths.hpp"
 #include "util/SimClock.hpp"
+#include "network/PlayerEyeHeight.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -123,9 +124,12 @@ namespace perlin::replay {
             retiredSessions.push_back(std::move(session));
         }
         replayUi = ReplayUi{};
+        ReleaseCameraInput();
         MountPacks();
+        entityRenderer.ResetReplayViews();
         SimClock::EnterVirtual();
-        replayPrevMs = 0;
+        replayTickClock.Reset(0);
+        replayActorDelta = 0.0f;
         replayWorldFromMs = 0;
         MakeSession();
         host.DeactivateTitle();
@@ -141,7 +145,6 @@ namespace perlin::replay {
         replayUi.menuOpen = false;
         replayCtl.Seek(0);
         replayCtl.SetPaused(true);
-        if (!timeline.camera.empty()) replayCtl.cameraMode = replay::CameraMode::Keyframes;
     }
 
     void Studio::ExitPlayback(ui::Hud& hud) {
@@ -167,26 +170,59 @@ namespace perlin::replay {
         host.ReturnToReplayList(hud);
     }
 
-    void Studio::UpdateCursor() {
+    void Studio::ReleaseCameraInput() {
+        replayUi.grab = false;
+        replayUi.cameraInput.Cancel();
+        replayUi.cameraActive = false;
+        replayUi.flyVel = glm::vec3(0.0f);
+        host.SetCursorCaptured(false);
+    }
+
+    void Studio::PrepareCameraInput(bool focused) {
+        auto& u = replayUi;
+        u.focused = focused;
         const bool panel = exportUi.open || kfUi.open;
-        if (!host.PauseOpen())
-            input.SetTextMode(panel);
+        const bool blocked = panel || host.PauseOpen() || exportJob.active || !focused ||
+                             !host.LoadingDone() || editorUi.drag != 0 || editorUi.sideDrag.active || editorUi.panning ||
+                             input.TextMode();
+        if (!host.PauseOpen() && host.LoadingDone()) input.SetTextMode(panel);
         input.SetFreeCursor(true);
-        const float mxPx = input.MouseX(), myPx = input.MouseY();
-        const bool inView = !editorUi.open || input.Captured() ||
-                            (mxPx >= replayUi.editorViewX0 && mxPx < replayUi.editorViewX1 &&
-                             myPx >= replayUi.editorViewY0 && myPx < replayUi.editorViewY1);
-        const bool wantGrab = !panel && !host.PauseOpen() && !exportJob.active && editorUi.drag == 0 &&
-                              (replayUi.grab || (input.IsMouseDown(Mouse::Right) && inView));
-        if (wantGrab != input.Captured()) {
-            if (wantGrab && editorUi.open) replayCtl.cameraMode = replay::CameraMode::Free;
-            host.SetCursorCaptured(wantGrab);
+        if (blocked || input.IsMouseDown(Mouse::Left)) u.grab = false;
+        // Calculate the viewport from the current dimensions, not the last drawn frame.
+        bool inView = !editorUi.open && !u.menuOpen;
+        if (editorUi.open) {
+            int w = 0, h = 0;
+            host.FramebufferSize(w, h);
+            if (w > 0 && h > 0) {
+                if (editorUi.cleanPreview) inView = true;
+                else {
+                    const int scale = ui::ReplayEditorScale(w, h);
+                    const auto lay = ui::ComputeEditorLayout(w / scale, h / scale, editorUi.layout, EditorTracks());
+                    const float x = input.MouseX() / scale, y = input.MouseY() / scale;
+                    inView = x >= lay.previewX && x < lay.previewX + lay.previewW &&
+                             y >= lay.previewY && y < lay.previewY + lay.previewH;
+                }
+            }
         }
-        if (panel || host.PauseOpen() || exportJob.active)
-            replayUi.grab = false;
+        const bool wasCaptured = input.Captured();
+        const bool wasRequested = u.cameraInput.requested;
+        const auto decision = u.cameraInput.Update(input.IsMouseDown(Mouse::Right), input.IsMouseDown(Mouse::Left),
+                                                    inView, blocked, u.grab, wasCaptured);
+        if (decision.capture != wasRequested || decision.capture != wasCaptured) host.SetCursorCaptured(decision.capture);
+        if ((wasRequested && !decision.capture) || (blocked && editorUi.drag == 0))
+            editorUi.leftDown = input.IsMouseDown(Mouse::Left); // Consume presses originating in another surface.
+        u.cameraActive = decision.look;
+        if (decision.capture && replayCtl.cameraMode != CameraMode::Free)
+            replayCtl.cameraMode = CameraMode::Free;
+        if (decision.look && u.camInit && replayCtl.cameraMode == CameraMode::Free) {
+            const auto look = inputManager.Look();
+            camera.Rotate(look.yaw, look.pitch);
+        }
+        if (!decision.look) u.flyVel = glm::vec3(0.0f);
     }
 
     void Studio::Pump(float dt) {
+        replayActorDelta = 0.0f;
         if (!replayCtl.Playing() || !session || !session->IsReplay())
             return;
         if (replayCtl.NeedsRestart()) {
@@ -209,9 +245,14 @@ namespace perlin::replay {
             if (!old->Transferring())
                 old->Disconnect();
             retiredSessions.push_back(std::move(old));
-            replayPrevMs = replayCtl.TimeMs();
+            replayTickClock.Reset(replayCtl.TimeMs());
+            // New session actors must not inherit timestamps or visual state from
+            // the abandoned future, even when chunk meshes can be retained.
+            entityRenderer.ResetReplayViews();
+            SimClock::EnterVirtual();
         }
         BedrockSession* s = session.get();
+        const double before = replayCtl.TimeMs();
         double dtMs = host.LoadingDone() ? static_cast<double>(dt) * 1000.0 : 0.0;
         if (exportJob.active)
             dtMs = host.LoadingDone() && !replayCtl.SeekPending()
@@ -236,29 +277,33 @@ namespace perlin::replay {
                 }
                 s->InjectIncoming(r.id, r.body);
             },
-            exportJob.active ? 0.0 : (replayCtl.CatchingUp() ? 20.0 : 6.0));
-        SimClock::Advance(replayCtl.TimeMs() - replayPrevMs);
-        replayPrevMs = replayCtl.TimeMs();
+            exportJob.active ? 0.0 : (replayCtl.CatchingUp() ? 20.0 : 6.0),
+            [this, s](double atMs) {
+                replayTickClock.AdvanceTo(atMs, [](double ms) { SimClock::Advance(ms); },
+                                          [s] { s->Entities().TickInterpolation(); });
+            });
+        replayActorDelta = static_cast<float>(std::clamp((replayCtl.TimeMs() - before) / 1000.0, 0.0, 0.25));
 
         const replay::Pose rec = replayCtl.InterpolatedPose();
         const bool follow = replayCtl.cameraMode == replay::CameraMode::Follow;
-        if ((!replayUi.camInit || follow) && rec.known) {
+        if ((!replayUi.camInit || follow) && rec.known && !replayCtl.SeekPending()) {
             camera.x = rec.x;
             camera.y = rec.y;
             camera.z = rec.z;
             camera.yaw = rec.yaw + 90.0f;
             camera.pitch = std::clamp(-rec.pitch, -89.0f, 89.0f);
             replayUi.camInit = true;
-        } else if (!replayUi.camInit && !rec.known) {
+        } else if ((!replayUi.camInit || follow) && !rec.known && !replayCtl.SeekPending()) {
             const auto pose = s->GetPose();
             if (pose.known) {
                 camera.x = pose.x;
-                camera.y = pose.y + 1.62f;
+                camera.y = pose.y + kPlayerEyeHeight;
                 camera.z = pose.z;
+                camera.yaw = pose.yaw + 90.0f;
+                camera.pitch = std::clamp(-pose.pitch, -89.0f, 89.0f);
                 replayUi.camInit = true;
             }
         }
-        UpdateCursor();
         replayUi.roll = 0.0f;
         replayUi.fovOverride = -1.0f;
         if (replayCtl.cameraMode == replay::CameraMode::Keyframes) {
@@ -277,11 +322,10 @@ namespace perlin::replay {
         const bool flyEnabled =
             replayCtl.cameraMode == replay::CameraMode::Free ||
             (replayCtl.cameraMode == replay::CameraMode::Keyframes && timeline.camera.empty());
-        const bool cameraInput = !editorUi.open || input.Captured();
+        const bool cameraInput = replayUi.cameraActive;
         if (flyEnabled && cameraInput && replayUi.camInit && !host.PauseOpen() && !exportJob.active) {
             const float wheel = inputManager.Scroll();
-            if (wheel != 0.0f && !inputManager.IsDown(Action::Zoom) &&
-                !(editorUi.open && replayUi.editorOverUi))
+            if (wheel != 0.0f)
                 replayUi.flySpeed =
                     std::clamp(replayUi.flySpeed * std::pow(1.15, static_cast<double>(wheel)), 1.0, 200.0);
             const glm::vec3 dir = camera.Direction();
@@ -323,13 +367,14 @@ namespace perlin::replay {
         } else {
             replayUi.flyVel = glm::vec3(0.0f);
         }
-        player.ReplayPlace(camera.x, camera.y - 1.62, camera.z);
+        if (replayUi.camInit) player.ReplayPlace(camera.x, camera.y - kPlayerEyeHeight, camera.z);
     }
 
     bool Studio::UpdateScreen(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
         (void)live;
         const auto now = Clock::now();
         if (host.PauseOpen()) {
+            ReleaseCameraInput();
             host.UpdatePause(hud, live, fbW, fbH);
             if (host.PauseOpen())
                 return true;
@@ -337,6 +382,12 @@ namespace perlin::replay {
             replayUi.signature.clear();
             replayUi.openedAt = now;
             replayUi.leftDown = true;
+            editorUi.leftDown = true;
+            editorUi.openedAt = now;
+            editorUi.signature.clear();
+            input.SetTextMode(false);
+            // The same Escape or mouse click must not also activate the editor.
+            return true;
         }
         if (exportUi.open)
             return UpdateExportMenu(hud, fbW, fbH);

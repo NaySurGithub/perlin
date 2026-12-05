@@ -169,8 +169,8 @@ namespace perlin::ui {
             marker.layer = "export";
             doc.scene.nodes.push_back(std::move(marker));
         }
-        Rect(d, l.x, l.y, l.w, l.h, m.studio ? "#151d28" : "#000000d0", 1);
-        if (m.studio) Rect(d, l.x, l.y, l.w, 30, "#202c3a", 2);
+        Rect(d, l.x, l.y, l.w, l.h, m.studio ? "#202020f5" : "#000000d0", 1);
+        if (m.studio) Rect(d, l.x, l.y, l.w, 30, "#383838", 2);
         Rect(d, l.x, l.y, l.w, 1, "#ffffff66", 2);
         Rect(d, l.x, l.y + l.h - 1, l.w, 1, "#ffffff66", 2);
         Text(d, l.x + 6, l.y + 4, l.w - 12, m.title, m.studio ? "accent" : "yellow");
@@ -261,8 +261,7 @@ namespace perlin::ui {
         if (m.studio) {
             for (auto& node : doc.scene.nodes) {
                 if (node.cls.find("btn") != std::string::npos) {
-                    node.cls += " studio_button";
-                    if (node.id == "ex_export") node.cls += " studio_primary";
+                    if (node.id == "ex_export") node.cls += " on";
                 } else if (node.cls.find("txt") != std::string::npos) {
                     node.cls += " studio_text";
                 }

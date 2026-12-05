@@ -208,16 +208,9 @@ namespace perlin::replay::ffmpeg {
     }
 
     Catalog QueryPreferred() {
-#if !defined(PERLIN_UWP) && !defined(__EMSCRIPTEN__) && !defined(__ANDROID__) && !(defined(__APPLE__) && TARGET_OS_IPHONE)
-#ifndef _WIN32
-        // A system installation may contain additional encoders beyond our compact SDK.
-        auto system = Query("ffmpeg");
-        if (system.available && system.HasEncoder("libx264")) return system;
-#endif
-        auto external = Query(FindExecutable());
-        if (external.available) return external;
-#endif
-        return QueryLibav();
+        auto embedded = QueryLibav();
+        if (embedded.available) return embedded;
+        return Query(FindExecutable()); // local developer builds without libav
     }
 
     bool CodecAvailable(const Codec& codec, const Catalog& cat) {
@@ -364,7 +357,7 @@ namespace perlin::replay::ffmpeg {
         }
 
         std::string DefaultPixFmt(const std::string& enc, bool alpha) {
-            if (enc.contains("qsv") || enc.contains("amf") || enc.contains("videotoolbox")) return "nv12";
+            if (enc.contains("qsv") || enc.contains("amf") || enc.contains("videotoolbox") || enc.ends_with("_mf")) return "nv12";
             if (enc == "libx264" || enc == "libx265" || enc.contains("nvenc") || enc.contains("qsv") ||
                 enc.contains("amf") || enc == "libsvtav1" || enc == "libaom-av1" || enc == "librav1e" ||
                 enc == "mpeg4" || enc == "mpeg2video" || enc == "libopenh264" || enc.contains("_mf") || enc.contains("mediacodec") ||
@@ -725,7 +718,7 @@ namespace perlin::replay::ffmpeg {
 
     bool Encoder::Start(const Settings& s, const Catalog& cat, std::string& error) {
         if (!s.media.empty() && (cat.builtin || s.container == "builtin")) {
-            error = "Media layers require external FFmpeg";
+            error = "Media layers currently need an optional external FFmpeg installation";
             return false;
         }
         if (cat.builtin && s.container != "builtin") {
@@ -755,6 +748,13 @@ namespace perlin::replay::ffmpeg {
                 if (lib->Start(trial, cat, error)) return true;
                 lib.reset();
                 failures += (failures.empty() ? "" : "; ") + error;
+                if (candidate.ends_with("_mf") && trial.automaticHardware) {
+                    trial.automaticHardware = false;
+                    lib = std::make_unique<LibavEncoder>();
+                    if (lib->Start(trial, cat, error)) return true;
+                    lib.reset();
+                    failures += "; " + error;
+                }
             }
             error = failures + " (try another codec or resolution)";
             return false;

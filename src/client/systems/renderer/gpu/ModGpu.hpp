@@ -47,6 +47,7 @@ namespace perlin::gpu {
             uint32_t usage = 0;
             conduit::state resting = conduit::state::copy_src;
             conduit::state current = conduit::state::copy_src;
+            bool touched = false;
         };
         struct Texture {
             conduit::texture_handle handle;
@@ -105,7 +106,7 @@ namespace perlin::gpu {
         void Apply(ModOp& op);
         void CreatePack(PluginResources& res, ModOp& op);
         void CreateBuffer(PluginResources& res, ModOp& op);
-        void CreateTexture(PluginResources& res, uint32_t id, const ModTextureDesc& desc, const std::string& plugin);
+        void CreateTexture(PluginResources& res, uint32_t id, ModTextureDesc desc, const std::string& plugin);
         bool BuildTexture(Texture& t, uint32_t width, uint32_t height, const std::string& plugin, uint32_t id);
         void CreateSampler(PluginResources& res, ModOp& op);
         void CreatePipeline(PluginResources& res, uint32_t id, const ModPipelineDesc& desc, const std::string& plugin);
@@ -134,10 +135,11 @@ namespace perlin::gpu {
         std::map<std::string, PluginResources> plugins;
         std::vector<PendingRead> reads;
         std::unordered_map<GroupKey, conduit::bind_group_handle, GroupKeyHash> textureGroups;
-        std::vector<conduit::bind_group_handle> frameGroups;
+        std::unordered_map<GroupKey, conduit::bind_group_handle, GroupKeyHash> transientTextureGroups;
         std::unordered_map<GroupKey, conduit::bind_group_handle, GroupKeyHash> storageGroups;
         std::vector<std::pair<std::string, uint32_t>> touched;
         std::vector<PendingWrite> pending;
+        std::vector<ModOp> opScratch;
         uint64_t frameCounter = 0;
         uint64_t lastReportClear = 0;
     };

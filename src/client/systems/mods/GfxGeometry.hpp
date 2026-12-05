@@ -1,5 +1,6 @@
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstring>
 #include <span>
@@ -10,6 +11,15 @@
 namespace perlin::mods::gfx_detail {
     struct Range { uint32_t texture = 0, first = 0, count = 0; std::array<float, 4> clip{}; };
     struct Geometry { std::vector<UiVertex> vertices; std::vector<uint32_t> indices; std::vector<Range> ranges; };
+    inline bool ValidateVertices(std::span<const uint8_t> bytes) {
+        if (bytes.size() % sizeof(abi::GfxVertex)) return false;
+        for (size_t offset = 0; offset < bytes.size(); offset += sizeof(abi::GfxVertex)) {
+            abi::GfxVertex v;
+            std::memcpy(&v, bytes.data() + offset, sizeof(v));
+            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.u) || !std::isfinite(v.v)) return false;
+        }
+        return true;
+    }
     // Validate offsets, finite coordinates and total referenced work. Commands may
     // overlap index ranges, so limiting the input index count alone is insufficient.
     inline bool Decode(std::span<const uint8_t> blob, Geometry* out = nullptr) {

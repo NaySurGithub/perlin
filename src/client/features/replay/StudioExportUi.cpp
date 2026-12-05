@@ -93,6 +93,9 @@ namespace perlin::replay {
     }
 
     void Studio::ExportOpenMenu() {
+        ReleaseCameraInput();
+        EditorFinishDrag();
+        replayCtl.SetPaused(true);
         LoadExportConfig();
         exportUi.cfg.hideGui = replayUi.hideHud;
         if (replayUi.inMs >= 0 || replayUi.outMs >= 0) exportUi.cfg.range = RangeMode::InOut;
@@ -174,7 +177,7 @@ namespace perlin::replay {
             m.rows.push_back(Info("Output", std::to_string(c.width) + "x" + std::to_string(c.height) + " | " +
                 FpsLabel(c.fps) + " FPS | " + Num(static_cast<double>(v.frames) / c.fps, 2) + " seconds"));
             m.rows.push_back(v.catalog.available
-                ? Info(v.catalog.builtin ? "FFmpeg library" : "FFmpeg executable", "Ready")
+                ? Info(v.catalog.builtin ? "FFmpeg (built in)" : "FFmpeg (external)", "Ready")
                 : Info("FFmpeg unavailable", "PNG or explicit legacy AVI only"));
             m.rows.push_back(Header("Quick quality presets"));
             m.rows.push_back(Btn("ex_fast", "Fast MP4 / small file", v.catalog.available));
@@ -254,7 +257,7 @@ namespace perlin::replay {
             m.rows.push_back(FieldRow(v, "ex_mux", "Muxer override"));
             m.rows.push_back(FieldRow(v, "ex_ext", "File extension"));
             m.rows.push_back(FieldRow(v, "ex_extra", "Extra ffmpeg args"));
-            m.rows.push_back(Header(cat.builtin ? "Built-in encoders" : "ffmpeg"));
+            m.rows.push_back(Header(cat.builtin ? "Built-in encoders" : "FFmpeg"));
             if (cat.available) {
                 m.rows.push_back(Info("Found", cat.path));
                 m.rows.push_back(Info("Encoders / muxers", std::to_string(cat.encoders.size()) + " / " +
@@ -265,13 +268,16 @@ namespace perlin::replay {
                 m.rows.push_back(Info("Put ffmpeg(.exe) in", dir.substr(0, dir.rfind('/')).substr(0, 60)));
             }
             const bool downloading = v.downloader && v.downloader->Running();
-            if (replay::ffmpeg::Downloader::Supported() && !cat.builtin)
+            if (replay::ffmpeg::Downloader::Supported()) {
+                if (cat.builtin)
+                    m.rows.push_back(Info("Optional tool", "Only needed for imported media layers"));
                 m.rows.push_back(Btn(
                     "ex_dl",
                     downloading
-                        ? "Downloading ffmpeg " + Num(std::max(0.0f, v.downloader->Progress()) * 100.0f) + "%"
-                        : (cat.available ? "Re-download ffmpeg" : "Download ffmpeg (about 150 MB)"),
+                        ? "Downloading FFmpeg " + Num(std::max(0.0f, v.downloader->Progress()) * 100.0f) + "%"
+                        : (cat.builtin ? "Install optional media tool" : "Download FFmpeg (about 150 MB)"),
                     !downloading));
+            }
             if (!cat.builtin)
                 m.rows.push_back(Btn("ex_recheck", "Check for ffmpeg again"));
             if (v.queued > 0) {
@@ -289,6 +295,10 @@ namespace perlin::replay {
     void Studio::ExportCloseMenu(ui::Hud& h, TimePoint now) {
         ExportUi& u = exportUi;
         u.open = false;
+        input.SetTextMode(false);
+        ReleaseCameraInput();
+        editorUi.leftDown = true;
+        editorUi.openedAt = now;
         u.focus.clear();
         SaveExportConfig();
         h.Overlay().ClearOverlay();
@@ -308,7 +318,8 @@ namespace perlin::replay {
             return;
         }
         u.cat = QueryEncoders();
-        u.status = u.cat.available ? "ffmpeg is ready" : "ffmpeg was installed but could not be started";
+        const auto mediaTool = ffmpeg::Query(ffmpeg::FindExecutable());
+        u.status = mediaTool.available ? "Optional FFmpeg media tool is ready" : "FFmpeg installed but could not be started";
     }
 
     bool Studio::ExportTyped(ui::Hud& h, TimePoint now) {

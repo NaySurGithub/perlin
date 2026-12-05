@@ -32,6 +32,10 @@ Changing a `.wasm` or its manifest on disk reloads that plugin (`SetAutoReload` 
 
 Everything a plugin registers (commands, key binds, UI and graphics layers, textures, input grabs, settings) is stored in that plugin's record and cleared when it is revoked, unloaded or reloaded. Plugins read and write files only under their own storage root; paths from the guest are validated as relative before use.
 
+## GPU host performance
+
+Retained GPU layers share immutable, sorted snapshots until their commands, stage, order or lifetime change. Re-submit only when necessary; identical submissions reuse the decoded stream. Within a render pass, unchanged pipeline, descriptor and vertex/index bindings are reused. Adjacent fully superseded uploads are collapsed before rendering; partial writes and ordering boundaries remain intact. Shader packs and initial texture uploads transfer ownership to the host without retaining unnecessary CPU copies. The GPU ABI and shader pack format are unchanged. Plugins should still prefer persistent resources, instancing and batched command streams over creating pipelines or textures on each frame.
+
 ## Permissions
 
 Permissions that the host classifies as dangerous (`ModManager::DangerousMask`) must be approved by the user. The approved set is stored per plugin and passed in with `SetApproved`; a manifest that later asks for more goes back to `approval`.

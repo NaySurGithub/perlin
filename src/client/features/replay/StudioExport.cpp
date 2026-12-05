@@ -277,7 +277,8 @@ namespace perlin::replay {
                 j.outPath = replay::UniquePath(dir + "/" + j.name + "." + ext, false);
                 fs2.outputPath = j.outPath;
             }
-            // External FFmpeg provides multi-input filtering and hardware probing.
+            // Use the embedded encoder for ordinary video. Only media graphs
+            // currently need the optional external tool.
             auto catalog = exportUi.cat;
             std::vector<const MediaClip*> activeMedia;
             std::vector<double> boundaries;
@@ -287,8 +288,7 @@ namespace perlin::replay {
                 boundaries.push_back(std::max(c.startMs, j.startMs));
                 boundaries.push_back(std::min(c.endMs, j.endMs));
             }
-            if (!activeMedia.empty() || (cfg.encoderOverride.empty() && cfg.preset.empty() &&
-                (cfg.codec == "h264" || cfg.codec == "h265" || cfg.codec == "av1"))) {
+            if (!activeMedia.empty()) {
                 if (catalog.builtin || !catalog.available) {
                     const auto external = ffmpeg::Query(ffmpeg::FindExecutable());
                     if (external.available) catalog = external;
@@ -299,7 +299,7 @@ namespace perlin::replay {
             if (!activeMedia.empty()) {
                 if (catalog.builtin || !catalog.available || cont->imageSequence || cfg.container == "builtin" ||
                     cfg.container == "gif" || cfg.container == "webp" || cfg.container == "apng") {
-                    exportUi.status = "Media requires external FFmpeg and a regular video container (e.g. MP4)";
+                    exportUi.status = "Imported media requires optional external FFmpeg and a regular video container (e.g. MP4)";
                     return false;
                 }
                 const auto times = ExportTimes(timeline, j.startMs, j.endMs, cfg.fps, boundaries);

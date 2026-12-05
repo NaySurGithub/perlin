@@ -399,6 +399,8 @@ namespace perlin::entity {
         if (assets.Revision() != before) { ClearCaches(); warned.clear(); }
     }
 
+    void EntityRenderer::ResetReplayViews() { views.clear(); }
+
     void EntityRenderer::ClearCaches() {
         DropSkins();
         if (renderer) {
@@ -586,9 +588,9 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::Track(const Entity& e, View& v, const FrameIn& in) {
-        const float dt = std::clamp(in.dt, 0.001f, 0.25f);
+        const float dt = std::clamp(in.dt, in.replay ? 0.0f : 0.001f, 0.25f);
         v.dt = dt;
-        if (v.init && in.time - v.now > 0.25) {
+        if (v.init && (in.time < v.now || in.time - v.now > 0.25)) {
             v.init = false;
             v.limbInit = false;
             v.headTickInit = false;
@@ -625,16 +627,16 @@ namespace perlin::entity {
             v.yaw = mix(e.prevYaw, e.yaw);
             v.headYaw = mix(e.prevHeadYaw, e.headYaw);
             v.pitch = mix(e.prevPitch, e.pitch);
-            v.yawSpeed = math::WrapDegrees(v.yaw - prevYaw) / dt;
+            if (dt > 0.0f) v.yawSpeed = math::WrapDegrees(v.yaw - prevYaw) / dt;
         } else {
             v.pos = glm::length(d) > 24.0 ? e.pos : v.pos + d * follow;
             const auto turn = [&](float cur, float target) {
                 return cur + math::WrapDegrees(target - cur) * static_cast<float>(follow);
             };
             v.yaw = turn(v.yaw, e.yaw);
-            v.yawSpeed = math::WrapDegrees(v.yaw - prevYaw) / dt;
+            if (dt > 0.0f) v.yawSpeed = math::WrapDegrees(v.yaw - prevYaw) / dt;
             v.headYaw = turn(v.headYaw, e.headYaw);
-            if (e.isSelf && e.isPlayer && ClassicAnimations()) {
+            if (e.isSelf && e.isPlayer && ClassicAnimations() && !in.replay) {
                 if (!v.headTickInit) {
                     v.headTickInit = true;
                     v.headTickPrev = v.headTickCur = e.headYaw;
@@ -681,8 +683,10 @@ namespace perlin::entity {
 
         const glm::dvec3 step = v.pos - v.lastPos;
         const float horizontal = static_cast<float>(std::sqrt(step.x * step.x + step.z * step.z));
-        v.groundSpeed = horizontal / dt;
-        v.verticalSpeed = static_cast<float>(step.y) / dt;
+        if (dt > 0.0f) {
+            v.groundSpeed = horizontal / dt;
+            v.verticalSpeed = static_cast<float>(step.y) / dt;
+        }
         {
             if (!v.limbInit) {
                 v.limbInit = true;

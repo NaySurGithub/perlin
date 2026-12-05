@@ -3,6 +3,12 @@
 import argparse
 import importlib.util
 import io
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
 from pathlib import Path
 import tarfile
 import tempfile
@@ -129,6 +135,64 @@ class RecipeTests(unittest.TestCase):
         self.assertTrue(any('WINAPI_FAMILY=WINAPI_FAMILY_APP' in s and '-MD' in s for s in flags))
         self.assertIn('--disable-x86asm', ff.configuration(args('uwp', 'x64', uwp_nasm=False))[0])
 
+    def test_all_targets_build_only_libraries(self):
+        for target, arch in (('native', 'x86_64'), ('native', 'arm64'), ('web', 'wasm32'),
+                             ('android', 'x86_64'), ('android', 'arm64-v8a'),
+                             ('ios', 'arm64'), ('windows', 'x64'), ('windows', 'arm64'), ('uwp', 'x64')):
+            with self.subTest(target=target, arch=arch):
+                flags, builds_program = ff.configuration(args(target, arch))
+                self.assertFalse(builds_program)
+                self.assertIn('--disable-programs', flags)
+                self.assertIn('--enable-static', flags)
+                self.assertIn('--disable-shared', flags)
+                self.assertNotIn('--enable-ffmpeg', flags)
+                self.assertNotIn('--enable-gpl', flags)
+                self.assertNotIn('--enable-nonfree', flags)
+
+    def test_desktop_windows_runtime_and_media_foundation(self):
+        for arch, normalized in (('x64', 'x86_64'), ('arm64', 'aarch64')):
+            flags, _ = ff.configuration(args('windows', arch))
+            self.assertIn('--toolchain=msvc', flags)
+            self.assertIn('--arch=' + normalized, flags)
+            self.assertIn('--enable-mediafoundation', flags)
+            self.assertIn('--enable-encoder=h264_mf,hevc_mf', flags)
+            self.assertNotIn('--enable-pthreads', flags)
+            self.assertTrue(any(s.startswith('--extra-cflags=-MT ') for s in flags))
+        flags, _ = ff.configuration(args('windows', 'x64', runtime='MTd'))
+        self.assertTrue(any(s.startswith('--extra-cflags=-MTd ') for s in flags))
+
+    def test_cmake_and_windows_ci_no_standalone_bundle(self):
+        cmake = (ROOT / 'cmake/PerlinFFmpeg.cmake').read_text()
+        self.assertNotIn('file(DOWNLOAD', cmake)
+        self.assertNotIn('install(PROGRAMS', cmake)
+        self.assertNotIn('PERLIN_FFMPEG_EXE', cmake)
+        self.assertIn('set(_target windows)', cmake)
+        self.assertIn('target_link_libraries(Perlin PRIVATE perlin_ffmpeg_sdk)', cmake)
+        workflow = (ROOT / '.github/workflows/build.yml').read_text()
+        self.assertIn('steps.native-ffmpeg-msys.outputs.msys2-location', workflow)
+        self.assertIn('steps.arm-ffmpeg-msys.outputs.msys2-location', workflow)
+        self.assertNotIn('install_ffmpeg_windows.ps1 -Triplet', workflow)
+        self.assertNotIn('-name ffmpeg.exe', workflow)
+        query = (ROOT / 'src/client/systems/replay/Ffmpeg.cpp').read_text().split('Catalog QueryPreferred() {', 1)[1].split('}', 1)[0]
+        self.assertLess(query.index('if (embedded.available) return embedded;'), query.index('FindExecutable()'))
+        export = (ROOT / 'src/client/features/replay/StudioExport.cpp').read_text()
+        self.assertIn('if (!activeMedia.empty()) {\n                if (catalog.builtin || !catalog.available)', export)
+
+    @patch.object(ff, 'run')
+    def test_desktop_windows_preflight_links_matching_runtime(self, run):
+        with tempfile.TemporaryDirectory() as d:
+            build = Path(d)
+            prefix = build / 'sdk'
+            (prefix / 'lib').mkdir(parents=True)
+            for lib in ff.LIBS:
+                (prefix / 'lib' / f'{lib}.lib').write_bytes(b'fixture')
+            ff.windows_link_probe(prefix, build, 'MT')
+            cmd = run.call_args.args[0]
+            self.assertIn('/MT', cmd)
+            self.assertIn('d3d11.lib', cmd)
+            self.assertIn('mfplat.lib', cmd)
+            self.assertNotIn('/APPCONTAINER', cmd)
+
     def test_uwp_package_calls_pinned_builder(self):
         script = (ROOT / 'packaging/xbox/Build-Uwp.ps1').read_text()
         self.assertIn('build_ffmpeg.py" --target uwp --arch x64', script)
@@ -148,8 +212,48 @@ class RecipeTests(unittest.TestCase):
             self.assertEqual(cmd[0], 'ndk-clang')
             self.assertIn('-shared', cmd)
             self.assertIn('-Wl,--no-undefined', cmd)
+            self.assertIn(ff.ANDROID_HIDE_ARCHIVES, cmd)
+            self.assertIn('-Wl,--whole-archive', cmd)
+            self.assertIn('-Wl,--no-whole-archive', cmd)
             self.assertIn(build / 'sdk/lib/libswscale.a', cmd)
             self.assertIn('sws_getContext', (build / 'perlin_ffmpeg_link_probe.c').read_text())
+            self.assertIn('av_tx_init', (build / 'perlin_ffmpeg_link_probe.c').read_text())
+
+    def test_android_arm64_archive_relocation(self):
+        clang, lld, ar = (shutil.which(x) for x in ('clang', 'ld.lld', 'llvm-ar'))
+        if not all((clang, lld, ar)) or os.name == 'nt':
+            self.skipTest('requires LLVM AArch64 assembler and linker')
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            (root / 'tx.S').write_text('.text\n.global fft_neon\nfft_neon:\n'
+                ' adrp x0, ff_tx_tab_32_float\n add x0, x0, :lo12:ff_tx_tab_32_float\n ret\n')
+            (root / 'table.c').write_text('float ff_tx_tab_32_float[32];\n')
+            (root / 'client.c').write_text('void perlin_jni_export(void) {}\n')
+            for src, obj in [('tx.S', 'tx.o'), ('table.c', 'table.o'), ('client.c', 'client.o')]:
+                subprocess.run([clang, '--target=aarch64-linux-gnu', '-fPIC', '-c', src, '-o', obj], cwd=root, check=True)
+            subprocess.run([ar, 'rcs', 'libavutil.a', 'tx.o', 'table.o'], cwd=root, check=True)
+            args = ['-shared', 'client.o', '--whole-archive', 'libavutil.a', '--no-whole-archive']
+            bad = subprocess.run([lld, *args, '-o', 'bad.so'], cwd=root, capture_output=True, text=True)
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertIn('R_AARCH64_ADR_PREL_PG_HI21', bad.stderr)
+            self.assertIn('ff_tx_tab_32_float', bad.stderr)
+            subprocess.run([lld, '--exclude-libs', ff.ANDROID_HIDE_ARCHIVES.split(',')[-1], *args,
+                            '-o', 'fixed.so'], cwd=root, check=True)
+            self.assertGreater((root / 'fixed.so').stat().st_size, 0)
+            if shutil.which('readelf'):
+                exports = subprocess.check_output(['readelf', '--dyn-syms', '--wide', 'fixed.so'], cwd=root, text=True)
+                self.assertIn('perlin_jni_export', exports)
+                self.assertNotIn('ff_tx_tab_32_float', exports)
+        cmake = (ROOT / 'cmake/PerlinFFmpeg.cmake').read_text()
+        self.assertIn('LINKER:--exclude-libs,' + ff.ANDROID_HIDE_ARCHIVES.split(',')[-1], cmake)
+
+    def test_workflows_refresh_stale_sdk_cache(self):
+        for name in ('build.yml', 'ci.yml'):
+            workflow = (ROOT / '.github/workflows' / name).read_text()
+            self.assertIn('github.run_id }}-${{ github.run_attempt }}', workflow)
+            self.assertIn('Reset FFmpeg rebuild marker', workflow)
+            self.assertIn('find .ffmpeg-cache -type f -name .rebuilt', workflow)
+            self.assertNotIn("steps.ffmpeg-cache.outputs.cache-hit != 'true'", workflow)
 
     @patch.object(ff, 'run')
     def test_uwp_preflight_links_appcontainer_dll(self, run):
@@ -168,6 +272,40 @@ class RecipeTests(unittest.TestCase):
 
 
 class CacheTests(unittest.TestCase):
+    def test_cache_lock_serializes_concurrent_builds(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'sdk.lock'
+            first = threading.Event()
+            entered = threading.Event()
+            def contender():
+                first.set()
+                with ff.cache_lock(path):
+                    entered.set()
+            with ff.cache_lock(path):
+                worker = threading.Thread(target=contender)
+                worker.start()
+                self.assertTrue(first.wait(2))
+                self.assertFalse(entered.wait(0.15))
+            worker.join(2)
+            self.assertTrue(entered.is_set())
+            self.assertFalse(worker.is_alive())
+
+    @patch.object(ff, 'tool_version', return_value='fixture compiler 1.0')
+    def test_same_sdk_is_prepared_only_once(self, _):
+        with tempfile.TemporaryDirectory() as d:
+            def build(a, windows, flags, key, cache, prefix, bash):
+                (prefix / 'include/libavcodec').mkdir(parents=True)
+                (prefix / 'include/libavcodec/avcodec.h').write_text('header')
+                (prefix / 'lib').mkdir()
+                for lib in ff.LIBS:
+                    (prefix / 'lib' / f'lib{lib}.a').write_bytes(b'archive')
+                (prefix / '.complete').write_text(key)
+            argv = ['build_ffmpeg.py', '--target', 'android', '--arch', 'arm64-v8a', '--cache', d]
+            with patch.object(sys, 'argv', argv), patch.object(ff, 'prepare_sdk', side_effect=build) as prepare:
+                ff.main()
+                ff.main()
+                self.assertEqual(prepare.call_count, 1)
+
     def test_cache_requires_complete_nonempty_matching_sdk(self):
         with tempfile.TemporaryDirectory() as d:
             prefix = Path(d)
@@ -176,18 +314,15 @@ class CacheTests(unittest.TestCase):
             (prefix / 'include/libavcodec/avcodec.h').write_text('header')
             for lib in ff.LIBS:
                 (prefix / 'lib' / f'{lib}.lib').write_bytes(b'static lib')
-            self.assertFalse(ff.sdk_complete(prefix, False, 'new'))
+            self.assertFalse(ff.sdk_complete(prefix, 'new'))
             marker = prefix / '.complete'
             marker.write_text('old\n')
-            self.assertFalse(ff.sdk_complete(prefix, False, 'new'))
+            self.assertFalse(ff.sdk_complete(prefix, 'new'))
             marker.write_text('new\n')
-            self.assertTrue(ff.sdk_complete(prefix, False, 'new'))
-            self.assertFalse(ff.sdk_complete(prefix, True, 'new'))
-            (prefix / 'bin').mkdir()
-            (prefix / 'bin/ffmpeg').write_bytes(b'program')
-            self.assertTrue(ff.sdk_complete(prefix, True, 'new'))
+            self.assertTrue(ff.sdk_complete(prefix, 'new'))
+            self.assertFalse((prefix / 'bin').exists())
             (prefix / 'lib/avcodec.lib').write_bytes(b'')
-            self.assertFalse(ff.sdk_complete(prefix, False, 'new'))
+            self.assertFalse(ff.sdk_complete(prefix, 'new'))
 
 
 if __name__ == '__main__':

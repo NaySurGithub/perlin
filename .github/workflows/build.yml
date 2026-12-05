@@ -68,7 +68,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ffmpeg-cache
-          key: ffmpeg-${{ matrix.name }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}
+          key: ffmpeg-${{ matrix.name }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ffmpeg-${{ matrix.name }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+      - name: Reset FFmpeg rebuild marker
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ]; then find .ffmpeg-cache -name .rebuilt -type f -delete; fi
 
       - uses: actions/setup-python@v5
         with:
@@ -178,9 +183,19 @@ jobs:
             "PERLIN_LLD_LINK=lld-link" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
           }
 
+      - name: Prepare FFmpeg build tools (MSYS2, not MinGW compiler)
+        if: runner.os == 'Windows'
+        id: native-ffmpeg-msys
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MSYS
+          path-type: inherit
+          install: make diffutils mingw-w64-x86_64-nasm
       - name: Configure (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
+        env:
+          PERLIN_MSYS2_ROOT: ${{ steps.native-ffmpeg-msys.outputs.msys2-location }}
         run: |
           $extra = @("$env:PERLIN_UPDATE_FLAGS" -split ' ' | Where-Object { $_ })
           python tools/ci/retry_configure.py -- cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
@@ -213,14 +228,15 @@ jobs:
 
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready
-        if: always() && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always()
         shell: bash
         run: |
-          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f \( -name .complete -o -name perlin-ffmpeg-version.txt -o -name ffmpeg.exe \) -print -quit | grep -q .; then
+          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f -name .rebuilt -print -quit | grep -q .; then
+            find .ffmpeg-cache -type f -name .rebuilt -delete
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Save completed FFmpeg SDK
-        if: always() && steps.ffmpeg-ready.outputs.ready == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always() && steps.ffmpeg-ready.outputs.ready == 'true'
         uses: actions/cache/save@v4
         with:
           path: .ffmpeg-cache
@@ -468,7 +484,7 @@ jobs:
           max-size: 400M
       - name: Build shaders only
         run: |
-          python tools/ci/retry_configure.py -- cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPERLIN_LIBAV=OFF -DPERLIN_BUNDLE_FFMPEG=OFF \
+          python tools/ci/retry_configure.py -- cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DPERLIN_LIBAV=OFF \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
           cmake --build build --target perlin_shader_pack --parallel
       - name: Upload shader pack
@@ -489,7 +505,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ffmpeg-cache
-          key: ffmpeg-windows-arm64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}
+          key: ffmpeg-windows-arm64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ffmpeg-windows-arm64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+      - name: Reset FFmpeg rebuild marker
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ]; then find .ffmpeg-cache -name .rebuilt -type f -delete; fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -515,26 +536,13 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: amd64_arm64
-      - name: Prepare native ARM64 FFmpeg SDK
-        shell: pwsh
-        env:
-          VCPKG_BINARY_SOURCES: clear;files,${{ github.workspace }}/.vcpkg-binary-arm64,readwrite
-        run: |
-          ./tools/ci/install_ffmpeg_windows.ps1 -Triplet arm64-perlin-windows -InstallRoot "$env:GITHUB_WORKSPACE/.ffmpeg-cache/windows-arm64"
-      - name: Check completed FFmpeg SDK
-        id: ffmpeg-ready
-        if: always() && steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        shell: bash
-        run: |
-          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f \( -name .complete -o -name perlin-ffmpeg-version.txt -o -name ffmpeg.exe \) -print -quit | grep -q .; then
-            echo "ready=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Save completed FFmpeg SDK
-        if: always() && steps.ffmpeg-ready.outputs.ready == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
+      - name: Prepare FFmpeg build tools (MSYS2, not MinGW compiler)
+        id: arm-ffmpeg-msys
+        uses: msys2/setup-msys2@v2
         with:
-          path: .ffmpeg-cache
-          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
+          msystem: MSYS
+          path-type: inherit
+          install: make diffutils mingw-w64-x86_64-nasm
       - name: Use the clang-cl that ships with Visual Studio
         shell: pwsh
         run: |
@@ -556,6 +564,8 @@ jobs:
           max-size: 500M
       - name: Configure
         shell: pwsh
+        env:
+          PERLIN_MSYS2_ROOT: ${{ steps.arm-ffmpeg-msys.outputs.msys2-location }}
         run: |
           $extra = @("$env:PERLIN_UPDATE_FLAGS" -split ' ' | Where-Object { $_ })
           python tools/ci/retry_configure.py -- cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=Release `
@@ -564,11 +574,26 @@ jobs:
             -DCMAKE_C_COMPILER_TARGET=aarch64-pc-windows-msvc -DCMAKE_CXX_COMPILER_TARGET=aarch64-pc-windows-msvc `
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache `
             -DOPENSSL_ROOT_DIR="$env:GITHUB_WORKSPACE/openssl-arm64/arm64-windows-static" `
-            -DPERLIN_REQUIRE_FFMPEG=ON -DFFMPEG_ROOT="$env:GITHUB_WORKSPACE/.ffmpeg-cache/windows-arm64/arm64-perlin-windows" `
+            -DPERLIN_REQUIRE_FFMPEG=ON `
             @extra
           exit $LASTEXITCODE
       - name: Build
         run: cmake --build build --config Release --parallel
+      - name: Check completed FFmpeg SDK
+        id: ffmpeg-ready
+        if: always()
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f -name .rebuilt -print -quit | grep -q .; then
+            find .ffmpeg-cache -type f -name .rebuilt -delete
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save completed FFmpeg SDK
+        if: always() && steps.ffmpeg-ready.outputs.ready == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ffmpeg-cache
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
       - name: Package
         shell: bash
         run: |
@@ -646,7 +671,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ffmpeg-cache
-          key: ffmpeg-freebsd-14.3-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}
+          key: ffmpeg-freebsd-14.3-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ffmpeg-freebsd-14.3-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+      - name: Reset FFmpeg rebuild marker
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ]; then find .ffmpeg-cache -name .rebuilt -type f -delete; fi
       - uses: actions/download-artifact@v8
         with:
           name: shader-pack-vulkan
@@ -691,14 +721,15 @@ jobs:
             ls -l pkg
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready
-        if: always() && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always()
         shell: bash
         run: |
-          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f \( -name .complete -o -name perlin-ffmpeg-version.txt -o -name ffmpeg.exe \) -print -quit | grep -q .; then
+          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f -name .rebuilt -print -quit | grep -q .; then
+            find .ffmpeg-cache -type f -name .rebuilt -delete
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Save completed FFmpeg SDK
-        if: always() && steps.ffmpeg-ready.outputs.ready == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always() && steps.ffmpeg-ready.outputs.ready == 'true'
         uses: actions/cache/save@v4
         with:
           path: .ffmpeg-cache
@@ -719,10 +750,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Restore pinned FFmpeg SDK
         id: ffmpeg-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: .ffmpeg-cache
-          key: ffmpeg-openbsd-7.9-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}
+          key: ffmpeg-openbsd-7.9-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ffmpeg-openbsd-7.9-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+      - name: Reset FFmpeg rebuild marker
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ]; then find .ffmpeg-cache -name .rebuilt -type f -delete; fi
       - uses: actions/download-artifact@v8
         with:
           name: shader-pack-vulkan
@@ -756,6 +792,21 @@ jobs:
             pkg_add cmake ninja git python%3.13 gmake libxkbcommon zip xdg-utils bash ccache
           run: |
             sh tools/ci/build_bsd.sh openbsd "$PWD/prebuilt/perlin_shaders.pack"
+      - name: Check completed FFmpeg SDK
+        id: ffmpeg-ready
+        if: always()
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f -name .rebuilt -print -quit | grep -q .; then
+            find .ffmpeg-cache -type f -name .rebuilt -delete
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save completed FFmpeg SDK
+        if: always() && steps.ffmpeg-ready.outputs.ready == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ffmpeg-cache
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
       - name: Preserve BSD smoke diagnostics
         if: always()
         uses: actions/upload-artifact@v7
@@ -779,10 +830,15 @@ jobs:
       - uses: actions/checkout@v4
       - name: Restore pinned FFmpeg SDK
         id: ffmpeg-cache
-        uses: actions/cache@v4
+        uses: actions/cache/restore@v4
         with:
           path: .ffmpeg-cache
-          key: ffmpeg-netbsd-10.2-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}
+          key: ffmpeg-netbsd-10.2-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ffmpeg-netbsd-10.2-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+      - name: Reset FFmpeg rebuild marker
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ]; then find .ffmpeg-cache -name .rebuilt -type f -delete; fi
       - uses: actions/download-artifact@v8
         with:
           name: shader-pack-vulkan
@@ -834,6 +890,21 @@ jobs:
             printf '%s\n' "$status" > bsd-build-status.txt
             # Do not copy intermediate object files back through the VM archive.
             rm -rf build dist openssl-src-netbsd openssl-build-netbsd
+      - name: Check completed FFmpeg SDK
+        id: ffmpeg-ready
+        if: always()
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f -name .rebuilt -print -quit | grep -q .; then
+            find .ffmpeg-cache -type f -name .rebuilt -delete
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save completed FFmpeg SDK
+        if: always() && steps.ffmpeg-ready.outputs.ready == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ffmpeg-cache
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
       - name: Preserve BSD smoke diagnostics
         if: always()
         uses: actions/upload-artifact@v7
@@ -925,7 +996,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ffmpeg-cache
-          key: ffmpeg-web-${{ env.EMSDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}
+          key: ffmpeg-web-${{ env.EMSDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ffmpeg-web-${{ env.EMSDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+      - name: Reset FFmpeg rebuild marker
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ]; then find .ffmpeg-cache -name .rebuilt -type f -delete; fi
       - uses: actions/cache@v4
         with:
           path: .cpm-cache
@@ -969,14 +1045,15 @@ jobs:
         run: cmake --build build-web
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready
-        if: always() && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always()
         shell: bash
         run: |
-          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f \( -name .complete -o -name perlin-ffmpeg-version.txt -o -name ffmpeg.exe \) -print -quit | grep -q .; then
+          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f -name .rebuilt -print -quit | grep -q .; then
+            find .ffmpeg-cache -type f -name .rebuilt -delete
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Save completed FFmpeg SDK
-        if: always() && steps.ffmpeg-ready.outputs.ready == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always() && steps.ffmpeg-ready.outputs.ready == 'true'
         uses: actions/cache/save@v4
         with:
           path: .ffmpeg-cache
@@ -1045,7 +1122,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ffmpeg-cache
-          key: ffmpeg-android-${{ matrix.arch }}-${{ env.NDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}
+          key: ffmpeg-android-${{ matrix.arch }}-${{ env.NDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ffmpeg-android-${{ matrix.arch }}-${{ env.NDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+      - name: Reset FFmpeg rebuild marker
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ]; then find .ffmpeg-cache -name .rebuilt -type f -delete; fi
       - uses: actions/cache@v4
         with:
           path: .cpm-cache
@@ -1186,14 +1268,15 @@ jobs:
           ./gradlew --no-daemon assembleRelease "${args[@]}"
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready
-        if: always() && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always()
         shell: bash
         run: |
-          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f \( -name .complete -o -name perlin-ffmpeg-version.txt -o -name ffmpeg.exe \) -print -quit | grep -q .; then
+          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f -name .rebuilt -print -quit | grep -q .; then
+            find .ffmpeg-cache -type f -name .rebuilt -delete
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Save completed FFmpeg SDK
-        if: always() && steps.ffmpeg-ready.outputs.ready == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always() && steps.ffmpeg-ready.outputs.ready == 'true'
         uses: actions/cache/save@v4
         with:
           path: .ffmpeg-cache
@@ -1227,7 +1310,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ffmpeg-cache
-          key: ffmpeg-ios-arm64-xcode16.4-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}
+          key: ffmpeg-ios-arm64-xcode16.4-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ffmpeg-ios-arm64-xcode16.4-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+      - name: Reset FFmpeg rebuild marker
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ]; then find .ffmpeg-cache -name .rebuilt -type f -delete; fi
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
@@ -1291,14 +1379,15 @@ jobs:
         run: cmake --build build-ios --target Perlin --parallel
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready
-        if: always() && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always()
         shell: bash
         run: |
-          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f \( -name .complete -o -name perlin-ffmpeg-version.txt -o -name ffmpeg.exe \) -print -quit | grep -q .; then
+          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f -name .rebuilt -print -quit | grep -q .; then
+            find .ffmpeg-cache -type f -name .rebuilt -delete
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Save completed FFmpeg SDK
-        if: always() && steps.ffmpeg-ready.outputs.ready == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always() && steps.ffmpeg-ready.outputs.ready == 'true'
         uses: actions/cache/save@v4
         with:
           path: .ffmpeg-cache
@@ -1357,7 +1446,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ffmpeg-cache
-          key: ffmpeg-uwp-x64-${{ steps.uwp-toolchain.outputs.sdk }}-${{ steps.uwp-toolchain.outputs.vc }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'packaging/xbox/Build-Uwp.ps1') }}
+          key: ffmpeg-uwp-x64-${{ steps.uwp-toolchain.outputs.sdk }}-${{ steps.uwp-toolchain.outputs.vc }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'packaging/xbox/Build-Uwp.ps1') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ffmpeg-uwp-x64-${{ steps.uwp-toolchain.outputs.sdk }}-${{ steps.uwp-toolchain.outputs.vc }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'packaging/xbox/Build-Uwp.ps1') }}-
+      - name: Reset FFmpeg rebuild marker
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ]; then find .ffmpeg-cache -name .rebuilt -type f -delete; fi
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -1398,14 +1492,15 @@ jobs:
           "PERLIN_UWP_SDK=$env:PERLIN_SELECTED_UWP_SDK" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready
-        if: always() && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always()
         shell: bash
         run: |
-          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f \( -name .complete -o -name perlin-ffmpeg-version.txt -o -name ffmpeg.exe \) -print -quit | grep -q .; then
+          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f -name .rebuilt -print -quit | grep -q .; then
+            find .ffmpeg-cache -type f -name .rebuilt -delete
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Save completed FFmpeg SDK
-        if: always() && steps.ffmpeg-ready.outputs.ready == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always() && steps.ffmpeg-ready.outputs.ready == 'true'
         uses: actions/cache/save@v4
         with:
           path: .ffmpeg-cache

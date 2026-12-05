@@ -289,6 +289,14 @@ int main() {
         w.add(S::Cmd::SetVertexBuffer, S::SetVertexBuffer{0, vb, 0, 0});
         w.add(S::Cmd::SetIndexBuffer, S::SetIndexBuffer{ib, 1, 0, 0});
         w.add(S::Cmd::DrawIndexed, S::DrawIndexed{6, 1, 0, 0, 0});
+        for (int i = 0; i < 32; ++i)
+            w.add(S::Cmd::DrawIndexed, S::DrawIndexed{6, 1, 0, 0, 0});
+        const float color[4] = {0.5f, 0.75f, 1.0f, 1.0f};
+        S::SetUniforms uniform{0, sizeof(color)};
+        w.add(S::Cmd::SetUniforms, &uniform, sizeof(uniform), color, sizeof(color));
+        w.add(S::Cmd::DrawIndexed, S::DrawIndexed{6, 1, 0, 0, 0});
+        w.add(S::Cmd::BindTexture, S::BindTexture{0, 0, 0, 0});
+        w.add(S::Cmd::DrawIndexed, S::DrawIndexed{6, 1, 0, 0, 0});
         w.add(S::Cmd::EndPass);
         const auto bytes = w.finish();
         CHECK(hub.Submit(plugin, "offscreen", ModStage::Pre, 1, false,
@@ -329,6 +337,17 @@ int main() {
         const auto bytes = w.finish();
         CHECK(hub.Submit(plugin, "over", ModStage::Overlay, 0, false,
                          std::vector<uint8_t>(bytes.begin(), bytes.end())) == HubStatus::Ok);
+        std::vector<ModLayer> before, after;
+        hub.Layers(ModStage::Overlay, before);
+        CHECK(hub.Submit(plugin, "over", ModStage::Overlay, 0, false,
+                         std::vector<uint8_t>(bytes.begin(), bytes.end())) == HubStatus::Ok);
+        hub.Layers(ModStage::Overlay, after);
+        CHECK(before.size() == 1 && after.size() == 1);
+        if (before.size() == 1 && after.size() == 1) {
+            CHECK(before[0].stream == after[0].stream);
+            CHECK(after[0].stream->commands.size() == 6);
+            CHECK(after[0].stream->bytes == std::vector<uint8_t>(bytes.begin(), bytes.end()));
+        }
     }
     CHECK(hub.ReadBuffer(plugin, storage, 128, 20, 77) == HubStatus::Ok);
 

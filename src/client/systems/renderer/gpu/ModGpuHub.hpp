@@ -1,6 +1,8 @@
 #pragma once
 #include <conduit/shader_library.hpp>
+#include <perlin/gpu_stream.hpp>
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <memory>
@@ -9,6 +11,8 @@
 #include <string>
 #include <unordered_map>
 #include <vector>
+#include <utility>
+#include <span>
 
 namespace perlin::gpu {
     enum class HubStatus : uint8_t { Ok, BadArguments, Unavailable, NotFound, Limit };
@@ -157,12 +161,21 @@ namespace perlin::gpu {
         ModPipelineDesc pipeline;
     };
 
+    struct ModCommandStream {
+        // Commands may refer into bytes, so never move or copy the decoded object.
+        explicit ModCommandStream(std::vector<uint8_t> data) : bytes(std::move(data)) {}
+        ModCommandStream(const ModCommandStream&) = delete;
+        ModCommandStream& operator=(const ModCommandStream&) = delete;
+        const std::vector<uint8_t> bytes;
+        std::vector<stream::Command> commands;
+    };
+
     struct ModLayer {
         std::string plugin, name;
         ModStage stage = ModStage::Overlay;
         int32_t z = 0;
         bool once = false;
-        std::shared_ptr<const std::vector<uint8_t>> stream;
+        std::shared_ptr<const ModCommandStream> stream;
     };
 
     struct ModReadback {
@@ -178,7 +191,7 @@ namespace perlin::gpu {
 
         ModDeviceInfo Info() const;
 
-        HubStatus LoadPack(const std::string& plugin, const std::vector<uint8_t>& bytes, ModPackSummary& out);
+        HubStatus LoadPack(const std::string& plugin, std::vector<uint8_t> bytes, ModPackSummary& out);
         HubStatus CreateBuffer(const std::string& plugin, ModBufferDesc desc, uint32_t& id);
         HubStatus WriteBuffer(const std::string& plugin, uint32_t id, uint64_t offset, std::vector<uint8_t> data);
         HubStatus ReadBuffer(const std::string& plugin, uint32_t id, uint64_t offset, uint64_t size, uint32_t tag);
@@ -203,6 +216,8 @@ namespace perlin::gpu {
         void SetScreen(uint32_t width, uint32_t height, uint8_t targetFormat);
         uint32_t Generation() const;
         void Drain(std::vector<ModOp>& out);
+        using LayerList = std::vector<ModLayer>;
+        std::shared_ptr<const LayerList> SnapshotLayers(ModStage stage);
         void Layers(ModStage stage, std::vector<ModLayer>& out);
         void Error(const std::string& plugin, std::string message);
         void PushReadback(ModReadback readback);
@@ -222,6 +237,7 @@ namespace perlin::gpu {
         PluginState& State(const std::string& plugin) { return plugins[plugin]; }
         bool Queue(ModOp op);
         void ForgetLocked(const std::string& plugin);
+        void InvalidateLayers(ModStage stage) { layerCache[static_cast<size_t>(stage)].reset(); }
 
         mutable std::mutex mutex;
         ModDeviceInfo info;
@@ -229,6 +245,7 @@ namespace perlin::gpu {
         std::map<std::string, PluginState> plugins;
         std::vector<ModOp> ops;
         std::map<std::string, ModLayer> layers;
+        std::array<std::shared_ptr<const LayerList>, 3> layerCache{};
         std::vector<ModReadback> readbacks;
         std::vector<std::pair<std::string, uint32_t>> resets;
     };

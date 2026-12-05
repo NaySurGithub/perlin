@@ -1,4 +1,5 @@
 #include "client/systems/replay/ReplayController.hpp"
+#include "client/systems/replay/ReplayPose.hpp"
 #include "client/systems/model/LocalActor.hpp"
 
 #include <chrono>
@@ -101,6 +102,7 @@ int main(int argc, char** argv) {
     ReplayController c;
     CHECK(c.Open(file, error));
     CHECK(c.Meta().name == "selftest");
+    CHECK(c.RecordedPose().known && std::abs(c.RecordedPose().y - (meta.startPose.y + perlin::kPlayerEyeHeight)) < 0.001f);
     CHECK(c.Meta().server == "127.0.0.1:19132");
     CHECK(c.DurationMs() >= 300);
     bool anySnapshotChunk = false;
@@ -109,13 +111,19 @@ int main(int argc, char** argv) {
     CHECK(anySnapshotChunk);
 
     int injected = 0, chat = 0;
+    double clockMs = 0;
     c.Advance(
         1e9,
         [&](const Record& r) {
             injected++;
             chat += r.id == 9;
+            CHECK(clockMs >= r.timeMs);
         },
-        0);
+        0, [&](double at) {
+            CHECK(at >= clockMs);
+            clockMs = at;
+        });
+    CHECK(clockMs == c.DurationMs());
     CHECK(chat == 10);
     CHECK(injected == 5 + 10);
     CHECK(c.RecordedPose().known && c.RecordedPose().x == 39.0f && c.RecordedPose().yaw == 20.0f);

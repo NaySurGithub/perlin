@@ -51,6 +51,10 @@ cmake --build build/windows-clang-cl-fast
 
 Run the Windows presets from a Developer PowerShell (or let Visual Studio / VS Code set up the environment). Use the `clang-cl` that ships with Visual Studio ("C++ Clang tools for Windows" in the installer): a standalone LLVM that is older than your Visual Studio's C++ library fails during configure with "Cannot compile simple program using std::filesystem".
 
+### Built-in video exporting
+
+Release builds link a cached FFmpeg 7.1.6 SDK into Perlin rather than bundling an FFmpeg executable. On Windows, install MSYS2 with `make`, `diffutils` and `mingw-w64-x86_64-nasm` and run CMake from the matching MSVC developer prompt. Set `PERLIN_MSYS2_ROOT` if it is not at `C:\msys64`; an existing compatible static SDK may also be supplied with `-DFFMPEG_ROOT=...`. A normal rebuild reuses the SDK. See [Replay Studio](docs/REPLAY.md#ffmpeg-and-platform-encoders) for codec availability, optional imported-media support and FFmpeg distribution requirements.
+
 ## Native game performance
 
 Perlin requests a foreground performance policy by default. See [native OS performance settings](docs/rendering/OS_GAME_PERFORMANCE.md) for the `auto`, `high`, and `off` modes, GPU preferences, and benchmarking instructions.

@@ -1,4 +1,5 @@
 #include "client/systems/replay/ReplayController.hpp"
+#include "client/systems/replay/ReplayPose.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -39,11 +40,6 @@ namespace perlin::replay {
             char buf[64];
             std::strftime(buf, sizeof buf, "%Y-%m-%d %H:%M:%S", &tmv);
             return buf;
-        }
-        float F32(const uint8_t* p) {
-            float f;
-            std::memcpy(&f, p, 4);
-            return f;
         }
         std::string WorkDir() {
             return ReplayDirectory() + "/.recording";
@@ -240,6 +236,7 @@ namespace perlin::replay {
         restartRequested = false;
         chunkRecords.clear();
         chunkLoaded = false;
+        checkpointPoses.clear();
         Rewind();
         return true;
     }
@@ -250,6 +247,10 @@ namespace perlin::replay {
         chunkLoaded = false;
         path.clear();
         meta = Metadata{};
+        checkpointPoses.clear();
+        recorded = {};
+        recordedAtMs = 0;
+        poseLookaheadReady = false;
         timeMs = 0;
         seekTarget = -1;
         ended = false;
@@ -263,7 +264,7 @@ namespace perlin::replay {
         timeMs = 0;
         ended = false;
         useSnapshot = false;
-        recorded = meta.startPose;
+        RestoreRecordedPose(0);
     }
 
     void ReplayController::Seek(double ms) {
@@ -272,7 +273,7 @@ namespace perlin::replay {
         for (size_t i = 0; i < meta.chunks.size(); i++)
             if (meta.chunks[i].snapshot && meta.chunks[i].startMs <= ms)
                 best = i;
-        const bool backwards = ms < timeMs - 1.0;
+        const bool backwards = ms < timeMs;
         if (backwards) {
             restartRequested = true;
             chunkIndex = best;
@@ -281,10 +282,40 @@ namespace perlin::replay {
             chunkRecords.clear();
             timeMs = best == 0 ? 0 : meta.chunks[best].startMs;
             useSnapshot = best != 0;
-            recorded = meta.startPose;
+            RestoreRecordedPose(best);
         }
         seekTarget = ms;
         ended = false;
+    }
+
+    void ReplayController::RestoreRecordedPose(size_t index) {
+        poseLookaheadReady = false;
+        recorded = StartEyePose(meta.startPose);
+        recordedAtMs = 0;
+        if (!reader || index == 0) return;
+        if (auto it = checkpointPoses.find(index); it != checkpointPoses.end()) {
+            recorded = it->second.first;
+            recordedAtMs = it->second.second;
+            return;
+        }
+        // A world snapshot contains incoming packets, not the outgoing local
+        // player's pose. Recover the last AuthInput before the checkpoint.
+        // Cache the result so repeated scrubbing across the same checkpoint is cheap.
+        std::vector<Record> previous;
+        std::string error;
+        for (size_t i = index; i > 0; --i) {
+            if (!reader->LoadChunk(i - 1, previous, error)) continue;
+            bool found = false;
+            for (auto it = previous.rbegin(); it != previous.rend(); ++it) {
+                if (ReadAuthInputPose(*it, recorded)) {
+                    recordedAtMs = it->timeMs;
+                    found = true;
+                    break;
+                }
+            }
+            if (found) break;
+        }
+        checkpointPoses.emplace(index, std::pair{recorded, recordedAtMs});
     }
 
     void ReplayController::LoadChunkFor(size_t index) {
@@ -295,7 +326,7 @@ namespace perlin::replay {
     }
 
     bool ReplayController::Advance(double dtMs, const std::function<void(const Record&)>& inject,
-                                   double budgetMs) {
+                                   double budgetMs, const std::function<void(double)>& advanceClock) {
         if (!reader)
             return false;
         const auto started = std::chrono::steady_clock::now();
@@ -303,11 +334,16 @@ namespace perlin::replay {
         if (seekTarget >= 0)
             target = seekTarget;
         else if (!paused)
-            target = timeMs + dtMs * speed;
+            target = timeMs + std::max(0.0, std::isfinite(dtMs) ? dtMs : 0.0) * speed;
         else
             return true;
         if (target >= meta.durationMs)
             target = meta.durationMs;
+        const auto clockTo = [&](double ms) {
+            ms = std::clamp(ms, timeMs, target);
+            if (ms > timeMs && advanceClock) advanceClock(ms);
+            timeMs = ms;
+        };
         for (;;) {
             if (!chunkLoaded) {
                 if (chunkIndex >= meta.chunks.size()) {
@@ -325,18 +361,14 @@ namespace perlin::replay {
                 const Record& rec = chunkRecords[recordIndex];
                 if (rec.timeMs > target)
                     break;
+                clockTo(rec.timeMs);
                 if (rec.dir == Dir::Snapshot) {
                     if (useSnapshot)
                         inject(rec);
                 } else if (rec.dir == Dir::ToServer) {
-                    if (rec.id == 144 && rec.body.size() >= 20) {
-                        recorded.pitch = F32(rec.body.data());
-                        recorded.yaw = F32(rec.body.data() + 4);
-                        recorded.x = F32(rec.body.data() + 8);
-                        recorded.y = F32(rec.body.data() + 12);
-                        recorded.z = F32(rec.body.data() + 16);
-                        recorded.known = true;
+                    if (ReadAuthInputPose(rec, recorded)) {
                         recordedAtMs = rec.timeMs;
+                        poseLookaheadReady = false;
                     }
                     if (clientSink)
                         clientSink(rec);
@@ -348,13 +380,14 @@ namespace perlin::replay {
                 if (budgetMs > 0 && (recordIndex & 63) == 0 &&
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started)
                             .count() > budgetMs) {
-                    timeMs = std::min(target, static_cast<double>(rec.timeMs));
                     return true;
                 }
             }
             if (recordIndex >= chunkRecords.size()) {
                 useSnapshot = false;
                 chunkIndex++;
+                if (chunkIndex < meta.chunks.size() && meta.chunks[chunkIndex].snapshot)
+                    checkpointPoses.try_emplace(chunkIndex, std::pair{recorded, recordedAtMs});
                 chunkLoaded = false;
                 if (!progressed && chunkIndex >= meta.chunks.size())
                     break;
@@ -362,8 +395,8 @@ namespace perlin::replay {
             }
             break;
         }
-        timeMs = target;
-        if (seekTarget >= 0 && timeMs >= seekTarget - 0.5)
+        clockTo(target);
+        if (seekTarget >= 0 && timeMs >= seekTarget)
             seekTarget = -1;
         if (timeMs >= meta.durationMs && chunkIndex >= meta.chunks.size())
             ended = true;
@@ -397,45 +430,35 @@ namespace perlin::replay {
 }
 
 namespace perlin::replay {
-    namespace {
-        float Angle(float a, float b, float t) {
-            float d = std::fmod(b - a, 360.0f);
-            if (d > 180.0f)
-                d -= 360.0f;
-            if (d < -180.0f)
-                d += 360.0f;
-            return a + d * t;
-        }
-    }
-
     Pose ReplayController::InterpolatedPose() const {
-        Pose out = recorded;
-        if (!recorded.known || !chunkLoaded)
-            return out;
-        const size_t limit = std::min(chunkRecords.size(), recordIndex + 600);
-        for (size_t i = recordIndex; i < limit; i++) {
-            const Record& r = chunkRecords[i];
-            if (r.dir != Dir::ToServer || r.id != 144 || r.body.size() < 20)
-                continue;
-            const auto f = [&](size_t o) {
-                float v;
-                std::memcpy(&v, r.body.data() + o, 4);
-                return v;
+        if (!recorded.known || !reader) return recorded;
+        if (!poseLookaheadReady) {
+            nextRecorded = {};
+            nextRecordedAtMs = 0;
+            const double horizon = recordedAtMs + kMaxPoseGapMs;
+            const auto scan = [&](const std::vector<Record>& records, size_t first) {
+                for (size_t i = first; i < records.size(); ++i) {
+                    const Record& r = records[i];
+                    if (r.timeMs > horizon) return true;
+                    if (r.timeMs <= recordedAtMs || !ReadAuthInputPose(r, nextRecorded)) continue;
+                    nextRecordedAtMs = r.timeMs;
+                    return true;
+                }
+                return false;
             };
-            const double span = static_cast<double>(r.timeMs) - recordedAtMs;
-            if (span <= 0.5 || span > 600.0)
-                return out;
-            const float dx = f(8) - recorded.x, dy = f(12) - recorded.y, dz = f(16) - recorded.z;
-            if (dx * dx + dy * dy + dz * dz > 64.0f)
-                return out;
-            const float t = static_cast<float>(std::clamp((timeMs - recordedAtMs) / span, 0.0, 1.0));
-            out.x = recorded.x + dx * t;
-            out.y = recorded.y + dy * t;
-            out.z = recorded.z + dz * t;
-            out.pitch = Angle(recorded.pitch, f(0), t);
-            out.yaw = Angle(recorded.yaw, f(4), t);
-            return out;
+            if (!chunkLoaded || !scan(chunkRecords, recordIndex)) {
+                // A dense burst of world/entity packets or a snapshot boundary
+                // must not interrupt the recorded player's interpolation.
+                std::vector<Record> future;
+                std::string error;
+                for (size_t i = chunkIndex + (chunkLoaded ? 1 : 0); i < meta.chunks.size() &&
+                     meta.chunks[i].startMs <= horizon; ++i) {
+                    if (!reader->LoadChunk(i, future, error)) break;
+                    if (scan(future, 0)) break;
+                }
+            }
+            poseLookaheadReady = true;
         }
-        return out;
+        return InterpolateReplayPose(recorded, recordedAtMs, nextRecorded, nextRecordedAtMs, timeMs);
     }
 }

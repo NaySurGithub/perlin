@@ -344,10 +344,10 @@ namespace perlin::ui::draw {
                 if (c.Has("studio_text")) {
                     c.s.nowrap = true;
                     c.s.clip = true;
-                    c.s.family = "minecraft";
-                    c.Text(0xe3eaf3);
+                    c.s.family = "minecraft-shadow";
+                    c.Text(0xffffff);
                 }
-                if (c.Has("accent")) c.Text(0x6fe0d6);
+                if (c.Has("accent")) c.Text(0xffff55);
                 if (c.Has("gray"))
                     c.Text(0xaaaaaa);
                 if (c.Has("yellow"))

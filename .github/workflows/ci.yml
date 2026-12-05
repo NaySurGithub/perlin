@@ -33,7 +33,12 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: .ffmpeg-cache
-          key: ffmpeg-linux-x64-tests-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}
+          key: ffmpeg-linux-x64-tests-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ffmpeg-linux-x64-tests-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+      - name: Reset FFmpeg rebuild marker
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ]; then find .ffmpeg-cache -name .rebuilt -type f -delete; fi
 
       - uses: actions/setup-python@v5
         with:
@@ -87,14 +92,15 @@ jobs:
 
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready
-        if: always() && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always()
         shell: bash
         run: |
-          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f \( -name .complete -o -name perlin-ffmpeg-version.txt -o -name ffmpeg.exe \) -print -quit | grep -q .; then
+          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f -name .rebuilt -print -quit | grep -q .; then
+            find .ffmpeg-cache -type f -name .rebuilt -delete
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Save completed FFmpeg SDK
-        if: always() && steps.ffmpeg-ready.outputs.ready == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        if: always() && steps.ffmpeg-ready.outputs.ready == 'true'
         uses: actions/cache/save@v4
         with:
           path: .ffmpeg-cache

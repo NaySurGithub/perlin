@@ -500,6 +500,12 @@ namespace perlin {
     void Perlin::UpdateLook(FrameContext& f) {
         auto& dt = f.dt;
         auto& zoom = loop->zoom;
+        if (replayCtl.Playing()) {
+            inputManager.SetServerLocks(0);
+            zoom.Update(dt, false, 0.0f, {});
+            replayStudio.PrepareCameraInput(platform->WindowFocused() && !platform->WindowMinimized());
+            return;
+        }
         inputManager.SetServerLocks(sessionReady && session &&
                                             session->GetState() == BedrockSession::State::InGame
                                         ? session->InputLocks()
@@ -580,6 +586,13 @@ namespace perlin {
     }
 
     void Perlin::UpdateCameraEffects() {
+        if (replayStudio.UsesEditorCamera()) {
+            cameraDetached = false;
+            cameraModeForced = false;
+            modDetachForced = false;
+            camera.mode = PerspectiveMode::FirstPerson;
+            return;
+        }
         UpdateServerCameraEffects();
         if (cameraDetached)
             return;
@@ -739,11 +752,7 @@ namespace perlin {
         if (width > 0 && height > 0)
             camera.aspect = static_cast<float>(width) / static_cast<float>(height);
 
-        const double replayBefore = replayCtl.Playing() ? replayCtl.TimeMs() : 0.0;
-        const bool replaySeeking = replayCtl.Playing() && replayCtl.SeekPending();
         replayStudio.Pump(dt);
-        if (!replayCtl.Playing() || replaySeeking || replayCtl.TimeMs() < replayBefore)
-            loop->replayActorClock = 0.0;
 
         if (connectsInFlight.load() == 0)
             std::erase_if(retiredSessions,
@@ -788,17 +797,6 @@ namespace perlin {
             player.SetFovEffects(options.fovEffects);
             player.Update(*live, inputManager, camera, levelRenderer->Blocks(), dt,
                           [&] { interaction.TickCreativeBreaking(*live); });
-        } else {
-            double& clock = loop->replayActorClock;
-            // Paused previews and export settling frames must not move actors or
-            // burn TNT fuses. Advance by actual recorded time, including speed keys.
-            if (!replaySeeking && replayCtl.TimeMs() >= replayBefore)
-                clock += std::min((replayCtl.TimeMs() - replayBefore) / 1000.0, 0.5);
-            for (int i = 0; clock >= physics::kTickSeconds && i < 10; ++i) {
-                clock -= physics::kTickSeconds;
-                live->Entities().TickInterpolation();
-            }
-            clock = std::min(clock, static_cast<double>(physics::kTickSeconds));
         }
 
         live->Entities().Snapshot(frameEntities);
@@ -894,7 +892,7 @@ namespace perlin {
         const float fluidFov = JavaFluidFovFactor(live && (view.headUnderwater || view.headInLava),
                                                   options.fovEffects);
         camera.fov = zoom.Fov(options.fov * movementFov * fluidFov);
-        if (sessionReady && session)
+        if (sessionReady && session && !replayStudio.UsesEditorCamera())
             camera.fov = session->Camera().Fov(camera.fov);
         if (const char* g = PERLIN_ENV("PERLIN_GLASS"))
             options.glass = g;

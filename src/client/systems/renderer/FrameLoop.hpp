@@ -19,7 +19,6 @@ namespace perlin {
 
         Zoom zoom;
 
-        double replayActorClock = 0.0;
         std::chrono::steady_clock::time_point previous = std::chrono::steady_clock::now();
         const std::chrono::steady_clock::time_point startedAt = previous;
         uint64_t frameCounter = 0;

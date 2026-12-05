@@ -2,6 +2,7 @@
 #include "client/ui/Scrollbar.hpp"
 #include "client/ui/ReplayEditorLayout.hpp"
 #include "client/systems/replay/EditorHistory.hpp"
+#include "client/systems/replay/EditorCameraInput.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/features/replay/ReplayHost.hpp"
@@ -20,6 +21,7 @@
 #include "client/systems/replay/Ffmpeg.hpp"
 #include "client/systems/replay/FfmpegDownload.hpp"
 #include "client/systems/replay/ReplayController.hpp"
+#include "client/systems/replay/ReplayTickClock.hpp"
 #include "client/systems/replay/Timeline.hpp"
 #include "client/systems/replay/TimelineEditor.hpp"
 #include "client/ui/ChatLog.hpp"
@@ -86,6 +88,8 @@ namespace perlin::replay {
         bool ImportMedia(const std::string& path);
         const SceneSettings& Scene() const { return timeline.scene; }
         void Pump(float dt);
+        void PrepareCameraInput(bool focused);
+        bool UsesEditorCamera() const { return replayCtl.Playing() && replayCtl.cameraMode != CameraMode::Follow; }
         bool UpdateScreen(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
 
         bool Exporting() const { return exportJob.active; }
@@ -104,6 +108,8 @@ namespace perlin::replay {
         float FovOverride() const { return replayUi.fovOverride; }
         float Roll() const { return replayUi.roll; }
         bool TimeOfDayAt(double timeMs, float& ticks) const { return timeline.TimeOfDayAt(timeMs, ticks); }
+        double ActorPartialTick() const { return replayTickClock.Partial(); }
+        float ActorFrameDelta() const { return replayActorDelta; }
         void Finalize();
 
         void ExportPreFrame(std::chrono::steady_clock::time_point& frameStart, float& dt);
@@ -128,7 +134,8 @@ namespace perlin::replay {
         void MakeSession();
         void MountPacks();
         void ExitPlayback(ui::Hud& hud);
-        void UpdateCursor();
+        void ReleaseCameraInput();
+        uint8_t EditorTracks() const;
         void SetStatus(const std::string& text);
         bool UpdateKeyframePanel(ui::Hud& hud, int fbW, int fbH);
         bool UpdateEditor(ui::Hud& hud, int fbW, int fbH);
@@ -209,8 +216,9 @@ namespace perlin::replay {
             bool menuOpen = true, grab = false, hideHud = true, camInit = false, leftDown = false,
                  scrubbing = false, dirty = false;
             glm::vec3 flyVel{0.0f};
-            bool showPlayers = true, showEntities = true, showNametags = true, editorOverUi = false;
-            float editorViewX0 = 0, editorViewY0 = 0, editorViewX1 = 1e9f, editorViewY1 = 1e9f;
+            EditorCameraInput cameraInput;
+            bool cameraActive = false, focused = true;
+            bool showPlayers = true, showEntities = true, showNametags = true;
             double lastScrubSeekMs = -1e9;
             TimePoint lastScrubAt;
             double scrubMs = -1, flySpeed = 16.0, inMs = -1, outMs = -1;
@@ -249,12 +257,16 @@ namespace perlin::replay {
             double dragOffset = 0;
             float dragMouseX = 0, dragMouseY = 0;
             bool dragMoved = false;
-            double lastSeekMs = -1e9;
-            TimePoint lastSeekAt, openedAt;
+            double lastSeekMs = -1e9, scrubTarget = -1;
+            TimePoint lastSeekAt, openedAt, lastKeyClickAt;
+            std::string lastKeyClick;
+            float panMouseX = 0;
+            bool middleDown = false, panning = false;
             std::string signature;
             bool keyPrev[256] = {};
         } editorUi;
-        double replayPrevMs = 0;
+        ReplayTickClock replayTickClock;
+        float replayActorDelta = 0.0f;
         double replayWorldFromMs = 0;
 
         struct ExportUi {

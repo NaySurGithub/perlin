@@ -11,7 +11,7 @@ namespace perlin::ui {
                           std::max(1, std::min(w / 600, h / 340)));
     }
     struct EditorLayoutPrefs {
-        float dockFraction = 0.36f, inspectorFraction = 0.27f;
+        float dockFraction = 0.28f, inspectorFraction = 0.25f;
         bool inspector = true, advancedTracks = false, fitPreview = true;
     };
     struct EditorLayout {
@@ -28,7 +28,7 @@ namespace perlin::ui {
         float TrackY(int track) const { return tracksY + trackRows[track] * trackH; }
         float TracksEnd() const { return tracksY + trackCount * trackH; }
     };
-    inline constexpr uint8_t kBasicEditorTracks = 0x79; // camera, markers, images, video, audio
+    inline constexpr uint8_t kBasicEditorTracks = 0x09; // camera and markers; other tracks appear as needed
     inline constexpr uint8_t kAllEditorTracks = 0x7f;
     inline EditorLayout ComputeEditorLayout(int guiW, int guiH, const EditorLayoutPrefs& prefs = {},
                                            uint8_t tracks = kBasicEditorTracks) {
@@ -36,16 +36,16 @@ namespace perlin::ui {
         l.guiW = static_cast<float>(std::max(1, guiW));
         l.guiH = static_cast<float>(std::max(1, guiH));
         l.compact = guiW < 600 || guiH < 340;
-        l.menuH = guiW < 420 ? 48.0f : 27.0f;
+        l.menuH = guiW < 560 ? 48.0f : 27.0f;
         if (prefs.advancedTracks) tracks = kAllEditorTracks;
         tracks |= 1;
         for (int i = 0; i < 7; ++i) if (tracks & (1 << i)) l.trackRows[i] = l.trackCount++;
         // Keep every visible track and scrollbar within the window, even on small displays.
-        const float controls = 63.0f;
+        const float controls = 62.0f;
         const float minPreview = std::min(100.0f, l.guiH * 0.25f);
         const float maxDock = std::max(0.0f, l.guiH - l.menuH - minPreview);
         const float minDock = std::min(maxDock, controls + l.trackCount * 12.0f);
-        l.dockH = std::clamp(l.guiH * std::clamp(prefs.dockFraction, 0.25f, 0.75f), minDock, maxDock);
+        l.dockH = std::clamp(l.guiH * std::clamp(prefs.dockFraction, 0.18f, 0.75f), minDock, maxDock);
         l.dockY = l.guiH - l.dockH;
         l.transportY = l.dockY + 6;
         l.rulerY = l.dockY + 30;
@@ -65,7 +65,7 @@ namespace perlin::ui {
         l.rowsTop = l.sideTop + 28;
         l.sideVisibleRows = showSide ? std::max(0, static_cast<int>((l.sideBottom - l.rowsTop - 5) / l.rowH)) : 0;
         l.previewAreaX = 4;
-        l.previewAreaY = l.menuH + 22;
+        l.previewAreaY = std::min(l.dockY, l.menuH + 22);
         l.previewAreaW = std::max(0.0f, l.sideX - 8);
         l.previewAreaH = std::max(0.0f, l.dockY - l.previewAreaY - 4);
         l.previewX = l.previewAreaX; l.previewY = l.previewAreaY;

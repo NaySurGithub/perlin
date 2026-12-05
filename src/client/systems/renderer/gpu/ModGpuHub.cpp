@@ -44,20 +44,41 @@ namespace perlin::gpu {
     }
 
     bool ModGpuHub::Queue(ModOp op) {
+        op.generation = generation;
+        // Adjacent writes which are entirely superseded cannot be observed by
+        // a draw or readback. Keep partial overlaps and all ordering boundaries.
+        if (!ops.empty()) {
+            ModOp& prev = ops.back();
+            if (prev.generation == generation && prev.kind == op.kind && prev.id == op.id && prev.plugin == op.plugin) {
+                const bool bufferCovered = op.kind == ModOp::Kind::BufferWrite && prev.bytes && op.bytes &&
+                    op.offset <= prev.offset && prev.offset - op.offset <= op.bytes->size() &&
+                    prev.bytes->size() <= op.bytes->size() - (prev.offset - op.offset);
+                const auto& a = prev.textureWrite;
+                const auto& b = op.textureWrite;
+                const bool sameTextureRegion = op.kind == ModOp::Kind::TextureWrite && a.layer == b.layer &&
+                    a.mip == b.mip && a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height &&
+                    a.data.size() == b.data.size();
+                if (bufferCovered || sameTextureRegion) {
+                    prev = std::move(op);
+                    return true;
+                }
+            }
+        }
         if (ops.size() >= kModMaxPendingOps)
             return false;
-        op.generation = generation;
         ops.push_back(std::move(op));
         return true;
     }
 
-    HubStatus ModGpuHub::LoadPack(const std::string& plugin, const std::vector<uint8_t>& bytes, ModPackSummary& out) {
+    HubStatus ModGpuHub::LoadPack(const std::string& plugin, std::vector<uint8_t> bytes, ModPackSummary& out) {
         ModDeviceInfo device;
+        uint32_t submittedGeneration = 0;
         {
             std::lock_guard lock(mutex);
             if (!info.available)
                 return HubStatus::Unavailable;
             device = info;
+            submittedGeneration = generation;
         }
         if (bytes.empty() || bytes.size() > kMaxPackBytes)
             return HubStatus::BadArguments;
@@ -95,7 +116,7 @@ namespace perlin::gpu {
             summary.programs.push_back(std::move(program));
         }
         std::lock_guard lock(mutex);
-        if (!info.available)
+        if (!info.available || generation != submittedGeneration)
             return HubStatus::Unavailable;
         PluginState& st = State(plugin);
         if (st.packs.size() >= kModMaxPacks)
@@ -105,7 +126,7 @@ namespace perlin::gpu {
         op.kind = ModOp::Kind::Pack;
         op.plugin = plugin;
         op.id = summary.id;
-        op.bytes = std::make_shared<const std::vector<uint8_t>>(bytes);
+        op.bytes = std::make_shared<const std::vector<uint8_t>>(std::move(bytes));
         if (!Queue(std::move(op))) {
             st.nextPack--;
             return HubStatus::Unavailable;
@@ -398,13 +419,40 @@ namespace perlin::gpu {
         if (layer.empty() || layer.size() > 64 || stream.size() > kModMaxStreamBytes ||
             static_cast<uint8_t>(stage) > 2)
             return HubStatus::BadArguments;
-        stream::Reader reader(stream);
-        if (!reader.valid())
-            return HubStatus::BadArguments;
-        std::lock_guard lock(mutex);
-        if (!info.available)
-            return HubStatus::Unavailable;
         const std::string key = LayerKey(plugin, layer);
+        uint32_t submittedGeneration = 0;
+        std::shared_ptr<const ModCommandStream> existing;
+        {
+            std::lock_guard lock(mutex);
+            if (!info.available) return HubStatus::Unavailable;
+            submittedGeneration = generation;
+            const auto it = layers.find(key);
+            if (it != layers.end()) existing = it->second.stream;
+        }
+        if (existing && existing->bytes == stream) {
+            std::lock_guard lock(mutex);
+            if (!info.available || generation != submittedGeneration) return HubStatus::Unavailable;
+            const auto it = layers.find(key);
+            if (it != layers.end() && it->second.stream == existing) {
+                if (it->second.stage != stage || it->second.z != z || it->second.once != once) {
+                    InvalidateLayers(it->second.stage);
+                    InvalidateLayers(stage);
+                    it->second.stage = stage;
+                    it->second.z = z;
+                    it->second.once = once;
+                }
+                return HubStatus::Ok;
+            }
+        }
+        auto decoded = std::make_shared<ModCommandStream>(std::move(stream));
+        stream::Reader reader(std::span<const uint8_t>(decoded->bytes.data(), decoded->bytes.size()));
+        if (!reader.valid()) return HubStatus::BadArguments;
+        stream::Command command;
+        while (reader.next(command)) decoded->commands.push_back(command);
+        if (!reader.complete()) return HubStatus::BadArguments;
+        std::lock_guard lock(mutex);
+        if (!info.available || generation != submittedGeneration)
+            return HubStatus::Unavailable;
         if (!layers.contains(key)) {
             uint32_t mine = 0;
             for (const auto& l : layers)
@@ -418,7 +466,9 @@ namespace perlin::gpu {
         l.stage = stage;
         l.z = z;
         l.once = once;
-        l.stream = std::make_shared<const std::vector<uint8_t>>(std::move(stream));
+        l.stream = std::move(decoded);
+        if (const auto it = layers.find(key); it != layers.end()) InvalidateLayers(it->second.stage);
+        InvalidateLayers(stage);
         layers[key] = std::move(l);
         State(plugin);
         return HubStatus::Ok;
@@ -426,7 +476,11 @@ namespace perlin::gpu {
 
     HubStatus ModGpuHub::ClearLayer(const std::string& plugin, const std::string& layer) {
         std::lock_guard lock(mutex);
-        return layers.erase(LayerKey(plugin, layer)) ? HubStatus::Ok : HubStatus::NotFound;
+        const auto it = layers.find(LayerKey(plugin, layer));
+        if (it == layers.end()) return HubStatus::NotFound;
+        InvalidateLayers(it->second.stage);
+        layers.erase(it);
+        return HubStatus::Ok;
     }
 
     std::vector<std::string> ModGpuHub::TakeErrors(const std::string& plugin) {
@@ -471,8 +525,12 @@ namespace perlin::gpu {
     }
 
     void ModGpuHub::ForgetLocked(const std::string& plugin) {
-        for (auto it = layers.begin(); it != layers.end();)
-            it = it->second.plugin == plugin ? layers.erase(it) : std::next(it);
+        for (auto it = layers.begin(); it != layers.end();) {
+            if (it->second.plugin == plugin) {
+                InvalidateLayers(it->second.stage);
+                it = layers.erase(it);
+            } else ++it;
+        }
         plugins.erase(plugin);
     }
 
@@ -518,6 +576,7 @@ namespace perlin::gpu {
             resets.emplace_back(p.first, generation);
         plugins.clear();
         layers.clear();
+        layerCache = {};
         ops.clear();
         readbacks.clear();
         info.available = false;
@@ -541,21 +600,45 @@ namespace perlin::gpu {
         return !layers.empty();
     }
 
-    void ModGpuHub::Layers(ModStage stage, std::vector<ModLayer>& out) {
+    std::shared_ptr<const ModGpuHub::LayerList> ModGpuHub::SnapshotLayers(ModStage stage) {
         std::lock_guard lock(mutex);
+        static const auto empty = std::make_shared<const LayerList>();
+        const auto idx = static_cast<size_t>(stage);
+        if (idx >= layerCache.size()) return empty;
+        auto& cache = layerCache[idx];
+        if (cache) return cache;
+        auto snapshot = std::make_shared<LayerList>();
+        bool consumedOnce = false;
         for (auto it = layers.begin(); it != layers.end();) {
             if (it->second.stage != stage) {
                 ++it;
                 continue;
             }
-            out.push_back(it->second);
-            it = it->second.once ? layers.erase(it) : std::next(it);
+            snapshot->push_back(it->second);
+            if (it->second.once) {
+                consumedOnce = true;
+                it = layers.erase(it);
+            } else ++it;
         }
-        std::ranges::stable_sort(out, [](const ModLayer& a, const ModLayer& b) {
-            if (a.z != b.z)
-                return a.z < b.z;
-            if (a.plugin != b.plugin)
-                return a.plugin < b.plugin;
+        const auto order = [](const ModLayer& a, const ModLayer& b) {
+            if (a.z != b.z) return a.z < b.z;
+            if (a.plugin != b.plugin) return a.plugin < b.plugin;
+            return a.name < b.name;
+        };
+        std::ranges::sort(*snapshot, order);
+        // One-shot layers appear in exactly one snapshot. Retained layers can
+        // be shared directly with the renderer until a submission changes them.
+        if (!consumedOnce) cache = snapshot->empty() ? empty : std::shared_ptr<const LayerList>(snapshot);
+        return snapshot;
+    }
+
+    void ModGpuHub::Layers(ModStage stage, std::vector<ModLayer>& out) {
+        auto snapshot = SnapshotLayers(stage);
+        const bool append = !out.empty();
+        out.insert(out.end(), snapshot->begin(), snapshot->end());
+        if (append) std::ranges::sort(out, [](const ModLayer& a, const ModLayer& b) {
+            if (a.z != b.z) return a.z < b.z;
+            if (a.plugin != b.plugin) return a.plugin < b.plugin;
             return a.name < b.name;
         });
     }

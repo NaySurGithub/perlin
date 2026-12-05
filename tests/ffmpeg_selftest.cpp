@@ -1,9 +1,78 @@
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <string_view>
 #include <vector>
 #include "client/systems/replay/Ffmpeg.hpp"
 using namespace perlin::replay::ffmpeg;
+namespace {
+    // CI uses the same static SDK as Perlin; never shell out for this smoke test.
+    int EmbeddedSmoke(const std::filesystem::path& dir) {
+        const Catalog cat = QueryPreferred();
+        if (!cat.available || !cat.builtin) {
+            std::puts("FAIL: embedded FFmpeg was not selected");
+            return 1;
+        }
+        std::filesystem::create_directories(dir);
+        struct Case { const char* container; const char* codec; const char* ext; };
+        for (const Case c : {Case{"mp4", "mpeg4", "mp4"}, Case{"mkv", "ffv1", "mkv"},
+                             Case{"mov", "prores", "mov"}}) {
+            Settings s;
+            s.container = c.container;
+            s.codec = c.codec;
+            s.width = 64;
+            s.height = 48;
+            s.inputWidth = 128;
+            s.inputHeight = 96;
+            s.fps = 240;
+            s.outputPath = (dir / (std::string(c.codec) + "." + c.ext)).string();
+            std::filesystem::remove(s.outputPath);
+            Encoder e;
+            std::string error;
+            if (!e.Start(s, cat, error)) {
+                std::printf("FAIL embedded %s start: %s\n", c.codec, error.c_str());
+                return 1;
+            }
+            std::vector<uint8_t> pixels(128 * 96 * 4, 255);
+            for (int frame = 0; frame < 12; ++frame) {
+                for (size_t i = 0; i < pixels.size(); i += 4) {
+                    pixels[i] = static_cast<uint8_t>(frame * 17);
+                    pixels[i + 1] = static_cast<uint8_t>((i / 4) % 128);
+                    pixels[i + 2] = static_cast<uint8_t>((i / 4) / 128);
+                }
+                if (!e.WriteFrame(pixels.data(), pixels.size())) {
+                    std::printf("FAIL embedded %s frame %d\n", c.codec, frame);
+                    return 1;
+                }
+            }
+            if (!e.Finish(error)) {
+                std::printf("FAIL embedded %s finish: %s\n", c.codec, error.c_str());
+                return 1;
+            }
+            std::ifstream file(s.outputPath, std::ios::binary);
+            char header[12]{};
+            if (!file.read(header, sizeof header) || std::filesystem::file_size(s.outputPath) <= sizeof header) {
+                std::printf("FAIL embedded %s output\n", c.codec);
+                return 1;
+            }
+            if (std::string_view(c.container) == "mkv" &&
+                (static_cast<unsigned char>(header[0]) != 0x1a || static_cast<unsigned char>(header[1]) != 0x45 ||
+                 static_cast<unsigned char>(header[2]) != 0xdf || static_cast<unsigned char>(header[3]) != 0xa3)) {
+                std::puts("FAIL embedded Matroska header");
+                return 1;
+            }
+            if (std::string_view(c.container) != "mkv" && std::string_view(header + 4, 4) != "ftyp") {
+                std::puts("FAIL embedded MP4/MOV header");
+                return 1;
+            }
+            std::printf("PASS embedded %s at 240 FPS\n", c.codec);
+        }
+        return 0;
+    }
+}
+
 int main(int argc, char** argv) {
+    if (argc > 2 && std::string_view(argv[1]) == "--embedded") return EmbeddedSmoke(argv[2]);
     std::string path = argc > 1 ? argv[1] : FindExecutable();
     Catalog cat = Query(path);
     if (!cat.available) {

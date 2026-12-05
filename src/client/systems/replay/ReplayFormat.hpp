@@ -48,7 +48,7 @@ namespace perlin::replay {
         int64_t createdUnix = 0;
         uint32_t durationMs = 0;
         uint64_t localRuntimeId = 0;
-        Pose startPose;
+        Pose startPose; // Version 1: feet position, not protocol eye position.
         std::vector<ChunkInfo> chunks;
         std::vector<Marker> markers;
         json::Value ToJson() const;

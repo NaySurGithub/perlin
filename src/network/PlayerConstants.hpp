@@ -1,11 +1,10 @@
 #pragma once
 #include "protocol/Types.hpp"
+#include "network/PlayerEyeHeight.hpp"
 
 #include <cstdint>
 
 namespace perlin {
-
-    constexpr float kPlayerEyeHeight = 1.62001f;
 
     namespace InputFlag {
         constexpr uint32_t Jumping = static_cast<uint32_t>(proto::InputData::Jumping);

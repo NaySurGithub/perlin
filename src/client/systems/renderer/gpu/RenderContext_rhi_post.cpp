@@ -866,7 +866,7 @@ namespace perlin {
         Stage preview;
         preview.toScreen = true; preview.target = screen; preview.target.depth = {};
         preview.clearColor = true;
-        preview.clear[0] = .06f; preview.clear[1] = .08f; preview.clear[2] = .11f;
+        preview.clear[0] = preview.clear[1] = preview.clear[2] = .065f;
         preview.views = {View::ReplayPreview};
         stages.insert(stages.begin() + index, std::move(copy));
         stages.insert(stages.begin() + index + 1, std::move(preview));

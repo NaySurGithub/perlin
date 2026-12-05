@@ -13,7 +13,10 @@ int main() {
         for (bool advanced : {false,true}) for (bool inspector : {false,true}) for (float dock : {.25f,.36f,.75f}) {
             ui::EditorLayoutPrefs prefs;
             prefs.advancedTracks=advanced; prefs.inspector=inspector; prefs.dockFraction=dock;
-            auto l = ui::ComputeEditorLayout(w/scale,h/scale,prefs);
+            auto basic = ui::ComputeEditorLayout(w/scale,h/scale,prefs);
+            assert(basic.trackCount == (advanced?7:2));
+            auto l = ui::ComputeEditorLayout(w/scale,h/scale,prefs,ui::kBasicEditorTracks | 0x70);
+            assert(basic.previewAreaH + .01f >= l.previewAreaH);
             assert(l.trackCount == (advanced?7:5));
             assert(l.trackRows[0] == 0 && l.trackRows[4] >= 0);
             assert(l.dockY >= l.menuH && l.TracksEnd() <= l.scrollY + .01f);

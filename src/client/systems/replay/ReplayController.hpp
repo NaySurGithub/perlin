@@ -42,7 +42,8 @@ namespace perlin::replay {
         const std::string& Path() const { return path; }
         void Rewind();
         void SetClientSink(std::function<void(const Record&)> sink) { clientSink = std::move(sink); }
-        bool Advance(double dtMs, const std::function<void(const Record&)>& inject, double budgetMs);
+        bool Advance(double dtMs, const std::function<void(const Record&)>& inject, double budgetMs,
+                     const std::function<void(double)>& advanceClock = {});
         void Seek(double ms);
         bool SeekPending() const { return seekTarget >= 0; }
         double SeekTargetMs() const { return seekTarget >= 0 ? seekTarget : timeMs; }
@@ -76,6 +77,7 @@ namespace perlin::replay {
     private:
         std::function<void(const Record&)> clientSink;
         void LoadChunkFor(size_t index);
+        void RestoreRecordedPose(size_t index);
         Recorder recorder;
         std::vector<LiveInfo::Pack> recordingPacks;
         StateCache cache;
@@ -93,5 +95,9 @@ namespace perlin::replay {
         bool paused = false, ended = false, restartRequested = false, useSnapshot = false;
         Pose recorded;
         double recordedAtMs = 0;
+        mutable bool poseLookaheadReady = false;
+        mutable Pose nextRecorded;
+        mutable double nextRecordedAtMs = 0;
+        std::map<size_t, std::pair<Pose, double>> checkpointPoses;
     };
 }

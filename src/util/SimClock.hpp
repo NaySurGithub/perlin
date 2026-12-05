@@ -10,10 +10,11 @@ namespace perlin {
         static clock::time_point Now() {
             if (!Mode().load(std::memory_order_relaxed))
                 return clock::now();
-            return clock::time_point(std::chrono::nanoseconds(Ns().load(std::memory_order_relaxed)));
+            return clock::time_point(std::chrono::duration_cast<clock::duration>(
+                std::chrono::nanoseconds(Ns().load(std::memory_order_relaxed))));
         }
         static void EnterVirtual() {
-            Ns().store(clock::now().time_since_epoch().count(), std::memory_order_relaxed);
+            Ns().store(std::chrono::duration_cast<std::chrono::nanoseconds>(clock::now().time_since_epoch()).count(), std::memory_order_relaxed);
             Mode().store(true, std::memory_order_relaxed);
         }
         static void ExitVirtual() { Mode().store(false, std::memory_order_relaxed); }
