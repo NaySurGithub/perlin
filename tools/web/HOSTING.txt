@@ -38,4 +38,8 @@ MICROSOFT SIGN-IN AND NETHERNET SIGNALING
   the local development relay as an internet-facing proxy. Neither relay forwards
   WebRTC gameplay traffic. Servers must implement NetherNet and accept the
   browser's ICE/DTLS connection. Rebuild the complete web package after source
-  changes (loader, WASM and serve.py must match).
+  changes (loader, WASM and serve.py must match). The join registration GET
+  includes the protocol, game version and the same connection ID as the SDP POST.
+  The console logs its HTTP status, both data channels becoming ready, and the
+  first incoming/outgoing binary frame sizes. No identity or packet contents
+  are included in those diagnostics.

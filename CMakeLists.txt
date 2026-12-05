@@ -1474,6 +1474,10 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(web_signaling_route_selftest PRIVATE src)
     target_compile_features(web_signaling_route_selftest PRIVATE cxx_std_23)
     add_test(NAME web_signaling_route_selftest COMMAND web_signaling_route_selftest)
+    find_program(PERLIN_TEST_NODE NAMES node nodejs)
+    if(PERLIN_TEST_NODE)
+        add_test(NAME web_nethernet_handshake_selftest COMMAND "${PERLIN_TEST_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_nethernet_handshake_selftest.mjs")
+    endif()
     add_test(NAME web_signaling_relay_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_signaling_relay_selftest.py")
     add_executable(url_handler_selftest
         tests/url_handler_selftest.cpp

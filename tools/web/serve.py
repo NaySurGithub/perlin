@@ -26,6 +26,7 @@ def relay_allowed(host):
 SIGNALING_PREFIX = "/__relay-nethernet/"
 SIGNALING_PATH = re.compile(r"(https|http)/([A-Za-z0-9.:-]{1,253})/([0-9]{1,5})(/v1/join(?:/[0-9]{1,20})?)\Z")
 PRIVATE_NETWORKS = tuple(ipaddress.ip_network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"))
+SIGNALING_REGISTRATION = re.compile(r"version=[0-9]+(?:\.[0-9]+){1,3}&protocol=[0-9]{1,10}&platform=1&id=[0-9]{1,20}\Z")
 MAX_OFFER = 128 * 1024
 MAX_ANSWER = 1024 * 1024
 
@@ -128,14 +129,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(data)
             return
-        match = SIGNALING_PATH.fullmatch(rest)
+        route, sep, query = rest.partition("?")
+        match = SIGNALING_PATH.fullmatch(route)
         if not match:
             self.send_error(400, "invalid NetherNet signaling route")
             return
         scheme, host, port, path = match.groups()
         port = int(port)
         post = self.command == "POST"
-        if not 1 <= port <= 65535 or post != path.startswith("/v1/join/"):
+        if (not 1 <= port <= 65535 or post != path.startswith("/v1/join/")
+                or (sep and (post or len(query) > 100 or len(query.split("&", 1)[0]) > 40 or not SIGNALING_REGISTRATION.fullmatch(query)))):
             self.send_error(400, "invalid NetherNet method or port")
             return
         try:
@@ -158,7 +161,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             headers = {"Accept": "application/sdp, application/json, text/plain", "Accept-Encoding": "identity"}
             if post:
                 headers["Content-Type"] = "application/sdp"
-            conn.request(self.command, path, body, headers)
+            conn.request(self.command, path + ("?" + query if sep else ""), body, headers)
             response = conn.getresponse()
             if 300 <= response.status < 400:
                 self.send_error(502, "NetherNet signaling redirects are not supported")

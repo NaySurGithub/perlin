@@ -79,6 +79,9 @@ class RelayTests(unittest.TestCase):
             self.assertEqual(request("/__relay-nethernet/ping")[:2], (200, b"perlin-nethernet-relay-v1"))
             self.assertEqual(request(base + "/v1/join")[:2], (200, Upstream.payload))
             self.assertEqual(Upstream.requests[-1][:3], ("GET", "/v1/join", b""))
+            registration = "/v1/join?version=1.26.60&protocol=2225&platform=1&id=123"
+            self.assertEqual(request(base + registration)[:2], (200, Upstream.payload))
+            self.assertEqual(Upstream.requests[-1][:3], ("GET", registration, b""))
             Upstream.payload = b"v=0\r\ns=-\r\n"
             offer = b"v=0\r\ns=offer\r\n"
             result = request(base + "/v1/join/123", "POST", offer,
@@ -95,6 +98,9 @@ class RelayTests(unittest.TestCase):
             self.assertEqual(request(base + "/v1/join", headers={"Host": "evil.example"})[0], 403)
             self.assertEqual(request(base + "/v1/join", headers={"Sec-Fetch-Site": "cross-site"})[0], 403)
             self.assertEqual(request(base + "/v1/join?x=1")[0], 400)
+            self.assertEqual(request(base + registration + "&extra=1")[0], 400)
+            self.assertEqual(request(base + registration.replace("platform=1", "platform=2"))[0], 400)
+            self.assertEqual(request(base + registration, "POST", offer, {"Content-Type": "application/sdp"})[0], 400)
             self.assertEqual(request(base + "/unrelated")[0], 400)
             self.assertEqual(request(base + "/v1/join/123")[0], 400)
             self.assertEqual(request(base + "/v1/join/123", "POST", offer, {"Content-Type": "text/plain"})[0], 400)

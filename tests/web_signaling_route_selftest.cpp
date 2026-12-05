@@ -14,6 +14,18 @@ int main() {
     };
     expect(SignalingRelayUrl(base, "mco.cubecraft.net", 19132, true, "GET", "/v1/join"),
            base + "/https/mco.cubecraft.net/19132/v1/join");
+    perlin::NetherNetServerInfo info;
+    info.protocol = 2225;
+    info.version = "1.26.60";
+    const auto registration = perlin::nethernet::JoinRegistrationPath(info, 15699385870366490501ULL);
+    expect(registration, std::string("/v1/join?version=1.26.60&protocol=2225&platform=1&id=15699385870366490501"));
+    expect(SignalingRelayUrl(base, "swimgg.club", 19132, true, "GET", registration),
+           base + "/https/swimgg.club/19132" + registration);
+    info.protocol = 944;
+    info.version = "1.26.14.1";
+    expect(perlin::nethernet::JoinRegistrationPath(info, 42), std::string("/v1/join?version=1.26.14.1&protocol=944&platform=1&id=42"));
+    expect(SignalingRelayUrl(base, "host", 443, true, "GET", registration + "&extra=1"), std::nullopt);
+    expect(SignalingRelayUrl(base, "host", 443, true, "GET", "/v1/join?version=1.26&protocol=2225&platform=2&id=1"), std::nullopt);
     expect(SignalingRelayUrl(base, "nethernet.playhive.com", 443, true, "POST", "/v1/join/18446744073709551615"),
            base + "/https/nethernet.playhive.com/443/v1/join/18446744073709551615");
     expect(SignalingRelayUrl(base, "::1", 19132, false, "GET", "/v1/join"),

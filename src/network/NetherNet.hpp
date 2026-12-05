@@ -75,7 +75,11 @@ namespace perlin {
 #endif
 
         bool IsConnected() const override;
+#ifdef __EMSCRIPTEN__
+        std::string LastError() const override;
+#else
         std::string LastError() const override { return lastError; }
+#endif
         const NetherNetServerInfo& Info() const override { return serverInfo; }
 
     private:

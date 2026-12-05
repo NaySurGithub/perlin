@@ -1,5 +1,6 @@
 #include "network/NetherNet.hpp"
 #include "network/NetherNetSignal.hpp"
+#include "network/NetherNetJoin.hpp"
 
 #include "network/Http.hpp"
 #include "util/Json.hpp"
@@ -18,19 +19,23 @@
 #include "util/Log.hpp"
 
 extern "C" {
-void perlin_nn_js_begin(const char* iceServers);
-int perlin_nn_js_state();
-int perlin_nn_js_offer(char* out, int capacity);
-int perlin_nn_js_error(char* out, int capacity);
-void perlin_nn_js_set_answer(const char* sdp);
-void perlin_nn_js_send(uint8_t* data, int size, int reliable);
-void perlin_nn_js_close();
-void perlin_nn_js_stats(double* out);
+void perlin_nn_js_begin(uint32_t generation, const char* iceServers);
+int perlin_nn_js_state(uint32_t generation);
+int perlin_nn_js_offer(uint32_t generation, char* out, int capacity);
+int perlin_nn_js_error(uint32_t generation, char* out, int capacity);
+void perlin_nn_js_set_answer(uint32_t generation, const char* sdp);
+int perlin_nn_js_send(uint32_t generation, const uint8_t* data, int size, int reliable);
+int perlin_nn_js_max_message(uint32_t generation);
+void perlin_nn_js_close(uint32_t generation);
+void perlin_nn_js_stats(uint32_t generation, double* out);
 }
 
 namespace perlin {
     namespace {
-        std::atomic<NetherNet*> g_active{nullptr};
+        std::mutex g_activeMutex;
+        NetherNet* g_active = nullptr;
+        uint32_t g_activeGeneration = 0;
+        std::atomic<uint32_t> g_nextGeneration{1};
         std::mutex g_iceMutex;
         std::string g_iceServers = "stun:stun.l.google.com:19302";
 
@@ -38,20 +43,20 @@ namespace perlin {
 
         using nethernet::StripIdentityLines;
 
-        std::string JsError() {
+        std::string JsError(uint32_t generation) {
             std::string text(512, '\0');
-            const int n = perlin_nn_js_error(text.data(), static_cast<int>(text.size()));
+            const int n = perlin_nn_js_error(generation, text.data(), static_cast<int>(text.size()));
             text.resize(static_cast<size_t>(std::max(0, n)));
             return text;
         }
 
-        bool WaitForState(int minimum, int timeoutMs) {
+        bool WaitForState(uint32_t generation, int expected, int timeoutMs) {
             const auto start = std::chrono::steady_clock::now();
             for (;;) {
-                const int state = perlin_nn_js_state();
-                if (state == kFailed)
+                const int state = perlin_nn_js_state(generation);
+                if (state == kFailed || state == kIdle)
                     return false;
-                if (state >= minimum)
+                if (state == expected)
                     return true;
                 if (std::chrono::steady_clock::now() - start > std::chrono::milliseconds(timeoutMs))
                     return false;
@@ -60,7 +65,10 @@ namespace perlin {
         }
     }
 
-    struct NetherNet::Impl {};
+    struct NetherNet::Impl {
+        uint32_t generation = 0;
+        size_t fragmentSize = kFragmentSize;
+    };
 
     void NetherNet::SetIceServers(const std::string& servers) {
         std::lock_guard lock(g_iceMutex);
@@ -140,25 +148,40 @@ namespace perlin {
         if (netId == 0)
             netId = 1;
 
+        serverInfo.advertisedProtocol = serverInfo.protocol;
+        serverInfo.advertisedVersion = serverInfo.version;
         impl = std::make_unique<Impl>();
-        g_active = this;
+        uint32_t generation = g_nextGeneration.fetch_add(1);
+        if (!generation) generation = g_nextGeneration.fetch_add(1);
+        impl->generation = generation;
+        {
+            std::lock_guard lock(g_activeMutex);
+            if (g_active) g_active->OnWebClosed();
+            g_active = this;
+            g_activeGeneration = generation;
+        }
 
         std::string ice;
         {
             std::lock_guard lock(g_iceMutex);
             ice = g_iceServers;
         }
-        perlin_nn_js_begin(ice.c_str());
+        perlin_nn_js_begin(generation, ice.c_str());
         Log("nethernet", "offer requested, gathering ICE...");
-        if (!WaitForState(kOfferReady, 20000)) {
-            lastError = "WebRTC offer failed: " + JsError();
+        if (!WaitForState(generation, kOfferReady, 20000)) {
+            lastError = "WebRTC offer failed: " + JsError(generation);
             Disconnect();
             return false;
         }
 
         std::string offer(65536, '\0');
-        const int offerSize = perlin_nn_js_offer(offer.data(), static_cast<int>(offer.size()));
-        offer.resize(static_cast<size_t>(std::max(0, offerSize)));
+        const int offerSize = perlin_nn_js_offer(generation, offer.data(), static_cast<int>(offer.size()));
+        if (offerSize <= 0 || static_cast<size_t>(offerSize) >= offer.size() - 1) {
+            lastError = "WebRTC offer missing or too large";
+            Disconnect();
+            return false;
+        }
+        offer.resize(static_cast<size_t>(offerSize));
         std::string offerClean;
         offerClean.reserve(offer.size());
         for (size_t i = 0; i < offer.size(); i++) {
@@ -182,6 +205,12 @@ namespace perlin {
         offer.swap(identified);
 
         const std::string netIdStr = std::to_string(netId);
+        const auto registration = http::RequestWebSignaling(host, route.port, route.https, "GET",
+            nethernet::JoinRegistrationPath(serverInfo, netId), "", "", 5);
+        Log("nethernet", "join registration HTTP {}", registration.status);
+        if (registration.status < 200 || registration.status >= 300)
+            Log("nethernet", "join registration not confirmed; trying the SDP offer (use the matching serve.py)");
+        // Match native NetherNet: registration is advisory on servers that do not implement it.
         Log("nethernet", "offer ready ({} bytes), POSTing to /v1/join/{}...", offer.size(), netIdStr);
         http::Response answer = http::RequestWebSignaling(host, route.port, route.https, "POST",
                                               "/v1/join/" + netIdStr, offer, "application/sdp", 15);
@@ -203,72 +232,90 @@ namespace perlin {
             return false;
         }
 
-        perlin_nn_js_set_answer(StripIdentityLines(answer.body).c_str());
+        perlin_nn_js_set_answer(generation, StripIdentityLines(answer.body).c_str());
         Log("nethernet", "remote description set, waiting for datachannel...");
-        if (!WaitForState(kOpen, 25000)) {
-            const std::string detail = JsError();
-            lastError = "ReliableDataChannel never opened (ICE/DTLS failed" +
+        if (!WaitForState(generation, kOpen, 25000)) {
+            const std::string detail = JsError(generation);
+            lastError = "NetherNet data channels never became ready (ICE/DTLS/SCTP failed" +
                         (detail.empty() ? std::string() : ": " + detail) + "; check server UDP reachability)";
             Disconnect();
             return false;
         }
 
+        const int maxMessage = perlin_nn_js_max_message(generation);
+        if (maxMessage < 2) {
+            lastError = "invalid WebRTC SCTP message size";
+            Disconnect();
+            return false;
+        }
+        impl->fragmentSize = std::min(kFragmentSize, static_cast<size_t>(maxMessage - 1));
         connected = true;
-        Log("nethernet", "ReliableDataChannel open");
+        if (perlin_nn_js_state(generation) != kOpen) {
+            lastError = "WebRTC channel closed during startup: " + JsError(generation);
+            Disconnect();
+            return false;
+        }
+        Log("nethernet", "both data channels open; maximum fragment payload {} bytes", impl->fragmentSize);
         return true;
     }
 
     void NetherNet::Disconnect() {
         connected = false;
         if (impl) {
-            perlin_nn_js_close();
-            g_active = nullptr;
+            const auto generation = impl->generation;
+            {
+                std::lock_guard lock(g_activeMutex);
+                if (g_active == this && g_activeGeneration == generation) {
+                    g_active = nullptr;
+                    g_activeGeneration = 0;
+                }
+            }
+            perlin_nn_js_close(generation);
             impl.reset();
         }
         receive->queue.Close();
     }
 
-    static bool SendFramed(bool reliable, const std::vector<uint8_t>& data) {
-        if (data.empty())
-            return true;
-        const size_t total = data.size();
-        const size_t fragments = (total - 1) / NetherNet::kFragmentSize + 1;
-        if (fragments > 256)
-            return false;
-        for (size_t i = 0; i < fragments; i++) {
-            const size_t off = i * NetherNet::kFragmentSize;
-            const size_t len = std::min(NetherNet::kFragmentSize, total - off);
-            uint8_t* message = static_cast<uint8_t*>(std::malloc(len + 1));
-            if (!message)
-                return false;
+    static bool SendFramed(uint32_t generation, size_t fragmentSize, bool reliable,
+                           const std::vector<uint8_t>& data) {
+        if (data.empty()) return true;
+        const size_t fragments = (data.size() - 1) / fragmentSize + 1;
+        if (fragments > 256 || (!reliable && fragments != 1)) return false;
+        std::vector<uint8_t> message;
+        message.reserve(std::min(data.size(), fragmentSize) + 1);
+        for (size_t i = 0; i < fragments; ++i) {
+            const size_t offset = i * fragmentSize;
+            const size_t len = std::min(fragmentSize, data.size() - offset);
+            message.resize(len + 1);
             message[0] = static_cast<uint8_t>(fragments - 1 - i);
-            std::memcpy(message + 1, data.data() + off, len);
-            perlin_nn_js_send(message, static_cast<int>(len + 1), reliable ? 1 : 0);
+            std::memcpy(message.data() + 1, data.data() + offset, len);
+            // The synchronous JS proxy consumes the buffer before it returns.
+            if (!perlin_nn_js_send(generation, message.data(), static_cast<int>(message.size()), reliable ? 1 : 0))
+                return false;
         }
         return true;
     }
 
     bool NetherNet::SendReliable(const std::vector<uint8_t>& data) {
-        if (!connected || !impl)
-            return false;
-        return SendFramed(true, data);
+        return connected && impl && SendFramed(impl->generation, impl->fragmentSize, true, data);
     }
 
     bool NetherNet::SendUnreliable(const std::vector<uint8_t>& data) {
-        if (!connected || !impl)
-            return false;
-        if (data.size() > kFragmentSize)
-            return false;
-        return SendFramed(false, data);
+        return connected && impl && SendFramed(impl->generation, impl->fragmentSize, false, data);
     }
 
     bool NetherNet::IsConnected() const { return connected; }
+
+    std::string NetherNet::LastError() const {
+        if (!lastError.empty() || !impl || connected) return lastError;
+        return JsError(impl->generation);
+    }
 
     TransportStats NetherNet::Stats() const {
         TransportStats out;
         if (!impl || !connected) return out;
         double stats[3] = {-1, 0, 0};
-        perlin_nn_js_stats(stats);
+        perlin_nn_js_stats(impl->generation, stats);
         out.rttMs = stats[0];
         out.bufferedSendBytes = static_cast<size_t>(std::max(0.0, stats[1]));
         out.route = stats[2] == 1 ? "direct" : stats[2] == 2 ? "relay" : "unknown";
@@ -282,13 +329,15 @@ namespace perlin {
 }
 
 extern "C" {
-EMSCRIPTEN_KEEPALIVE void perlin_nn_on_message(const uint8_t* data, int size, int reliable) {
-    if (perlin::NetherNet* nn = perlin::g_active.load())
-        nn->OnWebMessage(reliable != 0, data, static_cast<size_t>(size));
+EMSCRIPTEN_KEEPALIVE void perlin_nn_on_message(uint32_t generation, const uint8_t* data, int size, int reliable) {
+    std::lock_guard lock(perlin::g_activeMutex);
+    if (size > 0 && perlin::g_active && perlin::g_activeGeneration == generation)
+        perlin::g_active->OnWebMessage(reliable != 0, data, static_cast<size_t>(size));
 }
 
-EMSCRIPTEN_KEEPALIVE void perlin_nn_on_closed() {
-    if (perlin::NetherNet* nn = perlin::g_active.load())
-        nn->OnWebClosed();
+EMSCRIPTEN_KEEPALIVE void perlin_nn_on_closed(uint32_t generation) {
+    std::lock_guard lock(perlin::g_activeMutex);
+    if (perlin::g_active && perlin::g_activeGeneration == generation)
+        perlin::g_active->OnWebClosed();
 }
 }

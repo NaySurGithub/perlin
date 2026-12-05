@@ -2,6 +2,7 @@
 #include "util/Paths.hpp"
 #include "network/NetherNet.hpp"
 #include "network/NetherNetSignal.hpp"
+#include "network/NetherNetJoin.hpp"
 
 #include "network/FriendWorld.hpp"
 #include "network/Http.hpp"
@@ -140,9 +141,6 @@ namespace perlin {
             serverInfo.version);
         serverInfo.advertisedProtocol = serverInfo.protocol;
         serverInfo.advertisedVersion = serverInfo.version;
-        const bool older = serverInfo.protocol >= kOldestBedrockProtocol && serverInfo.protocol < kBedrockProtocol;
-        const std::string joinVersion = older && !serverInfo.version.empty() ? serverInfo.version : kBedrockVersion;
-        const int joinProtocol = older ? serverInfo.protocol : kBedrockProtocol;
 
         std::random_device rd;
         std::mt19937_64 rng((static_cast<uint64_t>(rd()) << 32) | rd());
@@ -257,8 +255,7 @@ namespace perlin {
 
         std::string netIdStr = std::to_string(netId);
         HttpRequest(host, route, "GET",
-                    "/v1/join?version=" + joinVersion + "&protocol=" + std::to_string(joinProtocol) +
-                        "&platform=1&id=" + netIdStr,
+                    nethernet::JoinRegistrationPath(serverInfo, netId),
                     "", "", 5);
         std::string wpath = "/v1/join/" + netIdStr;
         Log("nethernet", "offer ready ({} bytes), POSTing to /v1/join/{}...", offer.size(), netIdStr);

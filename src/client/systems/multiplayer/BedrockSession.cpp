@@ -742,8 +742,6 @@ namespace perlin {
         std::lock_guard<std::mutex> txLock(txMutex);
         if (!net || !net->IsConnected())
             return false;
-        txPackets++;
-        txBytes += body.size();
         const uint32_t header = wire::PacketHeader{.id = packetId}.Encode();
         const size_t payloadSize = body.size() + wire::VarUint32Size(header);
         const size_t contentSize = wire::VarUint32Size(static_cast<uint32_t>(payloadSize)) + payloadSize;
@@ -774,6 +772,10 @@ namespace perlin {
             if (!cipher->EncryptInPlace(batch)) { state = State::Failed; return false; }
         }
         const bool sent = reliable ? net->SendReliable(batch) : net->SendUnreliable(batch);
+        if (sent) {
+            txPackets++;
+            txBytes += body.size();
+        }
         transmitLatency.Add(std::chrono::duration<double, std::milli>(NetworkClock::now() - started).count());
         return sent;
     }

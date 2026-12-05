@@ -1,4 +1,5 @@
 #pragma once
+#include "network/NetherNetJoin.hpp"
 #include <algorithm>
 #include <cstdint>
 #include <optional>
@@ -16,7 +17,7 @@ namespace perlin::http::web {
             }))
             return std::nullopt;
         if (method == "GET") {
-            if (path != "/v1/join") return std::nullopt;
+            if (path != "/v1/join" && !nethernet::ValidJoinRegistrationPath(path)) return std::nullopt;
         } else if (method == "POST") {
             constexpr std::string_view prefix = "/v1/join/";
             if (!path.starts_with(prefix)) return std::nullopt;
