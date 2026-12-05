@@ -35,7 +35,7 @@
     float4x4 u_jgbufferPreviousProjection; \
     float4x4 u_jgbufferProjection; \
     float4x4 u_jgbufferProjectionInverse; \
-    bool u_jheavyFog; \
+    int u_jheavyFog; \
     int u_jheldBlockLightValue; \
     int u_jheldBlockLightValue2; \
     int u_jheldItemId; \
@@ -50,7 +50,7 @@
     float u_jinSoulValley; \
     float u_jinSulfurCaves; \
     float u_jinWarpedForest; \
-    bool u_jisElytraFlying; \
+    int u_jisElytraFlying; \
     float u_jisEyeInCave; \
     int u_jisEyeInWater; \
     float4 u_jlightningBoltPosition; \
@@ -1899,7 +1899,7 @@ VsOut vsMain(VsIn input)
     vs_stage::gbufferPreviousProjection = u_jgbufferPreviousProjection;
     vs_stage::gbufferProjection = u_jgbufferProjection;
     vs_stage::gbufferProjectionInverse = u_jgbufferProjectionInverse;
-    vs_stage::heavyFog = u_jheavyFog;
+    vs_stage::heavyFog = (u_jheavyFog != 0);
     vs_stage::heldBlockLightValue = u_jheldBlockLightValue;
     vs_stage::heldBlockLightValue2 = u_jheldBlockLightValue2;
     vs_stage::heldItemId = u_jheldItemId;
@@ -1914,7 +1914,7 @@ VsOut vsMain(VsIn input)
     vs_stage::inSoulValley = u_jinSoulValley;
     vs_stage::inSulfurCaves = u_jinSulfurCaves;
     vs_stage::inWarpedForest = u_jinWarpedForest;
-    vs_stage::isElytraFlying = u_jisElytraFlying;
+    vs_stage::isElytraFlying = (u_jisElytraFlying != 0);
     vs_stage::isEyeInCave = u_jisEyeInCave;
     vs_stage::isEyeInWater = u_jisEyeInWater;
     vs_stage::lightningBoltPosition = u_jlightningBoltPosition;
@@ -1994,7 +1994,7 @@ FsOut fsMain(FsIn input)
     fs_stage::gbufferPreviousProjection = u_jgbufferPreviousProjection;
     fs_stage::gbufferProjection = u_jgbufferProjection;
     fs_stage::gbufferProjectionInverse = u_jgbufferProjectionInverse;
-    fs_stage::heavyFog = u_jheavyFog;
+    fs_stage::heavyFog = (u_jheavyFog != 0);
     fs_stage::heldBlockLightValue = u_jheldBlockLightValue;
     fs_stage::heldBlockLightValue2 = u_jheldBlockLightValue2;
     fs_stage::heldItemId = u_jheldItemId;
@@ -2009,7 +2009,7 @@ FsOut fsMain(FsIn input)
     fs_stage::inSoulValley = u_jinSoulValley;
     fs_stage::inSulfurCaves = u_jinSulfurCaves;
     fs_stage::inWarpedForest = u_jinWarpedForest;
-    fs_stage::isElytraFlying = u_jisElytraFlying;
+    fs_stage::isElytraFlying = (u_jisElytraFlying != 0);
     fs_stage::isEyeInCave = u_jisEyeInCave;
     fs_stage::isEyeInWater = u_jisEyeInWater;
     fs_stage::lightningBoltPosition = u_jlightningBoltPosition;

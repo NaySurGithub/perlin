@@ -1,4 +1,5 @@
 import importlib.util
+import re
 from pathlib import Path
 import tempfile
 import unittest
@@ -42,6 +43,66 @@ class ConversionTests(unittest.TestCase):
             self.assertIn("transpose(first)[1]", text)
             self.assertIn("output.clipPosition = float4(input.a_position.xy, 0.0, 1.0)", text)
             self.assertLess(text.index("fs_stage::viewWidth = u_jviewWidth"), text.index("fs_stage::stageMain();"))
+
+    def test_boolean_uniforms_use_integer_transport(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            world = root / "shaders/world0"
+            world.mkdir(parents=True)
+            flags = ("uniform bool heavyFog;\n"
+                     "uniform bool isElytraFlying;\n"
+                     "uniform bvec3 flags;\n"
+                     "uniform bool toggles[2];\n")
+            (world / "probe.vsh").write_text(flags +
+                "void main() {\ngl_Position = gl_Vertex;\n}\n")
+            (world / "probe.fsh").write_text(flags +
+                "void main() {\ngl_FragData[0] = vec4(heavyFog ? 1.0 : 0.0);\n}\n")
+            output = root / "probe.slang"
+            converter.emit_program(root, "probe", "world0", output, fullscreen=True)
+            text = output.read_text()
+            uniforms = text.split("#define PERLIN_JAVA_UNIFORMS", 1)[1].split('#include "vv_resources.slang"', 1)[0]
+            self.assertNotRegex(uniforms, r"\b(?:bool[234]?|bvec[234])\b")
+            for name in ("heavyFog", "isElytraFlying"):
+                self.assertIn(f"int u_j{name};", uniforms)
+                self.assertEqual(text.count(f"static bool {name};"), 2)
+                for stage in ("vs_stage", "fs_stage"):
+                    self.assertIn(f"{stage}::{name} = (u_j{name} != 0);", text)
+            self.assertIn("typealias bvec3 = bool3;", text)
+            self.assertIn("int3 u_jflags;", uniforms)
+            self.assertIn("int u_jtoggles[2];", uniforms)
+            self.assertEqual(text.count("static bool3 flags;"), 2)
+            self.assertEqual(text.count("static bool toggles[2];"), 2)
+            for stage in ("vs_stage", "fs_stage"):
+                self.assertIn(f"{stage}::flags = (u_jflags != int3(0));", text)
+                self.assertIn(f"{stage}::toggles[i] = (u_jtoggles[i] != 0);", text)
+
+    def test_checked_in_java_uniform_blocks_are_host_shareable(self):
+        paths = sorted((ROOT / "src/shaders/slang/programs").glob("java_*.slang"))
+        self.assertTrue(paths, "Missing bundled Java shaders")
+        seen = set()
+        for path in paths:
+            with self.subTest(program=path.stem):
+                text = path.read_text()
+                if "#define PERLIN_JAVA_UNIFORMS" not in text:
+                    continue
+                uniforms = text.split("#define PERLIN_JAVA_UNIFORMS", 1)[1].split('#include "vv_resources.slang"', 1)[0]
+                self.assertNotRegex(uniforms, r"\b(?:bool[234]?|bvec[234])\b")
+                for name in ("heavyFog", "isElytraFlying"):
+                    if f"u_j{name};" not in uniforms:
+                        continue
+                    seen.add(name)
+                    self.assertIn(f"int u_j{name};", uniforms)
+                    self.assertEqual(text.count(f"static bool {name};"), 2)
+                    for stage in ("vs_stage", "fs_stage"):
+                        self.assertIn(f"{stage}::{name} = (u_j{name} != 0);", text)
+        self.assertEqual(seen, {"heavyFog", "isElytraFlying"})
+
+    def test_shared_uniform_blocks_do_not_contain_booleans(self):
+        for path in (ROOT / "src/shaders/slang").rglob("*.slang"):
+            text = path.read_text()
+            for block in re.findall(r"^\s*UNIFORMS_BEGIN\b(.*?)^\s*UNIFORMS_END\b", text, re.M | re.S):
+                with self.subTest(path=str(path.relative_to(ROOT))):
+                    self.assertNotRegex(block, r"\b(?:bool[234]?|bvec[234])\s+\w+")
 
 if __name__ == "__main__":
     unittest.main()

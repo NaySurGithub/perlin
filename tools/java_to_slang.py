@@ -349,8 +349,28 @@ GLSL_TO_SLANG_TYPE = {
     "vec2": "float2", "vec3": "float3", "vec4": "float4",
     "ivec2": "int2", "ivec3": "int3", "ivec4": "int4",
     "uvec2": "uint2", "uvec3": "uint3", "uvec4": "uint4",
+    "bvec2": "bool2", "bvec3": "bool3", "bvec4": "bool4",
     "mat2": "float2x2", "mat3": "float3x3", "mat4": "float4x4",
 }
+
+# WGSL does not allow bool or vectors of bool in uniform/storage buffers.
+# Keep the GLSL type inside each stage, but transport flags as 32-bit integers
+# (the same representation already used by the host's SetI uniform uploads).
+BOOLEAN_UNIFORM_TYPES = {"bool": "int", "bvec2": "int2", "bvec3": "int3", "bvec4": "int4"}
+
+
+def uniform_buffer_type(ty: str) -> str:
+    return BOOLEAN_UNIFORM_TYPES.get(ty, GLSL_TO_SLANG_TYPE.get(ty, f"/* UNKNOWN:{ty} */ float4"))
+
+
+def uniform_feed(namespace: str, name: str, ty: str, arr: str) -> str:
+    suffix = "[i]" if arr else ""
+    value = f"u_j{name}{suffix}"
+    if ty in BOOLEAN_UNIFORM_TYPES:
+        zero = "0" if ty == "bool" else f"{BOOLEAN_UNIFORM_TYPES[ty]}(0)"
+        value = f"({value} != {zero})"
+    assignment = f"{namespace}::{name}{suffix} = {value};"
+    return f"    for (int i = 0; i < {arr}; ++i) {{ {assignment} }}" if arr else f"    {assignment}"
 
 LEGACY_MATRIX = {
     "gl_ModelViewMatrix": "u_jModelViewMatrix",
@@ -1016,13 +1036,19 @@ def emit_program(pack: Path, program: str, world: str, out: Path,
     lines.append(f"// Converted from Java shaderpack program {program} ({world}).")
     lines.append("// v1 converter output: uniform feed + renderer wiring still needed, see report.")
     lines.append('#include "compat.slang"')
+    # Only converted programs that use GLSL boolean vectors need these aliases;
+    # avoid rebuilding every unrelated shader through the shared include.
+    for n in (2, 3, 4):
+        if any(ty == f"bvec{n}" for ty, _ in uni.values()) or any(
+                re.search(rf"\bbvec{n}\b", body) for body in bodies.values()):
+            lines.append(f"typealias bvec{n} = bool{n};")
 
     lines.append("")
     lines.append("// Iris uniforms: engine must feed these each frame/draw.")
     lines.append("#define PERLIN_JAVA_UNIFORMS " + "\\")
     for name in sorted(uni):
         ty, arr = uni[name]
-        st = GLSL_TO_SLANG_TYPE.get(ty, f"/* UNKNOWN:{ty} */ float4")
+        st = uniform_buffer_type(ty)
         lines.append(f"    {st} u_j{name}" + (f"[{arr}]" if arr else "") + "; " + "\\")
     for _, member in sorted(needed_matrices.items()):
         mty = "float3x3" if "Normal" in member else "float4x4"
@@ -1099,8 +1125,8 @@ def emit_program(pack: Path, program: str, world: str, out: Path,
             for _q, t, n in v_outs:
                 lines.append(f"static {GLSL_TO_SLANG_TYPE.get(t, t)} {n};")
         for name in sorted(uni):
-            ty, _arr = uni[name]
-            lines.append(f"static {GLSL_TO_SLANG_TYPE.get(ty, ty)} {name};")
+            ty, arr = uni[name]
+            lines.append(f"static {GLSL_TO_SLANG_TYPE.get(ty, ty)} {name}" + (f"[{arr}]" if arr else "") + ";")
         for _java, member in sorted(needed_matrices.items()):
             mty = "float3x3" if "Normal" in member else "float4x4"
             lines.append(f"static {mty} {member};")
@@ -1156,7 +1182,7 @@ def emit_program(pack: Path, program: str, world: str, out: Path,
     if program in ("gbuffers_terrain", "gbuffers_water", "shadow"):
         lines.append("    { int id = int(input.a_ePacked + 0.5); vs_stage::a_mcEntity.x = texelFetch(s_javaMaterials, int2(id & 255, id >> 8), 0).r; }")
     for name in sorted(uni):
-        lines.append(f"    vs_stage::{name} = u_j{name};")
+        lines.append(uniform_feed("vs_stage", name, *uni[name]))
     for _java, member in sorted(needed_matrices.items()):
         lines.append(f"    vs_stage::{member} = {member};")
 
@@ -1177,7 +1203,7 @@ def emit_program(pack: Path, program: str, world: str, out: Path,
     for _q, _t, n in v_outs:
         lines.append(f"    fs_stage::{n} = input.v_{n};")
     for name in sorted(uni):
-        lines.append(f"    fs_stage::{name} = u_j{name};")
+        lines.append(uniform_feed("fs_stage", name, *uni[name]))
     for _java, member in sorted(needed_matrices.items()):
         lines.append(f"    fs_stage::{member} = {member};")
     lines.append("    fs_stage::stageMain();")
