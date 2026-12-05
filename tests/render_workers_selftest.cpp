@@ -22,6 +22,11 @@ int main() {
     assert(TerrainPageBytes(1ull << 30, 4, false) == (16ull << 20));
     assert(TerrainPageBytes(4ull << 30, 4, false) == (32ull << 20));
     assert(TerrainPageBytes(16ull << 30, 16, false) == (256ull << 20));
+    assert(ChooseRenderWorkers(2, false, true).mesh == 1);
+    assert(ChooseRenderWorkers(6, false, true).mesh == 2);
+    assert(ChooseRenderWorkers(12, false, true).mesh == 3);
+    assert(ChooseRenderWorkers(12, false, true).generation == 2);
+    assert(ChooseRenderWorkers(12, false, true).uploadBytes == (8ull << 20));
     assert(ChooseRenderWorkers(4, false).decode == 0);
     assert(ChooseRenderWorkers(4, false).mesh == 1);
     assert(WorkerOverride("0", 4, 0, 32) == 0);

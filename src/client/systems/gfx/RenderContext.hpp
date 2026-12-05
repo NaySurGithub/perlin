@@ -225,6 +225,7 @@ namespace perlin {
         virtual std::string GpuVendor() const { return {}; }
         virtual std::string GpuDescription() const { return {}; }
 
+        virtual bool FrameSlotReady() { return true; }
         virtual void BeginFrame(const FrameParams& params) = 0;
         virtual void EndFrame() = 0;
         virtual double LastGpuMs() const { return -1.0; }

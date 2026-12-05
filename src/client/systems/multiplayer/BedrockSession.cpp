@@ -843,6 +843,14 @@ namespace perlin {
         }
         if (startGameSeen && !initializedSent)
             FinishLoadingIfReady();
+        if (initializedSent && spawnPlacementPending && spawnPoseConfirmed) {
+            const auto current = GetPose();
+            if (current.known && session::TerrainFootprintReady(current.x, current.z, 0.5,
+                    [&](int cx, int cz) { return ColumnSettled(cx, cz) && netLevel.ColumnReady(cx, cz); })) {
+                spawnPlacementPending = false;
+                Log("bedrock", "authoritative spawn placement ready at ({},{},{})", current.x, current.y, current.z);
+            }
+        }
         if (state == State::InGame && initializedSent && localRadiusLimited)
             SendRequestChunkRadius();
         if (dimAckPending) {
@@ -1264,16 +1272,29 @@ namespace perlin {
     void BedrockSession::FinishLoadingIfReady() {
         const auto now = std::chrono::steady_clock::now();
         const auto current = GetPose();
-        const bool ready = current.known && session::TerrainFootprintReady(current.x, current.z, 0.5,
+        const bool allowPublisher = spawnSeen && !repeatSpawn && !spawnPoseConfirmed && !dimAckPending &&
+            net && !net->IsLocalLoopback() && now - spawnAt >= std::chrono::seconds(1);
+        const auto ready = session::SelectSpawnTerrain(current.x, current.z, current.known, allowPublisher,
+            viewCenterChunk[0], viewCenterChunk[1], viewRadiusChunks,
             [&](int cx, int cz) { return ColumnSettled(cx, cz) && netLevel.ColumnReady(cx, cz); });
-        if (!ready) return;
+        if (ready == session::SpawnTerrain::Wait) return;
         // Some older proxies omit PlayerSpawn; tolerate that only after terrain actually exists.
         if (!spawnSeen && now - startGameAt <= std::chrono::seconds(8)) return;
         // The initial StartGame starts a loading screen. A subsequent
         // PlayerSpawn on the same connection does not necessarily do so.
         if (!repeatSpawn) SendLoadingScreen(false);
-        if (SendSetLocalPlayerAsInitialized())
+        const bool publisher = ready == session::SpawnTerrain::Publisher;
+        // The ACK carries only the runtime ID. Keep movement and the loading
+        // screen gated until the actual server position is delivered and loaded.
+        spawnPlacementPending = publisher;
+        if (SendSetLocalPlayerAsInitialized()) {
             repeatSpawn = false;
+            if (publisher)
+                Log("bedrock", "initialization ACK at streamed publisher column ({},{}); waiting for authoritative player placement",
+                    viewCenterChunk[0].load(), viewCenterChunk[1].load());
+        } else {
+            spawnPlacementPending = false;
+        }
     }
 
     bool BedrockSession::SendClientCacheStatus() {
@@ -1394,6 +1415,7 @@ namespace perlin {
 
     void BedrockSession::ResetWorldForDimension() {
         ClearLocalActors();
+        viewRadiusChunks = 0;
         std::lock_guard commitLock(chunkCommitMutex);
         DropFormsForWorldChange();
         CancelQueuedChunkWork();
@@ -1480,6 +1502,8 @@ namespace perlin {
         pendingTeleportAck = false;
         pendingTeleportSerial = 0;
         initializedSent = false;
+        spawnPlacementPending = false;
+        spawnPoseConfirmed = false;
         authTick = 0;
         haveLastAuthPos = false;
         movePacketsSent = 0;
@@ -1522,7 +1546,7 @@ namespace perlin {
 
     bool BedrockSession::SendMoveInput(const MoveInput& input) {
         const net::context::ScopedSettings codecScope(PacketCodecSettings());
-        if (!initializedSent || !movement::ValidMoveInput(input))
+        if (!Initialized() || !movement::ValidMoveInput(input))
             return false;
 
         std::vector<uint32_t> inputFlags;

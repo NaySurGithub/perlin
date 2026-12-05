@@ -83,6 +83,7 @@ namespace perlin {
                 if (session::BeginsSpawnCycle(spawnSeen, initializedSent.load())) {
                     repeatSpawn = initializedSent.load();
                     initializedSent = false;
+                    spawnPlacementPending = false;
                     spawnSeen = true;
                     spawnAt = std::chrono::steady_clock::now();
                     Log("bedrock", "PlayerSpawn -> waiting for local terrain before initialising (repeat={})",
@@ -340,6 +341,8 @@ namespace perlin {
             SendRequestChunkRadius();
             SendLoadingScreen(true);
             startGameSeen = true;
+            spawnPoseConfirmed = false;
+            spawnPlacementPending = false;
             startGameAt = std::chrono::steady_clock::now();
             state = State::InGame;
             Log("bedrock", "StartGame handled -> waiting for PlayerSpawn");

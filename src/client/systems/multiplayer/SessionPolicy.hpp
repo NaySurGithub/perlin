@@ -69,6 +69,28 @@ namespace perlin::session {
         return true;
     }
 
+    enum class SpawnTerrain { Wait, Player, Publisher };
+
+    // A proxy may hold the actual placement until the initialization ACK.
+    // Only use the publisher to unblock that ACK when the unconfirmed initial
+    // position lies outside the streamed area; never treat it as a player pose.
+    template <class ColumnReady>
+    SpawnTerrain SelectSpawnTerrain(double x, double z, bool known, bool allowPublisher,
+                                    int publisherX, int publisherZ, int radius, ColumnReady&& ready) {
+        if (!known) return SpawnTerrain::Wait;
+        if (TerrainFootprintReady(x, z, 0.5, ready)) return SpawnTerrain::Player;
+        constexpr double bound = std::numeric_limits<int>::max();
+        if (!allowPublisher || radius <= 0 || !std::isfinite(x) || !std::isfinite(z) ||
+            std::abs(x) >= bound || std::abs(z) >= bound) return SpawnTerrain::Wait;
+        const double cx = std::floor(x / 16.0), cz = std::floor(z / 16.0);
+        if (std::max(std::abs(cx - publisherX), std::abs(cz - publisherZ)) <= double(radius) + 1.0)
+            return SpawnTerrain::Wait;
+        // Require the center and its eight neighbours, not just an arbitrary
+        // chunk count or a single placeholder column.
+        return TerrainFootprintReady(publisherX * 16.0 + 8, publisherZ * 16.0 + 8, 16, ready)
+                   ? SpawnTerrain::Publisher : SpawnTerrain::Wait;
+    }
+
     std::string DescribeDisconnect(int reason, const std::string& message);
 
 }

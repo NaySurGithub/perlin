@@ -7,6 +7,7 @@
 
 #include "client/systems/config/Options.hpp"
 #include "client/systems/resources/ShaderPack.hpp"
+#include "client/systems/resources/BundledShaderPack.hpp"
 #include "client/systems/gfx/MaterialDb.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include <conduit/render_profile.hpp>
@@ -33,6 +34,16 @@
 #include <iterator>
 #include "util/Log.hpp"
 #include "util/FileIo.hpp"
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+EM_JS(void, perlin_web_gpu_stalled, (), {
+    if (Module['perlinWebGpuFailure']) Module['perlinWebGpuFailure']('WebGPU queue stopped completing frames');
+});
+EM_JS(int, perlin_web_renderer_override, (), {
+    return Module['perlinRendererOverride'] === 'webgpu' ? 1 : Module['perlinRendererOverride'] === 'gles' ? 2 : 0;
+});
+#endif
 
 namespace perlin {
     namespace {
@@ -163,6 +174,15 @@ namespace perlin {
         }
 
         std::string forced = PERLIN_ENV("PERLIN_RENDERER") ? PERLIN_ENV("PERLIN_RENDERER") : options.renderer;
+#ifdef __EMSCRIPTEN__
+        const int webOverride = perlin_web_renderer_override();
+        if (webOverride != 0) forced = webOverride == 1 ? "webgpu" : "gles";
+        else if ((forced.empty() || forced == "auto") && !options.shaderPack.empty() &&
+                 !IsBundledName(options.shaderPack)) {
+            forced = "gles";
+            Log("gpu", "keeping WebGL for the selected shader pack (WGSL translation unavailable)");
+        }
+#endif
         if (!StartDevice(forced, pack, false))
             return false;
         packData = std::move(pack);
@@ -302,8 +322,13 @@ namespace perlin {
             order.erase(std::remove_if(order.begin(), order.end(),
                                        [&](const auto& o) { return o.first != user.api; }),
                         order.end());
-        else if (order.empty())
+        else if (order.empty()) {
+#ifdef __EMSCRIPTEN__
+            order.emplace_back(conduit::api::gles, 0);
+#else
             order.emplace_back(platform::kAndroidArm32 ? conduit::api::gles : conduit::api::vulkan, 0);
+#endif
+        }
 
         for (const auto& [api, adapter] : order) {
             // Each fallback gets its own settings rather than inheriting the
@@ -1377,6 +1402,24 @@ namespace perlin {
             gpu.SavePipelineCache();
     }
 
+    bool RenderContext_rhi::FrameSlotReady() {
+#if defined(__EMSCRIPTEN__) && defined(CONDUIT_FRAME_SLOT_READINESS_ABI)
+        if (initialized && gpu.Api() == conduit::api::webgpu) {
+            static auto blockedSince = std::chrono::steady_clock::time_point{};
+            if (auto ready = gpu.Dev().next_frame_ready()) {
+                if (*ready) blockedSince = {};
+                else {
+                    const auto now = std::chrono::steady_clock::now();
+                    if (blockedSince == std::chrono::steady_clock::time_point{}) blockedSince = now;
+                    else if (now - blockedSince > std::chrono::seconds(10)) perlin_web_gpu_stalled();
+                }
+                return *ready;
+            }
+        }
+#endif
+        return true;
+    }
+
     void RenderContext_rhi::BeginFrame(const FrameParams& paramsIn) {
         if (!initialized)
             return;
@@ -2161,6 +2204,13 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::RequestRendererSwitch(const std::string& id) {
+#ifdef __EMSCRIPTEN__
+        // A browser canvas cannot change context type, and synchronous GPU
+        // readback for migrating resources is not supported. Settings already
+        // persist the renderer preference for the next page load.
+        (void)id;
+        return false;
+#endif
         if (!initialized || offscreen)
             return false;
         std::lock_guard lock(switchMutex);

@@ -25,17 +25,19 @@ namespace perlin {
                 return;
             }
             const Vec3F& eye = p.position;
+            const bool loadingPlacement = !Initialized();
+            spawnPoseConfirmed = true;
             runtimeId = p.runtimeId;
             pose = {eye.x, eye.y - kPlayerEyeHeight, eye.z, p.yaw, p.pitch, p.headYaw, p.onGround, true};
             haveLastAuthPos = false;
             gotSpawn = true;
             const bool forced =
                 p.mode == MovePlayerPacketMode::Teleport || p.mode == MovePlayerPacketMode::Reset;
-            if (forced) {
-                QueueTeleportAcknowledgment();
+            if (forced || loadingPlacement) {
+                if (forced) QueueTeleportAcknowledgment();
                 ServerMotion motion;
                 motion.poseChanged = true;
-                motion.teleport = true;
+                motion.teleport = forced;
                 motion.hasRotation = true;
                 motion.filterTravel = p.mode == MovePlayerPacketMode::Teleport;
                 motion.tick = p.tick;
@@ -66,6 +68,7 @@ namespace perlin {
                 deathPending = false;
             }
             if (SaneWorldPos(p.position.x, p.position.y, p.position.z)) {
+                spawnPoseConfirmed = true;
                 pose = {p.position.x, p.position.y - kPlayerEyeHeight,
                         p.position.z, pose.yaw,
                         pose.pitch,   pose.headYaw,
@@ -116,6 +119,7 @@ namespace perlin {
             }
             if (p.predictionType != CorrectPlayerMovePredictionPacketPredictionType::Player)
                 return;
+            spawnPoseConfirmed = true;
             pose.x = p.position.x;
             pose.y = p.position.y - kPlayerEyeHeight;
             pose.z = p.position.z;

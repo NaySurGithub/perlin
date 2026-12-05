@@ -43,3 +43,15 @@ MICROSOFT SIGN-IN AND NETHERNET SIGNALING
   The console logs its HTTP status, both data channels becoming ready, and the
   first incoming/outgoing binary frame sizes. No identity or packet contents
   are included in those diagnostics.
+
+WEB GRAPHICS
+  Auto prefers a validated hardware WebGPU device when available and uses
+  WebGL 2 otherwise. This is a capability-based preference, not an FPS
+  benchmark. Select ?renderer=webgpu or ?renderer=webgl to compare the
+  two backends without modifying the stored renderer preference. A failed
+  WebGPU canvas/device causes a reload with the WebGL override. External
+  Java shader packs keep Auto on WebGL because WGSL translation is not yet
+  implemented. Browser presentation still follows the browser compositor.
+  Rebuild both repositories together so WGSL and SPIR-V shader targets are
+  included. Shader ZIPs and server resource-pack ZIPs are retained in
+  IndexedDB, subject to browser storage quotas.

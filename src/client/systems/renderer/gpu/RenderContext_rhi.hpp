@@ -176,6 +176,7 @@ namespace perlin {
             blockNames = std::move(lookup);
         }
 
+        bool FrameSlotReady() override;
         void BeginFrame(const FrameParams& params) override;
         void EndFrame() override;
         double LastGpuMs() const override { return features.LastGpuMs(); }

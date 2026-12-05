@@ -405,7 +405,7 @@ namespace perlin {
                 predictionSyncCountdown = 200;
         }
         bool SendPredictionSync();
-        bool Initialized() const { return initializedSent; }
+        bool Initialized() const { return initializedSent && !spawnPlacementPending.load(); }
         void NoteBrokenSupport(int x, int y, int z, std::vector<std::pair<int, uint16_t>> above) {
             std::lock_guard lock(supportMutex);
             brokenSupports.push_back({x, y, z, std::move(above), std::chrono::steady_clock::now()});
@@ -1534,6 +1534,8 @@ namespace perlin {
         bool startGameSeen = false;
         bool spawnSeen = false;
         bool repeatSpawn = false;
+        bool spawnPoseConfirmed = false;
+        std::atomic<bool> spawnPlacementPending{false};
         std::chrono::steady_clock::time_point spawnAt;
         std::chrono::steady_clock::time_point startGameAt;
         std::atomic<int> viewCenterChunk[2] = {0, 0};

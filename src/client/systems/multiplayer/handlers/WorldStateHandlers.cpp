@@ -114,6 +114,7 @@ namespace perlin {
             dimensionId = p.dimension;
             ResetWorldForDimension();
             if (SaneWorldPos(p.position.x, p.position.y, p.position.z)) {
+                spawnPoseConfirmed = true;
                 pose = {p.position.x, p.position.y, p.position.z, pose.yaw,
                         pose.pitch,   pose.headYaw, false,        true};
                 haveLastAuthPos = false;

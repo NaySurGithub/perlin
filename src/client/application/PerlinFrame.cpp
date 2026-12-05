@@ -14,6 +14,9 @@
 #include <functional>
 #include <ctime>
 #include <vector>
+#ifdef __EMSCRIPTEN__
+#include <emscripten/emscripten.h>
+#endif
 #ifdef PERLIN_UWP
 #include <windows.h>
 #include <roapi.h>
@@ -59,6 +62,9 @@ namespace perlin {
 #endif
         if (!renderer->Initialize(*platform, options)) {
             Log("render", "renderer initialisation failed");
+#ifdef __EMSCRIPTEN__
+            EM_ASM({ if (Module['perlinWebGpuFailure']) Module['perlinWebGpuFailure']('Renderer initialization failed'); });
+#endif
             platform->exitCode = 1;
             platform->isRunning = false;
             return;
@@ -188,6 +194,18 @@ namespace perlin {
 #endif
         if (!PumpBatch())
             return;
+#ifdef __EMSCRIPTEN__
+        // A fence cannot be synchronously waited on from the JS event loop.
+        // Yield instead of overwriting an in-flight uniform/upload ring slot.
+        if (!renderer->FrameSlotReady()) {
+            if (sessionReady && session && !session->Transferring()) {
+                session->Update();
+                session->PumpRequests(256);
+            }
+            platform->PumpFrame();
+            return;
+        }
+#endif
         replayStudio.PumpAutomation();
         FrameContext f;
         BeginFrame(f);

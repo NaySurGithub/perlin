@@ -6,7 +6,7 @@
   var SAMPLES_REPO = DATA_DIR + '/bedrock-samples/repo';
   var MOJANG_MANIFEST = 'https://piston-meta.mojang.com/mc/game/version_manifest_v2.json';
   var SKIP_PERSIST = {
-    'bedrock-samples': 1, server_packs: 1, screenshots: 1, shaderpacks: 1, ui_generated: 1,
+    'bedrock-samples': 1, server_packs_extracted: 1, screenshots: 1, ui_generated: 1,
     ui_defaults: 1, animation_overrides: 1, 'perlin.log': 1, 'blocks.log': 1
   };
   var CONCURRENCY = 64;
@@ -108,7 +108,7 @@
   // Keep deleted cache files and the cleanup journal deleted in IndexedDB too.
   // Never propagate unrelated filesystem absences (worlds, accounts, mods, etc.).
   function cleanupManaged(rel) {
-    return rel === 'storage-cleanup.pending' || /^(server_packs|server_packs_extracted|cache|featured)\//.test(rel);
+    return rel === 'storage-cleanup.pending' || /^(server_packs|server_packs_extracted|shaderpacks|cache|featured)\//.test(rel);
   }
   function missingFile(rel) {
     try { Module.FS.stat(DATA_DIR + '/' + rel); return false; }
@@ -325,18 +325,116 @@
     });
   }
 
+  function rendererPreference() {
+    var saved = {};
+    try { saved = JSON.parse(Module.FS.readFile(DATA_DIR + '/options.json', {encoding: 'utf8'})); } catch (e) {}
+    if (!saved || typeof saved !== 'object') saved = {};
+    var requested = new URL(location.href).searchParams.get('renderer');
+    var override = requested === 'webgl' || requested === 'webgl2' || requested === 'gles' ? 'gles' :
+                   requested === 'webgpu' ? 'webgpu' : '';
+    Module.perlinRendererOverride = override;
+    var choice = override || saved.renderer || 'auto';
+    // Java GLSL packs are not translated to WGSL yet. Do not silently lose
+    // a selected pack just to switch the automatic renderer.
+    if (choice === 'auto' && typeof saved.shaderPack === 'string' && saved.shaderPack && saved.shaderPack.toLowerCase() !== 'vibrant visuals')
+      return 'gles';
+    return choice;
+  }
+
+  function gpuTimeout(promise, ms) {
+    var timer;
+    return Promise.race([promise, new Promise(function (_, reject) {
+      timer = setTimeout(function () { reject(new Error('WebGPU initialization timed out')); }, ms);
+    })]).finally(function () { clearTimeout(timer); });
+  }
+
   async function acquireWebGpu() {
-    if (!navigator.gpu) throw new Error('This browser has no WebGPU. Use a current Chrome, Edge or Safari.');
-    var adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
-    if (!adapter) throw new Error('No WebGPU adapter is available on this device.');
-    var wanted = ['depth-clip-control', 'depth32float-stencil8', 'texture-compression-bc', 'indirect-first-instance',
-                  'rg11b10ufloat-renderable', 'float32-filterable', 'float32-blendable'];
-    var features = wanted.filter(function (f) { return adapter.features.has(f); });
-    var limits = {};
-    for (var key in adapter.limits) limits[key] = adapter.limits[key];
-    var device = await adapter.requestDevice({ requiredFeatures: features, requiredLimits: limits });
-    device.lost.then(function (info) { console.warn('WebGPU device lost: ' + info.message); });
-    Module.preinitializedWebGPUDevice = device;
+    Module.preinitializedWebGPUDevice = null;
+    Module.perlinWebGpuLost = false;
+    if (rendererPreference() === 'gles') {
+      console.info('[web] WebGL selected (renderer preference or Java shader pack)');
+      return false;
+    }
+    if (!navigator.gpu) {
+      console.info('[web] WebGPU unavailable; using WebGL 2');
+      return false;
+    }
+    var device = null;
+    try {
+      var adapter = await gpuTimeout(navigator.gpu.requestAdapter(), 5000);
+      if (!adapter) throw new Error('no hardware adapter');
+      var info = adapter.info || {};
+      if (adapter.isFallbackAdapter || info.isFallbackAdapter ||
+          /swiftshader|llvmpipe|software raster/i.test([info.vendor, info.device, info.description].join(' ')))
+        throw new Error('software WebGPU adapter');
+      var wanted = ['depth-clip-control', 'depth32float-stencil8', 'texture-compression-bc', 'indirect-first-instance',
+                    'rg11b10ufloat-renderable', 'float32-filterable', 'float32-blendable', 'shader-f16'];
+      var features = wanted.filter(function (f) { return adapter.features.has(f); });
+      var limits = {};
+      // Request real engine-relevant maxima, not arbitrary properties of the
+      // WebIDL limits object (and not future, unknown feature names).
+      ['maxTextureDimension2D', 'maxTextureArrayLayers', 'maxBufferSize', 'maxStorageBufferBindingSize',
+       'maxUniformBufferBindingSize', 'maxBindingsPerBindGroup', 'maxSampledTexturesPerShaderStage',
+       'maxSamplersPerShaderStage', 'maxStorageBuffersPerShaderStage', 'maxStorageTexturesPerShaderStage',
+       'maxColorAttachments', 'maxColorAttachmentBytesPerSample', 'maxVertexAttributes',
+       'maxVertexBuffers', 'maxComputeWorkgroupStorageSize', 'maxComputeInvocationsPerWorkgroup'].forEach(function (key) {
+        if (Number.isFinite(adapter.limits[key])) limits[key] = adapter.limits[key];
+      });
+      var request = adapter.requestDevice({requiredFeatures: features, requiredLimits: limits});
+      try { device = await gpuTimeout(request, 8000); }
+      catch (e) { request.then(function (late) { late.destroy(); }, function () {}); throw e; }
+      var canvas = document.createElement('canvas');
+      canvas.width = canvas.height = 4;
+      var context = canvas.getContext('webgpu');
+      if (!context) throw new Error('WebGPU canvas unavailable');
+      var format = navigator.gpu.getPreferredCanvasFormat();
+      device.pushErrorScope('validation');
+      try {
+        context.configure({device: device, format: format, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC});
+        var encoder = device.createCommandEncoder();
+        var pass = encoder.beginRenderPass({colorAttachments: [{view: context.getCurrentTexture().createView(),
+          loadOp: 'clear', storeOp: 'store', clearValue: {r: 0, g: 0, b: 0, a: 1}}]});
+        pass.end();
+        device.queue.submit([encoder.finish()]);
+        var validation = await gpuTimeout(device.popErrorScope(), 5000);
+        if (validation) throw new Error(validation.message);
+        await gpuTimeout(device.queue.onSubmittedWorkDone(), 5000);
+      } finally { context.unconfigure(); }
+      Module.preinitializedWebGPUDevice = device;
+      Module.perlinWebGpuInfo = {vendor: info.vendor || '', name: info.description || info.device || info.architecture || 'Browser GPU', format: format};
+      device.lost.then(function (lost) {
+        if (Module.preinitializedWebGPUDevice !== device) return;
+        Module.perlinWebGpuLost = true;
+        console.warn('[webgpu] device lost: ' + lost.message);
+        if (Module.perlinWebGpuUsed) webGpuFailure('WebGPU device lost: ' + lost.message);
+      });
+      device.addEventListener('uncapturederror', function (event) {
+        console.warn('[webgpu] ' + event.error.message);
+      });
+      console.info('[web] Hardware WebGPU validated: ' + Module.perlinWebGpuInfo.name);
+      return true;
+    } catch (e) {
+      if (device) device.destroy();
+      console.info('[web] WebGPU not usable (' + e.message + '); using WebGL 2');
+      return false;
+    }
+  }
+
+  // Canvas context types cannot be changed after acquisition. Restart the
+  // page with an explicit WebGL override rather than reusing a locked canvas.
+  var gpuFallbackStarted = false;
+  function webGpuFailure(reason) {
+    if (!Module.perlinWebGpuUsed || gpuFallbackStarted) return false;
+    gpuFallbackStarted = true;
+    console.warn('[web] ' + reason + '; restarting with WebGL 2');
+    var url = new URL(location.href);
+    url.searchParams.set('renderer', 'webgl');
+    bootEl.hidden = false;
+    setStatus('WebGPU failed. Restarting with WebGL 2...');
+    // Bound the wait so a failed IndexedDB transaction cannot trap startup.
+    Promise.race([saveState(), new Promise(function (resolve) { setTimeout(resolve, 1000); })])
+      .finally(function () { location.replace(url.href); });
+    return true;
   }
 
   // Static hosting needs no relay configuration. Only probe the optional
@@ -408,10 +506,12 @@
   window.Module = {
     canvas: el('canvas'),
     perlinSaveState: saveState,
+    perlinWebGpuFailure: webGpuFailure,
     noInitialRun: true,
     print: function (text) { console.log(text); },
     printErr: function (text) { console.warn(text); },
     onAbort: function (what) {
+      if (webGpuFailure('Engine aborted: ' + what)) return;
       bootEl.hidden = false;
       setStatus('The engine crashed: ' + what + '\nReload the page to restart.', true);
     },

@@ -23,6 +23,11 @@ namespace perlin {
                 std::clamp(available / 2, 1u, mobile || browser ? 2u : 6u),
                 std::clamp(available / 3, 1u, 4u),
                 (cores <= 4 || mobile || browser ? 4ull : cores <= 8 ? 8ull : 16ull) << 20};
+        if (browser) {
+            budget.mesh = cores >= 12 ? 3u : cores >= 6 ? 2u : 1u;
+            budget.generation = cores >= 8 ? 2u : 1u;
+            budget.uploadBytes = (cores >= 8 ? 8ull : 4ull) << 20;
+        }
         if (addressSpaceLimited) {
             // Each worker owns a stack, decoder state and potentially a mesh.
             budget.mesh = std::min(budget.mesh, 2u);

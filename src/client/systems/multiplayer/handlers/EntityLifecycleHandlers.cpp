@@ -117,6 +117,7 @@ namespace perlin {
         const auto placeLocalActor = [this](float x, float y, float z, bool onGround) {
             if (!pose.known || !SaneWorldPos(x, y, z))
                 return;
+            spawnPoseConfirmed = true;
             pose.x = x;
             pose.y = y - kPlayerEyeHeight;
             pose.z = z;
