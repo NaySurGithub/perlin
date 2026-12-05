@@ -36,6 +36,7 @@ namespace perlin {
         void SetCursorCaptured(bool captured) override;
         void OpenUrl(const std::string& url) override;
         bool Running() const override;
+        bool PickMediaFile() override;
         void SetStatusHint(const std::string& text) override;
         bool LoadingDone() const override;
         void ResetLoading() override;

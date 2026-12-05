@@ -28,6 +28,12 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
+      - name: Restore pinned FFmpeg SDK
+        id: ffmpeg-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .ffmpeg-cache
+          key: ffmpeg-linux-x64-tests-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}
 
       - uses: actions/setup-python@v5
         with:
@@ -51,7 +57,7 @@ jobs:
         run: |
           sudo apt-get update || true
           mkdir -p .apt-cache/partial
-          sudo apt-get install -y -o Dir::Cache::Archives="$PWD/.apt-cache" ninja-build pkg-config libssl-dev libgl-dev libegl-dev libdrm-dev libgbm-dev \
+          sudo apt-get install -y -o Dir::Cache::Archives="$PWD/.apt-cache" ninja-build pkg-config libssl-dev zlib1g-dev nasm libgl-dev libegl-dev libdrm-dev libgbm-dev \
             libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev \
             libxtst-dev libxrender-dev libwayland-dev wayland-protocols libxkbcommon-dev libasound2-dev \
             libpulse-dev libudev-dev libdbus-1-dev mesa-vulkan-drivers xvfb
@@ -66,7 +72,7 @@ jobs:
 
       - name: Configure
         run: |
-          python tools/ci/retry_configure.py -- cmake --preset unix-ninja-fast -B build \
+          python tools/ci/retry_configure.py -- cmake --preset unix-ninja-fast -B build -DPERLIN_REQUIRE_FFMPEG=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Save dependency cache
@@ -79,6 +85,20 @@ jobs:
       - name: Build
         run: cmake --build build --parallel
 
+      - name: Check completed FFmpeg SDK
+        id: ffmpeg-ready
+        if: always() && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          if [ -d .ffmpeg-cache ] && find .ffmpeg-cache -type f \( -name .complete -o -name perlin-ffmpeg-version.txt -o -name ffmpeg.exe \) -print -quit | grep -q .; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Save completed FFmpeg SDK
+        if: always() && steps.ffmpeg-ready.outputs.ready == 'true' && steps.ffmpeg-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .ffmpeg-cache
+          key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
       - name: Test
         run: env -u DISPLAY ctest --test-dir build --output-on-failure --parallel 4
 

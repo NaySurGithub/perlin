@@ -529,7 +529,7 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
 #elif defined(__EMSCRIPTEN__)
     gWebPicker = this;
     const std::string prefix = kind == "cape" ? "cape_" : kind == "skin" ? "skin_" : "import_";
-    perlin_js_pick_file(image ? "image/png" : ".zip,.mcpack,.mcaddon,.mcworld,.mctemplate,.wasm,.png",
+    perlin_js_pick_file(kind == "replay_media" ? "image/*,audio/*,video/*" : image ? "image/png" : ".zip,.mcpack,.mcaddon,.mcworld,.mctemplate,.wasm,.png",
                         ImportDir().c_str(), prefix.c_str());
     return true;
 #elif defined(SDL_PLATFORM_ANDROID)
@@ -543,7 +543,11 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
             std::unique_ptr<Request> request(static_cast<Request*>(data));
             static const SDL_DialogFileFilter kImages[] = {{"PNG image", "png"}};
             SDL_PropertiesID props = SDL_CreateProperties();
-            if (request->image) {
+            static const SDL_DialogFileFilter kMedia[] = {{"Replay media", "png;jpg;jpeg;bmp;webp;mp4;mkv;mov;webm;avi;gif;mp3;wav;ogg;flac;m4a;aac;opus"}};
+            if (request->kind == "replay_media") {
+                SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER, const_cast<SDL_DialogFileFilter*>(kMedia));
+                SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, 1);
+            } else if (request->image) {
                 SDL_SetPointerProperty(props, SDL_PROP_FILE_DIALOG_FILTERS_POINTER,
                                        const_cast<SDL_DialogFileFilter*>(kImages));
                 SDL_SetNumberProperty(props, SDL_PROP_FILE_DIALOG_NFILTERS_NUMBER, 1);
@@ -561,7 +565,12 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
                         if (!bytes)
                             continue;
                         const auto* b = static_cast<const unsigned char*>(bytes);
-                        const std::string path = ImportDir() + "/" + ImportName(req->kind, b, size, {});
+                        const std::string ext = req->kind == "replay_media" ? std::filesystem::path(*f).extension().string() : std::string{};
+                        if (req->kind == "replay_media" && (ext.empty() || ext.size() > 8 || ext.find_first_not_of(".abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789") != std::string::npos)) {
+                            SDL_free(bytes);
+                            continue;
+                        }
+                        const std::string path = ImportDir() + "/" + ImportName(req->kind, b, size, ext);
                         if (FILE* out = std::fopen(path.c_str(), "wb")) {
                             std::fwrite(bytes, 1, size, out);
                             std::fclose(out);
@@ -575,8 +584,18 @@ bool AppPlatform_SDL::PickFile(const std::string& kind) {
         },
         new Request{this, kind, image}, false);
     return true;
+#elif !defined(PERLIN_UWP)
+    if (kind != "replay_media") return false;
+    SDL_RunOnMainThread([](void* userdata) {
+        static const SDL_DialogFileFilter filters[] = {{"Replay media", "png;jpg;jpeg;bmp;webp;mp4;mkv;mov;webm;avi;gif;mp3;wav;ogg;flac;m4a;aac;opus"}};
+        SDL_ShowOpenFileDialog([](void* context, const char* const* files, int) {
+            if (!files) return;
+            auto* self = static_cast<AppPlatform_SDL*>(context);
+            for (auto f = files; *f; ++f) self->PushDropped(*f);
+        }, userdata, nullptr, filters, 1, nullptr, true);
+    }, this, false);
+    return true;
 #else
-
     (void)image;
     return false;
 #endif

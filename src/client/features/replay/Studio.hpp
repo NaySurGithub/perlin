@@ -1,5 +1,7 @@
 #pragma once
 #include "client/ui/Scrollbar.hpp"
+#include "client/ui/ReplayEditorLayout.hpp"
+#include "client/systems/replay/EditorHistory.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "client/features/replay/ReplayHost.hpp"
@@ -88,6 +90,12 @@ namespace perlin::replay {
 
         bool Exporting() const { return exportJob.active; }
         bool MenuOpen() const { return exportUi.open || kfUi.open; }
+        bool EditorVisible() const { return editorUi.open && !editorUi.cleanPreview; }
+        int GuiScaleOption(int w, int h) const {
+            return replayCtl.Playing() && (exportUi.open || (editorUi.open && !editorUi.cleanPreview && !kfUi.open)) &&
+                   !exportJob.active && !host.PauseOpen() && host.LoadingDone()
+                       ? ui::ReplayEditorScale(w, h) : options.guiScale;
+        }
         bool HidesHud() const { return replayCtl.Playing() && replayUi.hideHud; }
         bool ShowsPlayers() const { return replayUi.showPlayers; }
         bool ShowsEntities() const { return replayUi.showEntities; }
@@ -135,7 +143,6 @@ namespace perlin::replay {
         void EditorTogglePlay();
         void EditorGoToView(const CamKey& key);
         void AdoptCameraKey(const CamKey& key);
-        void EditorClose(const EditorFrame& f);
         void EditorOpenOptions(const EditorFrame& f);
         void EditorAddCameraKey();
         void EditorAddMarker(double tMs, bool announce);
@@ -149,6 +156,15 @@ namespace perlin::replay {
         bool EditorTimelineHit(const EditorFrame& f, const std::string& id);
         void EditorSideAction(const EditorFrame& f, const std::string& id);
         void EditorDrag(const EditorFrame& f);
+        void EditorFinishDrag();
+        Timeline EditorState() const;
+        void EditorRecord(Timeline before);
+        void EditorRestore(Timeline state);
+        void EditorUndo(bool redo);
+        bool SaveEditorProject();
+        void EditorSetRange(bool in, double time, double duration);
+        double EditorSnap(const EditorFrame& f, double time) const;
+        void EditorTrimStart(MediaClip& clip, const MediaClip& original, double time, double duration);
         void LoadTimeline();
         void SaveTimeline();
         std::string MediaPath(const MediaClip& clip) const;
@@ -222,11 +238,17 @@ namespace perlin::replay {
             bool open = false, leftDown = false;
             replay::TimelineViewport view;
             replay::KeySelection sel;
-            int sideScroll = 0, mediaSelection = -1, inspectorTab = 0;
+            int sideScroll = 0, mediaSelection = -1, inspectorTab = 3;
+            ui::EditorLayoutPrefs layout;
+            replay::EditorHistory history;
+            std::optional<Timeline> dragStart;
+            std::optional<MediaClip> trimStart;
             bool cleanPreview = false;
             ui::ScrollbarDrag sideDrag;
             int drag = 0, dragTrack = -1;
             double dragOffset = 0;
+            float dragMouseX = 0, dragMouseY = 0;
+            bool dragMoved = false;
             double lastSeekMs = -1e9;
             TimePoint lastSeekAt, openedAt;
             std::string signature;
@@ -239,7 +261,7 @@ namespace perlin::replay {
             bool open = false, cfgLoaded = false, catQueried = false, leftDown = false;
             int tab = 0, scroll = 0;
             ui::ScrollbarDrag scrollDrag;
-            std::string focus, signature, status;
+            std::string focus, signature, status, lastOutput;
             std::map<std::string, std::string> text;
             replay::ExportConfig cfg;
             replay::ffmpeg::Catalog cat;
@@ -248,6 +270,8 @@ namespace perlin::replay {
             TimePoint openedAt, caretAt;
             bool caret = true;
             bool downloadHandled = false;
+            double countFps = -1, countStart = -1, countEnd = -1;
+            long long countFrames = 0;
         } exportUi;
         struct ExportJob {
             bool offscreen = false, targetInitialized = false;

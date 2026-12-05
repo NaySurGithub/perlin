@@ -1,11 +1,14 @@
-#ifdef PERLIN_UWP
+#ifdef __APPLE__
+#include <TargetConditionals.h>
+#endif
+#if defined(PERLIN_UWP) || defined(__EMSCRIPTEN__) || defined(__ANDROID__) || (defined(__APPLE__) && TARGET_OS_IPHONE)
 #include "client/systems/replay/Process.hpp"
 namespace perlin::replay {
     struct Process::Impl {};
     Process::Process() = default;
     Process::~Process() = default;
     bool Process::Start(const std::vector<std::string>&, bool, std::string& error) {
-        error = "External processes are unavailable in Xbox UWP"; return false;
+        error = "External processes are unavailable on this platform"; return false;
     }
     bool Process::Running() { return false; }
     bool Process::WriteStdin(const void*, size_t) { return false; }

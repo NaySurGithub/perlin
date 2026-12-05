@@ -79,6 +79,7 @@ namespace perlin::replay {
         j.Set("aspect", json::Value(aspectIdx));
         j.Set("fps", json::Value(fps));
         j.Set("crf", json::Value(crf));
+        j.Set("automaticHardware", json::Value(automaticHardware));
         j.Set("bitrate", json::Value(bitrateKbps));
         j.Set("ssaa", json::Value(ssaa));
         j.Set("hideGui", json::Value(hideGui));
@@ -120,6 +121,7 @@ namespace perlin::replay {
             std::clamp(static_cast<int>(num("aspect", 0)), 0, static_cast<int>(AspectRatios().size()) - 1);
         c.fps = std::clamp(num("fps", c.fps), 0.1, 1000.0);
         c.crf = std::clamp(static_cast<int>(num("crf", c.crf)), 0, 51);
+        if (const json::Value* f = j.Find("automaticHardware")) c.automaticHardware = f->BoolOr(true);
         c.bitrateKbps = std::clamp(static_cast<int>(num("bitrate", 0)), 0, 2000000);
         c.ssaa = std::clamp(static_cast<int>(num("ssaa", 1)), 1, 4);
         if (const json::Value* f = j.Find("hideGui"))

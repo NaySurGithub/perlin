@@ -1,9 +1,9 @@
 # Perlin replays
 
 * **Record**: pause menu -> *Start Replay* / *Stop Replay* (side by side; the inactive one is locked). Recording can start mid-game: the world, entities and players are reconstructed from a state cache. Files go to `<data dir>/replays/*.perlinreplay` (a zip: `metadata.json`, `chunk_N.bin`, optional `thumbnail.png`, `editor.json`). Drop a `.perlinreplay` on the window to import it.
-* **Play**: title screen -> *Replays*. Esc toggles the control bar. Keys: Space play/pause, Left/Right +-5 s (Shift +-1 s), `,` `.` speed, C camera mode (free / recorded player / keyframe path), I/O in/out points, M marker, K camera keyframe (Shift+K removes), F1 hides the bar.
-* **Keyframes** (bar -> Keyframes): camera path (position, rotation, roll, FOV), playback speed (timelapse/slow motion), time of day (with freeze). Smooth, linear, hold and ease interpolation. Stored in `editor.json` inside the replay.
-* **Export** (bar -> Export): any resolution up to 16384, any frame rate (e.g. `23.976`, `30000/1001`, `144`), 1-4x supersampling, range (whole / in-out / custom), hide GUI, file name template, output folder, screenshot, queue. Video goes through ffmpeg (`<data dir>/ffmpeg/ffmpeg(.exe)` or PATH; Windows can download it from the Advanced tab). Formats: MP4, MKV, WebM, MOV, AVI, MXF, TS, FLV, OGV, GIF, WebP, APNG and PNG/JPEG/BMP/TIFF/EXR/WebP sequences, plus *Custom* where any ffmpeg encoder/muxer/extension/extra arguments can be typed in. PNG sequences work without ffmpeg.
+* **Play**: title screen -> *Replays*. Opens Replay Studio directly. See the workspace section below for controls.
+* **Keyframes** (Studio -> Keys): camera path (position, rotation, roll, FOV), playback speed (timelapse/slow motion), time of day (with freeze). Smooth, linear, hold and ease interpolation. Stored in `editor.json` inside the replay.
+* **Export** (Studio -> Export): any resolution up to 16384, any frame rate (e.g. `23.976`, `30000/1001`, `144`), 1-4x supersampling, range (whole / in-out / custom), hide GUI, file name template, output folder, screenshot, queue. Video goes through ffmpeg (`<data dir>/ffmpeg/ffmpeg(.exe)` or PATH; Windows can download it from the Advanced tab). Formats: MP4, MKV, WebM, MOV, AVI, MXF, TS, FLV, OGV, GIF, WebP, APNG and PNG/JPEG/BMP/TIFF/EXR/WebP sequences, plus *Custom* where any ffmpeg encoder/muxer/extension/extra arguments can be typed in. PNG sequences work without ffmpeg.
 
 ## Built-in encoders (no ffmpeg program)
 Perlin links FFmpeg's libraries (libavcodec / libavformat / libswscale) statically, so video export does not use or need any `ffmpeg.exe`. The Windows CI build installs them with vcpkg (`ffmpeg[...x264,x265,vpx,aom,webp,nvcodec,amf,qsv]:x64-windows-static`, which makes the binary GPL because of x264/x265) and passes `-DFFMPEG_ROOT=...`; Linux/macOS pick them up via pkg-config. The export dialog lists exactly the encoders and muxers that were compiled in, and "Custom" accepts any of them by name plus `-option value` extras.
@@ -26,18 +26,15 @@ If a build has no FFmpeg libraries (`-DPERLIN_LIBAV=OFF` or they were not found)
 - Progress is shown in its own small window ("Frame 12/300", a progress bar, percent, speed, time left, and a Cancel button; Esc also cancels) and in the main window's title. Nothing is drawn into the frames being captured, so there is no flicker and nothing can leak into the video. Platforms without that window fall back to an on-screen panel.
 - Replay camera: WASD/Space/Shift fly with smooth acceleration, arrow keys turn, scroll changes speed, hold the right mouse button (or press Tab) to look with the mouse. The game HUD and HUD mods are hidden during replays.
 
-## Editor
+## Replay Studio workspace
 
-Open it with **Editor** on the replay bar. It has a menu bar (close, export, options, camera mode, HUD, marker), an inspector on the right and a timeline dock at the bottom:
+Opening a replay takes you directly into Studio, paused at the beginning. New projects open the **Start** inspector with a short guide; existing projects open **Keys**. Drag the top edge of the timeline or the left edge of the inspector to resize the docks. **Panel** hides the inspector. **Preview** (P/Esc) hides the editor; P/Esc restores it. The Fit viewport displays the complete camera frame on supported GPU backends; Fill crops the existing full-window render. The editor uses its own DPI-aware scale, separate from gameplay GUI scale.
 
-- Transport (|< << Play >> >|), a zoomable ruler, and tracks for **Camera**, **Speed**, **Time of day** and **Markers**.
-- Click or drag on the ruler or an empty track area to scrub - the replay follows live (rewinding is seamless). Wheel zooms the timeline, Shift+wheel pans, drag the scrollbar, or press F / **Fit** to show everything.
-- Click a key to select it (the replay jumps there); drag it to retime (snaps to 10 ms, hold Shift for free). The inspector edits its time, easing, FOV, roll, speed value or time of day, and can set a camera key from the current view.
-- K adds a camera key at the playhead, Del removes the selected key, I/O set in/out points, M adds a marker, Space plays/pauses, J/L seek 5 s.
-- Visuals: hide the HUD, hide players, entities or nametags (these apply to exports too).
-- Replays always use first person. In **Cam: Player** mode you see through the recorded player's eyes including their held item/hand.
-- Dragging the bar's progress slider now rewinds/fast-forwards the replay while you drag.
-- The multiplayer connect screen shows a yellow stability/anticheat notice above Cancel.
+- Start by clicking the timeline ruler, holding RMB in the viewport to fly with WASD/Space/Shift, then releasing RMB and pressing K or **+ Key**. Move to a later time, create another pose and choose **Play camera path**. Export uses camera keys when present. Tab toggles mouse capture.
+- **Keys** edits camera position, easing, FOV and roll; **Scene** controls HUD, entities, players, nametags, fog, weather and daylight. Speed and daylight tracks appear automatically when used, or select **Tracks** to show all tracks.
+- Drag a key or clip to retime it; drag clip edges to trim it. Shift disables snapping. Wheel zooms the timeline, Shift+wheel pans, F/Fit shows the full timeline. Space plays/pauses, J/L seek five seconds, I/O define the export range, M adds a marker, Delete removes a selected key or clip.
+- **Media** imports images, video and audio through a file picker on supported platforms or by dropping a file. Select a clip to change its position, size, trim or volume, split/duplicate/remove it, or change its stacking order. Media is composited at export, not yet in the live preview. Keep the replay's adjacent `.media` folder with the project.
+- **Save** (Ctrl+S) persists the timeline, scene and export range. Undo/Redo (Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) cover timeline and scene edits, not recording metadata/markers. Export and Library save before leaving. The asterisk indicates unsaved work. Export defaults to In/Out when a range is set.
 
 ## Client-side actions (swings, mining, hotbar)
 

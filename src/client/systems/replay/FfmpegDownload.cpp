@@ -16,7 +16,7 @@ namespace perlin::replay::ffmpeg {
     namespace fs = std::filesystem;
 
     bool Downloader::Supported() {
-#if defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#if defined(_WIN32) && !defined(PERLIN_UWP) && (defined(_M_X64) || defined(__x86_64__))
         return true;
 #else
         return false;
@@ -66,7 +66,7 @@ namespace perlin::replay::ffmpeg {
             status = s;
         };
         bool ok = false;
-#if defined(_WIN32) && !defined(__EMSCRIPTEN__)
+#if defined(_WIN32) && !defined(PERLIN_UWP) && (defined(_M_X64) || defined(__x86_64__))
         do {
             std::error_code ec;
             const fs::path dir = fs::path(paths::DataDir()) / "ffmpeg";
@@ -87,7 +87,7 @@ namespace perlin::replay::ffmpeg {
                 setStatus("Downloading ffmpeg...");
                 bool first = true;
                 auto res = cli.Get(
-                    "/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+                    "/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip",
                     [&](const httplib::Response& r) {
                         if (r.status != 200)
                             return false;

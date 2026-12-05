@@ -245,6 +245,8 @@ namespace perlin::replay {
         root.Set("speed", vals(speed));
         root.Set("timeOfDay", vals(timeOfDay));
         root.Set("freezeTime", json::Value(freezeTimeOfDay));
+        root.Set("in", json::Value(inMs));
+        root.Set("out", json::Value(outMs));
         json::Value visual = json::Value::MakeObject();
         visual.Set("hideHud", json::Value(scene.hideHud));
         visual.Set("players", json::Value(scene.showPlayers));
@@ -313,6 +315,9 @@ namespace perlin::replay {
             const double n = num(o, key, fallback);
             return std::isfinite(n) ? std::clamp(n, lo, hi) : fallback;
         };
+        tl.inMs = bounded(root, "in", -1, -1, 4294967295.0);
+        tl.outMs = bounded(root, "out", -1, -1, 4294967295.0);
+        if (tl.inMs >= 0 && tl.outMs >= 0 && tl.inMs >= tl.outMs) tl.outMs = -1;
         const auto string = [](const json::Value& o, const char* key) {
             const auto* p = o.Find(key); return p ? p->StringOr("") : std::string();
         };

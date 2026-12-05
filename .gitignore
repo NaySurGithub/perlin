@@ -13,3 +13,5 @@ CMakeUserPresets.json
 .vcpkg-binary-*/
 .apt-cache/
 
+
+.ffmpeg-cache/

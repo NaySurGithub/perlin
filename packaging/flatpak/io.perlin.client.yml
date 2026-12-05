@@ -31,6 +31,8 @@ modules:
     config-opts:
       - -DCMAKE_BUILD_TYPE=Release
       - -DPERLIN_BUILD_TESTS=OFF
+      - -DPERLIN_REQUIRE_FFMPEG=ON
+      - -DPERLIN_FFMPEG_CACHE=/run/build/perlin/.ffmpeg-cache
 
       - -DOPENSSL_USE_STATIC_LIBS=OFF
     post-install:
@@ -47,6 +49,7 @@ modules:
           - .flatpak-builder
           - .flatpak-user
           - .cpm-cache
+          - .ffmpeg-cache
           - repo
           - pkg
           - dist

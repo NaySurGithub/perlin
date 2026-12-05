@@ -49,6 +49,10 @@ namespace perlin::replay {
         replayUi.showPlayers = timeline.scene.showPlayers;
         replayUi.showEntities = timeline.scene.showEntities;
         replayUi.showNametags = timeline.scene.showNametags;
+        const double duration = replayCtl.DurationMs();
+        replayUi.inMs = std::clamp(timeline.inMs, -1.0, duration);
+        replayUi.outMs = std::clamp(timeline.outMs, -1.0, duration);
+        if (replayUi.inMs >= 0 && replayUi.outMs >= 0 && replayUi.inMs >= replayUi.outMs) replayUi.outMs = -1;
     }
 
     void Studio::SaveTimeline() {
@@ -58,6 +62,8 @@ namespace perlin::replay {
         timeline.scene.showPlayers = replayUi.showPlayers;
         timeline.scene.showEntities = replayUi.showEntities;
         timeline.scene.showNametags = replayUi.showNametags;
+        timeline.inMs = replayUi.inMs;
+        timeline.outMs = replayUi.outMs;
         std::string error;
         const std::string json = timeline.Empty() ? std::string() : timeline.ToJson();
         if (!replayCtl.SaveArchiveFile("editor.json", json, error)) {
@@ -104,10 +110,14 @@ namespace perlin::replay {
         if (kind == MediaKind::Image || kind == MediaKind::Video) {
             clip.width = 0.3f; clip.height = 0.3f;
         }
+        Timeline before = EditorState();
         timeline.media.push_back(std::move(clip));
+        EditorRecord(std::move(before));
         editorUi.open = true;
         editorUi.cleanPreview = false;
         editorUi.inspectorTab = 2;
+        editorUi.layout.inspector = true;
+        editorUi.sel = {};
         editorUi.sideScroll = 0;
         editorUi.mediaSelection = static_cast<int>(timeline.media.size()) - 1;
         editorUi.signature.clear();
@@ -151,11 +161,13 @@ namespace perlin::replay {
             return false;
         }
         replay::ExportConfig cfg = req.cfg;
-        if (!req.screenshot && !exportUi.cat.available && cfg.container != "png" &&
-            cfg.container != "builtin" && replay::ffmpeg::FindContainer(cfg.container) &&
-            !replay::ffmpeg::FindContainer(cfg.container)->imageSequence) {
-            cfg.container = "builtin";
-            Log("export", "ffmpeg not found, using the built-in AVI encoder");
+        if (!exportUi.catQueried) {
+            exportUi.cat = ffmpeg::QueryPreferred();
+            exportUi.catQueried = true;
+        }
+        if (!req.screenshot && !exportUi.cat.available && cfg.container != "png" && cfg.container != "builtin") {
+            exportUi.status = "FFmpeg is unavailable. Choose PNG or explicitly select legacy AVI.";
+            return false;
         }
         const replay::ffmpeg::Container* cont = replay::ffmpeg::FindContainer(cfg.container);
         if (!cont) {
@@ -313,14 +325,15 @@ namespace perlin::replay {
                     fs2.media.push_back(std::move(input));
                 }
             }
-            fs2.automaticHardware = true;
+            fs2.automaticHardware = cfg.automaticHardware;
             const std::string hardware = ffmpeg::ProbeHardwareEncoder(fs2, catalog);
             if (!hardware.empty()) {
                 fs2.encoderOverride = hardware;
                 Log("export", "Using hardware encoder {}", hardware);
             }
             const bool builtin = cfg.container == "builtin";
-            const bool pngFallback = j.imageSeq && cfg.container == "png" && !catalog.available;
+            const bool pngFallback = j.imageSeq && cfg.container == "png" &&
+                (!catalog.available || !catalog.HasEncoder("png") || !catalog.HasMuxer("image2"));
             if (pngFallback) {
                 j.useFfmpeg = false;
             } else {
@@ -353,6 +366,7 @@ namespace perlin::replay {
         j.savedSpeed = replayCtl.Speed();
         j.savedTimeMs = replayCtl.TimeMs();
         j.savedMode = replayCtl.cameraMode;
+        if (!timeline.camera.empty()) replayCtl.cameraMode = replay::CameraMode::Keyframes;
         replayUi.hideHud = cfg.hideGui;
         replayUi.menuOpen = false;
         replayUi.scrubbing = false;
@@ -473,6 +487,7 @@ namespace perlin::replay {
         } else if (cancelled) {
             message = "Export cancelled (" + std::to_string(j.frame) + " frames kept)";
         } else {
+            exportUi.lastOutput = j.outPath;
             message = (j.screenshot ? "Saved screenshot: " : "Export finished: ") + j.outPath + " (" +
                       Num(secs, 1) + " s)";
         }
@@ -627,9 +642,14 @@ namespace perlin::replay {
                                levelRenderer->MeshesInFlight() == 0 && session->ChunkWorkIdle();
             j.quietIters = quiet ? j.quietIters + 1 : 0;
             const int need = j.frame == 0 ? 3 : 1;
-            if ((j.settleIters >= need && j.quietIters >= need) ||
-                realNow - j.phaseStart > std::chrono::seconds(30))
+            const bool atTarget = !replayCtl.SeekPending() && host.LoadingDone() && sessionReady &&
+                replayCtl.TimeMs() + 0.001 >= j.targetMs;
+            if (atTarget && j.settleIters >= need && j.quietIters >= need)
                 j.phase = ExportJob::Phase::Capture;
+            else if (realNow - j.phaseStart > std::chrono::seconds(120)) {
+                ExportFinish(false, "Timed out waiting for replay time or chunks; no duplicate frame was written");
+                return;
+            }
             break;
         }
         case ExportJob::Phase::Capture:
@@ -680,7 +700,8 @@ namespace perlin::replay {
                 std::this_thread::sleep_for(std::chrono::milliseconds(2));
                 break;
             }
-            j.targetMs += j.stepMs * timeline.SpeedAt(j.targetMs);
+            j.targetMs = timeline.speed.empty() ? j.startMs + static_cast<double>(j.frame) * j.stepMs
+                : j.targetMs + j.stepMs * timeline.SpeedAt(j.targetMs);
             j.phase = ExportJob::Phase::Advance;
             break;
         }
@@ -705,13 +726,14 @@ namespace perlin::replay {
         }
         if (j.phase == ExportJob::Phase::Advance) {
             j.advanceNow = true;
-            j.virtualUs += static_cast<long long>(1000000.0 / j.cfg.fps);
+            j.virtualUs = std::llround(static_cast<double>(j.frame) * 1000000.0 / j.cfg.fps);
             j.phase = ExportJob::Phase::Settle;
             j.settleIters = j.quietIters = 0;
             j.phaseStart = realNow;
         }
         frameStart = j.virtualBase + std::chrono::microseconds(j.virtualUs);
-        dt = j.advanceNow ? static_cast<float>(1.0 / j.cfg.fps) : 1e-5f;
+        dt = host.LoadingDone() && !replayCtl.SeekPending()
+            ? static_cast<float>(std::max(0.0, j.targetMs - replayCtl.TimeMs()) / 1000.0) : 0.0f;
     }
 
     void Studio::ExportPostRender() {
@@ -721,6 +743,7 @@ namespace perlin::replay {
         // The replay has already advanced and world/mesh updates have run for this
         // frame. Capture it immediately when the scene is ready, not a duplicate.
         if (j.phase == ExportJob::Phase::Settle && j.frame > 0 &&
+            replayCtl.TimeMs() + 0.001 >= j.targetMs &&
             !replayCtl.SeekPending() && host.LoadingDone() && sessionReady && levelRenderer &&
             levelRenderer->PendingMeshes() == 0 && levelRenderer->MeshesInFlight() == 0 &&
             session && session->ChunkWorkIdle())

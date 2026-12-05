@@ -112,6 +112,7 @@ namespace perlin {
         JavaFinal,
         HudDoll,
         Debug,
+        ReplayPreview,
         Count
     };
     const char* ViewName(View v);
@@ -178,6 +179,7 @@ namespace perlin {
 
         bool FrameSlotReady() override;
         void BeginFrame(const FrameParams& params) override;
+        void SetReplayEditorPreview(int x, int y, int w, int h) override { editorPreviewRect = {x, y, w, h}; }
         void EndFrame() override;
         double LastGpuMs() const override { return features.LastGpuMs(); }
         double TakeGeneratedGpuMs() override { return generatedFeatures.TakeGpuSample(); }
@@ -505,6 +507,12 @@ namespace perlin {
             uint32_t copyW = 0, copyH = 0;
         };
         std::vector<Stage> stages, overlayStageScratch;
+        std::array<int, 4> editorPreviewRect{};
+        conduit::texture_handle editorPreviewColor;
+        uint32_t editorPreviewW = 0, editorPreviewH = 0;
+        conduit::format editorPreviewFormat = conduit::format::unknown;
+        bool PrepareEditorPreview(conduit::texture_handle image);
+        void InsertEditorPreview(const Target& screen);
 
         struct CameraHistory {
             glm::dmat4 view{1.0}, proj{1.0}, prevView{1.0}, prevProj{1.0}, prev2View{1.0};

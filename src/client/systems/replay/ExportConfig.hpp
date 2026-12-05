@@ -25,7 +25,8 @@ namespace perlin::replay {
         int width = 1920, height = 1080;
         int aspectIdx = 0;
         double fps = 60.0;
-        int crf = 20;
+        int crf = 16;
+        bool automaticHardware = true;
         int bitrateKbps = 0;
         int ssaa = 1;
         bool hideGui = true;

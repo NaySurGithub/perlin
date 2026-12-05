@@ -11,11 +11,13 @@ namespace perlin::replay {
         double x = 0, y = 0, z = 0;
         float yaw = 0, pitch = 0, roll = 0, fov = 70;
         Interp interp = Interp::Smooth;
+        bool operator==(const CamKey&) const = default;
     };
     struct ValueKey {
         double tMs = 0;
         float value = 1;
         Interp interp = Interp::Linear;
+        bool operator==(const ValueKey&) const = default;
     };
     struct CamPose {
         double x = 0, y = 0, z = 0;
@@ -28,6 +30,7 @@ namespace perlin::replay {
         std::string file, label;
         double startMs = 0, endMs = 5000, offsetMs = 0;
         float x = 0.05f, y = 0.05f, width = 0.3f, height = 0.3f, volume = 1.0f;
+        bool operator==(const MediaClip&) const = default;
     };
     struct SceneSettings {
         bool hideHud = true, showPlayers = true, showEntities = true, showNametags = true;
@@ -44,9 +47,11 @@ namespace perlin::replay {
         bool freezeTimeOfDay = false;
         SceneSettings scene;
         std::vector<MediaClip> media;
+        double inMs = -1, outMs = -1;
+        bool operator==(const Timeline&) const = default;
 
         bool Empty() const { return camera.empty() && speed.empty() && timeOfDay.empty() && media.empty() &&
-                                    scene == SceneSettings{}; }
+                                    scene == SceneSettings{} && !freezeTimeOfDay && inMs < 0 && outMs < 0; }
         bool EvaluateCamera(double tMs, CamPose& out) const;
         float SpeedAt(double tMs, float fallback = 1.0f) const;
         bool TimeOfDayAt(double tMs, float& ticks) const;

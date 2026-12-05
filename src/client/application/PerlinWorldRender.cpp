@@ -17,7 +17,7 @@ namespace perlin {
             int fbW = 0, fbH = 0;
             renderer->FramebufferSize(fbW, fbH);
             frame::ProfileScope hudScope(frame::Profiler::Hud);
-            hud->Update(hudState, fbW, fbH, options.guiScale);
+            hud->Update(hudState, fbW, fbH, replayStudio.GuiScaleOption(fbW, fbH));
             if (pause.optionsUi.touchEditing) {
                 if (!pause.optionsUi.touchEditHidden) {
                     pause.optionsUi.touchEditHidden = true;

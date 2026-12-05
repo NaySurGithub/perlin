@@ -341,6 +341,13 @@ namespace perlin::ui::draw {
         void Misc(Ctx& c, Theme theme) {
             switch (theme) {
             case Theme::Replay:
+                if (c.Has("studio_text")) {
+                    c.s.nowrap = true;
+                    c.s.clip = true;
+                    c.s.family = "minecraft";
+                    c.Text(0xe3eaf3);
+                }
+                if (c.Has("accent")) c.Text(0x6fe0d6);
                 if (c.Has("gray"))
                     c.Text(0xaaaaaa);
                 if (c.Has("yellow"))

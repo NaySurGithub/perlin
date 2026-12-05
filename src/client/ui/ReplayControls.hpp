@@ -1,6 +1,7 @@
 #pragma once
 #include "client/ui/Scrollbar.hpp"
 #include "client/ui/Scene.hpp"
+#include "client/ui/ReplayEditorLayout.hpp"
 
 #include <algorithm>
 #include <string>
@@ -75,6 +76,7 @@ namespace perlin::ui {
         bool caret = false;
         float progress = -1;
         bool exportLayer = false;
+        bool studio = false;
     };
     struct PanelLayout {
         float x = 0, y = 0, w = 0, h = 0;
@@ -103,22 +105,16 @@ namespace perlin::ui {
         std::vector<double> markerMs;
         struct Clip { int kind; double start, end; std::string label; };
         std::vector<Clip> clips;
-        int inspectorTab = 0, mediaSelection = -1;
+        int inspectorTab = 3, mediaSelection = -1;
+        bool dirty = false, canUndo = false, canRedo = false;
+        bool hasRange = false, showAdvanced = false, fitPreview = true, inspector = true;
         int selTrack = -1, selIndex = -1;
         std::vector<EditorRow> rows;
         int sideScroll = 0;
         int dragKind = 0;
     };
-    struct EditorLayout {
-        float guiW = 0, guiH = 0;
-        float menuH = 16, dockY = 0, dockH = 126;
-        float sideX = 0, sideW = 0, sideTop = 0, sideBottom = 0, rowH = 16;
-        float labelW = 64, tlX0 = 0, tlX1 = 0;
-        float transportY = 0, rulerY = 0, rulerH = 14, tracksY = 0, trackH = 18, scrollY = 0, scrollH = 6;
-        int sideVisibleRows = 1;
-    };
     inline Scrollbar EditorSideScrollbar(const EditorLayout& l, int total, int scroll) {
-        return MakeScrollbar(l.guiW - 6, l.sideTop + 32, l.sideVisibleRows * l.rowH, total * l.rowH,
+        return MakeScrollbar(l.guiW - 7, l.rowsTop, l.sideVisibleRows * l.rowH, total * l.rowH,
                              static_cast<float>(scroll), static_cast<float>(std::max(0, total - l.sideVisibleRows)), 8);
     }
     struct EditorHit {
@@ -129,8 +125,10 @@ namespace perlin::ui {
         SceneDoc doc;
         std::vector<EditorHit> hits;
     };
-    EditorLayout ComputeEditorLayout(int guiW, int guiH);
-    EditorBuilt BuildEditor(const EditorModel& m, int guiW, int guiH);
+    EditorBuilt BuildEditor(const EditorModel& m, const EditorLayout& l);
+    inline EditorBuilt BuildEditor(const EditorModel& m, int guiW, int guiH) {
+        return BuildEditor(m, ComputeEditorLayout(guiW, guiH, {}, kAllEditorTracks));
+    }
     std::string FormatReplayTimeMs(double ms);
     inline double EditorTimeAtX(const EditorLayout& l, const EditorModel& m, float x) {
         return m.viewStartMs +

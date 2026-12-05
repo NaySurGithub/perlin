@@ -373,8 +373,16 @@ namespace perlin::worldview {
                                                               : 0;
             params.upscaleSharpness = static_cast<float>(options.upscaleSharpness) / 100.0f;
         }
-        params.frameGen = fgActive;
-        params.frameGenRequested = options.frameGen != "off";
+        if (replayStudio.Exporting()) {
+            // Export resolution is independent of the live window and its performance settings.
+            params.renderScale = 1.0f;
+            params.upscaler = 0;
+            params.frameGen = 1;
+            params.frameGenRequested = false;
+        } else {
+            params.frameGen = fgActive;
+            params.frameGenRequested = options.frameGen != "off";
+        }
         {
             const glm::mat4 handProjection = HandRenderer::Projection(70.0f, camera.aspect, camera.farPlane);
             std::copy_n(glm::value_ptr(handProjection), 16, params.handProjection);
@@ -475,7 +483,7 @@ namespace perlin::worldview {
         {
             int cw = 0, ch = 0;
             renderer->FramebufferSize(cw, ch);
-            params.guiScale = ui::JavaGuiScale(cw, ch, options.guiScale);
+            params.guiScale = ui::JavaGuiScale(cw, ch, replayStudio.GuiScaleOption(cw, ch));
         }
         params.screenTint[0] = 1.0f;
         params.screenTint[1] = 0.0f;

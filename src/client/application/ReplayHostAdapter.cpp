@@ -18,6 +18,10 @@ namespace perlin {
         deps.platform->OpenUrl(url);
     }
 
+    bool ReplayHostAdapter::PickMediaFile() {
+        return deps.platform && deps.platform->PickFile("replay_media");
+    }
+
     bool ReplayHostAdapter::Running() const {
         return deps.platform->isRunning;
     }

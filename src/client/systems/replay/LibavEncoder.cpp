@@ -6,6 +6,9 @@
 #ifdef PERLIN_HAVE_LIBAV
 extern "C" {
 #include <libavcodec/avcodec.h>
+#if defined(__ANDROID__)
+#include <libavcodec/jni.h>
+#endif
 #include <libavformat/avformat.h>
 #include <libavutil/avutil.h>
 #include <libavutil/imgutils.h>
@@ -15,6 +18,10 @@ extern "C" {
 #include <libavutil/rational.h>
 #include <libswscale/swscale.h>
 }
+#endif
+#if defined(PERLIN_HAVE_LIBAV) && defined(__ANDROID__)
+#include <jni.h>
+#include <SDL3/SDL_system.h>
 #endif
 
 namespace perlin::replay::ffmpeg {
@@ -144,6 +151,13 @@ namespace perlin::replay::ffmpeg {
         EncodePlan plan;
         if (!PlanEncode(s, cat, plan, error))
             return false;
+#ifdef __ANDROID__
+        if (plan.encoder.contains("mediacodec")) {
+            auto* env = static_cast<JNIEnv*>(SDL_GetAndroidJNIEnv());
+            JavaVM* vm = nullptr;
+            if (env && env->GetJavaVM(&vm) == JNI_OK && vm) av_jni_set_java_vm(vm, nullptr);
+        }
+#endif
         const AVCodec* codec = avcodec_find_encoder_by_name(plan.encoder.c_str());
         if (!codec) {
             error = "this build has no encoder \"" + plan.encoder + "\"";
@@ -179,7 +193,7 @@ namespace perlin::replay::ffmpeg {
         m.ctx->framerate = framerate;
         m.ctx->sample_aspect_ratio = AVRational{1, 1};
         m.ctx->thread_count = 0;
-        m.ctx->gop_size = std::max(1, static_cast<int>(s.fps * 5.0));
+        m.ctx->gop_size = std::max(1, static_cast<int>(s.fps * 2.0));
         if (plan.qscale >= 0) {
             m.ctx->flags |= AV_CODEC_FLAG_QSCALE;
             m.ctx->global_quality = FF_QP2LAMBDA * plan.qscale;
@@ -196,10 +210,10 @@ namespace perlin::replay::ffmpeg {
                          !(desc->flags & AV_PIX_FMT_FLAG_PAL);
         const bool fullRange = plan.pixFmt.starts_with("yuvj");
         if (plan.tagColors) {
-            av_dict_set(&opts, "colorspace", "bt709", 0);
-            av_dict_set(&opts, "color_primaries", "bt709", 0);
-            av_dict_set(&opts, "color_trc", "bt709", 0);
-            av_dict_set(&opts, "color_range", "tv", 0);
+            m.ctx->colorspace = AVCOL_SPC_BT709;
+            m.ctx->color_primaries = AVCOL_PRI_BT709;
+            m.ctx->color_trc = AVCOL_TRC_BT709;
+            m.ctx->color_range = AVCOL_RANGE_MPEG;
         }
         r = avcodec_open2(m.ctx, codec, &opts);
         av_dict_free(&opts);
@@ -266,7 +280,18 @@ namespace perlin::replay::ffmpeg {
             return false;
         const uint8_t* src[1] = {bgra};
         const int stride[1] = {m.inW * 4};
-        sws_scale(m.sws, src, stride, 0, m.inH, m.frame->data, m.frame->linesize);
+        if (m.inW == m.ctx->width && m.inH == m.ctx->height &&
+            (m.ctx->pix_fmt == AV_PIX_FMT_BGRA || m.ctx->pix_fmt == AV_PIX_FMT_BGR0)) {
+            for (int y = 0; y < m.inH; ++y)
+                std::memcpy(m.frame->data[0] + size_t(y) * m.frame->linesize[0], bgra + size_t(y) * stride[0], size_t(stride[0]));
+        } else if (sws_scale(m.sws, src, stride, 0, m.inH, m.frame->data, m.frame->linesize) != m.ctx->height) {
+            return false;
+        }
+        m.frame->colorspace = m.ctx->colorspace;
+        m.frame->color_primaries = m.ctx->color_primaries;
+        m.frame->color_trc = m.ctx->color_trc;
+        m.frame->color_range = m.ctx->color_range;
+        m.frame->quality = m.ctx->global_quality;
         m.frame->pts = m.pts++;
         int r = avcodec_send_frame(m.ctx, m.frame);
         if (r < 0)

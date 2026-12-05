@@ -24,7 +24,7 @@ int main() {
             m.rows.push_back(r);
         }
         const EditorBuilt b = BuildEditor(m, gw, gh);
-        const EditorLayout l = ComputeEditorLayout(gw, gh);
+        const EditorLayout l = ComputeEditorLayout(gw, gh, {}, kAllEditorTracks);
         assert(!b.doc.scene.nodes.empty());
         bool play = false, key = false, ruler = false;
         for (const EditorHit& h : b.hits) {
@@ -37,7 +37,7 @@ int main() {
             assert(h.x + h.w <= l.guiW + 1);
         }
         assert(play && key && ruler);
-        assert(l.sideVisibleRows >= 1 && l.tlX1 > l.tlX0 + 50);
+        assert((l.sideW == 0 || l.sideVisibleRows >= 1) && l.tlX1 > l.tlX0 + 50);
         const double t = EditorTimeAtX(l, m, EditorXAtTime(l, m, 12345));
         assert(t > 12344 && t < 12346);
     }

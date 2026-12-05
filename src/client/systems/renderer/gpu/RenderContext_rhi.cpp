@@ -1422,6 +1422,7 @@ namespace perlin {
     }
 
     void RenderContext_rhi::BeginFrame(const FrameParams& paramsIn) {
+        editorPreviewRect = {};
         if (!initialized)
             return;
         lateSkyFrame = false;
@@ -1632,7 +1633,7 @@ namespace perlin {
     }
 
     const char* ViewName(View v) {
-        static constexpr const char* kViewNames[] = {"shadow", "shadow_glass", "shadow_entity", "world", "world_late", "entities", "late", "hand", "gui", "doll", "top", "export_ui", "blur", "post_out", "bloom0", "bloom1", "bloom2", "bloom3", "bloom4", "bloom5", "bloom6", "upscale", "sharpen", "java_deferred", "java_composite", "java_composite1", "java_composite3", "java_composite4", "java_composite5", "java_composite6", "java_composite7", "java_final", "hud_doll", "debug"};
+        static constexpr const char* kViewNames[] = {"shadow", "shadow_glass", "shadow_entity", "world", "world_late", "entities", "late", "hand", "gui", "doll", "top", "export_ui", "blur", "post_out", "bloom0", "bloom1", "bloom2", "bloom3", "bloom4", "bloom5", "bloom6", "upscale", "sharpen", "java_deferred", "java_composite", "java_composite1", "java_composite3", "java_composite4", "java_composite5", "java_composite6", "java_composite7", "java_final", "hud_doll", "debug", "replay_preview"};
         static_assert(std::size(kViewNames) == static_cast<size_t>(View::Count));
         return kViewNames[static_cast<size_t>(v)];
     }
@@ -1718,6 +1719,7 @@ namespace perlin {
         // time spent on independent compute/copy queues.
         const bool asyncCull = !diagnostics::Profile().views &&
             (gpuCullFrame ? terrain.TryRecordEarlyAsync() : fixedCullFrame && fixedCull.TryRecordAsync());
+        const bool editorFit = PrepareEditorPreview(image.texture);
         conduit::fence_op copyReady{};
         gpu.FlushAtFrameStart(*list, &copyReady);
         RecordSkins(*list);
@@ -1792,7 +1794,8 @@ namespace perlin {
                 if (!stage.useScreenDepth)
                     stage.target.depth = {};
             }
-        bool generate = FrameGenWanted(image.texture) &&
+        if (editorFit) InsertEditorPreview(screen);
+        bool generate = !editorFit && FrameGenWanted(image.texture) &&
                         EnsureFrameGenTargets(screen.w, screen.h, screen.colorFormat);
         if (PackRunning() && !jpackGathered) generate = false;
         if (PackRunning() && jpackGathered) {

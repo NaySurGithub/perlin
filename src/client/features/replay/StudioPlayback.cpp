@@ -135,6 +135,7 @@ namespace perlin::replay {
         kfUi = KeyframeUi{};
         editorUi = EditorUi{};
         LoadTimeline();
+        editorUi.inspectorTab = timeline.camera.empty() && timeline.media.empty() ? 3 : 0;
         editorUi.open = true;
         editorUi.openedAt = Clock::now();
         replayUi.menuOpen = false;
@@ -175,10 +176,12 @@ namespace perlin::replay {
         const bool inView = !editorUi.open || input.Captured() ||
                             (mxPx >= replayUi.editorViewX0 && mxPx < replayUi.editorViewX1 &&
                              myPx >= replayUi.editorViewY0 && myPx < replayUi.editorViewY1);
-        const bool wantGrab = !panel && !host.PauseOpen() && !exportJob.active &&
+        const bool wantGrab = !panel && !host.PauseOpen() && !exportJob.active && editorUi.drag == 0 &&
                               (replayUi.grab || (input.IsMouseDown(Mouse::Right) && inView));
-        if (wantGrab != input.Captured())
+        if (wantGrab != input.Captured()) {
+            if (wantGrab && editorUi.open) replayCtl.cameraMode = replay::CameraMode::Free;
             host.SetCursorCaptured(wantGrab);
+        }
         if (panel || host.PauseOpen() || exportJob.active)
             replayUi.grab = false;
     }
@@ -211,7 +214,7 @@ namespace perlin::replay {
         BedrockSession* s = session.get();
         double dtMs = host.LoadingDone() ? static_cast<double>(dt) * 1000.0 : 0.0;
         if (exportJob.active)
-            dtMs = host.LoadingDone() && exportJob.advanceNow
+            dtMs = host.LoadingDone() && !replayCtl.SeekPending()
                        ? std::max(0.0, exportJob.targetMs - replayCtl.TimeMs())
                        : 0.0;
         else if (!timeline.speed.empty())
@@ -274,7 +277,8 @@ namespace perlin::replay {
         const bool flyEnabled =
             replayCtl.cameraMode == replay::CameraMode::Free ||
             (replayCtl.cameraMode == replay::CameraMode::Keyframes && timeline.camera.empty());
-        if (flyEnabled && replayUi.camInit && !host.PauseOpen() && !exportJob.active) {
+        const bool cameraInput = !editorUi.open || input.Captured();
+        if (flyEnabled && cameraInput && replayUi.camInit && !host.PauseOpen() && !exportJob.active) {
             const float wheel = inputManager.Scroll();
             if (wheel != 0.0f && !inputManager.IsDown(Action::Zoom) &&
                 !(editorUi.open && replayUi.editorOverUi))

@@ -54,6 +54,8 @@ namespace perlin::ios {
         NSArray<UTType*>* TypesFor(const std::string& kind) {
             if (kind == "skin" || kind == "cape")
                 return @[ UTTypePNG ];
+            if (kind == "replay_media")
+                return @[ UTTypeImage, UTTypeMovie, UTTypeAudio ];
 
             return @[ UTTypeData, UTTypeZIP ];
         }

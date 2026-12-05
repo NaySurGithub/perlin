@@ -44,6 +44,8 @@ namespace perlin::replay::ffmpeg {
 
     std::string FindExecutable();
     Catalog Query(const std::string& path);
+    Catalog QueryPreferred();
+    bool CodecAvailable(const Codec& codec, const Catalog& cat);
 
     struct MediaInput {
         enum class Kind { Image, Video, Audio } kind = Kind::Image;
@@ -62,7 +64,7 @@ namespace perlin::replay::ffmpeg {
         int width = 1920, height = 1080;
         int inputWidth = 0, inputHeight = 0;
         double fps = 60.0;
-        int crf = 20;
+        int crf = 16;
         int bitrateKbps = 0;
         std::string preset;
         std::string pixelFormat;

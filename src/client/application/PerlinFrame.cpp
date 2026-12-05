@@ -39,7 +39,7 @@ namespace perlin {
         return !pause.IsOpen() && !inventory.IsOpen() && !death.IsOpen() && !disconnect.IsOpen() &&
                !form.IsOpen() && !screens.IsOpen(screen::Id::Loading) && !screens.IsOpen(screen::Id::Bed) &&
                !screens.IsOpen(screen::Id::Title) && !screens.IsOpen(screen::Id::Credits) &&
-               !screens.IsOpen(screen::Id::Asset) && !chat.IsOpen() && !replayStudio.MenuOpen() &&
+               !screens.IsOpen(screen::Id::Asset) && !chat.IsOpen() && !replayStudio.MenuOpen() && !replayStudio.EditorVisible() &&
                !replayStudio.Exporting() && platform->WindowFocused() && !platform->WindowMinimized();
     }
 

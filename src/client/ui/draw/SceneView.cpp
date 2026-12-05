@@ -628,6 +628,23 @@ namespace perlin::ui::draw {
                 label.align = 1;
                 label.nowrap = true;
                 label.color = off ? Rgb(0xa0a0a0) : Rgb(0xffffff);
+                if (HasClass(n, "studio_button")) {
+                    const bool primary = HasClass(n, "studio_primary");
+                    const uint32_t face = off ? 0x1c2530 : primary ? (hot ? 0x25998c : 0x167b70)
+                        : on ? (hot ? 0x395d69 : 0x294653) : hot ? 0x35485b : 0x263444;
+                    canvas.Solid(x, y, w, h, Rgb(off ? 0x2b3744 : on || primary ? 0x3c9b91 : 0x3a495b));
+                    canvas.Solid(x + 1, y + 1, w - 2, h - 2, Rgb(face));
+                    label.family = "minecraft";
+                    label.color = off ? Rgb(0x728092) : Rgb(0xeaf1f8);
+                    Ctx lc = c;
+                    lc.ay = y + (h - 9) * .5f;
+                    if (w > 4 && h > 4) {
+                        PushPaintClip(x + 2, y + 2, x + w - 2, y + h - 2);
+                        PaintText(lc, label, 2, 0, w - 4, n.runs);
+                        PopPaintClip();
+                    }
+                    return;
+                }
                 const bool useSprites = scene.sprites || tex.Get("mcres:ui_menu_btn.png").handle != 0;
                 if (useSprites) {
                     ImageSpec spec;

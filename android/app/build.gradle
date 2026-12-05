@@ -41,6 +41,7 @@ android {
                 arguments '-DANDROID_PLATFORM=android-26',
                         '-DANDROID_STL=c++_static',
                         "-DPERLIN_ANDROID_OPENSSL_BASE=${opensslBase}",
+                        "-DPERLIN_REQUIRE_FFMPEG=${System.getenv('GITHUB_ACTIONS') == 'true' ? 'ON' : 'OFF'}",
                         "-DCPM_SDL3_SOURCE=${sdlDir}",
                         "-DPERLIN_BUILD_COMMIT=${buildCommit}",
                         "-DPERLIN_UPDATE_REPO=${updateRepo}"

@@ -91,6 +91,11 @@ Check 'SDL UWP input preflight (push the corrected SDL fork before building)'
 & (Join-Path $vcpkg 'vcpkg.exe') install openssl:x64-perlin-uwp "--overlay-triplets=$triplet" "--x-install-root=$deps" --classic
 Check 'UWP OpenSSL installation'
 $openssl = Join-Path $deps 'x64-perlin-uwp'
+$ffmpegInstall = Join-Path $root '.ffmpeg-cache/uwp'
+& (Join-Path $root 'tools/ci/install_ffmpeg_windows.ps1') -Triplet x64-perlin-uwp -InstallRoot $ffmpegInstall -VcpkgRoot $vcpkg
+Check 'UWP FFmpeg installation'
+$ffmpeg = Join-Path $ffmpegInstall 'x64-perlin-uwp'
+
 # Use Conduit as a normal, unmodified dependency. A local source archive or
 # checkout can be selected explicitly; otherwise fetch the requested revision.
 if ($ConduitDir) {
@@ -135,7 +140,7 @@ $batch = Join-Path $BuildDir 'build-game.cmd'
 @echo off
 call "$vcvars" x64 store $SdkVersion
 if errorlevel 1 exit /b 1
-cmake -S "$root" -B "$bin" -G Ninja -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=$SdkVersion -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release -DPERLIN_USE_CLANG_CL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPERLIN_BUILD_TESTS=OFF -DPERLIN_CONDUIT_DIR="$checkout" -DPERLIN_API_SOURCE_DIR="$apiSource" -DOPENSSL_ROOT_DIR="$openssl" -DPERLIN_BUILD_COMMIT="$commit" -DPERLIN_COMPILER_CACHE=OFF -DPERLIN_UWP_SDL_REPOSITORY="$SdlRepo" -DPERLIN_UWP_SDL_REF="$SdlRef" -DPERLIN_UWP_SDL_SOURCE_DIR="$sdlCheckout" -DPERLIN_UWP_SDL_APPLY_PATCHES=OFF $launcherArgs
+cmake -S "$root" -B "$bin" -G Ninja -DCMAKE_SYSTEM_NAME=WindowsStore -DCMAKE_SYSTEM_VERSION=$SdkVersion -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DCMAKE_BUILD_TYPE=Release -DPERLIN_USE_CLANG_CL=OFF -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl -DPERLIN_BUILD_TESTS=OFF -DPERLIN_CONDUIT_DIR="$checkout" -DPERLIN_API_SOURCE_DIR="$apiSource" -DOPENSSL_ROOT_DIR="$openssl" -DFFMPEG_ROOT="$ffmpeg" -DPERLIN_REQUIRE_FFMPEG=ON -DPERLIN_BUILD_COMMIT="$commit" -DPERLIN_COMPILER_CACHE=OFF -DPERLIN_UWP_SDL_REPOSITORY="$SdlRepo" -DPERLIN_UWP_SDL_REF="$SdlRef" -DPERLIN_UWP_SDL_SOURCE_DIR="$sdlCheckout" -DPERLIN_UWP_SDL_APPLY_PATCHES=OFF $launcherArgs
 if errorlevel 1 exit /b 1
 echo Checking shared plugin host adapter with the Xbox compiler...
 cmake --build "$bin" --target perlin_uwp_api_check

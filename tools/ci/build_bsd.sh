@@ -44,6 +44,7 @@ root=$(pwd -P)
 unset LD_LIBRARY_PATH LD_PRELOAD LD_BIND_NOW LD_DEBUG
 printf 'Runtime search path: %s\n' "$rpath"
 export CPM_SOURCE_CACHE="$root/.cpm-cache"
+export PERLIN_FFMPEG_CACHE="$root/.ffmpeg-cache"
 export CCACHE_DIR="$root/.ccache-bsd"
 export CCACHE_BASEDIR="$root"
 ccache --max-size=600M
@@ -105,7 +106,7 @@ fi
     -DOPENSSL_ROOT_DIR="$ssl" -DOPENSSL_USE_STATIC_LIBS=ON \
     -DOPENSSL_INCLUDE_DIR="$ssl/include" -DOPENSSL_SSL_LIBRARY="$ssl/lib/libssl.a" \
     -DOPENSSL_CRYPTO_LIBRARY="$ssl/lib/libcrypto.a" \
-    -DCONDUIT_VULKAN=ON -DCONDUIT_GLES=ON -DPERLIN_SHADER_PACK_PREBUILT="$pack" \
+    -DPERLIN_REQUIRE_FFMPEG=ON -DCONDUIT_VULKAN=ON -DCONDUIT_GLES=ON -DPERLIN_SHADER_PACK_PREBUILT="$pack" \
     ${PERLIN_UPDATE_FLAGS:-}
 # An enabled CMake option is not proof that SDL detected the X11 dependencies.
 "$python" - <<'PY_CHECK_SDL'

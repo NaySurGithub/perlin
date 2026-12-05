@@ -144,9 +144,9 @@ namespace perlin::replay {
         }
         if (!exportUi.catQueried) {
             exportUi.catQueried = true;
-            exportUi.cat = ffmpeg::LibavCompiledIn() ? ffmpeg::QueryLibav() : ffmpeg::Query(ffmpeg::FindExecutable());
+            exportUi.cat = ffmpeg::QueryPreferred();
         }
-        // The interactive UI may fall back to AVI; automation must not silently change output format.
+        // Do not silently substitute the legacy AVI format.
         const auto* container = ffmpeg::FindContainer(cfg.container);
         if (!screenshot && !exportUi.cat.available && cfg.container != "builtin" && cfg.container != "png") {
             error = "Requested format requires FFmpeg; choose builtin AVI or PNG sequence"; return false;

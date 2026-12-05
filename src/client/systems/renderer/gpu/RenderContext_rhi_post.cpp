@@ -246,6 +246,8 @@ namespace perlin {
     }
 
     void RenderContext_rhi::DestroyPostTargets() {
+        ReleasePostTexture(editorPreviewColor);
+        editorPreviewW = editorPreviewH = 0;
         for (conduit::texture_handle* t :
              {&post.worldColor, &post.worldDepth, &post.hist[0],    &post.hist[1], &post.bloom[0],
               &post.bloom[1],   &post.bloom[2],   &post.bloom[3],   &post.up[0],   &post.up[1],
@@ -815,6 +817,59 @@ namespace perlin {
         } else {
             pass(View::Up0, post.packLow, mode, post.packLowW, post.packLowH, gpu.TargetFormat());
         }
+    }
+
+    bool RenderContext_rhi::PrepareEditorPreview(conduit::texture_handle image) {
+        if (offscreen || editorPreviewRect[2] <= 1 || editorPreviewRect[3] <= 1) {
+            ReleasePostTexture(editorPreviewColor);
+            return false;
+        }
+        const auto* desc = gpu.Dev().get_desc(image);
+        const uint32_t W = gpu.TargetWidth(), H = gpu.TargetHeight();
+        const auto format = gpu.TargetFormat();
+        if (!desc || ProgramIndex(Program::Upscale) < 0 || !W || !H ||
+            (!conduit::has(desc->usage, conduit::texture_usage::copy_src) && gpu.Api() != conduit::api::d3d12) ||
+            !conduit::has(gpu.Caps().format_support(format), conduit::format_use::sampled))
+            return false;
+        const int x = std::clamp(editorPreviewRect[0], 0, static_cast<int>(W) - 1);
+        const int y = std::clamp(editorPreviewRect[1], 0, static_cast<int>(H) - 1);
+        const uint32_t w = std::clamp(editorPreviewRect[2], 1, static_cast<int>(W) - x);
+        const uint32_t h = std::clamp(editorPreviewRect[3], 1, static_cast<int>(H) - y);
+        if (!editorPreviewColor || editorPreviewW != W || editorPreviewH != H || editorPreviewFormat != format) {
+            ReleasePostTexture(editorPreviewColor);
+            editorPreviewColor = MakeTarget(gpu, W, H, format,
+                conduit::texture_usage::sampled | conduit::texture_usage::copy_dst, "replay editor preview");
+            editorPreviewW = W; editorPreviewH = H; editorPreviewFormat = format;
+        }
+        if (!editorPreviewColor) return false;
+        ResetBindings();
+        uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
+        uni.Vec4("u_up", 0.0f, 0.0f, 0.0f, 0.0f);
+        uni.Vec4("u_upSize", static_cast<float>(W), static_cast<float>(H), static_cast<float>(w), static_cast<float>(h));
+        BindTexture("s_cur", editorPreviewColor, gpu::SamplerKind::LinearClamp);
+        FullscreenPass(View::ReplayPreview, Program::Upscale, format, w, h, false);
+        auto& view = views[static_cast<size_t>(View::ReplayPreview)];
+        view.x = static_cast<uint32_t>(x); view.y = static_cast<uint32_t>(y);
+        return !view.draws.empty();
+    }
+
+    void RenderContext_rhi::InsertEditorPreview(const Target& screen) {
+        const auto it = std::find_if(stages.begin(), stages.end(), [](const Stage& s) {
+            return s.kind == Stage::Kind::Pass && std::find(s.views.begin(), s.views.end(), View::Top) != s.views.end();
+        });
+        if (it == stages.end()) return;
+        const auto index = it - stages.begin();
+        Stage copy;
+        copy.kind = Stage::Kind::Copy;
+        copy.copySrc = screen.color; copy.copyDst = editorPreviewColor;
+        copy.copyW = screen.w; copy.copyH = screen.h;
+        Stage preview;
+        preview.toScreen = true; preview.target = screen; preview.target.depth = {};
+        preview.clearColor = true;
+        preview.clear[0] = .06f; preview.clear[1] = .08f; preview.clear[2] = .11f;
+        preview.views = {View::ReplayPreview};
+        stages.insert(stages.begin() + index, std::move(copy));
+        stages.insert(stages.begin() + index + 1, std::move(preview));
     }
 
     void RenderContext_rhi::FullscreenPass(View view, Program program, conduit::format colorFormat, uint32_t w,

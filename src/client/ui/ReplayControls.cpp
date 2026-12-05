@@ -7,7 +7,6 @@
 
 #include "client/ui/SceneKit.hpp"
 #include "client/ui/TextEdit.hpp"
-#include "util/TextMetrics.hpp"
 
 namespace perlin::ui {
     namespace {
@@ -46,18 +45,6 @@ namespace perlin::ui {
             doc.scene.theme = Theme::Replay;
             return doc;
         }
-    }
-
-    std::string FormatReplayTime(double ms) {
-        if (ms < 0)
-            ms = 0;
-        const long long total = static_cast<long long>(ms / 1000.0);
-        char buf[48];
-        if (total >= 3600)
-            std::snprintf(buf, sizeof buf, "%lld:%02lld:%02lld", total / 3600, (total / 60) % 60, total % 60);
-        else
-            std::snprintf(buf, sizeof buf, "%lld:%02lld", total / 60, total % 60);
-        return buf;
     }
 
     ReplayBarLayout ComputeReplayBarLayout(int guiW, int guiH) {
@@ -162,11 +149,11 @@ namespace perlin::ui {
 
     PanelLayout ComputePanelLayout(const PanelModel& m, int guiW, int guiH) {
         PanelLayout l;
-        l.w = static_cast<float>(std::min(guiW - 12, 340));
+        l.w = static_cast<float>(std::max(1, std::min(guiW - 12, m.studio ? 590 : 340)));
         l.x = (static_cast<float>(guiW) - l.w) / 2;
         l.y = 4;
         l.h = static_cast<float>(guiH) - 8;
-        l.rowsTop = l.y + 14 + (m.tabs.empty() ? 0 : 24);
+        l.rowsTop = l.y + (m.studio ? 30 : 14) + (m.tabs.empty() ? 0 : 24);
         const float footer = l.y + l.h - 24 - (m.progress >= 0 ? 12 : 0);
         l.visibleRows = std::max(1, static_cast<int>((footer - 4 - l.rowsTop) / l.rowH));
         return l;
@@ -182,17 +169,18 @@ namespace perlin::ui {
             marker.layer = "export";
             doc.scene.nodes.push_back(std::move(marker));
         }
-        Rect(d, l.x, l.y, l.w, l.h, "#000000d0", 1);
+        Rect(d, l.x, l.y, l.w, l.h, m.studio ? "#151d28" : "#000000d0", 1);
+        if (m.studio) Rect(d, l.x, l.y, l.w, 30, "#202c3a", 2);
         Rect(d, l.x, l.y, l.w, 1, "#ffffff66", 2);
         Rect(d, l.x, l.y + l.h - 1, l.w, 1, "#ffffff66", 2);
-        Text(d, l.x + 6, l.y + 4, l.w - 12, m.title, "yellow");
+        Text(d, l.x + 6, l.y + 4, l.w - 12, m.title, m.studio ? "accent" : "yellow");
         if (!m.status.empty())
-            Text(d, l.x + 6, l.y + 4, l.w - 12, m.status, "green", "right");
+            Text(d, l.x + 6, l.y + (m.studio ? 17 : 4), l.w - 12, m.status, m.studio ? "gray" : "green", m.studio ? "left" : "right");
         if (!m.tabs.empty()) {
             const float tw = (l.w - 8) / static_cast<float>(m.tabs.size());
             for (size_t i = 0; i < m.tabs.size(); i++)
                 Button(d, std::string(kPanelTabPrefix) + N(static_cast<int>(i)),
-                            l.x + 4 + tw * static_cast<float>(i), l.y + 16, tw - 2, m.tabs[i],
+                            l.x + 4 + tw * static_cast<float>(i), l.y + (m.studio ? 32 : 16), tw - 2, m.tabs[i],
                             static_cast<int>(i) == m.tab);
         }
         const float labelW = l.w * 0.38f;
@@ -270,285 +258,17 @@ namespace perlin::ui {
             marker.layer = "gui";
             doc.scene.nodes.push_back(std::move(marker));
         }
+        if (m.studio) {
+            for (auto& node : doc.scene.nodes) {
+                if (node.cls.find("btn") != std::string::npos) {
+                    node.cls += " studio_button";
+                    if (node.id == "ex_export") node.cls += " studio_primary";
+                } else if (node.cls.find("txt") != std::string::npos) {
+                    node.cls += " studio_text";
+                }
+            }
+        }
         return doc;
     }
 
-    std::string FormatReplayTimeMs(double ms) {
-        if (ms < 0)
-            ms = 0;
-        const long long total = static_cast<long long>(ms);
-        char buf[48];
-        std::snprintf(buf, sizeof buf, "%lld:%02lld.%03lld", total / 60000, (total / 1000) % 60,
-                      total % 1000);
-        return buf;
-    }
-
-    EditorLayout ComputeEditorLayout(int guiW, int guiH) {
-        EditorLayout l;
-        l.guiW = static_cast<float>(guiW);
-        l.guiH = static_cast<float>(guiH);
-        l.dockH = std::min(181.0f, std::max(126.0f, l.guiH * 0.48f));
-        l.dockY = std::max(l.menuH + 40.0f, l.guiH - l.dockH);
-        l.dockH = l.guiH - l.dockY;
-        l.sideW = std::clamp(l.guiW * 0.27f, 120.0f, 156.0f);
-        l.sideX = l.guiW - l.sideW;
-        l.sideTop = l.menuH;
-        l.sideBottom = l.dockY;
-        l.tlX0 = l.labelW;
-        l.tlX1 = l.guiW - 6;
-        l.transportY = l.dockY + 3;
-        l.rulerY = l.dockY + 27;
-        l.tracksY = l.rulerY + l.rulerH + 1;
-        l.trackH = std::clamp((l.dockH - 55.0f) / 7.0f, 10.0f, 18.0f);
-        l.scrollY = l.tracksY + 7 * l.trackH + 3;
-        l.sideVisibleRows = std::max(1, static_cast<int>((l.sideBottom - l.sideTop - 40) / l.rowH));
-        return l;
-    }
-
-    EditorBuilt BuildEditor(const EditorModel& m, int guiW, int guiH) {
-        EditorBuilt out;
-        out.doc = ReplayDoc(guiW, guiH);
-        SceneBuilder d(out.doc.scene.nodes);
-        const EditorLayout l = ComputeEditorLayout(guiW, guiH);
-        const auto hit = [&](const std::string& id, float x, float y, float w, float h) {
-            out.hits.push_back({id, x, y, w, h});
-        };
-        const auto button = [&](const std::string& id, float x, float y, float w, const std::string& label,
-                                bool on = false, bool off = false) {
-            Button(d, id, x, y, w, label, on, off);
-            if (!off)
-                hit(id, x, y, w, 20);
-        };
-        const float panelBg = 0;
-        (void)panelBg;
-
-        Rect(d, 0, 0, l.guiW, l.menuH + 4, "#0d0f14ee", 2);
-        Rect(d, 0, l.menuH + 4, l.guiW, 1, "#ffffff22", 3);
-        {
-            struct B {
-                const char* id;
-                std::string label;
-            };
-            const std::vector<B> bar = {{"m_exit", "Close editor"},
-                                        {"m_export", "Export"},
-                                        {"m_options", "Options"},
-                                        {"m_camera", m.cameraLabel},
-                                        {"m_hud", m.hideHud ? "HUD: Hidden" : "HUD: Shown"},
-                                        {"m_preview", "Preview [P]"}, {"m_marker", "Marker"}};
-            float x = 3;
-            for (const B& b : bar) {
-                const float w = static_cast<float>(std::max(24, text::DefaultTextWidth(b.label) + 12));
-                if (x + w > l.guiW - 80)
-                    break;
-                button(b.id, x, -3, w, b.label);
-                x += w + 3;
-            }
-            Text(d, x + 4, 5, l.guiW - x - 8, m.status.empty() ? m.title : m.status,
-                      m.status.empty() ? "gray" : "yellow", "right");
-        }
-
-        Rect(d, l.sideX, l.sideTop + 4, l.sideW, l.sideBottom - l.sideTop - 4, "#101218ee", 2);
-        Rect(d, l.sideX, l.sideTop + 4, 1, l.sideBottom - l.sideTop - 4, "#ffffff22", 3);
-        {
-            float y = l.sideTop + 8;
-            const float lx = l.sideX + 6, rw = l.sideW - 12;
-            const float tabW = (rw - 4) / 3;
-            const char* tabs[] = {"Keys", "Scene", "Media"};
-            for (int i = 0; i < 3; ++i)
-                button("inspector_" + N(i), lx + i * (tabW + 2), y - 2, tabW, tabs[i], m.inspectorTab == i);
-            y += 24;
-            const int total = static_cast<int>(m.rows.size());
-            for (int i = m.sideScroll; i < total && i < m.sideScroll + l.sideVisibleRows; i++, y += l.rowH) {
-                const EditorRow& r = m.rows[static_cast<size_t>(i)];
-                const std::string cls = r.enabled ? "" : "gray";
-                switch (r.kind) {
-                case EditorRow::Kind::Header:
-                    Text(d, lx, y + 4, rw, r.label, "yellow");
-                    Rect(d, lx, y + 14, rw, 1, "#ffffff33", 3);
-                    break;
-                case EditorRow::Kind::Info:
-                    Text(d, lx, y + 4, rw, r.label, "gray");
-                    break;
-                case EditorRow::Kind::Cycle: {
-                    const float labelW = rw * 0.36f;
-                    Text(d, lx, y + 4, labelW, r.label, cls);
-                    const float bx = lx + labelW;
-                    const float vw = rw - labelW - 36;
-                    Button(d, r.id + ":-", bx, y - 2, 16, "<", false, !r.enabled);
-                    Text(d, bx + 18, y + 4, vw, r.value, cls, "center");
-                    Button(d, r.id + ":+", bx + 18 + vw + 2, y - 2, 16, ">", false, !r.enabled);
-                    if (r.enabled) {
-                        hit(r.id + ":-", bx, y - 2, 16, 20);
-                        hit(r.id + ":+", bx + 18 + vw + 2, y - 2, 16, 20);
-                    }
-                    break;
-                }
-                case EditorRow::Kind::Toggle: {
-                    Rect(d, lx, y + 2, 11, 11, "#000000", 4);
-                    Rect(d, lx + 1, y + 3, 9, 9, "#3a3d48", 5);
-                    if (r.on)
-                        Rect(d, lx + 3, y + 5, 5, 5, "#ffffff", 6);
-                    Text(d, lx + 16, y + 4, rw - 16, r.label, cls);
-                    if (r.enabled)
-                        hit(r.id, lx, y, rw, l.rowH);
-                    break;
-                }
-                case EditorRow::Kind::Button:
-                    Button(d, r.id, lx, y - 2, rw, r.label, false, !r.enabled);
-                    if (r.enabled)
-                        hit(r.id, lx, y - 2, rw, 20);
-                    break;
-                }
-            }
-            if (total > l.sideVisibleRows) {
-                const auto bar = EditorSideScrollbar(l, total, m.sideScroll);
-                Rect(d, bar.x, bar.top, bar.w, bar.h, "#333333", 12);
-                Rect(d, bar.x, bar.thumbY, bar.w, bar.thumbH, "#aaaaaa", 13);
-            }
-        }
-
-        Rect(d, 0, l.dockY, l.guiW, l.dockH, "#0d0f14f2", 2);
-        Rect(d, 0, l.dockY, l.guiW, 1, "#ffffff33", 3);
-        {
-            float x = 4;
-            const float limit = l.guiW - 6 -
-                                static_cast<float>(text::DefaultTextWidth("Fit") + 12 + text::DefaultTextWidth("Zoom +") + 12 +
-                                                   text::DefaultTextWidth("Zoom -") + 12 + 6);
-            const auto tb = [&](const char* id, const std::string& label, float w) {
-                if (x + w > limit)
-                    return;
-                button(id, x, l.transportY - 2, w, label);
-                x += w + 2;
-            };
-            tb("t_start", "|<", 22);
-            tb("t_back", "<<", 22);
-            tb("t_play", m.paused || m.ended ? "Play" : "Pause", 38);
-            tb("t_fwd", ">>", 22);
-            tb("t_end", ">|", 22);
-            const std::string shown = FormatReplayTimeMs(m.timeMs) + " / " + FormatReplayTime(m.durationMs) +
-                                      (m.catching ? "  (seeking...)" : "");
-            if (x + 6 + static_cast<float>(text::DefaultTextWidth(shown)) < limit) {
-                Text(d, x + 6, l.transportY + 4, 170, shown);
-                x += 6 + static_cast<float>(text::DefaultTextWidth(shown)) + 12;
-            }
-            tb("t_addkey", "+ Camera key", static_cast<float>(text::DefaultTextWidth("+ Camera key") + 12));
-            tb("t_delkey", "Delete key", static_cast<float>(text::DefaultTextWidth("Delete key") + 12));
-            float rx = l.guiW - 6;
-            const auto rb = [&](const char* id, const std::string& label) {
-                const float w = static_cast<float>(std::max(20, text::DefaultTextWidth(label) + 12));
-                rx -= w;
-                button(id, rx, l.transportY - 2, w, label);
-                rx -= 2;
-            };
-            rb("t_fit", "Fit");
-            rb("t_zoomin", "Zoom +");
-            rb("t_zoomout", "Zoom -");
-        }
-
-        const float tlW = l.tlX1 - l.tlX0;
-        const auto xAt = [&](double t) { return EditorXAtTime(l, m, t); };
-        const auto visible = [&](float x) { return x >= l.tlX0 - 1 && x <= l.tlX1 + 1; };
-        Rect(d, l.tlX0, l.rulerY, tlW, l.rulerH, "#181b24", 3);
-        {
-            static const double steps[] = {50,    100,   200,   500,    1000,   2000,   5000,    10000,
-                                           15000, 30000, 60000, 120000, 300000, 600000, 1800000, 3600000};
-            const double pxPerMs = tlW / std::max(1.0, m.viewSpanMs);
-            double step = steps[15];
-            for (double s : steps)
-                if (s * pxPerMs >= 52) {
-                    step = s;
-                    break;
-                }
-            const double first = std::floor(m.viewStartMs / step) * step;
-            for (double t = first; t <= m.viewStartMs + m.viewSpanMs + step; t += step) {
-                const float x = xAt(t);
-                if (visible(x)) {
-                    Rect(d, x, l.rulerY + 6, 1, l.rulerH - 6, "#9a9ca6", 4);
-                    Text(d, x + 3, l.rulerY + 1, 60,
-                              step >= 1000 ? FormatReplayTime(t) : FormatReplayTimeMs(t), "gray");
-                }
-                for (int i = 1; i < 5; i++) {
-                    const float mx = xAt(t + step * i / 5.0);
-                    if (step * pxPerMs / 5.0 >= 5.0 && visible(mx))
-                        Rect(d, mx, l.rulerY + 10, 1, l.rulerH - 10, "#55575f", 4);
-                }
-            }
-        }
-        static const char* const kTrackName[7] = {"Camera", "Speed", "Time of day", "Markers", "Images", "Video", "Audio"};
-        static const char* const kTrackColor[4] = {"#ffd84d", "#4dc3ff", "#ff7a4d", "#7dff7d"};
-        static const char* const kClipColor[3] = {"#5a4a1a", "#1a4a5a", "#5a2a1a"};
-        for (int tr = 0; tr < 7; tr++) {
-            const float y = l.tracksY + static_cast<float>(tr) * l.trackH;
-            Rect(d, 0, y, l.guiW, l.trackH - 1, tr % 2 ? "#14161d" : "#191c25", 3);
-            Text(d, 6, y + 5, l.labelW - 8, kTrackName[tr], "gray");
-            Rect(d, l.tlX0 - 1, y, 1, l.trackH - 1, "#ffffff22", 4);
-            hit("track" + N(tr), l.tlX0, y, tlW, l.trackH - 1);
-        }
-        hit("ruler", l.tlX0, l.rulerY, tlW, l.rulerH);
-        if (m.inMs >= 0 || m.outMs >= 0) {
-            const float a = std::clamp(xAt(m.inMs >= 0 ? m.inMs : 0.0), l.tlX0, l.tlX1);
-            const float b = std::clamp(xAt(m.outMs >= 0 ? m.outMs : m.durationMs), l.tlX0, l.tlX1);
-            if (b > a)
-                Rect(d, a, l.rulerY, b - a, l.rulerH + 7 * l.trackH, "#3d5a7a40", 4);
-        }
-        for (int tr = 0; tr < 3; tr++) {
-            const auto& keys = m.keyMs[tr];
-            const float y = l.tracksY + static_cast<float>(tr) * l.trackH;
-            for (size_t i = 0; i + 1 < keys.size(); i++) {
-                const float a = std::clamp(xAt(keys[i]), l.tlX0, l.tlX1),
-                            b = std::clamp(xAt(keys[i + 1]), l.tlX0, l.tlX1);
-                if (b > a)
-                    Rect(d, a, y + 6, b - a, 5, kClipColor[tr], 5);
-            }
-            for (size_t i = 0; i < keys.size(); i++) {
-                const float x = xAt(keys[i]);
-                if (!visible(x))
-                    continue;
-                const bool sel = m.selTrack == tr && m.selIndex == static_cast<int>(i);
-                if (sel)
-                    Rect(d, x - 4, y + 3, 9, 11, "#ffffff", 6);
-                Rect(d, x - 3, y + 4, 7, 9, "#000000", 7);
-                Rect(d, x - 2, y + 5, 5, 7, kTrackColor[tr], 8);
-                hit("key:" + N(tr) + ":" + N(static_cast<int>(i)), x - 5, y, 11, l.trackH - 1);
-            }
-        }
-        {
-            const float y = l.tracksY + 3 * l.trackH;
-            for (double t : m.markerMs) {
-                const float x = xAt(t);
-                if (!visible(x))
-                    continue;
-                Rect(d, x - 1, y + 2, 3, 13, kTrackColor[3], 7);
-            }
-        }
-        for (size_t i = 0; i < m.clips.size(); ++i) {
-            const auto& c = m.clips[i];
-            const float y = l.tracksY + (4 + std::clamp(c.kind, 0, 2)) * l.trackH;
-            const float a = std::clamp(xAt(c.start), l.tlX0, l.tlX1), b = std::clamp(xAt(c.end), l.tlX0, l.tlX1);
-            if (b <= a) continue;
-            static const char* colors[] = {"#7652a8", "#326b9c", "#287c68"};
-            Rect(d, a, y + 1, b - a, l.trackH - 2, m.mediaSelection == static_cast<int>(i) ? "#b69cda" : colors[std::clamp(c.kind, 0, 2)], 6);
-            if (b - a > 20) Text(d, a + 3, y + 3, b - a - 6, c.label, "white");
-            hit("clip:" + N(static_cast<int>(i)), a, y, b - a, l.trackH - 1);
-        }
-        {
-            const float x = xAt(m.timeMs);
-            if (visible(x)) {
-                Rect(d, x, l.rulerY, 1, l.rulerH + 7 * l.trackH, "#ffffff", 9);
-                Rect(d, x - 3, l.rulerY, 7, 5, "#ffffff", 9);
-            }
-        }
-        {
-            const double dur = std::max(1.0, m.durationMs);
-            Rect(d, l.tlX0, l.scrollY, tlW, l.scrollH, "#1d2029", 3);
-            const float tw = std::min(tlW, std::max(14.0f, tlW * static_cast<float>(std::min(1.0, m.viewSpanMs / dur))));
-            const float tx =
-                l.tlX0 + (tlW - tw) * static_cast<float>(std::clamp(
-                                          m.viewStartMs / std::max(1.0, dur - m.viewSpanMs), 0.0, 1.0));
-            Rect(d, tx, l.scrollY, tw, l.scrollH, m.dragKind == 3 ? "#cfd2dc" : "#8a8d99", 4);
-            hit("scroll", l.tlX0, l.scrollY - 2, tlW, l.scrollH + 4);
-            hit("thumb", tx, l.scrollY - 2, tw, l.scrollH + 4);
-        }
-        return out;
-    }
 }
