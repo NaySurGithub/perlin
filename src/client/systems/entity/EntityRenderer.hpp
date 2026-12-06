@@ -86,6 +86,8 @@ namespace perlin::entity {
             bool perlinBadges = true;
             bool nametags = true;
             bool nametagDepth = false;
+            std::function<std::optional<std::string>(const Entity&,bool,bool)> javaNameTag;
+            uint64_t javaPointedEntity=0;
             SkinParts ownParts;
             glm::vec3 ownPose{0.0f};
             struct ModLine {
@@ -263,6 +265,7 @@ namespace perlin::entity {
             glm::dvec3 at;
             bool sneaking = false;
             std::string badgeName;
+            bool javaEdition=false;
         };
         std::vector<Tag> tags;
         void DrawNametags(const FrameIn& in);

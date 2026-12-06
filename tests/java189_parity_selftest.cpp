@@ -90,5 +90,10 @@ int main(){
     TeamBook book;TeamUpdate team;team.id="sidebar";team.mode=0;team.prefix="Prefix";team.suffix="Suffix";const std::string marker=" \xf0\x9f\x92\xa3";team.members={marker};book.Apply(team);
     Check(book.FormatSidebar(marker)=="Prefix Suffix"&&book.Find(marker)!=nullptr,"scoreboard invisible identity preserved");
     Check(LegacySidebarKey("abc\xe2\x96\xa0")=="abc\xe2\x96\xa0","legacy BMP glyph retained");
+    s={};s.x=.5;s.y=1;s.z=.5;
+    PushFromEntity(s,{.7,1,.2,1.3,2.8,.8});
+    Check(Close(s.vx,-.5/static_cast<float>(std::sqrt(.5))*double(.05f))&&Close(s.vz,0),"vanilla entity push");
+    s.vx=0;PushFromEntity(s,{10,1,.2,10.6,2.8,.8});Check(s.vx==0,"distant entity does not push");
+    s.vx=0;PushFromEntity(s,{.2,1,.2,.8,2.8,.8});Check(s.vx==0,"coincident entity does not push");
     std::cout<<checks<<" Java collision, raw chunk states, movement and texture checks passed\n";
 }

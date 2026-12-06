@@ -54,7 +54,7 @@ namespace perlin {
         javaSkinRequests.clear();javaSkinQueue.clear();javaSkinCache.clear();
         {std::lock_guard lock(crackMutex);crackStates.clear();}
         {std::lock_guard lock(tabMutex);tabPlayers.clear();javaTabHeader.clear();javaTabFooter.clear();}
-        javaBlocksKnown.fill(false);javaAppearanceCache.clear();javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;javaScoreIds.clear();javaTeamWarningAt={};{std::lock_guard lock(serverUiMutex);javaTeams.Clear();javaDisplayObjectives={};objectives.clear();scoreValues.clear();sidebarObjective.clear();scoreboardCache.Invalidate();}{std::lock_guard lock(statusMutex);javaInventory={};ResetJavaWindowLocked();javaServerClosed=false;}BlockPalette::Instance().SetSequential(false);
+        javaBlocksKnown.fill(false);javaAppearanceCache.clear();javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;javaScoreIds.clear();javaTeamWarningAt={};{std::lock_guard lock(serverUiMutex);javaTeams.Clear();javaDisplayObjectives={};objectives.clear();scoreValues.clear();sidebarObjective.clear();scoreboardCache.Invalidate();}{std::lock_guard lock(statusMutex);javaInventory={};javaSlotViewCache={};ResetJavaWindowLocked();javaServerClosed=false;}BlockPalette::Instance().SetSequential(false);
         state=State::Connecting;
         Log("java", "connecting to {} (protocol 47)",serverAddress);
         if(!javaConnection->Open(host,port,playerName,javaAuthorize)){
@@ -115,7 +115,7 @@ namespace perlin {
         if(!data)return;
         for(auto& p:tabPlayers)if(p.uuid==uuid)p.skin=data;
         entities.SetSkin(uuid,data);
-        if(uuid==playerUuid&&!data->skinRgba.empty()){LoadedSkin loaded;loaded.skinWidth=data->skinWidth;loaded.skinHeight=data->skinHeight;loaded.skinRgba=data->skinRgba;
+        if(uuid==playerUuid&&!javaLocalAppearance&&!data->skinRgba.empty()){LoadedSkin loaded;loaded.skinWidth=data->skinWidth;loaded.skinHeight=data->skinHeight;loaded.skinRgba=data->skinRgba;
             loaded.capeWidth=data->capeWidth;loaded.capeHeight=data->capeHeight;loaded.capeRgba=data->capeRgba;
             loaded.slimArms=data->slim;loaded.skinId=data->skinId;loaded.capeId=data->capeRgba.empty()?"":std::to_string(data->serial);SetSkin(std::move(loaded));}
     }
@@ -260,21 +260,24 @@ namespace perlin {
         if(item.id==355)view.aux=14; // Java 1.8 beds are red; preserve wire slot metadata separately.
         if(item.id>0&&item.id<=197)view.blockRuntimeId=static_cast<uint32_t>(BlockPalette::Instance().RuntimeId(JavaBlock(static_cast<uint16_t>((item.id<<4)|(item.damage&15)))));
         auto details=java::DescribeSlot(item);
-        view.customName=std::move(details.name);view.lore=std::move(details.lore);view.enchants=std::move(details.enchants);
+        view.customName=std::move(details.name);view.lore=std::move(details.lore);view.enchants=std::move(details.enchants);view.canDestroy=std::move(details.canDestroy);
         view.enchanted=!view.enchants.empty();view.hasColor=details.color>=0;view.color=details.color;
         return view;
     }
     void GameSession::SyncJavaInventoryLocked(){
-        for(int i=0;i<9;i++)inventory.hotbar[i]=JavaItemView(javaInventory.player[36+i]);
-        for(int i=0;i<27;i++)inventory.main[i]=JavaItemView(javaInventory.player[9+i]);
-        for(int i=0;i<4;i++){
-            inventory.armor[i]=JavaItemView(javaInventory.player[5+i]);
-            inventory.craft[i]=JavaItemView(javaInventory.player[1+i]);
-        }
-        inventory.offhand={};inventory.cursor=JavaItemView(javaInventory.cursor);
-        inventory.output=JavaItemView(workbenchOpen&&!javaInventory.container.empty()?javaInventory.container[0]:javaInventory.player[0]);
-        for(int i=0;i<9;i++)inventory.work[i]=workbenchOpen?JavaItemView(javaInventory.container[1+i]):ItemStackInfo{};
-        for(int i=0;i<54;i++)inventory.chest[i]=!workbenchOpen&&i<static_cast<int>(javaInventory.container.size())?JavaItemView(javaInventory.container[i]):ItemStackInfo{};
+        size_t index=0;
+        const java::Slot empty;
+        auto sync=[&](ItemStackInfo& dst,const java::Slot& slot){
+            auto& cached=javaSlotViewCache[index++];
+            if(!cached||*cached!=slot){dst=JavaItemView(slot);cached=slot;}
+        };
+        for(int i=0;i<9;i++)sync(inventory.hotbar[i],javaInventory.player[36+i]);
+        for(int i=0;i<27;i++)sync(inventory.main[i],javaInventory.player[9+i]);
+        for(int i=0;i<4;i++){sync(inventory.armor[i],javaInventory.player[5+i]);sync(inventory.craft[i],javaInventory.player[1+i]);}
+        inventory.offhand={};sync(inventory.cursor,javaInventory.cursor);
+        sync(inventory.output,workbenchOpen&&!javaInventory.container.empty()?javaInventory.container[0]:javaInventory.player[0]);
+        for(int i=0;i<9;i++)sync(inventory.work[i],workbenchOpen&&i+1<static_cast<int>(javaInventory.container.size())?javaInventory.container[i+1]:empty);
+        for(int i=0;i<54;i++)sync(inventory.chest[i],!workbenchOpen&&i<static_cast<int>(javaInventory.container.size())?javaInventory.container[i]:empty);
     }
     int GameSession::JavaWireSlotLocked(int addr) const {
         if(addr>=0&&addr<9)return javaInventory.PlayerWire(36+addr);
@@ -296,7 +299,7 @@ namespace perlin {
         if(queued)JavaInventoryPump();return queued;
     }
     void GameSession::ResetJavaWindowLocked(){
-        javaInventory.Close();javaClicks.clear();javaPendingClick.reset();javaAwaitWindowSync=javaAwaitCursorSync=false;javaCloseWanted=false;
+        javaInventory.Close();javaClicks.clear();javaPendingClicks.clear();javaAwaitWindowSync=javaAwaitCursorSync=false;javaCloseWanted=false;
         inventoryOpen=false;workbenchOpen=workbenchJustOpened=chestJustOpened=false;
         inventory.chestOpen=inventory.horseOpen=false;inventory.chestSlots=0;inventory.furnaceKind=-1;chestWindow=-1;
         inventoryWindow=0;inventoryWindowType=proto::WindowType::Inventory;
@@ -313,22 +316,27 @@ namespace perlin {
     }
     void GameSession::JavaInventoryPump(){
         std::lock_guard lock(statusMutex);
-        const bool waiting=javaPendingClick||javaAwaitWindowSync||javaAwaitCursorSync;
-        if(waiting){
-            if(std::chrono::steady_clock::now()-javaClickAt<std::chrono::seconds(5))return;
-            // Never replay dependent actions against an unconfirmed state. Close and let the server resync.
+        const bool waiting=javaAwaitWindowSync||javaAwaitCursorSync;
+        const auto now=std::chrono::steady_clock::now();
+        if((waiting||!javaPendingClicks.empty())&&now-javaClickAt>=std::chrono::seconds(5)){
             Log("java", "inventory confirmation timed out in window {}",javaInventory.window);
             javaClicks.clear();javaCloseWanted=true;
         }
+        // Vanilla sends close immediately and does not wait for a transaction round trip.
         if(javaCloseWanted){java::Writer p;p.U8(javaInventory.window);SendJava(0x0d,p);ResetJavaWindowLocked();return;}
-        if(javaClicks.empty())return;
-        const auto click=javaClicks.front();javaClicks.pop_front();
-        auto predicted=javaInventory;
-        auto clicked=predicted.Click(click.slot,click.button,click.mode);
-        const uint16_t action=static_cast<uint16_t>(javaInventory.action+1);
-        auto p=predicted.ClickPacket(click.slot,click.button,click.mode,clicked,action);
-        if(!SendJava(0x0e,p)){javaClicks.clear();return;}
-        predicted.action=action;javaInventory=std::move(predicted);javaPendingClick=action;javaClickAt=std::chrono::steady_clock::now();SyncJavaInventoryLocked();
+        if(waiting)return;
+        bool changed=false;
+        while(!javaClicks.empty()&&javaPendingClicks.size()<32){
+            const auto click=javaClicks.front();javaClicks.pop_front();
+            auto clicked=javaInventory.Click(click.slot,click.button,click.mode);
+            const uint16_t action=static_cast<uint16_t>(javaInventory.action+1);
+            auto p=javaInventory.ClickPacket(click.slot,click.button,click.mode,clicked,action);
+            if(!SendJava(0x0e,p)){javaClicks.clear();javaCloseWanted=true;break;}
+            javaInventory.action=action;
+            if(javaPendingClicks.empty())javaClickAt=now;
+            javaPendingClicks.push_back(action);changed=true;
+        }
+        if(changed)SyncJavaInventoryLocked();
     }
     bool GameSession::JavaWindowPacket(uint32_t id,java::Reader& in){
         if(id==0x2d){
@@ -361,8 +369,8 @@ namespace perlin {
         if(id==0x32){auto window=in.U8();auto action=in.U16();bool accepted=in.U8()!=0;if(!in.ok)return false;
             std::lock_guard lock(statusMutex);if(window!=javaInventory.window)return true;
             if(!accepted){java::Writer ack;ack.U8(window);ack.U16(action);ack.U8(1);if(!SendJava(0x0f,ack))return false;
-                javaClicks.clear();javaAwaitWindowSync=javaAwaitCursorSync=true;javaClickAt=std::chrono::steady_clock::now();}
-            if(javaPendingClick&&*javaPendingClick==action)javaPendingClick.reset();return true;
+                javaClicks.clear();javaPendingClicks.clear();javaAwaitWindowSync=javaAwaitCursorSync=true;javaClickAt=std::chrono::steady_clock::now();}
+            else if(std::erase(javaPendingClicks,action))javaClickAt=std::chrono::steady_clock::now();return true;
         }
         return true;
     }
@@ -370,8 +378,30 @@ namespace perlin {
         if(face<0||(face>5&&face!=255))return false;
         java::Writer p;p.Position(x,y,z);p.U8(static_cast<uint8_t>(face));
         {std::lock_guard lock(statusMutex);const auto& slot=javaInventory.player[36+std::clamp(inventory.selected,0,8)];java::WriteSlot(p,slot);}
-        for(int i=0;i<3;i++)p.U8(static_cast<uint8_t>(std::isfinite(click[i])?std::clamp(click[i]*16.0f,0.0f,15.0f):0));
+        for(int i=0;i<3;i++)p.U8(static_cast<uint8_t>(std::isfinite(click[i])?std::clamp(click[i]*16.0f,0.0f,16.0f):0));
         return SendJava(0x08,p);
+    }
+    std::optional<std::string> GameSession::JavaNameTag(const entity::Entity& e,bool pointed,bool near) const {
+        if(e.isSelf||e.spectator||e.isItem||e.dying||e.scale<=0)return std::nullopt;
+        if(!e.isPlayer){
+            if(e.nameTag.empty())return std::nullopt;
+            const bool stand=e.type=="minecraft:armor_stand";
+            const bool always=e.alwaysShowNameTag.value_or(false);
+            if(!always&&(stand||!pointed||e.HiddenByMetadata()))return std::nullopt;
+            return e.nameTag;
+        }
+        if(e.name.empty())return std::nullopt;
+        std::lock_guard lock(serverUiMutex);
+        if(!javaTeams.NameVisible(e.name,playerName,e.HiddenByMetadata()))return std::nullopt;
+        std::string label=javaTeams.Format(e.name);
+        if(near&&!javaDisplayObjectives[2].empty()){
+            auto id=javaScoreIds.find(e.name);auto obj=objectives.find(javaDisplayObjectives[2]);
+            if(id!=javaScoreIds.end()&&obj!=objectives.end()){
+                auto score=scoreValues.find({obj->first,id->second});
+                if(score!=scoreValues.end())label+="\n§r"+std::to_string(score->second.score)+" "+obj->second.display;
+            }
+        }
+        return label;
     }
     void GameSession::ApplyJavaMetadata(uint64_t eid,const std::vector<java::Metadata>& metadata){
         entity::Entity e;const bool known=entities.Find(eid,e);uint64_t flags=known?e.flags:0;bool changed=false;
@@ -415,7 +445,7 @@ namespace perlin {
             java::Writer brand;brand.String("MC|Brand");brand.String("Perlin");SendJava(0x17,brand);
             return true;
         }
-        case 0x02:{auto text=Chat(in.String());uint8_t where=in.U8();if(in.ok){if(where==2){std::lock_guard lock(statusMutex);titleText.SetAction(text,TitleText::Clock::now());}else PushChat(text);}return in.ok;}
+        case 0x02:{auto text=java::ReadRichChat(in.String());uint8_t where=in.U8();if(in.ok){if(where==2){std::lock_guard lock(statusMutex);titleText.SetAction(text.text,TitleText::Clock::now());}else PushJavaChat(std::move(text));}return in.ok;}
         case 0x03:{serverTick=in.U64();auto ticks=static_cast<int64_t>(in.U64());if(in.ok){NoteTime(ticks==INT64_MIN?0:std::abs(ticks));SetDayCycle(ticks>=0);}return in.ok;}
         case 0x05:{int x,y,z;in.Position(x,y,z);if(in.ok){worldSpawn[0]=x;worldSpawn[1]=y;worldSpawn[2]=z;haveWorldSpawn=true;}return in.ok;}
         case 0x06:{float health=in.F32();auto hunger=in.Var();float saturation=in.F32();if(!in.ok||!std::isfinite(health)||!std::isfinite(saturation))return false;{std::lock_guard lock(statusMutex);vitals.health=health;vitals.hunger=float(hunger);vitals.saturation=saturation;vitals.known=true;}if(health<=0){std::lock_guard lock(deathMutex);deathCause="";deathPending=true;}return true;}

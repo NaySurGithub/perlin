@@ -2,6 +2,7 @@
 #include <tuple>
 #include "util/ServerAddress.hpp"
 #include "network/JavaConnection.hpp"
+#include "network/JavaChat.hpp"
 #include "network/JavaExperiment.hpp"
 #include "network/JavaMovement.hpp"
 #include "network/JavaEntityMetadata.hpp"
@@ -142,6 +143,8 @@ namespace perlin {
         bool SendJavaMove(const movement::MoveInput& input);
         bool SendJavaDig(uint32_t action, int x, int y, int z, int face);
         bool SendJavaPlace(int x,int y,int z,int face,const float click[3]);
+        void PredictJavaBreak(int x,int y,int z){SetJavaWorldBlock(x,y,z,0);}
+        void SetJavaLocalAppearance(bool enabled){javaLocalAppearance=enabled;}
         void Disconnect();
         // Retirement is sticky: an abandoned session must never publish another world.
         void CancelConnect() noexcept { cancelled.store(true, std::memory_order_release); }
@@ -465,7 +468,7 @@ namespace perlin {
             return out;
         }
         uint64_t PacketsReceived() const { return diagPackets; }
-        std::vector<std::string> TakeChat();
+        std::vector<java::RichChat> TakeChat();
         struct SoundRequest {
             enum class Kind { Named, Level, Stop, Control } kind = Kind::Named;
             enum class Control { Stop, Volume, Pitch, Fade, Seek, Pause, Resume } control = Control::Stop;
@@ -530,6 +533,7 @@ namespace perlin {
         std::pair<std::string,std::string> JavaTabDecoration() const {
             std::lock_guard lock(tabMutex);return {javaTabHeader,javaTabFooter};
         }
+        std::optional<std::string> JavaNameTag(const entity::Entity& e,bool pointed,bool near) const;
         std::vector<TabPlayer> JavaTabPlayers() const {
             auto players=PlayerList();
             std::lock_guard lock(serverUiMutex);
@@ -1344,11 +1348,13 @@ namespace perlin {
 
         std::unique_ptr<Transport> net;
         bool javaMode = false;
+        bool javaLocalAppearance=false;
         java::Connection::Authorize javaAuthorize;
         std::unique_ptr<java::Connection> javaConnection;
         std::array<uint16_t,4096> javaBlocks{};
         std::array<bool,4096> javaBlocksKnown{};
         java::Inventory javaInventory;
+        std::array<std::optional<java::Slot>,109> javaSlotViewCache;
         ItemStackInfo JavaItemView(const java::Slot& item);
         void SyncJavaInventoryLocked();
         bool JavaClick(int addr,int button,int mode);
@@ -1361,7 +1367,7 @@ namespace perlin {
         bool JavaWindowPacket(uint32_t id,java::Reader& in);
         struct JavaClickRequest {int slot,button,mode;};
         std::deque<JavaClickRequest> javaClicks;
-        std::optional<uint16_t> javaPendingClick;
+        std::deque<uint16_t> javaPendingClicks;
         std::chrono::steady_clock::time_point javaClickAt{};
         bool javaAwaitWindowSync=false, javaAwaitCursorSync=false;
         bool javaCloseWanted=false;
@@ -1860,8 +1866,9 @@ namespace perlin {
         std::map<uint64_t, proto::ItemV4> droppedRaw;
         TitleText titleText;
         void PushChat(const std::string& line);
+        void PushJavaChat(java::RichChat line);
         std::mutex chatMutex;
-        std::vector<std::string> chatInbox;
+        std::vector<java::RichChat> chatInbox;
         void PushSound(SoundRequest request);
         std::mutex soundMutex;
         std::vector<SoundRequest> soundInbox;

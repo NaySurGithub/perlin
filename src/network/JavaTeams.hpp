@@ -80,6 +80,16 @@ namespace perlin::java {
             auto m=membership.find(member);if(m==membership.end())return nullptr;
             auto t=teams.find(m->second);return t==teams.end()?nullptr:&t->second;
         }
+        bool NameVisible(const std::string& member,const std::string& viewer,bool invisible)const {
+            const auto* team=Find(member);const auto* own=Find(viewer);
+            const bool same=team&&own&&team->id==own->id;
+            if(invisible&&!(same&&(team->flags&2)))return false;
+            if(!team)return true;
+            if(team->visibility=="never")return false;
+            if(team->visibility=="hideForOtherTeams")return !own||same;
+            if(team->visibility=="hideForOwnTeam")return !own||!same;
+            return true;
+        }
         std::string Format(const std::string& name)const {
             if(const auto* t=Find(name))return t->prefix+name+t->suffix;
             return name;

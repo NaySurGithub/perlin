@@ -509,7 +509,7 @@ namespace perlin::ui {
                     const bool url = c.command.starts_with("url:");
                     if (url)
                         w.Rect((4 + c.x) * sc, textTop + 8.0f * sc, c.w * sc, sc, 3, 0.33f, 0.55f, 1.0f, a);
-                    if (url ? s.chatOpen : true)
+                    if ((url || c.command.starts_with("java:")) ? s.chatOpen : true)
                         w.Link((4 + c.x) * sc, top, c.w * sc, lineH * sc, 4, c.command);
                 }
                 TextStyle st;

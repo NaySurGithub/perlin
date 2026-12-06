@@ -66,13 +66,12 @@ namespace perlin {
 
         if (data.bars.size() > 8)
             data.bars.resize(8);
-        const auto snapshot = live->ScoreboardSnapshot();
-        const auto& sb = *snapshot;
-        if (sb.visible && !pause.IsOpen() && !(hud.Ready() && hud.Overrides("scoreboard"))) {
-            data.scoreboard = true;
-            data.scoreboardTitle = sb.title;
-            for (const auto& r : sb.rows)
-                data.rows.emplace_back(r.name, r.score);
+        if(!live->IsJava()&&!pause.IsOpen()&&!(hud.Ready()&&hud.Overrides("scoreboard"))){
+            const auto snapshot=live->ScoreboardSnapshot();
+            if(snapshot->visible){
+                data.scoreboard=true;data.scoreboardTitle=snapshot->title;
+                for(const auto& r:snapshot->rows)data.rows.emplace_back(r.name,r.score);
+            }
         }
         if (data.Empty())
             return hide();
@@ -109,7 +108,12 @@ namespace perlin {
                 if (url.starts_with("https://") && platform)
                     platform->OpenUrl(url);
                 else if (url.starts_with("http://") && platform)
-                    platform->OpenUrl("https://" + url.substr(7));
+                    platform->OpenUrl(url);
+            } else if (link.starts_with("link:java:suggest:") && live && live->IsJava()) {
+                chat.Open(link.substr(18),detail::MsNow());
+            } else if (link.starts_with("link:java:run:/") && live && live->IsJava()) {
+                live->SendChat(link.substr(14));
+                chat.Close();input.SetTextMode(false);
             } else if (link.size() > 6 && link[5] == '/' && live) {
                 live->SendCommand(link.substr(6));
                 chat.Close();

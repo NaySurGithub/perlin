@@ -15,7 +15,7 @@ namespace perlin::java {
         }
         return in.ok;
     }
-    struct Slot {int id=-1,count=0,damage=0;Bytes encoded;};
+    struct Slot {int id=-1,count=0,damage=0;Bytes encoded;bool operator==(const Slot&)const=default;};
     inline bool ReadSlot(Reader& in,Slot& slot){
         auto begin=in.at;slot={};slot.id=static_cast<int16_t>(in.U16());
         if(slot.id<-1)return false;
@@ -24,7 +24,7 @@ namespace perlin::java {
     }
     struct SlotDetails {
         std::string name;
-        std::vector<std::string> lore;
+        std::vector<std::string> lore,canDestroy;
         std::vector<std::pair<int,int>> enchants;
         int32_t color=-1;
     };
@@ -52,6 +52,12 @@ namespace perlin::java {
                         }
                     }else if(!SkipNbtPayload(in,type,2,budget))return {};
                 }
+            }else if(t==9&&key=="CanDestroy"){
+                const auto kind=in.U8();const auto n=in.U32();if(n>budget)return {};
+                for(uint32_t i=0;i<n&&in.ok;++i){
+                    if(kind==8){auto block=NbtString(in);--budget;if(result.canDestroy.size()<256)result.canDestroy.push_back(std::move(block));}
+                    else if(!SkipNbtPayload(in,kind,1,budget))return {};
+                }
             }else if(t==9&&(key=="ench"||key=="StoredEnchantments")){
                 auto type=in.U8();auto n=in.U32();if(n>budget)return {};
                 for(uint32_t i=0;i<n&&in.ok;i++){
@@ -70,6 +76,7 @@ namespace perlin::java {
     }
     inline std::string ItemName(int id,int damage){
         if(id<=0)return {};
+        if(id==373&&(damage&0x4000))return "minecraft:splash_potion";
         if(id<=197)return LegacyBlock(static_cast<uint16_t>((id<<4)|(damage&15)));
         static constexpr std::string_view items[]={"iron_shovel","iron_pickaxe","iron_axe","flint_and_steel","apple","bow","arrow","coal","diamond","iron_ingot","gold_ingot","iron_sword","wooden_sword","wooden_shovel","wooden_pickaxe","wooden_axe","stone_sword","stone_shovel","stone_pickaxe","stone_axe","diamond_sword","diamond_shovel","diamond_pickaxe","diamond_axe","stick","bowl","mushroom_stew","golden_sword","golden_shovel","golden_pickaxe","golden_axe","string","feather","gunpowder","wooden_hoe","stone_hoe","iron_hoe","diamond_hoe","golden_hoe","wheat_seeds","wheat","bread","leather_helmet","leather_chestplate","leather_leggings","leather_boots","chainmail_helmet","chainmail_chestplate","chainmail_leggings","chainmail_boots","iron_helmet","iron_chestplate","iron_leggings","iron_boots","diamond_helmet","diamond_chestplate","diamond_leggings","diamond_boots","golden_helmet","golden_chestplate","golden_leggings","golden_boots","flint","porkchop","cooked_porkchop","painting","golden_apple","sign","wooden_door","bucket","water_bucket","lava_bucket","minecart","saddle","iron_door","redstone","snowball","oak_boat","leather","milk_bucket","brick","clay_ball","sugar_cane","paper","book","slime_ball","chest_minecart","furnace_minecart","egg","compass","fishing_rod","clock","glowstone_dust","fish","cooked_fish","dye","bone","sugar","cake","bed","repeater","cookie","filled_map","shears","melon_slice","pumpkin_seeds","melon_seeds","beef","cooked_beef","chicken","cooked_chicken","rotten_flesh","ender_pearl","blaze_rod","ghast_tear","gold_nugget","nether_wart","potion","glass_bottle","spider_eye","fermented_spider_eye","blaze_powder","magma_cream","brewing_stand","cauldron","ender_eye","glistering_melon_slice","spawn_egg","experience_bottle","fire_charge","writable_book","written_book","emerald","item_frame","flower_pot","carrot","potato","baked_potato","poisonous_potato","map","golden_carrot","skull","carrot_on_a_stick","nether_star","pumpkin_pie","firework_rocket","firework_star","enchanted_book","comparator","netherbrick","quartz","tnt_minecart","hopper_minecart","prismarine_shard","prismarine_crystals","rabbit","cooked_rabbit","rabbit_stew","rabbit_foot","rabbit_hide","armor_stand","iron_horse_armor","golden_horse_armor","diamond_horse_armor","lead","name_tag","command_block_minecart","mutton","cooked_mutton","banner"};
         if(id==349){static constexpr std::string_view fish[]={"cod","salmon","tropical_fish","pufferfish"};if(damage>=0&&damage<4)return "minecraft:"+std::string(fish[damage]);}

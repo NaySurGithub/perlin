@@ -177,6 +177,11 @@ namespace perlin::services {
             !a->linkedId.empty() || !b->linkedId.empty()) return false;
         a->linkedId = b->id;
         b->linkedId = a->id;
+        const auto& appearance=a->skinKnown?*a:*b;
+        if(appearance.skinKnown){
+            const auto skin=appearance.skin,cape=appearance.cape;
+            a->skinKnown=b->skinKnown=true;a->skin=b->skin=skin;a->cape=b->cape=cape;
+        }
         Save();
         return true;
     }
@@ -268,13 +273,18 @@ namespace perlin::services {
     }
 
     void AccountStore::SetSkin(const std::string& id, const std::string& skin, const std::string& cape) {
+        const auto source = std::ranges::find_if(entries, [&](const auto& e){ return e.id == id; });
+        if (source == entries.end() || !java::JavaEntryVisible(source->IsJava())) return;
+        const auto* partner = Linked(*source);
+        bool changed = false;
         for (AccountEntry& e : entries)
-            if (e.id == id && (!e.skinKnown || e.skin != skin || e.cape != cape)) {
+            if ((e.id == id || (partner && e.id == partner->id)) && (!e.skinKnown || e.skin != skin || e.cape != cape)) {
                 e.skinKnown = true;
                 e.skin = skin;
                 e.cape = cape;
-                Save();
+                changed = true;
             }
+        if (changed) Save();
     }
 
     void AccountStore::Remove(const std::string& id) {

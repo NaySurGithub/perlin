@@ -269,6 +269,7 @@ namespace perlin {
     }
 
     bool GameSession::HeldItemUseOnCooldown() const {
+        if(javaMode)return false;
         std::lock_guard lock(statusMutex);
         const int selected = std::clamp(inventory.selected, 0, 8);
         const ItemV4& item = useOffhand ? extraRaw[kInvOffhand - kInvArmor0] : inventoryRaw[selected];
@@ -317,6 +318,7 @@ namespace perlin {
     int GameSession::HeldItemEnchantLevel(int id) const {
         std::lock_guard lock(statusMutex);
         const int selected = std::clamp(inventory.selected, 0, 8);
+        if(javaMode){for(const auto& [enchant,level]:inventory.hotbar[selected].enchants)if(enchant==id)return level;return 0;}
         const ItemV4& raw = useOffhand ? extraRaw[kInvOffhand - kInvArmor0] : inventoryRaw[selected];
         if (raw.networkId == 0 || raw.count == 0)
             return 0;

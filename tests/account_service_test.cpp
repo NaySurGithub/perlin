@@ -553,7 +553,13 @@ namespace {
         CHECK(service.EditionError(false).find("Bedrock account") != std::string::npos);
         CHECK(!service.HasBedrockAccount());
         CHECK(!service.Link(java));
+        service.SetSkin(java,"linked-skin.png","linked-cape.png");
         CHECK(service.Link(bedrock));
+        CHECK(service.ForEdition(false)->skin=="linked-skin.png");
+        CHECK(service.ForEdition(false)->cape=="linked-cape.png");
+        service.SetSkin(bedrock,"new-skin.png","");
+        CHECK(service.ForEdition(true)->skin=="new-skin.png");
+        CHECK(service.ForEdition(true)->cape.empty());
         CHECK(service.ActiveId() == java);
         CHECK(service.ForEdition(false)->id == bedrock);
         CHECK(service.ForEdition(true)->id == java);
@@ -583,6 +589,7 @@ namespace {
         r.Make(false, "");
         CHECK(r.service->ActiveId() == java);
         CHECK(r.service->ForEdition(false)->id == bedrock);
+        CHECK(r.service->ForEdition(false)->skin=="new-skin.png"&&r.service->ForEdition(true)->skin=="new-skin.png");
         CHECK(r.service->Unlink(bedrock));
         CHECK(r.service->ForEdition(false) == nullptr);
         CHECK(r.service->Link(bedrock));

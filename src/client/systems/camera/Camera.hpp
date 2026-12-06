@@ -20,9 +20,10 @@ namespace perlin {
 
         void CycleMode() { mode = static_cast<PerspectiveMode>((static_cast<int>(mode) + 1) % 3); }
 
-        void Rotate(float yawDelta, float pitchDelta) {
+        void Rotate(float yawDelta, float pitchDelta, bool javaEdition=false) {
             yaw += yawDelta;
-            pitch = glm::clamp(pitch + pitchDelta, -89.0f, 89.0f);
+            const float limit=javaEdition?90.0f:89.0f;
+            pitch = glm::clamp(pitch + pitchDelta, -limit, limit);
         }
 
         glm::vec3 Direction() const {

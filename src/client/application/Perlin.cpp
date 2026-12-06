@@ -287,7 +287,7 @@ namespace perlin {
         const auto* active = Accounts().Active();
         const auto* edition = Accounts().ForEdition(session->IsJava());
         if (edition && active && edition->id != active->id) {
-            // The selected profile can be linked, but each edition keeps its own skin.
+            // A linked profile stores the same local appearance on both editions.
             skin = edition->skinKnown ? edition->skin : std::string();
             cape = edition->skinKnown ? edition->cape : std::string();
         }
@@ -311,6 +311,8 @@ namespace perlin {
                 (loadedSkin.hasCape() ? ", cape " + skinConfig.capePath : std::string()),
                 (loadedSkin.slimArms ? ", slim arms" : ""));
         }
+        if(session->IsJava()&&edition&&!edition->linkedId.empty()&&(loadedSkin.hasSkin()||loadedSkin.hasCape()))
+            session->SetJavaLocalAppearance(true);
         session->SetSkin(std::move(loadedSkin));
     }
 

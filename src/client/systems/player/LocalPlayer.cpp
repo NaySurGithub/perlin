@@ -746,8 +746,10 @@ namespace perlin {
         physics::java189::BorderedWorld bounded(world,session.JavaBorder(),state.x,state.z);
         if (session.Sleeping()||session.JavaCameraEntity()) { state.vx=state.vy=state.vz=0; sprinting=false; sneaking=session.JavaCameraEntity()&&sneak; }
         else if (rideLock) { state.x=rideX;state.y=rideY;state.z=rideZ;state.vx=state.vy=state.vz=0; }
-        else if (session.ColumnSettled(static_cast<int>(std::floor(state.x))>>4,static_cast<int>(std::floor(state.z))>>4))
+        else if (session.ColumnSettled(static_cast<int>(std::floor(state.x))>>4,static_cast<int>(std::floor(state.z))>>4)){
             physics::java189::Tick(state,controls,bounded);
+            if(!controls.noClip)for(const auto& mob:mobBoxes)physics::java189::PushFromEntity(state,mob);
+        }
         else state.vx=state.vy=state.vz=0;
         if(flying&&state.onGround&&!session.Spectator()){flying=false;flyChanged=true;}
         jumpHeld=jump;prevForwardHigh=forward>=0.8f;prevSneakInput=sneak;sneakHeld=sneak;sprintHeld=sprint;
@@ -1791,7 +1793,7 @@ namespace perlin {
             previous = state;
         } else {
 
-            accumulator += std::min(dt, 0.1f);
+            accumulator += std::min(dt, session.IsJava()?0.25f:0.1f);
         }
         int ticks = 0;
         while (accumulator >= physics::kTickSeconds) {
@@ -1809,7 +1811,7 @@ namespace perlin {
             if (forcedPitch)
                 camera.pitch = *forcedPitch;
 
-            const float standEye = static_cast<float>(physics::kStandEye);
+            const float standEye = static_cast<float>(session.IsJava()?physics::java189::kEyeHeight:physics::kStandEye);
 
             const float targetEye = rideLock ? (rideSeatKnown ? standEye : 1.2f)
                                     : (crawling || gliding || swimming || state.spinAttack)
@@ -1818,7 +1820,7 @@ namespace perlin {
                                     : session.Sleeping() ? static_cast<float>(physics::kSleepEye)
                                                          : standEye;
             eyeDropPrevious = eyeDrop;
-            eyeDrop = (standEye - targetEye - eyeDrop) * 0.5f + eyeDrop;
+            eyeDrop = session.IsJava()?standEye-targetEye:(standEye - targetEye - eyeDrop) * 0.5f + eyeDrop;
         }
 
         if (placement.active) {
@@ -1847,8 +1849,8 @@ namespace perlin {
         const double x = previous.x + (state.x - previous.x) * t;
         const double y = previous.y + (state.y - previous.y) * t;
         const double z = previous.z + (state.z - previous.z) * t;
-        eyeOffset = static_cast<float>(physics::kStandEye) -
-                    (eyeDropPrevious + (eyeDrop - eyeDropPrevious) * static_cast<float>(t));
+        eyeOffset = static_cast<float>(session.IsJava()?physics::java189::kEyeHeight:physics::kStandEye) -
+                    (session.IsJava()?eyeDrop:eyeDropPrevious + (eyeDrop - eyeDropPrevious) * static_cast<float>(t));
         const glm::dvec3 offset = correctionOffset.Sample(t);
         camera.x = static_cast<float>(x + offset.x);
         camera.y = static_cast<float>(y + offset.y) + eyeOffset;

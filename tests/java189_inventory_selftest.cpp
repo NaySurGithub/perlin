@@ -36,5 +36,25 @@ int main(){
     tw.bytes.pop_back();Reader bad{tw.bytes};Check(!ReadTeam(bad,t));
     Check(ChatText(R"({"text":"Hello","color":"green","extra":[{"text":"!","color":"red"}]})")=="\xc2\xa7" "aHello" "\xc2\xa7" "c!");
     Check(ChatText(R"({"translate":"chat.type.text","with":["Steve","Hello"]})")=="<Steve> Hello");
+    auto rich=ReadRichChat(R"({"text":"Visit ","extra":[{"text":"the site","color":"aqua","clickEvent":{"action":"open_url","value":"https://example.com/page"},"extra":[{"text":" now","bold":true}]}]})");
+    Check(rich.actions.size()==2);
+    Check(rich.text.substr(rich.actions[0].begin,rich.actions[0].end-rich.actions[0].begin)=="the site");
+    Check(rich.actions[0].command=="url:https://example.com/page"&&rich.actions[1].command==rich.actions[0].command);
+    rich=ReadRichChat(R"({"text":"Go","clickEvent":{"action":"run_command","value":"/spawn"}})");
+    Check(rich.actions.size()==1&&rich.actions[0].command=="java:run:/spawn");
+    rich=ReadRichChat(R"({"text":"Suggest","clickEvent":{"action":"suggest_command","value":"/help "}})");
+    Check(rich.actions.size()==1&&rich.actions[0].command=="java:suggest:/help ");
+    for(const auto* badUrl:{"file:///private","javascript:alert(1)","https://example.com/ bad"}){
+        rich=ReadRichChat(std::string("{\"text\":\"bad\",\"clickEvent\":{\"action\":\"open_url\",\"value\":\"")+badUrl+"\"}}");Check(rich.actions.empty());
+    }
+    Check(ItemName(373,0x4001)=="minecraft:splash_potion"&&ItemName(373,1)=="minecraft:potion");
+    TeamUpdate alpha;alpha.id="alpha";alpha.members={"Player","Friend"};alpha.visibility="hideForOtherTeams";alpha.flags=2;book.Apply(alpha);
+    TeamUpdate beta;beta.id="beta";beta.members={"Other"};book.Apply(beta);
+    Check(book.NameVisible("Player","Friend",false)&&book.NameVisible("Player","Friend",true));
+    Check(!book.NameVisible("Player","Other",false)&&!book.NameVisible("Player","Other",true));
+    alpha.mode=2;alpha.visibility="hideForOwnTeam";book.Apply(alpha);
+    Check(!book.NameVisible("Player","Friend",false)&&book.NameVisible("Player","Other",false));
+    alpha.visibility="never";book.Apply(alpha);Check(!book.NameVisible("Player","Other",false));
+    alpha.visibility="always";alpha.flags=0;book.Apply(alpha);Check(!book.NameVisible("Player","Friend",true));
     std::cout<<checks<<" Java inventory, team, chat and launch-gate checks passed\n";
 }

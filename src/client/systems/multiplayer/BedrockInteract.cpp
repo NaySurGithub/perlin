@@ -368,7 +368,14 @@ namespace perlin {
 
     bool GameSession::SendInteractEntity(uint64_t targetRuntimeId, const float eye[3],
                                             const float click[3]) {
-        if(javaMode){java::Writer j;j.Var(static_cast<uint32_t>(targetRuntimeId));j.Var(0);return SendJava(0x02,j);}
+        if(javaMode){
+            entity::Entity target;if(!entities.Find(targetRuntimeId,target)||target.spectator)return false;
+            java::Writer at;at.Var(static_cast<uint32_t>(targetRuntimeId));at.Var(2);
+            at.F32(static_cast<float>(click[0]-target.pos.x));at.F32(static_cast<float>(click[1]-target.pos.y));at.F32(static_cast<float>(click[2]-target.pos.z));
+            if(!SendJava(0x02,at))return false;
+            if(target.type=="minecraft:armor_stand")return true;
+            java::Writer j;j.Var(static_cast<uint32_t>(targetRuntimeId));j.Var(0);return SendJava(0x02,j);
+        }
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUseOnEntity;
         TransactionTransactionDataCase1 a;
@@ -434,7 +441,7 @@ namespace perlin {
     }
 
     bool GameSession::SendDropSelected(int count) {
-        if(javaMode){if(count<=0)return false;java::Writer p;p.U8(count>1?3:4);p.Position(0,0,0);p.U8(0);return SendJava(0x07,p);}
+        if(javaMode){if(count<0)return false;java::Writer p;p.U8(count==0||count>1?3:4);p.Position(0,0,0);p.U8(0);return SendJava(0x07,p);}
         int slot;
         {
             std::lock_guard lock(statusMutex);

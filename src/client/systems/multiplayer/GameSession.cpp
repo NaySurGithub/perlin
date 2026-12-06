@@ -1811,7 +1811,7 @@ namespace perlin {
     void GameSession::PushChat(const std::string& line) {
         std::lock_guard lock(chatMutex);
         if (chatInbox.size() < 256)
-            chatInbox.push_back(line);
+            chatInbox.push_back({line,{}});
     }
 
     void GameSession::PushSound(SoundRequest request) {
@@ -1840,9 +1840,13 @@ namespace perlin {
         return out;
     }
 
-    std::vector<std::string> GameSession::TakeChat() {
+    void GameSession::PushJavaChat(java::RichChat line) {
         std::lock_guard lock(chatMutex);
-        std::vector<std::string> out;
+        if(chatInbox.size()<256)chatInbox.push_back(std::move(line));
+    }
+    std::vector<java::RichChat> GameSession::TakeChat() {
+        std::lock_guard lock(chatMutex);
+        std::vector<java::RichChat> out;
         out.swap(chatInbox);
         return out;
     }

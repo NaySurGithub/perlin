@@ -123,6 +123,15 @@ namespace perlin::ui {
         scroll = std::min(scroll, std::max(0, static_cast<int>(lines.size()) - PageLines()));
     }
 
+    void ChatLog::AddRichMessage(java::RichChat message,uint64_t tick){
+        // The component spans refer to the formatted source. Do not rewrite it after parsing.
+        messages.push_back({message.text,message.text,tick,++messageId,std::move(message.actions)});
+        while(messages.size()>kMaxLines)messages.pop_front();
+        const auto& m=messages.back();
+        if(ChatMessageVisible(visibilityExpressions,m.raw))AppendWrapped(m.text,tick,m.actions);
+        while(lines.size()>kMaxLines)lines.pop_front();
+        scroll=std::min(scroll,std::max(0,static_cast<int>(lines.size())-PageLines()));
+    }
     void ChatLog::SetLayout(const Layout& next) {
         const int oldWrap = WrapWidth();
         layout = next;
@@ -142,15 +151,18 @@ namespace perlin::ui {
         lines.clear();
         scroll = 0;
         for (const Message& m : messages)
-            if (ChatMessageVisible(visibilityExpressions, m.raw)) AppendWrapped(m.text, m.added);
+            if (ChatMessageVisible(visibilityExpressions, m.raw)) AppendWrapped(m.text, m.added,m.actions);
         while (lines.size() > kMaxLines) lines.pop_front();
         scroll = 0;
     }
 
-    void ChatLog::AppendWrapped(const std::string& text, uint64_t tick) {
+    void ChatLog::AppendWrapped(const std::string& text, uint64_t tick,const std::vector<java::ChatAction>& actions) {
         const std::vector<std::string> urls = FindUrls(text);
         size_t urlAt = 0, urlPos = 0;
-        for (const std::string& piece : Wrap(text, WrapWidth())) {
+        std::vector<WrappedSourceRange> ranges;
+        const auto pieces=WrapFormattedText(text,WrapWidth(),actions.empty()?nullptr:&ranges);
+        for (size_t row=0;row<pieces.size();++row) {
+            const auto& piece=pieces[row];
             if (scroll > 0)
                 scroll++;
             Line line{piece, tick, {}};
@@ -198,6 +210,14 @@ namespace perlin::ui {
                 } else {
                     break;
                 }
+            }
+            if(!actions.empty()){
+                const auto& r=ranges[row];
+                for(const auto& action:actions){
+                    const size_t b=std::max(r.begin,action.begin),e=std::min(r.end,action.end);
+                    if(b<e)line.actions.push_back({b-r.begin+r.carry,e-r.begin+r.carry,action.command});
+                }
+                std::erase_if(line.urls,[&](const auto& u){return std::ranges::any_of(line.actions,[&](const auto& a){return a.begin<u.end&&a.end>u.begin;});});
             }
             lines.push_back(std::move(line));
         }
@@ -734,6 +754,11 @@ namespace perlin::ui {
                     const std::string full = u.url.starts_with("www.") ? "https://" + u.url : u.url;
                     l.urlClicks.push_back({font.Width(l.text.substr(0, u.begin)),
                                            font.Width(l.text.substr(u.begin, u.end - u.begin)), "url:" + full});
+                }
+                for(const auto& action:l.actions){
+                    const float x=font.Width(l.text.substr(0,action.begin));
+                    const float end=font.Width(l.text.substr(0,action.end));
+                    if(end>x)l.urlClicks.push_back({x,end-x,action.command});
                 }
                 l.fontVersion = font.Version();
             }

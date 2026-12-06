@@ -348,9 +348,17 @@ namespace perlin::screen {
         title.accounts.clear();
         const TitlePorts::AccountSnapshot snapshot = ports.Accounts();
         for (const TitlePorts::AccountInfo& e : snapshot.entries) {
-            const std::string head =
-                title::SkinHeadKey(uiAssets, e.skinKnown ? e.skin : (e.active ? options.skin : std::string()));
-            title.accounts.push_back({e.id, e.name, e.microsoft, e.active, head, e.java, e.linkedId});
+            const auto partner = std::ranges::find_if(snapshot.entries, [&](const auto& other) {
+                return !e.linkedId.empty() && other.id == e.linkedId && other.linkedId == e.id && other.java != e.java;
+            });
+            const bool linked = partner != snapshot.entries.end();
+            if (linked && e.java) continue;
+            const bool active = e.active || (linked && partner->active);
+            const std::string& skin = linked && partner->active && partner->skinKnown ? partner->skin : e.skin;
+            const std::string head = title::SkinHeadKey(uiAssets, !skin.empty() ? skin : (active ? options.skin : std::string()));
+            const std::string name = linked && !partner->name.empty() && partner->name != e.name
+                ? (e.name.empty() ? partner->name : e.name + " / " + partner->name) : e.name;
+            title.accounts.push_back({e.id, name, e.microsoft, active, head, e.java, linked ? e.linkedId : std::string{}});
         }
         title.accountHead = title::SkinHeadKey(uiAssets, options.skin);
         if (snapshot.hasActive)

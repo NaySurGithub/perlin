@@ -368,7 +368,7 @@ namespace perlin {
     }
 
     bool GameSession::InvBusy() const {
-        if(javaMode){std::lock_guard lock(statusMutex);return javaPendingClick.has_value()||!javaClicks.empty()||javaAwaitWindowSync||javaAwaitCursorSync;}
+        if(javaMode){std::lock_guard lock(statusMutex);return !javaPendingClicks.empty()||!javaClicks.empty()||javaAwaitWindowSync||javaAwaitCursorSync;}
         std::lock_guard lock(statusMutex);
         return !invInFlight.empty() || !invQueue.empty();
     }

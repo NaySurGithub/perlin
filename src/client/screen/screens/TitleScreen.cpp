@@ -334,13 +334,13 @@ namespace perlin::ui {
                 Txt(b, 26, 2, rowWidth - 30,
                     kit::Plain(a.name.empty() ? (a.java ? "(profile not loaded)" : a.microsoft ? "(gamertag not known yet)" : "?") : a.name), "", 4,
                     true);
-                const std::string kind = std::string(a.java ? "Java Account" : (a.microsoft ? (java::ExperimentEnabled() ? "Bedrock Account" : "Microsoft account") : (java::ExperimentEnabled() ? "Offline Account" : "Offline account"))) +
-                                         (linked ? " - linked" : (a.active ? " - in use" : ""));
+                const std::string kind = std::string(linked ? "Bedrock/Java Account" : a.java ? "Java Account" : (a.microsoft ? (java::ExperimentEnabled() ? "Bedrock Account" : "Microsoft account") : (java::ExperimentEnabled() ? "Offline Account" : "Offline account"))) +
+                                         (a.active ? " - in use" : "");
                 Plain(b, 26, 12, rowWidth - 30, kind, a.active ? "green" : "gray");
                 b.End();
                 if (linked || canLink) SmallBtn(b, std::string(linked ? kAccountUnlinkPrefix : kAccountLinkPrefix) + N(i),
                     px + pw - 76, y + 1, 44, linked ? "Unlink" : "Link");
-                SmallBtn(b, std::string(kAccountRemovePrefix) + N(i), px + pw - 28, y + 1, 20, "x");
+                if (!linked) SmallBtn(b, std::string(kAccountRemovePrefix) + N(i), px + pw - 28, y + 1, 20, "x");
             }
             const int by = py + ph - (java::ExperimentEnabled() ? 74 : 50);
             Fill(b, px + 2, by - 6, pw - 4, 1, "#555555", 12);

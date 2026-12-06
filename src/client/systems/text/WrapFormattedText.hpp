@@ -10,15 +10,18 @@ namespace perlin::ui {
         do{++pos;}while(pos<s.size()&&(static_cast<unsigned char>(s[pos])&0xc0)==0x80);
         return pos;
     }
-    inline std::vector<std::string> WrapFormattedText(const std::string& text, int width) {
+    struct WrappedSourceRange { size_t begin,end,carry; };
+    inline std::vector<std::string> WrapFormattedText(const std::string& text, int width, std::vector<WrappedSourceRange>* ranges=nullptr) {
         std::vector<std::string> out;
         const McFont& font = McFont::Instance();
         std::string rest = text;
         std::string carry;
+        size_t offset=0;
         while (true) {
             const std::string full = carry + rest;
             if (font.Width(full) <= static_cast<float>(width) || rest.empty()) {
                 out.push_back(full);
+                if(ranges)ranges->push_back({offset,offset+rest.size(),carry.size()});
                 break;
             }
             size_t fit = 0, lastSpace = std::string::npos;
@@ -50,6 +53,8 @@ namespace perlin::ui {
                 cut = lastSpace;
             const std::string head = rest.substr(0, cut);
             out.push_back(carry + head);
+            if(ranges)ranges->push_back({offset,offset+cut,carry.size()});
+            offset+=cut;
 
             FormatState state;
             const std::string line = carry + head;

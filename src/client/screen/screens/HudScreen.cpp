@@ -616,11 +616,9 @@ namespace perlin::screen {
         const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
         // The vanilla HUD control animates its position. Keep the actual doll anchored
         // instead, and make the former 135% scale the new 100% baseline.
-        const auto& r=ui::HudPlayerRect();
-        const float baseBlock=r.valid?std::clamp(std::min(r.w,r.h*.48f),10.f,22.f):22.f;
-        const float requested=baseBlock*1.35f*std::clamp(options.paperDollScale,.5f,2.5f);
+        const float requested=22.f*std::clamp(options.paperDollScale,.5f,2.5f);
         const float block=std::min({requested,std::max(1.f,(guiW-4.f)/1.2f),std::max(1.f,(guiH-4.f)/2.05f)});
-        const float cx=2.f+block*.6f,feetY=2.f+block*2.05f;
+        const float cx=3.f+block*.55f,feetY=3.f+block*2.05f;
         entity::Entity doll = *dollSelf;
         doll.runtimeId = 0xFFFFFFFFFFFF0004ull;
         doll.isSelf = true;

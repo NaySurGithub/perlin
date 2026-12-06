@@ -596,7 +596,7 @@ namespace perlin {
                 if (modHost.DetachTakesLook())
                     modHost.DetachLook(look.yaw, look.pitch);
                 else if (!(sessionReady && session && session->Camera().ApplyLook(look.yaw, look.pitch)))
-                    camera.Rotate(look.yaw, look.pitch);
+                    camera.Rotate(look.yaw, look.pitch, sessionReady&&session&&session->IsJava());
             }
         }
     }
@@ -868,13 +868,12 @@ namespace perlin {
                     w = e.boxWidth;
                     h = e.boxHeight;
                 } else entityRenderer.CollisionBoxOf(e.type, w, h);
-                const float x = static_cast<float>(e.pos.x), y = static_cast<float>(e.pos.y),
-                            z = static_cast<float>(e.pos.z);
+                const double x=e.pos.x,y=e.pos.y,z=e.pos.z;
                 mobs.push_back({x - w * 0.5f, y, z - w * 0.5f, x + w * 0.5f, y + h, z + w * 0.5f});
             }
 
             const bool fallingBlock = e.fallingBlock;
-            if (!e.stackable && !fallingBlock && !e.cushion)
+            if (live.IsJava() ? !e.stackable : (!e.stackable && !fallingBlock && !e.cushion))
                 continue;
             float w = 0.999f, h = 0.249f;
             if (e.boxWidth > 0.0f && e.boxHeight > 0.0f) {
@@ -882,9 +881,8 @@ namespace perlin {
                 h = e.boxHeight;
             } else entityRenderer.CollisionBoxOf(e.type, w, h);
 
-            const float x = static_cast<float>(e.pos.x), y = static_cast<float>(e.pos.y),
-                        z = static_cast<float>(e.pos.z);
-            const float top = y + h;
+            const double x=e.pos.x,y=e.pos.y,z=e.pos.z;
+            const double top=y+h;
             if (fallingBlock && !e.stackable && top > static_cast<float>(feetY))
                 continue;
             solid.push_back({x - w * 0.5f, y, z - w * 0.5f, x + w * 0.5f, top, z + w * 0.5f});
@@ -957,9 +955,11 @@ namespace perlin {
         chat.UseServerCompletion(live&&live->IsJava());
         if(live&&live->IsJava())if(auto completion=live->TakeJavaCompletion())chat.ApplyServerCompletion(completion->first,std::move(completion->second));
         if (live)
-            for (const std::string& line : live->TakeChat())
-                if (!modHost.FilterIncomingChat(line))
-                    chat.AddMessage(line, hudAnim.ticks);
+            for (auto& line : live->TakeChat())
+                if (!modHost.FilterIncomingChat(line.text)) {
+                    if(line.actions.empty())chat.AddMessage(line.text,hudAnim.ticks);
+                    else chat.AddRichMessage(std::move(line),hudAnim.ticks);
+                }
         modHost.MergePluginCommands(live);
         if (live) {
             if (chat.IsOpen() && Clock::now() - playersAt > std::chrono::seconds(1)) {

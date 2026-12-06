@@ -68,7 +68,21 @@ namespace perlin::physics::java189 {
                         if(Intersects(region,b))boxes.push_back(b);
                     }
                 }
+        if(const auto* entities=w.CollisionEntityBoxes())for(const auto& b:*entities)if(Intersects(region,b))boxes.push_back(b);
         return boxes;
+    }
+    // Entity.applyEntityCollision in the original protocol-47 client uses a float
+    // square root of the maximum horizontal separation, not Euclidean distance.
+    inline void PushFromEntity(State& s,const Box& other){
+        auto b=Body(s);b.x0-=double(.2f);b.x1+=double(.2f);b.z0-=double(.2f);b.z1+=double(.2f);
+        if(!Intersects(b,other))return;
+        double dx=(other.x0+other.x1)*.5-s.x,dz=(other.z0+other.z1)*.5-s.z;
+        const double distance=std::max(std::abs(dx),std::abs(dz));
+        if(distance<double(.01f))return;
+        const double root=static_cast<float>(std::sqrt(distance));
+        const double scale=std::min(1.0,1.0/root);
+        dx/=root;dz/=root;dx*=scale;dz*=scale;
+        s.vx-=dx*double(.05f);s.vz-=dz*double(.05f);
     }
     inline double Clip(const Box& obstacle,const Box& moving,double delta,int axis) {
         const double lo[3]={moving.x0,moving.y0,moving.z0},hi[3]={moving.x1,moving.y1,moving.z1};
@@ -200,9 +214,10 @@ namespace perlin::physics::java189 {
             else if(s.onGround&&s.jumpDelay==0){s.vy=0.42f;if(c.jumpBoost)s.vy+=0.1f*c.jumpBoost;s.jumpDelay=10;jumped=true;
                 if(c.sprint){const float yaw=s.yaw*0.017453292f;s.vx-=JavaSin(yaw)*0.2f;s.vz+=JavaCos(yaw)*0.2f;}}
         }else if(!c.jump)s.jumpDelay=0;
-        float forward=c.forward*0.98f,right=c.strafe*0.98f;
+        float forward=c.forward,right=c.strafe;
         if(c.sneak){forward*=0.3f;right*=0.3f;}
         if(c.usingItem){forward*=0.2f;right*=0.2f;}
+        forward*=.98f;right*=.98f;
         if(c.flying){
             const double oldY=s.vy+(c.jump?3.0f*c.flySpeed:0.0f)-(c.sneak?3.0f*c.flySpeed:0.0f);
             const float friction=Friction(w,s);

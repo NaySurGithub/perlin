@@ -2582,12 +2582,12 @@ namespace perlin::entity {
                                 std::cos(yawR) * std::cos(pitchR));
         const glm::vec3 right(-std::cos(yawR), 0.0f, -std::sin(yawR));
         const glm::vec3 up = glm::cross(right, forward);
-        constexpr float kScale = 0.025f;
         std::stable_sort(tags.begin(), tags.end(), [&](const Tag& a, const Tag& b) {
             const auto da = a.at - in.camera, db = b.at - in.camera;
             return glm::dot(da, da) > glm::dot(db, db);
         });
         for (const Tag& tag : tags) {
+            const float kScale=tag.javaEdition?0.026666667f:0.025f;
             std::vector<std::string> rows;
             for (size_t start = 0;;) {
                 const size_t nl = tag.text.find('\n', start);
@@ -2745,7 +2745,7 @@ namespace perlin::entity {
                 submit(textV, textI, fontTexture, true, faint);
                 submit(badgeV, badgeI, badgeTexture, true, faint);
             }
-            const float opacity = tag.sneaking ? 0.5f : 1.0f;
+            const float opacity = tag.sneaking ? (tag.javaEdition?faint:0.5f) : 1.0f;
             submit(shadowV, shadowI, fontTexture, false, opacity);
             submit(textV, textI, fontTexture, false, opacity);
             submit(badgeV, badgeI, badgeTexture, false, opacity);
@@ -2889,15 +2889,18 @@ namespace perlin::entity {
 
     void EntityRenderer::QueueNameTag(const Entity& e, const View& v, const FrameIn::ModStyle* style,
                                       const glm::dvec3& delta, const FrameIn& in) {
-        const bool nameHidden = !e.NameAllowedByMetadata();
-        if (!in.nametags || e.isItem || e.dying || e.spectator || nameHidden || (e.isSelf && (in.firstPerson || !in.ownNametag)))
-            return;
-        const std::string_view label = style && style->nameTag == 1 ? std::string_view{}
-                                     : style && style->nameTag == 2 ? std::string_view(style->nameText)
-                                                                    : e.NameTagText();
-        const double d2 = glm::dot(delta, delta);
-        if (label.empty() || d2 >= (e.isPlayer ? 64.0 * 64.0 : 16.0 * 16.0))
-            return;
+        const bool java=bool(in.javaNameTag);
+        if (!in.nametags || e.isItem || e.dying || e.spectator || (!java&&!e.NameAllowedByMetadata()) ||
+            (e.isSelf && (java||in.firstPerson || !in.ownNametag))) return;
+        const double d2=glm::dot(delta,delta);
+        const double range=java?(e.Has(flag::Sneaking)?32.:64.):(e.isPlayer?64.:16.);
+        if(d2>=range*range)return;
+        std::optional<std::string> javaLabel;
+        if(java)javaLabel=in.javaNameTag(e,in.javaPointedEntity==e.runtimeId,d2<100.);
+        if(java&&!javaLabel)return;
+        const std::string_view label=style&&style->nameTag==1?std::string_view{}:
+            style&&style->nameTag==2?std::string_view(style->nameText):java?std::string_view(*javaLabel):e.NameTagText();
+        if(label.empty())return;
         if (std::getenv("PERLIN_DEBUG_NAMETAGS") != nullptr) {
             static std::unordered_set<std::string> seen;
             if (seen.size() > 20000)
@@ -2915,11 +2918,13 @@ namespace perlin::entity {
         const auto hb = HitBox(e);
         Tag t;
         t.text = label;
-        if (!e.scoreTag.empty() && (!style || style->nameTag == 0) &&
+        if (!java && !e.scoreTag.empty() && (!style || style->nameTag == 0) &&
             t.text != e.scoreTag && !t.text.ends_with("\n" + e.scoreTag) && !t.text.ends_with("\n§r" + e.scoreTag))
             t.text += "\n§r" + e.scoreTag;
         t.at = v.pos + glm::dvec3(0.0, static_cast<double>(hb.second) + 0.5, 0.0);
         t.sneaking = e.Has(flag::Sneaking);
+        t.javaEdition=java;
+        if(java&&t.sneaking)t.at.y-=0.25;
         if (in.perlinBadges && e.isPlayer && (e.isSelf || (e.skin && brand::IsPerlinSkinId(e.skin->skinId))))
             t.badgeName = e.name.empty() ? std::string(" ") : e.name;
         tags.push_back(std::move(t));
@@ -3077,7 +3082,7 @@ namespace perlin::entity {
             considered++;
         }
         const bool modelHidden = e.HiddenByMetadata();
-        if (modelHidden && (!in.nametags || !e.NameAllowedByMetadata() || e.NameTagText().empty()))
+        if (modelHidden && (!in.nametags || (in.javaNameTag ? (!e.isPlayer&&!e.alwaysShowNameTag.value_or(false)) : (!e.NameAllowedByMetadata() || e.NameTagText().empty()))))
             return;
         if (e.type == "minecraft:painting") {
             if (!modelHidden)

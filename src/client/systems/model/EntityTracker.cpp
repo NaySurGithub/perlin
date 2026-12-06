@@ -549,7 +549,7 @@ namespace perlin::entity {
 
     void EntityTracker::SetJavaPlayerInfo(const std::string& uuid,const std::string& name,int mode){
         std::lock_guard lock(mutex);
-        for(auto& [rid,e]:entities)if(e.isPlayer&&e.uuid==uuid){if(!name.empty())e.name=name;if(mode>=0)e.spectator=mode==3;}
+        for(auto& [rid,e]:entities)if(e.isPlayer&&e.uuid==uuid){e.javaEdition=true;if(!name.empty())e.name=name;if(mode>=0)e.spectator=mode==3;}
     }
 
     void EntityTracker::SetJavaSkinParts(uint64_t rid,uint8_t parts){

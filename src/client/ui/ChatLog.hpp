@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/input/InputManager.hpp"
+#include "network/JavaChat.hpp"
 #include "client/ui/Scrollbar.hpp"
 #include "client/systems/model/CommandInfo.hpp"
 #include "client/systems/model/HudState.hpp"
@@ -32,6 +33,7 @@ namespace perlin::ui {
         void SetVisibilityExpressions(const std::vector<std::string>& expressions);
 
         void AddMessage(const std::string& text, uint64_t tick);
+        void AddRichMessage(java::RichChat message,uint64_t tick);
         void Clear() {
             lines.clear();
             messages.clear();
@@ -87,13 +89,14 @@ namespace perlin::ui {
             std::string text;
             uint64_t added;
             std::vector<UrlSpan> urls;
+            std::vector<java::ChatAction> actions;
             mutable uint32_t fontVersion = 0;
             mutable bool coordinateClicksReady = false;
             mutable std::vector<HudState::ChatLine::Click> urlClicks, coordinateClicks;
         };
         int WrapWidth() const { return std::max(1, static_cast<int>(layout.width / layout.scale)); }
         int PageLines() const { return std::max(1, layout.focusedLines); }
-        void AppendWrapped(const std::string& text, uint64_t tick);
+        void AppendWrapped(const std::string& text, uint64_t tick,const std::vector<java::ChatAction>& actions={});
         void Rewrap();
         void Insert(uint32_t codepoint);
         void Erase(bool forward, bool word);
@@ -119,6 +122,7 @@ namespace perlin::ui {
         struct Message {
             std::string text, raw;
             uint64_t added, id;
+            std::vector<java::ChatAction> actions;
         };
         uint64_t messageId = 0;
         std::vector<std::string> visibilityExpressions;

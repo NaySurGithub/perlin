@@ -239,8 +239,8 @@ namespace perlin::entity {
         std::string type; // Only needed for dimensions not supplied by the server.
     };
     inline bool CopyCollisionActor(const Entity& e, CollisionActor& out) {
-        const bool mob = e.isPlayer || e.attributes.contains("minecraft:health");
-        const bool stackable = e.Has(flag::Stackable);
+        const bool mob = e.javaEdition ? !e.spectator&&!e.dying&&(e.isPlayer||e.health>0||e.attributes.contains("minecraft:health"))&&e.type!="minecraft:armor_stand" : e.isPlayer || e.attributes.contains("minecraft:health");
+        const bool stackable = e.javaEdition ? e.type=="minecraft:boat"||e.type.ends_with("minecart") : e.Has(flag::Stackable);
         const bool falling = e.type == "minecraft:falling_block", cushion = e.type == "minecraft:cushion";
         if (!mob && !stackable && !falling && !cushion) return false;
         out.runtimeId = e.runtimeId;

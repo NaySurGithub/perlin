@@ -169,6 +169,7 @@ namespace perlin::interaction {
         bool useItemOffhand = false;
 
         std::chrono::steady_clock::time_point lastUseSent{};
+        uint64_t javaNextUseTick=0;
         uint64_t lastBuildAt = 0;
         glm::ivec3 lastBuildCell{0, -1000, 0};
     };

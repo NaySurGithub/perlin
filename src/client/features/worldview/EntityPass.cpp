@@ -281,7 +281,11 @@ namespace perlin::worldview {
         ein.nametagBackground = options.nametagBackground;
         ein.nametagShadow = options.nametagShadow;
         ein.perlinBadges = options.perlinBadges;
-        ein.nametagDepth = fgActive > 1;
+        ein.nametagDepth = fgActive > 1 && !(f.live&&f.live->IsJava());
+        if(f.live&&f.live->IsJava()){
+            ein.javaNameTag=[live=f.live](const entity::Entity& e,bool pointed,bool near){return live->JavaNameTag(e,pointed,near);};
+            if(interaction.aimHit.kind==AimHit::Kind::Entity)ein.javaPointedEntity=interaction.aimHit.entity;
+        }
         ein.ownParts = options.skinParts;
         ein.skins3d = options.skins3d;
         {
