@@ -12,6 +12,7 @@ namespace perlin::xbox {
 
     struct Credentials {
         std::string multiplayerToken;
+        std::string issuer;
         std::string chainJson;
         std::string gamertag;
         std::string xuid;

@@ -1170,6 +1170,7 @@ namespace perlin::xbox {
             return false;
         }
         Log("auth", "multiplayer token ok");
+        out.issuer = env.issuer.empty() ? env.serviceUri : env.issuer;
         out.gamertag = chain.gamertag;
         out.xuid = chain.xuid;
         if (chain.ok) {
