@@ -391,7 +391,7 @@ namespace perlin {
         size_t uploaded = 0;
         uint64_t bytes = 0;
         size_t examined = 0;
-        const uint64_t byteBudget = options.batterySaver ? std::min<uint64_t>(uploadBytes, 4ull << 20) : uploadBytes;
+        const uint64_t byteBudget = uploadBytes;
         while (!pendingUploads.empty()) {
             if (examined++ && (examined % 16 == 0) && RemainingMs() <= 0) break;
             MeshResult& r = pendingUploads.front();
@@ -932,7 +932,7 @@ namespace perlin {
             std::printf("[fill] %.0f ms: visible %d/%d settled %d known %zu want %zu inflight %zu done %zu scale %.2f "
                         "jobs %llu remesh %llu avg %.1f ms | hidden: unknown %d streaming %d gap %d nbr %d\n",
                         ms, visible, total, settled, info.size(), wantKey.size(), inFlight.size(), finished,
-                        distanceScale, static_cast<unsigned long long>(jobs),
+                        1.0, static_cast<unsigned long long>(jobs),
                         static_cast<unsigned long long>(probeRemesh.load()),
                         jobs ? static_cast<double>(probeJobUs.load()) / 1000.0 / static_cast<double>(jobs) : 0.0,
                         unknown, streaming, gapWait, nbrStreaming);
@@ -968,26 +968,11 @@ namespace perlin {
                     frameEma = frameEma * 0.9 + dt * 0.1;
             }
             lastUpdate = now;
-            static const bool adaptive = PERLIN_ENV("PERLIN_ADAPTIVE_DISTANCE") != nullptr;
-            if ((adaptive || options.adaptivePerformance) && options.renderDistance > 8) {
-                const double since = lastScaleStep.time_since_epoch().count() == 0
-                                         ? 1e9
-                                         : std::chrono::duration<double, std::milli>(now - lastScaleStep).count();
-                const int maximum = EffectiveViewDistance(options.renderDistance, serverRadius);
-                const int current = EffectiveDistance();
-                const int next = performance::AdaptiveDistance(current, maximum, frameEma, options.EffectiveFpsCap(), since);
-                if (next != current && maximum > 8) {
-                    distanceScale = static_cast<double>(next) / maximum;
-                    lastScaleStep = now;
-                }
-            } else {
-                distanceScale = 1.0;
-            }
             static const double scale = [] {
                 const char* v = PERLIN_ENV("PERLIN_WORLD_BUDGET");
                 return v ? std::clamp(std::atof(v), 0.02, 0.5) : 0.12;
             }();
-            const double budget = MeshMaintenanceMs(frameEma, options.EffectiveFpsCap(), options.batterySaver ? scale * 0.75 : scale);
+            const double budget = MeshMaintenanceMs(frameEma, options.EffectiveFpsCap(), scale);
             maintenanceDeadline = now + std::chrono::microseconds(static_cast<int64_t>(budget * 1000.0));
             uploadBudgetMs = std::max(0.20, budget * 0.65);
         }

@@ -166,11 +166,7 @@ namespace perlin {
             float glintSpeed = 1.0f, glintStrength = 1.0f;
             int transportPolicyVersion = 0;
             bool mouseWheelHotbar = true;
-            bool lowLatency = false;
-            bool batterySaver = false;
-            bool adaptivePerformance = false;
-            bool momentsEnabled = false;
-            bool automaticPerformanceReport = true;
+            bool upscalerUserSelected = false;
             int antiAliasing = -1; // absent in older options files
         };
     }
@@ -211,7 +207,7 @@ namespace perlin {
             o.cloudRange = 64;
             o.menuBlur = 0;
             o.dynamicLights = "off";
-            o.upscaler = "off";
+            if (!o.upscalerUserSelected) o.upscaler = "off";
             o.mobileTune = 5;
             o.webTuned = true;
         }
@@ -355,7 +351,8 @@ namespace perlin {
         o.skins3d = stored.skins3d;
         o.paperDoll = stored.paperDoll;
         o.paperDollAlways = stored.paperDollAlways;
-        o.upscaler = stored.upscaler;
+        o.upscalerUserSelected = stored.upscalerUserSelected;
+        o.upscaler = o.upscalerUserSelected ? stored.upscaler : "off";
         o.upscaleQuality = stored.upscaleQuality;
         o.upscaleSharpness = std::clamp(stored.upscaleSharpness, 0, 100);
         o.upscaleCustom = std::clamp(stored.upscaleCustom, 25, 100);
@@ -454,11 +451,7 @@ namespace perlin {
             TuneForMobile(o);
         else
             o.webTuned = true;
-        if (stored.antiAliasing < 0 && stored.mobileTune < 5 && o.upscaler == "fsr1" && o.upscaleCustom == 75)
-            o.upscaler = "off";
         o.mobileTune = stored.mobileTune;
-        if (stored.antiAliasing < 0 && o.mobileTune >= 1 && o.mobileTune < 3 && o.upscaler == "bilinear" && o.upscaleCustom == 70)
-            o.upscaler = "off";
         if (o.mobileTune == 2 || o.mobileTune == 3)
             o.fancyGraphics = true;
         if (o.mobileTune < 5 && o.maxFps == 60)
@@ -505,11 +498,6 @@ namespace perlin {
         o.clouds = stored.clouds;
         o.perlinBadges = stored.perlinBadges;
         o.backgroundFps = std::clamp(stored.backgroundFps, 0, 240);
-        o.lowLatency = stored.lowLatency;
-        o.batterySaver = stored.batterySaver;
-        o.adaptivePerformance = stored.adaptivePerformance;
-        o.momentsEnabled = stored.momentsEnabled;
-        o.automaticPerformanceReport = stored.automaticPerformanceReport;
         o.paperDollScale = std::clamp(stored.paperDollScale, 0.5f, 2.5f);
         o.glintSpeed = std::clamp(stored.glintSpeed, 0.0f, 1.0f);
         o.glintStrength = std::clamp(stored.glintStrength, 0.0f, 1.0f);
@@ -620,17 +608,13 @@ namespace perlin {
         stored.clouds = clouds;
         stored.perlinBadges = perlinBadges;
         stored.backgroundFps = backgroundFps;
-        stored.lowLatency = lowLatency;
-        stored.batterySaver = batterySaver;
-        stored.adaptivePerformance = adaptivePerformance;
-        stored.momentsEnabled = momentsEnabled;
-        stored.automaticPerformanceReport = automaticPerformanceReport;
         stored.paperDollScale = paperDollScale;
         stored.glintSpeed = glintSpeed;
         stored.glintStrength = glintStrength;
         stored.transportPolicyVersion = 2;
         stored.mouseWheelHotbar = mouseWheelHotbar;
         stored.antiAliasing = antiAliasing;
+        stored.upscalerUserSelected = upscalerUserSelected;
 
         std::string out;
         if (glz::write<glz::opts{.prettify = true}>(stored, out))

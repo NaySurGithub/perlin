@@ -2,6 +2,7 @@
 #include "client/systems/i18n/Lang.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <iostream>
 
@@ -208,7 +209,7 @@ namespace perlin {
                 if (key.objective != activeObjective || (javaMode && value.name.starts_with('#')))
                     continue;
                 ScoreRow row;
-                row.name = javaMode ? javaTeams.Format(value.name) : value.name;
+                row.name = javaMode ? javaTeams.FormatSidebar(value.name) : value.name;
                 row.score = value.score;
                 row.order = key.id;
                 view.rows.push_back(std::move(row));
@@ -216,6 +217,11 @@ namespace perlin {
             std::ranges::stable_sort(view.rows, [&](const ScoreRow& a, const ScoreRow& b) {
                 if (a.score != b.score)
                     return view.descending ? a.score > b.score : a.score < b.score;
+                if(javaMode){
+                    const auto raw=[&](int64_t id)->std::string_view{auto it=scoreValues.find({activeObjective,id});return it==scoreValues.end()?std::string_view{}:std::string_view(it->second.name);};
+                    const auto l=raw(a.order),r=raw(b.order);
+                    return std::lexicographical_compare(l.begin(),l.end(),r.begin(),r.end(),[](unsigned char x,unsigned char y){return std::tolower(x)<std::tolower(y);});
+                }
                 return a.order < b.order;
             });
             if (view.rows.size() > 15)

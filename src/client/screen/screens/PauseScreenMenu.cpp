@@ -219,7 +219,6 @@ namespace perlin::screen {
         t.players = i18n::TrOr("gui.playerList", "Player List");
         t.showReplay = live != nullptr && !preview && !live->IsReplay();
         t.replayRecording = services.replay.Recording();
-        t.showMoment = t.showReplay && services.options.momentsEnabled;
         t.replayStart = i18n::TrOr("perlin.replay.start", "Start Replay");
         t.replayStop = i18n::TrOr("perlin.replay.stop", "Stop Replay");
         t.showPanel = this->players && live;
@@ -243,7 +242,7 @@ namespace perlin::screen {
             panelSig += r.name + ":" + std::to_string(r.perm) + ",";
         const std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) +
                                       (t.showPanel ? "P" : "p") + panelSig + (t.showJavaStats ? "J" : "B") +
-                                      (t.showMoment ? "M" : "m") + std::string(t.showReplay ? (t.replayRecording ? "R" : "r") : "") + t.replayStart +
+                                      std::string(t.showReplay ? (t.replayRecording ? "R" : "r") : "") + t.replayStart +
                                       t.replayStop + t.title + t.back + t.options + t.quit + t.advancements +
                                       t.stats + t.feedback + t.bugs + t.lan + t.players + t.world + t.mods;
         if (signature != this->signature || !hud.Overlay().HasOverlay()) {
@@ -259,8 +258,6 @@ namespace perlin::screen {
                 hud.Overlay().ClearOverlay();
                 host.screens.Close(*this);
                 host.input.SetTextMode(false);
-            } else if (hover == ui::kPauseMomentId && t.showMoment && services.saveMoment) {
-                services.saveMoment();
             } else if (hover == ui::kPauseReplayStartId && live && !services.replay.Recording()) {
                 services.toggleReplayRecording(true);
                 this->signature.clear();

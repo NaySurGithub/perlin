@@ -358,11 +358,11 @@ namespace perlin::worldview {
     void FrameParamsBuilder::FillUpscaleParams(FrameContext& f) {
         auto& dt = f.dt;
         auto& params = f.params;
-        if (!replayStudio.Exporting() && options.upscaler == "taa") {
+        if (!replayStudio.Exporting() && options.upscalerUserSelected && options.upscaler == "taa") {
             params.renderScale = 1.0f;
             params.upscaler = 3;
             params.upscaleSharpness = 0.0f;
-        } else if (!replayStudio.Exporting() && options.upscaler != "off") {
+        } else if (!replayStudio.Exporting() && options.upscalerUserSelected && options.upscaler != "off") {
             float scale = static_cast<float>(options.upscaleCustom) / 100.0f;
             if (options.upscaleTargetFps > 0) {
         if (lastChange == std::chrono::steady_clock::time_point{})
@@ -397,7 +397,7 @@ namespace perlin::worldview {
             params.frameGenRequested = false;
         } else {
             params.frameGen = fgActive;
-            params.frameGenRequested = !options.batterySaver && !options.lowLatency && options.frameGen != "off";
+            params.frameGenRequested = options.frameGen != "off";
         }
         {
             const glm::mat4 handProjection = HandRenderer::Projection(70.0f, camera.aspect, camera.farPlane);

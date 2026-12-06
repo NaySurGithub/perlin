@@ -784,7 +784,6 @@ namespace perlin {
         bool initialized = false;
         bool offscreen = false;
         bool vsync = true;
-        bool lowLatencyRequested = false;
         std::string rendererName, adapterName;
         uint64_t nativeWindow = 0, nativeDisplay = 0;
         std::string requestedSwitch;

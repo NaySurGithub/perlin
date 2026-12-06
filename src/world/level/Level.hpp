@@ -211,6 +211,8 @@ namespace perlin {
         uint8_t GetBiome(int x, int y, int z) const;
         void SetBlock(int x, int y, int z, uint16_t id);
         void SetJavaBlock(int x,int y,int z,uint16_t id,uint16_t raw);
+        void SetJavaAppearance(int x,int y,int z,uint16_t id);
+        std::shared_ptr<const JavaChunkStates> JavaStatesSnapshot(int cx,int cz) const;
         std::optional<uint16_t> GetJavaBlock(int x,int y,int z) const;
         bool HasJavaStates() const {return javaStateEnabled.load(std::memory_order_acquire); }
         void SetJavaStates(int cx,int cz,JavaChunkStates states,uint16_t mask,bool full);

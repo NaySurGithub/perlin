@@ -254,7 +254,8 @@ namespace perlin::ui {
             custom
                 ? item.customName
                 : (!nameOverride.empty() ? nameOverride : UiAssets::Instance().ItemName(item.name, item.aux));
-        lines.push_back({title, kRarityColor[ItemRarity(item)], custom});
+        const auto explicitStyle = [](const std::string& text) { return text.find("\xC2\xA7") != std::string::npos; };
+        lines.push_back({title, kRarityColor[ItemRarity(item)], custom && !explicitStyle(title)});
 
         for (const auto& [id, level] : item.enchants) {
             if (id < 0 || id >= static_cast<int>(sizeof(kEnchants) / sizeof(kEnchants[0])))
@@ -266,7 +267,7 @@ namespace perlin::ui {
             lines.push_back({text, e.curse ? 0xFF5555u : 0xAAAAAAu, false});
         }
         for (const std::string& l : item.lore)
-            lines.push_back({l, 0xAA00AA, true});
+            lines.push_back({l, 0xAA00AA, !explicitStyle(l)});
 
         Attr attr{};
         if (Attributes(shortName, attr)) {

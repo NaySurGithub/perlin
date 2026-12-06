@@ -145,12 +145,8 @@ namespace perlin {
         bool betterGrass = false;
     bool cullInnerLeaves = false;
         std::string upscaler = "off";
-        bool lowLatency = false;
-        bool batterySaver = false;
-        bool adaptivePerformance = false;
-        bool momentsEnabled = false;
-        bool automaticPerformanceReport = true;
-        int EffectiveFpsCap() const { return batterySaver ? (maxFps > 0 ? std::min(maxFps, 60) : 60) : maxFps; }
+        bool upscalerUserSelected = false;
+        int EffectiveFpsCap() const { return maxFps; }
         std::string upscaleQuality = "quality";
         int upscaleSharpness = 50;
         int upscaleCustom = 70;

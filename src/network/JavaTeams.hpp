@@ -44,6 +44,18 @@ namespace perlin::java {
         if(!frame.ok){error="team frame";return false;}
         return ReadTeam(body,out,&error);
     }
+    inline std::string LegacySidebarKey(std::string_view name){
+        std::string visible;visible.reserve(name.size());
+        for(size_t i=0;i<name.size();){
+            const unsigned char c=name[i];
+            if(c>=0xf0&&c<=0xf4&&i+3<name.size()&&
+                (static_cast<unsigned char>(name[i+1])&0xc0)==0x80&&
+                (static_cast<unsigned char>(name[i+2])&0xc0)==0x80&&
+                (static_cast<unsigned char>(name[i+3])&0xc0)==0x80){i+=4;continue;}
+            visible.push_back(name[i++]);
+        }
+        return visible;
+    }
     struct TeamBook {
         std::map<std::string,TeamUpdate> teams;
         std::map<std::string,std::string> membership;
@@ -71,6 +83,11 @@ namespace perlin::java {
         std::string Format(const std::string& name)const {
             if(const auto* t=Find(name))return t->prefix+name+t->suffix;
             return name;
+        }
+        std::string FormatSidebar(const std::string& name)const {
+            auto visible=LegacySidebarKey(name);
+            if(const auto* t=Find(name))return t->prefix+visible+t->suffix;
+            return visible;
         }
     };
 }

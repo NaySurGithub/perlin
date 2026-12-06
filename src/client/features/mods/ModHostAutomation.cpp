@@ -59,25 +59,12 @@ namespace perlin {
             info.fps = fps; info.frameMsEstimate = fps > 0 ? 1000.f / fps : 0.f;
             info.fpsCap = deps.options.EffectiveFpsCap(); info.renderDistance = deps.options.renderDistance;
             info.antiAliasing = deps.options.antiAliasing ? std::to_string(deps.options.antiAliasing) : "off"; info.dynamicLights = deps.options.dynamicLights;
-            info.lowLatency = deps.options.lowLatency; info.batterySaver = deps.options.batterySaver;
-            info.adaptivePerformance = deps.options.adaptivePerformance;
+            info.lowLatency = false; info.batterySaver = false; info.adaptivePerformance = false;
             return info;
         });
-        scope.Handle<Op::MomentsStatus>([this](CallContext&) {
-            abi::MomentsInfo info;
-            info.optedIn = deps.options.momentsEnabled;
-            if (deps.studio && info.optedIn) {
-                const auto s = deps.studio().MomentsStatus();
-                info.capturing = s.enabled; info.durationMs = s.durationMs; info.bytes = s.bytes;
-            }
-            return info;
-        });
-        scope.Handle<Op::MomentsSave>([this](CallContext&) {
-            if (!deps.studio || !deps.options.momentsEnabled || !deps.studio().MomentsStatus().durationMs)
-                return Status::Unavailable;
-            scope.PostMain([this] { if (deps.studio && deps.options.momentsEnabled) deps.studio().SaveMoment(); });
-            return Status::Ok;
-        });
+        // Keep the published mod ABI stable, but the removed capture feature is unavailable.
+        scope.Handle<Op::MomentsStatus>([](CallContext&) { return abi::MomentsInfo{}; });
+        scope.Handle<Op::MomentsSave>([](CallContext&) { return Status::Unavailable; });
 #endif
         scope.Handle<Op::ResourceLayerList>([this](CallContext&) {
             const auto [generation, layers] = deps.texturePack.AssetLayers();

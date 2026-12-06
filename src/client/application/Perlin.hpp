@@ -417,7 +417,7 @@ namespace perlin {
             [this](const std::string& id, const std::string& skin, const std::string& cape) {
                 Accounts().SetSkin(id, skin, cape);
             },
-            [this] { return inSingleplayer; }, [this] { replayStudio.SaveMoment(); }};
+            [this] { return inSingleplayer; }};
         screen::PauseScreen& pause = screens.Emplace<screen::PauseScreen>(screen::Id::Pause, screen::Traits{true}, screenHost, pauseHost);
         std::unique_ptr<GameSession> session;
         std::vector<std::unique_ptr<GameSession>> retiredSessions;

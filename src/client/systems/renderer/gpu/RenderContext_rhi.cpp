@@ -182,7 +182,6 @@ namespace perlin {
     bool RenderContext_rhi::Initialize(RenderSurface& p, const Options& options) {
         surface = &p;
         vsync = options.vsync;
-        lowLatencyRequested = options.lowLatency;
         NativeWindowInfo native = surface->GetNativeWindowInfo();
         surface->GetFramebufferSize(width, height);
 
@@ -386,7 +385,6 @@ namespace perlin {
             // allow CPU/GPU overlap without a deep latency-inducing queue.
             s.framesInFlight = (debugger || s.validation || gpu::SafeModeLevel().load() != 0) ? 1u : 2u;
 #endif
-            if (lowLatencyRequested) s.framesInFlight = 1;
             s.asyncPipelines = selected.async_pipelines;
             s.pipelineThreads = selected.pipeline_threads;
             // Native capabilities and workload size are checked by Gpu and the schedulers.

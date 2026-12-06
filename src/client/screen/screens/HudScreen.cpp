@@ -163,6 +163,7 @@ namespace perlin::screen {
 
     void HudScreen::FillHudSidebar(ui::HudState& s, GameSession* live, bool preview) {
         s.sidebarVisible = false;
+        s.javaSidebar = live && live->IsJava();
         s.sidebarTitle.clear();
         s.sidebar.clear();
         if (live) {
@@ -362,7 +363,7 @@ namespace perlin::screen {
             const bool perlinUser =
                 (p.skin && brand::IsPerlinSkinId(p.skin->skinId)) || p.name == live.PlayerName();
             s.tabEntries.push_back({s.javaTab?p.javaDisplayName.value_or(p.name):p.name,key,
-                !s.javaTab&&perlinUser?badgeKey:std::string(),p.javaLatency,s.javaTab&&p.javaGameMode==3});
+                perlinUser?badgeKey:std::string(),p.javaLatency,s.javaTab&&p.javaGameMode==3});
         }
     }
 
@@ -518,11 +519,12 @@ namespace perlin::screen {
                 hudState.bossBars.push_back({b.title, b.progress, b.color, b.overlay});
             }
         hudState.sidebarVisible = false;
+        hudState.javaSidebar = live && live->IsJava();
         hudState.sidebar.clear();
         if (live) {
             const auto snapshot = live->ScoreboardSnapshot();
             const auto& sb = *snapshot;
-            hudState.sidebarVisible = sb.visible && !pause.IsOpen() && hud && hud->Overrides("scoreboard");
+            hudState.sidebarVisible = sb.visible && !pause.IsOpen() && hud && (hudState.javaSidebar || hud->Overrides("scoreboard"));
             hudState.sidebarTitle = sb.title;
             for (const auto& r : sb.rows)
             {
@@ -608,29 +610,17 @@ namespace perlin::screen {
     }
 
     void HudScreen::DrawPaperDoll(FrameContext& f, int fbW, int fbH) {
-        const ui::HudControlRect& r = ui::HudPlayerRect();
-        if (!hudState.paperDoll || !hudState.visible || !dollSelf || !r.valid || screens.AnyCoveringOpen() ||
+        if (!hudState.paperDoll || !hudState.visible || !dollSelf || !hud || screens.AnyCoveringOpen() ||
             pause.IsOpen() || hudState.mode == ui::GameMode::Spectator)
             return;
         const auto [scale, guiW, guiH] = ui::OverlayViewport(*hud, fbW, fbH);
-        // The player renderer is a HUD control. Respect its actual layout and
-        // GUI scaling rather than placing the doll at an independent screen
-        // coordinate. Constrain it to the viewport when a pack anchors the
-        // control partially off-screen.
-        const float baseBlock = std::clamp(std::min(r.w, r.h * 0.48f), 10.0f, 22.0f);
-        const float baseCx = std::clamp(r.x + r.w * 0.5f, baseBlock * 0.6f + 2.0f, guiW - baseBlock * 0.6f - 2.0f);
-        // Keep the 3D doll in the HUD player-renderer region, but leave room
-        // above its head for the HUD/debug text. Previously the feet were
-        // placed at 93% of the control height, putting the head at the very
-        // top edge of the display on the vanilla layout.
-        const float baseFeetY = std::clamp(r.y + r.h + baseBlock * 0.8f, baseBlock * 2.05f + 2.0f, guiH - 2.0f);
-        // The Paperdoll Scale setting grows or shrinks the doll from its top-left corner, so it stays in the
-        // corner the HUD reserves for it; it is kept on screen at any size.
-        const float dollScale = std::clamp(options.paperDollScale, 0.5f, 2.5f);
-        const float block = baseBlock * dollScale;
-        const float left = baseCx - baseBlock * 0.6f, top = baseFeetY - baseBlock * 2.05f;
-        const float cx = std::clamp(left + block * 0.6f, block * 0.6f + 2.0f, guiW - block * 0.6f - 2.0f);
-        const float feetY = std::clamp(top + block * 2.05f, block * 2.05f + 2.0f, guiH - 2.0f);
+        // The vanilla HUD control animates its position. Keep the actual doll anchored
+        // instead, and make the former 135% scale the new 100% baseline.
+        const auto& r=ui::HudPlayerRect();
+        const float baseBlock=r.valid?std::clamp(std::min(r.w,r.h*.48f),10.f,22.f):22.f;
+        const float requested=baseBlock*1.35f*std::clamp(options.paperDollScale,.5f,2.5f);
+        const float block=std::min({requested,std::max(1.f,(guiW-4.f)/1.2f),std::max(1.f,(guiH-4.f)/2.05f)});
+        const float cx=2.f+block*.6f,feetY=2.f+block*2.05f;
         entity::Entity doll = *dollSelf;
         doll.runtimeId = 0xFFFFFFFFFFFF0004ull;
         doll.isSelf = true;

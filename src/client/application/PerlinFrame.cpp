@@ -30,7 +30,7 @@ namespace perlin {
     Perlin::~Perlin() = default;
 
     int Perlin::FrameGenMultiplier() {
-        if (options.batterySaver || options.lowLatency || options.frameGen == "off" || !renderer || !renderer->CanGenerateFrames())
+        if (options.frameGen == "off" || !renderer || !renderer->CanGenerateFrames())
             return 1;
         const int requested = options.frameGen == "4x" ? 4 : options.frameGen == "3x" ? 3 : 2;
         return fgPacer.RecommendTotal(requested, FrameGenShownCap(),
@@ -1093,7 +1093,6 @@ namespace perlin {
                 loop->frameMsCount = 0;
                 loop->frameMsHead = 0;
                 loop->frameStatsSettle = now + std::chrono::seconds(3);
-                loop->nextPerformanceReport = now + std::chrono::seconds(12);
             }
             const bool busy = !sessionReady.load() || (levelRenderer && levelRenderer->AssetsBusy()) ||
                               loop->frameStatsAway;
@@ -1147,24 +1146,7 @@ namespace perlin {
                 }
             }
             debugOverlay.state.lowFps = low;
-            if (options.automaticPerformanceReport && sessionReady.load() && !loop->frameStatsAway &&
-                !replayStudio.Exporting() && levelRenderer && !levelRenderer->AssetsBusy() && loop->frameMsCount >= 120 &&
-                now >= loop->frameStatsSettle && now >= loop->nextPerformanceReport) {
-                std::vector<double> samples;
-                samples.reserve(loop->frameMsCount);
-                double span = 0;
-                for (size_t i = 0; i < loop->frameMsCount && span < 20000.0; ++i) {
-                    const float ms = loop->frameMs[(loop->frameMsHead + loop->frameMs.size() - 1 - i) % loop->frameMs.size()];
-                    samples.push_back(ms); span += ms;
-                }
-                if (span >= 2000.0) {
-                    const auto stats = bench::Compute(std::move(samples));
-                    Log("performance-report", "renderer={} frames={} avg_fps={} low1_fps={} p95_ms={} p99_ms={} worst_ms={} hitches={} effective_rd={}",
-                        renderer->RendererName(), stats.frames, stats.averageFps, stats.low1Fps, stats.p95Ms,
-                        stats.p99Ms, stats.worstMs, stats.hitches, levelRenderer->EffectiveDistance());
-                }
-                loop->nextPerformanceReport = now + std::chrono::seconds(30);
-            }
+
             if (options.frameGen != "off" && now >= nextFrameGenLog) {
                 Log("framegen", "requested={} planned={} supported={} captured={} real_fps={} generated_fps={} total_fps={} real_ms={} generated_ms={} vsync={} real_cap={} busy_skips={} refused_presents={}",
                     options.frameGen, fgActive, renderer->CanGenerateFrames(), fgCaptured,
@@ -1296,8 +1278,7 @@ namespace perlin {
             auto& deadline = loop->paceDeadline;
             const auto now = Clock::now();
             deadline = performance::NextFrameDeadline<Clock>(deadline, frameStart, now, period);
-            if (options.batterySaver) std::this_thread::sleep_until(deadline);
-            else FrameGenPacer::SleepUntil(deadline);
+            FrameGenPacer::SleepUntil(deadline);
         } else {
             loop->paceDeadline = Clock::now();
         }

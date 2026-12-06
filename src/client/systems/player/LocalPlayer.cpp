@@ -736,7 +736,7 @@ namespace perlin {
             if(flyTapTicks>0){flying=!flying;flyChanged=true;flyTapTicks=0;flyPending=true;flyPendingAt=std::chrono::steady_clock::now();}
             else flyTapTicks=7;
         }
-        sneaking=sneak&&!flying;swimming=crawling=gliding=false;
+        sneaking=sneak;swimming=crawling=gliding=false;
         physics::java189::Controls controls;
         controls.forward=forward;controls.strafe=strafe;controls.jump=jump;controls.sneak=sneak;
         controls.sprint=sprinting;controls.flying=flying;controls.noClip=session.Spectator();controls.usingItem=usingItem;

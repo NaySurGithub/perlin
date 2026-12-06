@@ -110,6 +110,14 @@
             }
           },
           {
+            "perlin_java_sidebar": {
+              "type": "custom",
+              "renderer": "java_sidebar_renderer",
+              "size": [ 0, 0 ],
+              "layer": 30
+            }
+          },
+          {
             "perlin_subtitles": {
               "type": "custom",
               "renderer": "subtitle_renderer",

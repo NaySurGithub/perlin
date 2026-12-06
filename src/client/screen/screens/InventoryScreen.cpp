@@ -331,7 +331,8 @@ namespace perlin::ui {
         auto& out = doc.scene.nodes;
         {
             SceneBuilder sb(out);
-            kit::Rect(sb, 0, 0, static_cast<float>(guiW), static_cast<float>(guiH), "#101010c8", "auto", {}, "dim");
+            if (!v.javaEdition)
+                kit::Rect(sb, 0, 0, static_cast<float>(guiW), static_cast<float>(guiH), "#101010c8", "auto", {}, "dim");
         }
         kit::Append(out, L["book"]);
         kit::Append(out, L["effects"]);

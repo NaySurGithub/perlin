@@ -13,15 +13,4 @@ namespace perlin::performance {
             return std::max(now, frameStart + step);
         return next;
     }
-    constexpr int AdaptiveDistance(int current, int maximum, double frameMs, int fpsCap,
-                                   double elapsedMs) {
-        if (maximum <= 8) return maximum;
-        current = std::clamp(current, 8, maximum);
-        const double target = 1000.0 / (fpsCap > 0 ? std::min(fpsCap, 60) : 60);
-        if (frameMs > target * 1.25 && elapsedMs >= 1500.0)
-            return std::max(8, current - 1);
-        if (frameMs < target * 0.90 && elapsedMs >= 6000.0)
-            return std::min(maximum, current + 1);
-        return current;
-    }
 }

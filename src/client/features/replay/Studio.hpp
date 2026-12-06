@@ -88,8 +88,6 @@ namespace perlin::replay {
         bool OpenAutomationReplay(const std::string& path, std::string& error);
 
         void ToggleRecording(bool start);
-        void SaveMoment();
-        ReplayController::MomentStatus MomentsStatus() { return replayCtl.MomentsStatus(); }
         void FinishRecording(const char* why);
         void StartPlayback(const std::string& path);
         bool ImportMedia(const std::string& path);

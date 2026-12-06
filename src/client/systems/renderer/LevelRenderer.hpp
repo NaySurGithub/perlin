@@ -95,10 +95,7 @@ namespace perlin {
 
         void SetServerRadius(int chunks) { serverRadius = chunks; }
         int EffectiveDistance() const {
-            const int base = EffectiveViewDistance(options.renderDistance, serverRadius);
-            if (base <= 8)
-                return base;
-            return std::max(8, static_cast<int>(std::lround(static_cast<double>(base) * distanceScale)));
+            return EffectiveViewDistance(options.renderDistance, serverRadius);
         }
 
     private:
@@ -106,8 +103,6 @@ namespace perlin {
         std::chrono::steady_clock::time_point lastUpdate{};
         std::chrono::steady_clock::time_point maintenanceDeadline{};
         double frameEma = 16.0;
-        double distanceScale = 1.0;
-        std::chrono::steady_clock::time_point lastScaleStep{};
         double uploadBudgetMs = 1.5;
         struct FillProbeState {
             std::chrono::steady_clock::time_point start{};

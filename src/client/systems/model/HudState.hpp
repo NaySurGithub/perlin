@@ -75,6 +75,7 @@ namespace perlin::ui {
         std::vector<HudBossBar> bossBars;
 
         bool sidebarVisible = false;
+        bool javaSidebar = false;
         std::string sidebarTitle;
         std::vector<HudSidebarRow> sidebar;
         bool locatorActive = false;

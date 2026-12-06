@@ -1610,6 +1610,7 @@ namespace perlin::ui {
             }
 
             float AnimatedAlpha(const std::string& reference) const {
+                if(reference.contains("actionbar")&&reference.contains("background"))return 0.0f;
                 json::Value v;
                 float backdrop = 1.0f;
                 if (reference.contains("background") && data.Global("#hud_text_background_alpha", v) &&

@@ -2,6 +2,8 @@
 #include "world/movement/Java189Physics.hpp"
 #include "world/level/Level.hpp"
 #include "network/JavaTextures.hpp"
+#include "network/JavaLegacyBlocks.hpp"
+#include "network/JavaTeams.hpp"
 #include <map>
 #include <array>
 #include <cmath>
@@ -56,5 +58,37 @@ int main(){
     Check(tex.slim&&tex.skin=="/texture/"+hash&&tex.cape=="/texture/"+std::string(64,'b'),"skin and cape property decode");
     std::string decoded;Check(!DecodeTextureBase64("b===",decoded)&&!DecodeTextureBase64("YQ==YQ==",decoded)&&DecodeTextureBase64("YQ==",decoded)&&decoded=="a","base64 validation");
     std::string png("\x89PNG\r\n\x1a\n",8);png.resize(33);png[11]=13;png.replace(12,4,"IHDR");png[19]=64;png[23]=64;Check(ValidTexturePng(png,false)&&!ValidTexturePng(png,true),"PNG size check");png[23]=32;Check(ValidTexturePng(png,true)&&ValidTexturePng(png,false),"legacy skin and cape size");png[16]=127;Check(!ValidTexturePng(png,false),"oversized texture rejected");
+    // Actual legacy metadata and context: rendering must select the same shapes as collision.
+    auto prop=[](const Properties& p,std::string_view key){for(const auto& [k,v]:p)if(k==key)return v;return std::string{};};
+    const auto empty=[](int,int,int){return uint16_t(0);};
+    for(int meta=0;meta<16;++meta){
+        auto bed=LegacyProperties(Raw(26,meta));
+        Check(prop(bed,"head_piece_bit")==std::to_string((meta>>3)&1),"bed half");
+        Check(prop(bed,"direction")==std::to_string(meta&3),"bed direction");
+        auto button=LegacyProperties(Raw(77,meta));
+        constexpr int faces[]={0,5,4,3,2,1,1,1};
+        Check(prop(button,"facing_direction")==std::to_string(faces[meta&7]),"button face");
+        Check(prop(button,"button_pressed_bit")==std::to_string((meta>>3)&1),"button pressed");
+    }
+    auto stairs=LegacyAppearance(Raw(53),[](int x,int y,int z){return x==1&&y==0&&z==0?Raw(53,2):uint16_t(0);});
+    Check(prop(stairs.second,"corner").starts_with("outer_"),"outer stair render state");
+    stairs=LegacyAppearance(Raw(53),[](int x,int y,int z){return x==-1&&y==0&&z==0?Raw(53,2):uint16_t(0);});
+    Check(prop(stairs.second,"corner").starts_with("inner_"),"inner stair render state");
+    Check(prop(LegacyAppearance(Raw(53),empty).second,"corner")=="none","straight stair render state");
+    auto fence=LegacyAppearance(Raw(85),[](int x,int y,int z){return x==1&&y==0&&z==0?Raw(1):uint16_t(0);});
+    Check(prop(fence.second,"connection_east")=="1"&&prop(fence.second,"connection_west")=="0","fence faces");
+    for(int low=0;low<8;++low)for(int upper=8;upper<12;++upper){
+        auto a=LegacyAppearance(Raw(64,low),[&](int,int y,int){return y==1?Raw(64,upper):uint16_t(0);});
+        auto b=LegacyAppearance(Raw(64,upper),[&](int,int y,int){return y==-1?Raw(64,low):uint16_t(0);});
+        Check(prop(a.second,"cardinal_direction")==prop(b.second,"cardinal_direction")&&prop(a.second,"open_bit")==prop(b.second,"open_bit")&&prop(a.second,"door_hinge_bit")==prop(b.second,"door_hinge_bit"),"door halves agree");
+    }
+    w.blocks.clear();w.ground=false;s={};s.x=s.z=.5;s.y=10;c={};c.flying=true;c.sneak=true;
+    Tick(s,c,w);Check(Close(s.y,10-double(3.f*c.flySpeed)),"flight sneak descends");
+    s={};s.x=s.z=.5;s.y=10;c.jump=true;Tick(s,c,w);Check(Close(s.y,10),"flight up/down cancels");
+    s={};s.x=s.z=.5;s.y=10;c={};c.flying=true;c.forward=1;Tick(s,c,w);double forwardFlight=s.z-.5;
+    s={};s.x=s.z=.5;s.y=10;c.sneak=true;Tick(s,c,w);Check(Close(s.z-.5,forwardFlight*.3),"flight sneak horizontal movement");
+    TeamBook book;TeamUpdate team;team.id="sidebar";team.mode=0;team.prefix="Prefix";team.suffix="Suffix";const std::string marker=" \xf0\x9f\x92\xa3";team.members={marker};book.Apply(team);
+    Check(book.FormatSidebar(marker)=="Prefix Suffix"&&book.Find(marker)!=nullptr,"scoreboard invisible identity preserved");
+    Check(LegacySidebarKey("abc\xe2\x96\xa0")=="abc\xe2\x96\xa0","legacy BMP glyph retained");
     std::cout<<checks<<" Java collision, raw chunk states, movement and texture checks passed\n";
 }

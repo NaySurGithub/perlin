@@ -34,7 +34,6 @@ namespace perlin::ui {
             mods;
         bool showReplay = false;
         bool showJavaStats = false;
-        bool showMoment = false;
         bool replayRecording = false;
         std::string replayStart, replayStop;
         bool optionsEnabled = false;
@@ -55,7 +54,6 @@ namespace perlin::ui {
     inline constexpr const char* kPauseWardrobeId = "wardrobe";
     inline constexpr const char* kPauseModsId = "mods";
     inline constexpr const char* kPauseBugsId = "bugs";
-    inline constexpr const char* kPauseMomentId = "savemoment";
     inline constexpr const char* kPauseReplayStartId = "replaystart";
     inline constexpr const char* kPauseReplayStopId = "replaystop";
     inline constexpr const char* kOptionsDoneId = "done";
@@ -268,7 +266,6 @@ namespace perlin::screen {
         std::function<void(const std::string&, const std::string&, const std::string&)> setAccountSkin;
         // in a singleplayer world, where leaving saves it ("Save and Quit to Title")
         std::function<bool()> inSingleplayer = [] { return false; };
-        std::function<void()> saveMoment;
     };
 
     struct PackMenuInput {

@@ -50,22 +50,12 @@ namespace perlin::replay {
         std::lock_guard lock(tapGate);
         const uint64_t gen = ++generation;
         cache.Reset();
-        moments.reset();
-        momentsActive = false;
-        momentInfo = {};
         return [this, gen](int dir, uint32_t id, const std::vector<uint8_t>& body) {
             std::lock_guard lock(tapGate);
             if (generation.load() != gen)
                 return;
             if (dir != 1) cache.OnToClient(id, body);
             recorder.Push(dir == 1 ? Dir::ToServer : Dir::ToClient, id, body, dir == 2);
-            // Do not record authentication or login traffic into instant clips.
-            if (moments && (dir == 2 || !IsHandshakePacket(id))) {
-                const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
-                    std::chrono::steady_clock::now() - momentStart).count();
-                if (elapsed >= 0 && elapsed <= UINT32_MAX)
-                    moments->Push(dir == 1 ? Dir::ToServer : Dir::ToClient, id, static_cast<uint32_t>(elapsed), body);
-            }
         };
     }
 
@@ -73,102 +63,6 @@ namespace perlin::replay {
         std::lock_guard lock(tapGate);
         generation++;
         cache.Reset();
-        moments.reset();
-        momentsActive = false;
-        momentInfo = {};
-    }
-
-    void ReplayController::UpdateMoments(bool enabled, const std::function<LiveInfo()>& info) {
-        if (!enabled && !momentsActive.load()) return;
-        const auto now = std::chrono::steady_clock::now();
-        std::unique_lock lock(tapGate);
-        if (!enabled) {
-            moments.reset(); momentInfo = {}; momentsActive = false; return;
-        }
-        if (!moments) {
-            moments = std::make_unique<MomentBuffer>(64u << 20, 30000);
-            momentStart = now; momentCheckpoint = {}; momentsActive = true;
-        }
-        if (now - momentCheckpoint < std::chrono::seconds(15)) return;
-        // Capture a fresh independently playable checkpoint, never an unbounded stream.
-        momentCheckpoint = now;
-        if (cache.Bytes() > (48u << 20)) return;
-        const auto gen = generation.load();
-        lock.unlock();
-        auto live = info();
-        lock.lock();
-        if (!moments || generation.load() != gen) return;
-        auto snapshot = cache.Snapshot();
-        const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - momentStart).count();
-        if (elapsed < 0 || elapsed > UINT32_MAX) { moments.reset(); momentsActive = false; return; }
-        if (moments->Checkpoint(static_cast<uint32_t>(elapsed), std::move(snapshot), live.pose))
-            momentInfo = std::move(live);
-    }
-
-    ReplayController::MomentStatus ReplayController::MomentsStatus() {
-        if (!momentsActive.load()) return {};
-        std::lock_guard lock(tapGate);
-        if (!moments) return {};
-        return {true, moments->DurationMs(), moments->Bytes()};
-    }
-
-    bool ReplayController::SaveMoment(const std::string& version, std::string& outPath, std::string& error) {
-        std::optional<std::vector<Record>> clip;
-        LiveInfo info;
-        Metadata m;
-        {
-            std::lock_guard lock(tapGate);
-            if (!moments || !(clip = moments->Clip())) { error = "No buffered moment yet"; return false; }
-            info = momentInfo;
-            m.startPose = moments->StartPose();
-            m.durationMs = moments->DurationMs();
-        }
-        m.name = "Moment " + PrettyStamp(); m.server = info.server; m.gameVersion = info.gameVersion;
-        m.playerName = info.playerName; m.perlinVersion = version; m.protocol = info.protocol;
-        m.createdUnix = static_cast<int64_t>(std::time(nullptr)); m.localRuntimeId = info.runtimeId;
-        const std::string base = ReplayDirectory() + "/moment_" + Stamp();
-        outPath = base + kExtension;
-        for (int n = 2; fs::exists(outPath); ++n) outPath = base + "_" + std::to_string(n) + kExtension;
-        const std::string dir = outPath + ".work";
-        std::error_code ec;
-        if (!fs::create_directories(dir, ec)) { error = "Cannot create moment work directory"; return false; }
-        std::vector<uint8_t> raw;
-        ChunkInfo ci;
-        const auto flush = [&]() {
-            if (!ci.records) return true;
-            ci.file = "chunk_" + std::to_string(m.chunks.size()) + ".bin";
-            std::ofstream stream(dir + "/" + ci.file, std::ios::binary);
-            stream.write(reinterpret_cast<const char*>(raw.data()), static_cast<std::streamsize>(raw.size()));
-            stream.close();
-            if (!stream) return false;
-            m.chunks.push_back(ci); ci = {}; raw.clear(); return true;
-        };
-        bool ok = true;
-        for (const auto& record : *clip) {
-            if (!ci.records) ci.startMs = record.timeMs;
-            ci.endMs = record.timeMs; ++ci.records; EncodeRecord(record, raw);
-            if (raw.size() >= (4u << 20) && !flush()) { ok = false; break; }
-        }
-        ok = ok && flush();
-        if (ok) ok = PackArchive(dir, m, {}, outPath, error);
-        else error = "Could not write moment chunks";
-        fs::remove_all(dir, ec);
-        if (ok && !info.packs.empty()) {
-            std::vector<ArchiveAdd> adds;
-            auto list = json::Value::MakeArray();
-            std::set<std::string> seen;
-            for (const auto& pk : info.packs) {
-                if (!seen.insert(pk.fileName).second) continue;
-                ArchiveAdd a; a.name = "packs/" + SafeFileName(pk.fileName); a.diskPath = pk.path;
-                auto e = json::Value::MakeObject(); e.Set("file", json::Value(a.name));
-                e.Set("uuid", json::Value(pk.uuid)); e.Set("key", json::Value(pk.key)); list.Push(e);
-                adds.push_back(std::move(a));
-            }
-            ArchiveAdd idx; idx.name = "packs.json"; idx.content = list.Dump(2); adds.push_back(std::move(idx));
-            std::string packError;
-            if (!AddArchiveFiles(outPath, adds, packError)) Log("replay", "Moment pack save failed: {}", packError);
-        }
-        return ok;
     }
 
     bool ReplayController::StartRecording(const LiveInfo& info, const std::string& perlinVersion,

@@ -41,6 +41,7 @@ namespace perlin::ui {
         float cook = 0, burn = 0;
         std::array<HudItem, 54> chestItems;
         bool advancedTooltips = false;
+        bool javaEdition = false;
     };
 
     inline bool SupportsCraftingBook(const InventoryView& view) {

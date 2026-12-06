@@ -164,6 +164,7 @@ namespace perlin::screen {
         if (PERLIN_ENV("PERLIN_PREVIEW_ADV"))
             host.advancedTooltips = true;
         ui::InventoryView v;
+        v.javaEdition = live && live->IsJava();
         v.advancedTooltips = host.advancedTooltips;
         if (live) {
             const auto inv = live->GetInventory();

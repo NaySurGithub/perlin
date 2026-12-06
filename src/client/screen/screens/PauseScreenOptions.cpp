@@ -873,6 +873,7 @@ namespace perlin::screen {
         if (options.upscaler == "taa") upscaleIndex = 4;
         m.Slider("Upscaler", upscaleNames[upscaleIndex], static_cast<float>(upscaleIndex) / 4.0f,
                  [&options](float f) {
+                     options.upscalerUserSelected = true;
                      options.upscaler = upscaleIds[static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 4.0f))];
                  });
         if (upscaleIndex != 0) {
@@ -896,11 +897,6 @@ namespace perlin::screen {
                              static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 100.0f));
                      });
         }
-        m.Toggle("Low Latency (restart required)", options.lowLatency);
-        m.Toggle("Battery Saver (60 FPS maximum)", options.batterySaver);
-        m.Toggle("Adaptive Render Distance", options.adaptivePerformance);
-        m.Toggle("Automatic Performance Report", options.automaticPerformanceReport);
-        m.Toggle("Perlin Moments (opt-in replay buffer)", options.momentsEnabled);
         {
             const int gen = options.frameGen == "4x"   ? 4
                             : options.frameGen == "3x" ? 3

@@ -756,6 +756,7 @@ namespace perlin {
         std::vector<uint8_t> grassBiomes;
         std::vector<uint16_t> liquid;
         bool anyLiquid = false;
+        bool legacyJava = false;
         int yBase = 0, yRows = 0;
         int grassBiomeBaseY = 0;
 
@@ -1522,7 +1523,7 @@ namespace perlin {
                         return;
                 }
             }
-            if (pass == 1 && textured && IsDoorId(id)) {
+            if (pass == 1 && textured && !cache.legacyJava && IsDoorId(id)) {
                 const bool upperHalf = BlockPalette::Instance().StateInt(id, "upper_block_bit", 0) != 0;
                 const int oy = upperHalf ? y - 1 : y + 1;
                 if (oy >= cache.yBase && oy < cache.yBase + cache.yRows)
@@ -1942,6 +1943,10 @@ namespace perlin {
                 tex.tile = q.tile ? q.tile : models.tiles[q.tex];
                 if (!tex.tile)
                     return false;
+                if (m.cache.legacyJava && BlockPalette::Instance().Name(blk.id) == "minecraft:stone_stairs") {
+                    if (const auto* cobble = m.library->LookByName("minecraft:cobblestone"); cobble && cobble->side)
+                        tex.tile = cobble->side;
+                }
                 tex.baseTile = tex.tile;
                 tex.alpha = m.library->AlphaOf(tex.tile);
                 tex.glass = m.library->IsGlassBase(tex.tile);
@@ -3117,6 +3122,7 @@ namespace perlin {
                 return;
             int fLo = std::max(yLo - 1, static_cast<int>(Chunk::MIN_Y));
             int fHi = std::min(yHi + 1, static_cast<int>(Chunk::MIN_Y) + Chunk::HEIGHT - 1);
+            cache.legacyJava = bool(it->second.javaStates);
             cache.FillRaw(level, pos, fLo, fHi, blendGrass);
         }
         const std::shared_ptr<const BlockRemapTable> remap = CurrentRemap();

@@ -1129,9 +1129,6 @@ namespace perlin {
                              deps.options.antiAliasing = v == "off" ? 0 : v[0] - '0';
                              return true;
                          }});
-            boolean("adaptivePerformance", deps.options.adaptivePerformance);
-            t.push_back({"batterySaver", [this] { return deps.options.batterySaver ? "true" : "false"; }, nullptr});
-            t.push_back({"lowLatency", [this] { return deps.options.lowLatency ? "true" : "false"; }, nullptr});
             choice("sprintMode", deps.options.sprintMode, {"hold", "toggle"});
             choice("sneakMode", deps.options.sneakMode, {"hold", "toggle"});
             choice("capePhysics", deps.options.capePhysics, {"off", "noshoulder", "shoulder"});

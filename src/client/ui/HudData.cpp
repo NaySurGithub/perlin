@@ -219,7 +219,7 @@ namespace perlin::ui {
         if (name == "#status_effects_visible")
             return set(B(hud && !s.effects.empty()));
         if (name == "#scoreboard_sidebar_visible")
-            return set(B(hud && s.sidebarVisible));
+            return set(B(hud && s.sidebarVisible && !s.javaSidebar));
         if (name == "#objective_sidebar_name")
             return set(json::Value(s.sidebarTitle));
         if (name == "#scoreboard_sidebar_size")
@@ -335,7 +335,7 @@ namespace perlin::ui {
             if (s.visible && !s.actionBar.empty() && s.actionBarAlpha > 0.0f) {
                 FactoryItem f{"hud_actionbar_text", {}};
                 f.vars["$actionbar_text"] = json::Value(s.actionBar);
-                f.vars["$actionbar_text_background_alpha"] = json::Value(kTextBackgroundOpacity);
+                f.vars["$actionbar_text_background_alpha"] = json::Value(0.0);
                 f.collection = "hud_actionbar_instance";
                 f.identity = "actionbar:" + std::to_string(s.actionBarSerial);
                 f.age = s.actionBarAge;
@@ -388,6 +388,7 @@ namespace perlin::ui {
             mix(static_cast<uint64_t>(bar.overlay));
         }
         mix(s.sidebarVisible);
+        mix(s.javaSidebar);
         mixs(s.sidebarTitle);
         for (const HudSidebarRow& r : s.sidebar) {
             mixs(r.name);
@@ -465,6 +466,7 @@ namespace perlin::ui {
             }
         }
         mix(s.sidebarVisible);
+        mix(s.javaSidebar);
         if (s.sidebarVisible) {
             mixs(s.sidebarTitle);
             for (const auto& row : s.sidebar) {

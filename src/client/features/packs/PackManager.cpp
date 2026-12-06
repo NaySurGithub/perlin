@@ -207,7 +207,7 @@ namespace perlin::packs {
         if (!options.hotReload)
             return;
         const auto now = Clock::now();
-        if (now - hotPollAt < std::chrono::milliseconds(options.batterySaver ? 2000 : 500))
+        if (now - hotPollAt < std::chrono::milliseconds(500))
             return;
         hotPollAt = now;
         const auto scan = [](std::vector<std::string> texturePacks, std::string shaderPack) {

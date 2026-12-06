@@ -657,6 +657,23 @@ namespace perlin {
         SetBlockLocked(x,y,z,id,raw);
     }
 
+    void Level::SetJavaAppearance(int x,int y,int z,uint16_t id) {
+        if(y<0||y>=256)return;
+        std::lock_guard lock(mutex);
+        auto it=chunks.find({x>>4,z>>4});
+        if(it==chunks.end()||!it->second.javaStates||it->second.Get(x&15,y,z&15)==id)return;
+        LogBefore(it->first);++changeCounter;it->second.Set(x&15,y,z&15,id);
+        ++it->second.version;
+        if((x&15)==0||(x&15)==15||(z&15)==0||(z&15)==15)++it->second.borderVersion;
+        Touch(it->first,it->second);
+    }
+
+    std::shared_ptr<const JavaChunkStates> Level::JavaStatesSnapshot(int cx,int cz) const {
+        std::lock_guard lock(mutex);
+        const auto it=chunks.find({cx,cz});
+        return it==chunks.end()?nullptr:it->second.javaStates;
+    }
+
     std::optional<uint16_t> Level::GetJavaBlock(int x,int y,int z) const {
         if(!HasJavaStates())return std::nullopt;
         std::lock_guard lock(mutex);

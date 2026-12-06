@@ -54,7 +54,7 @@ namespace perlin {
         javaSkinRequests.clear();javaSkinQueue.clear();javaSkinCache.clear();
         {std::lock_guard lock(crackMutex);crackStates.clear();}
         {std::lock_guard lock(tabMutex);tabPlayers.clear();javaTabHeader.clear();javaTabFooter.clear();}
-        javaBlocksKnown.fill(false);javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;javaScoreIds.clear();javaTeamWarningAt={};{std::lock_guard lock(serverUiMutex);javaTeams.Clear();javaDisplayObjectives={};objectives.clear();scoreValues.clear();sidebarObjective.clear();scoreboardCache.Invalidate();}{std::lock_guard lock(statusMutex);javaInventory={};ResetJavaWindowLocked();javaServerClosed=false;}BlockPalette::Instance().SetSequential(false);
+        javaBlocksKnown.fill(false);javaAppearanceCache.clear();javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;javaScoreIds.clear();javaTeamWarningAt={};{std::lock_guard lock(serverUiMutex);javaTeams.Clear();javaDisplayObjectives={};objectives.clear();scoreValues.clear();sidebarObjective.clear();scoreboardCache.Invalidate();}{std::lock_guard lock(statusMutex);javaInventory={};ResetJavaWindowLocked();javaServerClosed=false;}BlockPalette::Instance().SetSequential(false);
         state=State::Connecting;
         Log("java", "connecting to {} (protocol 47)",serverAddress);
         if(!javaConnection->Open(host,port,playerName,javaAuthorize)){
@@ -115,7 +115,7 @@ namespace perlin {
         if(!data)return;
         for(auto& p:tabPlayers)if(p.uuid==uuid)p.skin=data;
         entities.SetSkin(uuid,data);
-        if(uuid==playerUuid){LoadedSkin loaded;loaded.skinWidth=data->skinWidth;loaded.skinHeight=data->skinHeight;loaded.skinRgba=data->skinRgba;
+        if(uuid==playerUuid&&!data->skinRgba.empty()){LoadedSkin loaded;loaded.skinWidth=data->skinWidth;loaded.skinHeight=data->skinHeight;loaded.skinRgba=data->skinRgba;
             loaded.capeWidth=data->capeWidth;loaded.capeHeight=data->capeHeight;loaded.capeRgba=data->capeRgba;
             loaded.slimArms=data->slim;loaded.skinId=data->skinId;loaded.capeId=data->capeRgba.empty()?"":std::to_string(data->serial);SetSkin(std::move(loaded));}
     }
@@ -144,7 +144,7 @@ namespace perlin {
             if(javaSkinCache.size()>=256)javaSkinCache.erase(javaSkinCache.begin());
             javaSkinCache[SkinCacheKey(request.textures)]=result;PublishJavaSkin(request.uuid,result);
         }
-        while(javaSkinJobs.size()<2&&!javaSkinQueue.empty()){
+        while(javaSkinJobs.size()<8&&!javaSkinQueue.empty()){
             auto request=std::move(javaSkinQueue.front());javaSkinQueue.pop_front();
             auto current=javaSkinRequests.find(request.uuid);if(current==javaSkinRequests.end()||current->second!=request.textures)continue;
             if(auto cached=javaSkinCache.find(SkinCacheKey(request.textures));cached!=javaSkinCache.end()){
@@ -166,26 +166,62 @@ namespace perlin {
         uint16_t local=name=="minecraft:air"?0:palette.Intern(hash);
         javaBlocks[value]=local;javaBlocksKnown[value]=true;return local;
     }
+    void GameSession::RefreshJavaAppearance(int x,int y,int z){
+        const auto raw=netLevel.GetJavaBlock(x,y,z);
+        if(!raw||!java::ContextualBlock(*raw))return;
+        auto key=java::LegacyAppearance(*raw,[&](int dx,int dy,int dz){return netLevel.GetJavaBlock(x+dx,y+dy,z+dz).value_or(0);});
+        auto found=javaAppearanceCache.find(key);
+        uint16_t mapped;
+        if(found!=javaAppearanceCache.end())mapped=found->second;
+        else{
+            auto& palette=BlockPalette::Instance();auto hash=palette.FindHashMatching(key.first,key.second);
+            mapped=hash?palette.Intern(hash):JavaBlock(*raw);
+            if(javaAppearanceCache.size()<16384)javaAppearanceCache.emplace(std::move(key),mapped);
+        }
+        netLevel.SetJavaAppearance(x,y,z,mapped);
+    }
+    void GameSession::RefreshJavaColumnBorder(int cx,int cz){
+        // Also refresh already-loaded columns when an adjacent column arrives or unloads.
+        for(const auto& side:std::array<std::array<int,4>,4>{{{-1,0,15,-1},{1,0,0,-1},{0,-1,-1,15},{0,1,-1,0}}}){
+            const int nx=cx+side[0],nz=cz+side[1];
+            auto states=netLevel.JavaStatesSnapshot(nx,nz);if(!states)continue;
+            for(int sy=0;sy<16;++sy)if(const auto& section=states->sections[sy]){
+                for(int ly=0;ly<16;++ly)for(int i=0;i<16;++i){
+                    const int lx=side[2]<0?i:side[2],lz=side[3]<0?i:side[3];
+                    if(java::ContextualBlock((*section)[(ly*16+lz)*16+lx]))RefreshJavaAppearance(nx*16+lx,sy*16+ly,nz*16+lz);
+                }
+            }
+        }
+    }
     void GameSession::SetJavaWorldBlock(int x,int y,int z,uint16_t state){
         if(y<0||y>=256)return;
         auto previous=netLevel.GetJavaBlock(x,y,z);
         if(previous&&(*previous>>4)!=(state>>4))blockEntities.Remove(x,y,z);
         netLevel.SetJavaBlock(x,y,z,JavaBlock(state),state);
+        for(int dz=-1;dz<=1;++dz)for(int dx=-1;dx<=1;++dx)RefreshJavaAppearance(x+dx,y,z+dz);
+        RefreshJavaAppearance(x,y-1,z);RefreshJavaAppearance(x,y+1,z);
     }
     bool GameSession::JavaColumn(java::Reader& in,int x,int z,uint16_t mask,bool sky,bool full){
         if(!SaneColumn(x,z)||in.Remaining()<java::ColumnBytes(mask,sky,full))return false;
         netLevel.EnsureChunk(x,z,true);
-        JavaChunkLight lighting;lighting.sky=sky;JavaChunkStates states;
+        JavaChunkLight lighting;lighting.sky=sky;JavaChunkStates states;std::vector<std::array<int,3>> contextual;
         const bool ok=java::DecodeColumn(in,mask,sky,full,[&](int y,const auto& cells){
             if(std::ranges::any_of(cells,[](auto state){return state!=0;}))states.sections[y]=std::make_shared<const JavaChunkStates::Section>(cells);
             std::array<uint16_t,4096> mapped{};
             java::ReorderSection(cells,mapped,[&](uint16_t state){return JavaBlock(state);});
             netLevel.SetSubChunk(x,z,y,mapped.data());
+            for(int i=0;i<4096;++i)if(java::ContextualBlock(cells[i]))contextual.push_back({x*16+(i&15),y*16+(i>>8),z*16+((i>>4)&15)});
         },[&](auto b){
             auto biome=java::ExpandBiomes(b);
             for(int y=0;y<16;y++)netLevel.SetBiomeSubChunk(x,z,y,biome.data());
         },[&](int y,const auto& light){lighting.sections[y]=std::make_shared<const std::array<uint8_t,4096>>(light);});
-        if(ok){if(full&&mask!=0xffff){std::array<uint16_t,4096> air{};for(int y=0;y<16;y++)if(!(mask&(1u<<y)))netLevel.SetSubChunk(x,z,y,air.data());}netLevel.SetJavaStates(x,z,std::move(states),mask,full);netLevel.SetJavaLighting(x,z,std::move(lighting),full);netLevel.MarkComplete(x,z);++chunksReceived;}
+        if(ok){if(full&&mask!=0xffff){std::array<uint16_t,4096> air{};for(int y=0;y<16;y++)if(!(mask&(1u<<y)))netLevel.SetSubChunk(x,z,y,air.data());}netLevel.SetJavaStates(x,z,std::move(states),mask,full);
+            for(const auto& c:contextual)RefreshJavaAppearance(c[0],c[1],c[2]);
+            // Partial sections can change a door or tall plant crossing a section boundary.
+            for(int sy=0;sy<16;++sy)if(mask&(1u<<sy))for(int lz=0;lz<16;++lz)for(int lx=0;lx<16;++lx){
+                RefreshJavaAppearance(x*16+lx,sy*16-1,z*16+lz);RefreshJavaAppearance(x*16+lx,sy*16+16,z*16+lz);
+            }
+            RefreshJavaColumnBorder(x,z);netLevel.SetJavaLighting(x,z,std::move(lighting),full);netLevel.MarkComplete(x,z);++chunksReceived;}
         return ok;
     }
     bool GameSession::SendJavaMove(const movement::MoveInput& input) {
@@ -221,6 +257,7 @@ namespace perlin {
         ItemStackInfo view;
         if(java::Empty(item))return view;
         view.name=java::ItemName(item.id,item.damage);view.count=item.count;view.aux=item.damage;view.damage=item.damage;view.networkId=item.id;
+        if(item.id==355)view.aux=14; // Java 1.8 beds are red; preserve wire slot metadata separately.
         if(item.id>0&&item.id<=197)view.blockRuntimeId=static_cast<uint32_t>(BlockPalette::Instance().RuntimeId(JavaBlock(static_cast<uint16_t>((item.id<<4)|(item.damage&15)))));
         auto details=java::DescribeSlot(item);
         view.customName=std::move(details.name);view.lore=std::move(details.lore);view.enchants=std::move(details.enchants);
@@ -439,7 +476,7 @@ namespace perlin {
             else if(eid==runtimeId&&name=="generic.maxHealth"){std::lock_guard lock(statusMutex);vitals.maxHealth=static_cast<float>(std::clamp(value,1.0,1024.0));}
             else if(name=="generic.maxHealth")entities.SetAttribute(eid,"minecraft:health",0,static_cast<float>(std::clamp(value,1.0,1024.0)),static_cast<float>(std::clamp(value,1.0,1024.0)));
         }return in.ok;}
-        case 0x21:{int x=static_cast<int32_t>(in.U32()),z=static_cast<int32_t>(in.U32());bool full=in.U8()!=0;uint16_t mask=in.U16();auto data=in.Array();if(!in.ok||!SaneColumn(x,z))return false;if(full&&mask==0&&(data.empty()||data.size()==256)){netLevel.RemoveChunk(x,z);blockEntities.RemoveChunk(x,z);return true;}if(data.size()!=java::ColumnBytes(mask,javaSkyLight,full))return false;java::Reader col{data};return JavaColumn(col,x,z,mask,javaSkyLight,full)&&col.Remaining()==0;}
+        case 0x21:{int x=static_cast<int32_t>(in.U32()),z=static_cast<int32_t>(in.U32());bool full=in.U8()!=0;uint16_t mask=in.U16();auto data=in.Array();if(!in.ok||!SaneColumn(x,z))return false;if(full&&mask==0&&(data.empty()||data.size()==256)){netLevel.RemoveChunk(x,z);blockEntities.RemoveChunk(x,z);RefreshJavaColumnBorder(x,z);return true;}if(data.size()!=java::ColumnBytes(mask,javaSkyLight,full))return false;java::Reader col{data};return JavaColumn(col,x,z,mask,javaSkyLight,full)&&col.Remaining()==0;}
         case 0x22:{int cx=static_cast<int32_t>(in.U32()),cz=static_cast<int32_t>(in.U32());uint32_t n=in.Var();if(!SaneColumn(cx,cz)||n>65536||n>in.Remaining()/3)return false;for(uint32_t i=0;i<n;i++){auto pos=in.U16();auto block=in.Var();if(!in.ok||block>65535)return false;SetJavaWorldBlock(cx*16+(pos>>12),(pos&255),cz*16+((pos>>8)&15),static_cast<uint16_t>(block));}return true;}
         case 0x23:{int x,y,z;in.Position(x,y,z);auto b=in.Var();if(!in.ok||b>65535)return false;SetJavaWorldBlock(x,y,z,static_cast<uint16_t>(b));return true;}
         case 0x24:{java::BlockAction action;if(!java::ReadBlockAction(in,action))return false;
@@ -517,6 +554,15 @@ namespace perlin {
             if(!java::ReadJavaNbt(in,nbt)||in.Remaining()||y<0||y>255)return false;
             if(nbt.IsNull()){blockEntities.Remove(x,y,z);return true;}
             if(!nbt.Has("id")){static constexpr const char* ids[]={"","MobSpawner","Control","Beacon","Skull","FlowerPot","Banner"};if(action<7)nbt.Set("id",json::Value(ids[action]));}
+            if(action==4){
+                if(const auto* rotation=nbt.Find("Rot"))nbt.Set("Rotation",json::Value(double(static_cast<int>(rotation->NumberOr(0))&15)*22.5));
+                static constexpr const char* names[]={"minecraft:skeleton_skull","minecraft:wither_skeleton_skull","minecraft:zombie_head","minecraft:player_head","minecraft:creeper_head"};
+                const auto* kind=nbt.Find("SkullType");const int type=kind?static_cast<int>(kind->NumberOr(0)):0;
+                if(auto raw=netLevel.GetJavaBlock(x,y,z);raw&&(*raw>>4)==144&&type>=0&&type<5){
+                    auto& palette=BlockPalette::Instance();const int face=std::clamp(int(*raw&7),1,5);
+                    if(auto hash=palette.FindHashMatching(names[type],{{"facing_direction",std::to_string(face)}}))netLevel.SetJavaAppearance(x,y,z,palette.Intern(hash));
+                }
+            }
             blockEntities.Set(x,y,z,nbt);return true;}
         case 0x36:{int x,y,z;in.Position(x,y,z);if(!in.ok||in.Remaining()||y<0||y>=256)return false;QueueSignEditor(x,y,z,true);return true;}
         case 0x37:{std::lock_guard lock(worldExtraMutex);return java::ReadStatistics(in,javaStatistics);}

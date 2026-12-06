@@ -31,7 +31,7 @@ namespace perlin {
         int frameStatsCounted = 0;
         bool frameStatsAway = false;
         std::chrono::steady_clock::time_point frameStatsSettle{};
-        std::chrono::steady_clock::time_point paceDeadline{}, nextPerformanceReport{};
+        std::chrono::steady_clock::time_point paceDeadline{};
         std::chrono::steady_clock::time_point webFrameDeadline{};
         int webAppliedCap = -1;
         bool webWaitingForGpu = false;

@@ -224,16 +224,6 @@ namespace perlin::replay {
 
     void Studio::Pump(float dt) {
         replayActorDelta = 0.0f;
-        replayCtl.UpdateMoments(options.momentsEnabled && session && !session->IsReplay() &&
-            session->GetState() == GameSession::State::InGame, [this] {
-            ReplayController::LiveInfo info;
-            info.server = session->ServerAddress(); info.gameVersion = session->GameVersion();
-            info.playerName = session->PlayerName(); info.protocol = session->ServerProtocol();
-            info.runtimeId = session->GetRuntimeId(); const auto p = session->GetPose();
-            info.pose = {p.x,p.y,p.z,p.yaw,p.pitch,p.known};
-            for (const auto& pf : session->ServerPackFiles()) info.packs.push_back({pf.path,pf.fileName,pf.uuid,pf.key});
-            return info;
-        });
         if (!replayCtl.Playing() || !session || !session->IsReplay())
             return;
         if (replayCtl.NeedsRestart()) {
@@ -634,15 +624,6 @@ namespace perlin::replay {
         }
         replayUi.leftDown = down;
         return true;
-    }
-
-    void Studio::SaveMoment() {
-        if (!options.momentsEnabled) return;
-        std::string path, error;
-        if (replayCtl.SaveMoment(kVersion, path, error)) {
-            lastRecordingPath = path;
-            chat.AddMessage("Moment saved: " + std::filesystem::path(path).filename().string(), hudTicks);
-        } else chat.AddMessage("Moment: " + error, hudTicks);
     }
 
     void Studio::ToggleRecording(bool start) {

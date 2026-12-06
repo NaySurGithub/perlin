@@ -392,6 +392,27 @@ namespace perlin::ui {
             }
         }
 
+        void JavaSidebar(const HudState& s,const LNode& n,SceneWriter& w) {
+            if(!s.visible||!s.javaSidebar||!s.sidebarVisible||s.sidebar.empty())return;
+            const McFont& font=McFont::Instance();float width=font.Width(s.sidebarTitle);
+            for(const auto& row:s.sidebar)width=std::max(width,font.Width(row.name)+font.Width(": "+std::to_string(row.score)));
+            width=std::clamp(width,1.f,std::max(1.f,s.guiW-8.f));
+            const float left=s.guiW-width-3.f,base=s.guiH*.5f+float(s.sidebar.size())*3.f;
+            TextStyle text;text.shadow=false;
+            for(size_t i=0;i<s.sidebar.size();++i){
+                const auto& row=s.sidebar[i];const float y=base-9.f*float(s.sidebar.size()-i);
+                w.Rect(left-2,y,width+4,9,n.layer,0,0,0,.3f);
+                const auto score=std::to_string(row.score);const float sw=font.Width(score);
+                w.Text(left,y,std::max(0.f,width-sw-3),9,n.layer+1,{row.name},text);
+                TextStyle red=text;red.r=1;red.g=red.b=.3333f;
+                w.Text(left+width-sw,y,sw+1,9,n.layer+1,{score},red);
+            }
+            const float header=base-9.f*float(s.sidebar.size()+1);
+            w.Rect(left-2,header,width+4,9,n.layer,0,0,0,.4f);
+            TextStyle title=text;title.align="center";
+            w.Text(left,header,width,9,n.layer+1,{s.sidebarTitle},title);
+        }
+
         void TabList(const HudState& s, const LNode& n, SceneWriter& w) {
             if (!s.tabOpen || s.tabEntries.empty())
                 return;
@@ -782,6 +803,7 @@ namespace perlin::ui {
         Reg("inventory_item_renderer", [s](const LNode& n, SceneWriter& w) { InventoryItem(*s, n, w); });
         Reg("debug_renderer", [s](const LNode& n, SceneWriter& w) { Debug(*s, n, w); });
         Reg("chat_renderer", [s](const LNode& n, SceneWriter& w) { Chat(*s, n, w); });
+        Reg("java_sidebar_renderer", [s](const LNode& n, SceneWriter& w) { JavaSidebar(*s,n,w); });
         Reg("subtitle_renderer", [s](const LNode& n, SceneWriter& w) { Subtitles(*s, n, w); });
         emitter.Register("fire_renderer", [](const LNode&, SceneWriter&) {});
         Reg("progress_bar_renderer", [s](const LNode& n, SceneWriter& w) { ProgressBar(*s, n, w); });
