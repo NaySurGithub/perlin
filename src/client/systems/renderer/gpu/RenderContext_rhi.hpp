@@ -802,6 +802,8 @@ namespace perlin {
         bool frameOpen = false;
         bool frameSurfaceReady = false, frameAcquireEarly = false, frameImageReady = false;
         bool frameTargetsReady = false;
+        bool webFrameDrawable = false, webFrameRendered = false;
+        uint32_t webMissedFrames = 0;
         conduit::swapchain::image frameImage{};
         conduit::format frameTargetFormat = conduit::format::unknown;
         bool packActive = false;

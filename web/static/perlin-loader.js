@@ -340,10 +340,17 @@
                    requested === 'webgpu' ? 'webgpu' : '';
     Module.perlinRendererOverride = override;
     var choice = override || saved.renderer || 'auto';
-    // Java GLSL packs are not translated to WGSL yet. Do not silently lose
-    // a selected pack just to switch the automatic renderer.
-    if (choice === 'auto' && typeof saved.shaderPack === 'string' && saved.shaderPack && saved.shaderPack.toLowerCase() !== 'vibrant visuals')
-      return 'gles';
+    // An absent saved pack must not force a different renderer. Query the
+    // actual linked compiler rather than assuming all web builds lack Tint.
+    var pack = saved.shaderPack;
+    var compiler = typeof Module['_perlin_web_has_tint'] === 'function' && Module['_perlin_web_has_tint']() !== 0;
+    if (choice === 'auto' && !compiler && typeof pack === 'string' && pack && pack.toLowerCase() !== 'vibrant visuals') {
+      var path = DATA_DIR + '/shaderpacks/' + pack;
+      var installed = [path, path + '.zip'].some(function (name) {
+        try { Module.FS.stat(name); return true; } catch (e) { return false; }
+      });
+      if (installed) return 'gles';
+    }
     return choice;
   }
 
@@ -386,10 +393,12 @@
     Module['perlinWebGpuGate'] = null;
     Module.perlinWebGpuLost = false;
     if (rendererPreference() === 'gles') {
-      console.info('[web] WebGL selected (renderer preference or Java shader pack)');
+      Module['perlinRendererOverride'] = 'gles';
+      console.info('[web] WebGL selected (renderer preference or installed shader pack without Tint)');
       return false;
     }
     if (!navigator.gpu) {
+      Module['perlinRendererOverride'] = 'gles';
       console.info('[web] WebGPU unavailable; using WebGL 2');
       return false;
     }
@@ -447,14 +456,25 @@
         console.warn('[webgpu] device lost: ' + lost.reason + ': ' + lost.message);
         if (Module.perlinWebGpuUsed) webGpuFailure('WebGPU device lost: ' + lost.message);
       });
+      var lastError = '', repeats = 0;
       device.addEventListener('uncapturederror', function (event) {
+        if (Module.preinitializedWebGPUDevice !== device) return;
         if (Module.perlinJavaPackActive) Module.perlinJavaPackValidationFailed = true;
-        console.warn('[webgpu] ' + event.error.message);
+        var message = String(event.error && event.error.message || 'unknown GPU error');
+        repeats = message === lastError ? repeats + 1 : 1;
+        lastError = message;
+        if (repeats === 1 || repeats === 8 || repeats % 120 === 0) {
+          var gate = Module['perlinWebGpuGate'];
+          var canvas = Module.canvas;
+          console.warn('[webgpu] validation (' + repeats + ', canvas=' + (canvas ? canvas.width + 'x' + canvas.height : '?') +
+            ', queue=' + JSON.stringify(gate ? gate.stats() : {}) + '): ' + message);
+        }
       });
       console.info('[web] Hardware WebGPU validated: ' + Module.perlinWebGpuInfo.name);
       return true;
     } catch (e) {
       if (device) device.destroy();
+      Module['perlinRendererOverride'] = 'gles';
       console.info('[web] WebGPU not usable (' + e.message + '); using WebGL 2');
       return false;
     }

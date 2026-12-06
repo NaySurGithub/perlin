@@ -40,15 +40,15 @@ namespace perlin::gpu {
 
         void RequireRecreate() { recreate = true; }
 
-        void Acquired(bool success, bool vulkan) {
+        void Acquired(bool success, bool promptRecovery) {
             if (success) {
                 failures = 0;
                 return;
             }
             if (failures != UINT32_MAX)
                 ++failures;
-            // Recover promptly from out-of-date Vulkan surfaces; if failure persists, back off.
-            if (vulkan ? (failures == 1 || failures % 8 == 0)
+            // Recover promptly from out-of-date Vulkan/WebGPU surfaces; if failure persists, back off.
+            if (promptRecovery ? (failures == 1 || failures % 8 == 0)
                        : (failures == 45 || failures == 360 || failures % 3000 == 0))
                 recreate = true;
         }

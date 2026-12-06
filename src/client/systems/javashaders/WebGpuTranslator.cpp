@@ -23,3 +23,10 @@ namespace perlin::jshader {
 #endif
     }
 }
+
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+extern "C" EMSCRIPTEN_KEEPALIVE int perlin_web_has_tint() {
+    return perlin::jshader::WebGpuTranslatorAvailable() ? 1 : 0;
+}
+#endif

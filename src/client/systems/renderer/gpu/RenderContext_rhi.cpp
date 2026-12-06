@@ -9,6 +9,7 @@
 #include "client/systems/config/Options.hpp"
 #include "client/systems/resources/ShaderPack.hpp"
 #include "client/systems/resources/BundledShaderPack.hpp"
+#include "client/systems/javashaders/WebGpuTranslator.hpp"
 #include "client/systems/gfx/MaterialDb.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include <conduit/render_profile.hpp>
@@ -196,9 +197,13 @@ namespace perlin {
         const int webOverride = perlin_web_renderer_override();
         if (webOverride != 0) forced = webOverride == 1 ? "webgpu" : "gles";
         else if ((forced.empty() || forced == "auto") && !options.shaderPack.empty() &&
-                 !IsBundledName(options.shaderPack)) {
-            forced = "gles";
-            Log("gpu", "keeping WebGL for the selected shader pack (WGSL translation unavailable)");
+                 !IsBundledName(options.shaderPack) && !jshader::WebGpuTranslatorAvailable()) {
+            const auto selected = std::filesystem::path(paths::DataDir()) / "shaderpacks" / options.shaderPack;
+            std::error_code ec;
+            if (std::filesystem::exists(selected, ec) || std::filesystem::exists(selected.string() + ".zip", ec)) {
+                forced = "gles";
+                Log("gpu", "keeping WebGL for the installed shader pack (WGSL translation unavailable)");
+            }
         }
 #endif
         if (!StartDevice(forced, pack, false))
@@ -1553,6 +1558,10 @@ namespace perlin {
         }
         if (drawable)
             ApplyPresentMode();
+#ifdef __EMSCRIPTEN__
+        webFrameDrawable = drawable && !offscreen && gpu.Api() == conduit::api::webgpu;
+        webFrameRendered = false;
+#endif
         frameSurfaceReady = gpu.PrepareSurface(static_cast<uint32_t>(std::max(0, w)),
                                                static_cast<uint32_t>(std::max(0, h)), drawable, nativeChanged);
         gpu.BeginFrame();
@@ -1671,6 +1680,24 @@ namespace perlin {
         frameOpen = false;
         ExecuteFrame();
         gpu.EndFrame();
+#ifdef __EMSCRIPTEN__
+        // A completed queue fence alone does not prove a frame was rendered.
+        // In particular an abandoned/clear-only frame also advances the fence.
+        if (!webFrameDrawable || webFrameRendered) {
+            if (webFrameDrawable && webMissedFrames >= 8)
+                Log("webgpu", "normal frame submission resumed after {} missed frames", webMissedFrames);
+            webMissedFrames = 0;
+        } else {
+            if (webMissedFrames != UINT32_MAX) ++webMissedFrames;
+            if (webMissedFrames == 1 || webMissedFrames == 8 || webMissedFrames == 120 || webMissedFrames % 600 == 0)
+                Log("webgpu", "missed normal frame {}: surface={} image={} targets={} extent={}x{} depth={}x{}",
+                    webMissedFrames, frameSurfaceReady, frameImageReady, frameTargetsReady, width, height, screenDepthW, screenDepthH);
+            if (webMissedFrames == 8 || webMissedFrames == 120 || webMissedFrames % 600 == 0) {
+                gpu.InvalidateSurface();
+                InvalidatePresentedHistory();
+            }
+        }
+#endif
         if (jpack && jpackGathered)
             jpack->DropQueued();
         jpackGathered = false;
@@ -2091,6 +2118,9 @@ namespace perlin {
         if (firstGamePresent) Log("uwp", "first game swapchain Present entered");
 #endif
         gpu.PresentImage();
+#ifdef __EMSCRIPTEN__
+        webFrameRendered = true;
+#endif
 #ifdef PERLIN_UWP
         if (firstGamePresent) {
             Log("uwp", "first game swapchain Present returned");

@@ -582,7 +582,7 @@ if(EMSCRIPTEN)
         -sASSERTIONS=0
         -sENVIRONMENT=web,worker
         -sTEXTDECODER=1
-        "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_perlin_nn_on_message,_perlin_nn_on_closed,_perlin_web_file_picked,_perlin_web_version"
+        "-sEXPORTED_FUNCTIONS=_main,_malloc,_free,_perlin_nn_on_message,_perlin_nn_on_closed,_perlin_web_file_picked,_perlin_web_version,_perlin_web_has_tint"
         "-sEXPORTED_RUNTIME_METHODS=FS,callMain,ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8"
         "--js-library=${PERLIN_WEB_DIR}/library_nethernet.js"
         "--shell-file=${PERLIN_WEB_DIR}/shell.html")

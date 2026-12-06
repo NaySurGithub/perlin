@@ -425,6 +425,7 @@ namespace perlin::gpu {
 
         conduit::texture_handle white2d, whiteArray;
         conduit::texture_handle offscreen;
+        conduit::texture_handle webGpuSurfaceImage;
         conduit::format targetFormat = conduit::format::bgra8_unorm;
         uint32_t targetWidth = 0, targetHeight = 0;
         SurfaceResizeState surfaceResize;

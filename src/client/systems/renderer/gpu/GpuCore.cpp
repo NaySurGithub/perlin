@@ -520,6 +520,7 @@ namespace perlin::gpu {
         pipelineLayout = {};
         uniformLayout = textureLayout = {};
         swapchain.reset();
+        webGpuSurfaceImage = {};
         device->wait_idle();
         device.reset();
         instance.reset();
@@ -965,9 +966,10 @@ namespace perlin::gpu {
             return true;
         }
         const bool ok = swapchain && swapchain->acquire(out) && out.texture;
-        surfaceResize.Acquired(ok, settings.api == api::vulkan);
+        surfaceResize.Acquired(ok, settings.api == api::vulkan || settings.api == api::webgpu);
         if (!ok)
             return false;
+        if (settings.api == api::webgpu) webGpuSurfaceImage = out.texture;
         RefreshSurfaceExtent();
         // Some backends recreate inside acquire(). The acquired image is the final authority.
         if (const texture_desc* td = device->get_desc(out.texture); td && td->width && td->height) {
@@ -1068,7 +1070,7 @@ namespace perlin::gpu {
 #endif
         const bool vulkan = settings.api == api::vulkan;
         const auto action = surfaceResize.Plan(desired, drawable, static_cast<bool>(swapchain),
-                                               nativeChanged, vulkan);
+                                               nativeChanged, vulkan || settings.api == api::webgpu);
         switch (action) {
         case SurfaceResizeState::Action::Suspend:
             return false;
@@ -1100,6 +1102,10 @@ namespace perlin::gpu {
         if (offscreen || w == 0 || h == 0)
             return false;
         if (settings.api != api::webgpu) device->wait_idle();
+        if (webGpuSurfaceImage) {
+            ForgetTexture(webGpuSurfaceImage);
+            webGpuSurfaceImage = {};
+        }
         // Keep the native HWND alive while retiring the old swapchain. In particular, do not
         // destroy a Win32 child surface while the Vulkan presentation engine is using it.
         swapchain.reset();
