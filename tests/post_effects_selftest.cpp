@@ -42,7 +42,8 @@ namespace {
         plan.blur = (in.motionBlur > 0.001f || in.menuBlur > 0.01f) && !in.disableBlur && in.hasPostProgram;
         plan.sceneCopy = in.packSceneCopyWanted && !in.disableSsr && !in.packRunning;
         plan.active = !in.postFailed &&
-                      (plan.blur || plan.sceneCopy || plan.bloom || plan.scaled || plan.temporal) &&
+                      (plan.blur || plan.sceneCopy || plan.bloom || plan.scaled || plan.temporal || in.modEffect ||
+                       (in.antiAliasing > 0 && !in.packRunning)) &&
                       in.hasPostProgram;
         if (in.javaActive && !in.postFailed && in.hasPostProgram)
             plan.active = true;
@@ -71,6 +72,7 @@ int main() {
         in.height = 200 + static_cast<int>(rng() % 2000);
         in.renderScale = unit(rng) * 1.2f;
         in.upscaler = static_cast<int>(rng() % 5);
+        in.antiAliasing = static_cast<int>(rng() % 4);
         in.bloom = rng() % 2 ? unit(rng) * 0.01f : 0.0f;
         in.motionBlur = rng() % 2 ? unit(rng) * 0.01f : 0.0f;
         in.menuBlur = rng() % 2 ? unit(rng) * 0.02f : 0.0f;
@@ -100,6 +102,21 @@ int main() {
         Check(!ChoosePostEffects(in).active, "failed post chain is not used");
         in.postFailed=false;in.hasPostProgram=false;
         Check(!ChoosePostEffects(in).active, "missing shader does not activate post chain");
+    }
+    {
+        PostEffectInputs in;
+        in.width=1280; in.height=720; in.hasPostProgram=true;
+        for (int quality : {1, 2, 4}) {
+            in.antiAliasing=quality;
+            Check(ChoosePostEffects(in).active && !ChoosePostEffects(in).scaled,
+                  "AA works at native resolution without an upscaler");
+        }
+        in.antiAliasing=0; in.upscaler=4; in.renderScale=0.5f;
+        Check(ChoosePostEffects(in).active && ChoosePostEffects(in).scaled,
+              "bilinear upscaler works without AA");
+        in.antiAliasing=4; in.disableUpscale=true;
+        Check(ChoosePostEffects(in).active && !ChoosePostEffects(in).scaled,
+              "disabling upscale does not disable AA");
     }
     for (uint32_t frame = 0; frame < 200; frame++) {
         const uint32_t index = (frame % 16) + 1;

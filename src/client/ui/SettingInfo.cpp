@@ -43,18 +43,18 @@ namespace perlin::ui {
              "Java-style dynamic field of view while sprinting, flying, drawing a bow or affected by speed changes. Camera only; does not change movement or reach.", 0},
             {"Damage Tilt", "options.damageTilt", "", "How much the camera shakes when you take damage.", 0},
             {"Damage Tint", "perlin.options.damageTint", "", "Tints the screen red when you take damage.", 0},
-            {"Supersampling", "options.rgss", "",
-             "Renders the world at a higher resolution and scales it down for smoother edges. Very demanding "
-             "on the GPU.",
-             3},
+            {"Anti-aliasing", "", "",
+             "Smooths scene edges after rendering. OFF, 1, 2 or 4 are quality levels, not MSAA sample counts. "
+             "Independent of the upscaler; the HUD is not filtered.", 3},
             {"Upscaler", "", "",
              "Draws the world at a lower resolution and rebuilds it at window size for more FPS. The HUD and "
              "menus stay sharp. FSR 1.0 keeps edges cleanest, Bicubic is cheaper, Bilinear is cheapest.",
              3},
-            {"Upscale Quality", "", "",
+            {"Render Resolution", "", "",
              "How much of the window size the world is drawn at: 100% is native, lower is faster and softer.",
              3},
-            {"Upscale Sharpness", "", "",
+            {"Target FPS", "", "", "Optional dynamic resolution target. OFF keeps a fixed render resolution.", 3},
+            {"Sharpness", "", "",
              "Contrast-adaptive sharpening after the upscale. Brings back some of the detail the lower "
              "resolution loses.",
              3},

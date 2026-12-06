@@ -25,7 +25,17 @@ namespace perlin {
         const conduit::shader_target target = gpu.ShaderTarget();
         // WebGPU has no push constants. Keep the native fast path where it is
         // supported, and use the existing CPU pose path on other unsupported backends.
-        skinning.uniformParams = target == conduit::shader_target::wgsl;
+        skinning.uniformParams = gpu.Api() == conduit::api::webgpu;
+        if (skinning.uniformParams && target != conduit::shader_target::wgsl) {
+            Log("render", "WebGPU shader target mismatch; entities are posed on the cpu");
+            return false;
+        }
+        // Low-end browser devices benefit from avoiding a compute pass and its
+        // per-entity binding overhead; never risk an invalid GPU skinning dispatch.
+        if (skinning.uniformParams && deviceTier <= conduit::tier::low) {
+            Log("render", "WebGPU low-tier CPU entity skinning; world rendering remains hardware accelerated");
+            return false;
+        }
         if (!skinning.uniformParams && caps.limits.max_push_constant_bytes < sizeof(SkinParams))
             return false;
         const char* name = skinning.uniformParams ? "entity_skin_uniform" : "entity_skin";

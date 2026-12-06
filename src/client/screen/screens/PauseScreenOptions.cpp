@@ -859,34 +859,24 @@ namespace perlin::screen {
 
         void AddVideoPerformance(OptionsModel& m, Options& options) {
         m.Header("Performance");
-        {
-            static bool lastSupersampling = false;
-            static std::string lastUpscaler = "off";
-            if (options.rgss && options.upscaler != "off") {
-                if (options.rgss && !lastSupersampling)
-                    options.upscaler = "off";
-                else
-                    options.rgss = false;
-            }
-            lastSupersampling = options.rgss;
-            lastUpscaler = options.upscaler;
-        }
-        if (options.upscaler == "off")
-            m.Toggle(i18n::TrOr("options.rgss", "Supersampling"), options.rgss);
-        m.Toggle("Low Latency (restart required)", options.lowLatency);
-        m.Toggle("Battery Saver (60 FPS maximum)", options.batterySaver);
-        m.Toggle("Adaptive Render Distance", options.adaptivePerformance);
-        m.Toggle("Automatic Performance Report", options.automaticPerformanceReport);
-        m.Toggle("Perlin Moments (opt-in replay buffer)", options.momentsEnabled);
-        m.Choice("Anti-aliasing / Upscaler", options.upscaler,
-                 {{"off", "Off"},
-                  {"bilinear", "Bilinear"},
-                  {"bicubic", "Bicubic"},
-                  {"fsr1", "FSR 1.0"},
-                  {"temporal", "Temporal Upscaling"},
-                  {"taa", "TAA (native resolution)"}});
-        if (options.upscaler != "off" && options.upscaler != "taa") {
-            m.Slider("Upscale Quality", std::to_string(options.upscaleCustom) + "%",
+        static constexpr int aaLevels[] = {0, 1, 2, 4};
+        const int aaIndex = options.antiAliasing >= 4 ? 3 : std::clamp(options.antiAliasing, 0, 2);
+        m.Slider("Anti-aliasing", aaIndex == 0 ? "OFF" : std::to_string(aaLevels[aaIndex]),
+                 static_cast<float>(aaIndex) / 3.0f, [&options](float f) {
+                     options.antiAliasing = aaLevels[static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 3.0f))];
+                 });
+        static constexpr const char* upscaleIds[] = {"off", "bilinear", "bicubic", "fsr1", "temporal"};
+        static constexpr const char* upscaleNames[] = {"OFF", "Bilinear", "Bicubic", "FSR 1.0", "Temporal"};
+        int upscaleIndex = 0;
+        for (int i = 1; i < 5; ++i)
+            if (options.upscaler == upscaleIds[i]) upscaleIndex = i;
+        if (options.upscaler == "taa") upscaleIndex = 4;
+        m.Slider("Upscaler", upscaleNames[upscaleIndex], static_cast<float>(upscaleIndex) / 4.0f,
+                 [&options](float f) {
+                     options.upscaler = upscaleIds[static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 4.0f))];
+                 });
+        if (upscaleIndex != 0) {
+            m.Slider("Render Resolution", std::to_string(options.upscaleCustom) + "%",
                      static_cast<float>(options.upscaleCustom - 25) / 75.0f, [&options](float f) {
                          options.upscaleCustom =
                              25 + static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 75.0f));
@@ -898,7 +888,7 @@ namespace perlin::screen {
                          const int v = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 72.0f)) * 5;
                          options.upscaleTargetFps = v < 20 ? 0 : v;
                      });
-            m.Slider("Upscale Sharpness",
+            m.Slider("Sharpness",
                      options.upscaleSharpness <= 0 ? i18n::TrOr("options.off", "OFF")
                                                    : std::to_string(options.upscaleSharpness) + "%",
                      static_cast<float>(options.upscaleSharpness) / 100.0f, [&options](float f) {
@@ -906,6 +896,11 @@ namespace perlin::screen {
                              static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 100.0f));
                      });
         }
+        m.Toggle("Low Latency (restart required)", options.lowLatency);
+        m.Toggle("Battery Saver (60 FPS maximum)", options.batterySaver);
+        m.Toggle("Adaptive Render Distance", options.adaptivePerformance);
+        m.Toggle("Automatic Performance Report", options.automaticPerformanceReport);
+        m.Toggle("Perlin Moments (opt-in replay buffer)", options.momentsEnabled);
         {
             const int gen = options.frameGen == "4x"   ? 4
                             : options.frameGen == "3x" ? 3

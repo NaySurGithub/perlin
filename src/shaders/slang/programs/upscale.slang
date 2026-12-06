@@ -7,6 +7,7 @@ UNIFORMS_BEGIN
 UNIFORMS_END
 
 SAMPLER2D(s_cur, 28, 29);
+#include "edge_aa.slang"
 
 struct VsIn
 {
@@ -56,14 +57,6 @@ float lumaOf(vec3 c)
     return dot(c, vec3(0.5, 1.0, 0.5));
 }
 
-float pick(vec4 v, int i)
-{
-    if (i == 0) return v.x;
-    if (i == 1) return v.y;
-    if (i == 2) return v.z;
-    return v.w;
-}
-
 vec3 bicubic(vec2 uv)
 {
     vec2 ip = uv * u_upSize.xy - vec2_splat(0.5);
@@ -73,17 +66,19 @@ vec3 bicubic(vec2 uv)
     vec2 w1 = 1.0 + f * f * (-2.5 + 1.5 * f);
     vec2 w2 = f * (0.5 + f * (2.0 - 1.5 * f));
     vec2 w3 = f * f * (-0.5 + 0.5 * f);
-    vec4 wx = vec4(w0.x, w1.x, w2.x, w3.x);
-    vec4 wy = vec4(w0.y, w1.y, w2.y, w3.y);
+    // The two positive central Catmull-Rom weights can be combined by
+    // hardware bilinear filtering. The outer negative lobes remain separate.
+    // This is the same separable filter using 9 rather than 16 texture reads.
+    vec2 w12 = w1 + w2;
+    vec2 p12 = base + w2 / w12;
+    vec3 wx = vec3(w0.x, w12.x, w3.x);
+    vec3 wy = vec3(w0.y, w12.y, w3.y);
+    vec3 px = vec3(base.x - 1.0, p12.x, base.x + 2.0);
+    vec3 py = vec3(base.y - 1.0, p12.y, base.y + 2.0);
     vec3 col = vec3_splat(0.0);
-    for (int y = 0; y < 4; y++)
-    {
-        for (int x = 0; x < 4; x++)
-        {
-            vec2 px = base + vec2(float(x) - 1.0, float(y) - 1.0);
-            col += fetchPx(px) * (pick(wx, x) * pick(wy, y));
-        }
-    }
+    [unroll] for (int y = 0; y < 3; y++)
+        [unroll] for (int x = 0; x < 3; x++)
+            col += fetchPx(vec2(px[x], py[y])) * (wx[x] * wy[y]);
     return max(col, vec3_splat(0.0));
 }
 
@@ -215,6 +210,7 @@ void stageMain()
         color = sharpen(v_texcoord0);
     else
         color = texture2DLod(s_cur, v_texcoord0, 0.0).rgb;
+    color = perlinEdgeAA(v_texcoord0, 1.0 / max(u_upSize.xy, vec2_splat(1.0)), color, u_up.z);
     gl_FragColor = vec4(color, 1.0);
 }
 }

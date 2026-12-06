@@ -339,6 +339,7 @@ namespace perlin::worldview {
         params.skyFogEnd = fog.skyEnd;
         params.cloudFogEnd = fog.cloudEnd;
         params.rgss = graphics.rgss;
+        params.antiAliasing = options.antiAliasing;
         {
             glm::mat4 viewMatrix, projectionMatrix;
             camera.Matrices(viewMatrix, projectionMatrix);
@@ -379,13 +380,13 @@ namespace perlin::worldview {
                         lastChange = nowDyn;
                     }
                 }
-                scale = dynamic;
+                scale = std::min(scale, dynamic);
             }
             params.renderScale = scale;
             params.upscaler = options.upscaler == "temporal"  ? 3
                               : options.upscaler == "fsr1"    ? 2
                               : options.upscaler == "bicubic" ? 1
-                                                              : 0;
+                                                              : 4; // bilinear, distinct from off
             params.upscaleSharpness = static_cast<float>(options.upscaleSharpness) / 100.0f;
         }
         if (replayStudio.Exporting()) {

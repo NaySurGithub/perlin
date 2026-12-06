@@ -201,8 +201,8 @@ namespace perlin {
                 pushCopy(post.javaTempB, r.d1);
         }
         Stage out;
-        out.toScreen = !plan.temporal;
-        if (plan.temporal) {
+        out.toScreen = !(plan.temporal || plan.finalAA);
+        if (plan.temporal || plan.finalAA) {
             out.target.color = post.javaFinal;
             out.target.w = w; out.target.h = h;
             out.target.colorFormat = conduit::format::rgba8_unorm;
@@ -212,7 +212,7 @@ namespace perlin {
         stages.push_back(out);
         {
             ViewData& vd = views[static_cast<size_t>(View::JavaFinal)];
-            vd.colorFormat = plan.temporal ? conduit::format::rgba8_unorm : gpu.TargetFormat();
+            vd.colorFormat = (plan.temporal || plan.finalAA) ? conduit::format::rgba8_unorm : gpu.TargetFormat();
             vd.depthFormat = conduit::format::unknown;
         }
     }
@@ -591,7 +591,8 @@ namespace perlin {
     }
 
     void RenderContext_rhi::PlanUpscaleStages(const FrameParams& params, bool noUpscale, conduit::format colorFormat) {
-        const bool spatial = !plan.temporal && plan.scaled && params.upscaler != 0 && !noUpscale &&
+        const bool spatial = !plan.temporal && plan.scaled && params.upscaler != 0 &&
+                             (params.upscaler != 4 || params.upscaleSharpness > 0.001f) && !noUpscale &&
                              ProgramIndex(Program::Upscale) >= 0;
         const bool sharpen = params.upscaleSharpness > 0.001f && ProgramIndex(Program::Upscale) >= 0;
         const uint32_t required = (plan.temporal ? 2u : 1u) + unsigned(sharpen);
@@ -643,6 +644,7 @@ namespace perlin {
         inputs.height = height;
         inputs.renderScale = params.renderScale;
         inputs.upscaler = params.upscaler;
+        inputs.antiAliasing = params.antiAliasing;
         inputs.bloom = params.bloom;
         inputs.motionBlur = params.motionBlur;
         inputs.menuBlur = std::max(params.menuBlur, params.modPost.enabled ? params.modPost.blur : 0.0f);
@@ -729,7 +731,8 @@ namespace perlin {
 
         if (JavaChainReady() &&
             EnsureJavaChainTargets(static_cast<uint32_t>(plan.w), static_cast<uint32_t>(plan.h))) {
-            if (plan.temporal && ProgramIndex(Program::Upscale) >= 0) {
+            plan.finalAA = params.antiAliasing > 0 && ProgramIndex(Program::Upscale) >= 0;
+            if ((plan.temporal || plan.finalAA) && ProgramIndex(Program::Upscale) >= 0) {
                 const uint32_t w = static_cast<uint32_t>(plan.w), h = static_cast<uint32_t>(plan.h);
                 if (post.javaFinalW != w || post.javaFinalH != h) ReleasePostTexture(post.javaFinal);
                 if (!post.javaFinal) {
@@ -737,14 +740,19 @@ namespace perlin {
                     if (post.javaFinal) postTextures.push_back(post.javaFinal);
                     post.javaFinalW = w; post.javaFinalH = h; post.upHistoryValid = false;
                 }
-                plan.temporal = post.javaFinal && EnsureUpscaleTargets(params.upscaleSharpness > 0.001f ? 3 : 2);
+                plan.finalAA = plan.finalAA && static_cast<bool>(post.javaFinal);
+                plan.temporal = plan.temporal && post.javaFinal && EnsureUpscaleTargets(params.upscaleSharpness > 0.001f ? 3 : 2);
             } else plan.temporal = false;
             BuildJavaChainStages();
             if (plan.temporal) {
                 PlanUpscaleStages(params, noUpscale, conduit::format::rgba8_unorm);
                 ApplyTemporalJitter();
                 PlanOutputStage();
-            } else { post.upHistoryValid = false; ReleasePostTexture(post.javaFinal); }
+            } else {
+                post.upHistoryValid = false;
+                if (plan.finalAA) PlanOutputStage();
+                else ReleasePostTexture(post.javaFinal);
+            }
             PlanOverlayStages();
             return;
         }
@@ -763,9 +771,11 @@ namespace perlin {
     bool RenderContext_rhi::PlanPackUpscale(const FrameParams& params) {
         plan.packUpscale = plan.packSharpen = false;
         static const bool noUpscale = PERLIN_ENV("PERLIN_NO_UPSCALE") != nullptr;
-        const float scale = std::max(0.4f, std::min(1.0f, jpackScale));
-        const bool temporal = jpackUpscaler == 3 && ProgramIndex(Program::Temporal) >= 0;
-        const bool want = PackRunning() && !noUpscale && (scale < 0.999f || temporal) && jpackUpscaler != 0 &&
+        const float scale = noUpscale ? 1.0f : std::clamp(jpackScale, 0.25f, 1.0f);
+        const bool temporal = !noUpscale && jpackUpscaler == 3 && ProgramIndex(Program::Temporal) >= 0;
+        const bool spatial = !noUpscale && jpackUpscaler != 0 && scale < 0.999f;
+        const bool aa = params.antiAliasing > 0;
+        const bool want = PackRunning() && (spatial || (!noUpscale && temporal) || aa) &&
                           ProgramIndex(Program::Upscale) >= 0 && width > 0 && height > 0;
         if (!want) {
             ReleasePostTexture(post.packDepth);
@@ -797,7 +807,7 @@ namespace perlin {
                 return false;
             postTextures.push_back(post.packLow);
         }
-        const bool sharpen = params.upscaleSharpness > 0.001f;
+        const bool sharpen = (spatial || temporal) && params.upscaleSharpness > 0.001f;
         if (temporal) {
             if (!post.packDepth) {
                 post.packDepth = MakeTarget(gpu, iw, ih, kPostDepth,
@@ -816,26 +826,29 @@ namespace perlin {
             }
         }
         ReleasePostTexture(post.packDepth); post.upHistoryValid = false;
-        if (sharpen && !EnsureUpscaleTargets(1))
-            return false;
+        const bool filter = spatial && (jpackUpscaler != 4 || sharpen);
+        const uint32_t intermediates = (filter && (sharpen || aa) ? 1u : 0u) + (filter && sharpen && aa ? 1u : 0u);
+        if (intermediates && !EnsureUpscaleTargets(intermediates)) return false;
         plan.packUpscale = true;
-        plan.packSharpen = sharpen;
+        plan.packSharpen = filter && sharpen;
+        plan.packSpatial = filter;
+        plan.finalAA = aa;
         const uint32_t W = static_cast<uint32_t>(width), H = static_cast<uint32_t>(height);
-        if (sharpen) {
+        const auto add = [&](View view, int target) {
             Stage s;
-            s.target.color = post.up[0];
-            s.target.w = W;
-            s.target.h = H;
-            s.target.colorFormat = kPostColor;
-            s.views = {View::Up0};
-            s.overwrite = true;
+            s.views = {view}; s.overwrite = true;
+            ViewData& vd = views[static_cast<size_t>(view)];
+            vd.depthFormat = conduit::format::unknown;
+            vd.colorFormat = target < 0 ? gpu.TargetFormat() : kPostColor;
+            if (target < 0) { s.toScreen = true; s.clearColor = true; }
+            else { s.target.color = post.up[target]; s.target.w = W; s.target.h = H; s.target.colorFormat = kPostColor; }
             stages.push_back(s);
+        };
+        if (filter) {
+            add(View::Up0, (sharpen || aa) ? 0 : -1);
+            if (sharpen) add(View::Up1, aa ? 1 : -1);
         }
-        Stage out;
-        out.toScreen = true;
-        out.clearColor = true;
-        out.views = {sharpen ? View::Up1 : View::Up0};
-        stages.push_back(out);
+        if (aa || !filter) PlanOutputStage();
         return true;
     }
 
@@ -846,7 +859,7 @@ namespace perlin {
         const FrameParams& params = frame;
         const uint32_t W = static_cast<uint32_t>(width), H = static_cast<uint32_t>(height);
         const float sharp = std::clamp(params.upscaleSharpness, 0.0f, 1.0f);
-        const float mode = jpackUpscaler == 1 ? 0.0f : 1.0f;
+        const float mode = jpackUpscaler == 1 ? 0.0f : jpackUpscaler == 4 ? 3.0f : 1.0f;
         const auto pass = [&](View view, conduit::texture_handle from, float m, uint32_t fromW, uint32_t fromH,
                               conduit::format format) {
             uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
@@ -857,19 +870,25 @@ namespace perlin {
             FullscreenPass(view, Program::Upscale, format, W, H, false);
             ResetBindings();
         };
-        if (plan.packSharpen) {
-            pass(View::Up0, post.packLow, mode, post.packLowW, post.packLowH, kPostColor);
-            pass(View::Up1, post.up[0], 2.0f, W, H, gpu.TargetFormat());
-        } else {
-            pass(View::Up0, post.packLow, mode, post.packLowW, post.packLowH, gpu.TargetFormat());
+        conduit::texture_handle shown = post.packLow;
+        if (plan.packSpatial) {
+            pass(View::Up0, post.packLow, mode, post.packLowW, post.packLowH,
+                 (plan.packSharpen || plan.finalAA) ? kPostColor : gpu.TargetFormat());
+            if (plan.packSharpen) {
+                pass(View::Up1, post.up[0], 2.0f, W, H, plan.finalAA ? kPostColor : gpu.TargetFormat());
+                shown = post.up[1];
+            } else shown = post.up[0];
         }
+        if (plan.finalAA || !plan.packSpatial) RecordTemporalOutput(shown);
     }
 
     void RenderContext_rhi::RecordTemporalOutput(conduit::texture_handle source) {
         const uint32_t W = static_cast<uint32_t>(width), H = static_cast<uint32_t>(height);
         uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
-        uni.Vec4("u_up", 0.0f, 0.0f, 0.0f, 0.0f);
-        uni.Vec4("u_upSize", static_cast<float>(W), static_cast<float>(H), static_cast<float>(W), static_cast<float>(H));
+        uni.Vec4("u_up", 3.0f, 0.0f, static_cast<float>(frame.antiAliasing), 0.0f);
+        const auto* src = gpu.Dev().get_desc(source);
+        uni.Vec4("u_upSize", static_cast<float>(src ? src->width : W), static_cast<float>(src ? src->height : H),
+                 static_cast<float>(W), static_cast<float>(H));
         BindTexture("s_cur", source, gpu::SamplerKind::LinearClamp);
         FullscreenPass(View::BlurOut, Program::Upscale, gpu.TargetFormat(), W, H, false);
         ResetBindings();
@@ -1030,7 +1049,7 @@ namespace perlin {
         };
         if (!plan.temporal) {
             post.upHistoryValid = false;
-            spatialPass(View::Up0, source, params.upscaler == 1 ? 0.0f : 1.0f, sourceW, sourceH);
+            spatialPass(View::Up0, source, params.upscaler == 1 ? 0.0f : params.upscaler == 4 ? 3.0f : 1.0f, sourceW, sourceH);
             if (!sharpen)
                 return post.up[0];
             spatialPass(View::Up1, post.up[0], 2.0f, W, H);
@@ -1082,6 +1101,7 @@ namespace perlin {
         if (JavaChainReady()) {
             RecordJavaChain();
             if (plan.temporal) RecordTemporalOutput(RecordUpscale(post.javaFinal, plan.w, plan.h));
+            else if (plan.finalAA) RecordTemporalOutput(post.javaFinal);
             return;
         }
         const FrameParams& params = frame;
@@ -1107,7 +1127,8 @@ namespace perlin {
             uni.Vec4("u_post", w, kOrigin, menuPx, dir);
             const bool underwater = view == View::BlurOut && packActive && params.cameraMedium == 1;
             uni.Vec4("u_postFx", underwater ? 1.0f : 0.0f, std::fmod(params.timeSeconds, 3600.0f),
-                     aligned ? static_cast<float>(blurKernel.pairs) : 0.0f, 0.0f);
+                     aligned ? static_cast<float>(blurKernel.pairs) : 0.0f,
+                     view == View::BlurOut ? static_cast<float>(params.antiAliasing) : 0.0f);
             uni.Set("u_blurOffsets", blurKernel.offsets.data(), 4);
             uni.Set("u_blurWeights", blurKernel.weights.data(), 4);
             uni.Vec4("u_bloom", plan.bloom && view == View::BlurOut ? params.bloom * 0.55f : 0.0f, 0.0f, 0.0f,

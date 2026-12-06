@@ -1481,7 +1481,7 @@ namespace perlin {
         if (PackRunning()) {
             packParams = paramsIn;
 
-            jpackScale = paramsIn.upscaler != 0 ? paramsIn.renderScale : 1.0f;
+            jpackScale = paramsIn.upscaler != 0 && !PERLIN_ENV("PERLIN_NO_UPSCALE") ? paramsIn.renderScale : 1.0f;
             jpackUpscaler = paramsIn.upscaler;
             packParams.renderScale = 1.0f;
             packParams.upscaler = 0;
@@ -1870,7 +1870,8 @@ namespace perlin {
             } else if (plan.packUpscale) {
                 views[static_cast<size_t>(View::Up0)].draws.clear();
                 views[static_cast<size_t>(View::Up1)].draws.clear();
-                if (plan.temporal) { views[static_cast<size_t>(View::BlurOut)].draws.clear(); post.upHistoryValid = false; }
+                views[static_cast<size_t>(View::BlurOut)].draws.clear();
+                if (plan.temporal) post.upHistoryValid = false;
             }
             if (!recorded || (!plan.packUpscale && !jpack->EngineDepthReady())) generate = false;
             jpack->DropQueued();

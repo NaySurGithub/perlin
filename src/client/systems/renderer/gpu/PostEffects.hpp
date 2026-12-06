@@ -8,6 +8,7 @@ namespace perlin::gpu {
         int height = 0;
         float renderScale = 1.0f;
         int upscaler = 0;
+        int antiAliasing = 0;
         float bloom = 0.0f;
         float motionBlur = 0.0f;
         float menuBlur = 0.0f;

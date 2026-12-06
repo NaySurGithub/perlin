@@ -58,7 +58,7 @@ namespace perlin {
             info.renderer = deps.renderer ? deps.renderer->RendererName() : "";
             info.fps = fps; info.frameMsEstimate = fps > 0 ? 1000.f / fps : 0.f;
             info.fpsCap = deps.options.EffectiveFpsCap(); info.renderDistance = deps.options.renderDistance;
-            info.antiAliasing = deps.options.upscaler; info.dynamicLights = deps.options.dynamicLights;
+            info.antiAliasing = deps.options.antiAliasing ? std::to_string(deps.options.antiAliasing) : "off"; info.dynamicLights = deps.options.dynamicLights;
             info.lowLatency = deps.options.lowLatency; info.batterySaver = deps.options.batterySaver;
             info.adaptivePerformance = deps.options.adaptivePerformance;
             return info;

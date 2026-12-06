@@ -1635,6 +1635,11 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(pack_convert_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(pack_convert_selftest PRIVATE cxx_std_23)
     add_test(NAME pack_convert_selftest COMMAND pack_convert_selftest)
+    add_executable(pack_thin_face_selftest tests/pack_thin_face_selftest.cpp
+        src/client/systems/renderer/gpu/PackConvert.cpp)
+    target_include_directories(pack_thin_face_selftest PRIVATE src)
+    target_compile_features(pack_thin_face_selftest PRIVATE cxx_std_23)
+    add_test(NAME pack_thin_face_selftest COMMAND pack_thin_face_selftest)
     add_executable(pack_texture_util_selftest
         tests/pack_texture_util_selftest.cpp
         src/client/systems/javashaders/PackTextureUtil.cpp)

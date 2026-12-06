@@ -1123,6 +1123,12 @@ namespace perlin {
             choice("glass", deps.options.glass, {"normal", "connected", "connectedClear", "clear"});
             choice("dynamicLights", deps.options.dynamicLights, {"off", "fast", "fancy"});
             choice("upscaler", deps.options.upscaler, {"off", "bilinear", "bicubic", "fsr1", "temporal", "taa"});
+            t.push_back({"antiAliasing", [this] { return std::to_string(deps.options.antiAliasing); },
+                         [this](const std::string& v) {
+                             if (v != "0" && v != "1" && v != "2" && v != "4" && v != "off") return false;
+                             deps.options.antiAliasing = v == "off" ? 0 : v[0] - '0';
+                             return true;
+                         }});
             boolean("adaptivePerformance", deps.options.adaptivePerformance);
             t.push_back({"batterySaver", [this] { return deps.options.batterySaver ? "true" : "false"; }, nullptr});
             t.push_back({"lowLatency", [this] { return deps.options.lowLatency ? "true" : "false"; }, nullptr});

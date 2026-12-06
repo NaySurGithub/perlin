@@ -1091,6 +1091,8 @@ jobs:
           cmp web/static/perlin.css build-web/perlin.css
           grep -aFq 'engine presentation bridge v3' build-web/index.wasm
           python3 tests/webgpu_skin_selftest.py --pack build-web/shaders/perlin_shaders.pack
+          python3 tests/upscale_bicubic_selftest.py
+          grep -aFq 'WebGPU low-tier CPU entity skinning' build-web/index.wasm
       - name: Cache bedrock-samples index
         uses: actions/cache@v4
         with:

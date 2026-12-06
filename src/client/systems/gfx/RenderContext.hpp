@@ -115,7 +115,8 @@ namespace perlin {
         float renderDistanceFogEnd;
         float skyFogEnd;
         float cloudFogEnd;
-        bool rgss;
+        bool rgss = false;
+        int antiAliasing = 0;
         SkyFrame sky;
         CloudDraw cloud;
         float timeSeconds;
@@ -131,7 +132,7 @@ namespace perlin {
         struct ModPost { bool enabled=false; float brightness=0,contrast=1,saturation=1,gamma=1;
             float tint[3]={0,0,0}; float tintStrength=0,vignette=0,vignetteRadius=.75f,blur=0,grayscale=0,invert=0; } modPost;
         float renderScale = 1.0f;
-        int upscaler = 0;
+        int upscaler = 0; // off, bicubic, FSR1, temporal, bilinear (0..4)
         float view[16];
         float projection[16];
         int frameGen = 1;

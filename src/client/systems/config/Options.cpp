@@ -171,6 +171,7 @@ namespace perlin {
             bool adaptivePerformance = false;
             bool momentsEnabled = false;
             bool automaticPerformanceReport = true;
+            int antiAliasing = -1; // absent in older options files
         };
     }
 
@@ -330,7 +331,9 @@ namespace perlin {
         o.bedrockSamplesDir = stored.bedrockSamplesDir;
         o.fancyGraphics = stored.graphics != "fast";
         o.cloudRange = std::clamp(stored.cloudRange, 2, 128);
-        o.rgss = stored.rgss;
+        o.rgss = false; // migrate the old supersampling toggle to independent edge AA
+        o.antiAliasing = stored.antiAliasing < 0 ? (stored.rgss ? 4 : 0)
+                           : stored.antiAliasing >= 4 ? 4 : stored.antiAliasing >= 2 ? 2 : stored.antiAliasing >= 1 ? 1 : 0;
         o.fovEffects = stored.fovEffects;
         o.motionBlur = std::clamp(stored.motionBlur, 0.0f, 1.0f);
         o.thirdPersonCrosshair = stored.thirdPersonCrosshair;
@@ -357,6 +360,14 @@ namespace perlin {
         o.upscaleSharpness = std::clamp(stored.upscaleSharpness, 0, 100);
         o.upscaleCustom = std::clamp(stored.upscaleCustom, 25, 100);
         o.upscaleTargetFps = std::clamp(stored.upscaleTargetFps, 0, 360);
+        if (o.upscaler == "taa") {
+            o.upscaler = "temporal";
+            o.upscaleCustom = 100;
+            o.upscaleSharpness = 0;
+            o.upscaleTargetFps = 0;
+        }
+        if (o.upscaler != "off" && o.upscaler != "bilinear" && o.upscaler != "bicubic" &&
+            o.upscaler != "fsr1" && o.upscaler != "temporal") o.upscaler = "off";
         o.frameGen = stored.frameGen == "2x" || stored.frameGen == "3x" || stored.frameGen == "4x" ? stored.frameGen
                                                                                                  : "off";
         o.skinParts = stored.skinParts;
@@ -443,10 +454,10 @@ namespace perlin {
             TuneForMobile(o);
         else
             o.webTuned = true;
-        if (o.upscaler == "fsr1" && o.upscaleCustom == 75)
+        if (stored.antiAliasing < 0 && stored.mobileTune < 5 && o.upscaler == "fsr1" && o.upscaleCustom == 75)
             o.upscaler = "off";
         o.mobileTune = stored.mobileTune;
-        if (o.mobileTune >= 1 && o.mobileTune < 3 && o.upscaler == "bilinear" && o.upscaleCustom == 70)
+        if (stored.antiAliasing < 0 && o.mobileTune >= 1 && o.mobileTune < 3 && o.upscaler == "bilinear" && o.upscaleCustom == 70)
             o.upscaler = "off";
         if (o.mobileTune == 2 || o.mobileTune == 3)
             o.fancyGraphics = true;
@@ -619,6 +630,7 @@ namespace perlin {
         stored.glintStrength = glintStrength;
         stored.transportPolicyVersion = 2;
         stored.mouseWheelHotbar = mouseWheelHotbar;
+        stored.antiAliasing = antiAliasing;
 
         std::string out;
         if (glz::write<glz::opts{.prettify = true}>(stored, out))

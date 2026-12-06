@@ -542,6 +542,8 @@ namespace perlin {
             float jitterUv[2] = {0, 0};
             bool packUpscale = false;
             bool packSharpen = false;
+            bool packSpatial = false;
+            bool finalAA = false;
         } plan;
         struct PostTargets {
             conduit::texture_handle worldColor, worldDepth;

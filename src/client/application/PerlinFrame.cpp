@@ -1056,6 +1056,8 @@ namespace perlin {
                 key = key * 31 + std::hash<std::string>{}(pack);
             key = key * 31 + static_cast<size_t>(options.renderDistance);
             key = key * 31 + std::hash<std::string>{}(options.upscaler);
+            key = key * 31 + static_cast<size_t>(options.antiAliasing);
+            key = key * 31 + static_cast<size_t>(options.upscaleCustom);
             key = key * 31 + std::hash<std::string>{}(options.dynamicLights);
             key = key * 31 + static_cast<size_t>(options.EffectiveFpsCap());
             key = key * 31 + static_cast<size_t>(options.vsync);

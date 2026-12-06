@@ -276,7 +276,7 @@ namespace perlin {
         pass(View::JavaComposite6, Program::JavaComposite6, 2);
         pass(View::JavaComposite7, Program::JavaComposite7, 1);
         JavaChainBinds();
-        FullscreenPass(View::JavaFinal, Program::JavaFinal, plan.temporal ? conduit::format::rgba8_unorm : gpu.TargetFormat(), w, h, false);
+        FullscreenPass(View::JavaFinal, Program::JavaFinal, (plan.temporal || plan.finalAA) ? conduit::format::rgba8_unorm : gpu.TargetFormat(), w, h, false);
     }
 
     void RenderContext_rhi::FeedJavaUniforms(const FrameParams& params) {

@@ -16,6 +16,7 @@ UNIFORMS_END
 SAMPLER2D(s_cur, 28, 29);
 SAMPLER2D(s_hist, 30, 31);
 SAMPLER2D(s_bloom, 32, 33);
+#include "edge_aa.slang"
 
 struct VsIn
 {
@@ -111,6 +112,7 @@ void stageMain()
         uv += wobble * 0.0021 * u_postFx.x * fade;
     }
     vec3 color = texture2D(s_cur, uv).rgb;
+    color = perlinEdgeAA(uv, 1.0 / max(u_viewRect.zw, vec2_splat(1.0)), color, u_postFx.w);
     [branch] if (u_post.x > 0.0)
         color = mix(color, texture2D(s_hist, uv).rgb, u_post.x);
     [branch] if (u_bloom.x > 0.0)

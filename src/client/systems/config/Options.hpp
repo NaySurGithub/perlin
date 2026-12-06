@@ -106,7 +106,8 @@ namespace perlin {
         bool fancyGraphics = true;
         bool clouds = true;
         int cloudRange = 128;
-        bool rgss = false;
+        bool rgss = false; // legacy texture-filter option
+        int antiAliasing = 0;
         float motionBlur = 0.0f;
         bool thirdPersonCrosshair = false;
         std::string glass = "normal";
@@ -210,7 +211,7 @@ namespace perlin {
             GraphicsSettings g;
             g.clouds = options.clouds;
             g.cloudRange = options.cloudRange;
-            g.rgss = options.rgss && options.upscaler == "off";
+            g.rgss = options.rgss;
             if (!options.fancyGraphics) {
                 g.ambientOcclusion = false;
                 g.biomeBlendRadius = 1;

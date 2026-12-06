@@ -74,7 +74,6 @@ namespace perlin {
             jpackError = error;
             return false;
         }
-        ClearJavaShaderPack();
         jpackPath = path;
         jpackOptions = options;
         jpackError.clear();

@@ -2832,7 +2832,7 @@ namespace perlin::gpu {
     }
 
     void JavaPack::GatherGeometry(float camX, float camY, float camZ) {
-        layerIndirect = {}; shadowIndirect = {};
+        layerIndirect = {};
         // Faces turned away from the camera are left out of the main passes, as the plain renderer's culling
         // does; the shadow pass looks from the sun and gathers its own runs.
         static const bool faceCull = !std::getenv("PERLIN_PACK_NO_FACE_CULL");
@@ -2842,6 +2842,16 @@ namespace perlin::gpu {
             const bool ordered = layer == RenderLayer::Translucent || layer == RenderLayer::TranslucentCull;
             meshes.CollectRuns(layer, ordered, layerRuns[static_cast<size_t>(l)], faceCull && !ordered ? camera : nullptr);
         }
+    }
+
+    void JavaPack::GatherShadowGeometry(float camX, float camZ) {
+        shadowIndirect = {};
+        for (auto& v : shadowRuns)
+            v.clear();
+        shadowCulled = shadowKeptChunks = 0;
+        if (shadowReuse || !config.shadowEnabled || !config.shadowTerrain)
+            return;
+        const bool partial = shadowPartial && shadowCacheValid && shadowCacheDepth;
         const float reach = std::max(8.0f, config.shadowDistance) * 1.5f + 24.0f;
 
         bool haveShadowCull = false;
@@ -2863,10 +2873,6 @@ namespace perlin::gpu {
             }
             haveShadowCull = true;
         }
-        for (auto& v : shadowRuns)
-            v.clear();
-        if (!config.shadowEnabled)
-            return;
         const float lightLen = glm::length(tracker.ShadowLightWorld());
         const bool viewCull = config.shadowCulling == "true" && haveViewFrustum && shadowSkipState == 1 && lightLen > 0.5f &&
                               !std::getenv("PERLIN_PACK_NO_SHADOW_CULL");
@@ -2889,7 +2895,6 @@ namespace perlin::gpu {
             }
             return true;
         };
-        shadowCulled = shadowKeptChunks = 0;
         for (const auto& entry : meshes.ChunkMap()) {
             const ChunkMeshStore::Chunk& g = entry.second;
             if (g.page < 0)
@@ -2924,6 +2929,9 @@ namespace perlin::gpu {
                 shadowKeptChunks++;
             for (size_t slot = 0; slot < static_cast<size_t>(kRenderLayerCount); slot++)
                 if (g.layerCount[slot] &&
+                    !(partial && slot == static_cast<size_t>(RenderLayer::Solid)) &&
+                    (config.shadowTranslucent || (slot != static_cast<size_t>(RenderLayer::Translucent) &&
+                                                slot != static_cast<size_t>(RenderLayer::TranslucentCull))) &&
                     (!outOfView || (shadowCacheOn && slot == static_cast<size_t>(RenderLayer::Solid))))
                     shadowRuns[slot].push_back(
                         {static_cast<uint32_t>(g.page), g.iOff[slot], g.layerCount[slot]});
@@ -4218,7 +4226,7 @@ namespace perlin::gpu {
     }
 
     bool JavaPack::PrepareFrame(const FrameParams& params, const Output& out) {
-        const float scale = std::max(0.4f, std::min(1.0f, out.scale));
+        const float scale = std::clamp(out.scale, 0.25f, 1.0f);
         const uint32_t iw = std::max(1u, static_cast<uint32_t>(static_cast<float>(out.width) * scale));
         const uint32_t ih = std::max(1u, static_cast<uint32_t>(static_cast<float>(out.height) * scale));
         if (width != iw || height != ih || !depth[0]) {
@@ -4368,6 +4376,8 @@ namespace perlin::gpu {
         GpuTimesBegin(list);
         GpuMark(list, "uniforms");
         BuildFrame(params, out);
+        // Use the current shadow matrices and skip traversal for cached frames.
+        GatherShadowGeometry(params.cameraPosition[0], params.cameraPosition[2]);
         BucketPackDraws(queued, externalByKind);
         GpuMark(list, "clears");
         ClearImages(list, false);

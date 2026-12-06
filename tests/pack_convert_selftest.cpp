@@ -39,7 +39,7 @@ namespace {
             if (glm::dot(n, n) < 1e-12f)
                 n = glm::cross(p2 - p0, p3 - p0);
             const float len = glm::length(n);
-            n = len > 1e-8f ? n / len : glm::vec3(0, 1, 0);
+            n = len > 1e-8f ? -n / len : glm::vec3(0, 1, 0);
             const glm::vec3 centre = (p0 + p1 + p2 + p3) * 0.25f;
             glm::vec3 blockOrigin;
             uint16_t block = 0;
@@ -56,11 +56,6 @@ namespace {
                 blockOrigin = glm::floor(centre - n * 0.01f);
             }
             const glm::vec3 blockCentre = blockOrigin + glm::vec3(0.5f);
-            const float side = glm::dot(n, centre - blockCentre);
-            if (std::fabs(side) < 0.15f)
-                n = glm::vec3(0, 1, 0);
-            else if (side < 0.0f)
-                n = -n;
             const glm::vec2 uv0(v[0].u, v[0].v), uv1(v[1].u, v[1].v), uv2(v[2].u, v[2].v);
             const glm::vec3 e1 = p1 - p0, e2 = p2 - p0;
             const glm::vec2 d1 = uv1 - uv0, d2 = uv2 - uv0;
@@ -69,6 +64,8 @@ namespace {
             if (glm::dot(tangent, tangent) < 1e-12f)
                 tangent = glm::vec3(1, 0, 0);
             tangent = glm::normalize(tangent);
+            const float handedness = std::fabs(det) > 1e-8f &&
+                glm::dot(glm::cross(n, tangent), (e2 * d1.x - e1 * d2.x) / det) < 0.0f ? -1.0f : 1.0f;
             int packId = block ? c.packBlockId(block) : -1;
             bool fluid = false;
             {
@@ -96,7 +93,7 @@ namespace {
             const float mid[2] = {(au[0] + au[1] + au[2] + au[3]) * 0.25f,
                                   (av[0] + av[1] + av[2] + av[3]) * 0.25f};
             const uint16_t normal[4] = {ToHalf(n.x), ToHalf(n.y), ToHalf(n.z), 0};
-            const uint16_t tang[4] = {ToHalf(tangent.x), ToHalf(tangent.y), ToHalf(tangent.z), ToHalf(1.0f)};
+            const uint16_t tang[4] = {ToHalf(tangent.x), ToHalf(tangent.y), ToHalf(tangent.z), ToHalf(handedness)};
             (void)layerType;
             if (c.dropBlockIds)
                 packId = -1;
@@ -242,7 +239,7 @@ int main() {
         std::vector<uint8_t> expected, actual;
         ReferenceConvert(w.verts, w.quads, ctx, expected);
         ConvertQuads(w.verts, w.quads, ctx, actual);
-        Check(expected == actual, "converted bytes match the original implementation");
+        Check(expected == actual, "converted bytes match corrected reference");
         compared += static_cast<int>(w.verts.size() / 4);
     }
     PackConvertContext noCallbacks;
@@ -264,6 +261,28 @@ int main() {
     ConvertQuads(w.verts, w.quads, tracing, out);
     Check(traced == translucent, "trace is called for translucent quads only");
 
+    // A gold/iron pressure plate top is below the block midpoint.
+    // Its normal must still point up, and mirrored UVs must reverse handedness.
+    {
+        std::vector<Vertex> plate(4);
+        const float x[] = {0.0625f, 0.9375f, 0.9375f, 0.0625f};
+        const float z[] = {0.0625f, 0.0625f, 0.9375f, 0.9375f};
+        for (int i = 0; i < 4; ++i) {
+            plate[i].x = x[i]; plate[i].y = 0.0625f; plate[i].z = z[i];
+            plate[i].u = x[i]; plate[i].v = z[i];
+        }
+        std::vector<QuadInfo> info(1);
+        ConvertQuads(plate, info, noCallbacks, out);
+        uint16_t normal[4], tangent[4];
+        std::memcpy(normal, out.data() + kNormal, sizeof(normal));
+        std::memcpy(tangent, out.data() + kTangent, sizeof(tangent));
+        Check(normal[1] == ToHalf(1.0f), "thin plate top faces upward");
+        const uint16_t firstSign = tangent[3];
+        for (auto& v : plate) v.u = 1.0f - v.u;
+        ConvertQuads(plate, info, noCallbacks, out);
+        std::memcpy(tangent, out.data() + kTangent, sizeof(tangent));
+        Check((firstSign ^ tangent[3]) == 0x8000, "mirrored UV reverses tangent sign");
+    }
     Check(ToHalf(1.0f) == 0x3C00 && ToHalf(0.0f) == 0 && ToHalf(-2.0f) == 0xC000 && ToHalf(1e9f) == 0x7BFF,
           "half conversion");
     if (failures == 0)
