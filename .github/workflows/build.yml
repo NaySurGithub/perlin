@@ -1043,6 +1043,8 @@ jobs:
           CC=emcc CXX=em++ AR=emar RANLIB=emranlib ./Configure linux-generic32 no-asm no-threads no-shared no-sock no-dso no-engine no-afalgeng no-ui-console no-tests no-stdio -pthread -fwasm-exceptions --prefix="$GITHUB_WORKSPACE/ossl-wasm" --openssldir="$GITHUB_WORKSPACE/ossl-wasm/ssl" -static
           make -j"$(nproc)" build_libs
           make install_dev
+      - name: Check mixed Wasm exception modes
+        run: python3 tests/web_exception_mode_selftest.py
       - name: Check shader uniform ABI
         run: python3 tests/java_to_slang_selftest.py
       - name: Check browser presentation bridge

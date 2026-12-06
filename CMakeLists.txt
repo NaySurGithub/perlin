@@ -183,7 +183,11 @@ add_compile_definitions(GLM_FORCE_DEPTH_ZERO_TO_ONE)
 set(PERLIN_BUILD_APP ON)
 
 if(EMSCRIPTEN)
-    add_compile_options(-pthread -fwasm-exceptions)
+    # Some dependencies (Tint, SPIRV-Tools, etc.) append -fno-exceptions.
+    # Emscripten 4.0.10 otherwise selects JS SjLj for those translation units,
+    # even though the inherited -fwasm-exceptions flag is still present.
+    # Keep the longjmp ABI native Wasm throughout compilation and linking.
+    add_compile_options(-pthread -fwasm-exceptions -sSUPPORT_LONGJMP=wasm)
     string(REPLACE "." ";" PERLIN_EMSCRIPTEN_VERSION_PARTS "${EMSCRIPTEN_VERSION}")
     list(GET PERLIN_EMSCRIPTEN_VERSION_PARTS 0 PERLIN_EM_MAJOR)
     list(GET PERLIN_EMSCRIPTEN_VERSION_PARTS 1 PERLIN_EM_MINOR)
@@ -193,7 +197,7 @@ if(EMSCRIPTEN)
         __EMSCRIPTEN_MAJOR__=${PERLIN_EM_MAJOR}
         __EMSCRIPTEN_MINOR__=${PERLIN_EM_MINOR}
         __EMSCRIPTEN_TINY__=${PERLIN_EM_TINY})
-    add_link_options(-pthread -fwasm-exceptions)
+    add_link_options(-pthread -fwasm-exceptions -sSUPPORT_LONGJMP=wasm)
 endif()
 
 set(PERLIN_ANDROID_OPENSSL_BASE "" CACHE PATH "Directory holding one OpenSSL install per Android ABI")
