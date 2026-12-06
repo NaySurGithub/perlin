@@ -41,6 +41,9 @@
 EM_JS(void, perlin_web_gpu_ready, (int ready), {
     if (Module.perlinGpuFrameReady) Module.perlinGpuFrameReady(!!ready);
 });
+EM_JS(int, perlin_web_gpu_slot_ready, (int depth), {
+    return Module['perlinWebGpuFrameReady'] ? Module['perlinWebGpuFrameReady'](depth) : -1;
+});
 EM_JS(void, perlin_web_saved_screenshot, (const char* path), {
     try {
         var name = UTF8ToString(path);
@@ -1421,12 +1424,26 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::FrameSlotReady() {
-#if defined(__EMSCRIPTEN__) && defined(CONDUIT_FRAME_SLOT_READINESS_ABI)
+#ifdef __EMSCRIPTEN__
         if (initialized && gpu.Api() == conduit::api::webgpu) {
-            if (auto ready = gpu.Dev().next_frame_ready()) {
-                perlin_web_gpu_ready(*ready ? 1 : 0);
-                return *ready;
+            // Continue pumping the backend's callback queue, but do not stall
+            // on a C callback that has not been dispatched after the browser
+            // has already completed every submission using the ring slot.
+            bool nativeReady = true;
+#ifdef CONDUIT_FRAME_SLOT_READINESS_ABI
+            if (auto ready = gpu.Dev().next_frame_ready()) nativeReady = *ready;
+#endif
+            const int browserReady = perlin_web_gpu_slot_ready(static_cast<int>(gpu.Frames()));
+            const bool ready = browserReady < 0 ? nativeReady : browserReady != 0;
+            if (ready && !nativeReady) {
+                static bool reported = false;
+                if (!reported) {
+                    reported = true;
+                    Log("webgpu", "browser queue completed; recovering from delayed backend fence callback");
+                }
             }
+            perlin_web_gpu_ready(ready ? 1 : 0);
+            return ready;
         }
 #endif
         return true;

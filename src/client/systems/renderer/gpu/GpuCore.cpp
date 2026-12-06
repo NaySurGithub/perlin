@@ -14,6 +14,18 @@
 #include <tuple>
 #include <numeric>
 #include <limits>
+#ifdef __EMSCRIPTEN__
+#include <emscripten.h>
+#include <emscripten/html5.h>
+#include <emscripten/html5_webgl.h>
+
+EM_JS(void, perlin_web_gpu_submit_frame, (), {
+    if (Module['perlinWebGpuSubmitFrame']) Module['perlinWebGpuSubmitFrame']();
+});
+EM_JS(void, perlin_web_frame_presented, (), {
+    if (Module['perlinFramePresented']) Module['perlinFramePresented']();
+});
+#endif
 
 #if defined(__EMSCRIPTEN__) && defined(CONDUIT_HAS_GLES)
 #if !defined(CONDUIT_WEBGL_INDEX_BUFFER_ABI) || CONDUIT_WEBGL_INDEX_BUFFER_ABI < 2
@@ -25,6 +37,40 @@ namespace perlin::gpu {
     using namespace conduit;
 
     namespace {
+#ifdef __EMSCRIPTEN__
+        // Check the actual browser surface, not just the swapchain descriptor.
+        // The latter can report a successful resize while the drawing buffer
+        // is still at a previous extent (e.g. docking Chrome DevTools).
+        bool BrowserCanvasMatches(uint32_t w, uint32_t h, api backend) {
+            int cw = 0, ch = 0;
+            if (emscripten_get_canvas_element_size("#canvas", &cw, &ch) != EMSCRIPTEN_RESULT_SUCCESS)
+                return false;
+            if (cw != static_cast<int>(w) || ch != static_cast<int>(h)) {
+                if (emscripten_set_canvas_element_size("#canvas", static_cast<int>(w), static_cast<int>(h)) != EMSCRIPTEN_RESULT_SUCCESS ||
+                    emscripten_get_canvas_element_size("#canvas", &cw, &ch) != EMSCRIPTEN_RESULT_SUCCESS)
+                    return false;
+            }
+            int bw = cw, bh = ch;
+#ifdef CONDUIT_HAS_GLES
+            if (backend == api::gles) {
+                const auto ctx = emscripten_webgl_get_current_context();
+                if (ctx <= 0 || emscripten_webgl_get_drawing_buffer_size(ctx, &bw, &bh) != EMSCRIPTEN_RESULT_SUCCESS)
+                    return false;
+            }
+#endif
+            const bool ok = cw == static_cast<int>(w) && ch == static_cast<int>(h) &&
+                            bw == static_cast<int>(w) && bh == static_cast<int>(h);
+            // Only report actual size changes, including disagreements.
+            static std::tuple<uint32_t, uint32_t, int, int, int, int> last{};
+            const auto actual = std::tuple{w, h, cw, ch, bw, bh};
+            if (last != actual) {
+                last = actual;
+                Log("display", "web surface requested {}x{}, canvas {}x{}, drawing buffer {}x{}{}",
+                    w, h, cw, ch, bw, bh, ok ? "" : " (waiting for resize)");
+            }
+            return ok;
+        }
+#endif
         template<class Options> void ApplyPipelineWorkers(Options& options, uint32_t count) {
             // Newer Conduit versions accept an explicit worker budget; retain
             // compatibility with older separate checkouts.
@@ -897,6 +943,9 @@ namespace perlin::gpu {
         frameOpen = false;
         liveUploadWindow = false;
         device->end_frame();
+#ifdef __EMSCRIPTEN__
+        if (settings.api == api::webgpu) perlin_web_gpu_submit_frame();
+#endif
     }
 
     void Gpu::RefreshSurfaceExtent() {
@@ -930,8 +979,12 @@ namespace perlin::gpu {
     }
 
     void Gpu::PresentImage() {
-        if (swapchain && !offscreen)
+        if (swapchain && !offscreen) {
             swapchain->present();
+#ifdef __EMSCRIPTEN__
+            perlin_web_frame_presented();
+#endif
+        }
     }
 
     bool Gpu::SetExportTarget(bool enabled, uint32_t w, uint32_t h) {
@@ -1000,6 +1053,19 @@ namespace perlin::gpu {
             surfaceResize.Complete(desired, true);
             return true;
         }
+#ifdef __EMSCRIPTEN__
+        if (drawable && desired.Valid() && !BrowserCanvasMatches(w, h, settings.api)) {
+            // Retry on the next animation frame; never render against a stale
+            // default framebuffer or overwrite its newly resized contents.
+            surfaceResize.Complete(desired, false);
+            return false;
+        }
+#endif
+#ifdef __EMSCRIPTEN__
+        if (swapchain && surfaceResize.ReadyFor(desired) &&
+            (swapchain->width() != w || swapchain->height() != h))
+            surfaceResize.RequireRecreate();
+#endif
         const bool vulkan = settings.api == api::vulkan;
         const auto action = surfaceResize.Plan(desired, drawable, static_cast<bool>(swapchain),
                                                nativeChanged, vulkan);
@@ -1017,7 +1083,10 @@ namespace perlin::gpu {
         // Do not resize an in-flight Vulkan swapchain. This runs before begin_frame().
         if (vulkan)
             device->wait_idle();
-        const bool ok = swapchain->resize(w, h) && swapchain->width() && swapchain->height();
+        bool ok = swapchain->resize(w, h) && swapchain->width() && swapchain->height();
+#ifdef __EMSCRIPTEN__
+        if (ok) ok = swapchain->width() == w && swapchain->height() == h && BrowserCanvasMatches(w, h, settings.api);
+#endif
         surfaceResize.Complete(desired, ok);
         if (ok) {
             RefreshSurfaceExtent();
@@ -1043,7 +1112,10 @@ namespace perlin::gpu {
         sc.hdr = settings.hdr;
         sc.allow_sampling = true;
         swapchain = device->create_swapchain(sc);
-        const bool ok = swapchain && swapchain->width() && swapchain->height();
+        bool ok = swapchain && swapchain->width() && swapchain->height();
+#ifdef __EMSCRIPTEN__
+        if (ok) ok = swapchain->width() == w && swapchain->height() == h && BrowserCanvasMatches(w, h, settings.api);
+#endif
         surfaceResize.Complete({w, h}, ok);
         if (ok) {
             RefreshSurfaceExtent();

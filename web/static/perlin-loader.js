@@ -348,8 +348,36 @@
     })]).finally(function () { clearTimeout(timer); });
   }
 
+  // Queue completions are native browser promises. Emscripten's C callback
+  // delivery is not guaranteed to keep pace with the requestAnimationFrame
+  // loop. Use the actual device queue as the frame-ring backpressure authority.
+  function createWebGpuFrameGate(device, onError) {
+    var submitted = 0, completed = 0, failed = false;
+    function failure(error) {
+      if (failed) return;
+      failed = true;
+      onError(error);
+    }
+    return {
+      submit: function () {
+        if (failed) return;
+        var serial = ++submitted;
+        try {
+          if (serial === 1) console.info('[webgpu] first engine frame queued');
+          device.queue.onSubmittedWorkDone().then(function () {
+            if (completed === 0) console.info('[webgpu] first engine frame completed');
+            completed = Math.max(completed, serial);
+          }, failure);
+        } catch (e) { failure(e); }
+      },
+      ready: function (depth) { return !failed && submitted - completed < Math.max(1, depth); },
+      stats: function () { return {submitted: submitted, completed: completed, failed: failed}; }
+    };
+  }
+
   async function acquireWebGpu() {
     Module.preinitializedWebGPUDevice = null;
+    Module['perlinWebGpuGate'] = null;
     Module.perlinWebGpuLost = false;
     if (rendererPreference() === 'gles') {
       console.info('[web] WebGL selected (renderer preference or Java shader pack)');
@@ -401,6 +429,10 @@
         await gpuTimeout(device.queue.onSubmittedWorkDone(), 5000);
       } finally { context.unconfigure(); }
       Module.preinitializedWebGPUDevice = device;
+      Module['perlinWebGpuGate'] = createWebGpuFrameGate(device, function (error) {
+        if (Module.preinitializedWebGPUDevice === device)
+          webGpuFailure('WebGPU queue completion failed: ' + String(error));
+      });
       Module.perlinWebGpuInfo = {vendor: info.vendor || '', name: info.description || info.device || info.architecture || 'Browser GPU', format: format};
       device.lost.then(function (lost) {
         if (Module.preinitializedWebGPUDevice !== device) return;
@@ -464,54 +496,15 @@
     return urls;
   }
 
-  // SDL owns canvas backing-buffer resizing. Some browsers change DPR when
-  // moving between monitors without a resize event; notify SDL in that case.
-  function watchDisplayDensity() {
-    if (!window.matchMedia || !window.requestAnimationFrame) return;
-    var readDensity = function () { return window.devicePixelRatio || 1; };
-    var lastResizeDensity = readDensity();
-    window.addEventListener('resize', function () { lastResizeDensity = readDensity(); });
-    function arm() {
-      var media = window.matchMedia('(resolution: ' + readDensity() + 'dppx)');
-      function changed() {
-        if (media.removeEventListener) media.removeEventListener('change', changed);
-        else if (media.removeListener) media.removeListener(changed);
-        arm();
-        window.requestAnimationFrame(function () {
-          if (lastResizeDensity !== readDensity()) window.dispatchEvent(new Event('resize'));
-        });
-      }
-      if (media.addEventListener) media.addEventListener('change', changed);
-      else if (media.addListener) media.addListener(changed);
-    }
-    arm();
-  }
-
-  // ResizeObserver also fires when an embedded viewport changes without a Window
-  // resize. Never set the backing-buffer dimensions here; SDL and the swapchain own those.
-  function watchCanvasViewport() {
-    var canvas = el('canvas');
-    var pending = false, last = '';
-    function measure() {
-      var rect = canvas.getBoundingClientRect();
-      return [Math.round(rect.width), Math.round(rect.height), window.devicePixelRatio || 1].join(':');
-    }
-    function refresh() {
-      if (pending) return;
-      pending = true;
-      window.requestAnimationFrame(function () {
-        pending = false;
-        var key = measure();
-        if (key === last) return;
-        last = key;
-        window.dispatchEvent(new Event('resize'));
-      });
-    }
-    last = measure();
-    window.addEventListener('resize', refresh);
-    if (window.ResizeObserver) new ResizeObserver(refresh).observe(canvas);
-    if (window.visualViewport) window.visualViewport.addEventListener('resize', refresh);
-    document.addEventListener('visibilitychange', refresh);
+  // CSS controls layout; the platform polls these dimensions at the start
+  // of every frame and alone synchronizes the backing buffer. Never synthesize
+  // resize events: SDL already receives real window events and they can clear
+  // a WebGL canvas even when its backing size did not change.
+  function canvasViewport(canvas, density) {
+    var rect = canvas.getBoundingClientRect();
+    var dpr = Number.isFinite(density) && density > 0 ? density : 1;
+    return [Math.max(0, Math.round(rect.width)), Math.max(0, Math.round(rect.height)),
+            Math.max(0, Math.round(rect.width * dpr)), Math.max(0, Math.round(rect.height * dpr))];
   }
 
   // Downloads may be blocked when initiated by a synthetic click (notably Brave).
@@ -541,7 +534,11 @@
     lastGpuProbe = now;
     if (ready || document.hidden || elapsed > 1000 || elapsed < 0) { gpuBlockedMs = 0; return; }
     gpuBlockedMs += elapsed;
-    if (gpuBlockedMs > 20000) webGpuFailure('WebGPU queue did not complete frames for 20 seconds');
+    if (gpuBlockedMs > 20000) {
+      var gate = Module['perlinWebGpuGate'];
+      var detail = gate ? ' (' + JSON.stringify(gate.stats()) + ')' : '';
+      webGpuFailure('WebGPU queue did not complete frames for 20 seconds' + detail);
+    }
   }
 
   async function start() {
@@ -563,7 +560,7 @@
       setProgress(-1);
       await acquireWebGpu();
       await new Promise(function (resolve) { setTimeout(resolve, 30); });
-      firstFrame = new Promise(function (resolve) { Module.onFirstFrame = resolve; });
+      firstFrame = new Promise(function (resolve) { Module['onFirstFrame'] = resolve; });
       firstFrame.then(function () {
         bootEl.hidden = true;
         if (!withSounds) fetchSoundsInBackground(db);
@@ -575,8 +572,7 @@
       var relays = await resolveRelays();
       Module.perlinAuthRelay = relays[0];
       Module.perlinSignalingRelay = relays[1];
-      watchDisplayDensity();
-      watchCanvasViewport();
+      console.info('[web] presentation bridge v3 (canvas backing verification, browser queue completion)');
       Module.callMain(['--nethernet']);
     } catch (e) {
       setProgress(-1);
@@ -591,6 +587,22 @@
     perlinSaveState: saveState,
     perlinWebGpuFailure: webGpuFailure,
     perlinGpuFrameReady: reportGpuFrameReady,
+    'perlinCanvasViewport': function () { return canvasViewport(Module.canvas, window.devicePixelRatio); },
+    'perlinWebGpuSubmitFrame': function () {
+      if (Module.perlinWebGpuUsed && Module['perlinWebGpuGate']) Module['perlinWebGpuGate'].submit();
+    },
+    'perlinWebGpuFrameReady': function (depth) {
+      var gate = Module['perlinWebGpuGate'];
+      return Module.perlinWebGpuUsed && gate ? (gate.ready(depth) ? 1 : 0) : -1;
+    },
+    'perlinFramePresented': function () {
+      if (Module['onFirstFrame']) {
+        console.info('[web] first swapchain image presented');
+        var done = Module['onFirstFrame'];
+        Module['onFirstFrame'] = null;
+        done();
+      }
+    },
     perlinOfferDownload: offerDownload,
     noInitialRun: true,
     print: function (text) { console.log(text); },

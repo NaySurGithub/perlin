@@ -1362,7 +1362,9 @@ namespace perlin {
 
     bool RenderContext_rhi::GeneratedFrameSlotReady() {
         if (!initialized || frameOpen || !fgen.valid) return false;
-#if defined(CONDUIT_FRAME_SLOT_READINESS_ABI)
+#if defined(__EMSCRIPTEN__)
+        if (!FrameSlotReady()) return false;
+#elif defined(CONDUIT_FRAME_SLOT_READINESS_ABI)
         if (auto ready = gpu.Dev().next_frame_ready(); ready && !*ready) return false;
 #endif
         return true;

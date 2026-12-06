@@ -53,6 +53,7 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include <emscripten/html5.h>
 #include <miniz.h>
 #endif
 
@@ -212,10 +213,14 @@ namespace {
 #ifdef __EMSCRIPTEN__
 
 EM_JS(void, perlin_js_viewport, (int* result), {
-    var rect = Module.canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    var dimensions;
+    if (Module['perlinCanvasViewport']) dimensions = Module['perlinCanvasViewport']();
+    else {
+        var rect = Module.canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+        dimensions = [Math.round(rect.width), Math.round(rect.height), Math.round(rect.width*dpr), Math.round(rect.height*dpr)];
+    }
     var i = result >> 2;
-    HEAP32[i] = Math.max(0, Math.round(rect.width)); HEAP32[i+1] = Math.max(0, Math.round(rect.height));
-    HEAP32[i+2] = Math.max(0, Math.round(rect.width*dpr)); HEAP32[i+3] = Math.max(0, Math.round(rect.height*dpr));
+    for (var n = 0; n < 4; ++n) HEAP32[i+n] = Math.max(0, dimensions[n]);
 });
 
 EM_JS(int, perlin_js_confirm, (const char* title, const char* message), {
@@ -746,6 +751,7 @@ bool AppPlatform_SDL::Initialize() {
     }
 #ifdef __EMSCRIPTEN__
     SDL_SetHint(SDL_HINT_EMSCRIPTEN_ASYNCIFY, "0");
+    perlin::Log("web", "engine presentation bridge v3");
 #endif
 #ifdef PERLIN_MOBILE
     touchMode = true;
@@ -807,6 +813,16 @@ bool AppPlatform_SDL::Initialize() {
     if (const char* size = PERLIN_ENV("PERLIN_WINDOW_SIZE"))
         if (std::sscanf(size, "%dx%d", &startW, &startH) != 2 || startW < 64 || startH < 64)
             startW = 1280, startH = 720;
+#ifdef __EMSCRIPTEN__
+    // The HTML shell owns the CSS extent. Do not enter SDL fill-document
+    // mode, which reparents overlays and takes control of backing size.
+    int initialViewport[4]{};
+    perlin_js_viewport(initialViewport);
+    if (initialViewport[0] > 0 && initialViewport[1] > 0) {
+        startW = initialViewport[0];
+        startH = initialViewport[1];
+    }
+#endif
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_WIDTH_NUMBER, startW);
     SDL_SetNumberProperty(props, SDL_PROP_WINDOW_CREATE_HEIGHT_NUMBER, startH);
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_RESIZABLE_BOOLEAN, true);
@@ -867,11 +883,6 @@ bool AppPlatform_SDL::Initialize() {
     }
 #endif
     perlin::platform::RegisterDesktopEntry();
-
-#ifdef __EMSCRIPTEN__
-    if (!SDL_SetWindowFillDocument(window, true))
-        perlin::Log("display", "fill-document request failed: {}", SDL_GetError());
-#endif
 
     SDL_PropertiesID wp = SDL_GetWindowProperties(window);
     const char* driver = SDL_GetCurrentVideoDriver();
@@ -1119,13 +1130,25 @@ void AppPlatform_SDL::SyncWindowMetrics(bool force) {
     if (!SDL_GetWindowSize(window, &next.logical.width, &next.logical.height) ||
         !SDL_GetWindowSizeInPixels(window, &next.pixels.width, &next.pixels.height)) return;
 #ifdef __EMSCRIPTEN__
-    int viewport[4]{};perlin_js_viewport(viewport);
-    if(viewport[0]>0&&viewport[1]>0&&viewport[2]>0&&viewport[3]>0){
-        if(next.logical.width!=viewport[0]||next.logical.height!=viewport[1])
-            SDL_SetWindowSize(window,viewport[0],viewport[1]);
-        next.logical={viewport[0],viewport[1]};next.pixels={viewport[2],viewport[3]};
-        next.contentScale=float(viewport[2])/float(viewport[0]);
-    }else return;
+    int viewport[4]{};
+    perlin_js_viewport(viewport);
+    if (viewport[0] <= 0 || viewport[1] <= 0 || viewport[2] <= 0 || viewport[3] <= 0) return;
+    // SDL logical size is needed for input. The canvas backing size, not
+    // SDL's possibly stale pixel-size event, is the authority for rendering.
+    if (next.logical.width != viewport[0] || next.logical.height != viewport[1])
+        SDL_SetWindowSize(window, viewport[0], viewport[1]);
+    int canvasW = 0, canvasH = 0;
+    if (emscripten_get_canvas_element_size("#canvas", &canvasW, &canvasH) != EMSCRIPTEN_RESULT_SUCCESS) return;
+    if (canvasW != viewport[2] || canvasH != viewport[3]) {
+        // Even an equal-size canvas assignment clears its contents. Only
+        // resize when needed, before the renderer acquires the next image.
+        if (emscripten_set_canvas_element_size("#canvas", viewport[2], viewport[3]) != EMSCRIPTEN_RESULT_SUCCESS ||
+            emscripten_get_canvas_element_size("#canvas", &canvasW, &canvasH) != EMSCRIPTEN_RESULT_SUCCESS) return;
+    }
+    if (canvasW <= 0 || canvasH <= 0) return;
+    next.logical = {viewport[0], viewport[1]};
+    next.pixels = {canvasW, canvasH};
+    next.contentScale = float(canvasH) / float(viewport[1]);
 #else
     next.contentScale = SDL_GetWindowDisplayScale(window);
 #endif
@@ -1509,7 +1532,11 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
     case SDL_EVENT_WINDOW_SHOWN:
+#ifndef __EMSCRIPTEN__
         SyncWindowMetrics(true);
+#endif
+        // The browser coalesces all resize events at PumpFrame's end; do
+        // not feed SDL_SetWindowSize back into the current event drain.
         break;
 #ifdef PERLIN_UWP
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
