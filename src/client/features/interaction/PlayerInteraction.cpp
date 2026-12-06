@@ -2,6 +2,8 @@
 #include "client/systems/blocks/BlockUse.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "client/systems/player/BlockDestroy.hpp"
+#include "world/movement/Java189Mining.hpp"
+#include "world/movement/Java189Physics.hpp"
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/player/AmmoRules.hpp"
@@ -33,7 +35,7 @@ namespace perlin::interaction {
             if (inputManager.Pressed(static_cast<Action>(static_cast<int>(Action::Hotbar1) + i)))
                 newSlot = i;
         static constexpr int kSpectatorSpeeds[5] = {1, 2, 5, 10, 20};
-        const bool wheelFliesFaster = live && hudState.mode == ui::GameMode::Spectator;
+        const bool wheelFliesFaster = live && !live->IsJava() && hudState.mode == ui::GameMode::Spectator;
         if (!wheelFliesFaster)
             spectatorSpeed = 0;
         // A fractional notch collected in one mode must not leak into another.
@@ -93,6 +95,13 @@ namespace perlin::interaction {
 
     glm::dvec3 Player::AimDirection(const FrameContext& f) const {
         glm::dvec3 forward(targeting::ViewVector(camera.yaw, camera.pitch));
+        if (f.live && f.live->IsJava()) {
+            using namespace physics::java189;
+            const float yaw = -(camera.yaw - 90.0f) * .017453292f - 3.1415927f;
+            const float pitch = camera.pitch * .017453292f;
+            const float cp = -JavaCos(pitch);
+            forward = {JavaSin(yaw) * cp, JavaSin(pitch), JavaCos(yaw) * cp};
+        }
         float nx = 0.5f, ny = 0.5f;
         const int64_t now = std::chrono::duration_cast<std::chrono::milliseconds>(
                                 std::chrono::steady_clock::now().time_since_epoch())
@@ -169,18 +178,19 @@ namespace perlin::interaction {
                     if (!ridesSelf(e))
                         unridden.push_back(e);
             const std::vector<entity::Entity>& aimEntities = anyRider ? unridden : frameEntities;
+            const bool java = live && live->IsJava();
             aimHit = Raycast(
                 live ? live->NetLevel() : *previewLevel, &levelRenderer->Blocks(), aimEntities,
                 [&](const entity::Entity& e) {
                     const auto hb = entityRenderer.HitBox(e);
                     return glm::vec2(hb.first, hb.second);
                 },
-                {camera.x, camera.y, camera.z}, AimDirection(f), PickRange(creative, 1),
-                EntityPickRange(creative),
-                FluidAimFor(hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name));
+                {camera.x, camera.y, camera.z}, AimDirection(f), java ? physics::java189::BlockReach(creative) : PickRange(creative, 1),
+                java ? physics::java189::EntityReach(creative) : EntityPickRange(creative),
+                FluidAimFor(hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name), java);
 
             const glm::dvec3 look(targeting::ViewVector(camera.yaw, camera.pitch));
-            if (aimHit.kind == AimHit::Kind::None && look.y < -0.7 && !touchAim) {
+            if (!java && aimHit.kind == AimHit::Kind::None && look.y < -0.7 && !touchAim) {
                 const std::vector<entity::Entity> noEntities;
                 AimHit below = Raycast(
                     live ? live->NetLevel() : *previewLevel, &levelRenderer->Blocks(), noEntities,
@@ -220,13 +230,13 @@ namespace perlin::interaction {
                 if (held.Empty() || !listed)
                     return false;
             }
-            return destroy::Lookup(blockName).hardness >= 0.0f;
+            return live.IsJava() || destroy::Lookup(blockName).hardness >= 0.0f;
         }
     }
 
     void Player::StopBreaking(GameSession* live) {
         if (mining.breaking && live) {
-            live->SendPlayerAuthInputBlockAction(1, mining.x, mining.y, mining.z, mining.face);
+            live->SendPlayerAuthInputBlockAction(1, mining.x, mining.y, mining.z, live->IsJava() ? 0 : mining.face);
             live->ClearCrack(mining.x, mining.y, mining.z);
         }
         mining.breaking = false;
@@ -305,6 +315,7 @@ namespace perlin::interaction {
     }
 
     void Player::TickCreativeBreaking(GameSession& live) {
+        if (live.IsJava()) { heldDestroy.Reset(); return; }
         const auto& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
         if (live.GameType() != 1 || !input.Captured() || input.TextMode() || replayPlaying() ||
             !inputManager.IsDown(Action::Attack) || inputManager.Pressed(Action::Attack) ||
@@ -329,6 +340,10 @@ namespace perlin::interaction {
                 particles.Destroy(x, y, z, oldId);
             lastLocalBreak = {x, y, z, std::chrono::steady_clock::now()};
         }
+        if (live.IsJava()) {
+            live.NetLevel().SetJavaBlock(x, y, z, 0, 0);
+            return; // Java server supplies changes to dependent blocks.
+        }
         live.NetLevel().SetBlock(x, y, z, 0);
         std::vector<std::pair<int, uint16_t>> clearedAbove;
         for (int up = 1; up <= 4; up++) {
@@ -344,6 +359,84 @@ namespace perlin::interaction {
         }
         if (!clearedAbove.empty())
             live.NoteBrokenSupport(x, y, z, std::move(clearedAbove));
+    }
+
+    void Player::UpdateJavaBlockBreaking(GameSession& live, const ui::HudItem& held, bool creative) {
+        using namespace physics::java189;
+        heldDestroy.Reset();
+        constexpr double tick = .05;
+        const bool pressed = inputManager.Pressed(Action::Attack);
+        const bool down = inputManager.IsDown(Action::Attack);
+        if ((!down && !pressed) || usingItem || live.Spectator() || !live.MayMine() ||
+            aimHit.kind != AimHit::Kind::Block || live.DimensionChanging()) {
+            StopBreaking(&live);
+            if (!down) mining.delayTicks = 0;
+            mining.breakClock = std::min(mining.breakClock, tick);
+            return;
+        }
+        if (creative && held.name.ends_with("_sword")) { StopBreaking(&live); return; }
+        const int x=aimHit.bx, y=aimHit.by, z=aimHit.bz, face=aimHit.face;
+        const auto raw=live.NetLevel().GetJavaBlock(x,y,z);
+        if (!raw || *raw==0) { StopBreaking(&live); return; }
+        const auto name=BlockNameAt(live,blockPalette,x,y,z);
+        if (!MayStartBreaking(live,held,name)) { StopBreaking(&live); return; }
+        MiningConditions c;
+        c.item=held.Empty() ? std::string_view{} : std::string_view{held.name};
+        c.onGround=player.State().onGround;
+        // Java 1.8 enchantment IDs are not Bedrock IDs.
+        for (const auto& [id,level]:held.enchants) if(id==32)c.efficiency=std::max(c.efficiency,level);
+        for (const auto& [id,level]:hudState.armorItems[0].enchants) if(id==6&&level>0)c.aquaAffinity=true;
+        for (const auto& fx:live.GetEffects()) {
+            if(fx.id==3)c.haste=std::max(c.haste,fx.amplifier+1);
+            if(fx.id==4)c.fatigue=std::max(c.fatigue,fx.amplifier+1);
+        }
+        const auto& state=player.State();
+        const double eye=state.y+(player.Sneaking()?kSneakEyeHeight:kEyeHeight);
+        const int ey=Floor(eye);
+        c.headInWater=EyeInWater(live.NetLevel().GetJavaBlock(Floor(state.x),ey,Floor(state.z)).value_or(0),eye-ey);
+        const auto data=destroy::Lookup(name);
+        MiningTool fallback=MiningTool::None;
+        switch(data.tool){case 1:fallback=MiningTool::Pickaxe;break;case 2:fallback=MiningTool::Axe;break;case 3:fallback=MiningTool::Shovel;break;case 5:fallback=MiningTool::Shears;break;case 6:fallback=MiningTool::Sword;break;default:break;}
+        const auto block=MiningProfile(*raw,{data.hardness,fallback,data.harvestLevel});
+        if (block.hardness < 0 && !creative) { StopBreaking(&live); return; }
+        const float progress=MiningProgress(*raw,block,c);
+        if(mining.breaking&&(mining.x!=x||mining.y!=y||mining.z!=z||mining.javaBlock!=*raw||
+            mining.javaItem!=held.name||mining.javaSlot!=hudState.selectedSlot||mining.javaEfficiency!=c.efficiency))StopBreaking(&live);
+        // Presses start immediately; held attacks run at the ordinary 20 Hz game tick.
+        if(pressed&&mining.delayTicks==0)mining.breakClock=std::max(mining.breakClock,tick);
+        mining.breakClock=std::min(mining.breakClock, .25);
+        while(mining.breakClock>=tick){
+            mining.breakClock-=tick;
+            if(mining.delayTicks>0){--mining.delayTicks;continue;}
+            if(!mining.breaking){
+                if(dispatchModInteract(abi::InteractKind::StartBreak,x,y,z,face,0))return;
+                if(!live.SendPlayerAuthInputBlockAction(0,x,y,z,face))return;
+                if(!pressed){SwingHand();live.SendSwingArm("mine");}
+                // Instant survival/creative breaks use START only in protocol 47.
+                if(creative||progress>=1){
+                    FinishBlockBreak(live,x,y,z,name);
+                    mining.delayTicks=creative?5:0;
+                    mining.breakClock=0;
+                    return;
+                }
+                mining.breaking=true;mining.progress=0;mining.hitTicks=0;
+                mining.x=x;mining.y=y;mining.z=z;mining.face=face;
+                mining.javaBlock=*raw;mining.javaItem=held.name;mining.javaSlot=hudState.selectedSlot;mining.javaEfficiency=c.efficiency;
+                continue;
+            }
+            SwingHand();live.SendSwingArm("mine");
+            mining.progress+=progress;
+            if(++mining.hitTicks%4==0)sounds.PlayBlockEvent(name,"hit",glm::dvec3(x+.5,y+.5,z+.5));
+            bool loaded=false;const auto id=live.NetLevel().GetBlock(x,y,z,loaded);
+            if(loaded&&id)particles.Crack(x,y,z,face,id);
+            if(mining.progress>=1){
+                if(!live.SendPlayerAuthInputBlockAction(2,x,y,z,face))return;
+                FinishBlockBreak(live,x,y,z,name);
+                mining.breaking=false;mining.progress=0;mining.delayTicks=5;mining.breakClock=0;
+                localCrack.active=false;live.ClearCrack(x,y,z);return;
+            }
+            localCrack={mining.progress>0,x,y,z,std::clamp(static_cast<int>(mining.progress*10),0,9),mining.progress};
+        }
     }
 
     void Player::UpdateBlockBreaking(FrameContext& f, const ui::HudItem& held, bool creative) {
@@ -388,6 +481,10 @@ namespace perlin::interaction {
                 }
                 live->SetAttackOffhand(false);
             }
+        }
+        if (live && live->IsJava()) {
+            UpdateJavaBlockBreaking(*live, held, creative);
+            return;
         }
         if (creative) {
             StopBreaking(live);
@@ -529,13 +626,14 @@ namespace perlin::interaction {
         ReconcileHeldItemUse(held);
         const float eyeF[3] = {camera.x, camera.y, camera.z};
         const auto clickOf = [](const AimHit& aim, float out[3]) {
-            out[0] = static_cast<float>(aim.point.x) - static_cast<float>(aim.bx);
-            out[1] = static_cast<float>(aim.point.y) - static_cast<float>(aim.by);
-            out[2] = static_cast<float>(aim.point.z) - static_cast<float>(aim.bz);
+            out[0] = static_cast<float>(aim.point.x - aim.bx);
+            out[1] = static_cast<float>(aim.point.y - aim.by);
+            out[2] = static_cast<float>(aim.point.z - aim.bz);
         };
         double& useClock = mining.useClock;
         AimHit useAim = aimHit;
-        const bool bedrockBuild = !held.Empty() && held.blockRuntimeId != 0;
+        const bool java = live && live->IsJava();
+        const bool bedrockBuild = !java && !held.Empty() && held.blockRuntimeId != 0;
         const glm::vec3 buildEye(camera.x, camera.y, camera.z);
         const int64_t buildNow =
             std::chrono::duration_cast<std::chrono::nanoseconds>(detail::Clock::now().time_since_epoch()).count();
@@ -614,11 +712,11 @@ namespace perlin::interaction {
         const bool tooSoon = Clock::now() - lastUseSent < std::chrono::milliseconds(60);
         const bool repeatReady =
             bedrockBuild && use == blockuse::Use::Place ? heldRepeat : useClock >= 0.2 && !tooSoon;
-        const bool sameCell = !bedrockBuild && destination == lastBuildCell && useTime - lastBuildAt < 200;
+        const bool sameCell = !java && !bedrockBuild && destination == lastBuildCell && useTime - lastBuildAt < 200;
         if (use == blockuse::Use::Place && holdsBlock && sameCell && useHeld && !usePressed)
             use = blockuse::Use::Nothing;
         bool intoBody = false;
-        if (use == blockuse::Use::Place && holdsBlock) {
+        if (!java && use == blockuse::Use::Place && holdsBlock) {
             uint16_t placedId =
                 blockPalette.InternRuntime(static_cast<int32_t>(held.blockRuntimeId));
             if (held.name == "minecraft:ladder")
@@ -685,7 +783,7 @@ namespace perlin::interaction {
                     }
                 }
                 bool overlapsPadded = false;
-                if (sent && live && use == blockuse::Use::Place && holdsBlock && !bedrockBuild && !player.Flying()) {
+                if (sent && live && !java && use == blockuse::Use::Place && holdsBlock && !bedrockBuild && !player.Flying()) {
                     const physics::State& pst = player.State();
                     const double pad = pst.onGround ? 0.0 : 0.6;
                     const double lo = pst.y - pad + std::min(0.0, pst.vy * 2.0);
@@ -712,7 +810,7 @@ namespace perlin::interaction {
                         live->PredictBridgePlace(dest[0], dest[1], dest[2],
                                                  static_cast<int32_t>(held.blockRuntimeId), useAim.face,
                                                  click);
-                    } else if (live) {
+                    } else if (live && !java) {
                         live->PredictPlace(dest[0], dest[1], dest[2],
                                            static_cast<int32_t>(held.blockRuntimeId));
                     }
@@ -861,7 +959,8 @@ namespace perlin::interaction {
                              name == "minecraft:bow" && aimHit.kind == AimHit::Kind::None &&
                              !useRestartBlocked && detail::HasAmmo(hudState, &live, name) &&
                              live.CanStartUsingHeldItem(false) && !live.HeldItemUseOnCooldown();
-        if (use && !usingItem && (eating || bowDraw) && !aimInteracts && inputManager.Pressed(Action::Use) &&
+        const bool swordBlock = live.IsJava() && !held.Empty() && name.ends_with("_sword");
+        if (use && !usingItem && (eating || bowDraw || swordBlock) && !aimInteracts && inputManager.Pressed(Action::Use) &&
             !dispatchModInteract(abi::InteractKind::UseItem, 0, 0, 0, 0, 0)) {
             const float eye[3] = {static_cast<float>(camera.x), static_cast<float>(camera.y),
                                   static_cast<float>(camera.z)};
@@ -922,11 +1021,12 @@ namespace perlin::interaction {
                                 name == "minecraft:milk_bucket" || name == "minecraft:honey_bottle" ||
                                 name == "minecraft:ominous_bottle" || name == "minecraft:bow" ||
                                 name == "minecraft:crossbow" || name == "minecraft:trident" ||
-                                name == "minecraft:spyglass" || shieldSlow),
+                                name == "minecraft:spyglass" || shieldSlow || (live.IsJava() && name.ends_with("_sword"))),
                            0, false, customUse ? custom.useMovementModifier : 0.35f);
     }
 
     int Player::HeldUseDuration(const ui::HudItem& held, GameSession& live) const {
+        if (live.IsJava() && held.name.ends_with("_sword")) return 72000;
         if (held.name == "minecraft:crossbow")
             return blockuse::VanillaUseTicks(held.name, false, live.HeldItemEnchantLevel(35));
         CustomItemDef custom;

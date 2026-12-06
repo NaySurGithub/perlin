@@ -112,8 +112,15 @@ namespace perlin::java {
                 if(result==Decode::Invalid){Fail("Invalid Java packet framing");break;}
                 Reader in{packet};uint32_t id=in.Var();++rxPackets;
                 if(!in.ok){Fail("Invalid Java packet ID");break;}
-                bool good=state==State::Login?HandleLogin(id,in):(receive&&receive(id,in));
-                if(!good||!in.ok){if(state!=State::Failed&&state!=State::Closed)Fail("Invalid Java packet "+std::to_string(id));break;}
+                const auto packetState=state.load();const auto bodyBytes=in.Remaining();const auto bodyStart=in.at;
+                bool good=packetState==State::Login?HandleLogin(id,in):(receive&&receive(id,in));
+                if(!good||!in.ok){
+                    if(state!=State::Failed&&state!=State::Closed){
+                        const char* phase=packetState==State::Login?"login":packetState==State::Play?"play":"status";
+                        Fail("Invalid Java packet "+std::to_string(id)+" ("+phase+", body "+std::to_string(bodyBytes)+" bytes, read "+std::to_string(in.at-bodyStart)+")");
+                    }
+                    break;
+                }
                 if(state==State::Failed||state==State::Closed)break;
             }
         }

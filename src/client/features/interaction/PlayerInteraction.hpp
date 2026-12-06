@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace perlin::interaction {
@@ -41,6 +42,9 @@ namespace perlin::interaction {
         int delayTicks = 0;
         int hitTicks = 0;
         double breakClock = 0, useClock = 0, swingClock = 0;
+        std::string javaItem;
+        int javaSlot = -1, javaEfficiency = 0;
+        uint16_t javaBlock = 0;
     };
 
     struct RecentBreak {
@@ -109,6 +113,7 @@ namespace perlin::interaction {
         void ApplyTouchActions();
         Action touchHoldAction = Action::Count;
         void UpdateBlockBreaking(FrameContext& f, const ui::HudItem& held, bool creative);
+        void UpdateJavaBlockBreaking(GameSession& live, const ui::HudItem& held, bool creative);
         bool TrackCreativeHold(GameSession& live, const ui::HudItem& held);
         bool BreakCreativeTarget(GameSession& live, helddestroy::Target target);
         bool ExtinguishTargetFire(GameSession& live, int x, int y, int z, int face);

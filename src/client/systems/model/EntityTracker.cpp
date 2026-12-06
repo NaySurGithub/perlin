@@ -148,12 +148,13 @@ namespace perlin::entity {
 
     void EntityTracker::AddEntity(uint64_t rid, int64_t uid, const std::string& type, glm::dvec3 feetPos,
                                   float pitch, float yaw, float headYaw, uint64_t flags, float scale,
-                                  int variant, int markVariant, int color) {
+                                  int variant, int markVariant, int color, bool javaEdition) {
         std::lock_guard lock(mutex);
         Entity& e = PrepareSpawnLocked(rid, uid, type);
         e.runtimeId = rid;
         e.uniqueId = uid;
         e.type = type;
+        e.javaEdition = javaEdition;
         if (type == "minecraft:tnt" && e.fuseTicks < 0) e.fuseTicks = 80;
         if (type == "minecraft:tnt" || type == "minecraft:falling_block") {
             e.fallHaveServer = true;
@@ -320,7 +321,7 @@ namespace perlin::entity {
     namespace {
         bool IsProjectile(Entity& e) {
             if (e.projectile < 0)
-                e.projectile = motion::Profile(e.type) ? 1 : 0;
+                e.projectile = motion::Profile(e.type, e.javaEdition) ? 1 : 0;
             return e.projectile == 1;
         }
 
@@ -433,7 +434,7 @@ namespace perlin::entity {
                 return;
             }
             if (IsProjectile(e) && e.ticked && kind != EntityTracker::MoveKind::Place && !farTeleport) {
-                const auto profile = *motion::Profile(e.type);
+                const auto profile = *motion::Profile(e.type, e.javaEdition);
                 const glm::dvec3 delta = next - e.projLastServer;
                 const double dist2 = glm::dot(delta, delta);
                 if (e.projHaveServer && e.projTicksSince > 0 && !e.projMotionFresh && !onGround &&
@@ -529,6 +530,13 @@ namespace perlin::entity {
         const float nextPitch=SignedPitch(pitch.value_or(e.haveNet?e.netPitch:e.pitch));
         const float head=e.haveNet?e.netHeadYaw:e.headYaw;
         if(e.isItem&&e.simulated){e.haveNet=true;e.netPos=next;ItemServerUpdate(e,next,onGround);return;}
+        // A rotation-only packet is not a position correction for a moving projectile.
+        if (!hasPosition && (IsProjectile(e) || BallisticKind(e) != kNotBallistic)) {
+            e.yaw=e.netYaw=nextYaw; e.pitch=e.netPitch=nextPitch;
+            e.onGround=onGround;
+            if (onGround && IsProjectile(e)) { e.projGrounded=true; e.vel=glm::dvec3(0.0); }
+            return;
+        }
         Receive(e,next,nextPitch,nextYaw,head,MoveKind::Lerp,3,false,onGround);
         e.onGround=onGround;++e.moveSerial;
     }
@@ -936,7 +944,7 @@ namespace perlin::entity {
     void EntityTracker::StepProjectileLocked(Entity& e) {
         e.projTicksSince = std::min(e.projTicksSince + 1, 1000000);
         e.projMotionAge = std::min(e.projMotionAge + 1, 1000000);
-        const auto p = *motion::Profile(e.type);
+        const auto p = *motion::Profile(e.type, e.javaEdition);
         const auto blocked = [&](const glm::dvec3& at) {
             constexpr double r = 0.001;
             return itemCollider && itemCollider(at.x-r, at.y-r, at.z-r, at.x+r, at.y+r, at.z+r);

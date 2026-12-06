@@ -458,12 +458,12 @@ namespace perlin::ui {
         mixf(s.guiH);
         mix(s.chatOpen);
         mix(s.tabOpen);
-        if (s.tabOpen)
+        if (s.tabOpen) {
+            mix(s.javaTab);mixs(s.tabHeader);mixs(s.tabFooter);
             for (const auto& t : s.tabEntries) {
-                mixs(t.name);
-                mixs(t.headKey);
-                mixs(t.badgeKey);
+                mixs(t.name);mixs(t.headKey);mixs(t.badgeKey);mix(static_cast<uint64_t>(t.latency));mix(t.spectator);
             }
+        }
         mix(s.sidebarVisible);
         if (s.sidebarVisible) {
             mixs(s.sidebarTitle);

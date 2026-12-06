@@ -1,5 +1,6 @@
 #include "client/screen/screens/TitleController.hpp"
 #include "network/JavaTarget.hpp"
+#include "client/ui/TitleProtocolPicker.hpp"
 
 #include "client/screen/screens/ScreenSupport.hpp"
 #include "client/screen/screens/TitleSupport.hpp"
@@ -172,6 +173,7 @@ namespace perlin::screen {
     }
 
     void TitleController::TitleCommit() {
+        if (title.protocolOpen && ui::ProtocolPickerPage(title.page)) return;
         if (title.address.empty() || !java::TargetVisible(title.address))
             return;
         if (!java::ExperimentEnabled()) title.javaProtocol = false;
@@ -224,6 +226,7 @@ namespace perlin::screen {
     }
 
     void TitleController::TitleBack() {
+        if (title.protocolOpen && ui::ProtocolPickerPage(title.page)) { title.protocolOpen=false; return; }
         if (title.page == ui::TitlePage::AccountSignIn)
             ports.CancelSignIn();
         title.page = title::ParentPage(title.page);
@@ -262,6 +265,14 @@ namespace perlin::screen {
             if (!titleScreen.active)
                 break;
             const bool special = !t.character;
+            if (title.protocolOpen && ui::ProtocolPickerPage(title.page)) {
+                if (special && t.key == Key::Escape) title.protocolOpen=false;
+                else if (special && t.key == Key::Up) title.protocolHighlight=false;
+                else if (special && t.key == Key::Down) title.protocolHighlight=true;
+                else if (special && (t.key == Key::Enter || t.key == Key::Space)) ui::SelectProtocol(title,title.protocolHighlight);
+                else if (special && t.key == Key::Tab) { title.protocolOpen=false; title.focus=title.page==ui::TitlePage::Edit?0:1; }
+                continue;
+            }
             if (special && t.key == Key::Escape) {
                 TitleBack();
             } else if (title::IsReplayPage(title.page)) {
@@ -278,7 +289,12 @@ namespace perlin::screen {
             } else if (title::IsServerFieldPage(title.page)) {
                 const bool editingAddress = title.page != ui::TitlePage::Edit || title.focus == 1;
                 std::string& field = editingAddress ? title.address : title.name;
-                if (special && t.key == Key::Tab && title.page == ui::TitlePage::Edit)
+                const bool picker=java::ExperimentEnabled()&&ui::ProtocolPickerPage(title.page);
+                if (special && t.key == Key::Tab && picker)
+                    title.focus=title.page==ui::TitlePage::Edit?(title.focus+1)%3:(title.focus==2?1:2);
+                else if (picker && title.focus==2) {
+                    if(special&&(t.key==Key::Enter||t.key==Key::Space||t.key==Key::Down||t.key==Key::Up))ui::OpenProtocolPicker(title);
+                } else if (special && t.key == Key::Tab && title.page == ui::TitlePage::Edit)
                     title.focus ^= 1;
                 else if (special && t.key == Key::Enter)
                     TitleCommit();
@@ -456,7 +472,7 @@ namespace perlin::screen {
             signature += worldLibrary.Signature() + caret;
         if (title::IsServerFieldPage(title.page)) {
             signature += "|" + title.joinMessage + "|" + title.name + "|" + title.address + "|" + caret +
-                         (title.adding ? "a" : "e") + (title.javaProtocol ? "j" : "b") + (title.protocolOpen ? "o" : "c");
+                         (title.adding ? "a" : "e") + (title.javaProtocol ? "j" : "b") + (title.protocolOpen ? (title.protocolHighlight ? "oj" : "ob") : "c");
         } else if (title.page == ui::TitlePage::Servers) {
             signature += "|t" + std::to_string(static_cast<int>(title.tab)) + "|" + title.tabMessage + "|" +
                          title.joinMessage;
@@ -556,7 +572,13 @@ namespace perlin::screen {
             const std::string p = prefix;
             return hover.starts_with(p) ? std::atoi(hover.c_str() + p.size()) : -1;
         };
-        const auto showPage = [&](ui::TitlePage page) { title.page = page; };
+        const auto showPage = [&](ui::TitlePage page) { title.protocolOpen=false; title.page = page; };
+        if (title.protocolOpen && ui::ProtocolPickerPage(title.page)) {
+            if (hover==ui::kProtocolBedrock || hover==ui::kProtocolJava189)
+                ui::SelectProtocol(title,hover==ui::kProtocolJava189);
+            else title.protocolOpen=false;
+            return;
+        }
         if (worldLibrary.Click(hover)) {
         } else if (replayLibrary.Click(hover)) {
         } else if (hover == ui::kTitleAccounts) {
@@ -608,13 +630,12 @@ namespace perlin::screen {
         } else if (hover == ui::kServerDirect) {
             showPage(ui::TitlePage::Direct);
             title.address = java::TargetVisible(options.server) ? java::Address(options.server) : std::string();
+            title.focus = 1;
             title.javaProtocol = java::ExperimentEnabled() && java::IsTarget(options.server);
             title.protocolOpen = false;
         } else if (hover == ui::kProtocolDropdown && java::ExperimentEnabled()) {
-            title.protocolOpen = !title.protocolOpen;
-        } else if (java::ExperimentEnabled() && (hover == ui::kProtocolBedrock || hover == ui::kProtocolJava189)) {
-            title.javaProtocol = hover == ui::kProtocolJava189;
-            title.protocolOpen = false;
+            title.focus=2;
+            ui::OpenProtocolPicker(title);
         } else if (hover == ui::kServerAddRealm) {
             showPage(ui::TitlePage::AddRealm);
             title.address.clear();

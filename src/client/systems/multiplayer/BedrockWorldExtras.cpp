@@ -86,7 +86,48 @@ namespace perlin {
         return true;
     }
 
+    void GameSession::QueueSignEditor(int x,int y,int z,bool front) {
+        BlockEntity existing;
+        std::string text;
+        if (blockEntities.Get(x, y, z, existing))
+            text = front ? existing.front.text : existing.back.text;
+        std::vector<std::string> lines(4);
+        size_t from = 0;
+        for (size_t i = 0; i < 4 && from <= text.size(); i++) {
+            const size_t end = text.find('\n', from);
+            lines[i] = text.substr(from, end == std::string::npos ? std::string::npos : end - from);
+            if (end == std::string::npos)
+                break;
+            from = end + 1;
+        }
+        json::Value form = json::Value::MakeObject();
+        form.Set("type", json::Value("custom_form"));
+        form.Set("title", json::Value(front ? "Edit Sign" : "Edit Sign (Back)"));
+        json::Value content = json::Value::MakeArray();
+        for (size_t i = 0; i < 4; i++) {
+            json::Value input = json::Value::MakeObject();
+            input.Set("type", json::Value("input"));
+            input.Set("text", json::Value("Line " + std::to_string(i + 1)));
+            input.Set("placeholder", json::Value(""));
+            input.Set("default", json::Value(lines[i]));
+            content.Push(std::move(input));
+        }
+        form.Set("content", std::move(content));
+        std::lock_guard<std::mutex> lk(serverUiMutex);
+        const uint32_t id = 0xF0000000u + signFormSerial++;
+        signForms[id] = {x, y, z, front};
+        pendingForms.push_back({id, form.Dump()});
+        if (pendingForms.size() > 16) {
+            signForms.erase(pendingForms.front().id);
+            pendingForms.pop_front();
+        }
+    }
+
     bool GameSession::SendSignText(int x, int y, int z, bool front, const std::string& text) {
+        if(IsJava()) {
+            auto packet=java::SignEditPacket(x,y,z,text);
+            return front&&packet&&SendJava(0x12,*packet);
+        }
         const BlockEntity* old = nullptr;
         BlockEntity copy;
         if (blockEntities.Get(x, y, z, copy)) {
@@ -251,38 +292,7 @@ namespace perlin {
         });
 
         On<OpenSignPacket>([this](const OpenSignPacket& p) {
-            BlockEntity existing;
-            std::string text;
-            if (blockEntities.Get(p.position.x, p.position.y, p.position.z, existing))
-                text = p.isFront ? existing.front.text : existing.back.text;
-            std::vector<std::string> lines(4);
-            size_t from = 0;
-            for (size_t i = 0; i < 4 && from <= text.size(); i++) {
-                const size_t end = text.find('\n', from);
-                lines[i] = text.substr(from, end == std::string::npos ? std::string::npos : end - from);
-                if (end == std::string::npos)
-                    break;
-                from = end + 1;
-            }
-            json::Value form = json::Value::MakeObject();
-            form.Set("type", json::Value("custom_form"));
-            form.Set("title", json::Value(p.isFront ? "Edit Sign" : "Edit Sign (Back)"));
-            json::Value content = json::Value::MakeArray();
-            for (size_t i = 0; i < 4; i++) {
-                json::Value input = json::Value::MakeObject();
-                input.Set("type", json::Value("input"));
-                input.Set("text", json::Value("Line " + std::to_string(i + 1)));
-                input.Set("placeholder", json::Value(""));
-                input.Set("default", json::Value(lines[i]));
-                content.Push(std::move(input));
-            }
-            form.Set("content", std::move(content));
-            const uint32_t id = 0xF0000000u + signFormSerial++;
-            std::lock_guard<std::mutex> lk(serverUiMutex);
-            signForms[id] = {p.position.x, p.position.y, p.position.z, p.isFront};
-            pendingForms.push_back({id, form.Dump()});
-            if (pendingForms.size() > 16)
-                pendingForms.pop_front();
+            QueueSignEditor(p.position.x,p.position.y,p.position.z,p.isFront);
         });
 
         On<TickSyncPacket>([this](const TickSyncPacket& p) {

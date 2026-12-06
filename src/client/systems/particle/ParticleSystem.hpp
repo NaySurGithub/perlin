@@ -6,6 +6,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
+#include "network/JavaWorldEvents.hpp"
 
 namespace perlin::particle {
 
@@ -60,6 +61,7 @@ namespace perlin::particle {
         void Crack(int x, int y, int z, int face, uint16_t id);
         void Spawn(Kind kind, const glm::dvec3& at, const glm::dvec3& velocity = glm::dvec3(0.0),
                    float scale = 1.0f, const glm::vec3& colour = glm::vec3(-1.0f));
+        size_t SpawnJavaBurst(const java::ParticleBurst& packet,uint16_t block,const glm::dvec3& camera,size_t budget);
         bool SpawnNamed(const std::string& name, const glm::dvec3& at);
         bool SpawnLevelEvent(int event, const glm::dvec3& at, int data);
 

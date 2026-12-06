@@ -127,6 +127,7 @@ namespace perlin::entity {
         std::map<std::string, float> molangVariables;
         bool isSelf = false;
         bool spectator = false;
+        bool javaEdition = false;
         std::optional<uint8_t> javaSkinParts;
         std::string name, uuid;
         std::string nameTag, scoreTag;
@@ -264,7 +265,7 @@ namespace perlin::entity {
                        const std::string& mainHand);
         void AddEntity(uint64_t rid, int64_t uid, const std::string& type, glm::dvec3 feetPos, float pitch,
                        float yaw, float headYaw, uint64_t flags, float scale, int variant, int markVariant,
-                       int color);
+                       int color, bool javaEdition = false);
         void AddItem(uint64_t rid, int64_t uid, glm::dvec3 pos, const std::string& name, int count, int aux,
                      uint32_t blockRuntimeId, bool enchanted);
         void Remove(int64_t uid);

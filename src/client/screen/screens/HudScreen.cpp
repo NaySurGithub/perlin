@@ -93,6 +93,9 @@ namespace perlin::screen {
                 return;
             s.tabOpen = true;
             s.tabEntries.clear();
+            s.javaTab = false;
+            s.tabHeader.clear();
+            s.tabFooter.clear();
             assets.SetHead("preview", ui::DefaultHeadTexture());
             for (int i = 0; i < std::atoi(tab); i++)
                 s.tabEntries.push_back({.name = "Player" + std::to_string(i + 1), .headKey = "preview"});
@@ -327,6 +330,7 @@ namespace perlin::screen {
             pause.players = false;
         s.tabOpen = inputManager.IsDown(Action::PlayerList) && !inputManager.Blocked();
         s.tabEntries.clear();
+        s.javaTab=live.IsJava();s.tabHeader.clear();s.tabFooter.clear();
         if (!s.tabOpen)
             return;
         ui::UiAssets& assets = uiAssets;
@@ -336,9 +340,16 @@ namespace perlin::screen {
             if (!assets.HasHead(badgeKey))
                 assets.SetHead(badgeKey, ui::PerlinBadgeSource());
         }
-        auto players = live.PlayerList();
-        std::ranges::stable_sort(players, {},
-                                 [](const GameSession::TabPlayer& p) { return LowerAscii(p.name); });
+        auto players = s.javaTab?live.JavaTabPlayers():live.PlayerList();
+        if (s.javaTab) {
+            if (players.size() > 80)
+                players.resize(80);
+            auto decoration = live.JavaTabDecoration();
+            s.tabHeader = std::move(decoration.first);
+            s.tabFooter = std::move(decoration.second);
+        } else {
+            std::ranges::stable_sort(players, {}, [](const GameSession::TabPlayer& p) { return LowerAscii(p.name); });
+        }
         for (const GameSession::TabPlayer& p : players) {
             std::string key = "default";
             if (p.skin && ui::SkinHasHead(p.skin->skinWidth, p.skin->skinHeight)) {
@@ -350,7 +361,8 @@ namespace perlin::screen {
             }
             const bool perlinUser =
                 (p.skin && brand::IsPerlinSkinId(p.skin->skinId)) || p.name == live.PlayerName();
-            s.tabEntries.push_back({p.name, key, perlinUser ? badgeKey : std::string()});
+            s.tabEntries.push_back({s.javaTab?p.javaDisplayName.value_or(p.name):p.name,key,
+                !s.javaTab&&perlinUser?badgeKey:std::string(),p.javaLatency,s.javaTab&&p.javaGameMode==3});
         }
     }
 

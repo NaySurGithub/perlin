@@ -1,5 +1,6 @@
 #include "client/screen/screens/TitleScreen.hpp"
 #include "network/JavaTarget.hpp"
+#include "client/ui/TitleProtocolPicker.hpp"
 #include "util/Resources.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 
@@ -550,37 +551,48 @@ namespace perlin::ui {
             Btn(b, kServerCancel, cx + 82, r2, 72, "Cancel");
         }
 
-        void ProtocolDropdown(Sb& b, const TitleModel& m, int cx, int y) {
-            Btn(b, kProtocolDropdown, cx - 100, y, 200, m.javaProtocol ? "Java 1.8.9 (47)  v" : "Bedrock  v");
-            if (m.protocolOpen) {
-                Btn(b, kProtocolBedrock, cx - 100, y + 22, 200, "Bedrock", m.javaProtocol == false);
-                Btn(b, kProtocolJava189, cx - 100, y + 44, 200, "Java 1.8.9 (47)", m.javaProtocol);
-            }
-        }
         void Edit(Sb& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             Plain(b, 0, 17, w, m.adding ? "Add Server" : "Edit Server Info", "ctr");
+            if(java::ExperimentEnabled()) {
+                const auto l=ServerProtocolLayout(w,h,true);
+                Text(b,l.x,l.nameLabel,l.width,"Server Name","dim");
+                Field(b,kEditName,l.x,l.nameLabel+12,l.width,m.name,m.focus==0&&!m.protocolOpen,m.caret);
+                Text(b,l.x,l.addressLabel,l.width,"Server Address","dim");
+                Field(b,kEditAddress,l.x,l.addressLabel+12,l.width,m.address,m.focus==1&&!m.protocolOpen,m.caret);
+                Text(b,l.x,l.protocolLabel,l.width,"Protocol","dim");
+                Btn(b,kEditDone,l.x,l.action,l.width,"Done");
+                Btn(b,kEditCancel,l.x,l.cancel,l.width,"Cancel");
+                BuildProtocolPicker(b,m,l);
+                return;
+            }
             Text(b, cx - 100, 53, 200, "Server Name", "dim");
             Field(b, kEditName, cx - 100, 66, 200, m.name, m.focus == 0, m.caret);
             Text(b, cx - 100, 94, 200, "Server Address", "dim");
             Field(b, kEditAddress, cx - 100, 106, 200, m.address, m.focus == 1, m.caret);
-            if (java::ExperimentEnabled()) ProtocolDropdown(b, m, cx, 132);
-            const int buttons = java::ExperimentEnabled() ? std::max(158, h / 4 + 104) + (m.protocolOpen ? 44 : 0) : h / 4 + 114;
-            Btn(b, kEditDone, cx - 100, buttons, 200, "Done");
-            Btn(b, kEditCancel, cx - 100, buttons + 24, 200, "Cancel");
+            Btn(b, kEditDone, cx - 100, h / 4 + 114, 200, "Done");
+            Btn(b, kEditCancel, cx - 100, h / 4 + 138, 200, "Cancel");
         }
 
         void Direct(Sb& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
             const int cx = w / 2;
             Plain(b, 0, 20, w, "Direct Connection", "ctr");
+            if(java::ExperimentEnabled()) {
+                const auto l=ServerProtocolLayout(w,h,false);
+                Text(b,l.x,l.addressLabel,l.width,"Server Address","dim");
+                Field(b,kEditAddress,l.x,l.addressLabel+12,l.width,m.address,m.focus!=2&&!m.protocolOpen,m.caret);
+                Text(b,l.x,l.protocolLabel,l.width,"Protocol","dim");
+                Btn(b,kEditDone,l.x,l.action,l.width,"Join Server");
+                Btn(b,kEditCancel,l.x,l.cancel,l.width,"Cancel");
+                BuildProtocolPicker(b,m,l);
+                return;
+            }
             Text(b, cx - 100, 94, 200, "Server Address", "dim");
             Field(b, kEditAddress, cx - 100, 106, 200, m.address, true, m.caret);
-            if (java::ExperimentEnabled()) ProtocolDropdown(b, m, cx, 132);
-            const int buttons = java::ExperimentEnabled() ? std::max(158, h / 4 + 104) + (m.protocolOpen ? 44 : 0) : h / 4 + 108;
-            Btn(b, kEditDone, cx - 100, buttons, 200, "Join Server");
-            Btn(b, kEditCancel, cx - 100, buttons + 24, 200, "Cancel");
+            Btn(b, kEditDone, cx - 100, h / 4 + 108, 200, "Join Server");
+            Btn(b, kEditCancel, cx - 100, h / 4 + 132, 200, "Cancel");
         }
 
         void AddRealm(Sb& b, const TitleModel& m, int w, int h) {

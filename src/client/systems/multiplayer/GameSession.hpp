@@ -1,4 +1,5 @@
 #pragma once
+#include <tuple>
 #include "util/ServerAddress.hpp"
 #include "network/JavaConnection.hpp"
 #include "network/JavaExperiment.hpp"
@@ -7,6 +8,7 @@
 #include "network/JavaInventory.hpp"
 #include "network/JavaTeams.hpp"
 #include "network/JavaTextures.hpp"
+#include "network/JavaWorldEvents.hpp"
 #include "client/systems/multiplayer/TitleTextState.hpp"
 #include "network/FriendWorld.hpp"
 #include "client/systems/model/CommandInfo.hpp"
@@ -486,6 +488,7 @@ namespace perlin {
             int32_t data = 0;
             std::string name;
             std::string molang;
+            std::optional<java::ParticleBurst> javaBurst;
         };
         std::vector<ParticleEvent> TakeParticles();
         struct PendingPlace {
@@ -516,10 +519,23 @@ namespace perlin {
             int64_t uid = 0;
             int perm = -1;
             int javaGameMode = -1;
+            int javaLatency = -1;
+            std::optional<std::string> javaDisplayName;
         };
         std::vector<TabPlayer> PlayerList() const {
             std::lock_guard<std::mutex> lk(tabMutex);
             return tabPlayers;
+        }
+        std::pair<std::string,std::string> JavaTabDecoration() const {
+            std::lock_guard lock(tabMutex);return {javaTabHeader,javaTabFooter};
+        }
+        std::vector<TabPlayer> JavaTabPlayers() const {
+            auto players=PlayerList();
+            std::lock_guard lock(serverUiMutex);
+            auto key=[&](const TabPlayer& p){auto* team=javaTeams.Find(p.name);return std::tuple(p.javaGameMode==3,team?team->id:std::string{},p.name);};
+            std::ranges::stable_sort(players,[&](const auto& a,const auto& b){return key(a)<key(b);});
+            for(auto& p:players)if(!p.javaDisplayName)p.javaDisplayName=javaTeams.Format(p.name);
+            return players;
         }
         std::vector<std::string> PlayerNames() const {
             std::lock_guard<std::mutex> lk(tabMutex);
@@ -1353,10 +1369,13 @@ namespace perlin {
         void PumpJavaSkins();
         std::map<std::string,int64_t> javaScoreIds;
         java::TeamBook javaTeams;
+        std::chrono::steady_clock::time_point javaTeamWarningAt{};
         std::array<std::string,19> javaDisplayObjectives{};
         bool HandleJavaPacket(uint32_t id, java::Reader& packet);
         bool JavaColumn(java::Reader& in, int x, int z, uint16_t mask, bool sky, bool full);
         uint16_t JavaBlock(uint16_t state);
+        void SetJavaWorldBlock(int x,int y,int z,uint16_t state);
+        void QueueSignEditor(int x,int y,int z,bool front);
         std::unique_ptr<PacketCipher> cipher;
         BatchPipeline batchPipeline;
         bool batchPipelineAttempted = false;
@@ -1410,6 +1429,7 @@ namespace perlin {
         std::string deathCause;
         bool deathPending = false;
         std::vector<TabPlayer> tabPlayers;
+        std::string javaTabHeader,javaTabFooter;
         std::map<int64_t, int> permByUid;
         mutable std::mutex worldMutex;
         WorldSettings world;
@@ -1424,6 +1444,8 @@ namespace perlin {
             double progress = 0.0;
             double perSecond = 0.0;
             std::chrono::steady_clock::time_point since;
+            std::optional<uint32_t> javaBreaker;
+            int javaStage = 0;
         };
         std::mutex crackMutex;
         std::vector<CrackState> crackStates;

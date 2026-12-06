@@ -3,6 +3,7 @@
 #include "client/ui/ChatMentions.hpp"
 #include "client/ui/UiExpr.hpp"
 #include "client/systems/text/FormatCodes.hpp"
+#include "client/systems/text/WrapFormattedText.hpp"
 #include "client/systems/text/McFont.hpp"
 #include "client/ui/TextEdit.hpp"
 #include "util/Strings.hpp"
@@ -67,62 +68,7 @@ namespace perlin::ui {
     }
 
     std::vector<std::string> ChatLog::Wrap(const std::string& text, int width) {
-        std::vector<std::string> out;
-        const McFont& font = McFont::Instance();
-        std::string rest = text;
-        std::string carry;
-        while (true) {
-            const std::string full = carry + rest;
-            if (font.Width(full) <= static_cast<float>(width) || rest.empty()) {
-                out.push_back(full);
-                break;
-            }
-            size_t fit = 0, lastSpace = std::string::npos;
-            int bracket = 0;
-            for (size_t i = 0; i < rest.size();) {
-                size_t next;
-                if (rest.compare(i, 2, "\xC2\xA7") == 0 && i + 2 < rest.size()) {
-                    next = NextChar(rest, i + 2);
-                } else {
-                    next = NextChar(rest, i);
-                }
-                const std::string candidate = carry + rest.substr(0, next);
-                if (font.Width(candidate) > static_cast<float>(width))
-                    break;
-                fit = next;
-                if (rest[i] == '[')
-                    bracket++;
-                else if (rest[i] == ']' && bracket > 0)
-                    bracket--;
-                if (rest[i] == ' ' && bracket == 0) {
-                    lastSpace = next;
-                }
-                i = next;
-            }
-            if (fit == 0)
-                fit = NextChar(rest, 0);
-            size_t cut = fit;
-            if (lastSpace != std::string::npos && fit < rest.size())
-                cut = lastSpace;
-            const std::string head = rest.substr(0, cut);
-            out.push_back(carry + head);
-
-            FormatState state;
-            const std::string line = carry + head;
-            for (size_t i = 0; i < line.size();) {
-                uint32_t cp = 0;
-                if (!McFont::Next(line, i, cp))
-                    break;
-                uint32_t code = 0;
-                if (cp == 0xA7 && McFont::Next(line, i, code))
-                    state.Apply(code);
-            }
-            carry = state.Codes();
-            rest = rest.substr(cut);
-            if (rest.empty())
-                break;
-        }
-        return out;
+        return WrapFormattedText(text,width);
     }
 
     namespace {

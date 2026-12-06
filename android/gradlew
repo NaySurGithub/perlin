@@ -62,6 +62,12 @@ cd "$SAVED" >/dev/null
 
 CLASSPATH=$APP_HOME/gradle/wrapper/gradle-wrapper.jar
 
+# Source-only archives may omit the wrapper binary. Restore the pinned JAR.
+if [ ! -f "$CLASSPATH" ]; then
+    command -v python3 >/dev/null 2>&1 || die "ERROR: Python 3 is required to restore the Gradle wrapper."
+    python3 "$APP_HOME/../tools/ci/ensure_gradle_wrapper.py" || die "ERROR: Could not restore the Gradle wrapper."
+fi
+
 # Determine the Java command to use to start the JVM.
 if [ -n "$JAVA_HOME" ] ; then
     if [ -x "$JAVA_HOME/jre/sh/java" ] ; then

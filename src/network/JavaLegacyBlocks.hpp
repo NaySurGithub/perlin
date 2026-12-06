@@ -71,6 +71,8 @@ namespace perlin::java {
         case 23:case 54:case 61:case 62:case 65:case 68:case 130:case 146:case 158:
             number("facing_direction",m&7);if((m&7)>=2&&(m&7)<=5){static constexpr const char* d[]={"north","south","west","east"};text("cardinal_direction",d[(m&7)-2]);}break;
         case 50:case 75:case 76:{static constexpr const char* d[]={"unknown","east","west","south","north","top"};if(m<6)text("torch_facing_direction",d[m]);break;}
+        case 63:case 176:number("ground_sign_direction",m);break;
+        case 177:number("facing_direction",m&7);break;
         case 78:number("height",m&7);number("layers",(m&7)+1);break;
         case 59:case 104:case 105:case 141:case 142:number("growth",m&7);break;
         case 60:number("moisturized_amount",m&7);break;

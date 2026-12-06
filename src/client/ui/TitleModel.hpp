@@ -117,6 +117,7 @@ namespace perlin::ui {
         bool adding = false;
         bool javaProtocol = false;
         bool protocolOpen = false;
+        bool protocolHighlight = false;
         std::string name;
         std::string address;
         int focus = 0;

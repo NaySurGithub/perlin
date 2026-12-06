@@ -1187,6 +1187,11 @@ jobs:
           cache-dependency-path: |
             android/**/*.gradle*
             android/gradle/wrapper/gradle-wrapper.properties
+      - name: Restore and verify Gradle wrapper
+        run: |
+          python3 tests/gradle_wrapper_selftest.py
+          python3 tools/ci/ensure_gradle_wrapper.py
+          (cd android && bash gradlew --version)
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: android-${{ matrix.arch }}

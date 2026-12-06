@@ -34,9 +34,9 @@ namespace perlin {
     AimHit Raycast(const Level& level, const BlockLibrary* blocks,
                    const std::vector<entity::Entity>& entities,
                    const std::function<glm::vec2(const entity::Entity&)>& bounds, const glm::dvec3& eye,
-                   const glm::dvec3& dirIn, double reach, double entityReach, FluidAim fluids) {
+                   const glm::dvec3& dirIn, double reach, double entityReach, FluidAim fluids, bool javaEdition) {
         AimHit best;
-        best.distance = reach;
+        best.distance = javaEdition ? std::max(reach, entityReach) : reach;
         const double len = glm::length(dirIn);
         if (len < 1e-9)
             return best;
@@ -114,7 +114,7 @@ namespace perlin {
 
         for (const entity::Entity& e : entities) {
 
-            if (e.isSelf || e.isItem || e.localOnly || e.NoBox())
+            if (e.isSelf || e.isItem || e.localOnly || e.NoBox() || (javaEdition && e.spectator))
                 continue;
             {
                 const double far = (entityReach >= 0.0 ? entityReach : reach) + 6.0;
@@ -130,12 +130,12 @@ namespace perlin {
             double t;
             int f;
             const double blockDist = best.kind == AimHit::Kind::Block ? best.distance : best.distance;
-            const double cap = entityReach >= 0.0 ? entityReach : reach;
+            const double cap = javaEdition ? std::max(reach, entityReach) : (entityReach >= 0.0 ? entityReach : reach);
             const double limit =
                 best.kind == AimHit::Kind::Entity ? std::min(best.distance, cap) : std::min(blockDist, cap);
             if (RayBox(eye, dir, lo, hi, limit, t, f) &&
                 (best.kind == AimHit::Kind::Entity ? t < best.distance
-                                                   : targeting::EntityBeforeLimit(t, limit))) {
+                                                   : (javaEdition ? t < limit : targeting::EntityBeforeLimit(t, limit)))) {
                 best.kind = AimHit::Kind::Entity;
                 best.entity = e.runtimeId;
                 best.distance = t;
@@ -147,6 +147,10 @@ namespace perlin {
                 best.shape.emplace_back(best.boxLo, best.boxHi);
             }
         }
+        // In Java survival an entity between the three-block entity limit and
+        // the block ray's endpoint obscures the block but is not selectable.
+        if (javaEdition && best.kind == AimHit::Kind::Entity && entityReach >= 0 && best.distance > entityReach)
+            return AimHit{};
         return best;
     }
 }

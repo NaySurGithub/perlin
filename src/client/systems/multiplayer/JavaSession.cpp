@@ -5,6 +5,7 @@
 #include "network/JavaEntityMetadata.hpp"
 #include "network/JavaLegacyBlocks.hpp"
 #include "network/JavaTarget.hpp"
+#include "network/JavaWorldEvents.hpp"
 #include "util/JsonValue.hpp"
 #include "util/Log.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -50,8 +51,9 @@ namespace perlin {
         serverAddress=host+":"+std::to_string(port);lastHost=host;lastPort=port;gameVersion="1.8.9";serverProtocol=java::kProtocol;
         grantedRadius=chunkRadius;javaJoined=false;javaSkyLight=true;
         javaSkinRequests.clear();javaSkinQueue.clear();javaSkinCache.clear();
-        {std::lock_guard lock(tabMutex);tabPlayers.clear();}
-        javaBlocksKnown.fill(false);javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;javaScoreIds.clear();{std::lock_guard lock(serverUiMutex);javaTeams.Clear();javaDisplayObjectives={};objectives.clear();scoreValues.clear();sidebarObjective.clear();scoreboardCache.Invalidate();}{std::lock_guard lock(statusMutex);javaInventory={};ResetJavaWindowLocked();javaServerClosed=false;}BlockPalette::Instance().SetSequential(false);
+        {std::lock_guard lock(crackMutex);crackStates.clear();}
+        {std::lock_guard lock(tabMutex);tabPlayers.clear();javaTabHeader.clear();javaTabFooter.clear();}
+        javaBlocksKnown.fill(false);javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;javaScoreIds.clear();javaTeamWarningAt={};{std::lock_guard lock(serverUiMutex);javaTeams.Clear();javaDisplayObjectives={};objectives.clear();scoreValues.clear();sidebarObjective.clear();scoreboardCache.Invalidate();}{std::lock_guard lock(statusMutex);javaInventory={};ResetJavaWindowLocked();javaServerClosed=false;}BlockPalette::Instance().SetSequential(false);
         state=State::Connecting;
         Log("java", "connecting to {} (protocol 47)",serverAddress);
         if(!javaConnection->Open(host,port,playerName,javaAuthorize)){
@@ -132,6 +134,12 @@ namespace perlin {
         if(!hash&&name!="minecraft:air")hash=palette.FindHash("minecraft:stone","","");
         uint16_t local=name=="minecraft:air"?0:palette.Intern(hash);
         javaBlocks[value]=local;javaBlocksKnown[value]=true;return local;
+    }
+    void GameSession::SetJavaWorldBlock(int x,int y,int z,uint16_t state){
+        if(y<0||y>=256)return;
+        auto previous=netLevel.GetJavaBlock(x,y,z);
+        if(previous&&(*previous>>4)!=(state>>4))blockEntities.Remove(x,y,z);
+        netLevel.SetJavaBlock(x,y,z,JavaBlock(state),state);
     }
     bool GameSession::JavaColumn(java::Reader& in,int x,int z,uint16_t mask,bool sky,bool full){
         if(!SaneColumn(x,z)||in.Remaining()<java::ColumnBytes(mask,sky,full))return false;
@@ -338,7 +346,7 @@ namespace perlin {
         case 0x03:{serverTick=in.U64();auto ticks=static_cast<int64_t>(in.U64());if(in.ok){NoteTime(ticks==INT64_MIN?0:std::abs(ticks));SetDayCycle(ticks>=0);}return in.ok;}
         case 0x05:{int x,y,z;in.Position(x,y,z);if(in.ok){worldSpawn[0]=x;worldSpawn[1]=y;worldSpawn[2]=z;haveWorldSpawn=true;}return in.ok;}
         case 0x06:{float health=in.F32();auto hunger=in.Var();float saturation=in.F32();if(!in.ok||!std::isfinite(health)||!std::isfinite(saturation))return false;{std::lock_guard lock(statusMutex);vitals.health=health;vitals.hunger=float(hunger);vitals.saturation=saturation;vitals.known=true;}if(health<=0){std::lock_guard lock(deathMutex);deathCause="";deathPending=true;}return true;}
-        case 0x07:{int dim=static_cast<int32_t>(in.U32());auto difficulty=in.U8();auto mode=in.U8();in.String(64);if(!in.ok)return false;if(dimensionId!=Dimension(dim)){netLevel.Clear();blockEntities.Clear();entities.Clear();entities.SetSelf(runtimeId,playerUuid);for(const auto& [uuid,texture]:javaSkinRequests){if(auto cached=javaSkinCache.find(SkinCacheKey(texture));cached!=javaSkinCache.end())entities.SetSkin(uuid,cached->second);}}serverMotions.clear();{std::lock_guard lock(statusMutex);const bool wasOpen=inventoryOpen;ResetJavaWindowLocked();javaServerClosed=wasOpen;activeEffects.clear();}pose={};javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;initializedSent=false;gotSpawn=false;javaSkyLight=dim==0;dimensionId=Dimension(dim);gameType=mode==3?6:mode;ApplyGameTypeAbilities(gameType);if(gameType==6){mayFly=true;isFlying=true;noClip=true;}worldSerial=NextJavaWorld();{std::lock_guard lock(worldMutex);world.difficulty=difficulty;world.worldGameMode=gameType;}{std::lock_guard lock(deathMutex);deathPending=false;}return true;}
+        case 0x07:{{std::lock_guard lock(crackMutex);crackStates.clear();}int dim=static_cast<int32_t>(in.U32());auto difficulty=in.U8();auto mode=in.U8();in.String(64);if(!in.ok)return false;DropFormsForWorldChange();if(dimensionId!=Dimension(dim)){netLevel.Clear();blockEntities.Clear();entities.Clear();entities.SetSelf(runtimeId,playerUuid);for(const auto& [uuid,texture]:javaSkinRequests){if(auto cached=javaSkinCache.find(SkinCacheKey(texture));cached!=javaSkinCache.end())entities.SetSkin(uuid,cached->second);}}serverMotions.clear();{std::lock_guard lock(statusMutex);const bool wasOpen=inventoryOpen;ResetJavaWindowLocked();javaServerClosed=wasOpen;activeEffects.clear();}pose={};javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;initializedSent=false;gotSpawn=false;javaSkyLight=dim==0;dimensionId=Dimension(dim);gameType=mode==3?6:mode;ApplyGameTypeAbilities(gameType);if(gameType==6){mayFly=true;isFlying=true;noClip=true;}worldSerial=NextJavaWorld();{std::lock_guard lock(worldMutex);world.difficulty=difficulty;world.worldGameMode=gameType;}{std::lock_guard lock(deathMutex);deathPending=false;}return true;}
         case 0x08:{ // Relative flags are applied to the most recent double-precision client pose.
             java::PositionLook next,previous{javaPosition,pose.yaw,pose.pitch,0};
             if(!javaJoined||!java::ReadPositionLook(in,previous,next))return false;
@@ -358,8 +366,13 @@ namespace perlin {
         case 0x0b:{auto eid=in.Var();auto action=in.U8();if(!in.ok)return false;if(action==0)entities.Swing(eid);else if(action==1){if(eid==runtimeId)NoteHurt();else entities.Hurt(eid);}return true;}
         case 0x0c:{auto eid=in.Var();auto uuid=HexUuid(in.Raw(16));auto pos=EntityPosition(in);float yaw=Angle(in.U8()),pitch=Angle(in.U8());auto item=static_cast<int16_t>(in.U16());std::vector<java::Metadata> meta;if(!java::ReadMetadata(in,meta))return false;std::string name;int mode=-1;{std::lock_guard lock(tabMutex);for(auto& p:tabPlayers)if(p.uuid==uuid){name=p.name;p.uid=eid;mode=p.javaGameMode;break;}if(!javaSkinRequests.contains(uuid)){java::Textures textures;textures.slim=java::DefaultSlim(uuid);QueueJavaSkin(uuid,textures);}}entities.AddPlayer(eid,eid,uuid,name,pos,pitch,yaw,yaw,0,java::ItemName(item,0));entities.SetJavaPlayerInfo(uuid,name,mode);entities.SetBoundingBox(eid,.6f,1.8f);ApplyJavaMetadata(eid,meta);return true;}
         case 0x0d:{auto item=in.Var(),collector=in.Var();if(in.ok)entities.Pickup(item,collector);return in.ok;}
-        case 0x0e:{auto eid=in.Var();auto kind=in.U8();auto pos=EntityPosition(in);float pitch=Angle(in.U8()),yaw=Angle(in.U8());int32_t data=static_cast<int32_t>(in.U32());glm::dvec3 velocity{0};if(data>0)velocity=EntityVelocity(in);if(!in.ok)return false;auto type=ObjectType(kind);if(!type.empty()){entities.AddEntity(eid,eid,type,pos,pitch,yaw,yaw,0,1,kind==10?data:0,0,0);entities.SetMotion(eid,velocity);}return true;}
-        case 0x0f:{auto eid=in.Var();auto type=MobType(in.U8());auto pos=EntityPosition(in);float yaw=Angle(in.U8()),pitch=Angle(in.U8()),head=Angle(in.U8());auto velocity=EntityVelocity(in);std::vector<java::Metadata> meta;if(!java::ReadMetadata(in,meta))return false;if(!type.empty()){entities.AddEntity(eid,eid,type,pos,pitch,yaw,head,0,1,0,0,0);entities.SetMotion(eid,velocity);ApplyJavaMetadata(eid,meta);}return true;}
+        case 0x0e:{auto eid=in.Var();auto kind=in.U8();auto pos=EntityPosition(in);float pitch=Angle(in.U8()),yaw=Angle(in.U8());int32_t data=static_cast<int32_t>(in.U32());glm::dvec3 velocity{0};if(data>0)velocity=EntityVelocity(in);if(!in.ok)return false;auto type=ObjectType(kind);if(!type.empty()){
+            int variant=kind==10?data:0;
+            if(kind==70){const uint32_t packed=static_cast<uint32_t>(data);const auto raw=static_cast<uint16_t>(((packed&0xfff)<<4)|((packed>>12)&15));variant=BlockPalette::Instance().RuntimeId(JavaBlock(raw));}
+            entities.AddEntity(eid,eid,type,pos,pitch,yaw,yaw,0,1,variant,0,0,true);
+            if(data>0)entities.SetMotion(eid,velocity);
+        }return true;}
+        case 0x0f:{auto eid=in.Var();auto type=MobType(in.U8());auto pos=EntityPosition(in);float yaw=Angle(in.U8()),pitch=Angle(in.U8()),head=Angle(in.U8());auto velocity=EntityVelocity(in);std::vector<java::Metadata> meta;if(!java::ReadMetadata(in,meta))return false;if(!type.empty()){entities.AddEntity(eid,eid,type,pos,pitch,yaw,head,0,1,0,0,0,true);entities.SetMotion(eid,velocity);ApplyJavaMetadata(eid,meta);}return true;}
         case 0x10:{auto eid=in.Var();in.String(128);int x,y,z;in.Position(x,y,z);auto direction=in.U8();if(in.ok)entities.AddEntity(eid,eid,"minecraft:painting",{x+.5,y+.5,z+.5},0,90.f*direction,90.f*direction,0,1,0,0,0);return in.ok;}
         case 0x11:{auto eid=in.Var();auto pos=EntityPosition(in);auto count=in.U16();if(in.ok)entities.AddEntity(eid,eid,"minecraft:xp_orb",pos,0,0,0,0,1,count,0,0);return in.ok;}
         case 0x12:{auto eid=in.Var();double x=static_cast<int16_t>(in.U16())/8000.0,y=static_cast<int16_t>(in.U16())/8000.0,z=static_cast<int16_t>(in.U16())/8000.0;if(!in.ok)return false;if(eid==runtimeId){ServerMotion m;m.hasVelocity=true;m.velocity[0]=float(x);m.velocity[1]=float(y);m.velocity[2]=float(z);QueueServerMotion(m);}else entities.SetMotion(eid,{x,y,z});return true;}
@@ -383,20 +396,69 @@ namespace perlin {
             else if(eid==runtimeId&&name=="generic.maxHealth"){std::lock_guard lock(statusMutex);vitals.maxHealth=static_cast<float>(std::clamp(value,1.0,1024.0));}
             else if(name=="generic.maxHealth")entities.SetAttribute(eid,"minecraft:health",0,static_cast<float>(std::clamp(value,1.0,1024.0)),static_cast<float>(std::clamp(value,1.0,1024.0)));
         }return in.ok;}
-        case 0x21:{int x=static_cast<int32_t>(in.U32()),z=static_cast<int32_t>(in.U32());bool full=in.U8()!=0;uint16_t mask=in.U16();auto data=in.Array();if(!in.ok||!SaneColumn(x,z))return false;if(full&&mask==0&&(data.empty()||data.size()==256)){netLevel.RemoveChunk(x,z);return true;}if(data.size()!=java::ColumnBytes(mask,javaSkyLight,full))return false;java::Reader col{data};return JavaColumn(col,x,z,mask,javaSkyLight,full)&&col.Remaining()==0;}
-        case 0x22:{int cx=static_cast<int32_t>(in.U32()),cz=static_cast<int32_t>(in.U32());uint32_t n=in.Var();if(!SaneColumn(cx,cz)||n>65536||n>in.Remaining()/3)return false;for(uint32_t i=0;i<n;i++){auto pos=in.U16();auto block=in.Var();if(!in.ok||block>65535)return false;netLevel.SetJavaBlock(cx*16+(pos>>12),(pos&255),cz*16+((pos>>8)&15),JavaBlock(static_cast<uint16_t>(block)),static_cast<uint16_t>(block));}return true;}
-        case 0x23:{int x,y,z;in.Position(x,y,z);auto b=in.Var();if(in.ok&&b<=65535)netLevel.SetJavaBlock(x,y,z,JavaBlock(static_cast<uint16_t>(b)),static_cast<uint16_t>(b));return in.ok;}
+        case 0x21:{int x=static_cast<int32_t>(in.U32()),z=static_cast<int32_t>(in.U32());bool full=in.U8()!=0;uint16_t mask=in.U16();auto data=in.Array();if(!in.ok||!SaneColumn(x,z))return false;if(full&&mask==0&&(data.empty()||data.size()==256)){netLevel.RemoveChunk(x,z);blockEntities.RemoveChunk(x,z);return true;}if(data.size()!=java::ColumnBytes(mask,javaSkyLight,full))return false;java::Reader col{data};return JavaColumn(col,x,z,mask,javaSkyLight,full)&&col.Remaining()==0;}
+        case 0x22:{int cx=static_cast<int32_t>(in.U32()),cz=static_cast<int32_t>(in.U32());uint32_t n=in.Var();if(!SaneColumn(cx,cz)||n>65536||n>in.Remaining()/3)return false;for(uint32_t i=0;i<n;i++){auto pos=in.U16();auto block=in.Var();if(!in.ok||block>65535)return false;SetJavaWorldBlock(cx*16+(pos>>12),(pos&255),cz*16+((pos>>8)&15),static_cast<uint16_t>(block));}return true;}
+        case 0x23:{int x,y,z;in.Position(x,y,z);auto b=in.Var();if(!in.ok||b>65535)return false;SetJavaWorldBlock(x,y,z,static_cast<uint16_t>(b));return true;}
+        case 0x24:{java::BlockAction action;if(!java::ReadBlockAction(in,action))return false;
+            if(action.ChestLid())blockEntities.SetLidOpen(action.x,action.y,action.z,action.value>0);
+            if(action.block==25&&action.value<25){
+                static constexpr const char* instruments[]={"note.harp","note.bd","note.snare","note.hat","note.bass"};
+                SoundRequest r;r.name=instruments[std::min<size_t>(action.action,4)];r.x=action.x+.5f;r.y=action.y+.5f;r.z=action.z+.5f;
+                r.volume=3;r.pitch=std::pow(2.f,(int(action.value)-12)/12.f);r.serverInitiated=true;PushSound(std::move(r));
+                java::ParticleBurst burst;burst.id=23;burst.position={action.x+.5f,action.y+1.2f,action.z+.5f};burst.offset[0]=action.value/24.f;burst.speed=1;
+                ParticleEvent event;event.javaBurst=burst;PushParticle(std::move(event));
+            }return true;}
+        case 0x25:{
+            java::BlockBreakAnimation animation;if(!java::ReadBreakAnimation(in,animation))return false;
+            if(animation.entity==runtimeId)return true;
+            std::lock_guard lock(crackMutex);
+            std::erase_if(crackStates,[&](const CrackState& c){return c.javaBreaker==animation.entity;});
+            if(!animation.Clear()&&animation.y>=0&&animation.y<256&&crackStates.size()<1024){
+                CrackState c{};c.x=animation.x;c.y=animation.y;c.z=animation.z;
+                c.javaBreaker=animation.entity;c.javaStage=animation.stage;c.since=std::chrono::steady_clock::now();
+                crackStates.push_back(c);
+            }return true;}
         case 0x26:{bool sky=in.U8()!=0;uint32_t n=in.Var();if(n>512||n>in.Remaining()/10)return false;std::vector<java::ChunkColumn> cols(n);for(auto& c:cols){c.x=static_cast<int32_t>(in.U32());c.z=static_cast<int32_t>(in.U32());c.mask=in.U16();}size_t expected=0;for(auto& c:cols){if(!SaneColumn(c.x,c.z))return false;expected+=java::ColumnBytes(c.mask,sky,true);}if(!in.ok||in.Remaining()!=expected)return false;for(auto& c:cols)if(!JavaColumn(in,c.x,c.z,c.mask,sky,true))return false;return in.ok&&in.Remaining()==0;}
         case 0x27:{ // Explosion: server specifies destroyed cells and additive player knockback.
             float x=in.F32(),y=in.F32(),z=in.F32(),radius=in.F32();auto n=in.U32();
             if(!in.ok||!std::isfinite(x)||!std::isfinite(y)||!std::isfinite(z)||!std::isfinite(radius)||std::abs(x)>30000128||std::abs(y)>30000128||std::abs(z)>30000128||n>65536||in.Remaining()<12||n>(in.Remaining()-12)/3)return false;
-            for(uint32_t i=0;i<n;i++){int dx=static_cast<int8_t>(in.U8()),dy=static_cast<int8_t>(in.U8()),dz=static_cast<int8_t>(in.U8());netLevel.SetJavaBlock(static_cast<int>(x)+dx,static_cast<int>(y)+dy,static_cast<int>(z)+dz,0,0);}
+            for(uint32_t i=0;i<n;i++){int dx=static_cast<int8_t>(in.U8()),dy=static_cast<int8_t>(in.U8()),dz=static_cast<int8_t>(in.U8());SetJavaWorldBlock(static_cast<int>(x)+dx,static_cast<int>(y)+dy,static_cast<int>(z)+dz,0);}
             ServerMotion motion;motion.hasVelocity=true;motion.javaAddVelocity=true;for(auto& v:motion.velocity){v=in.F32();if(!std::isfinite(v))return false;}if(in.ok)QueueServerMotion(motion);return in.ok;}
+        case 0x28:{java::WorldEffect effect;if(!java::ReadWorldEffect(in,effect))return false;
+            auto sound=[&](const char* name,float volume=1,float pitch=1){SoundRequest r;r.name=name;r.x=effect.x+.5f;r.y=effect.y+.5f;r.z=effect.z+.5f;r.volume=volume;r.pitch=pitch;r.global=effect.global;r.serverInitiated=true;r.bypassListenerRangeCheck=effect.global;PushSound(std::move(r));};
+            auto particle=[&](uint32_t id,uint32_t count,float spread){ParticleEvent e;java::ParticleBurst p;p.id=id;p.position={effect.x+.5f,effect.y+.5f,effect.z+.5f};p.offset={spread,spread,spread};p.count=count;p.speed=.1f;e.javaBurst=p;PushParticle(std::move(e));};
+            switch(effect.id){
+                case 1000:sound("random.click");break;case 1001:sound("random.click",1,1.2f);break;
+                case 1002:sound("random.bow");break;case 1003:sound("random.door_open");break;
+                case 1004:sound("random.fizz",.5f);break;case 1006:sound("random.door_close");break;
+                case 1007:sound("mob.ghast.charge");break;case 1008:sound("mob.ghast.fireball");break;
+                case 1009:sound("mob.ghast.fireball");break;case 1010:sound("mob.zombie.wood");break;
+                case 1011:sound("mob.zombie.metal");break;case 1012:sound("mob.zombie.woodbreak");break;
+                case 1014:sound("mob.wither.shoot");break;case 1015:sound("mob.bat.takeoff");break;
+                case 1020:sound("random.anvil_break");break;case 1021:sound("random.anvil_use");break;case 1022:sound("random.anvil_land");break;
+                case 2000:particle(11,10,.2f);break;
+                case 2001:{auto runtime=BlockPalette::Instance().RuntimeId(JavaBlock(effect.BreakState()));ParticleEvent e;e.event=2001;e.x=effect.x;e.y=effect.y;e.z=effect.z;e.data=runtime;PushParticle(std::move(e));
+                    SoundRequest r;r.kind=SoundRequest::Kind::Level;r.name="break";r.x=effect.x+.5f;r.y=effect.y+.5f;r.z=effect.z+.5f;r.extra=runtime;PushSound(std::move(r));break;}
+                case 2002:sound("random.glass");particle(15,32,.3f);break;
+                case 2003:particle(24,40,.5f);break;case 2004:particle(11,20,.4f);particle(26,20,.4f);break;
+                case 2005:particle(21,15,.5f);break;
+                default:break;
+            }return true;}
+        case 0x29:{
+            java::NamedSound sound;if(!java::ReadNamedSound(in,sound))return false;
+            SoundRequest r;r.name=std::move(sound.name);r.x=float(sound.x);r.y=float(sound.y);r.z=float(sound.z);
+            r.volume=sound.volume;r.pitch=sound.pitch;r.serverInitiated=true;PushSound(std::move(r));return true;}
+        case 0x2a:{java::ParticleBurst burst;if(!java::ReadParticleBurst(in,burst))return false;
+            ParticleEvent event;if(burst.IsBlock())event.data=JavaBlock(burst.BlockState());event.javaBurst=burst;PushParticle(std::move(event));return true;}
         case 0x2b:{auto reason=in.U8();float value=in.F32();if(!in.ok||!std::isfinite(value))return false;
             if(reason==1)rainTarget=0;else if(reason==2)rainTarget=1;
             else if(reason==3&&value>=0&&value<=3&&std::floor(value)==value){gameType=value==3?6:static_cast<int>(value);ApplyGameTypeAbilities(gameType);if(value==3){mayFly=true;isFlying=true;noClip=true;}++abilitiesSeq;}
             else if(reason==7)rainTarget=std::clamp(value,0.f,1.f);else if(reason==8)thunderTarget=std::clamp(value,0.f,1.f);return true;}
         case 0x2d:case 0x2e:case 0x2f:case 0x30:case 0x31:case 0x32:return JavaWindowPacket(id,in);
+        case 0x33:{java::SignUpdate sign;if(!java::ReadSignUpdate(in,sign))return false;
+            std::string text;for(size_t i=0;i<sign.lines.size();++i){if(i)text+='\n';text+=Chat(sign.lines[i]);}
+            auto nbt=json::Value::MakeObject();nbt.Set("id",json::Value("Sign"));nbt.Set("Text",json::Value(std::move(text)));blockEntities.Set(sign.x,sign.y,sign.z,nbt);return true;}
+        case 0x36:{int x,y,z;in.Position(x,y,z);if(!in.ok||in.Remaining()||y<0||y>=256)return false;QueueSignEditor(x,y,z,true);return true;}
         case 0x38:{auto action=in.Var(),count=in.Var();if(action>4||count>10000)return false;std::lock_guard lock(tabMutex);
             for(uint32_t i=0;i<count;i++){
                 auto uuid=HexUuid(in.Raw(16));auto found=std::find_if(tabPlayers.begin(),tabPlayers.end(),[&](const auto& p){return p.uuid==uuid;});
@@ -405,14 +467,14 @@ namespace perlin {
                     java::Textures textures; textures.slim=java::DefaultSlim(uuid);
                     for(uint32_t j=0;j<n;j++){auto property=in.String(64);auto value=in.String(65536);if(in.U8())in.String(16384);
                         if(property=="textures")textures=java::ParseTextures(value,uuid);}
-                    int mode=static_cast<int>(in.Var());in.Var();if(in.U8())in.String();if(!in.ok)return false;
-                    if(found==tabPlayers.end()){TabPlayer p;p.uuid=uuid;p.name=name;p.javaGameMode=mode;tabPlayers.push_back(std::move(p));}
-                    else{found->name=name;found->javaGameMode=mode;}
+                    int mode=static_cast<int>(in.Var());int latency=static_cast<int32_t>(in.Var());std::optional<std::string> display;if(in.U8())display=Chat(in.String());if(!in.ok)return false;
+                    if(found==tabPlayers.end()){TabPlayer p;p.uuid=uuid;p.name=name;p.javaGameMode=mode;p.javaLatency=latency;p.javaDisplayName=display;tabPlayers.push_back(std::move(p));}
+                    else{found->name=name;found->javaGameMode=mode;found->javaLatency=latency;found->javaDisplayName=display;}
                     entities.SetJavaPlayerInfo(uuid,name,mode);
                     if(uuid==playerUuid&&textures.Empty()&&javaOwnTextures)textures=*javaOwnTextures;
                     QueueJavaSkin(uuid,textures);
                 }else if(action==1){int mode=static_cast<int>(in.Var());if(found!=tabPlayers.end()){found->javaGameMode=mode;entities.SetJavaPlayerInfo(uuid,found->name,mode);}}
-                else if(action==2)in.Var();else if(action==3){if(in.U8())in.String();}
+                else if(action==2){auto latency=static_cast<int32_t>(in.Var());if(found!=tabPlayers.end())found->javaLatency=latency;}else if(action==3){std::optional<std::string> display;if(in.U8())display=Chat(in.String());if(found!=tabPlayers.end())found->javaDisplayName=std::move(display);}
                 else if(found!=tabPlayers.end())tabPlayers.erase(found);
                 if(!in.ok)return false;
             }return true;}
@@ -420,8 +482,21 @@ namespace perlin {
         case 0x3b:{auto name=in.String(64);auto mode=in.U8();std::string display;if(mode==0||mode==2){display=in.String();in.String(64);}else if(mode!=1)return false;if(!in.ok)return false;std::lock_guard lock(serverUiMutex);if(mode==1){objectives.erase(name);std::erase_if(scoreValues,[&](const auto& p){return p.first.objective==name;});if(sidebarObjective==name)sidebarObjective.clear();for(auto& slot:javaDisplayObjectives)if(slot==name)slot.clear();}else objectives[name]={name,display,1};scoreboardCache.Invalidate();return true;}
         case 0x3c:{auto name=in.String();auto action=in.U8();auto objective=in.String(64);int32_t score=0;if(action==0)score=static_cast<int32_t>(in.Var());else if(action!=1)return false;if(!in.ok)return false;std::lock_guard lock(serverUiMutex);auto [it,inserted]=javaScoreIds.try_emplace(name,static_cast<int64_t>(javaScoreIds.size()+1));if(action==0)scoreValues[{objective,it->second}]={name,score,0};else std::erase_if(scoreValues,[&](const auto& p){return p.first.id==it->second&&(objective.empty()||p.first.objective==objective);});scoreboardCache.Invalidate();return true;}
         case 0x3d:{auto slot=in.U8();auto name=in.String(64);if(!in.ok||slot>=javaDisplayObjectives.size())return false;std::lock_guard lock(serverUiMutex);javaDisplayObjectives[slot]=name;sidebarObjective=javaDisplayObjectives[1];scoreboardCache.Invalidate();return true;}
-        case 0x3e:{java::TeamUpdate update;if(!java::ReadTeam(in,update))return false;std::lock_guard lock(serverUiMutex);javaTeams.Apply(update);scoreboardCache.Invalidate();return true;}
+        case 0x3e:{
+            java::TeamUpdate update;std::string_view reason;const auto bytes=in.Remaining();
+            if(!java::ConsumeTeamPacket(in,update,reason)){
+                // This packet is independently framed; an invalid cosmetic update must
+                // not disconnect the player or corrupt subsequent movement packets.
+                const auto now=std::chrono::steady_clock::now();
+                if(javaTeamWarningAt.time_since_epoch().count()==0||now-javaTeamWarningAt>=std::chrono::seconds(5)){
+                    Log("java", "ignored scoreboard team update (0x3e, {} bytes): {}",bytes,reason);
+                    javaTeamWarningAt=now;
+                }
+                return in.ok;
+            }
+            std::lock_guard lock(serverUiMutex);javaTeams.Apply(update);scoreboardCache.Invalidate();return true;}
         case 0x45:{auto action=in.Var();std::string text;int a=0,b=0,c=0;if(action<2)text=Chat(in.String());else if(action==2){a=static_cast<int32_t>(in.U32());b=static_cast<int32_t>(in.U32());c=static_cast<int32_t>(in.U32());}else if(action>4)return false;if(!in.ok)return false;std::lock_guard lock(statusMutex);auto now=TitleText::Clock::now();if(action==0)titleText.SetTitle(text,now);else if(action==1)titleText.SetSubtitle(text,now);else if(action==2)titleText.Durations(a,b,c,now);else if(action==3)titleText.Clear(now);else titleText.Reset(now);return true;}
+        case 0x47:{auto header=Chat(in.String());auto footer=Chat(in.String());if(!in.ok||in.Remaining())return false;std::lock_guard lock(tabMutex);javaTabHeader=std::move(header);javaTabFooter=std::move(footer);return true;}
         case 0x48:{ // Explicitly decline server resource packs until a safe Java pack importer is available.
             in.String(32767*4);auto hash=in.String(128);if(!in.ok)return false;java::Writer reply;reply.String(hash);reply.Var(1);return SendJava(0x19,reply);}
         case 0x40:{auto reason=Chat(in.String());if(!in.ok)return false;SetDisconnectInfo(-1,reason,false);FailConnect(reason);javaConnection->Close();return true;}

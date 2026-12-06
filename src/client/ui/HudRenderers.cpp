@@ -1,6 +1,7 @@
 #include "client/ui/Scrollbar.hpp"
 #include "client/ui/ScreenAnimation.hpp"
 #include "client/ui/HudRenderers.hpp"
+#include "client/systems/text/WrapFormattedText.hpp"
 #include "client/ui/UiExpr.hpp"
 #include "client/systems/model/EffectData.hpp"
 #include "client/systems/text/McFont.hpp"
@@ -407,11 +408,29 @@ namespace perlin::ui {
                 widest = std::max(widest, font.Width(e.name) + (e.badgeKey.empty() ? 0.0f : 9.0f));
             }
             const float maxColumn = (s.guiW - 50.0f) / static_cast<float>(columns);
-            const float cell = std::min(9.0f + widest + 4.0f, maxColumn);
+            const float cell = std::min(9.0f + widest + 4.0f + (s.javaTab?11.0f:0.0f), maxColumn);
             const float total = cell * static_cast<float>(columns) + static_cast<float>(columns - 1) * 1.0f;
             const float x0 = std::floor((s.guiW - total) * 0.5f);
-            const float y0 = 10.0f;
+            float y0 = 10.0f;
             const int z = n.layer + 6;
+            auto decoration=[&](const std::string& text,float y){
+                if(text.empty())return y;
+                std::vector<std::string> lines;
+                const int wrapWidth=std::max(16,int(s.guiW-50.0f));
+                for(size_t start=0;start<=text.size()&&lines.size()<12;){
+                    const auto end=text.find('\n',start);
+                    auto wrapped=WrapFormattedText(text.substr(start,std::min<size_t>(end==std::string::npos?text.size()-start:end-start,2048)),wrapWidth);
+                    for(auto& line:wrapped){if(lines.size()==12)break;lines.push_back(std::move(line));}
+                    if(end==std::string::npos)break;start=end+1;
+                }
+                float width=total;for(const auto& line:lines)width=std::max(width,font.Width(line)+4.0f);
+                width=std::min(width,s.guiW-4.0f);
+                w.Rect((s.guiW-width)*.5f-1,y-1,width+2,static_cast<float>(lines.size())*9+1,z,0,0,0,.5f);
+                TextStyle style;style.shadow=true;
+                for(const auto& line:lines){const float tw=font.Width(line);w.Text((s.guiW-tw)*.5f,y,tw+2,9,z+2,{line},style);y+=9;}
+                return y+2;
+            };
+            if(s.javaTab)y0=decoration(s.tabHeader,y0);
             w.Rect(x0 - 1, y0 - 1, total + 2, static_cast<float>(rows) * 9.0f + 1.0f, z, 0, 0, 0, 0.5f);
             for (int i = 0; i < count; i++) {
                 const int col = i / rows, row = i % rows;
@@ -429,8 +448,16 @@ namespace perlin::ui {
                 TextStyle ts;
                 ts.shadow = true;
                 ts.r = ts.g = ts.b = 1.0f;
-                w.Text(textX, y, cell - (textX - x) - 1.0f, 9, z + 2, {e.name}, ts);
+                if(e.spectator)ts.r=ts.g=ts.b=.65f;
+                w.Text(textX,y,std::max(0.0f,cell-(textX-x)-1.0f-(s.javaTab?11.0f:0.0f)),9,z+2,
+                    {e.spectator?std::string("\xc2\xa7" "o")+e.name:e.name},ts);
+                if(s.javaTab){
+                    const int bars=e.latency<0?0:e.latency<150?5:e.latency<300?4:e.latency<600?3:e.latency<1000?2:1;
+                    for(int j=0;j<5;++j){const float height=2.f+j;const float shade=j<bars?.85f:.25f;
+                        w.Rect(x+cell-11+j*2,y+8-height,1,height,z+2,shade,shade,shade,1);}
+                }
             }
+            if(s.javaTab)decoration(s.tabFooter,y0+rows*9.0f+2);
         }
 
         void Chat(const HudState& s, const LNode& n, SceneWriter& w) {

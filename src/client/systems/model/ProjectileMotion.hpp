@@ -14,8 +14,17 @@ namespace perlin::entity::motion {
         double gravity, airDrag, liquidDrag;
         bool guided = false;
     };
-    inline std::optional<ProjectileProfile> Profile(std::string_view type) {
+    inline std::optional<ProjectileProfile> Profile(std::string_view type, bool javaEdition = false) {
         using P = ProjectileProfile;
+        if (javaEdition) {
+            // Java 1.8 uses EntityArrow and EntityThrowable's distinct drag.
+            // Fireballs need their own acceleration vector; use existing server corrections for those.
+            if (type == "minecraft:arrow") return P{0.05f, 0.99f, 0.6f};
+            if (type == "minecraft:snowball" || type == "minecraft:egg" || type == "minecraft:ender_pearl")
+                return P{0.03f, 0.99f, 0.8f};
+            if (type == "minecraft:splash_potion") return P{0.05f, 0.99f, 0.8f};
+            if (type == "minecraft:xp_bottle") return P{0.07f, 0.99f, 0.8f};
+        }
         if (type == "minecraft:arrow" || type == "minecraft:splash_potion" ||
             type == "minecraft:lingering_potion" || type == "minecraft:xp_bottle") return P{0.05, 0.99, 0.6};
         if (type == "minecraft:thrown_trident") return P{0.10, 0.99, 0.99};

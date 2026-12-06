@@ -29,6 +29,17 @@ int main() {
             assert(near(vel.x,recovered.x) && near(vel.y,recovered.y) && near(vel.z,recovered.z));
         }
     }
+    const auto javaPearl = *Profile("minecraft:ender_pearl", true);
+    const auto javaBottle = *Profile("minecraft:xp_bottle", true);
+    const auto javaPotion = *Profile("minecraft:splash_potion", true);
+    assert(near(javaPearl.gravity,.03f) && near(javaPearl.airDrag,.99f) && near(javaPearl.liquidDrag,.8f));
+    assert(near(javaBottle.gravity,.07f) && near(javaPotion.gravity,.05f));
+    for(const auto profile : {javaPearl,javaBottle,javaPotion,*Profile("minecraft:arrow",true)}) for(bool wet : {false,true}) {
+        Vec v{.7,.2,-.3}, delta{};
+        for(int i=0;i<8;++i){delta=delta+v;v=AdvanceVelocity(v,profile,wet);}
+        const auto reconstructed=EndVelocity(delta,8,profile,wet);
+        assert(near(v.x,reconstructed.x)&&near(v.y,reconstructed.y)&&near(v.z,reconstructed.z));
+    }
     // A fast projectile can't jump past a one-eighth-block-wide obstacle.
     auto wall = [](Vec p) { return p.x >= 1.0 && p.x <= 1.125; };
     assert(near(SweepFraction(Vec{0,0,0},Vec{3.15,0,0},wall)*3.15,1.0,0.0001));

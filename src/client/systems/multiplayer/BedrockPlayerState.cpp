@@ -363,7 +363,7 @@ namespace perlin {
         int level = 0;
         for (const auto& item : inventory.armor)
             for (const auto& [id, enchantLevel] : item.enchants)
-                if (id == 7)
+                if (id == (javaMode ? 8 : 7))
                     level = std::max(level, enchantLevel);
         return level;
     }
@@ -1479,8 +1479,13 @@ namespace perlin {
         std::vector<BlockCrack> out;
         for (auto it = crackStates.begin(); it != crackStates.end();) {
             const double age = std::chrono::duration<double>(now - it->since).count();
-            if (age > 15.0) {
+            if (age > (it->javaBreaker ? 20.0 : 15.0)) {
                 it = crackStates.erase(it);
+                continue;
+            }
+            if (it->javaBreaker) {
+                out.push_back({it->x,it->y,it->z,it->javaStage});
+                ++it;
                 continue;
             }
             const double raw = it->progress + it->perSecond * age;

@@ -62,7 +62,11 @@ def fixture(online):
                     assert len(secret)==16 and verify==token and not reply.recv(1)
                     expected=format(int.from_bytes(hashlib.sha1(secret+pub).digest(),'big',signed=True),'x')
                     transport=EncryptedSocket(conn,secret)
-                packets=frame(3,var(16))+frame(2,text('12345678-1234-1234-1234-123456789012')+text('Perlin'),16)+frame(1,struct.pack('>I',1234),16)+frame(0,var(123456),16)
+                # A proxy may send RESET (21) rather than a palette color, and a
+                # subsequent malformed presentation packet must not end the session.
+                team=text('team')+b'\x00'+text('Team')+text('[R] ')+text(' !')+b'\x03'+text('always')+b'\x15'+var(1)+text('Player')
+                malformed=text('team')+b'\x03'+var(1)  # missing member name
+                packets=frame(3,var(16))+frame(2,text('12345678-1234-1234-1234-123456789012')+text('Perlin'),16)+frame(1,struct.pack('>I',1234),16)+frame(62,team,16)+frame(62,malformed,16)+frame(0,var(123456),16)
                 for i in range(0,len(packets),7):transport.sendall(packets[i:i+7])
                 assert read_frame(transport)==b'\0\0'+var(123456)
             out,_=proc.communicate(timeout=10)

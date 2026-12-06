@@ -150,8 +150,12 @@ namespace perlin::ui {
             std::string name;
             std::string headKey;
             std::string badgeKey{};
+            int latency=-1;
+            bool spectator=false;
         };
         bool tabOpen = false;
+        bool javaTab=false;
+        std::string tabHeader,tabFooter;
         std::vector<TabEntry> tabEntries;
         bool chatOpen = false;
         bool chatScrolled = false;
