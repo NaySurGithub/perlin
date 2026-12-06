@@ -33,7 +33,10 @@ namespace perlin {
 
         std::string BuildMultiplayerToken(const std::string& playerName, const std::string& uuid);
         const std::string& MultiplayerToken() const { return mpToken; }
-        void SetMultiplayerToken(std::string token) { mpToken = std::move(token); }
+        void SetMultiplayerToken(std::string token, std::string issuer) {
+            mpToken = std::move(token);
+            mpIssuer = std::move(issuer);
+        }
 
         std::string AssertOffer(const std::string& sdp, const std::string& identityProvider = {}) const;
 
@@ -43,6 +46,7 @@ namespace perlin {
     private:
         EC_KEY* key = nullptr;
         std::string mpToken;
+        std::string mpIssuer;
     };
 
     std::string RandomUuid();

@@ -139,6 +139,7 @@ namespace perlin {
     std::string ClientIdentity::BuildMultiplayerToken(const std::string& playerName,
                                                       const std::string& uuid) {
         mpToken.clear();
+        mpIssuer.clear();
         if (!key)
             return mpToken;
         std::string cpk = PublicKeyB64();
@@ -186,8 +187,8 @@ namespace perlin {
         std::string fps = headerB64 + ".." + B64Url(raw.data(), raw.size());
 
         const std::string assertion = json::Write(claims::Assertion{fps, mpToken});
-        const std::string outer =
-            json::Write(claims::Envelope{assertion, claims::IdentityProvider{identityProvider, "default"}});
+        const std::string& provider = identityProvider.empty() ? mpIssuer : identityProvider;
+        const std::string outer = json::Write(claims::Envelope{assertion, {provider, "default"}});
         std::string env = B64Standard(outer);
 
         size_t mpos = sdp.find("m=");

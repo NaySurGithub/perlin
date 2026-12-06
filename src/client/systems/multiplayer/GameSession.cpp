@@ -454,7 +454,7 @@ namespace perlin {
             identity = std::make_unique<ClientIdentity>(swapKey.get());
             swapKey.reset();
         }
-        identity->SetMultiplayerToken(onlineCreds.multiplayerToken);
+        identity->SetMultiplayerToken(onlineCreds.multiplayerToken, onlineCreds.issuer);
         if (!onlineCreds.gamertag.empty())
             playerName = onlineCreds.gamertag;
         return true;

@@ -253,7 +253,7 @@ static void TestIdentity() {
         "{\"chain\":[\"" +
         Jwt("{\"alg\":\"ES384\",\"x5u\":\"" + mojangA + "\"}", "{\"identityPublicKey\":\"B\"}") + "\",\"" +
         Jwt("{\"alg\":\"ES384\",\"x5u\":\"B\"}", "{\"extraData\":{\"displayName\":\"Tester\"}}") + "\"]}";
-    id.SetMultiplayerToken("oidc.token.value");
+    id.SetMultiplayerToken("oidc.token.value", {});
     const std::string online = BuildIdentityJson(id, &chainJson, err);
     CHECK(!online.empty());
     auto doc = json::Document::Parse(online);
@@ -644,6 +644,23 @@ static void TestFlow() {
         if (!err.empty())
             std::printf("  flow error: %s\n", err.c_str());
         CHECK(creds.multiplayerToken == "oidc.multiplayer.token");
+        id.SetMultiplayerToken(creds.multiplayerToken, creds.issuer);
+        constexpr const char* sdp = "v=0\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+                                    "a=fingerprint:sha-256 AB:CD\r\n";
+        constexpr std::string_view identityPrefix = "a=identity:";
+        const auto checkProvider = [&](const std::string& offer, std::string_view expected) {
+            const auto begin = offer.find(identityPrefix);
+            CHECK(begin != std::string::npos);
+            if (begin == std::string::npos)
+                return;
+            const auto payload = begin + identityPrefix.size();
+            const auto end = offer.find("\r\n", payload);
+            const auto envelope = json::Document::Parse(StdB64Decode(offer.substr(payload, end - payload)));
+            CHECK(envelope && envelope->root()["idp"]["domain"].str() == expected);
+        };
+        CHECK(creds.issuer == "x");
+        checkProvider(id.AssertOffer(sdp), "x");
+        checkProvider(id.AssertOffer(sdp, "friend-provider"), "friend-provider");
         CHECK(creds.gamertag == "MockGamer" && creds.xuid == "2535400000000001");
         auto chain = json::Document::Parse(creds.chainJson);
         CHECK(chain && chain->root()["chain"].size() == 2);
