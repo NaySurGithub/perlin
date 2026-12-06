@@ -12,6 +12,15 @@ set(PERLIN_FFMPEG_CACHE "$ENV{PERLIN_FFMPEG_CACHE}" CACHE PATH "Reusable FFmpeg 
 if(NOT PERLIN_FFMPEG_CACHE)
     set(PERLIN_FFMPEG_CACHE "${CMAKE_CURRENT_SOURCE_DIR}/.ffmpeg-cache")
 endif()
+# CMake paths are single paths, not native path lists. Normalize Windows
+# separators before they can enter generated CMake scripts or generator expressions.
+function(_perlin_ffmpeg_cmake_path variable)
+    if(CMAKE_HOST_WIN32 AND ${variable})
+        string(REPLACE "\\" "/" _normalized "${${variable}}")
+        set(${variable} "${_normalized}" PARENT_SCOPE)
+    endif()
+endfunction()
+_perlin_ffmpeg_cmake_path(PERLIN_FFMPEG_CACHE)
 file(MAKE_DIRECTORY "${PERLIN_FFMPEG_CACHE}")
 set(PERLIN_LIBAV_FOUND OFF)
 add_library(perlin_ffmpeg_sdk INTERFACE)
@@ -108,6 +117,11 @@ if(PERLIN_LIBAV AND PERLIN_FETCH_FFMPEG AND (NOT FFMPEG_ROOT OR (_ff_multi_debug
         _perlin_prepare_ffmpeg(FFMPEG_ROOT_DEBUG --runtime "${_runtime}d")
     endif()
 endif()
+# Python's --print-prefix uses native Windows separators. Normalize both
+# automatically discovered and user-provided SDK paths before deriving the
+# license directory: install(DIRECTORY) embeds the path in cmake_install.cmake.
+_perlin_ffmpeg_cmake_path(FFMPEG_ROOT)
+_perlin_ffmpeg_cmake_path(FFMPEG_ROOT_DEBUG)
 function(_perlin_ffmpeg_libraries root output)
     set(_libraries "")
     if(root AND EXISTS "${root}/include/libavcodec/avcodec.h")

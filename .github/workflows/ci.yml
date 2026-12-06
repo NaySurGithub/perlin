@@ -34,7 +34,9 @@ jobs:
         with:
           path: .ffmpeg-cache
           key: ffmpeg-linux-x64-tests-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ffmpeg-linux-x64-tests-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+          restore-keys: |
+            ffmpeg-linux-x64-tests-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+            ffmpeg-linux-x64-tests-
       - name: Reset FFmpeg rebuild marker
         shell: bash
         run: |

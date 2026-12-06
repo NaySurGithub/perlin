@@ -69,7 +69,9 @@ jobs:
         with:
           path: .ffmpeg-cache
           key: ffmpeg-${{ matrix.name }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ffmpeg-${{ matrix.name }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+          restore-keys: |
+            ffmpeg-${{ matrix.name }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+            ffmpeg-${{ matrix.name }}-
       - name: Reset FFmpeg rebuild marker
         shell: bash
         run: |
@@ -506,7 +508,9 @@ jobs:
         with:
           path: .ffmpeg-cache
           key: ffmpeg-windows-arm64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ffmpeg-windows-arm64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+          restore-keys: |
+            ffmpeg-windows-arm64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+            ffmpeg-windows-arm64-
       - name: Reset FFmpeg rebuild marker
         shell: bash
         run: |
@@ -672,7 +676,9 @@ jobs:
         with:
           path: .ffmpeg-cache
           key: ffmpeg-freebsd-14.3-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ffmpeg-freebsd-14.3-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+          restore-keys: |
+            ffmpeg-freebsd-14.3-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+            ffmpeg-freebsd-14.3-x64-
       - name: Reset FFmpeg rebuild marker
         shell: bash
         run: |
@@ -754,7 +760,9 @@ jobs:
         with:
           path: .ffmpeg-cache
           key: ffmpeg-openbsd-7.9-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ffmpeg-openbsd-7.9-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+          restore-keys: |
+            ffmpeg-openbsd-7.9-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+            ffmpeg-openbsd-7.9-x64-
       - name: Reset FFmpeg rebuild marker
         shell: bash
         run: |
@@ -834,7 +842,9 @@ jobs:
         with:
           path: .ffmpeg-cache
           key: ffmpeg-netbsd-10.2-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ffmpeg-netbsd-10.2-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+          restore-keys: |
+            ffmpeg-netbsd-10.2-x64-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+            ffmpeg-netbsd-10.2-x64-
       - name: Reset FFmpeg rebuild marker
         shell: bash
         run: |
@@ -997,7 +1007,9 @@ jobs:
         with:
           path: .ffmpeg-cache
           key: ffmpeg-web-${{ env.EMSDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ffmpeg-web-${{ env.EMSDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+          restore-keys: |
+            ffmpeg-web-${{ env.EMSDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+            ffmpeg-web-${{ env.EMSDK_VERSION }}-
       - name: Reset FFmpeg rebuild marker
         shell: bash
         run: |
@@ -1125,7 +1137,9 @@ jobs:
         with:
           path: .ffmpeg-cache
           key: ffmpeg-android-${{ matrix.arch }}-${{ env.NDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ffmpeg-android-${{ matrix.arch }}-${{ env.NDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+          restore-keys: |
+            ffmpeg-android-${{ matrix.arch }}-${{ env.NDK_VERSION }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+            ffmpeg-android-${{ matrix.arch }}-${{ env.NDK_VERSION }}-
       - name: Reset FFmpeg rebuild marker
         shell: bash
         run: |
@@ -1313,7 +1327,9 @@ jobs:
         with:
           path: .ffmpeg-cache
           key: ffmpeg-ios-arm64-xcode16.4-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ffmpeg-ios-arm64-xcode16.4-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+          restore-keys: |
+            ffmpeg-ios-arm64-xcode16.4-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'tools/ci/install_ffmpeg_windows.ps1', 'packaging/xbox/triplets/**') }}-
+            ffmpeg-ios-arm64-xcode16.4-
       - name: Reset FFmpeg rebuild marker
         shell: bash
         run: |
@@ -1449,7 +1465,9 @@ jobs:
         with:
           path: .ffmpeg-cache
           key: ffmpeg-uwp-x64-${{ steps.uwp-toolchain.outputs.sdk }}-${{ steps.uwp-toolchain.outputs.vc }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'packaging/xbox/Build-Uwp.ps1') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: ffmpeg-uwp-x64-${{ steps.uwp-toolchain.outputs.sdk }}-${{ steps.uwp-toolchain.outputs.vc }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'packaging/xbox/Build-Uwp.ps1') }}-
+          restore-keys: |
+            ffmpeg-uwp-x64-${{ steps.uwp-toolchain.outputs.sdk }}-${{ steps.uwp-toolchain.outputs.vc }}-${{ hashFiles('tools/ci/build_ffmpeg.py', 'cmake/PerlinFFmpeg.cmake', 'packaging/xbox/Build-Uwp.ps1') }}-
+            ffmpeg-uwp-x64-${{ steps.uwp-toolchain.outputs.sdk }}-${{ steps.uwp-toolchain.outputs.vc }}-
       - name: Reset FFmpeg rebuild marker
         shell: bash
         run: |

@@ -4,6 +4,7 @@ import argparse
 import importlib.util
 import io
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -254,6 +255,14 @@ class RecipeTests(unittest.TestCase):
             self.assertIn('Reset FFmpeg rebuild marker', workflow)
             self.assertIn('find .ffmpeg-cache -type f -name .rebuilt', workflow)
             self.assertNotIn("steps.ffmpeg-cache.outputs.cache-hit != 'true'", workflow)
+            # CMake packaging changes must not force a fresh FFmpeg build.
+            # The SDK builder validates its own compiler/SDK/recipe fingerprint.
+            keys = re.findall(r'^ +restore-keys: \|\n +(?P<exact>ffmpeg-.*)\n +(?P<fallback>ffmpeg-.*)$', workflow, re.M)
+            expected = sum('key: ffmpeg-' in line and 'github.run_id' in line
+                           for line in workflow.splitlines())
+            self.assertEqual(len(keys), expected)
+            for exact, fallback in keys:
+                self.assertEqual(fallback, exact.split('${{ hashFiles(', 1)[0])
 
     @patch.object(ff, 'run')
     def test_uwp_preflight_links_appcontainer_dll(self, run):
@@ -269,6 +278,68 @@ class RecipeTests(unittest.TestCase):
             self.assertIn('/APPCONTAINER', cmd)
             self.assertIn('WindowsApp.lib', cmd)
             self.assertIn(prefix / 'lib/libswscale.a', cmd)
+
+
+class InstallTests(unittest.TestCase):
+    def test_native_windows_paths_generate_valid_install_script(self):
+        cmake = shutil.which('cmake')
+        if not cmake:
+            self.skipTest('requires CMake')
+        # Exercise the actual module and generated install script, not just a
+        # string assertion. Use native-style separators even on Linux CI.
+        with tempfile.TemporaryDirectory(prefix='perlin ffmpeg install ') as d:
+            base = Path(d).resolve()
+            sdk = base / 'a perlin' / '.ffmpeg-cache' / '7.1.6-windows-x64-fixture'
+            (sdk / 'include/libavcodec').mkdir(parents=True)
+            (sdk / 'include/libavcodec/avcodec.h').write_text('/* fixture */')
+            (sdk / 'lib').mkdir()
+            for name in ff.LIBS:
+                (sdk / 'lib' / f'{name}.lib').write_bytes(b'fixture')
+            native = sdk.as_posix().replace('/', chr(92))
+            native_cache = sdk.parent.as_posix().replace('/', chr(92))
+            for discovered, license_dir in ((True, 'licenses'), (False, 'share/ffmpeg')):
+                with self.subTest(discovered=discovered, license_dir=license_dir):
+                    licenses = sdk / license_dir
+                    licenses.mkdir(parents=True)
+                    license_text = 'FFmpeg license fixture\n'
+                    (licenses / 'COPYING.LGPLv2.1').write_text(license_text)
+                    src = base / ('auto' if discovered else 'manual')
+                    src.mkdir()
+                    (src / 'dummy.c').write_text('void dummy(void) {}\n')
+                    (src / 'tools/ci').mkdir(parents=True)
+                    (src / 'tools/ci/build_ffmpeg.py').write_text(
+                        'import sys\nif "--print-prefix" in sys.argv: print(' + repr(native) + ')\n')
+                    (src / 'CMakeLists.txt').write_text(f'''cmake_minimum_required(VERSION 3.28)
+project(FFmpegInstallFixture LANGUAGES C)
+find_package(Threads REQUIRED)
+add_library(Perlin STATIC EXCLUDE_FROM_ALL dummy.c)
+set(CMAKE_CONFIGURATION_TYPES Release)
+set(CMAKE_HOST_WIN32 TRUE)
+set(Python3_EXECUTABLE [=[{Path(sys.executable).as_posix()}]=])
+set(PERLIN_FFMPEG_CACHE [=[{native_cache}]=])
+set(PERLIN_REQUIRE_FFMPEG ON)
+set(FFMPEG_ROOT_DEBUG [=[{native}]=])
+{'' if discovered else f'set(FFMPEG_ROOT [=[{native}]=])'}
+include([=[{(ROOT / 'cmake/PerlinFFmpeg.cmake').as_posix()}]=])
+if(NOT PERLIN_LIBAV_FOUND OR NOT FFMPEG_ROOT STREQUAL [=[{sdk.as_posix()}]=])
+    message(FATAL_ERROR "SDK path not normalized: ${{FFMPEG_ROOT}}")
+endif()
+if(NOT FFMPEG_ROOT_DEBUG STREQUAL [=[{sdk.as_posix()}]=])
+    message(FATAL_ERROR "Debug SDK path not normalized: ${{FFMPEG_ROOT_DEBUG}}")
+endif()
+if(NOT PERLIN_FFMPEG_CACHE STREQUAL [=[{sdk.parent.as_posix()}]=])
+    message(FATAL_ERROR "SDK cache path not normalized: ${{PERLIN_FFMPEG_CACHE}}")
+endif()
+''')
+                    build = src / 'build'
+                    dist = src / 'dist with spaces'
+                    for cmd in ([cmake, '-S', str(src), '-B', str(build)],
+                                [cmake, '--install', str(build), '--config', 'Release', '--prefix', str(dist)]):
+                        result = subprocess.run(cmd, capture_output=True, text=True)
+                        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertEqual((dist / 'ffmpeg-licenses/COPYING.LGPLv2.1').read_text(), license_text)
+                    self.assertIn((licenses.as_posix() + '/'), (build / 'cmake_install.cmake').read_text())
+                    shutil.rmtree(licenses)
 
 
 class CacheTests(unittest.TestCase):
