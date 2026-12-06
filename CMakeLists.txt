@@ -582,6 +582,24 @@ if(EMSCRIPTEN)
         "-sEXPORTED_RUNTIME_METHODS=FS,callMain,ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8"
         "--js-library=${PERLIN_WEB_DIR}/library_nethernet.js"
         "--shell-file=${PERLIN_WEB_DIR}/shell.html")
+    # Runtime compiler for Java shader packs. Separate pure WASM module so the
+    # normal renderer and every native build remain independent of Rust.
+    option(PERLIN_WEB_JAVA_SHADERS "Build the browser Java-to-WGSL compiler" ${CONDUIT_WEBGPU})
+    if(PERLIN_WEB_JAVA_SHADERS AND CONDUIT_WEBGPU)
+        find_program(PERLIN_CARGO cargo REQUIRED)
+        set(_translator_src "${CMAKE_CURRENT_SOURCE_DIR}/tools/web/shader-translator")
+        set(_translator_target "${CMAKE_CURRENT_BINARY_DIR}/shader-translator-target")
+        set(_translator_wasm "${CMAKE_CURRENT_BINARY_DIR}/perlin-shader-translator.wasm")
+        file(GLOB_RECURSE _translator_sources CONFIGURE_DEPENDS "${_translator_src}/src/*.rs" "${_translator_src}/Cargo.toml" "${_translator_src}/Cargo.lock")
+        add_custom_command(OUTPUT "${_translator_wasm}"
+            COMMAND "${PERLIN_CARGO}" build --release --target wasm32-unknown-unknown --manifest-path "${_translator_src}/Cargo.toml" --target-dir "${_translator_target}"
+            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_translator_target}/wasm32-unknown-unknown/release/perlin_shader_translator.wasm" "${_translator_wasm}"
+            DEPENDS ${_translator_sources}
+            COMMENT "Building the standalone WebGPU Java shader translator (Naga)"
+            VERBATIM)
+        add_custom_target(perlin_web_shader_translator ALL DEPENDS "${_translator_wasm}")
+        add_dependencies(Perlin perlin_web_shader_translator)
+    endif()
     option(PERLIN_WEB_PROFILING "Keep function names and enable runtime checks in the web build" OFF)
     if(PERLIN_WEB_PROFILING)
         target_link_options(Perlin PRIVATE --profiling-funcs -sASSERTIONS=1 -sSTACK_OVERFLOW_CHECK=2)

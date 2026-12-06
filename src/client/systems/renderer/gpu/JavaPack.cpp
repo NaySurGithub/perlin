@@ -7,6 +7,7 @@
 #include "util/Log.hpp"
 
 #include "client/systems/javashaders/GlslangBridge.hpp"
+#include "client/systems/javashaders/WebGpuTranslator.hpp"
 #include "client/systems/javashaders/PackSource.hpp"
 #include "client/systems/javashaders/PackTextureUtil.hpp"
 #include "client/systems/javashaders/ShaderUsage.hpp"
@@ -433,7 +434,7 @@ namespace perlin::gpu {
 
     void JavaPack::ReleaseAll() {
         conduit::device& dev = gpu.Dev();
-        dev.wait_idle();
+        if (gpu.Api() != conduit::api::webgpu) dev.wait_idle();
         DestroyTargets();
         if (timing.queries)
             dev.destroy(timing.queries);
@@ -502,6 +503,11 @@ namespace perlin::gpu {
 
     conduit::texture_handle JavaPack::MakeTexture(uint32_t w, uint32_t h, conduit::format format,
                                              conduit::texture_usage usage, const char* texName) {
+        if (gpu.Api() == conduit::api::webgpu &&
+            (w > gpu.Caps().limits.max_texture2d || h > gpu.Caps().limits.max_texture2d)) {
+            lastError = "shader pack texture exceeds WebGPU dimension limit";
+            return {};
+        }
         conduit::texture_desc td;
         td.format = format;
         td.width = std::max(1u, w);
@@ -592,8 +598,10 @@ namespace perlin::gpu {
         conduit::pipeline_layout_desc pl;
         pl.sets[0] = gpu.UniformLayout();
         pl.sets[1] = textureLayout;
-        pl.sets[2] = imageLayout;
-        pl.sets[3] = bufferLayout;
+        if (gpu.Api() != conduit::api::webgpu) {
+            pl.sets[2] = imageLayout;
+            pl.sets[3] = bufferLayout;
+        }
         pl.name = "java pack";
         pipelineLayout = dev.create_pipeline_layout(pl);
 
@@ -913,11 +921,20 @@ namespace perlin::gpu {
         height = h;
         const auto renderable = [&](jshader::BufferFormat& f, bool& linear) {
             const conduit::format_use use = gpu.Caps().format_support(ToFormat(f));
-            if (gpu.Api() != conduit::api::gles && use == conduit::format_use::none)
+            if (gpu.Api() != conduit::api::gles && gpu.Api() != conduit::api::webgpu && use == conduit::format_use::none)
                 return true;
+            // WebGPU's fixed Java sampler layout declares filterable floats.
+            if (gpu.Api() == conduit::api::webgpu && !conduit::has(use, conduit::format_use::sampled_linear)) {
+                if (conduit::has(gpu.Caps().format_support(conduit::format::rgba16_float), conduit::format_use::sampled_linear)) {
+                    Log("jshader", "WebGPU buffer format {} is not filterable; using RGBA16F", static_cast<int>(f));
+                    f = jshader::BufferFormat::RGBA16F;
+                    return true;
+                }
+                return false;
+            }
             const auto choice = ChoosePackTarget(use,
                 gpu.Caps().format_support(conduit::format::rgba16_float), linear,
-                gpu.Api() == conduit::api::gles);
+                gpu.Api() == conduit::api::gles || gpu.Api() == conduit::api::webgpu);
             if (!choice.valid) {
                 Log("jshader", "buffer format {} and RGBA16F cannot be used as sampled blendable render targets on this GPU",
                     static_cast<int>(f));
@@ -988,7 +1005,7 @@ namespace perlin::gpu {
                 if (shadowColorUsed[i])
                     shadowColor[i] = MakeTexture(res, res, ToFormat(config.shadowColorFormat[i]),
                                                  kColor | conduit::texture_usage::copy_dst, "pack shadow color");
-            if (!shadowDepth)
+            if (!shadowDepth || (gpu.Api() == conduit::api::webgpu && !shadowDepthNoTranslucents))
                 return false;
         }
         for (Image& img : images)
@@ -999,7 +1016,7 @@ namespace perlin::gpu {
                 img.h = b.h;
                 img.d = 1;
             }
-        return CreateStorage();
+        return gpu.Api() == conduit::api::webgpu || CreateStorage();
     }
 
     void JavaPack::DestroyTargets() {
@@ -1076,7 +1093,8 @@ namespace perlin::gpu {
 
         bool SupportedBackend(conduit::api api) {
             return api == conduit::api::vulkan || api == conduit::api::d3d12 || api == conduit::api::d3d11 ||
-                   api == conduit::api::metal || api == conduit::api::gles;
+                   api == conduit::api::metal || api == conduit::api::gles ||
+                   (api == conduit::api::webgpu && jshader::WebGpuTranslatorAvailable());
         }
 
         int WorkerCount() {
@@ -1232,7 +1250,7 @@ namespace perlin::gpu {
         alphaCache.clear();
         const conduit::api api = gpu.Api();
         if (!SupportedBackend(api))
-            return Fail(error, std::string("Java shader packs need the Vulkan, Direct3D 12, Direct3D 11, Metal or OpenGL ES "
+            return Fail(error, std::string("Java shader packs need the Vulkan, Direct3D 12, Direct3D 11, Metal, OpenGL ES or browser WebGPU (with shader translator) "
                                            "renderer (this one is ") +
                                    conduit::api_name(api) + ")");
         const LoadTimer timer;
@@ -1251,11 +1269,32 @@ namespace perlin::gpu {
         for (const std::string& problem : custom.Load(config.customUniformProps))
             Log("jshader", "custom uniform: {}", problem.c_str());
         table.SetCustom(&custom);
-        pool.Start(WorkerCount());
+        if (api == conduit::api::webgpu) {
+            // Keep the translator off the presentation thread, limit its memory
+            // footprint and reject unsupported stages before switching renderers.
+            if (!config.images.empty() || !config.bufferObjects.empty())
+                return Fail(error, "WebGPU Java shaders do not support custom images or SSBOs yet");
+            for (const auto& tex : config.textures)
+                if (tex.sampler.starts_with("depthtex") || tex.sampler.starts_with("shadowtex") ||
+                    tex.sampler == "gdepthtex" || tex.sampler == "shadow" || tex.sampler == "watershadow")
+                    return Fail(error, "WebGPU Java shaders cannot override depth samplers with custom textures yet");
+            for (const std::string& program : UsageProgramNames()) {
+                if (!instance->ProgramExists(program) || !instance->ProgramEnabled(program)) continue;
+                const auto src = instance->Program(program);
+                if (src && (!src->compute.empty() || !src->geometry.text.empty()))
+                    return Fail(error, program + ": WebGPU Java shaders do not support compute/geometry stages yet");
+            }
+            for (const std::string& program : instance->PassChain("setup"))
+                if (instance->ProgramEnabled(program))
+                    return Fail(error, "WebGPU Java shader setup stages are not supported yet");
+        }
+        pool.Start(api == conduit::api::webgpu ? std::min(2, WorkerCount()) : WorkerCount());
         if (!CreateLayouts())
             return Fail(error, "could not create the shader pack's bind layouts");
         timer.Lap("layouts");
         ScanUsage();
+        if (api == conduit::api::webgpu && !images.empty())
+            return Fail(error, "WebGPU Java shaders do not support storage images yet");
         timer.Lap("scanned");
         CreateStatic();
         timer.Lap("static");
@@ -1368,7 +1407,7 @@ namespace perlin::gpu {
         if (!rgba || tilePx <= 0 || tiles <= 0)
             return;
         if (atlas) {
-            gpu.Dev().wait_idle();
+            if (gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
             owned.erase(std::remove(owned.begin(), owned.end(), atlas), owned.end());
             gpu.DestroyTexture(atlas);
             atlas = {};
@@ -1693,6 +1732,7 @@ namespace perlin::gpu {
         const jshader::RhiProgram& rp = c.program;
         const conduit::shader_format format = rp.kind == jshader::RhiShaderKind::SpirV  ? conduit::shader_format::spirv
                                          : rp.kind == jshader::RhiShaderKind::Dxbc ? conduit::shader_format::dxbc
+                                         : rp.kind == jshader::RhiShaderKind::Wgsl ? conduit::shader_format::wgsl
                                          : rp.kind == jshader::RhiShaderKind::Msl  ? conduit::shader_format::msl
                                                                                    : conduit::shader_format::hlsl;
         conduit::shader_desc sd;
@@ -1851,9 +1891,10 @@ namespace perlin::gpu {
             const conduit::api api = gpu.Api();
             const jshader::RhiShaderKind kind = (api == conduit::api::vulkan || api == conduit::api::gles) ? jshader::RhiShaderKind::SpirV
                                                 : api == conduit::api::d3d12 ? jshader::RhiShaderKind::Dxbc
+                                                : api == conduit::api::webgpu ? jshader::RhiShaderKind::Wgsl
                                                 : api == conduit::api::metal ? jshader::RhiShaderKind::Msl
                                                                          : jshader::RhiShaderKind::Hlsl;
-            const jshader::RhiShaderKind kindUsed = std::getenv("JSHADER_FORCE_HLSL") || std::getenv("JSHADER_VIA_HLSL")
+            const jshader::RhiShaderKind kindUsed = api != conduit::api::webgpu && (std::getenv("JSHADER_FORCE_HLSL") || std::getenv("JSHADER_VIA_HLSL"))
                                                         ? jshader::RhiShaderKind::Hlsl
                                                         : kind;
             const jshader::DxbcCompiler dxbc = jshader::SystemDxbcCompiler();
@@ -1991,6 +2032,7 @@ namespace perlin::gpu {
         if (const size_t sp = alpha.find(' '); sp != std::string::npos)
             p->alphaRef = static_cast<float>(std::atof(alpha.c_str() + sp + 1));
         if (!p->valid) {
+            if (gpu.Api() == conduit::api::webgpu) lastError = progName + ": could not create WGSL shader modules";
             Log("jshader", "program {} could not be created on this device", progName.c_str());
             return nullptr;
         }
@@ -2078,6 +2120,17 @@ namespace perlin::gpu {
                     current = w.name;
             }
         }
+        if (gpu.Api() == conduit::api::webgpu) {
+            const auto vs = MakeSource(kFullscreenVertex);
+            for (const auto& [name, text] : {std::pair{"builtin_reverse_depth", kReverseDepthFragment},
+                                             std::pair{"builtin_copy_color", kCopyColorFragment}}) {
+                ++total;
+                const auto fs = MakeSource(text);
+                GetProgram(name, true, &vs, &fs);
+                if (programs.contains(KeyFor(name, true))) ++done;
+                else { ++remaining; if (current.empty()) current = name; }
+            }
+        }
         {
             std::lock_guard lock(progressMutex);
             warmProgress.done = done;
@@ -2096,7 +2149,8 @@ namespace perlin::gpu {
         const std::string alpha = AlphaFor("gbuffers_terrain_solid", -1.0f);
         const auto it =
             programs.find(KeyFor("gbuffers_terrain_solid", false) + (alpha.empty() ? "" : "@" + alpha));
-        return it != programs.end() && it->second->valid;
+        return it != programs.end() && it->second->valid &&
+               (gpu.Api() != conduit::api::webgpu || lastError.empty());
     }
 
     conduit::pipeline_handle JavaPack::PipelineFor(Program& p, const PipeState& st) {
@@ -2158,6 +2212,19 @@ namespace perlin::gpu {
         gd.depth_stencil.depth_test = st.depthTest;
         gd.depth_stencil.depth_write = st.depthWrite;
         gd.depth_stencil.depth_compare = st.depthOp;
+        if (gpu.Api() == conduit::api::webgpu) {
+            uint32_t bytes = 0;
+            if (st.colorCount <= conduit::max_color_targets)
+                for (uint32_t i = 0; i < st.colorCount; ++i)
+                    bytes += std::max(8u, static_cast<uint32_t>(conduit::get_format_info(st.colors[i]).bytes_per_block));
+            if (st.colorCount > gpu.Caps().limits.max_color_targets ||
+                st.colorCount > conduit::max_color_targets ||
+                bytes > gpu.Caps().limits.max_color_attachment_bytes_per_sample) {
+                lastError = "shader pack exceeds WebGPU color attachment budget";
+                pipelines.emplace(k, conduit::pipeline_handle{});
+                return {};
+            }
+        }
         for (uint32_t i = 0; i < st.colorCount; i++) {
             gd.color_formats[i] = st.colors[i];
             conduit::blend_target& bt = gd.blend.targets[i];
@@ -2193,6 +2260,7 @@ namespace perlin::gpu {
         gd.depth_format = st.depth;
         gd.name = "java pack";
         const conduit::pipeline_handle h = gpu.Dev().create_graphics_pipeline(gd);
+        if (!h && gpu.Api() == conduit::api::webgpu) lastError = "WebGPU shader pack pipeline could not be created";
         pipelines.emplace(k, h);
         recentPipelines.put(k, h);
         return h;
@@ -2362,7 +2430,7 @@ namespace perlin::gpu {
             case Kind::ShadowDepth: {
                 const conduit::texture_handle depthTex =
                     s.index == 1 && shadowDepthNoTranslucents ? shadowDepthNoTranslucents : shadowDepth;
-                t = depthTex ? depthTex : white;
+                t = depthTex ? depthTex : (gpu.Api() == conduit::api::webgpu ? depth[0] : white);
                 break;
             }
             case Kind::ShadowColor:
@@ -2589,6 +2657,7 @@ namespace perlin::gpu {
     }
 
     void JavaPack::BindStorage(conduit::command_list& list, const Program& p) {
+        if (gpu.Api() == conduit::api::webgpu) return;
         const conduit::bind_group_handle g = ImageGroup(p.imageMask);
         if (g)
             list.set_bind_group(2, g);
@@ -2607,6 +2676,7 @@ namespace perlin::gpu {
     }
 
     JavaPack::Program* JavaPack::GetCompute(const std::string& progName, size_t index) {
+        if (gpu.Api() == conduit::api::webgpu) return nullptr;
         static const char* const skip = std::getenv("JSHADER_SKIP");
         if (skip && (" " + std::string(skip) + " ").contains(" " + progName + ":" + std::to_string(index) + " "))
             return nullptr;
@@ -2636,6 +2706,7 @@ namespace perlin::gpu {
             const conduit::api api = gpu.Api();
             const jshader::RhiShaderKind kind = (api == conduit::api::vulkan || api == conduit::api::gles) ? jshader::RhiShaderKind::SpirV
                                                 : api == conduit::api::d3d12 ? jshader::RhiShaderKind::Dxbc
+                                                : api == conduit::api::webgpu ? jshader::RhiShaderKind::Wgsl
                                                 : api == conduit::api::metal ? jshader::RhiShaderKind::Msl
                                                                          : jshader::RhiShaderKind::Hlsl;
             const jshader::DxbcCompiler dxbc = jshader::SystemDxbcCompiler();
@@ -2682,7 +2753,8 @@ namespace perlin::gpu {
         p->dispatch = c.computeTransform;
         const jshader::RhiCompute& rc = c.computeProgram;
         conduit::shader_desc sd;
-        sd.format = rc.kind == jshader::RhiShaderKind::SpirV  ? conduit::shader_format::spirv
+        sd.format = rc.kind == jshader::RhiShaderKind::Wgsl ? conduit::shader_format::wgsl
+                    : rc.kind == jshader::RhiShaderKind::SpirV  ? conduit::shader_format::spirv
                     : rc.kind == jshader::RhiShaderKind::Dxbc ? conduit::shader_format::dxbc
                     : rc.kind == jshader::RhiShaderKind::Msl  ? conduit::shader_format::msl
                                                               : conduit::shader_format::hlsl;
@@ -3066,7 +3138,11 @@ namespace perlin::gpu {
             const uint32_t w = targets.front().w, h = targets.front().h;
             tex.clear();
             clears.clear();
-            for (auto it = targets.begin(); it != targets.end() && tex.size() < conduit::max_color_targets;) {
+            const uint32_t batchLimit = gpu.Api() == conduit::api::webgpu
+                ? std::max(1u, std::min(gpu.Caps().limits.max_color_targets,
+                    gpu.Caps().limits.max_color_attachment_bytes_per_sample / 16u))
+                : conduit::max_color_targets;
+            for (auto it = targets.begin(); it != targets.end() && tex.size() < batchLimit;) {
                 if (it->w == w && it->h == h) {
                     tex.push_back(it->tex);
                     clears.push_back(it->color);

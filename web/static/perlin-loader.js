@@ -442,6 +442,7 @@
         if (Module.perlinWebGpuUsed) webGpuFailure('WebGPU device lost: ' + lost.message);
       });
       device.addEventListener('uncapturederror', function (event) {
+        if (Module.perlinJavaPackActive) Module.perlinJavaPackValidationFailed = true;
         console.warn('[webgpu] ' + event.error.message);
       });
       console.info('[web] Hardware WebGPU validated: ' + Module.perlinWebGpuInfo.name);
@@ -541,6 +542,24 @@
     }
   }
 
+  async function loadJavaShaderCompiler() {
+    // Optional: a missing compiler must never prevent vanilla WebGPU startup.
+    var controller = new AbortController();
+    var timeout = setTimeout(function () { controller.abort(); }, 15000);
+    try {
+      var response = await fetch(new URL('perlin-shader-translator.wasm', location.href),
+        {signal: controller.signal, credentials: 'same-origin'});
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      var data = new Uint8Array(await response.arrayBuffer());
+      if (data.length > 32 * 1024 * 1024 || !WebAssembly.validate(data))
+        throw new Error('invalid shader compiler binary');
+      Module.FS.writeFile('/perlin-shader-translator.wasm', data);
+      console.info('[web] Java shader pack WGSL compiler available');
+    } catch (e) {
+      console.warn('[web] Java shader packs unavailable on WebGPU: ' + e.message);
+    } finally { clearTimeout(timeout); }
+  }
+
   async function start() {
     if (starting || !runtimeReady) return;
     starting = true;
@@ -558,7 +577,7 @@
       persistence.then(function () {});
       setStatus('Starting...');
       setProgress(-1);
-      await acquireWebGpu();
+      if (await acquireWebGpu()) await loadJavaShaderCompiler();
       await new Promise(function (resolve) { setTimeout(resolve, 30); });
       firstFrame = new Promise(function (resolve) { Module['onFirstFrame'] = resolve; });
       firstFrame.then(function () {

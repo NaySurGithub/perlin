@@ -8,7 +8,7 @@
 
 namespace perlin::jshader {
 
-    enum class RhiShaderKind { SpirV, Hlsl, Dxbc, Msl };
+    enum class RhiShaderKind { SpirV, Hlsl, Dxbc, Msl, Wgsl };
 
     using DxbcCompiler = std::function<bool(const std::string& hlsl, Stage stage, std::vector<uint8_t>& dxbc,
                                             std::string& error)>;

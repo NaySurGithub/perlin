@@ -8,6 +8,7 @@
 #include "client/systems/javashaders/RhiBackend.hpp"
 
 #include "client/systems/javashaders/GlslangBridge.hpp"
+#include "client/systems/javashaders/WebGpuTranslator.hpp"
 #include "util/FileIo.hpp"
 
 #include <spirv_hlsl.hpp>
@@ -206,6 +207,16 @@ namespace perlin::jshader {
                 *outputs[i] = Bytes(spirv);
                 continue;
             }
+            if (kind == RhiShaderKind::Wgsl) {
+                std::string text, error;
+                if (!SpirvToWgsl(spirv, text, error)) {
+                    result.error = std::string(fragment ? "fragment" : "vertex") + " WGSL: " + error;
+                    return result;
+                }
+                *sources[i] = text;
+                outputs[i]->assign(text.begin(), text.end());
+                continue;
+            }
             if (kind == RhiShaderKind::Msl) {
                 std::string msl, err;
                 if (!CrossMsl(spirv, stages[i]->stage, msl, err)) {
@@ -301,6 +312,10 @@ namespace perlin::jshader {
         if (kind == RhiShaderKind::SpirV) {
             result.code = Bytes(spirv);
             result.ok = true;
+            return result;
+        }
+        if (kind == RhiShaderKind::Wgsl) {
+            result.error = "Java shader pack compute programs are not supported by WebGPU yet";
             return result;
         }
         std::string text, err;

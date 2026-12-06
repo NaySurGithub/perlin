@@ -44,6 +44,12 @@ EM_JS(void, perlin_web_gpu_ready, (int ready), {
 EM_JS(int, perlin_web_gpu_slot_ready, (int depth), {
     return Module['perlinWebGpuFrameReady'] ? Module['perlinWebGpuFrameReady'](depth) : -1;
 });
+EM_JS(int, perlin_web_java_pack_status, (int active), {
+    var failed = !!Module.perlinJavaPackValidationFailed && !!Module.perlinJavaPackActive;
+    Module.perlinJavaPackValidationFailed = false;
+    Module.perlinJavaPackActive = !!active;
+    return failed && active ? 1 : 0;
+});
 EM_JS(void, perlin_web_saved_screenshot, (const char* path), {
     try {
         var name = UTF8ToString(path);
@@ -1460,11 +1466,23 @@ namespace perlin {
             SavePipelineCache();
         if (shaderReloadPending)
             ReloadShaders();
+#ifdef __EMSCRIPTEN__
+        if (perlin_web_java_pack_status(gpu.Api() == conduit::api::webgpu && jpack && jpackError.empty())) {
+            jpackError = "browser WebGPU rejected a shader pack GPU operation (see browser console)";
+            jpackReady = false;
+            Log("javapack", "{}; using normal renderer", jpackError);
+        }
+#endif
+        if (jpack && jpackReady && gpu.Api() == conduit::api::webgpu && !jpack->Error().empty()) {
+            jpackError = jpack->Error();
+            jpackReady = false;
+            Log("javapack", "WebGPU pack disabled: {} (using normal renderer)", jpackError);
+        }
         if (jpack && !jpackReady && jpackError.empty()) {
             static uint32_t waitFrames = 0;
             const int left = jpack->WarmUp();
             if (left == 0 && !jpack->TerrainUsable()) {
-                jpackError =
+                jpackError = !jpack->Error().empty() ? jpack->Error() :
                     "the shader pack's terrain program failed to compile (see [jshader] lines above)";
                 Log("javapack", "{}", jpackError);
             } else if (left == 0) {
