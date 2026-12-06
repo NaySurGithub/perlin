@@ -38,7 +38,7 @@ namespace perlin::servers {
     ServerBrowser::ServerBrowser(Deps d)
         : options(d.options), uiAssets(d.uiAssets), workers(d.workers), tasks(d.tasks), activeIsMicrosoft(std::move(d.activeIsMicrosoft)),
           activeAuthPath(std::move(d.activeAuthPath)), setStatusHint(std::move(d.setStatusHint)),
-          hideTitle(std::move(d.hideTitle)), connect(std::move(d.connect)) {}
+          hideTitle(std::move(d.hideTitle)), connect(std::move(d.connect)), accountEditionError(std::move(d.accountEditionError)) {}
 
     namespace {
         std::filesystem::path FeaturedDir() { return std::filesystem::path(paths::DataDir()) / "featured"; }
@@ -231,6 +231,11 @@ namespace perlin::servers {
     void ServerBrowser::JoinServer(const std::string& address) {
         if (address.empty() || !java::TargetVisible(address))
             return;
+        if (accountEditionError) {
+            auto error = accountEditionError(java::IsTarget(address));
+            if (!error.empty()) { SetJoinMessage(error); return; }
+        }
+        SetJoinMessage({});
         ReleaseFriendLease();
         options.server = address;
         options.Save();
@@ -580,6 +585,7 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::AddRealm(const std::string& code) {
+        if (accountEditionError) { auto error = accountEditionError(false); if (!error.empty()) { SetJoinMessage(error); return; } }
         if (!activeIsMicrosoft()) {
             SetJoinMessage("Sign in with a Microsoft account to add a Realm");
             return;
@@ -604,6 +610,7 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinRealm(long long id) {
+        if (accountEditionError) { auto error = accountEditionError(false); if (!error.empty()) { SetJoinMessage(error); return; } }
         if (!activeIsMicrosoft()) {
             SetJoinMessage("Sign in with a Microsoft account to join a Realm");
             return;
@@ -640,6 +647,7 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinFriend(const ui::ServerEntry& entry) {
+        if (accountEditionError) { auto error = accountEditionError(false); if (!error.empty()) { SetJoinMessage(error); return; } }
         if (!entry.hosting) {
             SetJoinMessage(entry.name +
                            (entry.offline ? " is offline" : " isn't hosting a world you can join"));
@@ -674,6 +682,7 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinLanGame(const ui::ServerEntry& entry) {
+        if (accountEditionError) { auto error = accountEditionError(false); if (!error.empty()) { SetJoinMessage(error); return; } }
         if (!activeIsMicrosoft()) {
             SetJoinMessage("Sign in with a Microsoft account to join a LAN game");
             return;

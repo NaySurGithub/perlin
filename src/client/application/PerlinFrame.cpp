@@ -704,7 +704,10 @@ namespace perlin {
             wanted = PerspectiveMode::ThirdPersonBack;
         else if (kind == Kind::ThirdPersonFront)
             wanted = PerspectiveMode::ThirdPersonFront;
-        const bool pose = fx.PoseActive();
+        std::optional<CameraPose> javaView;
+        if(session->IsJava())if(auto eid=session->JavaCameraEntity()){
+            TrackedEntity e;if(lookup(static_cast<int64_t>(eid),e))javaView=CameraPose{e.eye,e.yaw,e.pitch};}
+        const bool pose = fx.PoseActive()||javaView.has_value();
         if (pose)
             wanted = PerspectiveMode::FirstPerson;
         if (wanted) {
@@ -724,7 +727,7 @@ namespace perlin {
             cameraPlayerView[3] = camera.yaw;
             cameraPlayerView[4] = camera.pitch;
             cameraOverridden = true;
-            const CameraPose p = fx.Pose();
+            const CameraPose p = javaView?*javaView:fx.Pose();
             camera.x = p.position.x;
             camera.y = p.position.y;
             camera.z = p.position.z;
@@ -951,6 +954,8 @@ namespace perlin {
         auto& live = f.live;
         auto& preview = loop->preview;
         chat.SetLocalPlayer(live ? std::string_view(live->PlayerName()) : std::string_view{});
+        chat.UseServerCompletion(live&&live->IsJava());
+        if(live&&live->IsJava())if(auto completion=live->TakeJavaCompletion())chat.ApplyServerCompletion(completion->first,std::move(completion->second));
         if (live)
             for (const std::string& line : live->TakeChat())
                 if (!modHost.FilterIncomingChat(line))
@@ -984,6 +989,7 @@ namespace perlin {
                                                }),
                                 typed.end());
                 const ui::ChatLog::Result r = chat.Type(typed, inputManager.Scroll());
+                if(live&&!r.completion.empty())live->RequestJavaCompletion(r.completion);
                 if (r.send && modHost.InterceptOutgoing(live, r.text)) {
                 } else if (r.send) {
                     if (live && r.text[0] == '/')

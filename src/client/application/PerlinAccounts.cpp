@@ -72,7 +72,9 @@ namespace perlin {
     void Perlin::PrewarmSignIn() {
         if (!onlineThisRun || PERLIN_ENV("PERLIN_PREVIEW"))
             return;
-        const std::string path = Accounts().ActiveAuthPath();
+        const auto* active = Accounts().Active();
+        if (active && active->IsJava() && !Accounts().HasBedrockAccount()) return;
+        const std::string path = Accounts().HasBedrockAccount() ? Accounts().BedrockAuthPath() : Accounts().ActiveAuthPath();
         const std::shared_ptr<services::AccountService::Login> login = Accounts().OpenLogin(path);
         if (login->HasSavedLogin())
             GameSession::PrewarmLogin(login->Native(), path);

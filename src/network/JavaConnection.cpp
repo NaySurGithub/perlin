@@ -1,5 +1,6 @@
 #include "network/JavaConnection.hpp"
 #include "network/JavaExperiment.hpp"
+#include "network/JavaWire.hpp"
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <openssl/x509.h>
@@ -44,6 +45,12 @@ namespace perlin::java {
     void Connection::Fail(std::string reason){error=std::move(reason);state=State::Failed;socket.Close(1,0,{});}
     void Connection::Close(){state=State::Closed;socket.CloseAll();}
     bool Connection::SendFrame(uint32_t id,std::span<const uint8_t> body){
+        const auto phase=state.load();
+        const bool valid=phase==State::Opening?ValidateHandshake(id,body):
+                         phase==State::Login?ValidateServerboundLogin(id,body):
+                         phase==State::Status?ValidateStatus(id,body,false):
+                         phase==State::Play?ValidateServerboundPlay(id,body):false;
+        if(!valid)return false;
         Bytes frame=Frame(id,body,compression);if(frame.empty())return false;
         if(cipher&&!cipher->Encrypt(frame))return false;
         auto n=frame.size();if(socket.Send(1,true,std::move(frame))!=util::SocketResult::Ok)return false;
@@ -51,7 +58,6 @@ namespace perlin::java {
     }
     bool Connection::Send(uint32_t id,std::span<const uint8_t> body){
         std::lock_guard lock(sendMutex);
-        if(state!=State::Play&&state!=State::Status&&state!=State::Login&&state!=State::Opening)return false;
         return SendFrame(id,body);
     }
     bool Connection::Handshake(){
@@ -85,12 +91,17 @@ namespace perlin::java {
     }
     bool Connection::HandleLogin(uint32_t id,Reader& in){
         switch(id){
-        case 0: Fail(in.String());return false;
+        case 0: {auto reason=in.String();if(!in.ok||in.Remaining())return false;Fail(std::move(reason));return false;}
         case 1: if(cipher)return false;return Encryption(in);
         case 2: { auto idText=in.String(64);auto name=in.String(64);if(!in.ok||in.Remaining()||!ValidUsername(name))return false;uuid=std::move(idText);username=std::move(name);state=State::Play;return true; }
-        case 3: { uint32_t threshold=in.Var();if(!in.ok||in.Remaining()||threshold>kMaxPacket)return false;std::lock_guard lock(sendMutex);compression=static_cast<int>(threshold);return true; }
+        case 3: { return SetCompression(in); }
         default:return false;
         }
+    }
+    bool Connection::SetCompression(Reader& in){
+        const auto threshold=static_cast<int32_t>(in.Var());
+        if(!in.ok||in.Remaining()||threshold>static_cast<int32_t>(kMaxPacket))return false;
+        std::lock_guard lock(sendMutex);compression=threshold<0?-1:threshold;return true;
     }
     void Connection::Poll(const Receive& receive){
         auto s=state.load();if(s==State::Closed||s==State::Failed)return;
@@ -113,7 +124,11 @@ namespace perlin::java {
                 Reader in{packet};uint32_t id=in.Var();++rxPackets;
                 if(!in.ok){Fail("Invalid Java packet ID");break;}
                 const auto packetState=state.load();const auto bodyBytes=in.Remaining();const auto bodyStart=in.at;
-                bool good=packetState==State::Login?HandleLogin(id,in):(receive&&receive(id,in));
+                bool good=false;
+                if(packetState==State::Login)good=HandleLogin(id,in);
+                else if(packetState==State::Play && id==0x46)good=SetCompression(in);
+                else if((packetState==State::Play&&RegisteredPlay(id,true))||(packetState==State::Status&&ValidateStatus(id,in.data.subspan(in.at),true)))
+                    good=receive&&receive(id,in);
                 if(!good||!in.ok){
                     if(state!=State::Failed&&state!=State::Closed){
                         const char* phase=packetState==State::Login?"login":packetState==State::Play?"play":"status";

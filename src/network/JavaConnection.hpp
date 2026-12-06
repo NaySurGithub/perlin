@@ -34,6 +34,7 @@ namespace perlin::java {
     private:
         struct Cipher;
         bool HandleLogin(uint32_t id, Reader& in);
+        bool SetCompression(Reader& in);
         bool Encryption(Reader& in);
         bool SendFrame(uint32_t id, std::span<const uint8_t> body);
         bool Handshake();

@@ -29,6 +29,7 @@ namespace perlin::servers {
             std::function<void(const std::string&)> setStatusHint;
             std::function<void()> hideTitle;
             std::function<void()> connect;
+            std::function<std::string(bool)> accountEditionError;
         };
 
         explicit ServerBrowser(Deps deps);
@@ -76,6 +77,7 @@ namespace perlin::servers {
         std::function<void(const std::string&)> setStatusHint;
         std::function<void()> hideTitle;
         std::function<void()> connect;
+        std::function<std::string(bool)> accountEditionError;
 
         mutable std::mutex pingMutex;
         std::map<std::string, ui::ServerEntry> pingResults;

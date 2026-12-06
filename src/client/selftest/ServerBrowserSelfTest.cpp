@@ -1,3 +1,4 @@
+#include "network/JavaExperiment.hpp"
 #include "client/features/servers/ServerBrowser.hpp"
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
@@ -15,13 +16,15 @@ namespace {
         std::unique_ptr<ThreadPool> workers = std::make_unique<ThreadPool>(2);
         TaskGroup tasks;
         bool microsoft = false;
+        std::function<std::string(bool)> editionError;
         std::string authPath = "/nonexistent/perlin_selftest_auth.json";
         std::vector<std::string> hints;
         int hidden = 0, connected = 0;
         servers::ServerBrowser browser{servers::ServerBrowser::Deps{
             options, selftest::G().uiAssets, workers, tasks, [this] { return microsoft; },
             [this] { return authPath; }, [this](const std::string& h) { hints.push_back(h); },
-            [this] { hidden++; }, [this] { connected++; }}};
+            [this] { hidden++; }, [this] { connected++; },
+            [this](bool isJava) { return editionError ? editionError(isJava) : std::string(); }}};
 
         template <class Pred> bool WaitFor(Pred done, int timeoutMs = 8000) {
             const auto end = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
@@ -48,6 +51,24 @@ namespace perlin::selftest {
             t.Equal(r.options.server, std::string("play.example.net:19132"), "join records the address");
             t.Equal(r.hidden, 1, "join hides the title screen");
             t.Equal(r.connected, 1, "join starts the connection");
+        }
+        {
+            Rig r;
+            ui::TitleModel title;
+            const bool old=java::experimentEnabled;
+            java::experimentEnabled=true;
+            r.editionError=[](bool isJava){return isJava?std::string("Java account required"):std::string();};
+            r.browser.JoinServer("java://localhost:25565");
+            r.browser.Poll(title);
+            t.Check(r.hidden==0&&r.connected==0&&title.joinMessage=="Java account required","Bedrock selection blocks Java join before networking");
+            r.editionError=[](bool isJava){return isJava?std::string():std::string("Bedrock account required");};
+            r.browser.JoinServer("localhost:19132");
+            r.browser.Poll(title);
+            t.Check(r.hidden==0&&r.connected==0&&title.joinMessage=="Bedrock account required","Java selection blocks Bedrock join before networking");
+            r.editionError={};
+            r.browser.JoinServer("java://localhost:25565");
+            t.Check(r.connected==1&&r.hidden==1,"compatible edition starts connection");
+            java::experimentEnabled=old;
         }
         {
             Rig r;

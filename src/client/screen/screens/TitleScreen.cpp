@@ -302,15 +302,22 @@ namespace perlin::ui {
             if (!m.accountHead.empty())
                 Head(b, m.accountHead, px + 10, py + 11, 14, "13");
             Plain(b, px + labelX, py + 14, pw - labelX - 10, m.accountLabel, "dim", 13);
+            if (java::ExperimentEnabled()) Plain(b, px + 10, py + 24, pw - 20, "Select an account, then Link on the other edition.", "gray", 13);
             Fill(b, px + 2, py + 35, pw - 4, 1, "#555555", 12);
             int y = py + 41;
+            const auto selected = std::ranges::find_if(m.accounts, [](const auto& a) { return a.active; });
             if (m.accounts.empty())
                 Plain(b, px, y + 6, pw, "No accounts yet", "ctr gray", 13);
             for (int i = scroll; i < count && i < scroll + rows; i++, y += rowH) {
                 const AccountRow& a = m.accounts[static_cast<size_t>(i)];
-                kit::Begin(b, static_cast<float>(px + 6), static_cast<float>(y), static_cast<float>(pw - 36),
+                const bool linked = java::ExperimentEnabled() && !a.linkedId.empty();
+                const bool canLink = java::ExperimentEnabled() && !linked && a.microsoft && !a.name.empty() &&
+                    selected != m.accounts.end() && selected->microsoft && !selected->name.empty() &&
+                    selected->linkedId.empty() && selected->java != a.java;
+                const int rowWidth = pw - 36 - ((linked || canLink) ? 48 : 0);
+                kit::Begin(b, static_cast<float>(px + 6), static_cast<float>(y), static_cast<float>(rowWidth),
                            static_cast<float>(rowH - 2), "acc", std::string(kAccountRowPrefix) + N(i), "13");
-                Fill(b, 0, 0, pw - 36, rowH - 2, "#ffffff20", 0).cls = "hl";
+                Fill(b, 0, 0, rowWidth, rowH - 2, "#ffffff20", 0).cls = "hl";
                 if (a.active)
                     Fill(b, 0, 0, 2, rowH - 2, "#55ff55", 0);
                 if (!a.headKey.empty()) {
@@ -324,13 +331,15 @@ namespace perlin::ui {
                     Fill(b, 5, 3, 16, 16, a.microsoft ? "#3c8527" : "#5a5a5a", 0);
                     Plain(b, 5, 7, 16, initial, "ctr");
                 }
-                Txt(b, 26, 2, pw - 70,
+                Txt(b, 26, 2, rowWidth - 30,
                     kit::Plain(a.name.empty() ? (a.java ? "(profile not loaded)" : a.microsoft ? "(gamertag not known yet)" : "?") : a.name), "", 4,
                     true);
                 const std::string kind = std::string(a.java ? "Java Account" : (a.microsoft ? (java::ExperimentEnabled() ? "Bedrock Account" : "Microsoft account") : (java::ExperimentEnabled() ? "Offline Account" : "Offline account"))) +
-                                         (a.active ? " - in use" : "");
-                Plain(b, 26, 12, pw - 70, kind, a.active ? "green" : "gray");
+                                         (linked ? " - linked" : (a.active ? " - in use" : ""));
+                Plain(b, 26, 12, rowWidth - 30, kind, a.active ? "green" : "gray");
                 b.End();
+                if (linked || canLink) SmallBtn(b, std::string(linked ? kAccountUnlinkPrefix : kAccountLinkPrefix) + N(i),
+                    px + pw - 76, y + 1, 44, linked ? "Unlink" : "Link");
                 SmallBtn(b, std::string(kAccountRemovePrefix) + N(i), px + pw - 28, y + 1, 20, "x");
             }
             const int by = py + ph - (java::ExperimentEnabled() ? 74 : 50);
@@ -581,6 +590,7 @@ namespace perlin::ui {
             Plain(b, 0, 20, w, "Direct Connection", "ctr");
             if(java::ExperimentEnabled()) {
                 const auto l=ServerProtocolLayout(w,h,false);
+                if (!m.joinMessage.empty()) Plain(b, 4, std::max(32, l.addressLabel-16), w-8, m.joinMessage, "ctr yellow");
                 Text(b,l.x,l.addressLabel,l.width,"Server Address","dim");
                 Field(b,kEditAddress,l.x,l.addressLabel+12,l.width,m.address,m.focus!=2&&!m.protocolOpen,m.caret);
                 Text(b,l.x,l.protocolLabel,l.width,"Protocol","dim");

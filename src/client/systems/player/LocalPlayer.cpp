@@ -743,9 +743,11 @@ namespace perlin {
         controls.speed=session.MovementSpeedAttribute()*(sprinting?1.3f:1.0f);
         controls.flySpeed=session.FlySpeed();controls.jumpBoost=jumpBoost;controls.depthStrider=session.WaterWalkSpeedEnchant();
         state.yaw=BedrockYaw(camera.yaw);
-        if (rideLock) { state.x=rideX;state.y=rideY;state.z=rideZ;state.vx=state.vy=state.vz=0; }
+        physics::java189::BorderedWorld bounded(world,session.JavaBorder(),state.x,state.z);
+        if (session.Sleeping()||session.JavaCameraEntity()) { state.vx=state.vy=state.vz=0; sprinting=false; sneaking=session.JavaCameraEntity()&&sneak; }
+        else if (rideLock) { state.x=rideX;state.y=rideY;state.z=rideZ;state.vx=state.vy=state.vz=0; }
         else if (session.ColumnSettled(static_cast<int>(std::floor(state.x))>>4,static_cast<int>(std::floor(state.z))>>4))
-            physics::java189::Tick(state,controls,world);
+            physics::java189::Tick(state,controls,bounded);
         else state.vx=state.vy=state.vz=0;
         if(flying&&state.onGround&&!session.Spectator()){flying=false;flyChanged=true;}
         jumpHeld=jump;prevForwardHigh=forward>=0.8f;prevSneakInput=sneak;sneakHeld=sneak;sprintHeld=sprint;
@@ -765,7 +767,7 @@ namespace perlin {
         if(oldSprint!=sprinting)packet.flags.push_back(sprinting?Flag::StartSprinting:Flag::StopSprinting);
         if(oldSneak!=sneaking)packet.flags.push_back(sneaking?Flag::StartSneaking:Flag::StopSneaking);
         if(flyChanged)packet.flags.push_back(flying?InputFlag::StartFlying:InputFlag::StopFlying);
-        if(session.SendMoveInput(packet)) {sendStartFlying=sendStopFlying=false;}
+        if(!session.Sleeping()&&session.SendMoveInput(packet)) {sendStartFlying=sendStopFlying=false;}
         if(tickObserver){physics::Input in;in.forward=forward;in.strafe=strafe;in.jump=jump;in.sprint=sprinting;in.sneak=sneaking;in.flying=flying;tickObserver(session.LastAuthTick(),state,in);}
     }
 

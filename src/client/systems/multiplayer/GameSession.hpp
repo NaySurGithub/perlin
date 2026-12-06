@@ -9,6 +9,7 @@
 #include "network/JavaTeams.hpp"
 #include "network/JavaTextures.hpp"
 #include "network/JavaWorldEvents.hpp"
+#include "network/JavaPlayState.hpp"
 #include "client/systems/multiplayer/TitleTextState.hpp"
 #include "network/FriendWorld.hpp"
 #include "client/systems/model/CommandInfo.hpp"
@@ -823,7 +824,7 @@ namespace perlin {
             std::lock_guard lock(attrMutex);
             return (ownFlagWords[1] & proto::FlagsMetadataFlags2::Sleeping) != 0 || (ownPlayerFlags & 2) != 0;
         }
-        bool SendStopSleeping() { return SendPlayerAction(6, 0, 0, 0, 0); }
+        bool SendStopSleeping();
         bool ServerGliding() const {
             std::lock_guard<std::mutex> lk(attrMutex);
             return ((ownFlagWords[0] >> 32) & 1ull) != 0;
@@ -1100,6 +1101,8 @@ namespace perlin {
             std::vector<uint32_t> pixels;
             bool locked = false;
             uint64_t revision = 0;
+            std::vector<java::MapIcon> javaIcons;
+            uint8_t javaScale = 0;
         };
         struct NpcDialogueView {
             uint64_t entityId = 0;
@@ -1120,6 +1123,19 @@ namespace perlin {
         bool TakeNpcDialogue(NpcDialogueView& out);
         bool TakeTrade(TradeView& out);
         std::optional<MapView> Map(int64_t id) const;
+        java::BorderBounds JavaBorder() const {
+            std::lock_guard lock(worldExtraMutex);return javaBorder.Bounds(java::WorldBorder::Clock::now());
+        }
+        std::map<std::string,int32_t> JavaStatistics() const {
+            std::lock_guard lock(worldExtraMutex);return javaStatistics;
+        }
+        std::string JavaServerBrand() const {
+            std::lock_guard lock(worldExtraMutex);return javaPlugins.brand;
+        }
+        uint64_t JavaCameraEntity() const {return javaCameraEntity.load();}
+        bool RequestJavaCompletion(const std::string& text);
+        std::optional<std::pair<std::string,std::vector<std::string>>> TakeJavaCompletion();
+        bool RequestJavaStatistics();
         Level& NetLevel() { return netLevel; }
         BlockEntityStore& BlockEntities() { return blockEntities; }
         const BlockEntityStore& BlockEntities() const { return blockEntities; }
@@ -1351,6 +1367,16 @@ namespace perlin {
         bool javaCloseWanted=false;
         bool javaServerClosed=false;
         bool javaJoined = false, javaSkyLight = true;
+        java::WorldBorder javaBorder;
+        java::PluginState javaPlugins;
+        java::CombatEvent javaCombat;
+        std::map<std::string,int32_t> javaStatistics;
+        std::atomic<uint64_t> javaCameraEntity{0};
+        std::map<uint64_t,std::chrono::steady_clock::time_point> javaLightning;
+        std::optional<std::string> javaCompletionPending;
+        std::optional<std::pair<std::string,std::vector<std::string>>> javaCompletion;
+        void ResetJavaPlayExtras(bool newConnection);
+        void SetJavaSleeping(uint64_t id,bool asleep);
         std::array<double,3> javaPosition{};
         java::MovementEncoder javaMovement;
         bool javaSentSprint = false, javaSentSneak = false;
@@ -1372,6 +1398,7 @@ namespace perlin {
         std::chrono::steady_clock::time_point javaTeamWarningAt{};
         std::array<std::string,19> javaDisplayObjectives{};
         bool HandleJavaPacket(uint32_t id, java::Reader& packet);
+        bool DecodeJavaPacket(uint32_t id, java::Reader& packet);
         bool JavaColumn(java::Reader& in, int x, int z, uint16_t mask, bool sky, bool full);
         uint16_t JavaBlock(uint16_t state);
         void SetJavaWorldBlock(int x,int y,int z,uint16_t state);

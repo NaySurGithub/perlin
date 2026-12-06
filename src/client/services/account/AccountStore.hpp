@@ -12,6 +12,8 @@ namespace perlin::services {
         std::string authFile;
         bool skinKnown = false;
         std::string skin, cape;
+        // A local association, never a shared credential or proof of common ownership.
+        std::string linkedId;
         bool IsJava() const { return microsoft && authFile.starts_with("accounts/java-auth-"); }
     };
 
@@ -26,6 +28,11 @@ namespace perlin::services {
         const AccountEntry* Active() const;
         std::string ActiveId() const { const auto* e = Active(); return e ? e->id : std::string(); }
         bool SetActive(const std::string& id);
+        const AccountEntry* Linked(const AccountEntry& entry) const;
+        const AccountEntry* ForEdition(bool javaEdition) const;
+        std::string EditionError(bool javaEdition) const;
+        bool Link(const std::string& first, const std::string& second);
+        bool Unlink(const std::string& id);
 
         const AccountEntry& AddOffline(const std::string& name);
         const AccountEntry& AddMicrosoft(const std::string& gamertag, const std::string& authFile);

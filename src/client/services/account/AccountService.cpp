@@ -66,12 +66,12 @@ namespace perlin::services {
         return a && a->microsoft ? store.AuthPath(*a) : config.dataDir + "/auth.json";
     }
 
-    AccountService::ConnectLogin AccountService::OpenConnectLogin() {
+    AccountService::ConnectLogin AccountService::OpenConnectLogin(const AccountEntry* editionAccount) {
         ConnectLogin connect;
-        connect.authPath = ActiveAuthPath();
+        const auto* a = editionAccount ? editionAccount : store.Active();
+        connect.authPath = a && a->microsoft ? store.AuthPath(*a) : config.dataDir + "/auth.json";
         connect.login = OpenLogin(connect.authPath);
-        if (const AccountEntry* a = store.Active(); a && a->microsoft && a->name.empty())
-            connect.nameAccountId = a->id;
+        if (a && a->microsoft && a->name.empty()) connect.nameAccountId = a->id;
         {
             std::lock_guard lock(mutex);
             connecting = connect.login;

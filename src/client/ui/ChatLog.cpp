@@ -442,6 +442,7 @@ namespace perlin::ui {
             return;
         suggestWordStart = ws;
         const std::string prefix = str::Lower(input.substr(ws, caret - ws));
+        if(serverCompletion)return;
         std::vector<std::string> found;
         if (ws == 1) {
             for (const CommandInfo& c : commands)
@@ -505,6 +506,16 @@ namespace perlin::ui {
             hint.clear();
     }
 
+    void ChatLog::ApplyServerCompletion(const std::string& requested,std::vector<std::string> values){
+        if(!serverCompletion||!open||requested!=input.substr(0,caret))return;
+        const size_t space=requested.find_last_of(' ');
+        suggestWordStart=space==std::string::npos?0:space+1;
+        // Vanilla returns complete replacement words, including the slash for commands.
+        if(values.size()>300)values.resize(300);
+        std::erase_if(values,[](const auto& v){return v.empty()||v.size()>1024||v.find_first_of("\r\n")!=std::string::npos;});
+        suggestions=std::move(values);hint.clear();suggestIndex=suggestOffset=0;cycling=false;mentionSuggestions=false;
+        if(!suggestions.empty()){if(ApplySuggestion(0))cycling=true;}
+    }
     bool ChatLog::ApplySuggestion(size_t index) {
         if (index >= suggestions.size() || suggestWordStart > caret || caret > input.size()) return false;
         const std::string& value = suggestions[index];
@@ -556,6 +567,10 @@ namespace perlin::ui {
                     suggestIndex = t.shift ? (suggestIndex + suggestions.size() - 1) % suggestions.size()
                                            : (suggestIndex + 1) % suggestions.size();
                 if (ApplySuggestion(suggestIndex)) cycling = true;
+                continue;
+            }
+            if (!t.character && t.key==Key::Tab && serverCompletion) {
+                if(caret)r.completion=input.substr(0,caret);
                 continue;
             }
             if (!t.character && (t.key == Key::Up || t.key == Key::Down) && suggestions.size() > 1) {

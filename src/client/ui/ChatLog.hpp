@@ -61,11 +61,14 @@ namespace perlin::ui {
         void Open(const std::string& prefill, uint64_t nowMs);
         void Close();
         bool IsOpen() const { return open; }
+        void UseServerCompletion(bool enabled) {if(serverCompletion!=enabled){serverCompletion=enabled;Recompute();}}
+        void ApplyServerCompletion(const std::string& requested,std::vector<std::string> values);
 
         struct Result {
             bool close = false;
             bool send = false;
             std::string text;
+            std::string completion;
         };
         Result Type(const std::vector<InputManager::Typed>& typed, float wheel);
         bool DragHistory(float guiH, float x, float y, bool pressed, bool down);
@@ -107,6 +110,7 @@ namespace perlin::ui {
         mutable size_t suggestOffset = 0;
         std::string hint;
         bool cycling = false;
+        bool serverCompletion = false;
         bool mentionSuggestions = false;
         mutable bool colorsDirty = true;
         mutable std::string inputColors;

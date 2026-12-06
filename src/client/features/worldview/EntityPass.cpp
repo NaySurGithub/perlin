@@ -55,6 +55,8 @@ namespace perlin::worldview {
         if (live || !firstPerson || PERLIN_ENV("PERLIN_PREVIEW_SELF"))
             entities.push_back(BuildSelfEntity(f));
         FilterEntitiesForReplay(entities);
+        if(live&&live->IsJava()&&cameraDetached&&live->JavaCameraEntity()){
+            auto eid=live->JavaCameraEntity();std::erase_if(entities,[eid](const auto& e){return e.runtimeId==eid;});}
         entity::EntityRenderer::FrameIn ein = BuildEntityFrameIn(f, firstPerson);
         AttachBlockCracks(f, ein);
         AttachEntityLighting(f, entityLevel, ein);
@@ -301,6 +303,10 @@ namespace perlin::worldview {
             ein.cameraPitch = camera.pitch;
         }
         ein.worldTicks = worldTicks;
+        if(f.live&&f.live->IsJava()){
+            const auto border=f.live->JavaBorder();
+            if(border.active)ein.javaBorder=std::array<double,4>{border.minX,border.minZ,border.maxX,border.maxZ};
+        }
         {
             int fw = 0, fh = 0;
             replayStudio.FramebufferSizeEffective(fw, fh);

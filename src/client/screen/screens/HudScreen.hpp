@@ -110,6 +110,7 @@ namespace perlin::screen {
         GuiDataState::Notice pickNotice;
         int pickNoticeTicks = 0;
         void DrawPaperDoll(FrameContext& f, int fbW, int fbH);
+        void DrawJavaMap(GameSession& live,int fbW,int fbH);
         bool PaperDollActive(GameSession& live);
         struct {
             std::chrono::steady_clock::time_point last;

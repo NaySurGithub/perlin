@@ -66,9 +66,9 @@ def fixture(online):
                 # subsequent malformed presentation packet must not end the session.
                 team=text('team')+b'\x00'+text('Team')+text('[R] ')+text(' !')+b'\x03'+text('always')+b'\x15'+var(1)+text('Player')
                 malformed=text('team')+b'\x03'+var(1)  # missing member name
-                packets=frame(3,var(16))+frame(2,text('12345678-1234-1234-1234-123456789012')+text('Perlin'),16)+frame(1,struct.pack('>I',1234),16)+frame(62,team,16)+frame(62,malformed,16)+frame(0,var(123456),16)
+                packets=frame(3,var(16))+frame(2,text('12345678-1234-1234-1234-123456789012')+text('Perlin'),16)+frame(1,struct.pack('>I',1234),16)+frame(62,team,16)+frame(62,malformed,16)+frame(0x46,var(0),16)+frame(0x46,var(0xffffffff),0)+frame(0,var(123456))
                 for i in range(0,len(packets),7):transport.sendall(packets[i:i+7])
-                assert read_frame(transport)==b'\0\0'+var(123456)
+                assert read_frame(transport)==b'\0'+var(123456)
             out,_=proc.communicate(timeout=10)
             assert proc.returncode==0,out
             if online:assert 'Session hash: '+expected in out, out
@@ -83,4 +83,4 @@ except ImportError:
     print('Encrypted fixture skipped: optional Python cryptography package unavailable')
 else:
     fixture(True)
-    print('Java RSA challenge, signed session hash, encrypted compression and keepalive passed')
+    print('Java RSA challenge, signed session hash, play-state compression enable/disable and keepalive passed')

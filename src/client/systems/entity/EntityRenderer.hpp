@@ -77,6 +77,7 @@ namespace perlin::entity {
             std::vector<Crack> cracks;
             std::function<double(double, double, double)> groundY;
             bool chunkBorders = false;
+            std::optional<std::array<double,4>> javaBorder;
             bool hitboxes = false;
             bool ownNametag = false;
             bool ownLeftHanded = false;

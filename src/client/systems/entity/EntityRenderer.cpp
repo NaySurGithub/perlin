@@ -3318,6 +3318,23 @@ namespace perlin::entity {
                 QueueChunkBorders(in);
             QueueFishingLines(entities, in);
             QueueLightning(entities, in);
+            if(in.javaBorder){
+                const auto b=*in.javaBorder;const double radius=std::clamp<double>(in.maxDistance,16,128);
+                // World border is rendered only near the camera. Reuse the depth-tested line pass.
+                for(int side=0;side<4;side++){
+                    const bool fixedX=side%2==0;const double fixed=b[side];
+                    const double here=fixedX?in.camera.x:in.camera.z;
+                    if(std::abs(fixed-here)>radius)continue;
+                    const double along=fixedX?in.camera.z:in.camera.x;
+                    const double low=std::max(b[fixedX?1:0],along-radius),high=std::min(b[fixedX?3:2],along+radius);
+                    if(high<=low)continue;
+                    auto point=[&](double t,double y){return fixedX?glm::dvec3(fixed,y,t):glm::dvec3(t,y,fixed);};
+                    const double bottom=std::max(0.0,std::floor(in.camera.y-radius)),top=std::min(256.0,std::ceil(in.camera.y+radius));
+                    if(top<=bottom)continue;
+                    for(double t=std::ceil(low);t<=high;t+=1)lines.push_back({point(t,bottom),point(t,top),0x8055aaffu,1.5f});
+                    for(double y=bottom;y<=top;y+=1)lines.push_back({point(low,y),point(high,y),0x8055aaffu,1.5f});
+                }
+            }
             DrawCracks(in);
             outlineLineStart = lines.size();
             if (in.outline) {

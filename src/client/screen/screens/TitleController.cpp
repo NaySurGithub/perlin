@@ -350,7 +350,7 @@ namespace perlin::screen {
         for (const TitlePorts::AccountInfo& e : snapshot.entries) {
             const std::string head =
                 title::SkinHeadKey(uiAssets, e.skinKnown ? e.skin : (e.active ? options.skin : std::string()));
-            title.accounts.push_back({e.id, e.name, e.microsoft, e.active, head, e.java});
+            title.accounts.push_back({e.id, e.name, e.microsoft, e.active, head, e.java, e.linkedId});
         }
         title.accountHead = title::SkinHeadKey(uiAssets, options.skin);
         if (snapshot.hasActive)
@@ -455,7 +455,7 @@ namespace perlin::screen {
         signature += "|" + std::to_string(title.accountScroll);
         if (title.page == ui::TitlePage::Accounts)
             for (const ui::AccountRow& a : title.accounts)
-                signature += "|" + a.id + a.name + (a.active ? "*" : "") + (a.java ? "j" : a.microsoft ? "b" : "o") + a.headKey;
+                signature += "|" + a.id + a.name + (a.active ? "*" : "") + (a.java ? "j" : a.microsoft ? "b" : "o") + a.headKey + "|" + a.linkedId;
         else if (title.page == ui::TitlePage::AccountName)
             signature += "|" + title.accountName + caret;
         else if (title.page == ui::TitlePage::AccountSignIn)
@@ -600,6 +600,10 @@ namespace perlin::screen {
             TitleAddOffline();
         } else if (hover == ui::kAccountCancel || hover == ui::kServerCancel || hover == ui::kEditCancel) {
             TitleBack();
+        } else if (const int link = rowOf(ui::kAccountLinkPrefix); link >= 0 && java::ExperimentEnabled()) {
+            if (link < static_cast<int>(title.accounts.size())) ports.LinkAccount(title.accounts[static_cast<size_t>(link)].id);
+        } else if (const int unlink = rowOf(ui::kAccountUnlinkPrefix); unlink >= 0 && java::ExperimentEnabled()) {
+            if (unlink < static_cast<int>(title.accounts.size())) ports.UnlinkAccount(title.accounts[static_cast<size_t>(unlink)].id);
         } else if (const int rm = rowOf(ui::kAccountRemovePrefix); rm >= 0) {
             if (rm < static_cast<int>(title.accounts.size())) {
                 ports.RemoveAccount(title.accounts[static_cast<size_t>(rm)].id);

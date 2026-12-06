@@ -174,6 +174,8 @@ namespace perlin::screen {
             return UpdateKeybindPage(f);
         if (this->view == 5)
             return UpdateWardrobe(f);
+        if (this->view == 6)
+            return UpdateJavaStatistics(f);
         if (this->view != 1 || optionsUi.page != 13) {
             storageUi.initialized = false;
             storageUi.drag.Reset();
@@ -210,6 +212,7 @@ namespace perlin::screen {
                                                                        : i18n::Tr("menu.disconnect");
         t.advancements = i18n::TrOr("gui.advancements", "Advancements");
         t.stats = i18n::TrOr("gui.stats", "Statistics");
+        t.showJavaStats=live&&live->IsJava();
         t.feedback = i18n::TrOr("menu.sendFeedback", "Give Feedback");
         t.bugs = i18n::TrOr("menu.reportBugs", "Report Bugs");
         t.lan = i18n::TrOr("menu.shareToLan", "Open to LAN");
@@ -239,7 +242,7 @@ namespace perlin::screen {
         for (const auto& r : t.panel)
             panelSig += r.name + ":" + std::to_string(r.perm) + ",";
         const std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) +
-                                      (t.showPanel ? "P" : "p") + panelSig +
+                                      (t.showPanel ? "P" : "p") + panelSig + (t.showJavaStats ? "J" : "B") +
                                       (t.showMoment ? "M" : "m") + std::string(t.showReplay ? (t.replayRecording ? "R" : "r") : "") + t.replayStart +
                                       t.replayStop + t.title + t.back + t.options + t.quit + t.advancements +
                                       t.stats + t.feedback + t.bugs + t.lan + t.players + t.world + t.mods;
@@ -266,6 +269,8 @@ namespace perlin::screen {
                 this->signature.clear();
             } else if (hover == ui::kPauseQuitId && !preview) {
                 services.leaveToServerList(hud);
+            } else if (hover == "javastats" && t.showJavaStats) {
+                this->view=6;javaStatsScroll=0;javaStatsDrag.Reset();live->RequestJavaStatistics();this->signature.clear();hud.Overlay().ClearOverlay();
             } else if (hover == ui::kPauseFeedbackId) {
                 services.openUrl("https://github.com/theselauraproject/perlin/issues");
             } else if (hover == ui::kPausePlayersId) {
@@ -293,6 +298,26 @@ namespace perlin::screen {
             }
         }
         this->leftDown = down;
+    }
+
+    void PauseScreen::UpdateJavaStatistics(PauseFrame& f){
+        auto& [hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down, clickReady]=f;
+        if(!live||!live->IsJava()){view=0;signature.clear();return;}
+        std::vector<ui::ListRow> rows;
+        for(const auto& [key,value]:live->JavaStatistics()){
+            ui::ListRow r;r.label=i18n::Tr(key);r.sub=std::to_string(value);rows.push_back(std::move(r));
+        }
+        if(rows.empty()){ui::ListRow r;r.label="Waiting for server statistics...";rows.push_back(std::move(r));}
+        const auto layout=ui::ComputeListLayout(static_cast<int>(rows.size()),guiW,guiH);
+        javaStatsScroll=std::clamp(javaStatsScroll-host.inputManager.Scroll()*layout.pitch,0.f,layout.maxScroll);
+        const auto bar=ui::MakeScrollbar(float(guiW/2+160),layout.listTop,layout.listBottom-layout.listTop,layout.contentH,javaStatsScroll,layout.maxScroll);
+        const bool dragged=javaStatsDrag.Update(bar,mx/float(scale),my/float(scale),down&&!leftDown&&clickReady,down,javaStatsScroll);
+        std::string sig=std::to_string(guiW)+"x"+std::to_string(guiH)+":"+std::to_string(javaStatsScroll);
+        for(const auto& r:rows)sig+=r.label+"="+r.sub+";";
+        if(sig!=signature||!hud.Overlay().HasOverlay()){signature=std::move(sig);std::string error;hud.Overlay().SetOverlay(ui::BuildListScreen(rows,i18n::TrOr("gui.stats","Statistics"),i18n::TrOr("gui.done","Done"),javaStatsScroll,guiW,guiH),error);}
+        hud.Overlay().MouseMove(mx/float(scale),my/float(scale));hud.UpdateOverlay(fbW,fbH,services.options.guiScale);
+        if(!dragged&&!down&&leftDown&&clickReady&&hud.Overlay().OverlayHover()=="listdone"){view=0;signature.clear();hud.Overlay().ClearOverlay();}
+        leftDown=down;
     }
 
     void PauseScreen::UpdateKeybindPage(PauseFrame& f) {

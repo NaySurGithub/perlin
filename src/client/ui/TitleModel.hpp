@@ -36,6 +36,7 @@ namespace perlin::ui {
         bool active = false;
         std::string headKey;
         bool java = false;
+        std::string linkedId;
     };
 
     inline bool Joinable(const ServerEntry& e) {
@@ -251,6 +252,8 @@ namespace perlin::ui {
     inline constexpr const char* kEditCancel = "edit_cancel";
     inline constexpr const char* kTitleAccounts = "title_accounts";
     inline constexpr const char* kAccountRowPrefix = "accrow_";
+    inline constexpr const char* kAccountLinkPrefix = "acclink_";
+    inline constexpr const char* kAccountUnlinkPrefix = "accunlink_";
     inline constexpr const char* kAccountRemovePrefix = "accrm_";
     inline constexpr const char* kAccountAddJava = "acc_add_java";
     inline constexpr const char* kAccountAddMicrosoft = "acc_add_ms";

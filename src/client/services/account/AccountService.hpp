@@ -67,6 +67,12 @@ namespace perlin::services {
         const AccountEntry* Active() const { return store.Active(); }
         std::string ActiveId() const { return store.ActiveId(); }
         bool ActiveIsMicrosoft() const;
+        const AccountEntry* ForEdition(bool javaEdition) const { return store.ForEdition(javaEdition); }
+        std::string EditionError(bool javaEdition) const { return store.EditionError(javaEdition); }
+        bool Link(const std::string& otherId) { const auto* a = store.Active(); return a && store.Link(a->id, otherId); }
+        bool Unlink(const std::string& id) { return store.Unlink(id); }
+        bool HasBedrockAccount() const { const auto* a = ForEdition(false); return a && a->microsoft; }
+        std::string BedrockAuthPath() const { const auto* a = ForEdition(false); return a && a->microsoft ? store.AuthPath(*a) : std::string(); }
         std::string ActiveAuthPath() const;
         std::string AuthPath(const AccountEntry& entry) const { return store.AuthPath(entry); }
 
@@ -92,7 +98,7 @@ namespace perlin::services {
         };
 
         std::shared_ptr<Login> OpenLogin(const std::string& authPath) const { return config.openLogin(authPath); }
-        ConnectLogin OpenConnectLogin();
+        ConnectLogin OpenConnectLogin(const AccountEntry* editionAccount = nullptr);
         ConnectOutcome SignInForConnect(const ConnectLogin& connect, const Prompt& prompt);
         void CancelConnect();
 

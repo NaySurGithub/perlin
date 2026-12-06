@@ -1,0 +1,1937 @@
+{
+  "protocol": 47,
+  "jar_sha256": "14f0d96d1a56fb4f5c3b2233d00699525893fe5ce3dcf181e7de59120595d298",
+  "packets": [
+    {
+      "phase": "handshake",
+      "direction": "serverbound",
+      "id": 0,
+      "class": "jc",
+      "read": [
+        "e:()I",
+        "c:(I)Ljava/lang/String;",
+        "readUnsignedShort:()I",
+        "e:()I"
+      ],
+      "write": [
+        "b:(I)V",
+        "a:(Ljava/lang/String;)Lem;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 0,
+      "class": "gn",
+      "read": [
+        "e:()I"
+      ],
+      "write": [
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 1,
+      "class": "gt",
+      "read": [
+        "readInt:()I",
+        "readUnsignedByte:()S",
+        "readByte:()B",
+        "readUnsignedByte:()S",
+        "readUnsignedByte:()S",
+        "c:(I)Ljava/lang/String;",
+        "readBoolean:()Z"
+      ],
+      "write": [
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Ljava/lang/String;)Lem;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 2,
+      "class": "fy",
+      "read": [
+        "d:()Leu;",
+        "readByte:()B"
+      ],
+      "write": [
+        "a:(Leu;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 3,
+      "class": "hu",
+      "read": [
+        "readLong:()J",
+        "readLong:()J"
+      ],
+      "write": [
+        "writeLong:(J)Lio/netty/buffer/ByteBuf;",
+        "writeLong:(J)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 4,
+      "class": "hn",
+      "read": [
+        "e:()I",
+        "readShort:()S",
+        "i:()Lzx;"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Lzx;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 5,
+      "class": "ht",
+      "read": [
+        "c:()Lcj;"
+      ],
+      "write": [
+        "a:(Lcj;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 6,
+      "class": "hp",
+      "read": [
+        "readFloat:()F",
+        "e:()I",
+        "readFloat:()F"
+      ],
+      "write": [
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 7,
+      "class": "he",
+      "read": [
+        "readInt:()I",
+        "readUnsignedByte:()S",
+        "readUnsignedByte:()S",
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 8,
+      "class": "fi",
+      "read": [
+        "readDouble:()D",
+        "readDouble:()D",
+        "readDouble:()D",
+        "readFloat:()F",
+        "readFloat:()F",
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 9,
+      "class": "hi",
+      "read": [
+        "readByte:()B"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 10,
+      "class": "ha",
+      "read": [
+        "e:()I",
+        "c:()Lcj;"
+      ],
+      "write": [
+        "b:(I)V",
+        "a:(Lcj;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 11,
+      "class": "fq",
+      "read": [
+        "e:()I",
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 12,
+      "class": "fp",
+      "read": [
+        "e:()I",
+        "g:()Ljava/util/UUID;",
+        "readInt:()I",
+        "readInt:()I",
+        "readInt:()I",
+        "readByte:()B",
+        "readByte:()B",
+        "readShort:()S",
+        "helper:pz.b:(Lem;)Ljava/util/List;"
+      ],
+      "write": [
+        "b:(I)V",
+        "a:(Ljava/util/UUID;)V",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "helper:pz.a:(Lem;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 13,
+      "class": "hy",
+      "read": [
+        "e:()I",
+        "e:()I"
+      ],
+      "write": [
+        "b:(I)V",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 14,
+      "class": "fk",
+      "read": [
+        "e:()I",
+        "readByte:()B",
+        "readInt:()I",
+        "readInt:()I",
+        "readInt:()I",
+        "readByte:()B",
+        "readByte:()B",
+        "readInt:()I",
+        "readShort:()S",
+        "readShort:()S",
+        "readShort:()S"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 15,
+      "class": "fn",
+      "read": [
+        "e:()I",
+        "readByte:()B",
+        "readInt:()I",
+        "readInt:()I",
+        "readInt:()I",
+        "readByte:()B",
+        "readByte:()B",
+        "readByte:()B",
+        "readShort:()S",
+        "readShort:()S",
+        "readShort:()S",
+        "helper:pz.b:(Lem;)Ljava/util/List;"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "helper:pz.a:(Lem;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 16,
+      "class": "fo",
+      "read": [
+        "e:()I",
+        "c:(I)Ljava/lang/String;",
+        "c:()Lcj;",
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "b:(I)V",
+        "a:(Ljava/lang/String;)Lem;",
+        "a:(Lcj;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 17,
+      "class": "fl",
+      "read": [
+        "e:()I",
+        "readInt:()I",
+        "readInt:()I",
+        "readInt:()I",
+        "readShort:()S"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 18,
+      "class": "hm",
+      "read": [
+        "e:()I",
+        "readShort:()S",
+        "readShort:()S",
+        "readShort:()S"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 19,
+      "class": "hb",
+      "read": [
+        "e:()I",
+        "e:()I"
+      ],
+      "write": [
+        "b:(I)V",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 20,
+      "class": "gv",
+      "read": [
+        "e:()I"
+      ],
+      "write": [
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 21,
+      "class": "gv$a",
+      "read": [
+        "parent:gv.a:(Lem;)V",
+        "readByte:()B",
+        "readByte:()B",
+        "readByte:()B",
+        "readBoolean:()Z"
+      ],
+      "write": [
+        "parent:gv.b:(Lem;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 22,
+      "class": "gv$c",
+      "read": [
+        "parent:gv.a:(Lem;)V",
+        "readByte:()B",
+        "readByte:()B",
+        "readBoolean:()Z"
+      ],
+      "write": [
+        "parent:gv.b:(Lem;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 23,
+      "class": "gv$b",
+      "read": [
+        "parent:gv.a:(Lem;)V",
+        "readByte:()B",
+        "readByte:()B",
+        "readByte:()B",
+        "readByte:()B",
+        "readByte:()B",
+        "readBoolean:()Z"
+      ],
+      "write": [
+        "parent:gv.b:(Lem;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 24,
+      "class": "hz",
+      "read": [
+        "e:()I",
+        "readInt:()I",
+        "readInt:()I",
+        "readInt:()I",
+        "readByte:()B",
+        "readByte:()B",
+        "readBoolean:()Z"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 25,
+      "class": "hf",
+      "read": [
+        "e:()I",
+        "readByte:()B"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 26,
+      "class": "gi",
+      "read": [
+        "readInt:()I",
+        "readByte:()B"
+      ],
+      "write": [
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 27,
+      "class": "hl",
+      "read": [
+        "readInt:()I",
+        "readInt:()I",
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 28,
+      "class": "hk",
+      "read": [
+        "e:()I",
+        "helper:pz.b:(Lem;)Ljava/util/List;"
+      ],
+      "write": [
+        "b:(I)V",
+        "helper:pz.a:(Ljava/util/List;Lem;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 29,
+      "class": "ib",
+      "read": [
+        "e:()I",
+        "readByte:()B",
+        "readByte:()B",
+        "e:()I",
+        "readByte:()B"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 30,
+      "class": "hc",
+      "read": [
+        "e:()I",
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 31,
+      "class": "ho",
+      "read": [
+        "readFloat:()F",
+        "e:()I",
+        "e:()I"
+      ],
+      "write": [
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 32,
+      "class": "ia",
+      "read": [
+        "e:()I",
+        "readInt:()I",
+        "c:(I)Ljava/lang/String;",
+        "readDouble:()D",
+        "e:()I",
+        "g:()Ljava/util/UUID;",
+        "readDouble:()D",
+        "readByte:()B"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Ljava/lang/String;)Lem;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V",
+        "a:(Ljava/util/UUID;)V",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 33,
+      "class": "go",
+      "read": [
+        "readInt:()I",
+        "readInt:()I",
+        "readBoolean:()Z",
+        "readShort:()S",
+        "a:()[B"
+      ],
+      "write": [
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "a:([B)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 34,
+      "class": "fz",
+      "read": [
+        "readInt:()I",
+        "readInt:()I",
+        "e:()I",
+        "readShort:()S",
+        "e:()I"
+      ],
+      "write": [
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 35,
+      "class": "fv",
+      "read": [
+        "c:()Lcj;",
+        "e:()I"
+      ],
+      "write": [
+        "a:(Lcj;)V",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 36,
+      "class": "fu",
+      "read": [
+        "c:()Lcj;",
+        "readUnsignedByte:()S",
+        "readUnsignedByte:()S",
+        "e:()I"
+      ],
+      "write": [
+        "a:(Lcj;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 37,
+      "class": "fs",
+      "read": [
+        "e:()I",
+        "c:()Lcj;",
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "b:(I)V",
+        "a:(Lcj;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 38,
+      "class": "gp",
+      "read": [
+        "readBoolean:()Z",
+        "e:()I",
+        "readInt:()I",
+        "readInt:()I",
+        "readShort:()S",
+        "readBytes:([B)Lio/netty/buffer/ByteBuf;"
+      ],
+      "write": [
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeBytes:([B)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 39,
+      "class": "gk",
+      "read": [
+        "readFloat:()F",
+        "readFloat:()F",
+        "readFloat:()F",
+        "readFloat:()F",
+        "readInt:()I",
+        "readByte:()B",
+        "readByte:()B",
+        "readByte:()B",
+        "readFloat:()F",
+        "readFloat:()F",
+        "readFloat:()F"
+      ],
+      "write": [
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 40,
+      "class": "gq",
+      "read": [
+        "readInt:()I",
+        "c:()Lcj;",
+        "readInt:()I",
+        "readBoolean:()Z"
+      ],
+      "write": [
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Lcj;)V",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 41,
+      "class": "gs",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "readInt:()I",
+        "readInt:()I",
+        "readInt:()I",
+        "readFloat:()F",
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 42,
+      "class": "gr",
+      "read": [
+        "readInt:()I",
+        "readBoolean:()Z",
+        "readFloat:()F",
+        "readFloat:()F",
+        "readFloat:()F",
+        "readFloat:()F",
+        "readFloat:()F",
+        "readFloat:()F",
+        "readFloat:()F",
+        "readInt:()I",
+        "e:()I"
+      ],
+      "write": [
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 43,
+      "class": "gm",
+      "read": [
+        "readUnsignedByte:()S",
+        "readFloat:()F"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 44,
+      "class": "fm",
+      "read": [
+        "e:()I",
+        "readByte:()B",
+        "readInt:()I",
+        "readInt:()I",
+        "readInt:()I"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 45,
+      "class": "gc",
+      "read": [
+        "readUnsignedByte:()S",
+        "c:(I)Ljava/lang/String;",
+        "d:()Leu;",
+        "readUnsignedByte:()S",
+        "readInt:()I"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Ljava/lang/String;)Lem;",
+        "a:(Leu;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 46,
+      "class": "gb",
+      "read": [
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 47,
+      "class": "gf",
+      "read": [
+        "readByte:()B",
+        "readShort:()S",
+        "i:()Lzx;"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Lzx;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 48,
+      "class": "gd",
+      "read": [
+        "readUnsignedByte:()S",
+        "readShort:()S",
+        "i:()Lzx;"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Lzx;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 49,
+      "class": "ge",
+      "read": [
+        "readUnsignedByte:()S",
+        "readShort:()S",
+        "readShort:()S"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 50,
+      "class": "ga",
+      "read": [
+        "readUnsignedByte:()S",
+        "readShort:()S",
+        "readBoolean:()Z"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 51,
+      "class": "hw",
+      "read": [
+        "c:()Lcj;",
+        "d:()Leu;"
+      ],
+      "write": [
+        "a:(Lcj;)V",
+        "a:(Leu;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 52,
+      "class": "gu",
+      "read": [
+        "e:()I",
+        "readByte:()B",
+        "e:()I",
+        "readByte:()B",
+        "readByte:()B",
+        "readByte:()B",
+        "readUnsignedByte:()S",
+        "readUnsignedByte:()S",
+        "readUnsignedByte:()S",
+        "readUnsignedByte:()S",
+        "a:()[B"
+      ],
+      "write": [
+        "b:(I)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "a:([B)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 53,
+      "class": "ft",
+      "read": [
+        "c:()Lcj;",
+        "readUnsignedByte:()S",
+        "h:()Ldn;"
+      ],
+      "write": [
+        "a:(Lcj;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Ldn;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 54,
+      "class": "gw",
+      "read": [
+        "c:()Lcj;"
+      ],
+      "write": [
+        "a:(Lcj;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 55,
+      "class": "fr",
+      "read": [
+        "e:()I",
+        "c:(I)Ljava/lang/String;",
+        "e:()I"
+      ],
+      "write": [
+        "b:(I)V",
+        "a:(Ljava/lang/String;)Lem;",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 56,
+      "class": "gz",
+      "read": [
+        "a:(Ljava/lang/Class;)Ljava/lang/Enum;",
+        "e:()I",
+        "g:()Ljava/util/UUID;",
+        "c:(I)Ljava/lang/String;",
+        "e:()I",
+        "c:(I)Ljava/lang/String;",
+        "c:(I)Ljava/lang/String;",
+        "readBoolean:()Z",
+        "c:(I)Ljava/lang/String;",
+        "e:()I",
+        "e:()I",
+        "readBoolean:()Z",
+        "d:()Leu;",
+        "g:()Ljava/util/UUID;",
+        "e:()I",
+        "g:()Ljava/util/UUID;",
+        "e:()I",
+        "g:()Ljava/util/UUID;",
+        "readBoolean:()Z",
+        "d:()Leu;",
+        "g:()Ljava/util/UUID;"
+      ],
+      "write": [
+        "a:(Ljava/lang/Enum;)V",
+        "b:(I)V",
+        "a:(Ljava/util/UUID;)V",
+        "a:(Ljava/lang/String;)Lem;",
+        "b:(I)V",
+        "a:(Ljava/lang/String;)Lem;",
+        "a:(Ljava/lang/String;)Lem;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;",
+        "a:(Ljava/lang/String;)Lem;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V",
+        "b:(I)V",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;",
+        "a:(Leu;)V",
+        "a:(Ljava/util/UUID;)V",
+        "b:(I)V",
+        "a:(Ljava/util/UUID;)V",
+        "b:(I)V",
+        "a:(Ljava/util/UUID;)V",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;",
+        "a:(Leu;)V",
+        "a:(Ljava/util/UUID;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 57,
+      "class": "gx",
+      "read": [
+        "readByte:()B",
+        "readFloat:()F",
+        "readFloat:()F"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 58,
+      "class": "fx",
+      "read": [
+        "e:()I",
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "b:(I)V",
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 59,
+      "class": "hq",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "readByte:()B",
+        "c:(I)Ljava/lang/String;",
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Ljava/lang/String;)Lem;",
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 60,
+      "class": "hs",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "a:(Ljava/lang/Class;)Ljava/lang/Enum;",
+        "c:(I)Ljava/lang/String;",
+        "e:()I"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "a:(Ljava/lang/Enum;)V",
+        "a:(Ljava/lang/String;)Lem;",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 61,
+      "class": "hj",
+      "read": [
+        "readByte:()B",
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 62,
+      "class": "hr",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "readByte:()B",
+        "c:(I)Ljava/lang/String;",
+        "c:(I)Ljava/lang/String;",
+        "c:(I)Ljava/lang/String;",
+        "readByte:()B",
+        "c:(I)Ljava/lang/String;",
+        "readByte:()B",
+        "e:()I",
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Ljava/lang/String;)Lem;",
+        "a:(Ljava/lang/String;)Lem;",
+        "a:(Ljava/lang/String;)Lem;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Ljava/lang/String;)Lem;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V",
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 63,
+      "class": "gg",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "readableBytes:()I",
+        "readBytes:(I)Lio/netty/buffer/ByteBuf;",
+        "\"<init>\":(Lio/netty/buffer/ByteBuf;)V"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "writeBytes:(Lio/netty/buffer/ByteBuf;)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 64,
+      "class": "gh",
+      "read": [
+        "d:()Leu;"
+      ],
+      "write": [
+        "a:(Leu;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 65,
+      "class": "fw",
+      "read": [
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 66,
+      "class": "gy",
+      "read": [
+        "a:(Ljava/lang/Class;)Ljava/lang/Enum;",
+        "e:()I",
+        "readInt:()I",
+        "e:()I",
+        "readInt:()I",
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "a:(Ljava/lang/Enum;)V",
+        "b:(I)V",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 67,
+      "class": "hh",
+      "read": [
+        "e:()I"
+      ],
+      "write": [
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 68,
+      "class": "hg",
+      "read": [
+        "a:(Ljava/lang/Class;)Ljava/lang/Enum;",
+        "readDouble:()D",
+        "readDouble:()D",
+        "readDouble:()D",
+        "f:()J",
+        "readDouble:()D",
+        "readDouble:()D",
+        "e:()I",
+        "e:()I",
+        "readDouble:()D",
+        "readDouble:()D",
+        "readDouble:()D",
+        "readDouble:()D",
+        "f:()J",
+        "e:()I",
+        "e:()I",
+        "e:()I"
+      ],
+      "write": [
+        "a:(Ljava/lang/Enum;)V",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "b:(J)V",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "b:(I)V",
+        "b:(I)V",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "b:(J)V",
+        "b:(I)V",
+        "b:(I)V",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 69,
+      "class": "hv",
+      "read": [
+        "a:(Ljava/lang/Class;)Ljava/lang/Enum;",
+        "d:()Leu;",
+        "readInt:()I",
+        "readInt:()I",
+        "readInt:()I"
+      ],
+      "write": [
+        "a:(Ljava/lang/Enum;)V",
+        "a:(Leu;)V",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;",
+        "writeInt:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 70,
+      "class": "gl",
+      "read": [
+        "e:()I"
+      ],
+      "write": [
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 71,
+      "class": "hx",
+      "read": [
+        "d:()Leu;",
+        "d:()Leu;"
+      ],
+      "write": [
+        "a:(Leu;)V",
+        "a:(Leu;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 72,
+      "class": "hd",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "clientbound",
+      "id": 73,
+      "class": "gj",
+      "read": [
+        "e:()I",
+        "h:()Ldn;"
+      ],
+      "write": [
+        "b:(I)V",
+        "a:(Ldn;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 0,
+      "class": "io",
+      "read": [
+        "e:()I"
+      ],
+      "write": [
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 1,
+      "class": "ie",
+      "read": [
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 2,
+      "class": "in",
+      "read": [
+        "e:()I",
+        "a:(Ljava/lang/Class;)Ljava/lang/Enum;",
+        "readFloat:()F",
+        "readFloat:()F",
+        "readFloat:()F"
+      ],
+      "write": [
+        "b:(I)V",
+        "a:(Ljava/lang/Enum;)V",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 3,
+      "class": "ip",
+      "read": [
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 4,
+      "class": "ip$a",
+      "read": [
+        "readDouble:()D",
+        "readDouble:()D",
+        "readDouble:()D",
+        "parent:ip.a:(Lem;)V"
+      ],
+      "write": [
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "parent:ip.b:(Lem;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 5,
+      "class": "ip$c",
+      "read": [
+        "readFloat:()F",
+        "readFloat:()F",
+        "parent:ip.a:(Lem;)V"
+      ],
+      "write": [
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "parent:ip.b:(Lem;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 6,
+      "class": "ip$b",
+      "read": [
+        "readDouble:()D",
+        "readDouble:()D",
+        "readDouble:()D",
+        "readFloat:()F",
+        "readFloat:()F",
+        "parent:ip.a:(Lem;)V"
+      ],
+      "write": [
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeDouble:(D)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "parent:ip.b:(Lem;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 7,
+      "class": "ir",
+      "read": [
+        "a:(Ljava/lang/Class;)Ljava/lang/Enum;",
+        "c:()Lcj;",
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "a:(Ljava/lang/Enum;)V",
+        "a:(Lcj;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 8,
+      "class": "ja",
+      "read": [
+        "c:()Lcj;",
+        "readUnsignedByte:()S",
+        "i:()Lzx;",
+        "readUnsignedByte:()S",
+        "readUnsignedByte:()S",
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "a:(Lcj;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Lzx;)V",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 9,
+      "class": "iv",
+      "read": [
+        "readShort:()S"
+      ],
+      "write": [
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 10,
+      "class": "iy",
+      "read": [],
+      "write": []
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 11,
+      "class": "is",
+      "read": [
+        "e:()I",
+        "a:(Ljava/lang/Class;)Ljava/lang/Enum;",
+        "e:()I"
+      ],
+      "write": [
+        "b:(I)V",
+        "a:(Ljava/lang/Enum;)V",
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 12,
+      "class": "it",
+      "read": [
+        "readFloat:()F",
+        "readFloat:()F",
+        "readByte:()B"
+      ],
+      "write": [
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 13,
+      "class": "il",
+      "read": [
+        "readByte:()B"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 14,
+      "class": "ik",
+      "read": [
+        "readByte:()B",
+        "readShort:()S",
+        "readByte:()B",
+        "readShort:()S",
+        "readByte:()B",
+        "i:()Lzx;"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Lzx;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 15,
+      "class": "ii",
+      "read": [
+        "readByte:()B",
+        "readShort:()S",
+        "readByte:()B"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 16,
+      "class": "iw",
+      "read": [
+        "readShort:()S",
+        "i:()Lzx;"
+      ],
+      "write": [
+        "writeShort:(I)Lio/netty/buffer/ByteBuf;",
+        "a:(Lzx;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 17,
+      "class": "ij",
+      "read": [
+        "readByte:()B",
+        "readByte:()B"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 18,
+      "class": "ix",
+      "read": [
+        "c:()Lcj;",
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "a:(Lcj;)V",
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 19,
+      "class": "iq",
+      "read": [
+        "readByte:()B",
+        "readFloat:()F",
+        "readFloat:()F"
+      ],
+      "write": [
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;",
+        "writeFloat:(F)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 20,
+      "class": "id",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "readBoolean:()Z",
+        "c:()Lcj;"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;",
+        "a:(Lcj;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 21,
+      "class": "ih",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "readByte:()B",
+        "readByte:()B",
+        "readBoolean:()Z",
+        "readUnsignedByte:()S"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;",
+        "writeBoolean:(Z)Lio/netty/buffer/ByteBuf;",
+        "writeByte:(I)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 22,
+      "class": "ig",
+      "read": [
+        "a:(Ljava/lang/Class;)Ljava/lang/Enum;"
+      ],
+      "write": [
+        "a:(Ljava/lang/Enum;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 23,
+      "class": "im",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "readableBytes:()I",
+        "readBytes:(I)Lio/netty/buffer/ByteBuf;",
+        "\"<init>\":(Lio/netty/buffer/ByteBuf;)V"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "writeBytes:(Lio/netty/buffer/ByteBuf;)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 24,
+      "class": "iz",
+      "read": [
+        "g:()Ljava/util/UUID;"
+      ],
+      "write": [
+        "a:(Ljava/util/UUID;)V"
+      ]
+    },
+    {
+      "phase": "play",
+      "direction": "serverbound",
+      "id": 25,
+      "class": "iu",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "a:(Ljava/lang/Class;)Ljava/lang/Enum;"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "a:(Ljava/lang/Enum;)V"
+      ]
+    },
+    {
+      "phase": "status",
+      "direction": "serverbound",
+      "id": 0,
+      "class": "jv",
+      "read": [],
+      "write": []
+    },
+    {
+      "phase": "status",
+      "direction": "clientbound",
+      "id": 0,
+      "class": "jr",
+      "read": [
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "status",
+      "direction": "serverbound",
+      "id": 1,
+      "class": "ju",
+      "read": [
+        "readLong:()J"
+      ],
+      "write": [
+        "writeLong:(J)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "status",
+      "direction": "clientbound",
+      "id": 1,
+      "class": "jq",
+      "read": [
+        "readLong:()J"
+      ],
+      "write": [
+        "writeLong:(J)Lio/netty/buffer/ByteBuf;"
+      ]
+    },
+    {
+      "phase": "login",
+      "direction": "clientbound",
+      "id": 0,
+      "class": "jj",
+      "read": [
+        "d:()Leu;"
+      ],
+      "write": [
+        "a:(Leu;)V"
+      ]
+    },
+    {
+      "phase": "login",
+      "direction": "clientbound",
+      "id": 1,
+      "class": "jh",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "a:()[B",
+        "a:()[B"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "a:([B)V",
+        "a:([B)V"
+      ]
+    },
+    {
+      "phase": "login",
+      "direction": "clientbound",
+      "id": 2,
+      "class": "jg",
+      "read": [
+        "c:(I)Ljava/lang/String;",
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;",
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "login",
+      "direction": "clientbound",
+      "id": 3,
+      "class": "ji",
+      "read": [
+        "e:()I"
+      ],
+      "write": [
+        "b:(I)V"
+      ]
+    },
+    {
+      "phase": "login",
+      "direction": "serverbound",
+      "id": 0,
+      "class": "jl",
+      "read": [
+        "c:(I)Ljava/lang/String;"
+      ],
+      "write": [
+        "a:(Ljava/lang/String;)Lem;"
+      ]
+    },
+    {
+      "phase": "login",
+      "direction": "serverbound",
+      "id": 1,
+      "class": "jm",
+      "read": [
+        "a:()[B",
+        "a:()[B"
+      ],
+      "write": [
+        "a:([B)V",
+        "a:([B)V"
+      ]
+    }
+  ]
+}

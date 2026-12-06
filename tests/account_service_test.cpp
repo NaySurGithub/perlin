@@ -535,6 +535,76 @@ namespace {
         CHECK(!r.service->SignInForConnect(none, [](const std::string&, const std::string&) {}).signedIn);
     }
 
+    void LinkedAccounts() {
+        perlin::java::experimentEnabled = true;
+        Rig r;
+        auto& service = *r.service;
+        service.AddMicrosoft("Another", "accounts/auth-other.json");
+        const auto other = service.ActiveId();
+        service.AddMicrosoft("notchyves", "accounts/auth-bedrock.json");
+        const auto bedrock = service.ActiveId();
+        CHECK(service.ForEdition(false)->id == bedrock);
+        CHECK(service.ForEdition(true) == nullptr);
+        CHECK(service.EditionError(true).find("Java account") != std::string::npos);
+        service.AddMicrosoft("notchyves", "accounts/java-auth-java.json");
+        const auto java = service.ActiveId();
+        CHECK(java != bedrock);
+        CHECK(service.ForEdition(false) == nullptr);
+        CHECK(service.EditionError(false).find("Bedrock account") != std::string::npos);
+        CHECK(!service.HasBedrockAccount());
+        CHECK(!service.Link(java));
+        CHECK(service.Link(bedrock));
+        CHECK(service.ActiveId() == java);
+        CHECK(service.ForEdition(false)->id == bedrock);
+        CHECK(service.ForEdition(true)->id == java);
+        CHECK(service.EditionError(false).empty());
+        CHECK(service.EditionError(true).empty());
+        CHECK(service.HasBedrockAccount());
+        CHECK(service.BedrockAuthPath().ends_with("accounts/auth-bedrock.json"));
+        auto bedrockLogin=service.OpenConnectLogin(service.ForEdition(false));
+        auto javaLogin=service.OpenConnectLogin(service.ForEdition(true));
+        CHECK(bedrockLogin.authPath.ends_with("accounts/auth-bedrock.json"));
+        CHECK(javaLogin.authPath.ends_with("accounts/java-auth-java.json"));
+        CHECK(bedrockLogin.authPath != javaLogin.authPath);
+        CHECK(!service.Link(other));
+        CHECK(service.SetActive(bedrock));
+        CHECK(service.ForEdition(true)->id == java);
+        CHECK(service.SetActive(java));
+        // The saved selected Java profile is retained, but hidden launches prefer its
+        // Bedrock counterpart (not the first unrelated Bedrock account).
+        perlin::java::experimentEnabled = false;
+        r.Make(false, "");
+        CHECK(r.service->ActiveId() == bedrock);
+        CHECK(r.service->Entries().size() == 2);
+        CHECK(r.service->ForEdition(true) == nullptr);
+        CHECK(!r.service->Unlink(bedrock));
+        for(const auto& entry : r.service->Entries()) CHECK(entry.linkedId.empty());
+        perlin::java::experimentEnabled = true;
+        r.Make(false, "");
+        CHECK(r.service->ActiveId() == java);
+        CHECK(r.service->ForEdition(false)->id == bedrock);
+        CHECK(r.service->Unlink(bedrock));
+        CHECK(r.service->ForEdition(false) == nullptr);
+        CHECK(r.service->Link(bedrock));
+        r.service->Remove(bedrock);
+        CHECK(r.service->ForEdition(false) == nullptr);
+        CHECK(r.service->Active()->linkedId.empty());
+        CHECK(r.service->Link(other)); // explicit linking is allowed for different names
+        r.service->AddOffline("LocalPlayer");
+        CHECK(r.service->ForEdition(false)->name == "LocalPlayer");
+        CHECK(r.service->ForEdition(true)->name == "LocalPlayer");
+        CHECK(!r.service->Link(java));
+        CHECK(r.service->SetActive(other));
+        CHECK(r.service->ForEdition(true)->id == java);
+        // Reauthentication with a new auth file must not assume the username proves identity.
+        r.service->AddMicrosoft("notchyves", "accounts/java-auth-new.json");
+        CHECK(r.service->ActiveId() == java);
+        CHECK(r.service->ForEdition(false) == nullptr);
+        CHECK(r.service->SetActive(other));
+        CHECK(r.service->ForEdition(true) == nullptr);
+        perlin::java::experimentEnabled = false;
+    }
+
     void ConnectCancelAndStopCancelLogin() {
         Rig r;
         r.script.blockUntilCancel = true;
@@ -575,6 +645,7 @@ int main() {
     NoteGamertagApplied();
     ActiveAndPersistence();
     JavaAccountPersistence();
+    LinkedAccounts();
     LegacyMigration();
     StopWaitsForRunningWork();
     RejectedSubmitDoesNotWedgeStop();

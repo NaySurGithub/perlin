@@ -35,6 +35,8 @@ namespace perlin {
         void BeginJavaSignIn() override;
         void CancelSignIn() override;
         void RemoveAccount(const std::string& id) override;
+        bool LinkAccount(const std::string& id) override;
+        bool UnlinkAccount(const std::string& id) override;
         bool SetActiveAccount(const std::string& id) override;
         void AddOfflineAccount(const std::string& name) override;
         void ApplyActiveAccount() override;

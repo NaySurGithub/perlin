@@ -497,11 +497,12 @@ namespace perlin {
             replayHost}};
         servers::ServerBrowser serverBrowser{servers::ServerBrowser::Deps{
             options, ui::UiAssets::Instance(), workers, tasks,
-            [this] { return Accounts().ActiveIsMicrosoft(); },
-            [this] { return Accounts().ActiveAuthPath(); },
+            [this] { return Accounts().HasBedrockAccount(); },
+            [this] { return Accounts().BedrockAuthPath(); },
             [this](const std::string& text) { SetStatusHint(text); },
             [this] { titleScreen.active = false; },
-            [this] { Connect(); }}};
+            [this] { Connect(); },
+            [this](bool javaEdition) { return Accounts().EditionError(javaEdition); }}};
         screen::ReplayLibrary replayLibrary{screen::ReplayLibrary::Deps{
             title, [this] { titleScreen.signature.clear(); },
             [this](const std::string& url) { OpenUrl(url); },

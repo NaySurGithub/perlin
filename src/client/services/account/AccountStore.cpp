@@ -40,6 +40,8 @@ namespace perlin::services {
                         }
                         if (const json::Value* v = a.Find("cape"))
                             e.cape = v->StringOr("");
+                        if (const json::Value* v = a.Find("linked"))
+                            e.linkedId = v->StringOr("");
                         if (e.id.empty() || (e.microsoft && e.authFile.empty()) ||
                             (!e.microsoft && e.name.empty()))
                             continue;
@@ -47,6 +49,12 @@ namespace perlin::services {
                     }
                 if (const json::Value* v = root.Find("active"))
                     activeId = v->StringOr("");
+            }
+            // Drop only broken associations, never credentials. Do this even when Java is hidden.
+            for (auto& e : entries) if (!e.linkedId.empty()) {
+                const auto other = std::ranges::find_if(entries, [&](const auto& o) { return o.id == e.linkedId; });
+                if (other == entries.end() || other->linkedId != e.id || !e.microsoft || !other->microsoft ||
+                    other->IsJava() == e.IsJava()) e.linkedId.clear();
             }
             if (std::ranges::none_of(entries, [&](const AccountEntry& e) { return e.id == activeId; }) && !entries.empty())
                 activeId = entries.front().id;
@@ -79,6 +87,8 @@ namespace perlin::services {
             a.Set("name", json::Value(e.name));
             if (e.microsoft)
                 a.Set("auth", json::Value(e.authFile));
+            if (!e.linkedId.empty())
+                a.Set("linked", json::Value(e.linkedId));
             if (e.skinKnown) {
                 a.Set("skin", json::Value(e.skin));
                 a.Set("cape", json::Value(e.cape));
@@ -104,14 +114,22 @@ namespace perlin::services {
 
     std::vector<AccountEntry> AccountStore::Entries() const {
         std::vector<AccountEntry> visible;
-        for (const auto& e : entries) if (java::JavaEntryVisible(e.IsJava())) visible.push_back(e);
+        for (const auto& e : entries) if (java::JavaEntryVisible(e.IsJava())) {
+            visible.push_back(e);
+            if (!Linked(e)) visible.back().linkedId.clear();
+        }
         return visible;
     }
 
     const AccountEntry* AccountStore::Active() const {
         for (const AccountEntry& e : entries)
             if (e.id == activeId && java::JavaEntryVisible(e.IsJava())) return &e;
+        // Prefer the linked Bedrock identity when the selected Java account is hidden.
         // Do not overwrite the saved Java selection merely by launching normally.
+        if (!java::ExperimentEnabled()) for (const auto& selected : entries)
+            if (selected.id == activeId && selected.IsJava()) for (const auto& other : entries)
+                if (other.microsoft && !other.IsJava() && other.id == selected.linkedId && other.linkedId == selected.id)
+                    return &other;
         for (const AccountEntry& e : entries)
             if (java::JavaEntryVisible(e.IsJava())) return &e;
         return nullptr;
@@ -125,6 +143,53 @@ namespace perlin::services {
                 return true;
             }
         return false;
+    }
+
+    const AccountEntry* AccountStore::Linked(const AccountEntry& entry) const {
+        if (!java::ExperimentEnabled() || !entry.microsoft || entry.linkedId.empty()) return nullptr;
+        for (const auto& other : entries)
+            if (other.id == entry.linkedId && other.linkedId == entry.id && other.microsoft &&
+                other.IsJava() != entry.IsJava() && java::JavaEntryVisible(other.IsJava())) return &other;
+        return nullptr;
+    }
+
+    const AccountEntry* AccountStore::ForEdition(bool javaEdition) const {
+        if (!java::JavaEntryVisible(javaEdition)) return nullptr;
+        const auto* active = Active();
+        if (!active || !active->microsoft || active->IsJava() == javaEdition) return active;
+        return Linked(*active);
+    }
+
+    std::string AccountStore::EditionError(bool javaEdition) const {
+        if (javaEdition && !java::ExperimentEnabled()) return "Java Edition experiment is disabled.";
+        const auto* active = Active();
+        if (!active || !active->microsoft || ForEdition(javaEdition)) return {};
+        return javaEdition ? "Bedrock account selected. Select or link a Java account."
+                           : "Java account selected. Select or link a Bedrock account.";
+    }
+
+    bool AccountStore::Link(const std::string& first, const std::string& second) {
+        if (!java::ExperimentEnabled() || first == second) return false;
+        auto a = std::ranges::find_if(entries, [&](const auto& e) { return e.id == first; });
+        auto b = std::ranges::find_if(entries, [&](const auto& e) { return e.id == second; });
+        if (a == entries.end() || b == entries.end() || !a->microsoft || !b->microsoft ||
+            a->name.empty() || b->name.empty() || a->IsJava() == b->IsJava() ||
+            !a->linkedId.empty() || !b->linkedId.empty()) return false;
+        a->linkedId = b->id;
+        b->linkedId = a->id;
+        Save();
+        return true;
+    }
+
+    bool AccountStore::Unlink(const std::string& id) {
+        if (!java::ExperimentEnabled()) return false;
+        auto a = std::ranges::find_if(entries, [&](const auto& e) { return e.id == id; });
+        if (a == entries.end() || a->linkedId.empty()) return false;
+        const auto otherId = a->linkedId;
+        a->linkedId.clear();
+        for (auto& e : entries) if (e.id == otherId && e.linkedId == id) e.linkedId.clear();
+        Save();
+        return true;
     }
 
     std::string AccountStore::NewId(const char* prefix) const {
@@ -166,8 +231,12 @@ namespace perlin::services {
     const AccountEntry& AccountStore::AddMicrosoft(const std::string& gamertag, const std::string& authFile) {
         for (AccountEntry& e : entries)
             if (e.microsoft && e.IsJava() == authFile.starts_with("accounts/java-auth-") && !gamertag.empty() && e.name == gamertag) {
-                if (e.authFile != authFile)
+                if (e.authFile != authFile) {
+                    // Matching names alone do not establish identity after a fresh sign-in.
+                    for (auto& other : entries) if (other.linkedId == e.id) other.linkedId.clear();
+                    e.linkedId.clear();
                     ForgetAuth(e.authFile);
+                }
                 e.authFile = authFile;
                 activeId = e.id;
                 Save();
@@ -214,6 +283,8 @@ namespace perlin::services {
                 continue;
             if (entries[i].microsoft)
                 ForgetAuth(entries[i].authFile);
+            // Removing either side must detach the surviving account even with Java hidden.
+            for (auto& e : entries) if (e.linkedId == id) e.linkedId.clear();
             entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(i));
             break;
         }

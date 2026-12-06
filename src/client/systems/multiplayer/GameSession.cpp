@@ -1874,6 +1874,8 @@ namespace perlin {
     }
 
     bool GameSession::SendScriptMessage(const std::string& id, const std::string& data) {
+        if(javaMode){if(!id.starts_with("perlin:")||id.size()<=7||id.size()>20||data.size()>32767)return false;
+            java::Writer msg;msg.String(id);msg.Raw(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(data.data()),data.size()));return SendJava(0x17,msg);}
         proto::ScriptMessagePacket p;
         p.messageId = id;
         p.data = data;

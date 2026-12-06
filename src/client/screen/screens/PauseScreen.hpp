@@ -33,6 +33,7 @@ namespace perlin::ui {
         std::string title, back, options, quit, advancements, stats, feedback, bugs, lan, players, world,
             mods;
         bool showReplay = false;
+        bool showJavaStats = false;
         bool showMoment = false;
         bool replayRecording = false;
         std::string replayStart, replayStop;
@@ -383,6 +384,9 @@ namespace perlin::screen {
         void UpdateOptionsMenu(PauseFrame& f);
         void UpdatePackMenu(PauseFrame& f);
         void UpdatePauseMenu(PauseFrame& f);
+        void UpdateJavaStatistics(PauseFrame& f);
+        float javaStatsScroll = 0;
+        ui::ScrollbarDrag javaStatsDrag;
         void UpdateResourcePackPage(PauseFrame& f, const PackMenuInput& in);
         void UpdateShaderPackPage(PauseFrame& f, const PackMenuInput& in);
         const Binding& BindingOf(Action a) const {

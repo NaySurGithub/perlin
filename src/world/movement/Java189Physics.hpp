@@ -1,5 +1,6 @@
 #pragma once
 #include "world/movement/PlayerPhysics.hpp"
+#include "network/JavaBorderBounds.hpp"
 #include <algorithm>
 #include <array>
 #include <numbers>
@@ -17,6 +18,23 @@ namespace perlin::physics::java189 {
         float speed = 0.1f, flySpeed = 0.05f;
         int jumpBoost = 0, depthStrider = 0;
         bool jump = false, sneak = false, sprint = false, flying = false, noClip = false, usingItem = false;
+    };
+    // Vanilla treats cells outside a world border as solid for an entity already inside it.
+    // An entity teleported outside can still move back in.
+    class BorderedWorld final : public World {
+    public:
+        BorderedWorld(const World& source,java::BorderBounds border,double x,double z):base(source),bounds(border),inside(border.Contains(x,z)){}
+        BlockShape Query(int x,int y,int z)const override{return base.Query(x,y,z);}
+        BlockShape CollisionQuery(int x,int y,int z)const override{
+            if(inside&&!bounds.ContainsCell(x,z)){BlockShape s;s.isAir=false;s.boxes.push_back({0,0,0,1,1,1});return s;}
+            return base.CollisionQuery(x,y,z);
+        }
+        bool CollisionChunkReady(int x,int z)const override{return base.CollisionChunkReady(x,z);}
+        bool CollisionColumnPresent(int x,int z)const override{return base.CollisionColumnPresent(x,z);}
+        bds::TerrainHeightLimits CollisionHeightLimits()const override{return base.CollisionHeightLimits();}
+        const std::vector<Box>* CollisionEntityBoxes()const override{return base.CollisionEntityBoxes();}
+    private:
+        const World& base;java::BorderBounds bounds;bool inside;
     };
     inline Box Body(const State& s) {
         return {s.x-kHalfWidth,s.y,s.z-kHalfWidth,s.x+kHalfWidth,s.y+kHeight,s.z+kHalfWidth};

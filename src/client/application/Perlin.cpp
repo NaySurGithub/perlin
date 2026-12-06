@@ -283,8 +283,16 @@ namespace perlin {
     }
 
     void Perlin::LoadSessionSkin() {
-        SkinConfig skinConfig = MakeSkinConfig(args.skin.empty() ? options.skin : args.skin,
-                                               args.cape.empty() ? options.cape : args.cape, options.skinSlim);
+        auto skin = options.skin, cape = options.cape;
+        const auto* active = Accounts().Active();
+        const auto* edition = Accounts().ForEdition(session->IsJava());
+        if (edition && active && edition->id != active->id) {
+            // The selected profile can be linked, but each edition keeps its own skin.
+            skin = edition->skinKnown ? edition->skin : std::string();
+            cape = edition->skinKnown ? edition->cape : std::string();
+        }
+        SkinConfig skinConfig = MakeSkinConfig(args.skin.empty() ? skin : args.skin,
+                                               args.cape.empty() ? cape : args.cape, options.skinSlim);
         if (args.slimArms) {
             skinConfig.slimArms = true;
             skinConfig.autoSlim = false;
@@ -311,23 +319,24 @@ namespace perlin {
         ServerPacks::Instance().SetRoot(paths::DataDir() + "/server_packs_extracted");
 
         connectLogin = {};
+        const auto* account = Accounts().ForEdition(session->IsJava());
+        if (account && !account->name.empty() && (account->microsoft || args.playerName.empty())) session->SetPlayerName(account->name);
         if (session->IsJava()) {
-            if (const auto* active = Accounts().Active(); active && active->IsJava()) {
-                session->SetPlayerName(active->name);
-                connectLogin = Accounts().OpenConnectLogin();
-            }
+            onlineThisRun = account && account->IsJava() && !args.offline;
+            if (onlineThisRun) connectLogin = Accounts().OpenConnectLogin(account);
             return;
         }
-        if (!onlineThisRun)
-            return;
+        const auto* active = Accounts().Active();
+        // Preserve ordinary Bedrock startup/CLI overrides; a linked Java selection uses
+        // its independently authenticated Bedrock counterpart instead.
+        onlineThisRun = !args.offline && (active && active->IsJava() ? (account && account->microsoft) : (options.onlineLogin || args.login));
+        if (!onlineThisRun) return;
         if (inSingleplayer) {
-            if (const services::AccountEntry* active = Accounts().Active(); active && !active->name.empty())
-                session->SetPlayerName(active->name);
-            // A local join can reuse a cached identity without starting a sign-in flow.
-            session->SetEmbeddedAccountCacheKey(Accounts().ActiveAuthPath());
+            // A local join can reuse a cached Bedrock identity without starting a sign-in flow.
+            session->SetEmbeddedAccountCacheKey(account && account->microsoft ? Accounts().AuthPath(*account) : Accounts().ActiveAuthPath());
             return;
         }
-        connectLogin = Accounts().OpenConnectLogin();
+        connectLogin = Accounts().OpenConnectLogin(account);
         session->SetAccount(connectLogin.login->Native(), connectLogin.authPath);
     }
 
@@ -399,6 +408,11 @@ namespace perlin {
         if (session) { session->CancelConnect(); retiredSessions.push_back(std::move(session)); }
         replayStudio.FinishRecording("the connection was reset");
         ConfigureSession(signaling);
+        // Covers direct CLI joins and retries as well as the server browser.
+        if (!inSingleplayer) {
+            auto error = Accounts().EditionError(session->IsJava());
+            if (!error.empty()) { Log("accounts", "{}", error); session->FailConnect(error); return; }
+        }
         LoadSessionSkin();
         AttachSessionAccount();
         StartConnectWorker(host, port, gen);
