@@ -451,7 +451,7 @@ namespace perlin {
         auto& mouseMods = mods::ModManager::Instance();
         inputManager.SetPluginGrab(mouseMods.GrabsMouse(), mouseMods.GrabsKeyboard());
         if (input.Captured() && sessionReady && session &&
-            session->GetState() == BedrockSession::State::InGame && !session->Transferring() &&
+            session->GetState() == GameSession::State::InGame && !session->Transferring() &&
             !replayCtl.Playing() && mouseMods.WantsEvent(abi::Event::MouseButton)) {
             inputManager.Poll([&](int button, bool down, float x, float y) {
                 abi::EventMouseButton event;
@@ -534,7 +534,7 @@ namespace perlin {
             return;
         }
         inputManager.SetServerLocks(sessionReady && session &&
-                                            session->GetState() == BedrockSession::State::InGame
+                                            session->GetState() == GameSession::State::InGame
                                         ? session->InputLocks()
                                         : 0u);
         const LookDelta look =
@@ -783,7 +783,7 @@ namespace perlin {
 
         if (connectsInFlight.load() == 0)
             std::erase_if(retiredSessions,
-                          [](const std::unique_ptr<BedrockSession>& s) { return !s->Transferring(); });
+                          [](const std::unique_ptr<GameSession>& s) { return !s->Transferring(); });
         live = sessionReady && session && !session->Transferring() ? session.get() : nullptr;
         if (live) {
             const physics::State& viewerState = player.State();
@@ -829,7 +829,7 @@ namespace perlin {
         live->Entities().Snapshot(frameEntities);
     }
 
-    void Perlin::UpdateRiding(BedrockSession& live, const std::vector<entity::CollisionActor>& frameEntities) {
+    void Perlin::UpdateRiding(GameSession& live, const std::vector<entity::CollisionActor>& frameEntities) {
         const int64_t rideUid = live.RidingUid();
         std::vector<physics::Box> solid;
         entity::Entity seatVehicle;

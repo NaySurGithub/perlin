@@ -4,7 +4,7 @@ namespace perlin {
     using namespace proto;
     using namespace handlers;
 
-    void BedrockSession::RegisterLocalPlayerHandlers() {
+    void GameSession::RegisterLocalPlayerHandlers() {
         On<MovePlayerPacket>([this](const MovePlayerPacket& p) {
             if (runtimeId != 0 && p.runtimeId != runtimeId)
                 return;

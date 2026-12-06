@@ -4,7 +4,7 @@
 #include <string>
 
 namespace perlin {
-    class BedrockSession;
+    class GameSession;
 }
 
 namespace perlin::ui {
@@ -28,7 +28,7 @@ namespace perlin::replay {
         virtual void ResetLoading() = 0;
 
         virtual bool PauseOpen() const = 0;
-        virtual void UpdatePause(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) = 0;
+        virtual void UpdatePause(ui::Hud& hud, GameSession* live, int fbW, int fbH) = 0;
         virtual void OpenPauseOptions(std::chrono::steady_clock::time_point now) = 0;
         virtual void ClosePause() = 0;
 

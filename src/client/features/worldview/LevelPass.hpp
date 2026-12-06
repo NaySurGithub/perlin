@@ -5,7 +5,7 @@
 #include "client/screen/ScreenHost.hpp"
 #include "client/systems/camera/Camera.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/player/LocalPlayer.hpp"
 #include "client/systems/renderer/FrameContext.hpp"
 #include "client/systems/renderer/FrameLoop.hpp"
@@ -32,7 +32,7 @@ namespace perlin::worldview {
             std::unique_ptr<FrameLoop>& loop;
             bool& previewEntitiesSpawned;
             replay::ReplayController& replayCtl;
-            std::unique_ptr<BedrockSession>& session;
+            std::unique_ptr<GameSession>& session;
             std::function<bool()> deathOpen;
             std::function<void()> requestQuit;
         };
@@ -63,7 +63,7 @@ namespace perlin::worldview {
         std::unique_ptr<FrameLoop>& loop;
         bool& previewEntitiesSpawned;
         replay::ReplayController& replayCtl;
-        std::unique_ptr<BedrockSession>& session;
+        std::unique_ptr<GameSession>& session;
         std::function<bool()> deathOpen;
         std::function<void()> requestQuit;
 

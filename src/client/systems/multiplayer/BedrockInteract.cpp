@@ -1,4 +1,5 @@
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include <utility>
+#include "client/systems/multiplayer/GameSession.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -36,7 +37,8 @@ namespace perlin {
         }
     }
 
-    bool BedrockSession::SendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3], const float eye[3], int use, const int dest[3], bool repeat) {
+    bool GameSession::SendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3], const float eye[3], int use, const int dest[3], bool repeat) {
+        if(javaMode)return SendJavaPlace(bx,by,bz,face,click);
         if (face < 0 || face > 5) return false;
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUse;
@@ -160,7 +162,8 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::SendUseItemInAir(const float eye[3], bool held) {
+    bool GameSession::SendUseItemInAir(const float eye[3], bool held) {
+        if(javaMode){const float click[3]={0,0,0};return SendJavaPlace(-1,-1,-1,255,click);}
         const net::context::ScopedSettings codecScope(PacketCodecSettings());
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUse;
@@ -325,7 +328,8 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::SendReleaseItem(const float eye[3]) {
+    bool GameSession::SendReleaseItem(const float eye[3]) {
+        if(javaMode){java::Writer p;p.U8(5);p.Position(0,0,0);p.U8(0);return SendJava(0x07,p);}
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemRelease;
         TransactionTransactionDataCase2 r;
@@ -342,8 +346,9 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendAttackEntity(uint64_t targetRuntimeId, const float eye[3],
+    bool GameSession::SendAttackEntity(uint64_t targetRuntimeId, const float eye[3],
                                           const float click[3]) {
+        if(javaMode){java::Writer j;j.Var(static_cast<uint32_t>(targetRuntimeId));j.Var(1);return SendJava(0x02,j);}
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUseOnEntity;
         TransactionTransactionDataCase1 a;
@@ -361,8 +366,9 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendInteractEntity(uint64_t targetRuntimeId, const float eye[3],
+    bool GameSession::SendInteractEntity(uint64_t targetRuntimeId, const float eye[3],
                                             const float click[3]) {
+        if(javaMode){java::Writer j;j.Var(static_cast<uint32_t>(targetRuntimeId));j.Var(0);return SendJava(0x02,j);}
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUseOnEntity;
         TransactionTransactionDataCase1 a;
@@ -381,7 +387,7 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendLeaveVehicle() {
+    bool GameSession::SendLeaveVehicle() {
         const int64_t uid = ridingUid.load();
         if (uid == 0)
             return false;
@@ -396,7 +402,7 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendPickBlock(int bx, int by, int bz) {
+    bool GameSession::SendPickBlock(int bx, int by, int bz) {
         BlockPickRequestPacket p;
         p.x = bx;
         p.y = by;
@@ -409,14 +415,14 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendCreditsFinished() {
+    bool GameSession::SendCreditsFinished() {
         ShowCreditsPacket p;
         p.runtimeEntityId = runtimeId;
         p.status = 1;
         return Send(p);
     }
 
-    bool BedrockSession::SendPickEntity(uint64_t runtimeId) {
+    bool GameSession::SendPickEntity(uint64_t runtimeId) {
         EntityPickRequestPacket p;
         p.runtimeEntityId = runtimeId;
         p.withData = false;
@@ -427,7 +433,8 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendDropSelected(int count) {
+    bool GameSession::SendDropSelected(int count) {
+        if(javaMode){if(count<=0)return false;java::Writer p;p.U8(count>1?3:4);p.Position(0,0,0);p.U8(0);return SendJava(0x07,p);}
         int slot;
         {
             std::lock_guard lock(statusMutex);
@@ -438,11 +445,11 @@ namespace perlin {
 }
 
 namespace perlin {
-    bool BedrockSession::PredictPlace(int x, int y, int z, int32_t heldRuntimeId) {
+    bool GameSession::PredictPlace(int x, int y, int z, int32_t heldRuntimeId) {
         return PredictPlaceState(x, y, z, heldRuntimeId, false);
     }
 
-    bool BedrockSession::PredictBridgePlace(int x, int y, int z, int32_t heldRuntimeId, int face,
+    bool GameSession::PredictBridgePlace(int x, int y, int z, int32_t heldRuntimeId, int face,
                                             const float click[3]) {
         auto& palette = BlockPalette::Instance();
         const uint16_t held = palette.InternRuntime(heldRuntimeId);
@@ -495,7 +502,7 @@ namespace perlin {
         return PredictPlaceState(x, y, z, runtime, true);
     }
 
-    bool BedrockSession::PredictPlaceState(int x, int y, int z, int32_t heldRuntimeId, bool resolved) {
+    bool GameSession::PredictPlaceState(int x, int y, int z, int32_t heldRuntimeId, bool resolved) {
         if (heldRuntimeId == 0)
             return false;
         BlockPalette& pal = BlockPalette::Instance();
@@ -546,7 +553,7 @@ namespace perlin {
         return true;
     }
 
-    void BedrockSession::ExpirePredictions() {
+    void GameSession::ExpirePredictions() {
         std::lock_guard commitLock(chunkCommitMutex);
         const auto generation = netLevel.IngestGeneration();
         std::vector<PredictedPlace> expired;
@@ -575,7 +582,7 @@ namespace perlin {
         }
     }
 
-    void BedrockSession::ConfirmPlace(int x, int y, int z, int32_t runtimeId) {
+    void GameSession::ConfirmPlace(int x, int y, int z, int32_t runtimeId) {
         {
             std::lock_guard lock(predictMutex);
             for (auto it = predictedPlaces.begin(); it != predictedPlaces.end(); ++it)
@@ -612,7 +619,7 @@ namespace perlin {
 }
 
 namespace perlin {
-    void BedrockSession::NoteUnknownBlock(int32_t networkId) {
+    void GameSession::NoteUnknownBlock(int32_t networkId) {
         static std::mutex m;
         static std::vector<int32_t> seen;
         auto& pal = BlockPalette::Instance();
@@ -628,7 +635,7 @@ namespace perlin {
 
 namespace perlin {
     using namespace proto;
-    void BedrockSession::EndItemUseOn() {
+    void GameSession::EndItemUseOn() {
         if (!itemUseOnActive.exchange(false))
             return;
         PlayerActionPacket stop;
@@ -640,7 +647,8 @@ namespace perlin {
         Send(stop);
     }
 
-    bool BedrockSession::OpenInventory() {
+    bool GameSession::OpenInventory() {
+        if(javaMode)return OpenJavaInventory();
         InteractPacket p;
         p.actionId = InteractPacketActionId::OpenInventory;
         p.targetEntityId = runtimeId;
@@ -650,7 +658,8 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::OpenMountInventory() {
+    bool GameSession::OpenMountInventory() {
+        if(javaMode)return false;
         const int64_t uid = ridingUid.load();
         entity::Entity mount;
         if (uid == 0 || !entities.FindUnique(uid, mount))
@@ -663,7 +672,8 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::CloseInventory() {
+    bool GameSession::CloseInventory() {
+        if(javaMode)return CloseJavaInventory();
         InvReturnCursor();
         {
             std::lock_guard lock(statusMutex);
@@ -673,7 +683,7 @@ namespace perlin {
         return true;
     }
 
-    void BedrockSession::ResetContainerStateLocked() {
+    void GameSession::ResetContainerStateLocked() {
         ++invContainerGeneration;
         invQueue.clear();
         inventoryOpen = false;
@@ -702,7 +712,7 @@ namespace perlin {
         InvRecomputeOutputLocked();
     }
 
-    bool BedrockSession::SendCloseNow() {
+    bool GameSession::SendCloseNow() {
         int window;
         {
             std::lock_guard lock(statusMutex);
@@ -719,7 +729,8 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::TakeServerClosedInventory() {
+    bool GameSession::TakeServerClosedInventory() {
+        if(javaMode){std::lock_guard lock(statusMutex);return std::exchange(javaServerClosed,false);}
         std::lock_guard lock(statusMutex);
         if (!serverClosedInventory || !inventoryOpen || inventoryWindowType != serverCloseWindowType)
             return false;
@@ -727,7 +738,7 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::DropInventorySlot(int slot, bool whole) {
+    bool GameSession::DropInventorySlot(int slot, bool whole) {
         if (slot < 0 || slot > 35)
             return false;
         return SendDropRequest(slot, whole ? 0 : 1);

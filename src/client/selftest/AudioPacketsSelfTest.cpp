@@ -51,7 +51,7 @@ namespace perlin::selftest {
         // Keep the real decode/mixer path while removing asynchronous device
         // consumption from this deterministic protocol regression.
         engine.Close();
-        BedrockSession session;
+        GameSession session;
         session.BeginReplayMode("sound", 7, protocol);
         size_t replies = 0;
         session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++replies; });

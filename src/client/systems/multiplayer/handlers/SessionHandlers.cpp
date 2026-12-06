@@ -4,7 +4,7 @@ namespace perlin {
     using namespace proto;
     using namespace handlers;
 
-    std::string BedrockSession::BrandFrom(const std::string& engine, const std::string& gameVersion) {
+    std::string GameSession::BrandFrom(const std::string& engine, const std::string& gameVersion) {
         const auto trim = [](const std::string& v) {
             const size_t a = v.find_first_not_of(" \t\r\n");
             if (a == std::string::npos)
@@ -37,7 +37,7 @@ namespace perlin {
         return "custom";
     }
 
-    void BedrockSession::RegisterSessionHandlers() {
+    void GameSession::RegisterSessionHandlers() {
         On<NetworkSettingsPacket>([this](const NetworkSettingsPacket& p) {
             compressThreshold = p.compressionThreshold;
             compressAlgorithm = static_cast<uint16_t>(p.compressionAlgorithm);

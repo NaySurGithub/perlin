@@ -85,7 +85,7 @@
 #include "client/systems/input/Input.hpp"
 #include "client/systems/input/InputManager.hpp"
 #include "client/systems/mods/ModManager.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/particle/DataParticles.hpp"
 #include "client/systems/particle/ParticleSystem.hpp"
 #include "client/systems/player/HeldBuild.hpp"

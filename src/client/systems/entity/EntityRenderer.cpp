@@ -1298,6 +1298,12 @@ namespace perlin::entity {
             hide(parts.leftPants, "leftpants");
             hide(parts.rightPants, "rightpants");
         }
+        if(e.isPlayer&&!e.isSelf&&e.javaSkinParts){
+            const auto parts=*e.javaSkinParts;
+            const auto hide=[&](uint8_t bit,const char* bone){if(!(parts&bit))pose[bone].scale=glm::vec3(0.0f);};
+            hide(2,"jacket");hide(4,"leftsleeve");hide(8,"rightsleeve");
+            hide(16,"leftpants");hide(32,"rightpants");hide(64,"hat");hide(1,"cape");
+        }
         if (e.isPlayer) {
             auto& r = pose["cape"].rotation;
             float simulated = 0.0f;
@@ -1589,7 +1595,7 @@ namespace perlin::entity {
                 continue;
             if (activeControllers.insert(rcRef.id).second) addLayer(rcRef.id, false);
         }
-        if (!activeControllers.contains("controller.render.player.cape") && e.isPlayer && !e.spectator && e.skin && e.skin->capeWidth > 0 && !e.Has(flag::Invisible) && !v.fp &&
+        if ((!e.javaSkinParts||(*e.javaSkinParts&1)) && !activeControllers.contains("controller.render.player.cape") && e.isPlayer && !e.spectator && e.skin && e.skin->capeWidth > 0 && !e.Has(flag::Invisible) && !v.fp &&
             e.armor[1] != "minecraft:elytra" && (!e.isSelf || in.ownParts.cape))
             addLayer("controller.render.player.cape", true);
         if (itemRenderer && e.isPlayer && !e.spectator) {

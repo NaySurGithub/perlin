@@ -1,6 +1,6 @@
 #pragma once
 #include "client/systems/model/HudState.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 
 #include <algorithm>
 #include <string>
@@ -14,7 +14,7 @@ namespace perlin::detail {
         return weapon == "minecraft:crossbow" && item == "minecraft:firework_rocket";
     }
 
-    inline bool HasAmmo(const ui::HudState& st, BedrockSession* live, const std::string& weapon) {
+    inline bool HasAmmo(const ui::HudState& st, GameSession* live, const std::string& weapon) {
         if ((weapon != "minecraft:bow" && weapon != "minecraft:crossbow") || !st.Survival())
             return true;
         if (weapon == "minecraft:crossbow" && live && live->HeldItemIsChargedCrossbow())

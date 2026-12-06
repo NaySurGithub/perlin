@@ -2,7 +2,7 @@
 #include "client/systems/camera/Camera.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/input/InputManager.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "world/movement/PlayerPhysics.hpp"
 #include "world/movement/VehiclePhysics.hpp"
 #include "client/systems/player/PlayerFov.hpp"
@@ -21,7 +21,7 @@ namespace perlin {
 
     public:
         using BeforeTick = std::function<void()>;
-        void Update(BedrockSession& session, InputManager& input, Camera& camera, const BlockLibrary& blocks,
+        void Update(GameSession& session, InputManager& input, Camera& camera, const BlockLibrary& blocks,
                     float dt, const BeforeTick& beforeTick = {});
 
         const physics::State& State() const { return state; }
@@ -121,44 +121,47 @@ namespace perlin {
         std::mutex modMutex;
         std::vector<ModCommand> modQueue;
         void ApplyModCommands();
-        void ApplyServerMotion(BedrockSession& session, Camera& camera, BedrockSession::ServerMotion motion);
-        void ApplyAttributeUpdates(BedrockSession& session);
-        void ApplyEffectUpdates(BedrockSession& session);
-        void ApplyMovementEffectUpdates(BedrockSession& session);
-        void ApplyMotionUpdate(BedrockSession& session, const BedrockSession::MotionUpdate& update);
-        void ReplayFrom(BedrockSession& session, size_t first);
-        void ApplyVehicleCorrections(BedrockSession& session);
+        void ApplyServerMotion(GameSession& session, Camera& camera, GameSession::ServerMotion motion);
+        void ApplyAttributeUpdates(GameSession& session);
+        void ApplyEffectUpdates(GameSession& session);
+        void ApplyMovementEffectUpdates(GameSession& session);
+        void ApplyMotionUpdate(GameSession& session, const GameSession::MotionUpdate& update);
+        void ReplayFrom(GameSession& session, size_t first);
+        void ApplyVehicleCorrections(GameSession& session);
 
-        bool TickVehicle(BedrockSession& session, float forward, float strafe, bool jump, float riderPitch,
+        bool TickVehicle(GameSession& session, float forward, float strafe, bool jump, float riderPitch,
                          const physics::World& world);
-        void Tick(BedrockSession& session, const InputManager& input, const Camera& camera,
+        void Tick(GameSession& session, const InputManager& input, const Camera& camera,
                   const physics::World& world, const BeforeTick& beforeTick = {});
+
+        void TickJava(GameSession& session, const InputManager& input, const Camera& camera,
+                      const physics::World& world, const BeforeTick& beforeTick);
 
         struct Record {
             uint64_t tick = 0;
             bool simulated = false;
             physics::Input input;
             physics::Attributes attributes;
-            BedrockSession::MovementAttributeState movementAttribute;
+            GameSession::MovementAttributeState movementAttribute;
             std::array<bool, 4> attributePresence{};
-            std::vector<BedrockSession::AttributeUpdate> attributeUpdates;
-            std::vector<BedrockSession::EffectState> effects;
-            std::vector<BedrockSession::EffectUpdate> effectUpdates;
+            std::vector<GameSession::AttributeUpdate> attributeUpdates;
+            std::vector<GameSession::EffectState> effects;
+            std::vector<GameSession::EffectUpdate> effectUpdates;
             float yaw = 0;
             physics::State before;
             physics::State after;
             std::optional<std::array<double, 3>> motion;
-            std::optional<BedrockSession::ServerMotion> teleport;
+            std::optional<GameSession::ServerMotion> teleport;
 
             float freeze = 0;
             bool freezeRising = false;
         };
         std::deque<Record> history;
-        std::deque<BedrockSession::MotionUpdate> futureMotion;
-        std::deque<BedrockSession::ServerMotion> futureTeleports;
+        std::deque<GameSession::MotionUpdate> futureMotion;
+        std::deque<GameSession::ServerMotion> futureTeleports;
         std::vector<physics::bds::MovementEffect> futureMovementEffects;
-        std::vector<BedrockSession::EffectUpdate> futureEffectUpdates;
-        std::vector<BedrockSession::AttributeUpdate> futureAttributeUpdates;
+        std::vector<GameSession::EffectUpdate> futureEffectUpdates;
+        std::vector<GameSession::AttributeUpdate> futureAttributeUpdates;
         std::optional<uint64_t> teleportMotionBoundary;
         std::optional<int> replayDimension;
         PlayerCorrectionOffset correctionOffset;
@@ -252,11 +255,12 @@ namespace perlin {
         int flyTapTicks = 0;
 
         int sprintTapTicks = 0;
+        int javaSprintTicks = 0;
 
         bool prevSneakInput = false, prevForwardHigh = false;
         int fallFlyTicks = 0;
 
         float freezeStrength = 0;
-        void SyncFreeze(BedrockSession& session);
+        void SyncFreeze(GameSession& session);
     };
 }

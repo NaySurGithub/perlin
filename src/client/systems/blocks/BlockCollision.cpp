@@ -1,5 +1,6 @@
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "world/movement/VoxelShapes.hpp"
+#include "world/movement/Java189Collision.hpp"
 #include "world/movement/BambooShape.hpp"
 #include "client/systems/blocks/BlockGeometry.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
@@ -457,6 +458,17 @@ namespace perlin {
 
     bool LevelCollision::Selection(int x, int y, int z, std::vector<physics::Box>& out) const {
         out.clear();
+        if(const auto raw=level.GetJavaBlock(x,y,z)){
+            using namespace physics::java189;const int legacy=BlockId(*raw),meta=Meta(*raw);
+            if(legacy==0||(legacy>=8&&legacy<=11))return false;
+            if(legacy==78){out.push_back({0,0,0,1,(1+(meta&7))/8.,1});return true;}
+            if(legacy==60){out.push_back({0,0,0,1,.9375,1});return true;}
+            if(Stair(legacy)||Door(legacy)||Fence(legacy)||Gate(legacy)||Pane(legacy)||legacy==139||legacy==44||legacy==126||legacy==182||legacy==96||legacy==167||legacy==65){
+                auto shape=LegacyCollision(*raw,x,y,z,[&](int bx,int by,int bz){return level.GetJavaBlock(bx,by,bz).value_or(0);});
+                for(auto box:shape.boxes){box.y1=std::min(box.y1,1.0);out.push_back(box);}
+                if(!out.empty())return true;
+            }
+        }
         bool loaded = false;
         const uint16_t id = level.GetBlock(x, y, z, loaded);
         if (!loaded || id == 0)
@@ -962,6 +974,8 @@ namespace perlin {
     }
 
     physics::BlockShape LevelCollision::QueryMain(int x, int y, int z) const {
+        if(const auto raw=level.GetJavaBlock(x,y,z))
+            return physics::java189::LegacyCollision(*raw,x,y,z,[&](int bx,int by,int bz){return level.GetJavaBlock(bx,by,bz).value_or(0);});
         if (y < Chunk::MIN_Y)
             return {};
         if (y >= Chunk::MIN_Y + Chunk::HEIGHT)

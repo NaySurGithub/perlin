@@ -20,8 +20,8 @@ namespace perlin::screen {
 
     bool DisconnectController::Update(ui::Hud& hud, int fbW, int fbH) {
         const bool preview = PERLIN_ENV("PERLIN_PREVIEW_DISCONNECT") != nullptr;
-        BedrockSession* session = ports.Session();
-        const bool failed = preview || (session && session->GetState() == BedrockSession::State::Failed &&
+        GameSession* session = ports.Session();
+        const bool failed = preview || (session && session->GetState() == GameSession::State::Failed &&
                                         !session->Transferring());
         const auto now = Clock::now();
         if (!failed) {
@@ -52,7 +52,7 @@ namespace perlin::screen {
         ui::DisconnectScreenText t;
         t.rejoin = i18n::Tr("perlin.disconnect.rejoin");
         t.quit = i18n::Tr("menu.disconnect");
-        BedrockSession::DisconnectInfo info;
+        GameSession::DisconnectInfo info;
         std::string lastError;
         if (preview) {
             info.happened = true;

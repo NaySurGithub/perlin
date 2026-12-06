@@ -4,7 +4,7 @@ namespace perlin {
     using namespace proto;
     using namespace handlers;
 
-    void BedrockSession::RegisterPacketHandlers() {
+    void GameSession::RegisterPacketHandlers() {
         InstallPersistentChunkResolver();
         RegisterServerUiHandlers();
         RegisterWorldExtraHandlers();

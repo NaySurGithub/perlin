@@ -283,7 +283,7 @@ namespace perlin::screen {
         PauseScreen(Id id, Traits traits, const Host& host, const PauseHost& services)
             : OverlayScreen(id, traits), host(host), services(services) {}
         Claim Update(Frame& frame) override;
-        void UpdatePauseScreen(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
+        void UpdatePauseScreen(ui::Hud& hud, GameSession* live, int fbW, int fbH);
         bool OnChatSettings() const { return view == 1 && optionsUi.page == 12; }
 
         bool previewOpened = false, players = false;

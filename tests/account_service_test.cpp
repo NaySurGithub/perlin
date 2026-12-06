@@ -353,6 +353,52 @@ namespace {
         }
     }
 
+    void JavaAccountPersistence() {
+        Rig r;
+        r.script.gamertag = "SameName";
+        r.service->BeginSignIn();
+        r.Drain();
+        CHECK(r.service->Poll());
+        const auto bedrockId = r.service->ActiveId();
+        const int opens = r.script.opened;
+        r.service->BeginSignIn(true);
+        r.Drain();
+        CHECK(!r.service->Poll());
+        CHECK(r.script.opened == opens);
+        CHECK(r.service->Entries().size() == 1);
+        CHECK(perlin::java::EnableExperiment("--java-experiment"));
+        r.service->BeginSignIn(true);
+        r.Drain();
+        CHECK(r.service->Poll());
+        CHECK(r.service->Entries().size() == 2);
+        CHECK(r.service->Active() && r.service->Active()->IsJava());
+        CHECK(!r.service->ActiveIsMicrosoft());
+        const auto javaId = r.service->ActiveId();
+        CHECK(javaId != bedrockId);
+        r.Make(false, {});
+        CHECK(r.service->Entries().size() == 2);
+        CHECK(r.service->ActiveId() == javaId);
+        CHECK(r.service->Active() && r.service->Active()->IsJava());
+        const auto javaPath = r.service->ActiveAuthPath();
+        perlin::java::experimentEnabled = false;
+        r.Make(false, {});
+        CHECK(r.service->Entries().size() == 1);
+        CHECK(r.service->ActiveId() == bedrockId);
+        CHECK(!r.service->SetActive(javaId));
+        r.service->Remove(javaId);
+        CHECK(fs::exists(javaPath));
+        CHECK(r.service->HasHiddenJavaAccount());
+        r.service->SetSkin(bedrockId, "test.png", "");
+        perlin::java::EnableExperiment("--java-experiment");
+        r.Make(false, {});
+        CHECK(r.service->Entries().size() == 2);
+        CHECK(r.service->ActiveId() == javaId);
+        CHECK(r.service->SetActive(bedrockId));
+        CHECK(r.service->ActiveIsMicrosoft());
+        CHECK(r.service->Active() && !r.service->Active()->IsJava());
+        perlin::java::experimentEnabled = false;
+    }
+
     void LegacyMigration() {
         Rig r(false, {}, "legacy");
         r.service.reset();
@@ -528,6 +574,7 @@ int main() {
     BackfillFailureLogged();
     NoteGamertagApplied();
     ActiveAndPersistence();
+    JavaAccountPersistence();
     LegacyMigration();
     StopWaitsForRunningWork();
     RejectedSubmitDoesNotWedgeStop();

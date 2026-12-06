@@ -112,7 +112,7 @@ namespace perlin::selftest {
                 input.NoteDevice(InputDevice::Gamepad);
                 input.SetPadMove(0, -stick);
                 manager.SetServerLocks(locks);
-                BedrockSession session;
+                GameSession session;
                 session.BeginReplayMode("input", 7, kBedrockProtocol);
                 MovementProtocolTestAccess::Initialize(session);
                 session.SetPose(0, 64, 0, 0, 0);

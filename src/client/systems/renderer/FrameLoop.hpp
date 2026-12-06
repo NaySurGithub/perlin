@@ -40,7 +40,7 @@ namespace perlin {
 
         DamageEffect damage;
         uint32_t lastHurtCount = 0, lastHurtSerial = 0;
-        const BedrockSession* hurtSession = nullptr;
+        const GameSession* hurtSession = nullptr;
 
         const bool preview = PERLIN_ENV("PERLIN_PREVIEW") != nullptr;
         std::unique_ptr<Level> previewLevel;

@@ -1,7 +1,7 @@
 #include "client/screen/screens/WardrobeController.hpp"
 
 #include "client/systems/i18n/Lang.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/ui/SkinPreview.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
 #include "util/Log.hpp"

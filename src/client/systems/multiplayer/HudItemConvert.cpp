@@ -5,7 +5,7 @@
 #include <algorithm>
 
 namespace perlin {
-    ui::HudItem ToHudItem(const BedrockSession::ItemStackInfo& info) {
+    ui::HudItem ToHudItem(const GameSession::ItemStackInfo& info) {
         ui::HudItem item;
         if (info.Empty())
             return item;

@@ -142,6 +142,8 @@ namespace perlin {
 
     Chunk Chunk::Clone() const {
         Chunk c;
+        c.javaLight = javaLight;
+        c.javaStates = javaStates;
         c.version = version;
         c.borderVersion = borderVersion;
         c.incarnation = incarnation;
@@ -203,6 +205,7 @@ namespace perlin {
 
     size_t Chunk::ApproxBytes() const {
         size_t n = sizeof(Chunk);
+        if(javaStates){n+=sizeof(JavaChunkStates);for(const auto& section:javaStates->sections)if(section)n+=sizeof(JavaChunkStates::Section);}
         for (const auto& s : sections)
             if (s)
                 n += sizeof(Section) + s->blocks.Bytes() + s->liquid.Bytes() + (s->biomes ? 4096 : 0);
@@ -440,6 +443,7 @@ namespace perlin {
         changeCounter++;
         clearCounter++;
         chunks.clear();
+        javaStateEnabled.store(false,std::memory_order_release);
         loadedBounds = {};
         lightCache.reset();
         lodOnlyCount = 0;
@@ -541,8 +545,10 @@ namespace perlin {
         ingestGeneration.fetch_add(1, std::memory_order_release);
         other.ingestGeneration.fetch_add(1, std::memory_order_release);
         chunks = std::move(other.chunks);
+        javaStateEnabled.store(other.javaStateEnabled.load(std::memory_order_relaxed),std::memory_order_release);
         loadedBounds = other.loadedBounds;
         other.chunks.clear();
+        other.javaStateEnabled.store(false,std::memory_order_release);
         other.loadedBounds = {};
         lightCache.reset();
         other.lightCache.reset();
@@ -642,14 +648,61 @@ namespace perlin {
 
     void Level::SetBlock(int x, int y, int z, uint16_t id) {
         std::lock_guard lock(mutex);
-        const auto it = chunks.find({x >> 4, z >> 4});
-        if (it == chunks.end())
-            return;
+        SetBlockLocked(x,y,z,id,std::nullopt);
+    }
+
+    void Level::SetJavaBlock(int x,int y,int z,uint16_t id,uint16_t raw) {
+        if(y<0||y>=256)return;
+        std::lock_guard lock(mutex);
+        SetBlockLocked(x,y,z,id,raw);
+    }
+
+    std::optional<uint16_t> Level::GetJavaBlock(int x,int y,int z) const {
+        if(!HasJavaStates())return std::nullopt;
+        std::lock_guard lock(mutex);
+        const auto it=chunks.find({x>>4,z>>4});
+        if(it==chunks.end()||!it->second.javaStates)return std::nullopt;
+        return it->second.javaStates->Get(x,y,z);
+    }
+
+    void Level::SetJavaStates(int cx,int cz,JavaChunkStates states,uint16_t mask,bool full) {
+        std::lock_guard lock(mutex);
+        const auto it=chunks.find({cx,cz});if(it==chunks.end())return;
+        if(!full&&it->second.javaStates)for(int i=0;i<16;i++)
+            if(!(mask&(1u<<i)))states.sections[i]=it->second.javaStates->sections[i];
+        LogBefore(it->first);
+        it->second.javaStates=std::make_shared<const JavaChunkStates>(std::move(states));
+        javaStateEnabled.store(true,std::memory_order_release);
+    }
+
+    void Level::SetBlockLocked(int x,int y,int z,uint16_t id,std::optional<uint16_t> raw) {
+        const auto it=chunks.find({x>>4,z>>4});if(it==chunks.end())return;
+        if(raw&&(!it->second.javaStates||it->second.javaStates->Get(x,y,z)!=*raw)){
+            LogBefore(it->first);
+            auto states=it->second.javaStates?std::make_shared<JavaChunkStates>(*it->second.javaStates):std::make_shared<JavaChunkStates>();
+            auto& old=states->sections[y>>4];
+            auto section=old?std::make_shared<JavaChunkStates::Section>(*old):std::make_shared<JavaChunkStates::Section>();
+            (*section)[((y&15)*16+(z&15))*16+(x&15)]=*raw;
+            old=std::move(section);it->second.javaStates=std::move(states);
+            javaStateEnabled.store(true,std::memory_order_release);
+        }
         if (it->second.Get(x & 15, y, z & 15) == id)
             return;
         LogBefore(it->first);
         changeCounter++;
         it->second.Set(x & 15, y, z & 15, id);
+        if(it->second.javaLight) {
+            // Block changes do not include light arrays in protocol 47. Recompute locally until refreshed.
+            for(int dz=-1;dz<=1;dz++)for(int dx=-1;dx<=1;dx++) {
+                auto other=chunks.find({(x>>4)+dx,(z>>4)+dz});
+                if(other==chunks.end()||!other->second.javaLight)continue;
+                if(std::ranges::none_of(other->second.javaLight->sections,[](const auto& section){return bool(section);}))continue;
+                LogBefore(other->first);
+                auto replacement=std::make_shared<JavaChunkLight>();replacement->sky=other->second.javaLight->sky;
+                other->second.javaLight=std::move(replacement);
+                ++other->second.version;++other->second.borderVersion;Touch(other->first,other->second);
+            }
+        }
         it->second.version++;
         if ((x & 15) == 0 || (x & 15) == 15 || (z & 15) == 0 || (z & 15) == 15)
             it->second.borderVersion++;
@@ -858,6 +911,17 @@ namespace perlin {
         chunk.borderVersion++;
         Touch(found->first, chunk);
         return true;
+    }
+
+    void Level::SetJavaLighting(int cx,int cz,JavaChunkLight light,bool full) {
+        std::lock_guard lock(mutex);
+        auto found=chunks.find({cx,cz});if(found==chunks.end())return;
+        auto& chunk=found->second;
+        if(!full&&chunk.javaLight)for(size_t i=0;i<light.sections.size();i++)
+            if(!light.sections[i])light.sections[i]=chunk.javaLight->sections[i];
+        LogBefore(found->first);
+        chunk.javaLight=std::make_shared<const JavaChunkLight>(std::move(light));
+        ++chunk.version;++chunk.borderVersion;++changeCounter;TouchNeighbors(cx,cz);
     }
 
     void Level::SetBiomeSubChunk(int cx, int cz, int absSubY, const uint8_t* cells) {

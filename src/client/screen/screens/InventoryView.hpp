@@ -8,7 +8,7 @@
 #include <array>
 #include <string>
 #include <vector>
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 
 namespace perlin::ui {
     struct RecipeCard {

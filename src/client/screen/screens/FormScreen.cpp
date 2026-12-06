@@ -1,7 +1,7 @@
 #include "client/ui/GuiViewport.hpp"
 #include "client/screen/screens/FormScreen.hpp"
 #include "client/screen/screens/ScreenSupport.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/config/Options.hpp"
 #include "client/systems/i18n/Lang.hpp"
 #include "client/systems/input/Input.hpp"
@@ -1261,7 +1261,7 @@ namespace perlin::screen {
         return Claim::None;
     }
 
-    void FormScreen::UpdateForm(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
+    void FormScreen::UpdateForm(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         const auto now = std::chrono::steady_clock::now();
 
         const char* previewForm = live ? nullptr : PERLIN_ENV("PERLIN_PREVIEW_FORM");
@@ -1366,7 +1366,7 @@ namespace perlin::screen {
                 }
                 return;
             }
-            BedrockSession::ServerForm sf;
+            GameSession::ServerForm sf;
             ddui.reset();
             ui::DduiScreen incoming;
             if (live && live->TakeDduiScreen(incoming)) {

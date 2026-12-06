@@ -150,7 +150,7 @@ namespace perlin::packs {
         hotShaderStamp.clear();
     }
 
-    void PackManager::PollJavaPack(BedrockSession* live) {
+    void PackManager::PollJavaPack(GameSession* live) {
         if (!renderer)
             return;
         if (!startupChecked) {

@@ -42,7 +42,7 @@ namespace perlin {
             return platform::kName;
         }
 
-        abi::Item ToItem(const BedrockSession::ItemStackInfo& s) {
+        abi::Item ToItem(const GameSession::ItemStackInfo& s) {
             abi::Item i;
             if (s.Empty())
                 return i;
@@ -227,14 +227,14 @@ namespace perlin {
             p.eyeHeight = p.sneaking ? 1.27f : 1.62f;
             p.selectedSlot = deps.hudState.selectedSlot;
             if (modLive) {
-                const BedrockSession::Vitals v = modLive->GetVitals();
+                const GameSession::Vitals v = modLive->GetVitals();
                 p.runtimeId = modLive->GetRuntimeId();
                 p.name = modLive->PlayerName();
                 p.flying = modLive->IsFlying();
                 p.mayFly = modLive->MayFly();
                 p.spectator = modLive->Spectator();
                 p.riding = modLive->RidingUid() != 0;
-                p.connected = modLive->GetState() == BedrockSession::State::InGame;
+                p.connected = modLive->GetState() == GameSession::State::InGame;
                 p.gameMode = static_cast<abi::GameMode>(modLive->GameType());
                 p.dimension = static_cast<abi::Dimension>(modLive->DimensionId());
                 p.permission = static_cast<abi::PermissionLevel>(modLive->OwnPermission());
@@ -321,7 +321,7 @@ namespace perlin {
                 w.write(inv);
                 return Status::Ok;
             }
-            const BedrockSession::InventoryView view = modLive->GetInventory();
+            const GameSession::InventoryView view = modLive->GetInventory();
             for (int i = 0; i < 9; i++)
                 inv.slots[static_cast<size_t>(i)] = ToItem(view.hotbar[i]);
             for (int i = 0; i < 27; i++)
@@ -359,7 +359,7 @@ namespace perlin {
 
         scope.Register(Op::InventorySwap, [this](CallContext&, abi::Reader& r, abi::Writer&) {
             const int32_t a = r.get<int32_t>(), b = r.get<int32_t>();
-            if (!r.Ok() || a < 0 || b < 0 || a >= BedrockSession::kInvSlots || b >= BedrockSession::kInvSlots)
+            if (!r.Ok() || a < 0 || b < 0 || a >= GameSession::kInvSlots || b >= GameSession::kInvSlots)
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;
@@ -371,7 +371,7 @@ namespace perlin {
             const int32_t slot = r.get<int32_t>();
             const bool right = r.boolean();
             const bool shift = r.boolean();
-            if (!r.Ok() || slot < 0 || slot >= BedrockSession::kInvSlots)
+            if (!r.Ok() || slot < 0 || slot >= GameSession::kInvSlots)
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;
@@ -1219,7 +1219,7 @@ namespace perlin {
             s.frameMs = deps.frameStats().fps > 0 ? 1000.0f / static_cast<float>(deps.frameStats().fps) : 0.0f;
             s.screen = CurrentScreen();
             s.paused = deps.screenFlags().pause;
-            s.connected = modLive && modLive->GetState() == BedrockSession::State::InGame;
+            s.connected = modLive && modLive->GetState() == GameSession::State::InGame;
             s.hudHidden = !deps.options.showHud;
             s.debug = deps.frameStats().debugOn;
             s.server = deps.options.server;
@@ -1651,7 +1651,7 @@ namespace perlin {
             const uint32_t id = r.get<uint32_t>();
             if (!r.Ok())
                 return Status::BadArguments;
-            const char* name = BedrockSession::PacketName(id);
+            const char* name = GameSession::PacketName(id);
             const std::string text = name ? name : "";
             w.raw(text.data(), text.size());
             return Status::Ok;

@@ -31,7 +31,7 @@ namespace perlin {
         chatScreen.isOpen = [this] { return chat.IsOpen(); };
     }
 
-    void Perlin::UpdateServerLayer(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
+    void Perlin::UpdateServerLayer(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         const auto hide = [&] {
             if (!serverLayer.shown)
                 return;
@@ -47,7 +47,7 @@ namespace perlin {
             toast.text.clear();
         ui::ServerLayerData data;
         if (toast.text.empty()) {
-            BedrockSession::ServerToast t;
+            GameSession::ServerToast t;
             if (live->TakeToast(t) && !modHost.DispatchModToast(t.title, t.message)) {
                 toast.text = t.title + "\n" + t.message;
                 toast.at = now;
@@ -88,7 +88,7 @@ namespace perlin {
             Log("ui", "{}", error);
     }
 
-    void Perlin::UpdateChatClicks(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
+    void Perlin::UpdateChatClicks(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         if (!chat.IsOpen() || (!live && !PERLIN_ENV("PERLIN_PREVIEW_MOUSE"))) {
             chatLeftDown = false;
             chat.CancelHistoryDrag();

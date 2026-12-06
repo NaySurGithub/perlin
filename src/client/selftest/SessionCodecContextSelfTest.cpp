@@ -1,6 +1,6 @@
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTests.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 
 #include <atomic>
 #include <barrier>
@@ -18,7 +18,7 @@ namespace {
         return net::Encode(packet);
     }
 
-    void Registry(BedrockSession& session, int shield) {
+    void Registry(GameSession& session, int shield) {
         proto::ItemRegistryPacket packet;
         proto::ItemstatesEntry item;
         item.name = shield >= 0 ? "minecraft:shield" : "minecraft:stone";
@@ -65,7 +65,7 @@ namespace perlin::selftest {
             }
         } defaults;
         constexpr int oldProtocol = 944;
-        BedrockSession older, current;
+        GameSession older, current;
         older.BeginReplayMode("older", 7, oldProtocol);
         current.BeginReplayMode("current", 8, kBedrockProtocol);
 
@@ -208,10 +208,10 @@ namespace perlin::selftest {
         swing.swingSource = "context";
         net::context::SetProtocol(kBedrockProtocol);
         older.InjectClientPacket(swing.kId, Wire(swing, oldProtocol));
-        std::vector<BedrockSession::ReplayClientEvent> clientEvents;
+        std::vector<GameSession::ReplayClientEvent> clientEvents;
         older.TakeReplayClientEvents(clientEvents);
         t.Check(clientEvents.size() == 1 &&
-                    clientEvents[0].kind == BedrockSession::ReplayClientEvent::Kind::Swing,
+                    clientEvents[0].kind == GameSession::ReplayClientEvent::Kind::Swing,
                 "outgoing replay packet decoding binds its recording's profile");
 
         // Queue a second packet while the worker is blocked in the first. A

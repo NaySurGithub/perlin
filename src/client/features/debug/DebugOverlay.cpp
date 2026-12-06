@@ -102,7 +102,7 @@ namespace perlin::debug {
         }
     }
 
-    void Overlay::Fill(ui::HudState& s, BedrockSession* live, Level* level) {
+    void Overlay::Fill(ui::HudState& s, GameSession* live, Level* level) {
         s.debug = state.on && s.visible;
         if (!s.debug)
             return;

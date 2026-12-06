@@ -560,7 +560,7 @@ namespace perlin::worldview {
         dataWorld.light = pw.light;
         dataWorld.lightLevels = pw.lightLevels;
         if (live) {
-            for (const BedrockSession::ParticleEvent& pe : live->TakeParticles()) {
+            for (const GameSession::ParticleEvent& pe : live->TakeParticles()) {
                 const glm::dvec3 at(pe.x, pe.y, pe.z);
                 if (pe.event == 0) {
                     if (player.Gliding() && pe.name.contains("firework"))

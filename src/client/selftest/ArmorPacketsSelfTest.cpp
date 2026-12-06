@@ -1,5 +1,5 @@
 #include "client/selftest/SelfTests.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "network/Stream.hpp"
 
@@ -15,7 +15,7 @@ namespace {
         }
     }
 
-    template<class Packet> void Inject(perlin::BedrockSession& session, const Packet& packet) {
+    template<class Packet> void Inject(perlin::GameSession& session, const Packet& packet) {
         session.InjectIncoming(Packet::kId, perlin::net::Encode(packet));
     }
 
@@ -41,7 +41,7 @@ namespace {
     }
 
     struct Rig {
-        perlin::BedrockSession session;
+        perlin::GameSession session;
         std::vector<perlin::proto::ItemStackRequest> requests;
         std::vector<perlin::proto::TransactionUseItem> uses;
         int sends = 0;
@@ -145,7 +145,7 @@ namespace perlin::selftest {
             Check(rig.session.GetInventory().armor[1].damage == 35,
                   "another actor's equipment does not replace local armor");
 
-            rig.session.InvClick(BedrockSession::kInvArmor0 + 1, false);
+            rig.session.InvClick(GameSession::kInvArmor0 + 1, false);
             rig.AckLatest();
             rig.session.InvClick(0, false);
             rig.AckLatest();
@@ -184,7 +184,7 @@ namespace perlin::selftest {
             Inject(rig.session, clear);
             rig.Damage(0, 5);
             Check(rig.session.GetInventory().armor[0].Empty(), "damage does not populate an empty armor slot");
-            rig.session.InvClick(BedrockSession::kInvArmor0, false);
+            rig.session.InvClick(GameSession::kInvArmor0, false);
             Check(rig.requests.empty(), "clearing equipment clears its raw inventory stack too");
         }
         {

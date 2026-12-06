@@ -400,7 +400,7 @@ namespace perlin::screen {
         [[maybe_unused]] auto& [hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down,
                                 clickReady] = f;
         m.title = i18n::TrOr("perlin.worldOptions", "World Options");
-        const BedrockSession::WorldSettings ws = live ? live->World() : BedrockSession::WorldSettings{};
+        const GameSession::WorldSettings ws = live ? live->World() : GameSession::WorldSettings{};
         const int perm = live ? live->OwnPermission() : 2;
         const bool isOp = perm >= 2;
         const bool cheats = isOp && (!live || ws.commandsEnabled);
@@ -727,7 +727,7 @@ namespace perlin::screen {
                  });
         }
 
-        void AddVideoWorld(OptionsModel& m, Options& options, BedrockSession* live) {
+        void AddVideoWorld(OptionsModel& m, Options& options, GameSession* live) {
         m.Header("World");
         const int maxDistance = platform::RenderDistanceLimit(128);
         const auto distanceToSlider = [maxDistance](int d) {

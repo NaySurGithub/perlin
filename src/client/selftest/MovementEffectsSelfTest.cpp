@@ -30,7 +30,7 @@ namespace {
     };
 
     struct Rig {
-        BedrockSession session;
+        GameSession session;
         Input input;
         Options options;
         InputManager controls{input, options};
@@ -85,7 +85,7 @@ namespace {
             session.InjectIncoming(packet.kId, net::Encode(packet));
         }
 
-        std::optional<BedrockSession::EffectState> Effect(int id) const {
+        std::optional<GameSession::EffectState> Effect(int id) const {
             for (const auto& effect : session.GetEffects())
                 if (effect.id == id)
                     return effect;

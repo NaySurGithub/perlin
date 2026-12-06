@@ -2,7 +2,7 @@
 #include "client/screen/screens/CreditsScreen.hpp"
 #include "util/Resources.hpp"
 #include "client/screen/screens/ScreenSupport.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/config/Options.hpp"
 #include "client/systems/input/Input.hpp"
 #include "client/ui/ChatLog.hpp"
@@ -196,7 +196,7 @@ namespace perlin::screen {
         return IsOpen() ? Claim::Frame : Claim::None;
     }
 
-    void CreditsScreen::UpdateCredits(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
+    void CreditsScreen::UpdateCredits(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
 
         const bool preview = !live && PERLIN_ENV("PERLIN_PREVIEW_CREDITS") != nullptr;
         if (!live && !preview) {

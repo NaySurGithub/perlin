@@ -44,7 +44,7 @@ namespace perlin {
         return deps.pause.IsOpen();
     }
 
-    void ReplayHostAdapter::UpdatePause(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
+    void ReplayHostAdapter::UpdatePause(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         deps.pause.UpdatePauseScreen(hud, live, fbW, fbH);
     }
 

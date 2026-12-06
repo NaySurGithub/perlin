@@ -4,7 +4,7 @@
 #include "client/screen/ScreenHost.hpp"
 #include "client/systems/input/InputManager.hpp"
 #include "client/systems/model/HudState.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 
 #include <glm/glm.hpp>
 

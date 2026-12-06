@@ -62,9 +62,10 @@ namespace perlin::services {
 
         void Stop();
 
-        const std::vector<AccountEntry>& Entries() const { return store.Entries(); }
+        std::vector<AccountEntry> Entries() const { return store.Entries(); }
+        bool HasHiddenJavaAccount() const { return store.HasHiddenJavaAccount(); }
         const AccountEntry* Active() const { return store.Active(); }
-        const std::string& ActiveId() const { return store.ActiveId(); }
+        std::string ActiveId() const { return store.ActiveId(); }
         bool ActiveIsMicrosoft() const;
         std::string ActiveAuthPath() const;
         std::string AuthPath(const AccountEntry& entry) const { return store.AuthPath(entry); }
@@ -72,7 +73,7 @@ namespace perlin::services {
         bool SetActive(const std::string& id) { return store.SetActive(id); }
         void AddOffline(const std::string& name) { store.AddOffline(name); }
         void AddMicrosoft(const std::string& gamertag, const std::string& authFile) {
-            store.AddMicrosoft(gamertag, authFile);
+            if (java::JavaEntryVisible(authFile.starts_with("accounts/java-auth-"))) store.AddMicrosoft(gamertag, authFile);
         }
         void Remove(const std::string& id) { store.Remove(id); }
         void SetSkin(const std::string& id, const std::string& skin, const std::string& cape) {
@@ -95,7 +96,7 @@ namespace perlin::services {
         ConnectOutcome SignInForConnect(const ConnectLogin& connect, const Prompt& prompt);
         void CancelConnect();
 
-        void BeginSignIn();
+        void BeginSignIn(bool java = false);
         void CancelSignIn();
         SignInView SignInProgress() const;
         bool Poll();

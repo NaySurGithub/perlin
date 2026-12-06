@@ -32,6 +32,7 @@ namespace perlin {
         std::vector<std::pair<int32_t, std::string>> OneStatePerName() const;
         int32_t FindHash(const std::string& fullName, const std::string& key,
                          const std::string& valueText) const;
+        int32_t FindHashMatching(const std::string& name,const std::vector<std::pair<std::string,std::string>>& properties) const;
         size_t StateCount() const { return nameByHash.size(); }
 
         uint16_t Intern(int32_t networkId);

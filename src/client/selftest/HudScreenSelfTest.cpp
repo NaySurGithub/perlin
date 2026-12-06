@@ -45,7 +45,7 @@ namespace {
         std::unique_ptr<FrameLoop> loop = std::make_unique<FrameLoop>(options);
         float hudPartial = 0.0f;
         int previewSlot = 3;
-        std::unique_ptr<BedrockSession> session = std::make_unique<BedrockSession>();
+        std::unique_ptr<GameSession> session = std::make_unique<GameSession>();
         int modSlotCalls = 0, modHudCalls = 0;
         bool covered = false, replayHides = false;
         std::unique_ptr<LevelRenderer> levelRenderer;

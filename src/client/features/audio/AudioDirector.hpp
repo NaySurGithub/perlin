@@ -15,7 +15,7 @@
 #include "client/systems/camera/Camera.hpp"
 #include "client/systems/config/Options.hpp"
 #include "client/systems/model/HudState.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/player/LocalPlayer.hpp"
 
 namespace perlin::audio {
@@ -36,7 +36,7 @@ namespace perlin::audio {
             const LocalPlayer& player;
             ui::HudState& hudState;
             BlockPalette& palette;
-            std::function<void(const BedrockSession::SoundRequest&)> noteSound;
+            std::function<void(const GameSession::SoundRequest&)> noteSound;
             std::function<std::string()> vanillaRoot;
             std::function<std::vector<std::string>()> packDirectories;
             std::function<int()> random;
@@ -47,16 +47,16 @@ namespace perlin::audio {
         AudioDirector(const AudioDirector&) = delete;
         AudioDirector& operator=(const AudioDirector&) = delete;
 
-        void Update(BedrockSession* live, double now, float dt);
+        void Update(GameSession* live, double now, float dt);
         void NoteLocalPlace(int x, int y, int z, Clock::time_point at) { lastLocalPlace = {x, y, z, at}; }
 
     private:
         void OpenOnce();
-        void UpdateListener(BedrockSession* live);
-        void DispatchRequests(BedrockSession& live);
-        void UpdateMovement(BedrockSession& live, float dt);
+        void UpdateListener(GameSession* live);
+        void DispatchRequests(GameSession& live);
+        void UpdateMovement(GameSession& live, float dt);
         void UpdateSubtitles();
-        bool EchoesLocalPlace(const BedrockSession::SoundRequest& r, const std::string& lowered) const;
+        bool EchoesLocalPlace(const GameSession::SoundRequest& r, const std::string& lowered) const;
 
         Deps deps;
         Subtitles subtitles;
@@ -65,7 +65,7 @@ namespace perlin::audio {
         LocalPlace lastLocalPlace;
         bool opened = false;
         bool hooked = false;
-        BedrockSession* soundSession = nullptr;
+        GameSession* soundSession = nullptr;
         std::unordered_map<uint64_t, uint64_t> serverSounds;
         std::unordered_set<uint64_t> serverVoices;
         glm::dvec3 listenerPosition{0.0};

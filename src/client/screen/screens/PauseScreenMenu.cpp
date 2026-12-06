@@ -12,7 +12,7 @@ namespace perlin::screen {
     }
 
 
-    void PauseScreen::UpdatePauseScreen(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
+    void PauseScreen::UpdatePauseScreen(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         const bool preview = PERLIN_ENV("PERLIN_PREVIEW_PAUSE") != nullptr;
         const auto now = Clock::now();
         const bool canOpen = (live || preview) && !host.screens.IsOpen(Id::Death) && !host.screens.IsOpen(Id::Form) && !host.screens.IsOpen(Id::Inventory) &&
@@ -227,12 +227,12 @@ namespace perlin::screen {
             t.roleVisitor = i18n::TrOr("permissions.level.visitor", "Visitor");
             auto list = live->PlayerList();
             std::ranges::stable_sort(
-                list, [](const BedrockSession::TabPlayer& a, const BedrockSession::TabPlayer& b) {
+                list, [](const GameSession::TabPlayer& a, const GameSession::TabPlayer& b) {
                     if (a.perm != b.perm)
                         return a.perm > b.perm;
                     return a.name < b.name;
                 });
-            for (const BedrockSession::TabPlayer& p : list)
+            for (const GameSession::TabPlayer& p : list)
                 t.panel.push_back({p.name, p.perm});
         }
         std::string panelSig;

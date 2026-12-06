@@ -1,4 +1,4 @@
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/i18n/Lang.hpp"
 
 #include <algorithm>
@@ -23,14 +23,14 @@ namespace perlin {
         }
     }
 
-    bool BedrockSession::TakeDduiScreen(ui::DduiScreen& out) {
+    bool GameSession::TakeDduiScreen(ui::DduiScreen& out) {
         std::lock_guard lock(serverUiMutex);
         if (pendingDdui.empty()) return false;
         out = std::move(pendingDdui.front());
         pendingDdui.pop_front();
         return true;
     }
-    bool BedrockSession::ReadDduiScreen(const ui::DduiScreen& screen, json::Value& out, uint64_t& revision) const {
+    bool GameSession::ReadDduiScreen(const ui::DduiScreen& screen, json::Value& out, uint64_t& revision) const {
         std::lock_guard lock(serverUiMutex);
         const auto* value = dduiState.Read(screen.StoreName(), "modalForm");
         if (!value || !value->IsObject() || !openDdui.contains(screen.formId)) return false;
@@ -38,11 +38,11 @@ namespace perlin {
         revision = dduiState.Revision();
         return true;
     }
-    bool BedrockSession::DduiScreenIsOpen(uint32_t id) const {
+    bool GameSession::DduiScreenIsOpen(uint32_t id) const {
         std::lock_guard lock(serverUiMutex);
         return openDdui.contains(id);
     }
-    bool BedrockSession::SendDduiUpdate(const ui::DduiScreen& screen, const std::string& path, const json::Value& value) {
+    bool GameSession::SendDduiUpdate(const ui::DduiScreen& screen, const std::string& path, const json::Value& value) {
         ServerboundDataStorePacket p;
         p.name = screen.StoreName(); p.property = "modalForm"; p.path = path;
         if (value.IsBool()) { p.dataType = ServerboundDataStorePacketDataType::Bool; p.data = value.boolean; }
@@ -67,7 +67,7 @@ namespace perlin {
         dduiState.Update(p.name, p.property, p.path, {p.updateCount, p.pathUpdateCount}, value);
         return true;
     }
-    bool BedrockSession::CloseDduiScreen(uint32_t id, const std::string& reason) {
+    bool GameSession::CloseDduiScreen(uint32_t id, const std::string& reason) {
         {
             std::lock_guard lock(serverUiMutex);
             if (!openDdui.erase(id)) return false;
@@ -78,7 +78,7 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::TakeServerForm(ServerForm& out) {
+    bool GameSession::TakeServerForm(ServerForm& out) {
         std::lock_guard<std::mutex> lk(serverUiMutex);
         if (pendingForms.empty())
             return false;
@@ -87,7 +87,7 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::SendFormResponse(uint32_t id, const std::string* data, bool busy) {
+    bool GameSession::SendFormResponse(uint32_t id, const std::string* data, bool busy) {
         if (id >= 0xF0000000u) {
             SignEditRequest request;
             bool known = false;
@@ -130,17 +130,17 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendServerSettingsRequest() {
+    bool GameSession::SendServerSettingsRequest() {
         ServerSettingsRequestPacket p;
         return Send(p);
     }
 
-    std::vector<BedrockSession::BossBar> BedrockSession::BossBars() const {
+    std::vector<GameSession::BossBar> GameSession::BossBars() const {
         std::lock_guard<std::mutex> lk(serverUiMutex);
         return bossBars;
     }
 
-    bool BedrockSession::TakeToast(ServerToast& out) {
+    bool GameSession::TakeToast(ServerToast& out) {
         std::lock_guard<std::mutex> lk(serverUiMutex);
         if (toasts.empty())
             return false;
@@ -149,22 +149,22 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::TakePickItemNotice(GuiDataState::Notice& out) {
+    bool GameSession::TakePickItemNotice(GuiDataState::Notice& out) {
         std::lock_guard lock(serverUiMutex);
         return guiData.TakeNotice(out);
     }
 
-    GuiDataState::Flash BedrockSession::PickItemFlash() const {
+    GuiDataState::Flash GameSession::PickItemFlash() const {
         std::lock_guard lock(serverUiMutex);
         return guiData.GetFlash();
     }
 
-    void BedrockSession::TickServerGui() {
+    void GameSession::TickServerGui() {
         std::lock_guard lock(serverUiMutex);
         guiData.Tick();
     }
 
-    void BedrockSession::ResetServerGui() {
+    void GameSession::ResetServerGui() {
         std::lock_guard lock(serverUiMutex);
         guiData.Clear();
         pendingDdui.clear();
@@ -174,34 +174,41 @@ namespace perlin {
         furnaceUiOptions = {};
     }
 
-    BedrockSession::InventoryUiOptions BedrockSession::GetInventoryUiOptions() const {
+    GameSession::InventoryUiOptions GameSession::GetInventoryUiOptions() const {
         std::lock_guard lock(serverUiMutex);
         return inventoryUiOptions;
     }
 
-    BedrockSession::FurnaceUiOptions BedrockSession::GetFurnaceUiOptions(int type) const {
+    GameSession::FurnaceUiOptions GameSession::GetFurnaceUiOptions(int type) const {
         std::lock_guard lock(serverUiMutex);
         return type >= 1 && type <= 3 ? furnaceUiOptions[static_cast<size_t>(type - 1)]
                                     : FurnaceUiOptions{};
     }
 
-    std::shared_ptr<const BedrockSession::ScoreboardView> BedrockSession::ScoreboardSnapshot() const {
+    std::shared_ptr<const GameSession::ScoreboardView> GameSession::ScoreboardSnapshot() const {
         std::lock_guard<std::mutex> lk(serverUiMutex);
         return scoreboardCache.Get([this] {
             ScoreboardView view;
-            if (sidebarObjective.empty())
+            std::string activeObjective=sidebarObjective;
+            if(javaMode) {
+                if(const auto* team=javaTeams.Find(playerName);team&&team->color>=0&&team->color<=15) {
+                    const auto& colored=javaDisplayObjectives[3+team->color];
+                    if(!colored.empty())activeObjective=colored;
+                }
+            }
+            if (activeObjective.empty())
                 return view;
-            const auto obj = objectives.find(sidebarObjective);
+            const auto obj = objectives.find(activeObjective);
             if (obj == objectives.end())
                 return view;
             view.visible = true;
             view.title = obj->second.display;
             view.descending = obj->second.sortOrder == 1;
             for (const auto& [key, value] : scoreValues) {
-                if (key.objective != sidebarObjective)
+                if (key.objective != activeObjective || (javaMode && value.name.starts_with('#')))
                     continue;
                 ScoreRow row;
-                row.name = value.name;
+                row.name = javaMode ? javaTeams.Format(value.name) : value.name;
                 row.score = value.score;
                 row.order = key.id;
                 view.rows.push_back(std::move(row));
@@ -217,7 +224,7 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::RegisterServerUiHandlers() {
+    void GameSession::RegisterServerUiHandlers() {
         On<ClientboundDataStorePacket>([this](const ClientboundDataStorePacket& p) {
             std::lock_guard lock(serverUiMutex);
             for (const auto& e : p.updates) {

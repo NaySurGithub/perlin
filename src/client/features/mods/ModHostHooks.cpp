@@ -883,7 +883,7 @@ namespace perlin {
         deps.renderer->UiSubmit(UiLayer::Gui, draw);
     }
 
-    void ModHost::PumpModHooks(BedrockSession* live) {
+    void ModHost::PumpModHooks(GameSession* live) {
         auto& mm = deps.manager;
         const auto now = Clock::now();
 
@@ -940,7 +940,7 @@ namespace perlin {
 
         static bool wasIn = false;
         static int wasDim = -1;
-        const bool in = live && live->GetState() == BedrockSession::State::InGame;
+        const bool in = live && live->GetState() == GameSession::State::InGame;
         const int dim = in ? live->DimensionId() : -1;
         if (wasIn && (!in || dim != wasDim))
             mm.Dispatch(abi::Event::LevelUnloaded);

@@ -8,7 +8,7 @@
 #include "client/systems/input/Input.hpp"
 #include "client/systems/input/InputManager.hpp"
 #include "client/systems/model/HudState.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/player/Interaction.hpp"
 #include "client/systems/renderer/FrameContext.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
@@ -71,7 +71,7 @@ namespace perlin::debug {
         Overlay& operator=(const Overlay&) = delete;
 
         void HandleKeys(FrameContext& f, Level* previewLevel);
-        void Fill(ui::HudState& state, BedrockSession* live, Level* level);
+        void Fill(ui::HudState& state, GameSession* live, Level* level);
 
         State state;
 

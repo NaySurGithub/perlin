@@ -5,7 +5,7 @@
 #include <array>
 #include "util/Env.hpp"
 #include <cstdlib>
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "world/movement/PlayerPhysics.hpp"
 #include "world/movement/PerlinStatusEffect.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -102,7 +102,7 @@ namespace perlin {
             return nullptr;
         }
 
-        bool IsChargedCrossbow(const BedrockSession::ItemStackInfo& item,
+        bool IsChargedCrossbow(const GameSession::ItemStackInfo& item,
                                const std::map<int, std::string>& registry) {
             if (item.Empty() || item.name != "minecraft:crossbow" || item.chargedItemCount <= 0 ||
                 item.chargedItemName.empty() || item.chargedItemName == "minecraft:air")
@@ -141,7 +141,7 @@ namespace perlin {
         }
     }
 
-    void BedrockSession::ResetPlayerAbilities() {
+    void GameSession::ResetPlayerAbilities() {
         mayFly = noClip = instabuild = isFlying = false;
         mayMine = true;
         flySpeed = 0.05f;
@@ -150,7 +150,7 @@ namespace perlin {
         ++abilitiesSeq;
     }
 
-    void BedrockSession::ResetPlayerAttributes() {
+    void GameSession::ResetPlayerAttributes() {
         std::lock_guard lock(attrMutex);
         ownFlagWords = {};
         ownFlagWordsKnown = {};
@@ -169,7 +169,7 @@ namespace perlin {
         ownSeatOffset.reset();
     }
 
-    void BedrockSession::ResetPlayerState() {
+    void GameSession::ResetPlayerState() {
         ResetPlayerAbilities();
         ResetPlayerAttributes();
         chargedItemUseReset = false;
@@ -217,7 +217,7 @@ namespace perlin {
         titleText = TitleText{};
     }
 
-    BedrockSession::Vitals BedrockSession::GetVitals() const {
+    GameSession::Vitals GameSession::GetVitals() const {
         std::lock_guard lock(statusMutex);
         Vitals current = vitals;
         current.regeneration = current.hungerEffect = current.poison = current.wither = false;
@@ -245,44 +245,44 @@ namespace perlin {
         return current;
     }
 
-    BedrockSession::InventoryView BedrockSession::GetInventory() const {
+    GameSession::InventoryView GameSession::GetInventory() const {
         std::lock_guard lock(statusMutex);
         return inventory;
     }
 
-    void BedrockSession::TickItemCooldowns() {
+    void GameSession::TickItemCooldowns() {
         std::lock_guard lock(statusMutex);
         itemCooldowns.Tick();
     }
 
-    int32_t BedrockSession::ItemCooldownTicks(std::string_view itemName) const {
+    int32_t GameSession::ItemCooldownTicks(std::string_view itemName) const {
         std::lock_guard lock(statusMutex);
         const auto it = itemCooldownDefinitions.find(itemName);
         return it == itemCooldownDefinitions.end() ? 0 : itemCooldowns.Remaining(it->second.category);
     }
 
-    bool BedrockSession::ItemUseOnCooldown(std::string_view itemName) const {
+    bool GameSession::ItemUseOnCooldown(std::string_view itemName) const {
         std::lock_guard lock(statusMutex);
         const auto it = itemCooldownDefinitions.find(itemName);
         return it != itemCooldownDefinitions.end() && it->second.type == itemcooldown::Type::Use &&
                itemCooldowns.Active(it->second.category);
     }
 
-    bool BedrockSession::HeldItemUseOnCooldown() const {
+    bool GameSession::HeldItemUseOnCooldown() const {
         std::lock_guard lock(statusMutex);
         const int selected = std::clamp(inventory.selected, 0, 8);
         const ItemV4& item = useOffhand ? extraRaw[kInvOffhand - kInvArmor0] : inventoryRaw[selected];
         return ItemOnCooldownLocked(item, itemcooldown::Type::Use);
     }
 
-    bool BedrockSession::HeldItemIsChargedCrossbow() const {
+    bool GameSession::HeldItemIsChargedCrossbow() const {
         std::lock_guard lock(statusMutex);
         const auto& item = useOffhand ? inventory.offhand
                                      : inventory.hotbar[std::clamp(inventory.selected, 0, 8)];
         return IsChargedCrossbow(item, itemNames);
     }
 
-    bool BedrockSession::CanStartUsingHeldItem(bool inWaterOrRain) const {
+    bool GameSession::CanStartUsingHeldItem(bool inWaterOrRain) const {
         std::lock_guard lock(statusMutex);
         const int selected = std::clamp(inventory.selected, 0, 8);
         const auto& item = useOffhand ? inventory.offhand : inventory.hotbar[selected];
@@ -314,7 +314,7 @@ namespace perlin {
         return true;
     }
 
-    int BedrockSession::HeldItemEnchantLevel(int id) const {
+    int GameSession::HeldItemEnchantLevel(int id) const {
         std::lock_guard lock(statusMutex);
         const int selected = std::clamp(inventory.selected, 0, 8);
         const ItemV4& raw = useOffhand ? extraRaw[kInvOffhand - kInvArmor0] : inventoryRaw[selected];
@@ -331,7 +331,7 @@ namespace perlin {
         return 0;
     }
 
-    bool BedrockSession::ItemOnCooldownLocked(const ItemV4& item,
+    bool GameSession::ItemOnCooldownLocked(const ItemV4& item,
                                             std::optional<itemcooldown::Type> action) const {
         if (item.networkId == 0 || item.count == 0)
             return false;
@@ -344,21 +344,21 @@ namespace perlin {
                itemCooldowns.Active(definition->second.category);
     }
 
-    std::vector<BedrockSession::ServerMovementEffect> BedrockSession::TakeMovementEffects() {
+    std::vector<GameSession::ServerMovementEffect> GameSession::TakeMovementEffects() {
         std::lock_guard lock(statusMutex);
         std::vector<ServerMovementEffect> effects;
         effects.swap(pendingMovementEffects);
         return effects;
     }
 
-    std::vector<BedrockSession::EffectUpdate> BedrockSession::TakeEffectUpdates() {
+    std::vector<GameSession::EffectUpdate> GameSession::TakeEffectUpdates() {
         std::lock_guard lock(statusMutex);
         std::vector<EffectUpdate> updates;
         updates.swap(pendingEffectUpdates);
         return updates;
     }
 
-    int BedrockSession::WaterWalkSpeedEnchant() const {
+    int GameSession::WaterWalkSpeedEnchant() const {
         std::lock_guard lock(statusMutex);
         int level = 0;
         for (const auto& item : inventory.armor)
@@ -368,7 +368,7 @@ namespace perlin {
         return level;
     }
 
-    int BedrockSession::SoulSpeedEnchant() const {
+    int GameSession::SoulSpeedEnchant() const {
         std::lock_guard lock(statusMutex);
         int level = 0;
 
@@ -378,7 +378,7 @@ namespace perlin {
         return level;
     }
 
-    int BedrockSession::SwiftSneakEnchant() const {
+    int GameSession::SwiftSneakEnchant() const {
         std::lock_guard lock(statusMutex);
         int level = 0;
 
@@ -410,11 +410,11 @@ namespace perlin {
         }
     }
 
-    void BedrockSession::ApplyMovementAttribute(const PlayerAttributesEntry& entry) {
+    void GameSession::ApplyMovementAttribute(const PlayerAttributesEntry& entry) {
         ApplyMovementAttribute(movementState, entry);
     }
 
-    void BedrockSession::ApplyAttributeUpdate(const AttributeUpdate& update) {
+    void GameSession::ApplyAttributeUpdate(const AttributeUpdate& update) {
         std::lock_guard lock(attrMutex);
         for (const PlayerAttributesEntry& entry : update.attributes) {
             if (!IsMovementAttribute(entry.name))
@@ -427,13 +427,13 @@ namespace perlin {
         }
     }
 
-    float BedrockSession::PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength,
+    float GameSession::PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength,
                                                  std::span<const EffectState> effects) {
         std::lock_guard lock(attrMutex);
         return PredictedMovementSpeed(movementState, sprinting, freezeStrength, effects);
     }
 
-    float BedrockSession::PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength,
+    float GameSession::PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength,
                                                  MovementAttributeState& snapshot,
                                                  std::span<const EffectState> effects) {
         std::lock_guard lock(attrMutex);
@@ -442,7 +442,7 @@ namespace perlin {
         return result;
     }
 
-    void BedrockSession::ApplyMovementAttribute(MovementAttributeState& state,
+    void GameSession::ApplyMovementAttribute(MovementAttributeState& state,
                                                 const PlayerAttributesEntry& entry) {
         state.known = true;
         state.modifiers = entry.modifiers;
@@ -456,7 +456,7 @@ namespace perlin {
                                                 ModifierValues(state.modifiers));
     }
 
-    float BedrockSession::PredictedMovementSpeed(MovementAttributeState& state, bool sprinting,
+    float GameSession::PredictedMovementSpeed(MovementAttributeState& state, bool sprinting,
                                                  std::optional<float> freezeStrength,
                                                  std::span<const EffectState> effects) {
 
@@ -522,14 +522,18 @@ namespace perlin {
         return withFreeze(state.value);
     }
 
-    BedrockSession::TitleText BedrockSession::GetTitleText() const {
+    GameSession::TitleText GameSession::GetTitleText() const {
         std::lock_guard lock(statusMutex);
         return titleText.Snapshot(TitleText::Clock::now());
     }
 
-    bool BedrockSession::SelectHotbarSlot(int slot) {
+    bool GameSession::SelectHotbarSlot(int slot) {
         if (slot < 0 || slot > 8)
             return false;
+        if(javaMode) {
+            {std::lock_guard lock(statusMutex);inventory.selected=slot;}
+            java::Writer p;p.U16(static_cast<uint16_t>(slot));return SendJava(0x09,p);
+        }
         MobEquipmentPacket p;
         {
             std::lock_guard lock(statusMutex);
@@ -543,7 +547,8 @@ namespace perlin {
         return Send(p);
     }
 
-    bool BedrockSession::SendSwingArm(const char* source) {
+    bool GameSession::SendSwingArm(const char* source) {
+        if(javaMode)return SendJava(0x0a,java::Writer{});
         const auto now = std::chrono::steady_clock::now();
         if (now - lastSwingAt < std::chrono::milliseconds(150))
             return false;
@@ -557,7 +562,7 @@ namespace perlin {
         return Send(p);
     }
 
-    void BedrockSession::InjectClientPacket(uint32_t id, const std::vector<uint8_t>& body) {
+    void GameSession::InjectClientPacket(uint32_t id, const std::vector<uint8_t>& body) {
         const net::context::ScopedSettings codecScope(PacketCodecSettings());
         if (!replayMode)
             return;
@@ -610,7 +615,7 @@ namespace perlin {
         replayClientDispatcher.Dispatch(id, body.data(), body.size());
     }
 
-    BedrockSession::ItemStackInfo BedrockSession::ConvertItemStack(const ItemV4& raw) {
+    GameSession::ItemStackInfo GameSession::ConvertItemStack(const ItemV4& raw) {
         ItemStackInfo info;
         if (raw.networkId == 0 || raw.count == 0)
             return info;
@@ -672,7 +677,7 @@ namespace perlin {
         return info;
     }
 
-    void BedrockSession::StoreInventoryItems(WindowIDVarint window,
+    void GameSession::StoreInventoryItems(WindowIDVarint window,
                                              const std::optional<FullContainerName>& container, int firstSlot,
                                              const std::vector<ItemV4>& items, bool whole) {
         if (firstSlot < 0 || firstSlot > 255 || items.size() > 256) return;
@@ -818,7 +823,7 @@ namespace perlin {
         }
     }
 
-    void BedrockSession::RegisterInventoryHandlers() {
+    void GameSession::RegisterInventoryHandlers() {
         On<InventoryContentPacket>([this](const InventoryContentPacket& p) {
             StoreInventoryItems(p.windowId, p.container, 0, p.input, true);
         });
@@ -1058,7 +1063,7 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::RegisterContainerHandlers() {
+    void GameSession::RegisterContainerHandlers() {
         On<ContainerOpenPacket>([this](const ContainerOpenPacket& p) {
             if (runtimeId == 0)
                 return;
@@ -1217,7 +1222,7 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::RegisterEquipmentHandlers() {
+    void GameSession::RegisterEquipmentHandlers() {
         On<ClientStartItemCooldownPacket>([this](const ClientStartItemCooldownPacket& p) {
             if (runtimeId == 0)
                 return;
@@ -1383,7 +1388,7 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::RegisterHudHandlers() {
+    void GameSession::RegisterHudHandlers() {
         On<LocatorBarPacket>([this](const LocatorBarPacket& p) {
             std::lock_guard lock(locatorMutex);
             for (const LocatorBarWaypoint& entry : p.waypoints) {
@@ -1450,7 +1455,7 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::RegisterPlayerStateHandlers() {
+    void GameSession::RegisterPlayerStateHandlers() {
         RegisterInventoryHandlers();
         RegisterContainerHandlers();
         RegisterEquipmentHandlers();
@@ -1459,7 +1464,7 @@ namespace perlin {
 }
 
 namespace perlin {
-    void BedrockSession::ClearCrack(int x, int y, int z) {
+    void GameSession::ClearCrack(int x, int y, int z) {
         std::lock_guard lock(crackMutex);
         std::erase_if(crackStates, [&](const CrackState& c) { return c.x == x && c.y == y && c.z == z; });
         lastClearedCrack[0] = x;
@@ -1468,7 +1473,7 @@ namespace perlin {
         lastClearedAt = std::chrono::steady_clock::now();
     }
 
-    std::vector<BedrockSession::BlockCrack> BedrockSession::Cracks() {
+    std::vector<GameSession::BlockCrack> GameSession::Cracks() {
         std::lock_guard lock(crackMutex);
         const auto now = std::chrono::steady_clock::now();
         std::vector<BlockCrack> out;

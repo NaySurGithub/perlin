@@ -13,7 +13,7 @@
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/input/Input.hpp"
 #include "client/systems/input/InputManager.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/player/LocalPlayer.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
 #include "client/systems/replay/ExportConfig.hpp"
@@ -60,8 +60,8 @@ namespace perlin::replay {
             std::unique_ptr<RenderContext>& renderer;
             std::unique_ptr<ui::Hud>& hud;
             const Level*& particleLevel;
-            std::unique_ptr<BedrockSession>& session;
-            std::vector<std::unique_ptr<BedrockSession>>& retiredSessions;
+            std::unique_ptr<GameSession>& session;
+            std::vector<std::unique_ptr<GameSession>>& retiredSessions;
             std::atomic<bool>& sessionReady;
             std::atomic<uint64_t>& connectGeneration;
             ReplayController& controller;
@@ -97,7 +97,7 @@ namespace perlin::replay {
         void Pump(float dt);
         void PrepareCameraInput(bool focused);
         bool UsesEditorCamera() const { return replayCtl.Playing() && replayCtl.cameraMode != CameraMode::Follow; }
-        bool UpdateScreen(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
+        bool UpdateScreen(ui::Hud& hud, GameSession* live, int fbW, int fbH);
 
         bool Exporting() const { return exportJob.active; }
         bool MenuOpen() const { return exportUi.open || kfUi.open; }
@@ -210,8 +210,8 @@ namespace perlin::replay {
         std::unique_ptr<RenderContext>& renderer;
         std::unique_ptr<ui::Hud>& hud;
         const Level*& particleLevel;
-        std::unique_ptr<BedrockSession>& session;
-        std::vector<std::unique_ptr<BedrockSession>>& retiredSessions;
+        std::unique_ptr<GameSession>& session;
+        std::vector<std::unique_ptr<GameSession>>& retiredSessions;
         std::atomic<bool>& sessionReady;
         std::atomic<uint64_t>& connectGeneration;
         ReplayController& replayCtl;

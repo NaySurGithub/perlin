@@ -1,0 +1,133 @@
+#include "client/services/account/JavaLogin.hpp"
+#include "network/JavaProtocol.hpp"
+#include "network/JavaAppId.hpp"
+#include "network/JavaExperiment.hpp"
+#include "network/Http.hpp"
+#include "network/TokenStore.hpp"
+#include "util/Env.hpp"
+#include "util/JsonValue.hpp"
+#include <chrono>
+#include <thread>
+#include <filesystem>
+#include <cctype>
+
+namespace {
+    using perlin::json::Value;
+    using perlin::http::Response;
+    std::string Get(const Value& v, std::string_view k) { auto* p=v.Find(k); return p?p->StringOr(""):""; }
+    int Number(const Value& v,std::string_view k,int d) { auto* p=v.Find(k); if(!p || !p->IsNumber() || p->number<0 || p->number>86400) return d; return static_cast<int>(p->number); }
+    std::string Form(std::string_view s) { static const char h[]="0123456789ABCDEF"; std::string out; for(unsigned char c:s) { if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.'||c=='~') out+=char(c); else {out+='%';out+=h[c>>4];out+=h[c&15];} } return out; }
+    bool Parse(const Response& r,Value& out) { std::string why; return Value::Parse(r.body,out,why); }
+    Value Obj(std::initializer_list<std::pair<const char*,Value>> fields) { Value v=Value::MakeObject(); for(auto& [k,x]:fields)v.Set(k,x); return v; }
+    Response Post(const char* host,const char* path,const Value& v) { return perlin::http::Request(host,443,true,"POST",path,v.Dump(),"application/json",{{"Accept","application/json"}},15); }
+    Response OAuth(const char* route,const std::string& body) { return perlin::http::Request("login.microsoftonline.com",443,true,"POST",std::string("/consumers/oauth2/v2.0/")+route,body,"application/x-www-form-urlencoded",{},15); }
+    bool Status(const Response& r,const char* stage,std::string& e) { if(r.status>=200&&r.status<300) return true; e=std::string(stage)+" failed (HTTP "+std::to_string(r.status)+")"; if(r.status==403 && std::string_view(stage)=="Minecraft login") e+=". Your application ID may still need Microsoft Minecraft API approval."; return false; }
+    constexpr const char* scope="XboxLive.signin offline_access";
+}
+namespace perlin::java {
+    std::string ClientId() {
+        std::string_view build;
+#ifdef PERLIN_JAVA_CLIENT_ID
+        build=PERLIN_JAVA_CLIENT_ID;
+#endif
+        const char* env=PERLIN_ENV("PERLIN_JAVA_CLIENT_ID");
+        return ResolveAppId(appIdOverride,env?env:"",build);
+    }
+    bool JoinServer(const Profile& p,const std::string& hash,std::string& error) {
+        if(!ExperimentEnabled()) {error="Java Edition experiment is disabled";return false;}
+        if(!p.Valid() || hash.empty()) {error="A verified Java account is required for online-mode servers.";return false;}
+        auto r=Post("sessionserver.mojang.com","/session/minecraft/join",Obj({{"accessToken",Value(p.accessToken)},{"selectedProfile",Value(p.uuid)},{"serverId",Value(hash)}}));
+        return Status(r,"Java multiplayer session authorization",error);
+    }
+}
+namespace perlin::services {
+    bool JavaLogin::IsPath(const std::string& path) {return std::filesystem::path(path).filename().string().starts_with("java-auth-");}
+    bool JavaLogin::HasSavedLogin() const {
+        if (!java::ExperimentEnabled()) return false;
+        const auto saved=auth::TokenStore::Open(path)->Refresh();
+        return !saved->data.refreshToken.empty() && !java::ClientId().empty() &&
+            saved->data.oauthClientId==java::ClientId();
+    }
+    bool JavaLogin::FetchGamertag(std::string& name,std::string& error) { std::lock_guard lock(mutex); if(!profile.Valid()) {error="No verified Java profile";return false;} name=profile.name;return true; }
+    bool JavaLogin::SignIn(const AccountService::Prompt& prompt,std::string& error) {
+        if (!java::ExperimentEnabled()) {error="Java Edition experiment is disabled";return false;}
+        if(java::ClientId().empty()){error="Invalid Java application ID. Use --app-id=<GUID> with your Microsoft Entra application (client) ID.";return false;}
+        if(HasSavedLogin()) return SignInSaved(error);
+        return DeviceLogin(prompt,error);
+    }
+    bool JavaLogin::SignInSaved(std::string& error) {
+        if (!java::ExperimentEnabled()) {error="Java Edition experiment is disabled";return false;}
+        auto id=java::ClientId(); if(id.empty()){error="Java application ID is not configured";return false;}
+        const auto saved=auth::TokenStore::Open(path)->Refresh();
+        if(saved->data.refreshToken.empty() || saved->data.oauthClientId!=id){error="Sign in again with the selected Java application ID.";return false;}
+        const auto& refresh=saved->data.refreshToken;
+        auto r=OAuth("token","grant_type=refresh_token&client_id="+Form(id)+"&refresh_token="+Form(refresh)+"&scope="+Form(scope));
+        return Status(r,"Microsoft token refresh",error)&&UseTokenResponse(r.body,error);
+    }
+    bool JavaLogin::DeviceLogin(const AccountService::Prompt& prompt,std::string& error) {
+        auto id=java::ClientId(); auto r=OAuth("devicecode","client_id="+Form(id)+"&scope="+Form(scope)); Value v;
+        if(!Status(r,"Microsoft device authorization",error)||!Parse(r,v)){if(error.empty())error="Invalid device authorization response";return false;}
+        auto code=Get(v,"device_code"), user=Get(v,"user_code"), url=Get(v,"verification_uri");
+        if(code.empty()||user.empty()||!url.starts_with("https://")){error="Incomplete device authorization response";return false;}
+        if(cancelled){error="Cancelled";return false;} if(prompt)prompt(url,user);
+        auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(Number(v,"expires_in",900));
+        int interval=std::clamp(Number(v,"interval",5),1,60);
+        while(!cancelled && std::chrono::steady_clock::now()<deadline){
+            for(int i=0;i<interval*10&&!cancelled;i++)std::this_thread::sleep_for(std::chrono::milliseconds(100));
+            if(cancelled)break;
+            auto t=OAuth("token","grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&client_id="+Form(id)+"&device_code="+Form(code));
+            if(t.status==200)return UseTokenResponse(t.body,error);
+            Value result; Parse(t,result); auto why=Get(result,"error");
+            if(why=="authorization_pending"||t.status==0)continue;
+            if(why=="slow_down"){interval=std::min(interval+5,60);continue;}
+            error="Microsoft device authorization failed ("+std::to_string(t.status)+")";return false;
+        }
+        error=cancelled?"Cancelled":"Device code expired";return false;
+    }
+    bool JavaLogin::UseTokenResponse(const std::string& body,std::string& error) {
+        Value v; std::string why;
+        if(!Value::Parse(body,v,why)||Get(v,"access_token").empty()){error="Missing Microsoft access token";return false;}
+        if(cancelled){error="Cancelled";return false;}
+        if(!Exchange(Get(v,"access_token"),error))return false;
+        if(cancelled){error="Cancelled";return false;}
+        auto refresh=Get(v,"refresh_token");
+        if(!refresh.empty())auth::TokenStore::Open(path)->Publish([&](auth::State& state){state.data.refreshToken=refresh;state.data.oauthClientId=java::ClientId();});
+        return true;
+    }
+    bool JavaLogin::Exchange(const std::string& msa,std::string& error) {
+        auto fail=[&](const char* stage){error=std::string(stage)+": invalid or incomplete response";return false;};
+        auto xbl=Post("user.auth.xboxlive.com","/user/authenticate",Obj({{"Properties",Obj({{"AuthMethod",Value("RPS")},{"SiteName",Value("user.auth.xboxlive.com")},{"RpsTicket",Value("d="+msa)}})},{"RelyingParty",Value("http://auth.xboxlive.com")},{"TokenType",Value("JWT")}}));
+        Value x; if(!Status(xbl,"Xbox Live authentication",error))return false; if(!Parse(xbl,x)||Get(x,"Token").empty())return fail("Xbox Live authentication");
+        if(cancelled){error="Cancelled";return false;}
+        Value tokens=Value::MakeArray();tokens.Push(Value(Get(x,"Token")));
+        auto xsts=Post("xsts.auth.xboxlive.com","/xsts/authorize",Obj({{"Properties",Obj({{"SandboxId",Value("RETAIL")},{"UserTokens",tokens}})},{"RelyingParty",Value("rp://api.minecraftservices.com/")},{"TokenType",Value("JWT")}}));
+        Value y; if(!Status(xsts,"Xbox XSTS authorization",error))return false; if(!Parse(xsts,y))return fail("Xbox XSTS authorization");
+        auto claims=y.Find("DisplayClaims");auto users=claims?claims->Find("xui"):nullptr;std::string uhs=users&&users->IsArray()&&!users->array.empty()?Get(users->array[0],"uhs"):"";
+        if(uhs.empty()||Get(y,"Token").empty())return fail("Xbox XSTS authorization");
+        if(cancelled){error="Cancelled";return false;}
+        auto login=Post("api.minecraftservices.com","/authentication/login_with_xbox",Obj({{"identityToken",Value("XBL3.0 x="+uhs+";"+Get(y,"Token"))}}));
+        Value z;if(!Status(login,"Minecraft login",error))return false;if(!Parse(login,z)||Get(z,"access_token").empty())return fail("Minecraft login");
+        java::Profile p;p.accessToken=Get(z,"access_token");
+        std::map<std::string,std::string> headers{{"Authorization","Bearer "+p.accessToken}};
+        auto ent=http::Request("api.minecraftservices.com",443,true,"GET","/entitlements/mcstore",{}, {},headers);Value entitlements;
+        if(!Status(ent,"Minecraft entitlements",error))return false;
+        if(!Parse(ent,entitlements))return fail("Minecraft entitlements");auto items=entitlements.Find("items");bool owned=false;
+        if(items&&items->IsArray())for(auto& item:items->array){auto name=Get(item,"name");owned|=name=="game_minecraft"||name=="product_minecraft";}
+        if(!owned){error="No Minecraft Java Edition entitlement was returned for this account.";return false;}
+        auto prof=http::Request("api.minecraftservices.com",443,true,"GET","/minecraft/profile",{}, {},headers);Value pr;
+        if(!Status(prof,"Minecraft Java profile",error))return false;if(!Parse(prof,pr))return fail("Minecraft Java profile");p.name=Get(pr,"name");p.uuid=Get(pr,"id");
+        if(!java::ValidUsername(p.name)||!p.Valid()||!std::ranges::all_of(p.uuid,[](unsigned char c){return std::isxdigit(c)!=0;}))return fail("Minecraft Java profile");
+        p.textures.slim=java::DefaultSlim(p.uuid);
+        if(const auto* skins=pr.Find("skins");skins&&skins->IsArray())for(const auto& skin:skins->array){
+            if(Get(skin,"state")!="ACTIVE")continue;
+            p.textures.skin=java::TexturePath(Get(skin,"url"));
+            if(!p.textures.skin.empty())p.textures.slim=Get(skin,"variant")=="SLIM";
+            break;
+        }
+        if(const auto* capes=pr.Find("capes");capes&&capes->IsArray())for(const auto& cape:capes->array){
+            if(Get(cape,"state")=="ACTIVE"){p.textures.cape=java::TexturePath(Get(cape,"url"));break;}
+        }
+        if(cancelled){error="Cancelled";return false;}
+        std::lock_guard lock(mutex);profile=std::move(p);return true;
+    }
+}

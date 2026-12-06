@@ -12,7 +12,7 @@
 namespace {
     using namespace perlin;
 
-    template <class P> void Inject(BedrockSession& s, const P& packet) {
+    template <class P> void Inject(GameSession& s, const P& packet) {
         s.InjectIncoming(P::kId, net::Encode(packet));
     }
 
@@ -47,7 +47,7 @@ namespace {
         audio::SoundSystem sounds{audioEngine};
         particle::ParticleSystem particles;
         std::unique_ptr<RenderContext> renderer;
-        std::unique_ptr<BedrockSession> session = std::make_unique<BedrockSession>();
+        std::unique_ptr<GameSession> session = std::make_unique<GameSession>();
         TaskGroup tasks;
         float rainLevel = 0.0f, thunderLevel = 0.0f;
         float previousRain = 0.0f, previousThunder = 0.0f;

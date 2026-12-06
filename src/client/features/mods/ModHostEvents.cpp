@@ -331,8 +331,8 @@ namespace perlin {
     // The mod channel (ScriptMessagePacket "perlin:<channel>"): the server's content list raises
     // ContentAnnounced; a mod's own channel raises ModChannel. "perlin:" channels other than the
     // content list are the server's own and stay here.
-    void ModHost::PumpModChannel(BedrockSession* live, mods::ModManager& mm) {
-        for (BedrockSession::ScriptMessage& m : live->TakeScriptMessages()) {
+    void ModHost::PumpModChannel(GameSession* live, mods::ModManager& mm) {
+        for (GameSession::ScriptMessage& m : live->TakeScriptMessages()) {
             if(!m.id.starts_with("perlin:")) continue;
             const std::string channel = m.id.substr(7);
 #if PERLIN_API_REVISION >= 8
@@ -391,7 +391,7 @@ namespace perlin {
         return mm.Dispatch(abi::Event::ChatReceived, w);
     }
 
-    bool ModHost::InterceptOutgoing(BedrockSession*, const std::string& text) {
+    bool ModHost::InterceptOutgoing(GameSession*, const std::string& text) {
         auto& mm = deps.manager;
         if (text.empty() || !mm.HasPlugins())
             return false;
@@ -420,7 +420,7 @@ namespace perlin {
         return mm.Dispatch(abi::Event::ChatSending, w);
     }
 
-    void ModHost::MergePluginCommands(BedrockSession* live) {
+    void ModHost::MergePluginCommands(GameSession* live) {
         auto& mm = deps.manager;
         if (!live && modCommandsVersion == 0 && mm.CommandVersion() == 0)
             return;
@@ -550,7 +550,7 @@ namespace perlin {
             Log("mods", "{}", error);
     }
 
-    void ModHost::TickMods(BedrockSession*) {
+    void ModHost::TickMods(GameSession*) {
         auto& mm = deps.manager;
         if (!mm.WantsEvent(abi::Event::Tick))
             return;
@@ -562,7 +562,7 @@ namespace perlin {
         mm.Dispatch(abi::Event::Tick, w);
     }
 
-    void ModHost::PumpMods(BedrockSession* live, Level* level, ui::Hud* hudPtr, float dt) {
+    void ModHost::PumpMods(GameSession* live, Level* level, ui::Hud* hudPtr, float dt) {
         auto& mm = deps.manager;
         mm.SetAutoReload(deps.options.hotReload);
         mm.SetTick(deps.hudTicks());
@@ -594,7 +594,7 @@ namespace perlin {
             return;
         }
 
-        const bool connected = live && live->GetState() == BedrockSession::State::InGame;
+        const bool connected = live && live->GetState() == GameSession::State::InGame;
         if (connected != modWasConnected || (connected && modChannelSession!=live)) {
             modChannelSession=connected?live:nullptr;
 #if PERLIN_API_REVISION >= 8

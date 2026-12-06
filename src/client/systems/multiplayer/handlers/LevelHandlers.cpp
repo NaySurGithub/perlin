@@ -4,7 +4,7 @@ namespace perlin {
     using namespace proto;
     using namespace handlers;
 
-    void BedrockSession::RegisterLevelHandlers() {
+    void GameSession::RegisterLevelHandlers() {
         On<LevelEventPacket>([this](const LevelEventPacket& p) {
             if (p.event == LevelEventPacketEvent::BlockStartBreak ||
                 p.event == LevelEventPacketEvent::BlockStopBreak ||

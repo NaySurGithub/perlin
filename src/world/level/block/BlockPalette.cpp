@@ -1,6 +1,7 @@
 #include "world/level/block/BlockPalette.hpp"
 
 #include <algorithm>
+#include <string_view>
 #include <atomic>
 #include <cstdio>
 #include <fstream>
@@ -548,6 +549,26 @@ namespace perlin {
             }
             best = hash;
             have = true;
+        }
+        return best;
+    }
+
+    int32_t BlockPalette::FindHashMatching(const std::string& fullName,const std::vector<std::pair<std::string,std::string>>& properties) const {
+        std::lock_guard lock(mutex);
+        bool have=false;int32_t best=0;int bestScore=0;
+        for(const auto& [hash,name]:nameByHash){
+            if(name!=fullName)continue;
+            int score=0;
+            const auto st=statesByHash.find(hash);
+            if(st!=statesByHash.end())for(const auto& [key,wanted]:properties){
+                for(const auto& [raw,value]:st->second){
+                    std::string_view k=raw;if(k.starts_with("minecraft:"))k.remove_prefix(10);
+                    if(k!=key)continue;
+                    auto actual=value.kind==StateValue::String?value.s:std::to_string(value.i);
+                    score+=actual==wanted?1:-16;break;
+                }
+            }
+            if(!have||score>bestScore||(score==bestScore&&hash<best)){have=true;best=hash;bestScore=score;}
         }
         return best;
     }

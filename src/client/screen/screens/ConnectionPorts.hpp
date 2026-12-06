@@ -1,5 +1,5 @@
 #pragma once
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
 #include "client/systems/resources/AssetJobs.hpp"
 #include "client/ui/Hud.hpp"
@@ -19,7 +19,7 @@ namespace perlin::screen {
 
         virtual ~ConnectionPorts() = default;
 
-        virtual BedrockSession* Session() = 0;
+        virtual GameSession* Session() = 0;
         virtual LevelRenderer* Level() = 0;
         virtual bool SessionReady() = 0;
         virtual void SetSessionReady(bool ready) = 0;

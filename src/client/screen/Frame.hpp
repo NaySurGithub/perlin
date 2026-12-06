@@ -1,7 +1,7 @@
 #pragma once
 
 namespace perlin {
-    class BedrockSession;
+    class GameSession;
     namespace ui {
         class Hud;
     }
@@ -11,7 +11,7 @@ namespace perlin::screen {
 
     struct Frame {
         ui::Hud& hud;
-        BedrockSession* live = nullptr;
+        GameSession* live = nullptr;
         int fbW = 0, fbH = 0;
     };
 

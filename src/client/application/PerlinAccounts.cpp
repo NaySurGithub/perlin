@@ -3,6 +3,8 @@
 #include "client/application/Perlin.hpp"
 #include "client/application/PerlinInternal.hpp"
 #include "client/services/account/XboxLogin.hpp"
+#include "client/services/account/JavaLogin.hpp"
+#include "network/JavaTarget.hpp"
 
 namespace perlin {
     void Perlin::LoadAccounts() {
@@ -10,11 +12,13 @@ namespace perlin {
             xbox::Account::SignOut(paths::DataDir() + "/auth.json");
             Log("auth", "saved Microsoft login removed");
         }
+        if (!java::TargetVisible(options.server)) options.server = "127.0.0.1:19132";
         services::AccountService::Config config;
         config.dataDir = paths::DataDir();
         config.onlineLogin = options.onlineLogin;
         config.playerName = options.playerName;
         config.openLogin = [](const std::string& path) -> std::shared_ptr<services::AccountService::Login> {
+            if (services::JavaLogin::IsPath(path)) return std::make_shared<services::JavaLogin>(path);
             return std::make_shared<services::XboxLogin>(path);
         };
         config.forgetLogin = [](const std::string& path) { xbox::Account::SignOut(path); };
@@ -38,10 +42,13 @@ namespace perlin {
 
     void Perlin::ApplyActiveAccount() {
         const services::AccountEntry* a = Accounts().Active();
-        if (!a)
+        if (!a) {
+            // A hidden Java profile must not supply the Bedrock identity.
+            if (Accounts().HasHiddenJavaAccount()) { options.playerName = "Perlin"; options.onlineLogin = false; }
             return;
-        options.onlineLogin = a->microsoft;
-        if (!a->microsoft)
+        }
+        options.onlineLogin = a->microsoft && !a->IsJava();
+        if (!a->microsoft || a->IsJava())
             options.playerName = a->name;
         onlineThisRun = options.onlineLogin && !args.offline;
         if (a->skinKnown && (a->skin != options.skin || a->cape != options.cape)) {
@@ -68,6 +75,6 @@ namespace perlin {
         const std::string path = Accounts().ActiveAuthPath();
         const std::shared_ptr<services::AccountService::Login> login = Accounts().OpenLogin(path);
         if (login->HasSavedLogin())
-            BedrockSession::PrewarmLogin(login->Native(), path);
+            GameSession::PrewarmLogin(login->Native(), path);
     }
 }

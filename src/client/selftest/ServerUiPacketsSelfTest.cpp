@@ -1,12 +1,12 @@
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTests.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include <limits>
 
 namespace perlin::selftest {
     int ServerUiPackets() {
         Checker t("server_ui_packets_test");
-        BedrockSession session;
+        GameSession session;
         session.BeginReplayMode("server-ui", 7, kBedrockProtocol);
         session.SelectHotbarSlot(3);
         size_t replies = 0;
@@ -110,7 +110,7 @@ namespace perlin::selftest {
                     session.GetFurnaceUiOptions(2).serial == 0,
                 "reconnection reset removes previous server UI state");
 
-        BedrockSession beforePlayer;
+        GameSession beforePlayer;
         beforePlayer.InjectIncoming(options.kId, net::Encode(options));
         furnace.furnaceType = proto::SetPlayerFurnaceOptionsPacketFurnaceType::Furnace;
         beforePlayer.InjectIncoming(furnace.kId, net::Encode(furnace));
@@ -120,7 +120,7 @@ namespace perlin::selftest {
                 "valid furnace preferences are ignored before a local player exists");
         for (float value : {std::numeric_limits<float>::infinity(),
                             std::numeric_limits<float>::quiet_NaN()}) {
-            BedrockSession invalid;
+            GameSession invalid;
             invalid.BeginReplayMode("invalid-location", 7, kBedrockProtocol);
             location.type = proto::PlayerLocationPacketType::Coordinates;
             location.position = proto::Vec3F{0, value, 0};
@@ -131,7 +131,7 @@ namespace perlin::selftest {
         }
         for (int protocol : {944, 2193, kBedrockProtocol}) {
             const net::context::ScopedSettings context({protocol, -1});
-            BedrockSession containers;
+            GameSession containers;
             containers.BeginReplayMode("container-lifecycle", 7, protocol);
             std::vector<proto::PacketViolationWarningPacket> warnings;
             std::vector<proto::ContainerClosePacket> closes;
@@ -250,7 +250,7 @@ namespace perlin::selftest {
             t.Check(decoded, "all container responses decode completely in the negotiated profile");
             containers.SetSentTap({});
 
-            BedrockSession absent;
+            GameSession absent;
             size_t absentReplies = 0;
             absent.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++absentReplies; });
             absent.InjectIncoming(open.kId, net::Encode(open));
@@ -261,7 +261,7 @@ namespace perlin::selftest {
         }
         {
             const auto previousProtocol = net::context::Protocol();
-            BedrockSession camera;
+            GameSession camera;
             camera.BeginReplayMode("camera-2193", 7, 2193);
             size_t cameraReplies = 0;
             camera.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++cameraReplies; });

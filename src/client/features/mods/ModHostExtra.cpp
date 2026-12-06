@@ -173,7 +173,7 @@ namespace perlin {
         scope.Register(Op::ConnectionStats, [this](CallContext&, abi::Reader&, abi::Writer& w) {
             abi::ConnectionStatsData d;
             if (modLive) {
-                d.connected = modLive->GetState() == BedrockSession::State::InGame;
+                d.connected = modLive->GetState() == GameSession::State::InGame;
                 d.packetsIn = modLive->PacketsReceived();
                 d.packetsOut = modLive->PacketsSent();
                 d.bytesIn = modLive->BytesReceived();
@@ -411,7 +411,7 @@ namespace perlin {
             ui::BumpHudFilter();
     }
 
-    void ModHost::PumpModExtra(BedrockSession* live) {
+    void ModHost::PumpModExtra(GameSession* live) {
         auto& mm = deps.manager;
         const auto now = Clock::now();
 
@@ -501,7 +501,7 @@ namespace perlin {
         if (!join.empty())
             deps.joinServer(join);
 
-        const bool connected = live && live->GetState() == BedrockSession::State::InGame;
+        const bool connected = live && live->GetState() == GameSession::State::InGame;
         // Measure the active session, not a second probe to an address
         // which might actually be a NetherNet server, Realm or transfer target.
         modExtra.pingMs.store(connected ? live->TransportPingMs() : -1.0f);

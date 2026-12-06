@@ -34,9 +34,12 @@ namespace perlin::movement {
         InputDevice device = InputDevice::Mouse;
         InputInteraction interaction = InputInteraction::Crosshair;
         float position[3] = {0, 0, 0};
+        // Java protocol coordinates are doubles; do not round them through Bedrock floats.
+        std::optional<std::array<double, 3>> javaPosition;
         float delta[3] = {0, 0, 0};
         std::optional<std::array<float, 3>> cameraOrientation;
         bool hasDelta = false;
+        bool onGround = false;
         bool hasBlockAction = false;
         BlockActionData blockAction;
         std::optional<std::array<float, 2>> vehicleRotation;

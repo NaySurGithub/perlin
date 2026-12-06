@@ -4,6 +4,7 @@
 #include "util/FileIo.hpp"
 
 #include <filesystem>
+#include <algorithm>
 #include <fstream>
 #include <random>
 
@@ -28,7 +29,7 @@ namespace perlin::services {
                         if (const json::Value* v = a.Find("id"))
                             e.id = v->StringOr("");
                         if (const json::Value* v = a.Find("type"))
-                            e.microsoft = v->StringOr("") == "microsoft";
+                            e.microsoft = v->StringOr("") == "microsoft" || v->StringOr("") == "java";
                         if (const json::Value* v = a.Find("name"))
                             e.name = v->StringOr("");
                         if (const json::Value* v = a.Find("auth"))
@@ -47,7 +48,7 @@ namespace perlin::services {
                 if (const json::Value* v = root.Find("active"))
                     activeId = v->StringOr("");
             }
-            if (!Active() && !entries.empty())
+            if (std::ranges::none_of(entries, [&](const AccountEntry& e) { return e.id == activeId; }) && !entries.empty())
                 activeId = entries.front().id;
             return;
         }
@@ -74,7 +75,7 @@ namespace perlin::services {
         for (const AccountEntry& e : entries) {
             json::Value a = json::Value::MakeObject();
             a.Set("id", json::Value(e.id));
-            a.Set("type", json::Value(e.microsoft ? "microsoft" : "offline"));
+            a.Set("type", json::Value(e.IsJava() ? "java" : (e.microsoft ? "microsoft" : "offline")));
             a.Set("name", json::Value(e.name));
             if (e.microsoft)
                 a.Set("auth", json::Value(e.authFile));
@@ -97,16 +98,28 @@ namespace perlin::services {
         fs::rename(path + ".tmp", path, ec);
     }
 
+    bool AccountStore::HasHiddenJavaAccount() const {
+        return !java::ExperimentEnabled() && std::ranges::any_of(entries, [](const AccountEntry& e) { return e.IsJava(); });
+    }
+
+    std::vector<AccountEntry> AccountStore::Entries() const {
+        std::vector<AccountEntry> visible;
+        for (const auto& e : entries) if (java::JavaEntryVisible(e.IsJava())) visible.push_back(e);
+        return visible;
+    }
+
     const AccountEntry* AccountStore::Active() const {
         for (const AccountEntry& e : entries)
-            if (e.id == activeId)
-                return &e;
+            if (e.id == activeId && java::JavaEntryVisible(e.IsJava())) return &e;
+        // Do not overwrite the saved Java selection merely by launching normally.
+        for (const AccountEntry& e : entries)
+            if (java::JavaEntryVisible(e.IsJava())) return &e;
         return nullptr;
     }
 
     bool AccountStore::SetActive(const std::string& id) {
         for (const AccountEntry& e : entries)
-            if (e.id == id) {
+            if (e.id == id && java::JavaEntryVisible(e.IsJava())) {
                 activeId = id;
                 Save();
                 return true;
@@ -126,12 +139,12 @@ namespace perlin::services {
         }
     }
 
-    std::string AccountStore::NewAuthFile() const {
+    std::string AccountStore::NewAuthFile(bool java) const {
         std::error_code ec;
         fs::create_directories(dataDir + "/accounts", ec);
         std::random_device rd;
         for (;;) {
-            const std::string rel = "accounts/auth-" + std::to_string(rd() % 100000000) + ".json";
+            const std::string rel = std::string(java ? "accounts/java-auth-" : "accounts/auth-") + std::to_string(rd() % 100000000) + ".json";
             if (!fs::exists(dataDir + "/" + rel, ec))
                 return rel;
         }
@@ -152,7 +165,7 @@ namespace perlin::services {
 
     const AccountEntry& AccountStore::AddMicrosoft(const std::string& gamertag, const std::string& authFile) {
         for (AccountEntry& e : entries)
-            if (e.microsoft && !gamertag.empty() && e.name == gamertag) {
+            if (e.microsoft && e.IsJava() == authFile.starts_with("accounts/java-auth-") && !gamertag.empty() && e.name == gamertag) {
                 if (e.authFile != authFile)
                     ForgetAuth(e.authFile);
                 e.authFile = authFile;
@@ -197,15 +210,17 @@ namespace perlin::services {
 
     void AccountStore::Remove(const std::string& id) {
         for (size_t i = 0; i < entries.size(); i++) {
-            if (entries[i].id != id)
+            if (entries[i].id != id || !java::JavaEntryVisible(entries[i].IsJava()))
                 continue;
             if (entries[i].microsoft)
                 ForgetAuth(entries[i].authFile);
             entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(i));
             break;
         }
-        if (!Active())
-            activeId = entries.empty() ? std::string() : entries.front().id;
+        if (std::ranges::none_of(entries, [&](const AccountEntry& e) { return e.id == activeId; })) {
+            const auto* e = Active();
+            activeId = e ? e->id : (entries.empty() ? std::string() : entries.front().id);
+        }
         Save();
     }
 }

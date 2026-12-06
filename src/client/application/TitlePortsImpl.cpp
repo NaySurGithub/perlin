@@ -23,7 +23,7 @@ namespace perlin {
         services::AccountService& accounts = Service();
         const std::string activeId = accounts.ActiveId();
         for (const services::AccountEntry& e : accounts.Entries())
-            snapshot.entries.push_back({e.id, e.name, e.microsoft, e.id == activeId, e.skinKnown, e.skin});
+            snapshot.entries.push_back({e.id, e.name, e.microsoft, e.id == activeId, e.skinKnown, e.skin, e.IsJava()});
         if (const services::AccountEntry* active = accounts.Active()) {
             snapshot.hasActive = true;
             snapshot.activeName = active->name;
@@ -48,6 +48,8 @@ namespace perlin {
     void TitlePortsImpl::BeginSignIn() {
         Service().BeginSignIn();
     }
+
+    void TitlePortsImpl::BeginJavaSignIn() { Service().BeginSignIn(true); }
 
     void TitlePortsImpl::CancelSignIn() {
         Service().CancelSignIn();

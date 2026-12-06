@@ -83,7 +83,7 @@ namespace perlin::screen {
             if (t >= 1.0)
                 return;
             s.screenAnimation =
-                std::string(anim) == "totem" ? BedrockSession::kTotemScreenAnimation : std::atoi(anim);
+                std::string(anim) == "totem" ? GameSession::kTotemScreenAnimation : std::atoi(anim);
             s.screenAnimationT = static_cast<float>(t);
         }
 
@@ -158,7 +158,7 @@ namespace perlin::screen {
         s.chatBelowDoll = options.paperDoll;
     }
 
-    void HudScreen::FillHudSidebar(ui::HudState& s, BedrockSession* live, bool preview) {
+    void HudScreen::FillHudSidebar(ui::HudState& s, GameSession* live, bool preview) {
         s.sidebarVisible = false;
         s.sidebarTitle.clear();
         s.sidebar.clear();
@@ -205,7 +205,7 @@ namespace perlin::screen {
         PreviewLocator(s);
     }
 
-    void HudScreen::FillHudVitals(ui::HudState& s, BedrockSession& live) {
+    void HudScreen::FillHudVitals(ui::HudState& s, GameSession& live) {
         const auto vitals = live.GetVitals();
         s.mode = ui::GameModeFromProtocol(live.GameType());
         s.health = vitals.health;
@@ -231,7 +231,7 @@ namespace perlin::screen {
             s.effects.push_back({e.id, e.amplifier, e.ticks, e.ambient});
     }
 
-    void HudScreen::FillHudScreenAnimation(ui::HudState& s, BedrockSession& live) {
+    void HudScreen::FillHudScreenAnimation(ui::HudState& s, GameSession& live) {
         if (auto next = live.TakeScreenAnimation(); next.effect >= 0)
             screenAnimation = next;
         if (screenAnimation.effect < 0)
@@ -247,7 +247,7 @@ namespace perlin::screen {
         s.screenAnimationT = t;
     }
 
-    void HudScreen::FillHudInventory(ui::HudState& s, BedrockSession& live) {
+    void HudScreen::FillHudInventory(ui::HudState& s, GameSession& live) {
         const auto inv = live.GetEquipment();
         s.selectedSlot = std::clamp(inv.selected, 0, 8);
         for (int i = 0; i < 9; i++)
@@ -262,12 +262,12 @@ namespace perlin::screen {
         s.armor = std::min(20, armor);
     }
 
-    void HudScreen::FillHudLocator(ui::HudState& s, BedrockSession& live) {
+    void HudScreen::FillHudLocator(ui::HudState& s, GameSession& live) {
         s.locator.clear();
         s.locatorActive = false;
         const ui::LocatorView view{camera.x, camera.y, camera.z, camera.yaw, camera.pitch, camera.fov};
         std::unordered_set<int64_t> waypointActors;
-        for (const BedrockSession::LocatorWaypoint& wp : live.GetLocatorWaypoints()) {
+        for (const GameSession::LocatorWaypoint& wp : live.GetLocatorWaypoints()) {
             if (wp.hasActor)
                 waypointActors.insert(wp.actorId);
             if (!wp.visible)
@@ -307,7 +307,7 @@ namespace perlin::screen {
             // Use a known player UUID for the existing locator color palette.
             // Location packets remain useful before the corresponding actor loads.
             marker->color = 0xFFFFFF;
-            const auto player = std::ranges::find(players, id, &BedrockSession::TabPlayer::uid);
+            const auto player = std::ranges::find(players, id, &GameSession::TabPlayer::uid);
             if (player != players.end() && player->uuid.size() == 32) {
                 const auto hex = [](char c) -> uint8_t {
                     return static_cast<uint8_t>(c >= '0' && c <= '9' ? c - '0' : c - 'a' + 10);
@@ -322,7 +322,7 @@ namespace perlin::screen {
         }
     }
 
-    void HudScreen::FillHudTabList(ui::HudState& s, BedrockSession& live) {
+    void HudScreen::FillHudTabList(ui::HudState& s, GameSession& live) {
         if (!pause.IsOpen())
             pause.players = false;
         s.tabOpen = inputManager.IsDown(Action::PlayerList) && !inputManager.Blocked();
@@ -338,8 +338,8 @@ namespace perlin::screen {
         }
         auto players = live.PlayerList();
         std::ranges::stable_sort(players, {},
-                                 [](const BedrockSession::TabPlayer& p) { return LowerAscii(p.name); });
-        for (const BedrockSession::TabPlayer& p : players) {
+                                 [](const GameSession::TabPlayer& p) { return LowerAscii(p.name); });
+        for (const GameSession::TabPlayer& p : players) {
             std::string key = "default";
             if (p.skin && ui::SkinHasHead(p.skin->skinWidth, p.skin->skinHeight)) {
                 key = p.uuid + ":" + std::to_string(p.skin->serial);
@@ -372,20 +372,20 @@ namespace perlin::screen {
         s.itemNameSerial = hudAnim.toolSerial;
     }
 
-    void HudScreen::FillHudTitleText(ui::HudState& s, BedrockSession& live) {
+    void HudScreen::FillHudTitleText(ui::HudState& s, GameSession& live) {
         const auto text = live.GetTitleText();
-        const auto now = BedrockSession::TitleText::Clock::now();
+        const auto now = GameSession::TitleText::Clock::now();
         const double actionRemaining = text.ActionRemaining(now);
         const double titleRemaining = text.TitleRemaining(now);
         const int actionTicks = static_cast<int>(std::ceil(actionRemaining));
         const int titleTicks = static_cast<int>(std::ceil(titleRemaining));
         s.actionBar = actionTicks > 0 ? text.actionBar : std::string{};
         s.actionBarSerial = text.actionSerial;
-        s.actionBarAge = actionTicks > 0 ? BedrockSession::TitleText::Elapsed(text.actionAt, now) / 20.0 : 0.0;
+        s.actionBarAge = actionTicks > 0 ? GameSession::TitleText::Elapsed(text.actionAt, now) / 20.0 : 0.0;
         s.actionBarAlpha = ui::ActionBarAlpha(actionTicks, static_cast<float>(actionTicks - actionRemaining));
         s.title = titleTicks > 0 ? text.title : std::string{};
         s.titleSerial = text.titleSerial;
-        s.titleAge = titleTicks > 0 ? BedrockSession::TitleText::Elapsed(text.titleAt, now) / 20.0 : 0.0;
+        s.titleAge = titleTicks > 0 ? GameSession::TitleText::Elapsed(text.titleAt, now) / 20.0 : 0.0;
         s.titleFadeIn = text.fadeIn;
         s.titleStay = text.stay;
         s.titleFadeOut = text.fadeOut;
@@ -394,7 +394,7 @@ namespace perlin::screen {
                                       static_cast<float>(titleTicks - titleRemaining));
     }
 
-    void HudScreen::FillHudPickNotice(ui::HudState& s, BedrockSession& live) {
+    void HudScreen::FillHudPickNotice(ui::HudState& s, GameSession& live) {
         if (live.PickItemFlash().at == GuiDataState::Clock::time_point{}) {
             pickNoticeTicks = 0;
             return;
@@ -412,7 +412,7 @@ namespace perlin::screen {
         s.itemNameSerial = hudAnim.toolSerial;
     }
 
-    void HudScreen::FillHudState(ui::HudState& s, BedrockSession* live, bool preview) {
+    void HudScreen::FillHudState(ui::HudState& s, GameSession* live, bool preview) {
         s.screenAnimation = -1;
         s.screenAnimationT = 0;
         if (!live) screenAnimation = {};
@@ -562,7 +562,7 @@ namespace perlin::screen {
         }
     }
 
-    bool HudScreen::PaperDollActive(BedrockSession& live) {
+    bool HudScreen::PaperDollActive(GameSession& live) {
         if (!dollSelf) {
             paperDollTimer = {};
             return false;

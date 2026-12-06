@@ -8,7 +8,7 @@
 #include "client/screen/ScreenHost.hpp"
 #include "client/systems/camera/Camera.hpp"
 #include "client/systems/gfx/Lightmap.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/player/LocalPlayer.hpp"
 #include "client/systems/renderer/FogDefs.hpp"
 #include "client/systems/renderer/FrameContext.hpp"
@@ -49,7 +49,7 @@ namespace perlin::worldview {
             float& hudPartial;
             ShaderPackCache& shaderPackCache;
             replay::ReplayController& replayCtl;
-            std::unique_ptr<BedrockSession>& session;
+            std::unique_ptr<GameSession>& session;
             std::atomic<bool>& sessionReady;
             std::function<bool()> menuOpen;
         };
@@ -100,7 +100,7 @@ namespace perlin::worldview {
         float& hudPartial;
         ShaderPackCache& shaderPackCache;
         replay::ReplayController& replayCtl;
-        std::unique_ptr<BedrockSession>& session;
+        std::unique_ptr<GameSession>& session;
         std::atomic<bool>& sessionReady;
         std::function<bool()> menuOpen;
 

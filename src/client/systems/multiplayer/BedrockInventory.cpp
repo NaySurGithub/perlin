@@ -1,5 +1,5 @@
 #include "util/Env.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "world/movement/PerlinStatusEffect.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
@@ -106,37 +106,37 @@ namespace perlin {
             using C = ContainerSlotType;
             C type = C::HotbarAndInventory;
             int slot = a;
-            if (a >= BedrockSession::kInvArmor0 && a < BedrockSession::kInvOffhand) {
+            if (a >= GameSession::kInvArmor0 && a < GameSession::kInvOffhand) {
                 type = C::Armor;
-                slot = a - BedrockSession::kInvArmor0;
-            } else if (a == BedrockSession::kInvOffhand) {
+                slot = a - GameSession::kInvArmor0;
+            } else if (a == GameSession::kInvOffhand) {
                 type = C::Offhand;
                 slot = 1;
-            } else if (a >= BedrockSession::kInvCraft0 && a < BedrockSession::kInvOutput) {
+            } else if (a >= GameSession::kInvCraft0 && a < GameSession::kInvOutput) {
                 type = C::CraftingInput;
-                slot = 28 + a - BedrockSession::kInvCraft0;
-            } else if (a >= BedrockSession::kInvWork0 && a < BedrockSession::kInvSlots) {
+                slot = 28 + a - GameSession::kInvCraft0;
+            } else if (a >= GameSession::kInvWork0 && a < GameSession::kInvSlots) {
                 type = C::CraftingInput;
-                slot = 32 + a - BedrockSession::kInvWork0;
-            } else if (a == BedrockSession::kInvOutput) {
+                slot = 32 + a - GameSession::kInvWork0;
+            } else if (a == GameSession::kInvOutput) {
                 type = C::CreativeOutput;
                 slot = 50;
-            } else if (a == BedrockSession::kInvCursor) {
+            } else if (a == GameSession::kInvCursor) {
                 type = C::Cursor;
                 slot = 0;
-            } else if (a >= BedrockSession::kInvChest0 && a < BedrockSession::kInvChest0 + 3 && gFurnaceKind >= 0) {
-                const int f = a - BedrockSession::kInvChest0;
+            } else if (a >= GameSession::kInvChest0 && a < GameSession::kInvChest0 + 3 && gFurnaceKind >= 0) {
+                const int f = a - GameSession::kInvChest0;
                 type = f == 1   ? C::FurnaceFuel
                        : f == 2 ? C::FurnaceOutput
                        : gFurnaceKind == 1 ? C::BlastFurnaceIngredient
                        : gFurnaceKind == 2 ? C::SmokerIngredient
                                            : C::FurnaceIngredient;
                 slot = f == 0 ? 0 : f == 1 ? 1 : 2;
-            } else if (a >= BedrockSession::kInvChest0 && a < BedrockSession::kInvTotal) {
+            } else if (a >= GameSession::kInvChest0 && a < GameSession::kInvTotal) {
                 type = gChestSlotType;
-                slot = a - BedrockSession::kInvChest0;
-            } else if (a >= BedrockSession::kInvHorse0 && a < BedrockSession::kInvChest0) {
-                const int h = a - BedrockSession::kInvHorse0;
+                slot = a - GameSession::kInvChest0;
+            } else if (a >= GameSession::kInvHorse0 && a < GameSession::kInvChest0) {
+                const int h = a - GameSession::kInvHorse0;
                 if (h < 2) {
                     type = C::HorseEquip;
                     slot = h;
@@ -152,7 +152,7 @@ namespace perlin {
         }
     }
 
-    BedrockSession::ItemStackInfo& BedrockSession::InvInfoLocked(int a) {
+    GameSession::ItemStackInfo& GameSession::InvInfoLocked(int a) {
         if (a < 9)
             return inventory.hotbar[a];
         if (a < 36)
@@ -174,7 +174,7 @@ namespace perlin {
         return inventory.cursor;
     }
 
-    ItemV4& BedrockSession::InvRawLocked(int a) {
+    ItemV4& GameSession::InvRawLocked(int a) {
         if (a >= kInvChest0 && a < kInvTotal)
             return chestRaw[a - kInvChest0];
         if (a >= kInvHorse0 && a < kInvChest0)
@@ -188,7 +188,7 @@ namespace perlin {
             std::string name, tag;
             int meta = 0;
         };
-        bool IngMatches(const Ing& ing, const BedrockSession::ItemStackInfo& it) {
+        bool IngMatches(const Ing& ing, const GameSession::ItemStackInfo& it) {
             if (ing.empty)
                 return it.Empty();
             if (it.Empty())
@@ -201,7 +201,7 @@ namespace perlin {
         }
     }
 
-    void BedrockSession::InvRecomputeOutputLocked() {
+    void GameSession::InvRecomputeOutputLocked() {
         craftedRecipe = -1;
         inventory.output = ItemStackInfo{};
         extraRaw[kInvOutput - 36] = ItemV4{};
@@ -278,7 +278,7 @@ namespace perlin {
         }
     }
 
-    int BedrockSession::WearableSwapSlotLocked(int heldAddress, bool creative) {
+    int GameSession::WearableSwapSlotLocked(int heldAddress, bool creative) {
         const auto& held = InvRawLocked(heldAddress);
         const int slot = ArmorSlotOf(InvInfoLocked(heldAddress).name);
         if (slot < 0 || slot >= 4 || held.networkId == 0 || held.count == 0)
@@ -300,13 +300,13 @@ namespace perlin {
         return slot;
     }
 
-    const ItemV4& BedrockSession::InvSnapshot::Raw(int a) const {
+    const ItemV4& GameSession::InvSnapshot::Raw(int a) const {
         if (a >= kInvChest0) return chest[a - kInvChest0];
         if (a >= kInvHorse0) return horse[a - kInvHorse0];
         return a < 36 ? raw[a] : extra[a - 36];
     }
 
-    const BedrockSession::ItemStackInfo& BedrockSession::InvSnapshot::Info(int a) const {
+    const GameSession::ItemStackInfo& GameSession::InvSnapshot::Info(int a) const {
         if (a < 9) return view.hotbar[a];
         if (a < 36) return view.main[a - 9];
         if (a < kInvOffhand) return view.armor[a - kInvArmor0];
@@ -319,7 +319,7 @@ namespace perlin {
         return view.chest[a - kInvChest0];
     }
 
-    BedrockSession::InvSnapshot BedrockSession::CaptureInventoryLocked() const {
+    GameSession::InvSnapshot GameSession::CaptureInventoryLocked() const {
         InvSnapshot snapshot;
         snapshot.view = inventory;
         std::copy(std::begin(inventoryRaw), std::end(inventoryRaw), std::begin(snapshot.raw));
@@ -332,14 +332,14 @@ namespace perlin {
         return snapshot;
     }
 
-    void BedrockSession::RecordInventoryPredictionLocked(InvSnapshot& snapshot) {
+    void GameSession::RecordInventoryPredictionLocked(InvSnapshot& snapshot) {
         for (int a = 0; a < kInvTotal; ++a) {
             if (!SameRaw(snapshot.Raw(a), InvRawLocked(a)))
                 snapshot.journal.Record(a, itemSlotRevisions[a]);
         }
     }
 
-    void BedrockSession::RollbackInventoryLocked(const InvSnapshot& snapshot) {
+    void GameSession::RollbackInventoryLocked(const InvSnapshot& snapshot) {
         if (snapshot.stateRevision != itemStateRevision) return;
         bool craftChanged = false;
         for (int a = 0; a < kInvTotal; ++a) {
@@ -355,7 +355,7 @@ namespace perlin {
         if (craftChanged) InvRecomputeOutputLocked();
     }
 
-    void BedrockSession::ForgetInventoryRequestsLocked(bool rollback) {
+    void GameSession::ForgetInventoryRequestsLocked(bool rollback) {
         if (rollback) {
             for (const auto& [id, snapshot] : invSnapshots)
                 RollbackInventoryLocked(snapshot);
@@ -367,12 +367,13 @@ namespace perlin {
         legacyDrops.clear();
     }
 
-    bool BedrockSession::InvBusy() const {
+    bool GameSession::InvBusy() const {
+        if(javaMode){std::lock_guard lock(statusMutex);return javaPendingClick.has_value()||!javaClicks.empty()||javaAwaitWindowSync||javaAwaitCursorSync;}
         std::lock_guard lock(statusMutex);
         return !invInFlight.empty() || !invQueue.empty();
     }
 
-    void BedrockSession::InvEnqueue(std::function<bool(ItemStackRequest&)> op) {
+    void GameSession::InvEnqueue(std::function<bool(ItemStackRequest&)> op) {
         {
             std::lock_guard lock(statusMutex);
             // Retain manual clicks in order, not an unlimited queue of stale
@@ -384,7 +385,8 @@ namespace perlin {
         InvPump();
     }
 
-    void BedrockSession::InvPump() {
+    void GameSession::InvPump() {
+        if(javaMode){JavaInventoryPump();return;}
         // The outer pump processes synchronous acknowledgements after Send
         // returns. Reentrant or concurrent dispatch must not send recursively.
         if (invPumping.test_and_set(std::memory_order_acquire)) return;
@@ -480,9 +482,9 @@ namespace perlin {
 
     namespace {
         struct Mover {
-            BedrockSession& s;
+            GameSession& s;
             ItemStackRequest& r;
-            std::function<BedrockSession::ItemStackInfo&(int)> info;
+            std::function<GameSession::ItemStackInfo&(int)> info;
             std::function<ItemV4&(int)> raw;
 
             bool Move(int src, int dst, int n) {
@@ -500,7 +502,7 @@ namespace perlin {
                 if (n == 0) return false;
                 ItemStackRequestActionsEntry a;
                 const ItemStackRequestActionsEntryTypeId type =
-                    dst == BedrockSession::kInvCursor ? ItemStackRequestActionsEntryTypeId::Take
+                    dst == GameSession::kInvCursor ? ItemStackRequestActionsEntryTypeId::Take
                                                       : ItemStackRequestActionsEntryTypeId::Place;
                 a.typeId = type;
                 a.legacyTypeId = LegacyActionId(type);
@@ -524,7 +526,7 @@ namespace perlin {
                 si.count -= n;
                 sr.count = static_cast<uint16_t>(sr.count - n);
                 if (si.count <= 0) {
-                    si = BedrockSession::ItemStackInfo{};
+                    si = GameSession::ItemStackInfo{};
                     sr = ItemV4{};
                 }
                 return true;
@@ -573,10 +575,10 @@ namespace perlin {
     }
 
     static int CraftGridAddress(bool workbench, int cell) {
-        return (workbench ? BedrockSession::kInvWork0 : BedrockSession::kInvCraft0) + cell;
+        return (workbench ? GameSession::kInvWork0 : GameSession::kInvCraft0) + cell;
     }
 
-    static void CraftPrelude(Mover& m, BedrockSession::ItemStackInfo outInfo, const ItemV4& outRaw,
+    static void CraftPrelude(Mover& m, GameSession::ItemStackInfo outInfo, const ItemV4& outRaw,
                              uint32_t recipeId, bool workbench, uint8_t crafts = 1) {
         ItemStackRequestActionsEntry craft;
         craft.typeId = ItemStackRequestActionsEntryTypeId::CraftRecipe;
@@ -612,13 +614,14 @@ namespace perlin {
             inf.count -= crafts;
             rw.count = static_cast<uint16_t>(rw.count - crafts);
             if (inf.count <= 0) {
-                inf = BedrockSession::ItemStackInfo{};
+                inf = GameSession::ItemStackInfo{};
                 rw = ItemV4{};
             }
         }
     }
 
-    void BedrockSession::InvClick(int addr, bool right) {
+    void GameSession::InvClick(int addr, bool right) {
+        if(javaMode){JavaClick(addr,right?1:0,0);return;}
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
         InvEnqueue([this, addr, right](ItemStackRequest& r) {
@@ -699,7 +702,8 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::InvShiftClick(int addr) {
+    void GameSession::InvShiftClick(int addr) {
+        if(javaMode){JavaClick(addr,0,1);return;}
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
         InvEnqueue([this, addr](ItemStackRequest& r) {
@@ -794,7 +798,8 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::InvHotbarKey(int addr, int hotbar) {
+    void GameSession::InvHotbarKey(int addr, int hotbar) {
+        if(javaMode){if(hotbar>=0&&hotbar<=8)JavaClick(addr,hotbar,2);return;}
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor || hotbar < 0 || hotbar > 8 || addr == hotbar)
             return;
         InvEnqueue([this, addr, hotbar](ItemStackRequest& r) {
@@ -856,7 +861,8 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::InvSwapOffhand(int addr) {
+    void GameSession::InvSwapOffhand(int addr) {
+        if(javaMode)return;
         if (addr < 0 || addr >= kInvTotal || addr == kInvOffhand || addr == kInvCursor || addr == kInvOutput)
             return;
         InvEnqueue([this, addr](ItemStackRequest& r) {
@@ -881,7 +887,8 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::SwapOffhand() {
+    void GameSession::SwapOffhand() {
+        if(javaMode)return;
         int slot = 0;
         {
             std::lock_guard lock(statusMutex);
@@ -890,17 +897,31 @@ namespace perlin {
         InvSwapOffhand(slot);
     }
 
-    BedrockSession::CreativeCatalog BedrockSession::Creative() const {
+    GameSession::CreativeCatalog GameSession::Creative() const {
         std::lock_guard lock(statusMutex);
         return creative;
     }
 
-    uint32_t BedrockSession::CreativeVersion() const {
+    uint32_t GameSession::CreativeVersion() const {
         std::lock_guard lock(statusMutex);
         return creative.version;
     }
 
-    void BedrockSession::InvSpread(const std::vector<int>& slots, int mode) {
+    void GameSession::InvSpread(const std::vector<int>& slots, int mode) {
+        if(javaMode){
+            {
+                std::lock_guard lock(statusMutex);
+                if(!inventoryOpen||javaCloseWanted||javaAwaitWindowSync||javaAwaitCursorSync||java::Empty(javaInventory.cursor))return;
+                std::vector<int> wire;
+                for(int addr:slots){const int at=JavaWireSlotLocked(addr);if(at>=0&&javaInventory.At(at)&&std::ranges::find(wire,at)==wire.end())wire.push_back(at);}
+                if(wire.empty()||javaClicks.size()+wire.size()+2>128)return;
+                const int button=mode==1?4:0;
+                javaClicks.push_back({-999,button,5});
+                for(int at:wire)javaClicks.push_back({at,button+1,5});
+                javaClicks.push_back({-999,button+2,5});
+            }
+            JavaInventoryPump();return;
+        }
         if (slots.empty())
             return;
         InvEnqueue([this, slots, mode](ItemStackRequest& r) {
@@ -951,7 +972,7 @@ namespace perlin {
         });
     }
 
-    uint32_t BedrockSession::CreativeEntryFor(const ItemStackInfo& info) const {
+    uint32_t GameSession::CreativeEntryFor(const ItemStackInfo& info) const {
         std::lock_guard lock(statusMutex);
         for (const CreativeItem& c : creative.items)
             if (c.info.name == info.name && c.info.aux == info.aux &&
@@ -963,7 +984,8 @@ namespace perlin {
         return 0;
     }
 
-    void BedrockSession::InvCreativeClone(int addr) {
+    void GameSession::InvCreativeClone(int addr) {
+        if(javaMode){if(gameType==1)JavaClick(addr,2,3);return;}
         ItemStackInfo info;
         {
             std::lock_guard lock(statusMutex);
@@ -977,7 +999,8 @@ namespace perlin {
             InvCreativeTake(entry, 0);
     }
 
-    void BedrockSession::InvCreativePlace(int addr) {
+    void GameSession::InvCreativePlace(int addr) {
+        if(javaMode){JavaClick(addr,0,0);return;}
         ItemStackInfo info;
         {
             std::lock_guard lock(statusMutex);
@@ -1021,7 +1044,8 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::InvCreativeTake(uint32_t entryId, int mode) {
+    void GameSession::InvCreativeTake(uint32_t entryId, int mode) {
+        if(javaMode)return;
         InvEnqueue([this, entryId, mode](ItemStackRequest& r) {
             const auto found = std::ranges::find_if(
                 creative.items, [&](const CreativeItem& c) { return c.entryId == entryId; });
@@ -1060,7 +1084,8 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::InvDestroyCursor() {
+    void GameSession::InvDestroyCursor() {
+        if(javaMode){JavaClick(-999,0,0);return;}
         InvEnqueue([this](ItemStackRequest& r) {
             auto& C = InvInfoLocked(kInvCursor);
             auto& raw = InvRawLocked(kInvCursor);
@@ -1078,7 +1103,8 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::InvDropCursor(bool whole) {
+    void GameSession::InvDropCursor(bool whole) {
+        if(javaMode){JavaClick(-999,whole?0:1,0);return;}
         InvEnqueue([this, whole](ItemStackRequest& r) {
             auto& C = InvInfoLocked(kInvCursor);
             auto& raw = InvRawLocked(kInvCursor);
@@ -1105,7 +1131,8 @@ namespace perlin {
         });
     }
 
-    bool BedrockSession::SendDropRequest(int slot, int count) {
+    bool GameSession::SendDropRequest(int slot, int count) {
+        if(javaMode)return JavaClick(slot,count<=0?1:0,4);
         if (slot < 0 || slot >= 36) return false;
         {
             std::lock_guard lock(statusMutex);
@@ -1135,7 +1162,8 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::SwapInventorySlots(int a, int b) {
+    bool GameSession::SwapInventorySlots(int a, int b) {
+        if(javaMode){if(b>=0&&b<9)return JavaClick(a,b,2);if(a>=0&&a<9)return JavaClick(b,a,2);return false;}
         if (a < 0 || a >= 36 || b < 0 || b >= 36 || a == b) return false;
         {
             std::lock_guard lock(statusMutex);
@@ -1151,13 +1179,15 @@ namespace perlin {
         return true;
     }
 
-    void BedrockSession::InvDropSlot(int addr, bool whole) {
+    void GameSession::InvDropSlot(int addr, bool whole) {
+        if(javaMode){JavaClick(addr,whole?1:0,4);return;}
         if (addr < 0 || addr >= 36)
             return;
         DropInventorySlot(addr, whole);
     }
 
-    void BedrockSession::InvReturnCursor() {
+    void GameSession::InvReturnCursor() {
+        if(javaMode)return;
         for (int src : {kInvCursor, kInvCraft0, kInvCraft0 + 1, kInvCraft0 + 2, kInvCraft0 + 3, kInvWork0,
                         kInvWork0 + 1, kInvWork0 + 2, kInvWork0 + 3, kInvWork0 + 4, kInvWork0 + 5,
                         kInvWork0 + 6, kInvWork0 + 7, kInvWork0 + 8}) {
@@ -1174,14 +1204,14 @@ namespace perlin {
 }
 
 namespace perlin {
-    bool BedrockSession::TakeHorseOpened() {
+    bool GameSession::TakeHorseOpened() {
         std::lock_guard lock(statusMutex);
         const bool v = horseJustOpened;
         horseJustOpened = false;
         return v;
     }
 
-    bool BedrockSession::BuildLegacyInventoryLocked(const InvSnapshot& before, InventoryTransactionPacket& pkt) {
+    bool GameSession::BuildLegacyInventoryLocked(const InvSnapshot& before, InventoryTransactionPacket& pkt) {
         pkt.transaction.transactionType = TransactionTransactionType::Normal;
         const auto place = [&](int a, int& window, int& slot) {
             slot = a;
@@ -1281,7 +1311,8 @@ namespace perlin {
         return !pkt.transaction.actions.empty();
     }
 
-    BedrockSession::FurnaceProgress BedrockSession::Furnace() const {
+    GameSession::FurnaceProgress GameSession::Furnace() const {
+        if(javaMode){std::lock_guard lock(statusMutex);FurnaceProgress out;if(javaInventory.kind!=java::WindowKind::Furnace)return out;const auto& p=javaInventory.property;out.burn=p[1]>0?std::clamp(float(p[0])/p[1],0.f,1.f):0;out.cook=p[3]>0?std::clamp(float(p[2])/p[3],0.f,1.f):0;return out;}
         FurnaceProgress out;
         int window = -1, kind = -1;
         {
@@ -1306,21 +1337,21 @@ namespace perlin {
         return out;
     }
 
-    bool BedrockSession::TakeChestOpened() {
+    bool GameSession::TakeChestOpened() {
         std::lock_guard lock(statusMutex);
         const bool v = chestJustOpened;
         chestJustOpened = false;
         return v;
     }
 
-    bool BedrockSession::TakeWorkbenchOpened() {
+    bool GameSession::TakeWorkbenchOpened() {
         std::lock_guard lock(statusMutex);
         const bool v = workbenchJustOpened;
         workbenchJustOpened = false;
         return v;
     }
 
-    bool BedrockSession::RecipeBookUsesUnlocks() const {
+    bool GameSession::RecipeBookUsesUnlocks() const {
         const WorldSettings settings = World();
         const int rawMode = gameType.load();
         const int mode = rawMode == 5 ? settings.worldGameMode : rawMode;
@@ -1328,7 +1359,7 @@ namespace perlin {
         return mode != 1 && mode != 6 && (rule == settings.rules.end() || rule->second != 0);
     }
 
-    bool BedrockSession::RecipeOutputUnlockedLocked(const RecipeInfo& recipe) const {
+    bool GameSession::RecipeOutputUnlockedLocked(const RecipeInfo& recipe) const {
         return std::ranges::any_of(recipes, [&](const RecipeInfo& candidate) {
             return candidate.outInfo.name == recipe.outInfo.name && candidate.outInfo.aux == recipe.outInfo.aux &&
                    candidate.outInfo.blockRuntimeId == recipe.outInfo.blockRuntimeId &&
@@ -1337,7 +1368,7 @@ namespace perlin {
         });
     }
 
-    std::vector<BedrockSession::RecipeEntry> BedrockSession::GetRecipes(int side) const {
+    std::vector<GameSession::RecipeEntry> GameSession::GetRecipes(int side) const {
         const bool filterLocked = RecipeBookUsesUnlocks();
         std::lock_guard lock(statusMutex);
         std::vector<RecipeEntry> out;
@@ -1398,7 +1429,8 @@ namespace perlin {
         return out;
     }
 
-    void BedrockSession::InvFillRecipe(int index) {
+    void GameSession::InvFillRecipe(int index) {
+        if(javaMode)return;
         const bool filterLocked = RecipeBookUsesUnlocks();
         bool big;
         RecipeInfo recipe;
@@ -1452,7 +1484,7 @@ namespace perlin {
 }
 
 namespace perlin {
-    std::vector<BedrockSession::EffectState> BedrockSession::GetEffects() const {
+    std::vector<GameSession::EffectState> GameSession::GetEffects() const {
         std::lock_guard lock(statusMutex);
         std::vector<EffectState> out;
         const uint64_t now = LastAuthTick();

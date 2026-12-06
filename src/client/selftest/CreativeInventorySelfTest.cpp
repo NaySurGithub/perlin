@@ -107,7 +107,7 @@ namespace {
             screens.Emplace<screen::InventoryScreen>(screen::Id::Inventory, screen::Traits{true}, host);
         UiRenderer renderer;
         ui::Hud hud;
-        BedrockSession session;
+        GameSession session;
         std::vector<proto::ItemStackRequest> requests;
         std::vector<proto::TransactionUseItem> uses;
         size_t sends = 0;

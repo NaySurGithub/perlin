@@ -9,7 +9,7 @@
 #include "client/screen/ScreenManager.hpp"
 #include "client/screen/screens/CreativeScreen.hpp"
 #include "client/systems/replay/ReplayController.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/renderer/FrameContext.hpp"
 #include "client/systems/renderer/FrameLoop.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
@@ -35,7 +35,7 @@ namespace perlin::screen {
             screen::FormScreen& form;
             screen::InventoryScreen& inventory;
             screen::PauseScreen& pause;
-            std::unique_ptr<BedrockSession>& session;
+            std::unique_ptr<GameSession>& session;
             std::function<void(ui::HudState&)> applyModSlotOverlays;
             std::function<void(ui::HudState&)> applyModHud;
             std::function<bool()> worldCovered;
@@ -62,17 +62,17 @@ namespace perlin::screen {
 
     private:
         void FillHudChat(ui::HudState& s);
-        void FillHudSidebar(ui::HudState& s, BedrockSession* live, bool preview);
+        void FillHudSidebar(ui::HudState& s, GameSession* live, bool preview);
         void FillPreviewHud(ui::HudState& s);
-        void FillHudVitals(ui::HudState& s, BedrockSession& live);
-        void FillHudScreenAnimation(ui::HudState& s, BedrockSession& live);
-        void FillHudInventory(ui::HudState& s, BedrockSession& live);
-        void FillHudLocator(ui::HudState& s, BedrockSession& live);
-        void FillHudTabList(ui::HudState& s, BedrockSession& live);
+        void FillHudVitals(ui::HudState& s, GameSession& live);
+        void FillHudScreenAnimation(ui::HudState& s, GameSession& live);
+        void FillHudInventory(ui::HudState& s, GameSession& live);
+        void FillHudLocator(ui::HudState& s, GameSession& live);
+        void FillHudTabList(ui::HudState& s, GameSession& live);
         void FillHudHeldName(ui::HudState& s);
-        void FillHudPickNotice(ui::HudState& s, BedrockSession& live);
-        void FillHudTitleText(ui::HudState& s, BedrockSession& live);
-        void FillHudState(ui::HudState& s, BedrockSession* live, bool preview);
+        void FillHudPickNotice(ui::HudState& s, GameSession& live);
+        void FillHudTitleText(ui::HudState& s, GameSession& live);
+        void FillHudState(ui::HudState& s, GameSession* live, bool preview);
 
         ui::UiAssets& uiAssets;
         const bool& headUnderwater;
@@ -89,7 +89,7 @@ namespace perlin::screen {
         screen::FormScreen& form;
         screen::InventoryScreen& inventory;
         screen::PauseScreen& pause;
-        std::unique_ptr<BedrockSession>& session;
+        std::unique_ptr<GameSession>& session;
         std::function<void(ui::HudState&)> applyModSlotOverlays;
         std::function<void(ui::HudState&)> applyModHud;
         std::function<bool()> worldCovered;
@@ -106,11 +106,11 @@ namespace perlin::screen {
         double hudRetry = 0;
         bool hudBootstrap = false;
 
-        BedrockSession::ScreenAnimation screenAnimation;
+        GameSession::ScreenAnimation screenAnimation;
         GuiDataState::Notice pickNotice;
         int pickNoticeTicks = 0;
         void DrawPaperDoll(FrameContext& f, int fbW, int fbH);
-        bool PaperDollActive(BedrockSession& live);
+        bool PaperDollActive(GameSession& live);
         struct {
             std::chrono::steady_clock::time_point last;
             double remaining = 0.0;

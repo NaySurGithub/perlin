@@ -35,6 +35,7 @@ namespace perlin::ui {
         bool microsoft = false;
         bool active = false;
         std::string headKey;
+        bool java = false;
     };
 
     inline bool Joinable(const ServerEntry& e) {
@@ -114,6 +115,8 @@ namespace perlin::ui {
         }
         int scroll = 0;
         bool adding = false;
+        bool javaProtocol = false;
+        bool protocolOpen = false;
         std::string name;
         std::string address;
         int focus = 0;
@@ -170,6 +173,7 @@ namespace perlin::ui {
         int accountScroll = 0;
         std::string accountName;
         std::string signInUrl, signInCode, signInStatus;
+        bool javaSignIn = false;
     };
 
     inline constexpr const char* kTitleMulti = "title_multi";
@@ -229,6 +233,9 @@ namespace perlin::ui {
     inline constexpr const char* kFlatPreset = "sf_preset";
     inline constexpr const char* kFlatDone = "sf_done";
     inline constexpr const char* kFlatCancel = "sf_cancel";
+    inline constexpr const char* kProtocolDropdown = "protocol_dropdown";
+    inline constexpr const char* kProtocolBedrock = "protocol_bedrock";
+    inline constexpr const char* kProtocolJava189 = "protocol_java_189";
     inline constexpr const char* kServerJoin = "servers_join";
     inline constexpr const char* kServerDirect = "servers_direct";
     inline constexpr const char* kServerAdd = "servers_add";
@@ -244,6 +251,7 @@ namespace perlin::ui {
     inline constexpr const char* kTitleAccounts = "title_accounts";
     inline constexpr const char* kAccountRowPrefix = "accrow_";
     inline constexpr const char* kAccountRemovePrefix = "accrm_";
+    inline constexpr const char* kAccountAddJava = "acc_add_java";
     inline constexpr const char* kAccountAddMicrosoft = "acc_add_ms";
     inline constexpr const char* kAccountAddOffline = "acc_add_off";
     inline constexpr const char* kAccountDone = "acc_done";

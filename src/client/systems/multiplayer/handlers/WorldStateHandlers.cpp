@@ -4,7 +4,7 @@ namespace perlin {
     using namespace proto;
     using namespace handlers;
 
-    void BedrockSession::RegisterWorldStateHandlers() {
+    void GameSession::RegisterWorldStateHandlers() {
         On<NetworkChunkPublisherUpdatePacket>([this](const NetworkChunkPublisherUpdatePacket& p) {
             const int cx = static_cast<int>(std::floor(static_cast<double>(p.coordinates.x) / 16.0));
             const int cz = static_cast<int>(std::floor(static_cast<double>(p.coordinates.z) / 16.0));

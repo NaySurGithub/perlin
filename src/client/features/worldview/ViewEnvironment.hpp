@@ -8,7 +8,7 @@
 #include "client/features/replay/Studio.hpp"
 #include "client/systems/camera/Camera.hpp"
 #include "world/level/block/BlockPalette.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/renderer/FrameContext.hpp"
 #include "client/systems/renderer/FrameLoop.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
@@ -27,7 +27,7 @@ namespace perlin::worldview {
             std::unique_ptr<FrameLoop>& loop;
             debug::Overlay& debugOverlay;
             replay::ReplayController& replayCtl;
-            std::unique_ptr<BedrockSession>& session;
+            std::unique_ptr<GameSession>& session;
             std::function<void()> dimensionChanged;
         };
 
@@ -36,7 +36,7 @@ namespace perlin::worldview {
         ViewEnvironment& operator=(const ViewEnvironment&) = delete;
 
         void UpdatePreviewWorld(FrameContext& f);
-        void UpdateThirdPersonDistance(BedrockSession* live, float dt);
+        void UpdateThirdPersonDistance(GameSession* live, float dt);
         void SampleEyeEnvironment(FrameContext& f);
         void ResetForConnect() {
             lastDimId = -1;
@@ -58,7 +58,7 @@ namespace perlin::worldview {
         std::unique_ptr<FrameLoop>& loop;
         debug::Overlay& debugOverlay;
         replay::ReplayController& replayCtl;
-        std::unique_ptr<BedrockSession>& session;
+        std::unique_ptr<GameSession>& session;
         std::function<void()> dimensionChanged;
 
         int lastDimId = -1;

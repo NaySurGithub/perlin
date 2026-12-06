@@ -23,7 +23,7 @@ namespace perlin::screen {
         std::chrono::steady_clock::time_point last;
 
     private:
-        void UpdateCredits(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
+        void UpdateCredits(ui::Hud& hud, GameSession* live, int fbW, int fbH);
         const Host& host;
     };
 }

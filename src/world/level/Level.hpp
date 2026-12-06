@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 #include "world/level/chunk/ChunkBounds.hpp"
@@ -48,6 +49,22 @@ namespace perlin {
         std::unique_ptr<uint8_t[]> narrow;
         std::unique_ptr<uint16_t[]> wide;
         std::vector<uint16_t> palette;
+    };
+
+    // Java 1.8 supplies authoritative packed block/sky light for each transmitted section.
+    struct JavaChunkStates {
+        using Section = std::array<uint16_t,4096>;
+        std::array<std::shared_ptr<const Section>,16> sections{};
+        uint16_t Get(int x,int y,int z) const {
+            if(y<0||y>=256)return 0;
+            const auto& section=sections[y>>4];
+            return section?(*section)[((y&15)*16+(z&15))*16+(x&15)]:0;
+        }
+    };
+
+    struct JavaChunkLight {
+        bool sky = true;
+        std::array<std::shared_ptr<const std::array<uint8_t,4096>>,16> sections{};
     };
 
     class Chunk {
@@ -123,6 +140,8 @@ namespace perlin {
         bool BiomeSectionEquals(int section, const uint8_t* cells) const;
         size_t ApproxBytes() const;
 
+        std::shared_ptr<const JavaChunkLight> javaLight;
+        std::shared_ptr<const JavaChunkStates> javaStates;
         uint64_t version = 0;
         uint64_t borderVersion = 0;
         uint64_t incarnation = 0;
@@ -191,6 +210,10 @@ namespace perlin {
         void SetLiquid(int x, int y, int z, uint16_t id);
         uint8_t GetBiome(int x, int y, int z) const;
         void SetBlock(int x, int y, int z, uint16_t id);
+        void SetJavaBlock(int x,int y,int z,uint16_t id,uint16_t raw);
+        std::optional<uint16_t> GetJavaBlock(int x,int y,int z) const;
+        bool HasJavaStates() const {return javaStateEnabled.load(std::memory_order_acquire); }
+        void SetJavaStates(int cx,int cz,JavaChunkStates states,uint16_t mask,bool full);
         bool EnsureChunk(int cx, int cz, bool streaming = false, bool lodOnly = false);
         bool PromoteLodOnly(int cx, int cz);
         bool RemoveLodOnly(int cx, int cz);
@@ -211,6 +234,7 @@ namespace perlin {
         // Unlike the renderer's clearCounter, this also invalidates work that was
         // prepared before a rewind or a world transfer.
         uint64_t IngestGeneration() const { return ingestGeneration.load(std::memory_order_acquire); }
+        void SetJavaLighting(int cx,int cz,JavaChunkLight light,bool full);
         void SetBiomeSubChunk(int cx, int cz, int absSubY, const uint8_t* cells);
         void Clear();
 
@@ -247,6 +271,7 @@ namespace perlin {
             }
         }
         void TouchNeighbors(int cx, int cz);
+        void SetBlockLocked(int x,int y,int z,uint16_t id,std::optional<uint16_t> raw);
 
     public:
         int FindBlockBelow(int x, int z, int fromY, const std::function<bool(uint16_t)>& accept) const;
@@ -257,6 +282,7 @@ namespace perlin {
         std::vector<ChunkPos> dirty;
         mutable std::mutex mutex;
         std::atomic<int> lodOnlyCount{0};
+        std::atomic<bool> javaStateEnabled{false};
         std::atomic<uint64_t> changeCounter{0};
         // Starts at a value no other level has used, so a renderer that remembers (level, counter)
         // sees a new level even when it is allocated at the address of the one before it (leaving one

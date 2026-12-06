@@ -32,7 +32,7 @@ namespace {
         bool LoadingDone() const override { return loadingDone; }
         void ResetLoading() override { events.push_back("ResetLoading"); }
         bool PauseOpen() const override { return pauseOpen; }
-        void UpdatePause(ui::Hud&, BedrockSession*, int, int) override {}
+        void UpdatePause(ui::Hud&, GameSession*, int, int) override {}
         void OpenPauseOptions(std::chrono::steady_clock::time_point) override {}
         void ClosePause() override { events.push_back("ClosePause"); }
         void DeactivateTitle() override { events.push_back("DeactivateTitle"); }
@@ -59,8 +59,8 @@ namespace {
         std::unique_ptr<RenderContext> renderer;
         std::unique_ptr<ui::Hud> hud;
         const Level* particleLevel = reinterpret_cast<const Level*>(1);
-        std::unique_ptr<BedrockSession> session = std::make_unique<BedrockSession>();
-        std::vector<std::unique_ptr<BedrockSession>> retired;
+        std::unique_ptr<GameSession> session = std::make_unique<GameSession>();
+        std::vector<std::unique_ptr<GameSession>> retired;
         std::atomic<bool> sessionReady{true};
         std::atomic<uint64_t> connectGeneration{0};
         replay::ReplayController controller;
@@ -138,7 +138,7 @@ namespace perlin::selftest {
         t.Check(!file.empty(), "test replay was written");
         if (!file.empty()) {
             Rig r;
-            BedrockSession* original = r.session.get();
+            GameSession* original = r.session.get();
             r.studio.StartPlayback(file);
             t.Check(r.controller.Playing(), "a valid replay opens");
             t.Equal(r.host.failure, std::string(), "a valid replay reports no failure");

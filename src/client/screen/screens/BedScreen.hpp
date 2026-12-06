@@ -20,7 +20,7 @@ namespace perlin::screen {
 
 
     private:
-        void UpdateBed(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
+        void UpdateBed(ui::Hud& hud, GameSession* live, int fbW, int fbH);
         const Host& host;
     };
 }

@@ -71,7 +71,7 @@ namespace perlin::interaction {
         }
     }
 
-    void Player::UpdateTechnicalBlocks(const ui::HudItem& held, bool creative, BedrockSession* live) {
+    void Player::UpdateTechnicalBlocks(const ui::HudItem& held, bool creative, GameSession* live) {
         int technical = 0;
         if (creative && !held.Empty()) {
             const std::string heldShort =
@@ -200,13 +200,13 @@ namespace perlin::interaction {
 
     namespace {
 
-        std::string BlockNameAt(BedrockSession& live, BlockPalette& palette, int x, int y, int z) {
+        std::string BlockNameAt(GameSession& live, BlockPalette& palette, int x, int y, int z) {
             bool loaded = false;
             const uint16_t id = live.NetLevel().GetBlock(x, y, z, loaded);
             return loaded ? palette.Name(id) : std::string();
         }
 
-        bool MayStartBreaking(BedrockSession& live, const ui::HudItem& held, const std::string& blockName) {
+        bool MayStartBreaking(GameSession& live, const ui::HudItem& held, const std::string& blockName) {
             if (live.Spectator() || !live.MayMine())
                 return false;
             const int type = live.GameType() == 5 ? live.World().worldGameMode : live.GameType();
@@ -224,7 +224,7 @@ namespace perlin::interaction {
         }
     }
 
-    void Player::StopBreaking(BedrockSession* live) {
+    void Player::StopBreaking(GameSession* live) {
         if (mining.breaking && live) {
             live->SendPlayerAuthInputBlockAction(1, mining.x, mining.y, mining.z, mining.face);
             live->ClearCrack(mining.x, mining.y, mining.z);
@@ -239,14 +239,14 @@ namespace perlin::interaction {
         selfSwing++;
     }
 
-    void Player::DropSelected(BedrockSession& live, bool wholeStack) {
+    void Player::DropSelected(GameSession& live, bool wholeStack) {
         if (!live.SendDropSelected(wholeStack ? 0 : 1))
             return;
         SwingHand();
         live.SendSwingArm("dropitem");
     }
 
-    bool Player::ExtinguishTargetFire(BedrockSession& live, int x, int y, int z, int face) {
+    bool Player::ExtinguishTargetFire(GameSession& live, int x, int y, int z, int face) {
         static constexpr glm::ivec3 offsets[] = {{0, -1, 0}, {0, 1, 0}, {0, 0, -1},
                                                 {0, 0, 1}, {-1, 0, 0}, {1, 0, 0}};
         const auto fire = glm::ivec3{x, y, z} + offsets[face];
@@ -261,7 +261,7 @@ namespace perlin::interaction {
         return true;
     }
 
-    bool Player::TrackCreativeHold(BedrockSession& live, const ui::HudItem& held) {
+    bool Player::TrackCreativeHold(GameSession& live, const ui::HudItem& held) {
         const uint64_t world = live.WorldSerial();
         const uint64_t teleport = player.TeleportSerial();
         const int dimension = live.DimensionId();
@@ -277,7 +277,7 @@ namespace perlin::interaction {
                !live.Adventure().immutableWorld && !held.name.ends_with("_sword");
     }
 
-    bool Player::BreakCreativeTarget(BedrockSession& live, helddestroy::Target target) {
+    bool Player::BreakCreativeTarget(GameSession& live, helddestroy::Target target) {
         const int x = target.cell.x, y = target.cell.y, z = target.cell.z;
         const int face = target.face;
         bool loaded = false;
@@ -304,7 +304,7 @@ namespace perlin::interaction {
         return true;
     }
 
-    void Player::TickCreativeBreaking(BedrockSession& live) {
+    void Player::TickCreativeBreaking(GameSession& live) {
         const auto& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
         if (live.GameType() != 1 || !input.Captured() || input.TextMode() || replayPlaying() ||
             !inputManager.IsDown(Action::Attack) || inputManager.Pressed(Action::Attack) ||
@@ -318,7 +318,7 @@ namespace perlin::interaction {
             live.EndBlockActionTick();
     }
 
-    void Player::FinishBlockBreak(BedrockSession& live, int x, int y, int z, const std::string& blockName) {
+    void Player::FinishBlockBreak(GameSession& live, int x, int y, int z, const std::string& blockName) {
         if (!blockName.empty())
             sounds.PlayBlockEvent(blockName, "break", glm::dvec3(x + 0.5, y + 0.5, z + 0.5));
         vibrateBlockBroken();
@@ -821,7 +821,7 @@ namespace perlin::interaction {
         UpdateBlockUse(f, offhandUse ? hudState.offhand : held, creative);
     }
 
-    void Player::UpdateEatingAndDrinking(FrameContext& f, BedrockSession& live) {
+    void Player::UpdateEatingAndDrinking(FrameContext& f, GameSession& live) {
         auto& earlyItemUse = f.earlyItemUse;
         auto& blockedFoodUse = f.blockedFoodUse;
         const auto& mainHeld = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
@@ -912,7 +912,7 @@ namespace perlin::interaction {
         UpdateHeldItemMovement(use && usingItem, name, live);
     }
 
-    void Player::UpdateHeldItemMovement(bool active, const std::string& name, BedrockSession& live) {
+    void Player::UpdateHeldItemMovement(bool active, const std::string& name, GameSession& live) {
         const bool shieldSlow = OffhandExperiment() && live.previewOffhand && name == "minecraft:shield";
         CustomItemDef custom;
         const bool customUse = serverBlocks.Item(name, custom) && custom.useTicks > 0;
@@ -926,7 +926,7 @@ namespace perlin::interaction {
                            0, false, customUse ? custom.useMovementModifier : 0.35f);
     }
 
-    int Player::HeldUseDuration(const ui::HudItem& held, BedrockSession& live) const {
+    int Player::HeldUseDuration(const ui::HudItem& held, GameSession& live) const {
         if (held.name == "minecraft:crossbow")
             return blockuse::VanillaUseTicks(held.name, false, live.HeldItemEnchantLevel(35));
         CustomItemDef custom;
@@ -937,7 +937,7 @@ namespace perlin::interaction {
         return blockuse::VanillaUseTicks(held.name, ui::IsFood(held.name));
     }
 
-    void Player::BeginHeldItemUse(const ui::HudItem& held, BedrockSession& live) {
+    void Player::BeginHeldItemUse(const ui::HudItem& held, GameSession& live) {
         usingItem = true;
         useConsumed = false;
         useWasHeld = true;
@@ -977,7 +977,7 @@ namespace perlin::interaction {
             StopHeldItemUse();
     }
 
-    bool Player::RainingOnPlayer(BedrockSession& live) const {
+    bool Player::RainingOnPlayer(GameSession& live) const {
         if (live.DimensionId() != 0)
             return false;
         const float delta = rainLevel - previousRainLevel;
@@ -1003,7 +1003,7 @@ namespace perlin::interaction {
         return downfall > 0.0f && temperature > 0.15f;
     }
 
-    void Player::ReleaseHeldItem(BedrockSession* live, const ui::HudItem& held, const float eye[3]) {
+    void Player::ReleaseHeldItem(GameSession* live, const ui::HudItem& held, const float eye[3]) {
         StopHeldItemUse();
         if (!live)
             return;

@@ -60,7 +60,7 @@ namespace perlin::replay {
 
     void Studio::MakeSession() {
         const replay::Metadata& meta = replayCtl.Meta();
-        session = std::make_unique<BedrockSession>();
+        session = std::make_unique<GameSession>();
         session->BeginReplayMode(meta.playerName.empty() ? options.playerName : meta.playerName,
                                  meta.localRuntimeId, meta.protocol);
         session->SetChunkRadius(options.renderDistance);
@@ -225,7 +225,7 @@ namespace perlin::replay {
     void Studio::Pump(float dt) {
         replayActorDelta = 0.0f;
         replayCtl.UpdateMoments(options.momentsEnabled && session && !session->IsReplay() &&
-            session->GetState() == BedrockSession::State::InGame, [this] {
+            session->GetState() == GameSession::State::InGame, [this] {
             ReplayController::LiveInfo info;
             info.server = session->ServerAddress(); info.gameVersion = session->GameVersion();
             info.playerName = session->PlayerName(); info.protocol = session->ServerProtocol();
@@ -241,7 +241,7 @@ namespace perlin::replay {
             const int64_t epoch = static_cast<int64_t>(replayCtl.SeekTargetMs()) / 1000;
             bool keepWorld =
                 host.LoadingDone() && session->ReplayCanRewind(epoch) && session->ReplayRewindWorld(epoch);
-            std::unique_ptr<BedrockSession> old = std::move(session);
+            std::unique_ptr<GameSession> old = std::move(session);
             particleLevel = nullptr;
             MakeSession();
             if (keepWorld) {
@@ -262,7 +262,7 @@ namespace perlin::replay {
             entityRenderer.ResetReplayViews();
             SimClock::EnterVirtual();
         }
-        BedrockSession* s = session.get();
+        GameSession* s = session.get();
         const double before = replayCtl.TimeMs();
         double dtMs = host.LoadingDone() ? static_cast<double>(dt) * 1000.0 : 0.0;
         if (exportJob.active)
@@ -381,7 +381,7 @@ namespace perlin::replay {
         if (replayUi.camInit) player.ReplayPlace(camera.x, camera.y - kPlayerEyeHeight, camera.z);
     }
 
-    bool Studio::UpdateScreen(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
+    bool Studio::UpdateScreen(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         (void)live;
         const auto now = Clock::now();
         if (host.PauseOpen()) {
@@ -647,7 +647,7 @@ namespace perlin::replay {
 
     void Studio::ToggleRecording(bool start) {
         if (start) {
-            if (!session || session->IsReplay() || session->GetState() != BedrockSession::State::InGame || replayCtl.Recording()) {
+            if (!session || session->IsReplay() || session->GetState() != GameSession::State::InGame || replayCtl.Recording()) {
                 recordingError = "A live in-game session is required, and must not already be recording";
                 return;
             }

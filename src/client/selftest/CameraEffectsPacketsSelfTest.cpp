@@ -1,5 +1,5 @@
 #include "client/selftest/Check.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 
 #include <cmath>
 #include <map>
@@ -14,7 +14,7 @@ namespace {
 
     struct Rig {
         selftest::Checker& checks;
-        BedrockSession session;
+        GameSession session;
         CameraPose base{{100, 70, 200}, 135, 15};
         std::map<int64_t, TrackedEntity> entities;
         size_t replies = 0;
@@ -374,7 +374,7 @@ namespace perlin::selftest {
                     "starting a new replay session clears prior-server camera state and registries");
         }
         {
-            BedrockSession beforePlayer;
+            GameSession beforePlayer;
             proto::ClientboundControlsSchemePacket control;
             control.scheme = proto::ClientboundControlsSchemePacketScheme::CameraRelative;
             const net::context::ScopedSettings settings({beforePlayer.ServerProtocol(), -1});

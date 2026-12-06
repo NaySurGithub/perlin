@@ -127,6 +127,7 @@ namespace perlin::entity {
         std::map<std::string, float> molangVariables;
         bool isSelf = false;
         bool spectator = false;
+        std::optional<uint8_t> javaSkinParts;
         std::string name, uuid;
         std::string nameTag, scoreTag;
         glm::dvec3 pos{0.0};
@@ -288,6 +289,11 @@ namespace perlin::entity {
                        const float* yaw, const float* headYaw, bool onGround, bool teleport = false,
                        uint64_t ticks = 0, bool forceCompletion = false);
         void RotateHead(uint64_t rid, float pitch, float headYaw, bool onGround);
+        void MoveJava(uint64_t rid,glm::dvec3 position,bool relative,bool hasPosition,
+                      std::optional<float> yaw,std::optional<float> pitch,bool onGround);
+        void RotateJavaHead(uint64_t rid,float head);
+        void SetJavaPlayerInfo(const std::string& uuid,const std::string& name,int mode);
+        void SetJavaSkinParts(uint64_t rid,uint8_t parts);
 
         void TickInterpolation();
         void SetFlags(uint64_t rid, uint64_t flags);

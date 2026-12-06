@@ -70,7 +70,7 @@ namespace {
     }
 
     struct Rig {
-        BedrockSession session;
+        GameSession session;
         ui::HudState hud;
         std::vector<proto::TransactionUseItem> sentUses;
         bool decoded = true;

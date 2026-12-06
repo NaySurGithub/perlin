@@ -186,6 +186,17 @@ namespace perlin {
 
         const Chunk* around[3][3];
         bool present[3][3];
+        std::shared_ptr<const JavaChunkLight> javaLight[3][3];
+        auto applyJavaLight=[&] {
+            if(!javaLight[1][1])return;
+            for(int y=yLo;y<=yHi;y++)for(int z=-1;z<=16;z++)for(int x=-1;x<=16;x++) {
+                const auto& column=javaLight[z<0?0:z>15?2:1][x<0?0:x>15?2:1];
+                if(!column)continue;
+                auto& dest=out.packed[(static_cast<size_t>(y-yLo)*kPadded+static_cast<size_t>(z+1))*kPadded+static_cast<size_t>(x+1)];
+                if(y>=0&&y<256&&column->sections[y>>4])dest=(*column->sections[y>>4])[((y&15)*16+(z&15))*16+(x&15)];
+                else if(!column->sky)dest&=15;
+            }
+        };
         int lo = Chunk::MIN_Y + Chunk::HEIGHT, hi = Chunk::MIN_Y;
         {
             std::unique_lock lock(level.mutex, std::defer_lock);
@@ -198,6 +209,7 @@ namespace perlin {
                     const auto it = level.chunks.find({pos.x + dx - 1, pos.z + dz - 1});
                     around[dz][dx] = it == level.chunks.end() ? nullptr : &it->second;
                     present[dz][dx] = around[dz][dx] != nullptr;
+                    if(around[dz][dx])javaLight[dz][dx]=around[dz][dx]->javaLight;
                     int clo = 0, chi = 0;
                     if (around[dz][dx] && around[dz][dx]->YRange(clo, chi)) {
                         lo = std::min(lo, clo);
@@ -208,7 +220,7 @@ namespace perlin {
                 out.yBase = yLo;
                 out.rows = yHi - yLo + 1;
                 out.packed.assign(static_cast<size_t>(out.rows) * kPadded * kPadded, Result::kSkyOnly);
-                return true;
+                applyJavaLight();return true;
             }
             grid.yBase = std::max(std::max(Chunk::MIN_Y, std::min(lo, yLo) - 1), yLo - 16);
             const int top = std::min(Chunk::MIN_Y + Chunk::HEIGHT - 1, std::max(hi, yHi) + 1);
@@ -218,7 +230,7 @@ namespace perlin {
                 out.rows = yHi - yLo + 1;
                 out.packed.assign(static_cast<size_t>(out.rows) * kPadded * kPadded,
                                   yLo >= Chunk::MIN_Y ? Result::kSkyOnly : uint8_t{0});
-                return true;
+                applyJavaLight();return true;
             }
             // every cell is written below (absent chunks and sections as air), so no clearing pass first
             grid.ids.resize(kLayer * static_cast<size_t>(grid.rows));
@@ -287,6 +299,6 @@ namespace perlin {
 
         Propagate(grid, scratch.emitters);
         Extract(grid, yLo, yHi, out);
-        return true;
+        applyJavaLight();return true;
     }
 }

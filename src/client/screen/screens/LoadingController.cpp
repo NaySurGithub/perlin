@@ -94,7 +94,7 @@ namespace perlin::screen {
         const auto tr = [](const char* key, const char* fallback, const std::vector<std::string>& args = {}) {
             return LoadingTr(key, fallback, args);
         };
-        BedrockSession* session = ports.Session();
+        GameSession* session = ports.Session();
         LevelRenderer* levelRenderer = ports.Level();
         bool show = true;
         if (!loading.startAt.time_since_epoch().count())
@@ -257,7 +257,7 @@ namespace perlin::screen {
             t.warning = "Perlin is not yet stable, and may get you kicked/banned by server anticheats, due "
                         "to movement and other inaccuracies";
         bool show = false;
-        BedrockSession* session = ports.Session();
+        GameSession* session = ports.Session();
         const bool sessionReady = ports.SessionReady();
         const bool transferring = session && session->Transferring();
         if (preview) {
@@ -267,13 +267,13 @@ namespace perlin::screen {
             t.detail = "40%  -  8.7 / 21.7 MB  -  262 KB/s";
         } else if (PERLIN_ENV("PERLIN_PREVIEW") && !session) {
             show = false;
-        } else if (!session || (!sessionReady && session->GetState() != BedrockSession::State::Failed) ||
+        } else if (!session || (!sessionReady && session->GetState() != GameSession::State::Failed) ||
                    transferring) {
             show = true;
             if (transferring)
                 loading.done = false;
-            const BedrockSession::State st =
-                session ? session->GetState() : BedrockSession::State::Disconnected;
+            const GameSession::State st =
+                session ? session->GetState() : GameSession::State::Disconnected;
             const auto progress = session ? session->PackProgress() : PackDownloader::Progress{};
             const std::string hint = ports.StatusHint();
             const screen::ConnectionPorts::SingleplayerSetup setup =
@@ -287,14 +287,14 @@ namespace perlin::screen {
                                          : ports.OnlineThisRun() ? tr("connect.authorizing", "Logging in...")
                                                                  : tr("connect.connecting", "Connecting to the server...");
                 t.detail = hint;
-            } else if (!session || st == BedrockSession::State::Disconnected) {
+            } else if (!session || st == GameSession::State::Disconnected) {
                 t.message = tr("progressScreen.message.resourceLoading", "Loading Resources");
-            } else if (st == BedrockSession::State::Connecting && singleplayer) {
+            } else if (st == GameSession::State::Connecting && singleplayer) {
                 t.message = tr("perlin.loading.joining", "Joining the world");
-            } else if (st == BedrockSession::State::Connecting) {
+            } else if (st == GameSession::State::Connecting) {
                 t.message = ports.OnlineThisRun() ? tr("connect.authorizing", "Logging in...")
                                           : tr("progressScreen.message.locating", "Locating server");
-            } else if (st == BedrockSession::State::ResourcePacks) {
+            } else if (st == GameSession::State::ResourcePacks) {
                 ComposePackProgressText(t, progress, now);
             } else {
                 t.message = singleplayer ? tr("perlin.loading.joining", "Joining the world")

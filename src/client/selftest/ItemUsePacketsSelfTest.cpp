@@ -1,6 +1,6 @@
 #include "client/selftest/Check.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "network/Stream.hpp"
 
 #include <algorithm>
@@ -33,7 +33,7 @@ namespace {
 
     struct Rig {
         selftest::Checker& check;
-        BedrockSession session;
+        GameSession session;
         std::vector<proto::ItemStackRequest> requests;
         std::vector<proto::Transaction> transactions;
         std::vector<uint32_t> packetIds;
@@ -281,7 +281,7 @@ namespace perlin::selftest {
                                     (*legacy)[0].changedSlots[0].slotId == (offhand ? 0 : 4),
                                 "a surviving predicted stack records its negative-even legacy ID and exact changed slot");
                         if (offhand)
-                            rig.session.InvClick(BedrockSession::kInvOffhand, false);
+                            rig.session.InvClick(GameSession::kInvOffhand, false);
                         else
                             rig.session.DropInventorySlot(4, false);
                         t.Check(!rig.requests.empty() && !rig.requests.back().actions.empty() &&
@@ -403,7 +403,7 @@ namespace perlin::selftest {
                         rig.session.GetInventory().horse[0].count == 1,
                     "rejected drops restore the selected stack and preserve visible horse equipment");
             const size_t before = rig.requests.size();
-            rig.session.InvClick(BedrockSession::kInvHorse0, false);
+            rig.session.InvClick(GameSession::kInvHorse0, false);
             t.Check(rig.requests.size() == before + 1 && !rig.requests.back().actions.empty() &&
                         rig.requests.back().actions[0].source.stackId == 51,
                     "rejected drops preserve the horse's raw item and stack ID for its next real request");

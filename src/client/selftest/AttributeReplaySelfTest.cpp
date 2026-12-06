@@ -26,7 +26,7 @@ namespace {
     }
 
     struct Rig {
-        BedrockSession session;
+        GameSession session;
         LocalPlayer player;
         Input input;
         Options options;

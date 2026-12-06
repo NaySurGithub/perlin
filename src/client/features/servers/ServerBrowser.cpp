@@ -13,6 +13,8 @@
 #include "util/JsonValue.hpp"
 #include "util/Paths.hpp"
 #include "util/ServerAddress.hpp"
+#include "network/JavaTarget.hpp"
+#include "network/JavaConnection.hpp"
 #include "util/Log.hpp"
 
 #include <algorithm>
@@ -174,6 +176,7 @@ namespace perlin::servers {
 
     void ServerBrowser::Ping(const std::vector<std::string>& addresses) {
         for (const std::string& address : addresses) {
+            if (!java::TargetVisible(address)) continue;
             {
                 std::lock_guard lock(pingMutex);
                 ui::ServerEntry& r = pingResults[address];
@@ -184,8 +187,30 @@ namespace perlin::servers {
             workers->Submit([this, address] {
                 ui::ServerEntry r;
                 std::string error;
-                auto target = ParseServerTarget(address);
                 const auto start = Clock::now();
+                if (java::IsTarget(address)) {
+                    std::string host;uint16_t port=0;java::Connection connection;
+                    bool got=false;
+                    if(java::ParseTarget(address,host,port)&&connection.Open(host,port,{}, {},true)) {
+                        const auto deadline=Clock::now()+std::chrono::seconds(5);
+                        while(!got&&connection.GetState()!=java::Connection::State::Failed&&Clock::now()<deadline){
+                            connection.Poll([&](uint32_t id,java::Reader& in){
+                                if(id!=0)return false;
+                                json::Value data;std::string why;auto raw=in.String();
+                                if(!in.ok||!json::Value::Parse(raw,data,why))return false;
+                                if(auto v=data.Find("version")){if(auto n=v->Find("name"))r.version=n->StringOr("");}
+                                if(auto v=data.Find("players")){if(auto n=v->Find("online"))r.players=static_cast<int>(std::clamp(n->NumberOr(0),0.0,10000000.0));if(auto n=v->Find("max"))r.maxPlayers=static_cast<int>(std::clamp(n->NumberOr(0),0.0,10000000.0));}
+                                if(auto v=data.Find("description")){if(v->IsString())r.motd=v->string;else if(auto n=v->Find("text"))r.motd=n->StringOr("");}
+                                got=true;return true;
+                            });
+                            if(!got)std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                        }
+                    }
+                    r.status=got?ui::ServerEntry::Status::Online:ui::ServerEntry::Status::Offline;
+                    r.pingMs=static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count());
+                    std::lock_guard lock(pingMutex);pingResults[address]=std::move(r);return;
+                }
+                auto target = ParseServerTarget(address);
                 NetherNetServerInfo info;
                 const bool nether = target && NetherNet::Probe(target->host, target->signaling, info, error, 3);
                 r.pingMs = static_cast<int>(
@@ -204,7 +229,7 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinServer(const std::string& address) {
-        if (address.empty())
+        if (address.empty() || !java::TargetVisible(address))
             return;
         ReleaseFriendLease();
         options.server = address;

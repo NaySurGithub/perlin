@@ -101,7 +101,7 @@ namespace perlin::detail {
         return weapon == "minecraft:crossbow" && item == "minecraft:firework_rocket";
     }
 
-    inline bool HasAmmo(const ui::HudState& st, BedrockSession* live, const std::string& weapon) {
+    inline bool HasAmmo(const ui::HudState& st, GameSession* live, const std::string& weapon) {
         if ((weapon != "minecraft:bow" && weapon != "minecraft:crossbow") || !st.Survival())
             return true;
         const auto ammo = [&](const auto& stack) { return !stack.Empty() && IsAmmoFor(weapon, stack.name); };

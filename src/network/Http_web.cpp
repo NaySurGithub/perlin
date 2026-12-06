@@ -202,9 +202,10 @@ namespace perlin::http {
     }
 
     bool NeedsWebRelay(std::string_view host) {
-        static constexpr std::array<std::string_view, 6> kSuffixes = {
+        static constexpr std::array<std::string_view, 9> kSuffixes = {
             "login.live.com",          ".xboxlive.com",   ".minecraft.net",
-            ".minecraft-services.net", ".playfabapi.com", "account.xbox.com"};
+            ".minecraft-services.net", ".playfabapi.com", "account.xbox.com",
+            "login.microsoftonline.com", ".minecraftservices.com", "sessionserver.mojang.com"};
         for (std::string_view s : kSuffixes)
             if (host == s || (s.front() == '.' && host.ends_with(s)) || host == s.substr(s.front() == '.'))
                 return true;

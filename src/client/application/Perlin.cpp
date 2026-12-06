@@ -8,6 +8,8 @@
 #include "client/systems/storage/CacheStorage.hpp"
 #include "client/services/update/Updater.hpp"
 #include "network/Http.hpp"
+#include "network/JavaTarget.hpp"
+#include "client/services/account/JavaLogin.hpp"
 #include "util/Log.hpp"
 #include "util/Platform.hpp"
 #include "util/Resources.hpp"
@@ -240,6 +242,9 @@ namespace perlin {
         } else if (pendingSingleplayer) {
             host = "singleplayer";
             port = 1;
+        } else if (java::IsTarget(options.server)) {
+            if (!java::ExperimentEnabled()) {Log("perlin","Java Edition experiment is disabled");return false;}
+            if (!java::ParseTarget(options.server,host,port)) {Log("java","invalid Java server address");return false;}
         } else {
             const auto target = ParseServerTarget(options.server, args.secure);
             if (!target) {
@@ -255,12 +260,13 @@ namespace perlin {
 
     void Perlin::ConfigureSession(SignalingRoute signaling) {
         const std::shared_ptr<friendworld::Lease>& friendLease = serverBrowser.FriendLease();
-        session = std::make_unique<BedrockSession>();
+        session = std::make_unique<GameSession>();
+        if (!pendingSingleplayer && !friendLease && java::IsTarget(options.server)) session->SelectJava189();
         if (pendingSingleplayer)
             session->SetInjectedTransport(std::move(pendingSingleplayer));
         else if (!friendLease && versionOverride.protocol > 0 && versionOverride.server == options.server)
             session->SetProtocolOverride(versionOverride.protocol, versionOverride.version);
-        session->SetRecordTap(replayCtl.NewSessionTap());
+        if (!session->IsJava()) session->SetRecordTap(replayCtl.NewSessionTap());
         session->SetPacketHandler([this](uint32_t id, const std::vector<uint8_t>& body) {
             if (!modHost.modWantPackets.load() || body.size() > 65536)
                 return;
@@ -305,6 +311,13 @@ namespace perlin {
         ServerPacks::Instance().SetRoot(paths::DataDir() + "/server_packs_extracted");
 
         connectLogin = {};
+        if (session->IsJava()) {
+            if (const auto* active = Accounts().Active(); active && active->IsJava()) {
+                session->SetPlayerName(active->name);
+                connectLogin = Accounts().OpenConnectLogin();
+            }
+            return;
+        }
         if (!onlineThisRun)
             return;
         if (inSingleplayer) {
@@ -319,7 +332,7 @@ namespace perlin {
     }
 
     void Perlin::StartConnectWorker(const std::string& host, uint16_t port, uint64_t gen) {
-        std::vector<BedrockSession*> retired;
+        std::vector<GameSession*> retired;
         retired.reserve(retiredSessions.size());
         for (auto& old : retiredSessions) retired.push_back(old.get());
         connectsInFlight++;
@@ -354,12 +367,20 @@ namespace perlin {
                         return;
                     }
                     SetStatusHint({});
+                    if (s->IsJava()) {
+                        auto javaLogin = std::dynamic_pointer_cast<services::JavaLogin>(connect.login);
+                        if (!javaLogin || !javaLogin->Profile().Valid()) {s->FailConnect("No verified Java profile");return;}
+                        auto profile = javaLogin->Profile();
+                        s->SetPlayerName(profile.name);
+                        s->SetJavaProfileTextures(profile.textures);
+                        s->SetJavaAuthorization([profile=std::move(profile)](const std::string& hash,std::string& error){return java::JoinServer(profile,hash,error);});
+                    }
                 }
                 const bool connected = s->Connect(host, port);
                 if (!current()) { s->Retire(); return; }
                 if (connected)
                     sessionReady = true;
-                else if (s->GetState() != BedrockSession::State::Failed)
+                else if (s->GetState() != GameSession::State::Failed)
                     s->FailConnect(s->LastError());
             });
     }
@@ -635,7 +656,7 @@ namespace perlin {
             inSingleplayer = true;
             sessionReady = false;
             if (session) { session->CancelConnect(); retiredSessions.push_back(std::move(session)); }
-            session = std::make_unique<BedrockSession>();
+            session = std::make_unique<GameSession>();
             session->FailConnect("local server could not open a connection");
             titleScreen.active = false;
             return;

@@ -14,6 +14,7 @@ namespace perlin::screen {
             std::string id, name;
             bool microsoft = false, active = false, skinKnown = false;
             std::string skin;
+            bool java = false;
         };
         struct AccountSnapshot {
             std::vector<AccountInfo> entries;
@@ -37,6 +38,7 @@ namespace perlin::screen {
         virtual void AddPreviewAccounts() = 0;
         virtual void BackfillGamertags(std::chrono::steady_clock::time_point now) = 0;
         virtual void BeginSignIn() = 0;
+        virtual void BeginJavaSignIn() {}
         virtual void CancelSignIn() = 0;
         virtual void RemoveAccount(const std::string& id) = 0;
         virtual bool SetActiveAccount(const std::string& id) = 0;

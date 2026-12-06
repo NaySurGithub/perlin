@@ -9,7 +9,7 @@
 namespace {
     using namespace perlin;
 
-    template <class P> void Inject(BedrockSession& s, const P& packet) {
+    template <class P> void Inject(GameSession& s, const P& packet) {
         s.InjectIncoming(P::kId, net::Encode(packet));
     }
 
@@ -20,12 +20,12 @@ namespace {
         Camera camera;
         LocalPlayer player;
         ui::HudState hudState;
-        std::vector<BedrockSession::SoundRequest> noted;
+        std::vector<GameSession::SoundRequest> noted;
         int vanillaCalls = 0;
         std::string root;
         audio::AudioDirector director{audio::AudioDirector::Deps{
             options, sounds, engine, camera, player, hudState, selftest::G().blockPalette,
-            [this](const BedrockSession::SoundRequest& r) { noted.push_back(r); },
+            [this](const GameSession::SoundRequest& r) { noted.push_back(r); },
             [this] {
                 vanillaCalls++;
                 return root;
@@ -51,7 +51,7 @@ namespace perlin::selftest {
         }
         {
             Rig r;
-            BedrockSession session;
+            GameSession session;
             proto::PlaySoundPacket play;
             play.name = "random.click";
             play.coordinates.x = 80;
@@ -81,20 +81,20 @@ namespace perlin::selftest {
             t.Equal(r.noted.size(), size_t{4}, "every queued request is dispatched exactly once");
             if (r.noted.size() == 4) {
                 const auto& named = r.noted[0];
-                t.Check(named.kind == BedrockSession::SoundRequest::Kind::Named && named.name == "random.click",
+                t.Check(named.kind == GameSession::SoundRequest::Kind::Named && named.name == "random.click",
                         "named sound keeps its name");
                 t.Check(named.x == 10.0f && named.y == 20.0f && named.z == 1.0f,
                         "named sound coordinates are converted from eighths");
                 t.Check(named.volume == 0.5f && named.pitch == 1.5f && named.bypassListenerRangeCheck && !named.global,
                         "range bypass is preserved independently of spatial playback");
                 const auto& lvl = r.noted[1];
-                t.Check(lvl.kind == BedrockSession::SoundRequest::Kind::Level && lvl.name == "break" &&
+                t.Check(lvl.kind == GameSession::SoundRequest::Kind::Level && lvl.name == "break" &&
                             lvl.extra == 7 && lvl.entityType == "minecraft:cow" && lvl.baby,
                         "level sound keeps event details");
-                t.Check(r.noted[2].kind == BedrockSession::SoundRequest::Kind::Stop && !r.noted[2].stopAll &&
+                t.Check(r.noted[2].kind == GameSession::SoundRequest::Kind::Stop && !r.noted[2].stopAll &&
                             r.noted[2].name == "music.game",
                         "named stop request preserved");
-                t.Check(r.noted[3].kind == BedrockSession::SoundRequest::Kind::Stop && r.noted[3].stopAll,
+                t.Check(r.noted[3].kind == GameSession::SoundRequest::Kind::Stop && r.noted[3].stopAll,
                         "stop-all request preserved");
             }
             r.director.Update(&session, 2.1, 0.016f);
@@ -102,7 +102,7 @@ namespace perlin::selftest {
         }
         {
             Rig r;
-            BedrockSession session;
+            GameSession session;
             r.director.NoteLocalPlace(10, 64, 10, audio::AudioDirector::Clock::now());
             proto::LevelSoundEventPacket echo;
             echo.soundId = "place";

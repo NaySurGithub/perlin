@@ -3,7 +3,7 @@
 #include "client/systems/model/EntityTracker.hpp"
 #include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/renderer/DynamicLights.hpp"
 #include "client/systems/renderer/Environment.hpp"
 
@@ -29,7 +29,7 @@ namespace perlin {
         std::chrono::steady_clock::time_point frameStart;
         float dt = frame::kDefaultFrameDelta;
         int width = 0, height = 0;
-        BedrockSession* live = nullptr;
+        GameSession* live = nullptr;
         bool earlyItemUse = false, blockedFoodUse = false;
         double worldTicks = frame::kNoonTick;
         bool underwater = false, eyeInLava = false;

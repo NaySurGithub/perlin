@@ -1,3 +1,4 @@
+#include "network/JavaTarget.hpp"
 #include "client/screen/screens/TitleSupport.hpp"
 
 #include "client/screen/screens/ScreenModels.hpp"
@@ -108,7 +109,7 @@ namespace perlin::screen::title {
     std::string ServersPath() {
         return paths::DataDir() + "/servers.json";
     }
-    void LoadServers(std::vector<ui::ServerEntry>& out, const std::string& fallback) {
+    static void LoadAllServers(std::vector<ui::ServerEntry>& out, const std::string& fallback) {
         out.clear();
         std::string serversText;
         if (!file::Read(ServersPath(), serversText)) {
@@ -130,9 +131,20 @@ namespace perlin::screen::title {
                 out.push_back({.name = name ? name->StringOr("") : std::string(), .address = ip->string});
         }
     }
+    void LoadServers(std::vector<ui::ServerEntry>& out, const std::string& fallback) {
+        LoadAllServers(out, fallback);
+        std::erase_if(out, [](const auto& s) { return !java::TargetVisible(s.address); });
+    }
     void SaveServers(const std::vector<ui::ServerEntry>& servers) {
+        // Retain hidden Java servers when editing the ordinary Bedrock list.
+        auto all = servers;
+        if (!java::ExperimentEnabled()) {
+            std::vector<ui::ServerEntry> previous;
+            LoadAllServers(previous, "");
+            for (const auto& s : previous) if (java::IsTarget(s.address)) all.push_back(s);
+        }
         json::Value list = json::Value::MakeArray();
-        for (const ui::ServerEntry& s : servers) {
+        for (const ui::ServerEntry& s : all) {
             json::Value entry = json::Value::MakeObject();
             entry.Set("name", json::Value(s.name));
             entry.Set("ip", json::Value(s.address));

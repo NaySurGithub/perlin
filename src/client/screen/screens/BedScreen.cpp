@@ -2,7 +2,7 @@
 #include "client/screen/screens/BedScreen.hpp"
 #include "util/Resources.hpp"
 #include "client/screen/screens/ScreenSupport.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/config/Options.hpp"
 #include "client/systems/input/Input.hpp"
 #include "client/ui/ChatLog.hpp"
@@ -32,7 +32,7 @@ namespace perlin::screen {
         return Claim::None;
     }
 
-    void BedScreen::UpdateBed(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
+    void BedScreen::UpdateBed(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         const bool asleep = live && live->Sleeping() && !host.screens.IsOpen(Id::Death) && !host.screens.IsOpen(Id::Pause) && !host.screens.IsOpen(Id::Inventory) &&
                             !host.screens.IsOpen(Id::Form) && !host.chat.IsOpen();
         if (!asleep) {

@@ -126,7 +126,7 @@ namespace {
         int vibrations = 0;
         audio::AudioDirector director{audio::AudioDirector::Deps{
             options, sounds, engine, camera, player, hudState, selftest::G().blockPalette,
-            [](const BedrockSession::SoundRequest&) {}, [] { return std::string(); },
+            [](const GameSession::SoundRequest&) {}, [] { return std::string(); },
             [] { return std::vector<std::string>{}; }, [] { return 0; }, {}}};
         interaction::Player interactionPlayer{interaction::Player::Deps{
             options, selftest::G().blockPalette, selftest::G().serverBlocks, input, inputManager, camera, player,
@@ -165,7 +165,7 @@ namespace {
             inputManager.Poll();
         }
 
-        void Update(BedrockSession* live, bool preview = false) {
+        void Update(GameSession* live, bool preview = false) {
             FrameContext f;
             f.live = live;
             interactionPlayer.UpdateGameInput(f, View(preview));
@@ -173,7 +173,7 @@ namespace {
     };
 
     struct UseRig : Rig {
-        BedrockSession session;
+        GameSession session;
         struct Air final : physics::World {
             physics::BlockShape Query(int, int, int) const override { return {}; }
         } air;
@@ -357,7 +357,7 @@ namespace perlin::selftest {
         }
         {
             Rig r;
-            BedrockSession session;
+            GameSession session;
             session.BeginReplayMode("held-breaking", 1, kBedrockProtocol);
             auto& palette = G().blockPalette;
             const bool sequential = palette.Sequential();
@@ -411,7 +411,7 @@ namespace perlin::selftest {
         }
         {
             Rig r;
-            BedrockSession session;
+            GameSession session;
             r.input.SetCaptured(true);
             r.hudState.mode = ui::GameMode::Creative;
             r.hudState.hotbar[0].name = "minecraft:apple";
@@ -444,7 +444,7 @@ namespace perlin::selftest {
         }
         {
             Rig r;
-            BedrockSession session;
+            GameSession session;
             session.BeginReplayMode("eater", 1, kBedrockProtocol);
             std::vector<proto::InventoryTransactionPacket> sent;
             session.SetSentTap([&](uint32_t id, const std::vector<uint8_t>& body) {
@@ -528,7 +528,7 @@ namespace perlin::selftest {
         }
         {
             Rig r;
-            BedrockSession session;
+            GameSession session;
             session.BeginReplayMode("cooldown-eater", 1, kBedrockProtocol);
             proto::ItemRegistryPacket registry;
             registry.itemstates.push_back(CooldownItem("minecraft:apple", 5, "test:food"));
@@ -577,7 +577,7 @@ namespace perlin::selftest {
         }
         {
             Rig r;
-            BedrockSession session;
+            GameSession session;
             session.BeginReplayMode("held-food", 7, 2193);
             MovementProtocolTestAccess::Initialize(session);
             MovementProtocolTestAccess::SettleColumn(session, 0, 0);
@@ -972,7 +972,7 @@ namespace perlin::selftest {
             // button is already held. It must not become a second press or a
             // second placement on the next render frame.
             Rig r;
-            BedrockSession session;
+            GameSession session;
             session.BeginReplayMode("single-placement", 1, kBedrockProtocol);
             auto& palette = G().blockPalette;
             const bool sequential = palette.Sequential();
@@ -1070,7 +1070,7 @@ namespace perlin::selftest {
         }
         {
             Rig r;
-            BedrockSession session;
+            GameSession session;
             session.BeginReplayMode("dropper", 1, kBedrockProtocol);
             std::vector<std::string> swings;
             bool dropSent = false;

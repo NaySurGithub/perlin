@@ -1,0 +1,121 @@
+#include "network/JavaConnection.hpp"
+#include "network/JavaExperiment.hpp"
+#include <openssl/evp.h>
+#include <openssl/rand.h>
+#include <openssl/x509.h>
+#include <openssl/rsa.h>
+#include <array>
+
+namespace perlin::java {
+    struct Connection::Cipher {
+        EVP_CIPHER_CTX* enc=EVP_CIPHER_CTX_new();
+        EVP_CIPHER_CTX* dec=EVP_CIPHER_CTX_new();
+        ~Cipher(){EVP_CIPHER_CTX_free(enc);EVP_CIPHER_CTX_free(dec);}
+        bool Init(const std::array<uint8_t,16>& key) {
+            return enc&&dec&&EVP_EncryptInit_ex(enc,EVP_aes_128_cfb8(),nullptr,key.data(),key.data())==1&&
+                EVP_DecryptInit_ex(dec,EVP_aes_128_cfb8(),nullptr,key.data(),key.data())==1;
+        }
+        bool Encrypt(Bytes& data){return Apply(enc,data,true);}
+        bool Decrypt(Bytes& data){return Apply(dec,data,false);}
+        static bool Apply(EVP_CIPHER_CTX* ctx,Bytes& data,bool encrypt){
+            if(data.empty())return true;
+            int n=0; Bytes out(data.size()+16);
+            if((encrypt?EVP_EncryptUpdate(ctx,out.data(),&n,data.data(),static_cast<int>(data.size())):
+                EVP_DecryptUpdate(ctx,out.data(),&n,data.data(),static_cast<int>(data.size())))!=1||static_cast<size_t>(n)!=data.size())return false;
+            out.resize(n);data.swap(out);return true;
+        }
+    };
+    Connection::Connection()=default;
+    Connection::~Connection(){Close();}
+    bool Connection::Open(std::string h,uint16_t p,std::string name,Authorize auth,bool status){
+        if(!ExperimentEnabled()){error="Java Edition experiment is disabled";return false;}
+        if(state!=State::Closed || h.empty() || !p || (!status&&!ValidUsername(name)))return false;
+        error.clear();cipher.reset();pending.clear();offset=0;compression=-1;uuid.clear();txBytes=rxBytes=txPackets=rxPackets=0;
+#if defined(__EMSCRIPTEN__)
+        Fail("Java multiplayer requires a native TCP socket. Browsers need a separate gateway.");return false;
+#else
+        host=std::move(h);port=p;username=std::move(name);authorize=std::move(auth);statusOnly=status;
+        const std::string authority=host.find(':')!=std::string::npos?"["+host+"]":host;
+        state=State::Opening;deadline=std::chrono::steady_clock::now()+std::chrono::seconds(status?5:30);
+        if(socket.Open({.id=1,.url="tcp://"+authority+":"+std::to_string(port),.timeoutMs=status?4000:10000})!=util::SocketResult::Ok){Fail("Unable to open Java TCP connection");return false;}
+        return true;
+#endif
+    }
+    void Connection::Fail(std::string reason){error=std::move(reason);state=State::Failed;socket.Close(1,0,{});}
+    void Connection::Close(){state=State::Closed;socket.CloseAll();}
+    bool Connection::SendFrame(uint32_t id,std::span<const uint8_t> body){
+        Bytes frame=Frame(id,body,compression);if(frame.empty())return false;
+        if(cipher&&!cipher->Encrypt(frame))return false;
+        auto n=frame.size();if(socket.Send(1,true,std::move(frame))!=util::SocketResult::Ok)return false;
+        txBytes+=n;++txPackets;return true;
+    }
+    bool Connection::Send(uint32_t id,std::span<const uint8_t> body){
+        std::lock_guard lock(sendMutex);
+        if(state!=State::Play&&state!=State::Status&&state!=State::Login&&state!=State::Opening)return false;
+        return SendFrame(id,body);
+    }
+    bool Connection::Handshake(){
+        Writer h;h.Var(kProtocol);h.String(host);h.U16(port);h.Var(statusOnly?1:2);
+        if(!Send(0,h.bytes))return false;
+        state=statusOnly?State::Status:State::Login;
+        Writer login;if(!statusOnly)login.String(username);
+        return Send(0,login.bytes);
+    }
+    bool Connection::Encryption(Reader& in){
+        const auto serverId=in.String(80);auto key=in.Array(8192);auto token=in.Array(1024);
+        if(!in.ok||key.empty()||token.empty()||in.Remaining())return false;
+        if(!authorize){Fail("This server requires a verified Java account. Add and select one in Accounts.");return false;}
+        const unsigned char* cursor=key.data();
+        std::unique_ptr<EVP_PKEY,decltype(&EVP_PKEY_free)> pub(d2i_PUBKEY(nullptr,&cursor,static_cast<long>(key.size())),EVP_PKEY_free);
+        if(!pub||cursor!=key.data()+key.size()||EVP_PKEY_base_id(pub.get())!=EVP_PKEY_RSA||EVP_PKEY_bits(pub.get())<1024||EVP_PKEY_bits(pub.get())>4096)return false;
+        std::array<uint8_t,16> secret{};if(RAND_bytes(secret.data(),static_cast<int>(secret.size()))!=1)return false;
+        const auto hash=SignedSha1(serverId,secret,key);std::string why;
+        if(hash.empty()||!authorize(hash,why)){Fail(why.empty()?"Java session authorization failed":why);return false;}
+        auto rsa=[&](std::span<const uint8_t> input,Bytes& result){
+            std::unique_ptr<EVP_PKEY_CTX,decltype(&EVP_PKEY_CTX_free)> ctx(EVP_PKEY_CTX_new(pub.get(),nullptr),EVP_PKEY_CTX_free);
+            size_t n=0;if(!ctx||EVP_PKEY_encrypt_init(ctx.get())<=0||EVP_PKEY_CTX_set_rsa_padding(ctx.get(),RSA_PKCS1_PADDING)<=0||EVP_PKEY_encrypt(ctx.get(),nullptr,&n,input.data(),input.size())<=0)return false;
+            result.resize(n);if(EVP_PKEY_encrypt(ctx.get(),result.data(),&n,input.data(),input.size())<=0)return false;result.resize(n);return true;
+        };
+        Bytes encSecret,encToken;if(!rsa(secret,encSecret)||!rsa(token,encToken))return false;
+        auto next=std::make_unique<Cipher>();if(!next->Init(secret))return false;
+        Writer reply;reply.Array(encSecret);reply.Array(encToken);
+        std::lock_guard lock(sendMutex);
+        if(!SendFrame(1,reply.bytes))return false;
+        cipher=std::move(next);return true;
+    }
+    bool Connection::HandleLogin(uint32_t id,Reader& in){
+        switch(id){
+        case 0: Fail(in.String());return false;
+        case 1: if(cipher)return false;return Encryption(in);
+        case 2: { auto idText=in.String(64);auto name=in.String(64);if(!in.ok||in.Remaining()||!ValidUsername(name))return false;uuid=std::move(idText);username=std::move(name);state=State::Play;return true; }
+        case 3: { uint32_t threshold=in.Var();if(!in.ok||in.Remaining()||threshold>kMaxPacket)return false;std::lock_guard lock(sendMutex);compression=static_cast<int>(threshold);return true; }
+        default:return false;
+        }
+    }
+    void Connection::Poll(const Receive& receive){
+        auto s=state.load();if(s==State::Closed||s==State::Failed)return;
+        if(s!=State::Play && std::chrono::steady_clock::now()>deadline){Fail("Java connection timed out");return;}
+        std::vector<util::SocketEvent> events;socket.Poll(events);
+        for(auto& e:events){
+            if(state==State::Failed||state==State::Closed)break;
+            if(e.kind==util::SocketEvent::Kind::Open){if(state!=State::Opening||!Handshake()){Fail("Java handshake could not be sent");break;}continue;}
+            if(e.kind==util::SocketEvent::Kind::Close){Fail(e.error.empty()?"Java server closed the connection":e.error);break;}
+            rxBytes+=e.data.size();
+            if(cipher&&!cipher->Decrypt(e.data)){Fail("Java AES stream decryption failed");break;}
+            if(offset){pending.erase(pending.begin(),pending.begin()+static_cast<ptrdiff_t>(offset));offset=0;}
+            if(e.data.size()>kMaxPacket||pending.size()>kMaxPacket-e.data.size()){Fail("Java receive buffer exceeded limit");break;}
+            pending.insert(pending.end(),e.data.begin(),e.data.end());
+            Bytes packet;
+            for(;;){
+                auto result=Extract(pending,offset,packet,compression);
+                if(result==Decode::NeedMore)break;
+                if(result==Decode::Invalid){Fail("Invalid Java packet framing");break;}
+                Reader in{packet};uint32_t id=in.Var();++rxPackets;
+                if(!in.ok){Fail("Invalid Java packet ID");break;}
+                bool good=state==State::Login?HandleLogin(id,in):(receive&&receive(id,in));
+                if(!good||!in.ok){if(state!=State::Failed&&state!=State::Closed)Fail("Invalid Java packet "+std::to_string(id));break;}
+                if(state==State::Failed||state==State::Closed)break;
+            }
+        }
+    }
+}

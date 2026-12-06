@@ -140,7 +140,7 @@ namespace perlin::screen {
         uint64_t dduiRevision = UINT64_MAX;
 
     private:
-        void UpdateForm(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
+        void UpdateForm(ui::Hud& hud, GameSession* live, int fbW, int fbH);
         const Host& host;
     };
 }

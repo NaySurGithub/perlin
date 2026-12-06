@@ -1,7 +1,7 @@
 #include "client/ui/GuiViewport.hpp"
 #include "client/screen/screens/DeathScreen.hpp"
 #include "client/screen/screens/ScreenSupport.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/config/Options.hpp"
 #include "client/systems/input/Input.hpp"
 #include "client/systems/model/HudState.hpp"
@@ -47,7 +47,7 @@ namespace perlin::screen {
         return Claim::None;
     }
 
-    void DeathScreen::UpdateDeath(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
+    void DeathScreen::UpdateDeath(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         const bool preview = PERLIN_ENV("PERLIN_PREVIEW_DEATH") != nullptr;
         bool dead = preview || (live && host.hudState.mode != ui::GameMode::Spectator &&
                                 (host.hudState.health <= 0.0f || live->DeathPending()));

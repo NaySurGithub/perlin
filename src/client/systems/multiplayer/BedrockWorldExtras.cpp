@@ -1,5 +1,5 @@
 #include "client/systems/camera/BuiltinCameraPresets.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/multiplayer/CameraEasing.hpp"
 #include "client/systems/multiplayer/NbtJson.hpp"
 #include "util/Env.hpp"
@@ -77,7 +77,7 @@ namespace perlin {
         }
     }
 
-    bool BedrockSession::TakeSignRequest(SignEditRequest& out) {
+    bool GameSession::TakeSignRequest(SignEditRequest& out) {
         std::lock_guard<std::mutex> lk(worldExtraMutex);
         if (signRequests.empty())
             return false;
@@ -86,7 +86,7 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::SendSignText(int x, int y, int z, bool front, const std::string& text) {
+    bool GameSession::SendSignText(int x, int y, int z, bool front, const std::string& text) {
         const BlockEntity* old = nullptr;
         BlockEntity copy;
         if (blockEntities.Get(x, y, z, copy)) {
@@ -98,7 +98,7 @@ namespace perlin {
         return Send(p);
     }
 
-    int BedrockSession::WindowProperty(int window, int property, int fallback) const {
+    int GameSession::WindowProperty(int window, int property, int fallback) const {
         std::lock_guard<std::mutex> lk(worldExtraMutex);
         auto w = windowData.find(window);
         if (w == windowData.end())
@@ -107,7 +107,7 @@ namespace perlin {
         return v == w->second.end() ? fallback : v->second;
     }
 
-    bool BedrockSession::TakeNpcDialogue(NpcDialogueView& out) {
+    bool GameSession::TakeNpcDialogue(NpcDialogueView& out) {
         std::lock_guard<std::mutex> lk(worldExtraMutex);
         if (npcDialogues.empty())
             return false;
@@ -116,7 +116,7 @@ namespace perlin {
         return true;
     }
 
-    bool BedrockSession::TakeTrade(TradeView& out) {
+    bool GameSession::TakeTrade(TradeView& out) {
         std::lock_guard<std::mutex> lk(worldExtraMutex);
         if (!pendingTrade)
             return false;
@@ -125,7 +125,7 @@ namespace perlin {
         return true;
     }
 
-    std::optional<BedrockSession::MapView> BedrockSession::Map(int64_t id) const {
+    std::optional<GameSession::MapView> GameSession::Map(int64_t id) const {
         std::lock_guard<std::mutex> lk(worldExtraMutex);
         auto it = maps.find(id);
         if (it == maps.end())
@@ -133,7 +133,7 @@ namespace perlin {
         return it->second;
     }
 
-    void BedrockSession::ParsePropertySchema(const std::vector<uint8_t>& bytes) {
+    void GameSession::ParsePropertySchema(const std::vector<uint8_t>& bytes) {
         if (bytes.empty())
             return;
         json::Value root;
@@ -159,7 +159,7 @@ namespace perlin {
         propertySchemas[type->string] = std::move(defs);
     }
 
-    void BedrockSession::ApplyEntityProperties(uint64_t rid, const std::string& type,
+    void GameSession::ApplyEntityProperties(uint64_t rid, const std::string& type,
                                                const EntityProperties& props) {
         if (props.ints.empty() && props.floats.empty())
             return;
@@ -220,7 +220,7 @@ namespace perlin {
         }
     }
 
-    void BedrockSession::RegisterWorldExtraHandlers() {
+    void GameSession::RegisterWorldExtraHandlers() {
         On<SyncEntityPropertyPacket>(
             [this](const SyncEntityPropertyPacket& p) { ParsePropertySchema(p.nbt.bytes); });
 
@@ -1132,7 +1132,7 @@ namespace perlin {
         }
     }
 
-    void BedrockSession::RegisterProtocolExtras() {
+    void GameSession::RegisterProtocolExtras() {
         On<ClientboundUpdateSoundDataPacket>([this](const ClientboundUpdateSoundDataPacket& p) {
             SoundRequest request;
             request.kind = SoundRequest::Kind::Control;
@@ -1239,7 +1239,7 @@ namespace perlin {
         });
     }
 
-    void BedrockSession::RegisterIgnoredHandlers() {
+    void GameSession::RegisterIgnoredHandlers() {
         // Kept for the mod host (the Perlin mod channel); only "perlin:" messages, and a bounded
         // number, so a server flooding them costs nothing.
         On<ScriptMessagePacket>([this](const ScriptMessagePacket& p) {

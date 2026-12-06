@@ -1,4 +1,4 @@
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
 #include "network/Stream.hpp"
 #include "client/selftest/SelfTests.hpp"
@@ -23,7 +23,7 @@ namespace {
         }
     }
 
-    template <class P> void Inject(perlin::BedrockSession& s, const P& packet) {
+    template <class P> void Inject(perlin::GameSession& s, const P& packet) {
         s.InjectIncoming(P::kId, perlin::net::Encode(packet));
     }
 
@@ -56,7 +56,7 @@ namespace {
 
     void EmbeddedLoginWithoutCachedIdentity() {
         using namespace perlin;
-        BedrockSession session;
+        GameSession session;
         auto transport = std::make_unique<RoutingTestTransport>();
         transport->loopback = true;
 
@@ -162,7 +162,7 @@ namespace {
         size_t recorded = 0;
         auto transport = std::make_unique<RoutingTestTransport>();
         auto& wireTransport = *transport;
-        BedrockSession session;
+        GameSession session;
         session.SetInjectedTransport(std::move(transport));
         session.SetRecordTap([&](int direction, uint32_t id, const auto& body) {
             if (direction == 0 && id == proto::SetDifficultyPacket::kId) {
@@ -197,7 +197,7 @@ namespace {
         using namespace perlin;
         using namespace perlin::proto;
         for (int protocol : {944, 2193, kBedrockProtocol}) {
-            BedrockSession session;
+            GameSession session;
             session.BeginReplayMode("abilities", 7, protocol);
             MovementProtocolTestAccess::SetUniqueId(session, 71);
             int replies = 0;
@@ -332,7 +332,7 @@ namespace {
         using namespace perlin;
         using namespace perlin::proto;
         for (int protocol : {944, 2193, kBedrockProtocol}) {
-            BedrockSession session;
+            GameSession session;
             session.BeginReplayMode("attributes", 7, protocol);
             UpdateAttributesPacket attributes;
             attributes.runtimeEntityId = 7;
@@ -375,7 +375,7 @@ namespace {
                 session.ApplyAttributeUpdate(event);
             const auto original = session.CaptureMovementAttribute();
             auto replay = original;
-            const float sprint = BedrockSession::PredictedMovementSpeed(replay, true);
+            const float sprint = GameSession::PredictedMovementSpeed(replay, true);
             Check(original.known && original.value == .4f && replay.modifiers.size() == 2 &&
                       sprint > original.value && session.CaptureMovementAttribute().modifiers.size() == 1 &&
                       session.CaptureMovementAttribute().value == .4f,
@@ -443,7 +443,7 @@ namespace {
     }
 
     struct InventoryRig {
-        perlin::BedrockSession session;
+        perlin::GameSession session;
         std::vector<perlin::proto::ItemStackRequest> requests;
 
         explicit InventoryRig(int protocol = perlin::kBedrockProtocol) {
@@ -578,7 +578,7 @@ int HandlerDispatch() {
                   rig.requests[0].actions[0].source.stackId == 13,
               "equipment: the next inventory request retains the authoritative slot's original stack ID");
 
-        BedrockSession noPlayer;
+        GameSession noPlayer;
         equipment.runtimeEntityId = 7;
         Inject(noPlayer, equipment);
         Check(noPlayer.GetInventory().selected == 0,
@@ -609,7 +609,7 @@ int HandlerDispatch() {
     }
     {
         using namespace perlin;
-        BedrockSession session;
+        GameSession session;
         session.Entities().AddEntity(9, 90, "minecraft:armor_stand", {}, 0, 0, 0, 0, 1, 0, 0, 0);
         proto::SetEntityDataPacket packet;
         packet.runtimeEntityId = 9;
@@ -629,7 +629,7 @@ int HandlerDispatch() {
     {
         using namespace perlin;
         using namespace proto;
-        BedrockSession session;
+        GameSession session;
         AddPlayerPacket spawn;
         spawn.runtimeId = 91;
         spawn.uniqueId = 910;
@@ -727,7 +727,7 @@ int HandlerDispatch() {
         Check(key.size() == 32 && key.substr(0, 2) == "ab" && key.substr(30) == "01", "uuid key format");
     }
     {
-        perlin::BedrockSession session;
+        perlin::GameSession session;
         Check(session.World().difficulty == 2, "difficulty default");
         perlin::proto::SetDifficultyPacket diff;
         diff.difficulty = 3;
@@ -769,7 +769,7 @@ int HandlerDispatch() {
     }
     {
         using namespace perlin;
-        BedrockSession session;
+        GameSession session;
         session.BeginReplayMode("animation", 7, kBedrockProtocol);
         session.Entities().AddEntity(9, 90, "minecraft:zombie", {}, 0, 0, 0, 0, 1, 0, 0, 0);
         proto::AnimateEntityPacket animation;
@@ -795,7 +795,7 @@ int HandlerDispatch() {
               "AnimateEntity with a nonfinite blend does not replace playback");
     }
     {
-        perlin::BedrockSession session;
+        perlin::GameSession session;
         session.Entities().AddItem(7, 70, {1, 2, 3}, "minecraft:stone", 1, 0, 0, false);
         perlin::proto::TakeItemEntityPacket take;
         take.runtimeEntityId = 7;
@@ -803,7 +803,7 @@ int HandlerDispatch() {
         Inject(session, take);
         const auto sounds = session.TakeSounds();
         Check(sounds.size() == 1 && sounds[0].name == "pop" &&
-                  sounds[0].kind == perlin::BedrockSession::SoundRequest::Kind::Named,
+                  sounds[0].kind == perlin::GameSession::SoundRequest::Kind::Named,
               "pickup by another collector pops");
         Check(sounds.size() == 1 && sounds[0].x == 1.0f && sounds[0].y == 2.0f && sounds[0].z == 3.0f,
               "pickup pop plays at the item");
@@ -814,7 +814,7 @@ int HandlerDispatch() {
         Check(session.Entities().Find(7, item), "a collected item outlives its removal while it flies");
     }
     {
-        perlin::BedrockSession session;
+        perlin::GameSession session;
         session.BeginReplayMode("local", 7, perlin::kBedrockProtocol);
         session.SetPose(1, 64, 3, 20, -5);
         perlin::proto::MovePlayerPacket head;
@@ -831,7 +831,7 @@ int HandlerDispatch() {
               "OnlyHeadRot does not replace local position or body yaw");
         Check(pose.pitch == 10 && pose.headYaw == 90 && pose.onGround,
               "OnlyHeadRot applies local head rotation and ground state");
-        perlin::BedrockSession::ServerMotion motion;
+        perlin::GameSession::ServerMotion motion;
         Check(session.TakeServerMotion(motion) && motion.hasRotation && motion.yaw == 20 &&
                   motion.pitch == 10 && !motion.poseChanged && !motion.teleport && !motion.hasVelocity,
               "OnlyHeadRot updates local pitch without changing body yaw, position, or velocity");
@@ -867,7 +867,7 @@ int HandlerDispatch() {
         Check(session.GetPose().x == -200000, "out-of-range local pose is rejected");
     }
     {
-        perlin::BedrockSession session;
+        perlin::GameSession session;
         session.BeginReplayMode("local", 7, perlin::kBedrockProtocol);
         perlin::proto::MovePlayerPacket head;
         head.runtimeId = 7;
@@ -889,7 +889,7 @@ int HandlerDispatch() {
               "OnlyHeadRot updates remote pitch and head yaw");
     }
     {
-        perlin::BedrockSession session;
+        perlin::GameSession session;
         session.BeginReplayMode("local", 7, perlin::kBedrockProtocol);
         session.SetPose(1, 64, 3, 0, 0);
         perlin::proto::CorrectPlayerMovePredictionPacket correction;
@@ -898,7 +898,7 @@ int HandlerDispatch() {
         correction.delta = {0.1f, std::numeric_limits<float>::quiet_NaN(), 0};
         correction.tick = 12;
         Inject(session, correction);
-        perlin::BedrockSession::ServerMotion motion;
+        perlin::GameSession::ServerMotion motion;
         Check(session.GetPose().x == 1 && session.CorrectionCount() == 0 &&
                   !session.TakeServerMotion(motion),
               "non-finite correction velocity cannot poison local prediction state");
@@ -913,7 +913,7 @@ int HandlerDispatch() {
         correction.rotation = {0, 90};
         correction.angularVelocity = std::numeric_limits<float>::infinity();
         Inject(session, correction);
-        perlin::BedrockSession::VehicleCorrection vehicle;
+        perlin::GameSession::VehicleCorrection vehicle;
         Check(!session.TakeVehicleCorrection(vehicle), "non-finite vehicle angular velocity is rejected");
         correction.angularVelocity = 0.25f;
         Inject(session, correction);
@@ -938,7 +938,7 @@ int HandlerDispatch() {
         InventoryRig rig;
         rig.Store(119, C::Offhand, 0, 3, 91);
         rig.Respond(C::Armor, 4, 0, 0);
-        rig.Respond(C::Hotbar, BedrockSession::kInvOffhand, 0, 0);
+        rig.Respond(C::Hotbar, GameSession::kInvOffhand, 0, 0);
         Check(rig.session.GetInventory().offhand.count == 3,
               "out-of-range armor and hotbar responses cannot clear the offhand slot");
     }
@@ -958,7 +958,7 @@ int HandlerDispatch() {
         const auto view = rig.session.GetInventory();
         Check(view.chest[0].count == 1 && view.chest[1].count == 2 && view.chest[2].count == 3,
               "furnace ingredient, fuel and output responses update their own slots");
-        rig.session.InvClick(BedrockSession::kInvChest0, false);
+        rig.session.InvClick(GameSession::kInvChest0, false);
         Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                   rig.requests[0].actions[0].source.slotType.containerId == ingredient &&
                   rig.requests[0].actions[0].source.stackId == 100,
@@ -975,7 +975,7 @@ int HandlerDispatch() {
         const auto view = rig.session.GetInventory();
         Check(view.horse[0].count == 1 && view.horse[2].count == 3,
               "horse equipment and horse chest responses reach separate local slots");
-        rig.session.InvClick(BedrockSession::kInvHorse0, false);
+        rig.session.InvClick(GameSession::kInvHorse0, false);
         Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                   rig.requests[0].actions[0].source.stackId == 71,
               "the next horse action uses the server-confirmed stack ID");
@@ -985,7 +985,7 @@ int HandlerDispatch() {
         InventoryRig rig;
         rig.Open(proto::WindowType::Horse);
         rig.Store(1, C::HorseEquip, 0, 1, 51);
-        rig.session.InvClick(BedrockSession::kInvHorse0, false);
+        rig.session.InvClick(GameSession::kInvHorse0, false);
         Check(rig.requests.size() == 1 && rig.session.GetInventory().horse[0].Empty(),
               "taking horse equipment creates an optimistic request");
         if (!rig.requests.empty()) {
@@ -997,7 +997,7 @@ int HandlerDispatch() {
             Inject(rig.session, reject);
             Check(rig.session.GetInventory().horse[0].count == 1 && rig.session.GetInventory().cursor.Empty(),
                   "a rejected horse request restores the visible inventory");
-            rig.session.InvClick(BedrockSession::kInvHorse0, false);
+            rig.session.InvClick(GameSession::kInvHorse0, false);
             Check(rig.requests.size() == 2 && rig.requests[1].actions.size() == 1 &&
                       rig.requests[1].actions[0].source.stackId == 51,
                   "a rejected horse request restores the raw item and stack ID for the next request");
@@ -1016,7 +1016,7 @@ int HandlerDispatch() {
               "offhand swap uses an inventory transaction even when preview offhand is enabled");
     }
     {
-        BedrockSession session;
+        GameSession session;
         session.BeginReplayMode("cooldown", 7, kBedrockProtocol);
         std::vector<proto::TransactionUseItem> attempts;
         int cooldownEchoes = 0;

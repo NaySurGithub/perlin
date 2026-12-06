@@ -36,7 +36,7 @@
 #include "client/features/mods/ModHost.hpp"
 #include "client/application/ModWindow.hpp"
 #include "client/systems/renderer/gpu/ModGpuHub.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/particle/DataParticles.hpp"
 #include "client/systems/particle/ParticleSystem.hpp"
 #include "client/systems/player/HeldBuild.hpp"
@@ -171,7 +171,7 @@ namespace perlin {
         void RestorePlayerCamera();
         void TrackDamage();
         void UpdateSession(FrameContext& f);
-        void UpdateRiding(BedrockSession& live, const std::vector<entity::CollisionActor>& entities);
+        void UpdateRiding(GameSession& live, const std::vector<entity::CollisionActor>& entities);
         void UpdateViewSettings(FrameContext& f);
         void ApplyRendererSwitch();
         void UpdateChat(FrameContext& f);
@@ -181,8 +181,8 @@ namespace perlin {
         void PaceFrame(FrameContext& f);
 
         void RegisterScreens();
-        void UpdateServerLayer(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
-        void UpdateChatClicks(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
+        void UpdateServerLayer(ui::Hud& hud, GameSession* live, int fbW, int fbH);
+        void UpdateChatClicks(ui::Hud& hud, GameSession* live, int fbW, int fbH);
 
 
         const Binding& BindingOf(Action a) const {
@@ -280,7 +280,7 @@ namespace perlin {
         TexturePack& texturePack = TexturePack::Instance();
         audio::AudioDirector audioDirector{audio::AudioDirector::Deps{
             options, sounds, audioEngine, camera, player, hudState, BlockPalette::Instance(),
-            [this](const BedrockSession::SoundRequest& r) {
+            [this](const GameSession::SoundRequest& r) {
                 modHost.NoteModSound(r.name, r.x, r.y, r.z, r.volume, r.pitch);
             },
             [] { return ui::UiAssets::Instance().VanillaRoot(); },
@@ -356,7 +356,7 @@ namespace perlin {
                 form.signature.clear();
             }}};
         screen::BedScreen& bed = screens.Emplace<screen::BedScreen>(screen::Id::Bed, screen::Traits{false}, screenHost);
-        BedrockSession::ScreenAnimation screenAnimation;
+        GameSession::ScreenAnimation screenAnimation;
 
         screen::CreditsScreen& credits = screens.Emplace<screen::CreditsScreen>(screen::Id::Credits, screen::Traits{true}, screenHost);
 
@@ -419,8 +419,8 @@ namespace perlin {
             },
             [this] { return inSingleplayer; }, [this] { replayStudio.SaveMoment(); }};
         screen::PauseScreen& pause = screens.Emplace<screen::PauseScreen>(screen::Id::Pause, screen::Traits{true}, screenHost, pauseHost);
-        std::unique_ptr<BedrockSession> session;
-        std::vector<std::unique_ptr<BedrockSession>> retiredSessions;
+        std::unique_ptr<GameSession> session;
+        std::vector<std::unique_ptr<GameSession>> retiredSessions;
 #ifdef PERLIN_SINGLEPLAYER
         std::unique_ptr<EmbeddedServer> singleplayerServer;
         struct LocalLaunch {

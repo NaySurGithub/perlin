@@ -58,7 +58,7 @@ namespace perlin::services {
 
     bool AccountService::ActiveIsMicrosoft() const {
         const AccountEntry* a = store.Active();
-        return a && a->microsoft;
+        return a && a->microsoft && !a->IsJava();
     }
 
     std::string AccountService::ActiveAuthPath() const {
@@ -104,12 +104,13 @@ namespace perlin::services {
             cancelling->Cancel();
     }
 
-    void AccountService::BeginSignIn() {
+    void AccountService::BeginSignIn(bool java) {
+        if (!perlin::java::JavaEntryVisible(java)) return;
         CancelSignIn();
         std::shared_ptr<Login> flow;
         {
             std::lock_guard lock(mutex);
-            authFile = store.NewAuthFile();
+            authFile = store.NewAuthFile(java);
             flow = config.openLogin(config.dataDir + "/" + authFile);
             login = flow;
             url.clear();

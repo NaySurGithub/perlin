@@ -17,7 +17,7 @@
 #include <optional>
 
 namespace perlin::screen {
-    void InventoryScreen::ApplyServerOptions(BedrockSession& live) {
+    void InventoryScreen::ApplyServerOptions(GameSession& live) {
         const auto options = live.GetInventoryUiOptions();
         if (optionsSession != &live || options.serial == 0) {
             optionsSession = &live;
@@ -50,7 +50,7 @@ namespace perlin::screen {
         return Claim::None;
     }
 
-    void InventoryScreen::UpdateInventory(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
+    void InventoryScreen::UpdateInventory(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         const bool preview = PERLIN_ENV("PERLIN_PREVIEW_INVENTORY") != nullptr;
         const auto now = Clock::now();
         if (live)
@@ -283,7 +283,7 @@ namespace perlin::screen {
         v.bookOpen = bookAllowed && this->book;
         if (v.bookOpen && now - this->recipeAt > std::chrono::milliseconds(300)) {
             this->recipeAt = now;
-            std::vector<BedrockSession::RecipeEntry> all;
+            std::vector<GameSession::RecipeEntry> all;
             if (live) {
                 all = live->GetRecipes(this->workbench ? 3 : 2);
             } else {
@@ -292,7 +292,7 @@ namespace perlin::screen {
                                                      "minecraft:wooden_pickaxe", "minecraft:chest",
                                                      "minecraft:furnace",        "minecraft:bread"};
                 for (int i = 0; i < 26; i++) {
-                    BedrockSession::RecipeEntry e;
+                    GameSession::RecipeEntry e;
                     e.index = i;
                     e.craftable = i % 3 != 0;
                     e.out.name = kNames[i % 8];
@@ -497,7 +497,7 @@ namespace perlin::screen {
         screen::CenterCursorForGui(host);
     }
 
-    void InventoryScreen::UpdateCreative(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) {
+    void InventoryScreen::UpdateCreative(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         const auto now = Clock::now();
         if (creativeCatalogSession != live) {
             creativeCatalogSession = live;
@@ -525,12 +525,12 @@ namespace perlin::screen {
                                        {"minecraft:apple", "minecraft:bucket", "minecraft:diamond",
                                         "minecraft:stick", "minecraft:torch", "minecraft:redstone"}};
             for (int g = 0; g < 4; g++) {
-                BedrockSession::CreativeGroup group;
+                GameSession::CreativeGroup group;
                 group.category = g + 1;
                 creativeCatalog.groups.push_back(group);
                 for (int rep = 0; rep < 12; rep++)
                     for (int k = 0; k < 6; k++) {
-                        BedrockSession::CreativeItem item;
+                        GameSession::CreativeItem item;
                         item.entryId = static_cast<uint32_t>(1 + g * 100 + rep * 6 + k);
                         item.info.name = names[g][k];
                         item.info.count = 1;
@@ -540,7 +540,7 @@ namespace perlin::screen {
             }
             if (PERLIN_ENV("PERLIN_PREVIEW_ICONS")) {
                 creativeCatalog = {};
-                BedrockSession::CreativeGroup group;
+                GameSession::CreativeGroup group;
                 group.category = 1;
                 creativeCatalog.groups.push_back(group);
                 uint32_t id = 1;
@@ -550,7 +550,7 @@ namespace perlin::screen {
                 for (const auto& [hash, name] : PreviewBlockList()) {
                     if (!only.empty() && !only.contains("," + name.substr(10) + ","))
                         continue;
-                    BedrockSession::CreativeItem item;
+                    GameSession::CreativeItem item;
                     item.entryId = id++;
                     item.info.name = name;
                     item.info.count = 1;

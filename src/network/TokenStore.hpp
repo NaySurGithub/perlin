@@ -40,6 +40,8 @@ namespace perlin::auth {
         int version = 0;
         int64_t revision = 0;
         std::string refreshToken;
+        // Public OAuth client ID associated with a Java refresh token. Empty for Bedrock.
+        std::string oauthClientId;
         std::string proofKeyPem;
         std::string deviceId;
         std::string deviceToken;

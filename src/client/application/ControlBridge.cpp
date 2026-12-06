@@ -58,7 +58,7 @@ namespace perlin {
         InputManager& inputManager = ctx.inputManager;
         LocalPlayer& player = ctx.player;
         Camera& camera = ctx.camera;
-        BedrockSession* session = ctx.session;
+        GameSession* session = ctx.session;
         input.pauseOnLostFocus = false;
         inputManager.SetControlTick(player.TickCount());
         for (const auto& c : control->TakeCommands()) {
@@ -97,7 +97,7 @@ namespace perlin {
                 else
                     input.OnMouseUp(c.button, false);
             } else if (c.op == "command" || c.op == "chat") {
-                if (!ctx.sessionReady || !session || session->GetState() != BedrockSession::State::InGame)
+                if (!ctx.sessionReady || !session || session->GetState() != GameSession::State::InGame)
                     state.commandError = "Not connected";
                 else if (!(c.op == "command" ? session->SendCommand(c.text) : session->SendChat(c.text)))
                     state.commandError = "Send failed";
@@ -119,7 +119,7 @@ namespace perlin {
         Input& input = ctx.input;
         LocalPlayer& player = ctx.player;
         Camera& camera = ctx.camera;
-        BedrockSession* session = ctx.session;
+        GameSession* session = ctx.session;
         LevelRenderer* levelRenderer = ctx.levelRenderer;
         RenderContext* renderer = ctx.renderer;
         auto& out = state;
@@ -142,7 +142,7 @@ namespace perlin {
         out.yaw = camera.yaw;
         out.pitch = camera.pitch;
         out.connectionState = session ? static_cast<int>(session->GetState()) : 0;
-        out.connected = session && session->GetState() == BedrockSession::State::InGame;
+        out.connected = session && session->GetState() == GameSession::State::InGame;
         out.initialized = session && session->Initialized();
         out.sleeping = session && session->Sleeping();
         out.dimension = session ? session->DimensionId() : 0;

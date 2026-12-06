@@ -2,7 +2,7 @@
 #include "client/services/control/ClientControl.hpp"
 #include "client/systems/camera/Camera.hpp"
 #include "client/systems/input/InputManager.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/player/LocalPlayer.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
@@ -23,7 +23,7 @@ namespace perlin {
             LocalPlayer& player;
             Camera& camera;
             AppPlatform* platform;
-            BedrockSession* session;
+            GameSession* session;
             bool sessionReady;
             LevelRenderer* levelRenderer;
             RenderContext* renderer;

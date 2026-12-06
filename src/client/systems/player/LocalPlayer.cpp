@@ -2,6 +2,7 @@
 
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "world/movement/PerlinPowderSnow.hpp"
+#include "world/movement/Java189Physics.hpp"
 #include "world/movement/PerlinScaffolding.hpp"
 #include "world/movement/PerlinSineTable.hpp"
 #include "world/movement/PerlinStatusEffect.hpp"
@@ -51,7 +52,7 @@ namespace perlin {
         }
 
         void ApplyTeleport(physics::State& state,
-                           const std::optional<BedrockSession::ServerMotion>& teleport) {
+                           const std::optional<GameSession::ServerMotion>& teleport) {
             if (!teleport)
                 return;
             state.x = teleport->pos[0];
@@ -63,21 +64,21 @@ namespace perlin {
             state.hasBox = false;
         }
 
-        std::optional<BedrockSession::EffectState> FindEffect(
-            const std::vector<BedrockSession::EffectState>& effects, int id) {
+        std::optional<GameSession::EffectState> FindEffect(
+            const std::vector<GameSession::EffectState>& effects, int id) {
             const auto found = std::find_if(effects.begin(), effects.end(),
                                              [id](const auto& effect) { return effect.id == id; });
             return found == effects.end() ? std::nullopt : std::optional{*found};
         }
 
-        BedrockSession::EffectUpdate AgeEffectUpdate(BedrockSession::EffectUpdate update,
+        GameSession::EffectUpdate AgeEffectUpdate(GameSession::EffectUpdate update,
                                                      uint64_t beforeTick) {
             update.duration = physics::bds::StatusEffectTicksAt(update.duration, update.tick, beforeTick);
             update.tick = beforeTick;
             return update;
         }
 
-        BedrockSession::EffectUpdate EffectUpdateAt(BedrockSession::EffectUpdate update,
+        GameSession::EffectUpdate EffectUpdateAt(GameSession::EffectUpdate update,
                                                     uint64_t frameTick) {
             const uint64_t beforeTick = frameTick > 0 ? frameTick - 1 : 0;
             if (update.tick == 0)
@@ -85,9 +86,9 @@ namespace perlin {
             return AgeEffectUpdate(update, beforeTick);
         }
 
-        std::optional<BedrockSession::EffectState> MergeEffectUpdate(
-            std::optional<BedrockSession::EffectState> current,
-            const BedrockSession::EffectUpdate& update) {
+        std::optional<GameSession::EffectState> MergeEffectUpdate(
+            std::optional<GameSession::EffectState> current,
+            const GameSession::EffectUpdate& update) {
             if (!update.active)
                 return std::nullopt;
             physics::bds::StatusEffectValue value{update.amplifier, update.duration, update.ambient,
@@ -97,12 +98,12 @@ namespace perlin {
                     {current->amplifier, current->ticks, current->ambient, current->particles}, value);
             if (value.duration == 0)
                 return std::nullopt;
-            return BedrockSession::EffectState{update.id, value.amplifier, value.duration, value.ambient,
+            return GameSession::EffectState{update.id, value.amplifier, value.duration, value.ambient,
                                                 value.particles};
         }
 
-        void StoreEffect(std::vector<BedrockSession::EffectState>& effects, int id,
-                         const std::optional<BedrockSession::EffectState>& value) {
+        void StoreEffect(std::vector<GameSession::EffectState>& effects, int id,
+                         const std::optional<GameSession::EffectState>& value) {
             const auto found = std::find_if(effects.begin(), effects.end(),
                                              [id](const auto& effect) { return effect.id == id; });
             if (value) {
@@ -116,7 +117,7 @@ namespace perlin {
         }
 
         bool ApplyEffectAttribute(physics::Attributes& attributes, int id,
-                                  const std::optional<BedrockSession::EffectState>& effect) {
+                                  const std::optional<GameSession::EffectState>& effect) {
             const auto assign = [](auto& target, auto value) {
                 const bool changed = target != value;
                 target = value;
@@ -161,7 +162,7 @@ namespace perlin {
             }
         }
 
-        void ApplyReplayAttribute(BedrockSession::MovementAttributeState& movement,
+        void ApplyReplayAttribute(GameSession::MovementAttributeState& movement,
                                   physics::Attributes& attributes, std::array<bool, 4>& presence,
                                   const proto::PlayerAttributesEntry& entry) {
             const size_t index = MovementAttributeIndex(entry.name);
@@ -170,7 +171,7 @@ namespace perlin {
             presence[index] = true;
             switch (index) {
             case 0:
-                BedrockSession::ApplyMovementAttribute(movement, entry);
+                GameSession::ApplyMovementAttribute(movement, entry);
                 break;
             case 1:
                 attributes.underwaterSpeed = entry.current;
@@ -223,7 +224,7 @@ namespace perlin {
         }
     }
 
-    void LocalPlayer::ApplyAttributeUpdates(BedrockSession& session) {
+    void LocalPlayer::ApplyAttributeUpdates(GameSession& session) {
         size_t first = history.size();
         bool pendingCorrection = false;
         for (auto update : session.TakeAttributeUpdates()) {
@@ -260,7 +261,7 @@ namespace perlin {
                 continue;
             }
 
-            BedrockSession::AttributeUpdate live{update.tick, {}};
+            GameSession::AttributeUpdate live{update.tick, {}};
             const Record& atBoundary = history[comparison];
             for (const auto& entry : update.attributes) {
                 const size_t index = MovementAttributeIndex(entry.name);
@@ -295,7 +296,7 @@ namespace perlin {
                         for (const auto& entry : later.attributes)
                             ApplyReplayAttribute(movement, attributes, presence, entry);
                 }
-                attributes.speed = BedrockSession::PredictedMovementSpeed(movement, record.input.sprint,
+                attributes.speed = GameSession::PredictedMovementSpeed(movement, record.input.sprint,
                                                                           record.freeze, record.effects);
                 record.attributes.speed = attributes.speed;
                 record.attributes.underwaterSpeed = attributes.underwaterSpeed;
@@ -309,7 +310,7 @@ namespace perlin {
         ReplayFrom(session, first);
     }
 
-    void LocalPlayer::ApplyEffectUpdates(BedrockSession& session) {
+    void LocalPlayer::ApplyEffectUpdates(GameSession& session) {
         const auto updates = session.TakeEffectUpdates();
         size_t first = history.size();
         size_t speedFrom = history.size();
@@ -362,8 +363,8 @@ namespace perlin {
                     for (const auto& later : record.attributeUpdates)
                         for (const auto& entry : later.attributes)
                             if (MovementAttributeIndex(entry.name) == 0)
-                                BedrockSession::ApplyMovementAttribute(movement, entry);
-                const float speed = BedrockSession::PredictedMovementSpeed(movement, record.input.sprint,
+                                GameSession::ApplyMovementAttribute(movement, entry);
+                const float speed = GameSession::PredictedMovementSpeed(movement, record.input.sprint,
                                                                            record.freeze, record.effects);
                 if (speed != record.attributes.speed)
                     first = std::min(first, i);
@@ -374,7 +375,7 @@ namespace perlin {
         ReplayFrom(session, first);
     }
 
-    void LocalPlayer::ApplyMovementEffectUpdates(BedrockSession& session) {
+    void LocalPlayer::ApplyMovementEffectUpdates(GameSession& session) {
         size_t first = history.size();
         for (const auto& effect : session.TakeMovementEffects()) {
             const physics::bds::MovementEffect entry{effect.tick, effect.duration < -1 ? 0 : effect.duration,
@@ -397,7 +398,7 @@ namespace perlin {
         ReplayFrom(session, first);
     }
 
-    void LocalPlayer::SyncFreeze(BedrockSession& session) {
+    void LocalPlayer::SyncFreeze(GameSession& session) {
         for (const auto& update : session.TakeFreezeUpdates()) {
             if (PERLIN_ENV("PERLIN_CORRECTION_LOG"))
                 std::cout << "[freeze] value stamp=" << update.tick << " server=" << update.strength
@@ -422,7 +423,7 @@ namespace perlin {
         }
     }
 
-    void LocalPlayer::ApplyMotionUpdate(BedrockSession& session, const BedrockSession::MotionUpdate& update) {
+    void LocalPlayer::ApplyMotionUpdate(GameSession& session, const GameSession::MotionUpdate& update) {
         if (teleportMotionBoundary && update.tick <= *teleportMotionBoundary) {
             if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
                 Log("move", "motion_before_teleport stamp={} boundary={}", update.tick,
@@ -450,7 +451,7 @@ namespace perlin {
         ReplayFrom(session, first);
     }
 
-    void LocalPlayer::ReplayFrom(BedrockSession& session, size_t first) {
+    void LocalPlayer::ReplayFrom(GameSession& session, size_t first) {
         if (first >= history.size())
             return;
         physics::State replay = history[first].before;
@@ -473,8 +474,29 @@ namespace perlin {
                         state.yaw, session.GetPose().pitch);
     }
 
-    void LocalPlayer::ApplyServerMotion(BedrockSession& session, Camera& camera,
-                                        BedrockSession::ServerMotion motion) {
+    void LocalPlayer::ApplyServerMotion(GameSession& session, Camera& camera,
+                                        GameSession::ServerMotion motion) {
+        if (session.IsJava() && motion.hasVelocity && !motion.teleport) {
+            state.vx=(motion.javaAddVelocity?state.vx:0)+motion.velocity[0];
+            state.vy=(motion.javaAddVelocity?state.vy:0)+motion.velocity[1];
+            state.vz=(motion.javaAddVelocity?state.vz:0)+motion.velocity[2];
+            return;
+        }
+        if (session.IsJava() && motion.teleport) {
+            state.x = motion.pos[0]; state.y = motion.pos[1]; state.z = motion.pos[2];
+            if (!(motion.javaRelativeAxes & 1)) state.vx = 0;
+            if (!(motion.javaRelativeAxes & 2)) state.vy = 0;
+            if (!(motion.javaRelativeAxes & 4)) state.vz = 0;
+            state.onGround = false; state.hasBox = false;
+            state.horizontalCollision = state.horizontalCollisionX = state.horizontalCollisionZ = false;
+            state.verticalCollision = state.collision = false;
+            state.fallDistance = 0; state.javaWebPending=false; state.yaw = motion.yaw;
+            previous = state; accumulator = 0; history.clear(); correctionOffset = {};
+            ++teleportSerial; tickTravelDistance = 0;
+            camera.yaw = CameraYaw(motion.yaw);
+            camera.pitch = -std::clamp(motion.pitch,-90.0f,90.0f);
+            return;
+        }
         if (motion.stampedVelocity) {
             ApplyMotionUpdate(session,
                               {motion.tick, {motion.velocity[0], motion.velocity[1], motion.velocity[2]}});
@@ -678,8 +700,78 @@ namespace perlin {
         }
     }
 
-    void LocalPlayer::Tick(BedrockSession& session, const InputManager& input, const Camera& cameraIn,
+    void LocalPlayer::TickJava(GameSession& session, const InputManager& input, const Camera& camera,
+                               const physics::World& world, const BeforeTick& beforeTick) {
+        session.TickItemCooldowns();
+        if (beforeTick) beforeTick();
+        previous=state; history.clear(); forcedYaw.reset(); forcedPitch.reset();
+        const bool oldSprint=sprinting, oldSneak=sneaking;
+        const bool jump=input.IsDown(Action::Jump);
+        const bool sneak=sneakToggle?sneakLatch:input.IsDown(Action::Sneak);
+        const bool sprint=sprintToggle?(sprintLatch||input.InjectedDown(Action::Sprint)):input.IsDown(Action::Sprint);
+        const bool usingItem=itemSlow&&input.IsDown(Action::Use)&&(!itemSlowUntil||tickCounter<itemSlowUntil);
+        const float forward=input.Axis(Action::Forward,Action::Back), strafe=input.Axis(Action::Right,Action::Left);
+        const auto vitals=session.GetVitals();
+        tooHungryToSprint=vitals.known&&vitals.hunger<=6&&!session.MayFly();
+        bool blind=false;int jumpBoost=0;
+        for(const auto& effect:session.GetEffects()) {
+            if(effect.id==15)blind=true;
+            if(effect.id==8)jumpBoost=effect.amplifier+1;
+        }
+        if(sprintTapTicks>0)--sprintTapTicks;
+        if(javaSprintTicks>0&&--javaSprintTicks==0)sprinting=false;
+        const bool canSprint=!sneak&&!usingItem&&!tooHungryToSprint&&!blind&&forward>=0.8f;
+        if(!canSprint||state.horizontalCollision)sprinting=false;
+        if(!sprinting&&canSprint) {
+            if(sprint)sprinting=true;
+            else if(state.onGround&&!prevForwardHigh) {
+                if(sprintTapTicks>0)sprinting=true;else sprintTapTicks=7;
+            }
+        }
+        if(sprinting&&!oldSprint)javaSprintTicks=600;
+        if(!sprinting)javaSprintTicks=0;
+        if(flyTapTicks>0)--flyTapTicks;
+        bool flyChanged=sendStartFlying||sendStopFlying;
+        if(session.MayFly()&&!session.Spectator()&&jump&&!jumpHeld) {
+            if(flyTapTicks>0){flying=!flying;flyChanged=true;flyTapTicks=0;flyPending=true;flyPendingAt=std::chrono::steady_clock::now();}
+            else flyTapTicks=7;
+        }
+        sneaking=sneak&&!flying;swimming=crawling=gliding=false;
+        physics::java189::Controls controls;
+        controls.forward=forward;controls.strafe=strafe;controls.jump=jump;controls.sneak=sneak;
+        controls.sprint=sprinting;controls.flying=flying;controls.noClip=session.Spectator();controls.usingItem=usingItem;
+        controls.speed=session.MovementSpeedAttribute()*(sprinting?1.3f:1.0f);
+        controls.flySpeed=session.FlySpeed();controls.jumpBoost=jumpBoost;controls.depthStrider=session.WaterWalkSpeedEnchant();
+        state.yaw=BedrockYaw(camera.yaw);
+        if (rideLock) { state.x=rideX;state.y=rideY;state.z=rideZ;state.vx=state.vy=state.vz=0; }
+        else if (session.ColumnSettled(static_cast<int>(std::floor(state.x))>>4,static_cast<int>(std::floor(state.z))>>4))
+            physics::java189::Tick(state,controls,world);
+        else state.vx=state.vy=state.vz=0;
+        if(flying&&state.onGround&&!session.Spectator()){flying=false;flyChanged=true;}
+        jumpHeld=jump;prevForwardHigh=forward>=0.8f;prevSneakInput=sneak;sneakHeld=sneak;sprintHeld=sprint;
+        const double horizontal=std::hypot(state.x-previous.x,state.z-previous.z), vertical=state.y-previous.y;
+        walkBob.Tick(horizontal,state.onGround&&!flying,false,vertical);
+        tickTravelDistance=std::hypot(horizontal,vertical);travelDistance+=tickTravelDistance;++tickCounter;
+        const int bowTicks=fovBow?static_cast<int>(std::min<uint64_t>(tickCounter>=itemUseStart?tickCounter-itemUseStart:0,20)):-1;
+        fov.Tick(JavaMovementFovTarget(controls.speed,session.WalkSpeed(),flying,bowTicks,false,fovEffectsEnabled?1.0f:0.0f));
+        GameSession::MoveInput packet;
+        packet.javaPosition=std::array<double,3>{state.x,state.y,state.z};
+        packet.position[0]=static_cast<float>(state.x);packet.position[1]=static_cast<float>(state.y);packet.position[2]=static_cast<float>(state.z);
+        packet.yaw=state.yaw;packet.pitch=std::clamp(BedrockPitch(camera.pitch),-90.0f,90.0f);packet.onGround=state.onGround;
+        packet.moveX=-strafe;packet.moveZ=forward;packet.eyeHeight=static_cast<float>(sneaking?physics::java189::kSneakEyeHeight:physics::java189::kEyeHeight);
+        packet.delta[0]=static_cast<float>(state.vx);packet.delta[1]=static_cast<float>(state.vy);packet.delta[2]=static_cast<float>(state.vz);packet.hasDelta=true;
+        if(sprinting)packet.flags.push_back(Flag::Sprinting);
+        if(sneaking)packet.flags.push_back(Flag::Sneaking);
+        if(oldSprint!=sprinting)packet.flags.push_back(sprinting?Flag::StartSprinting:Flag::StopSprinting);
+        if(oldSneak!=sneaking)packet.flags.push_back(sneaking?Flag::StartSneaking:Flag::StopSneaking);
+        if(flyChanged)packet.flags.push_back(flying?InputFlag::StartFlying:InputFlag::StopFlying);
+        if(session.SendMoveInput(packet)) {sendStartFlying=sendStopFlying=false;}
+        if(tickObserver){physics::Input in;in.forward=forward;in.strafe=strafe;in.jump=jump;in.sprint=sprinting;in.sneak=sneaking;in.flying=flying;tickObserver(session.LastAuthTick(),state,in);}
+    }
+
+    void LocalPlayer::Tick(GameSession& session, const InputManager& input, const Camera& cameraIn,
                            const physics::World& world, const BeforeTick& beforeTick) {
+        if (session.IsJava()) { TickJava(session,input,cameraIn,world,beforeTick); return; }
         session.TickItemCooldowns();
         const bool asleep = session.Sleeping();
         const int dimension = session.DimensionId();
@@ -698,7 +790,7 @@ namespace perlin {
             forcedPitch = camera.pitch;
         }
         const uint64_t nextTick = session.LastAuthTick() + 1;
-        std::optional<BedrockSession::ServerMotion> tickTeleport;
+        std::optional<GameSession::ServerMotion> tickTeleport;
         for (auto it = futureTeleports.begin(); it != futureTeleports.end();) {
             if (it->tick < nextTick) {
                 tickTeleport = *it;
@@ -789,7 +881,7 @@ namespace perlin {
 
         sneakSpeed = physics::SneakSpeed(session.SwiftSneakEnchant(), sneaking);
 
-        const BedrockSession::Vitals vitals = session.GetVitals();
+        const GameSession::Vitals vitals = session.GetVitals();
         tooHungryToSprint = vitals.known && vitals.hunger <= 6.0f && !session.MayFly();
         bool blind = false;
         for (const auto& effect : effects)
@@ -1066,7 +1158,7 @@ namespace perlin {
             session.GameType() == 6 || (session.GameType() == 5 && session.World().worldGameMode == 6);
 
         physics::Attributes attributes;
-        BedrockSession::MovementAttributeState movementAttribute;
+        GameSession::MovementAttributeState movementAttribute;
         attributes.speed =
             session.PredictedMovementSpeed(sprinting, freezeStrength, movementAttribute, effects);
         attributes.flySpeed = session.FlySpeed();
@@ -1161,7 +1253,7 @@ namespace perlin {
                                        fovScope && cameraIn.mode == PerspectiveMode::FirstPerson,
                                        fovEffectsEnabled ? 1.0f : 0.0f));
 
-        BedrockSession::MoveInput packet;
+        GameSession::MoveInput packet;
         std::vector<uint32_t>& f = packet.flags;
         const bool goLeft = strafe < 0.0f, goRight = strafe > 0.0f;
         const bool goForward = forward > 0.0f, goBack = forward < 0.0f;
@@ -1283,6 +1375,7 @@ namespace perlin {
         packet.delta[1] = static_cast<float>(state.vy);
         packet.delta[2] = static_cast<float>(state.vz);
         packet.hasDelta = true;
+        packet.onGround = state.onGround;
 
         session.SetPose(packet.position[0], packet.position[1], packet.position[2], packet.yaw, packet.pitch);
         if (drivingVehicle && boatActive) {
@@ -1346,7 +1439,7 @@ namespace perlin {
         }
     }
 
-    bool LocalPlayer::TickVehicle(BedrockSession& session, float forward, float strafe, bool jump,
+    bool LocalPlayer::TickVehicle(GameSession& session, float forward, float strafe, bool jump,
                                   float riderPitch, const physics::World& world) {
         rideSeatKnown = false;
         const int64_t uid = session.RidingUid();
@@ -1465,8 +1558,8 @@ namespace perlin {
         return drivingBoat || drivingHorse;
     }
 
-    void LocalPlayer::ApplyVehicleCorrections(BedrockSession& session) {
-        BedrockSession::VehicleCorrection c;
+    void LocalPlayer::ApplyVehicleCorrections(GameSession& session) {
+        GameSession::VehicleCorrection c;
         const auto sq = [](float a, float b) {
             const float d = a - b;
             return d * d;
@@ -1593,9 +1686,9 @@ namespace perlin {
         }
     }
 
-    void LocalPlayer::Update(BedrockSession& session, InputManager& input, Camera& camera,
+    void LocalPlayer::Update(GameSession& session, InputManager& input, Camera& camera,
                              const BlockLibrary& blocks, float dt, const BeforeTick& beforeTick) {
-        BedrockSession::PlayerPose pose = session.GetPose();
+        GameSession::PlayerPose pose = session.GetPose();
         if (!pose.known)
             return;
 
@@ -1617,6 +1710,13 @@ namespace perlin {
             state.x = pose.x;
             state.y = pose.y;
             state.z = pose.z;
+            if (session.IsJava()) {
+                auto position=session.JavaPosition();
+                state.x=position[0];state.y=position[1];state.z=position[2];
+                sprinting=sneaking=swimming=crawling=gliding=false;
+                jumpHeld=sprintHeld=sneakHeld=prevForwardHigh=prevSneakInput=false;
+                sprintTapTicks=flyTapTicks=javaSprintTicks=0;
+            }
             previous = state;
             initialised = true;
             flying = session.IsFlying();
@@ -1642,7 +1742,7 @@ namespace perlin {
             session.TakeEffectUpdates();
             futureMotion.clear();
             futureTeleports.clear();
-            BedrockSession::ServerMotion ignored;
+            GameSession::ServerMotion ignored;
             while (session.TakeServerMotion(ignored)) {}
             history.clear();
             ApplyVehicleCorrections(session);
@@ -1650,7 +1750,7 @@ namespace perlin {
             ApplyAttributeUpdates(session);
             ApplyEffectUpdates(session);
             ApplyMovementEffectUpdates(session);
-            BedrockSession::ServerMotion motion;
+            GameSession::ServerMotion motion;
             while (session.TakeServerMotion(motion))
                 ApplyServerMotion(session, camera, motion);
             ApplyVehicleCorrections(session);
@@ -1712,7 +1812,7 @@ namespace perlin {
             const float targetEye = rideLock ? (rideSeatKnown ? standEye : 1.2f)
                                     : (crawling || gliding || swimming || state.spinAttack)
                                         ? static_cast<float>(physics::kCrawlEye)
-                                    : sneaking           ? static_cast<float>(physics::kSneakEye)
+                                    : sneaking           ? static_cast<float>(session.IsJava() ? physics::java189::kSneakEyeHeight : physics::kSneakEye)
                                     : session.Sleeping() ? static_cast<float>(physics::kSleepEye)
                                                          : standEye;
             eyeDropPrevious = eyeDrop;

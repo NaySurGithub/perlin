@@ -1,4 +1,5 @@
 #include "client/screen/screens/TitleController.hpp"
+#include "network/JavaTarget.hpp"
 
 #include "client/screen/screens/ScreenSupport.hpp"
 #include "client/screen/screens/TitleSupport.hpp"
@@ -171,17 +172,18 @@ namespace perlin::screen {
     }
 
     void TitleController::TitleCommit() {
-        if (title.address.empty())
+        if (title.address.empty() || !java::TargetVisible(title.address))
             return;
+        if (!java::ExperimentEnabled()) title.javaProtocol = false;
         if (title.page == ui::TitlePage::Direct) {
-            ports.JoinServer(title.address);
+            ports.JoinServer(java::Target(title.address,title.javaProtocol));
             return;
         }
         if (title.page == ui::TitlePage::AddRealm) {
             ports.AddRealm(title.address);
             return;
         }
-        const ui::ServerEntry entry{.name = title.name.empty() ? "Minecraft Server" : title.name, .address = title.address};
+        const ui::ServerEntry entry{.name = title.name.empty() ? "Minecraft Server" : title.name, .address = java::Target(title.address,title.javaProtocol)};
         if (title.adding || title.SavedIndex() < 0) {
             title.servers.push_back(entry);
             title.selected = static_cast<int>(title.servers.size()) - 1 + title.savedOffset;
@@ -242,6 +244,8 @@ namespace perlin::screen {
         title.adding = adding;
         title.page = ui::TitlePage::Edit;
         title.focus = 0;
+        title.protocolOpen = false;
+        title.javaProtocol = java::ExperimentEnabled() && java::IsTarget(options.server);
         if (adding) {
             title.name = "Minecraft Server";
             title.address.clear();
@@ -249,7 +253,8 @@ namespace perlin::screen {
         }
         const ui::ServerEntry& s = title.servers[static_cast<size_t>(std::max(0, title.SavedIndex()))];
         title.name = s.name;
-        title.address = s.address;
+        title.address = java::Address(s.address);
+        title.javaProtocol = java::ExperimentEnabled() && java::IsTarget(s.address);
     }
 
     void TitleController::HandleTitleTyping() {
@@ -329,12 +334,16 @@ namespace perlin::screen {
         for (const TitlePorts::AccountInfo& e : snapshot.entries) {
             const std::string head =
                 title::SkinHeadKey(uiAssets, e.skinKnown ? e.skin : (e.active ? options.skin : std::string()));
-            title.accounts.push_back({e.id, e.name, e.microsoft, e.active, head});
+            title.accounts.push_back({e.id, e.name, e.microsoft, e.active, head, e.java});
         }
         title.accountHead = title::SkinHeadKey(uiAssets, options.skin);
         if (snapshot.hasActive)
-            title.accountUser = snapshot.activeName.empty() ? std::string("Microsoft account") : snapshot.activeName;
-        else
+            title.accountUser = snapshot.activeName;
+        if (snapshot.hasActive && title.accountUser.empty()) {
+            const auto it = std::ranges::find_if(snapshot.entries, [](const auto& a) { return a.active; });
+            title.accountUser = it != snapshot.entries.end() && it->java ? "Java Account" : java::ExperimentEnabled() ? "Bedrock Account" : "Microsoft Account";
+        }
+        else if (!snapshot.hasActive)
             title.accountUser = options.playerName;
         title.accountLabel = "Logged in as " + title.accountUser;
         title.playerName = title.accountUser;
@@ -430,11 +439,11 @@ namespace perlin::screen {
         signature += "|" + std::to_string(title.accountScroll);
         if (title.page == ui::TitlePage::Accounts)
             for (const ui::AccountRow& a : title.accounts)
-                signature += "|" + a.id + a.name + (a.active ? "*" : "") + a.headKey;
+                signature += "|" + a.id + a.name + (a.active ? "*" : "") + (a.java ? "j" : a.microsoft ? "b" : "o") + a.headKey;
         else if (title.page == ui::TitlePage::AccountName)
             signature += "|" + title.accountName + caret;
         else if (title.page == ui::TitlePage::AccountSignIn)
-            signature += "|" + title.signInUrl + "|" + title.signInCode + "|" + title.signInStatus;
+            signature += "|" + title.signInUrl + "|" + title.signInCode + "|" + title.signInStatus + (title.javaSignIn ? "j" : "b");
         if (title::IsReplayPage(title.page)) {
             signature += "|r" + std::to_string(title.replaySelected) + "|" + std::to_string(title.replayScroll) +
                          "|" + std::to_string(title.replaySort) + (title.replaySortDesc ? "d" : "a") + "|" +
@@ -447,7 +456,7 @@ namespace perlin::screen {
             signature += worldLibrary.Signature() + caret;
         if (title::IsServerFieldPage(title.page)) {
             signature += "|" + title.joinMessage + "|" + title.name + "|" + title.address + "|" + caret +
-                         (title.adding ? "a" : "e");
+                         (title.adding ? "a" : "e") + (title.javaProtocol ? "j" : "b") + (title.protocolOpen ? "o" : "c");
         } else if (title.page == ui::TitlePage::Servers) {
             signature += "|t" + std::to_string(static_cast<int>(title.tab)) + "|" + title.tabMessage + "|" +
                          title.joinMessage;
@@ -557,7 +566,12 @@ namespace perlin::screen {
         } else if (hover == ui::kAccountAddOffline) {
             title.accountName.clear();
             showPage(ui::TitlePage::AccountName);
+        } else if (hover == ui::kAccountAddJava && java::ExperimentEnabled()) {
+            title.javaSignIn = true;
+            ports.BeginJavaSignIn();
+            showPage(ui::TitlePage::AccountSignIn);
         } else if (hover == ui::kAccountAddMicrosoft) {
+            title.javaSignIn = false;
             ports.BeginSignIn();
             showPage(ui::TitlePage::AccountSignIn);
         } else if (hover == ui::kAccountNameDone) {
@@ -593,7 +607,14 @@ namespace perlin::screen {
             TitleJoinRow(title.selected);
         } else if (hover == ui::kServerDirect) {
             showPage(ui::TitlePage::Direct);
-            title.address = options.server;
+            title.address = java::TargetVisible(options.server) ? java::Address(options.server) : std::string();
+            title.javaProtocol = java::ExperimentEnabled() && java::IsTarget(options.server);
+            title.protocolOpen = false;
+        } else if (hover == ui::kProtocolDropdown && java::ExperimentEnabled()) {
+            title.protocolOpen = !title.protocolOpen;
+        } else if (java::ExperimentEnabled() && (hover == ui::kProtocolBedrock || hover == ui::kProtocolJava189)) {
+            title.javaProtocol = hover == ui::kProtocolJava189;
+            title.protocolOpen = false;
         } else if (hover == ui::kServerAddRealm) {
             showPage(ui::TitlePage::AddRealm);
             title.address.clear();

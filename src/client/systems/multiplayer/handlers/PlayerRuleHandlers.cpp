@@ -5,7 +5,7 @@ namespace perlin {
     using namespace proto;
     using namespace handlers;
 
-    void BedrockSession::RegisterPlayerRuleHandlers() {
+    void GameSession::RegisterPlayerRuleHandlers() {
         On<UpdateAbilitiesPacket>([this](const UpdateAbilitiesPacket& p) {
             {
                 std::lock_guard<std::mutex> lk(tabMutex);

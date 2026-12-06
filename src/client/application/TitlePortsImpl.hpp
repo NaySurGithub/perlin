@@ -32,6 +32,7 @@ namespace perlin {
         void AddPreviewAccounts() override;
         void BackfillGamertags(std::chrono::steady_clock::time_point now) override;
         void BeginSignIn() override;
+        void BeginJavaSignIn() override;
         void CancelSignIn() override;
         void RemoveAccount(const std::string& id) override;
         bool SetActiveAccount(const std::string& id) override;

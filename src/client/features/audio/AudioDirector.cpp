@@ -32,7 +32,7 @@ namespace perlin::audio {
         });
     }
 
-    void AudioDirector::UpdateListener(BedrockSession* live) {
+    void AudioDirector::UpdateListener(GameSession* live) {
         Volumes volumes;
         const SoundSettings& v = deps.options.sound;
         volumes.v = {v.master, v.music, v.record, v.weather, v.block, v.hostile, v.neutral, v.player, v.ambient, v.voice};
@@ -52,7 +52,7 @@ namespace perlin::audio {
         }
     }
 
-    bool AudioDirector::EchoesLocalPlace(const BedrockSession::SoundRequest& r, const std::string& lowered) const {
+    bool AudioDirector::EchoesLocalPlace(const GameSession::SoundRequest& r, const std::string& lowered) const {
         if (lowered != "place" && lowered != "itemuseon")
             return false;
         if (Clock::now() - lastLocalPlace.at >= std::chrono::milliseconds(900))
@@ -62,13 +62,13 @@ namespace perlin::audio {
                std::abs(static_cast<int>(std::floor(r.z)) - lastLocalPlace.z) <= 1;
     }
 
-    void AudioDirector::DispatchRequests(BedrockSession& live) {
-        for (const BedrockSession::SoundRequest& r : live.TakeSounds()) {
+    void AudioDirector::DispatchRequests(GameSession& live) {
+        for (const GameSession::SoundRequest& r : live.TakeSounds()) {
             const glm::dvec3 at(r.x, r.y, r.z);
             if (deps.noteSound)
                 deps.noteSound(r);
             switch (r.kind) {
-            case BedrockSession::SoundRequest::Kind::Named: {
+            case GameSession::SoundRequest::Kind::Named: {
                 if (r.serverInitiated && !r.bypassListenerRangeCheck) {
                     const glm::vec3 delta = glm::vec3(at) - glm::vec3(listenerPosition);
                     const float range = 16.0f * (r.volume > 1.0f ? r.volume : 1.0f);
@@ -84,7 +84,7 @@ namespace perlin::audio {
                     serverSounds[*r.handle] = id;
                 break;
             }
-            case BedrockSession::SoundRequest::Kind::Level: {
+            case GameSession::SoundRequest::Kind::Level: {
                 std::string lowered = r.name;
                 std::ranges::transform(lowered, lowered.begin(),
                                        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -93,13 +93,13 @@ namespace perlin::audio {
                 deps.sounds.PlayLevelSound(r.name, at, r.extra, r.entityType, r.baby, r.global);
                 break;
             }
-            case BedrockSession::SoundRequest::Kind::Stop:
+            case GameSession::SoundRequest::Kind::Stop:
                 if (r.stopAll)
                     deps.engine.StopAll();
                 else
                     deps.sounds.Stop(r.name);
                 break;
-            case BedrockSession::SoundRequest::Kind::Control: {
+            case GameSession::SoundRequest::Kind::Control: {
                 if (!r.handle)
                     break;
                 const auto found = serverSounds.find(*r.handle);
@@ -107,26 +107,26 @@ namespace perlin::audio {
                     break;
                 const uint64_t id = found->second;
                 switch (r.control) {
-                case BedrockSession::SoundRequest::Control::Stop:
+                case GameSession::SoundRequest::Control::Stop:
                     deps.engine.Stop(id);
                     serverSounds.erase(found);
                     break;
-                case BedrockSession::SoundRequest::Control::Volume:
+                case GameSession::SoundRequest::Control::Volume:
                     deps.engine.SetVolume(id, r.controlValue);
                     break;
-                case BedrockSession::SoundRequest::Control::Pitch:
+                case GameSession::SoundRequest::Control::Pitch:
                     deps.engine.SetPitch(id, r.controlValue);
                     break;
-                case BedrockSession::SoundRequest::Control::Fade:
+                case GameSession::SoundRequest::Control::Fade:
                     deps.engine.FadeVolume(id, r.controlDuration, r.controlValue);
                     break;
-                case BedrockSession::SoundRequest::Control::Seek:
+                case GameSession::SoundRequest::Control::Seek:
                     deps.engine.Seek(id, r.controlValue);
                     break;
-                case BedrockSession::SoundRequest::Control::Pause:
+                case GameSession::SoundRequest::Control::Pause:
                     deps.engine.SetScriptPaused(id, true);
                     break;
-                case BedrockSession::SoundRequest::Control::Resume:
+                case GameSession::SoundRequest::Control::Resume:
                     deps.engine.SetScriptPaused(id, false);
                     break;
                 }
@@ -136,7 +136,7 @@ namespace perlin::audio {
         }
     }
 
-    void AudioDirector::UpdateMovement(BedrockSession& live, float dt) {
+    void AudioDirector::UpdateMovement(GameSession& live, float dt) {
         Level& level = live.NetLevel();
         MovementSounds::Port port;
         port.blockAt = [&level, this](int x, int y, int z, std::string& name) {
@@ -169,7 +169,7 @@ namespace perlin::audio {
             deps.hudState.subtitles.push_back({l.text, l.direction, l.brightness});
     }
 
-    void AudioDirector::Update(BedrockSession* live, double now, float dt) {
+    void AudioDirector::Update(GameSession* live, double now, float dt) {
         OpenOnce();
         if (soundSession != live) {
             for (const uint64_t voice : serverVoices)

@@ -30,7 +30,7 @@ namespace perlin::screen {
         std::chrono::steady_clock::time_point sentAt;
 
     private:
-        void UpdateDeath(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
+        void UpdateDeath(ui::Hud& hud, GameSession* live, int fbW, int fbH);
         const Host& host;
     };
 }

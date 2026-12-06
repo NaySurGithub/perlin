@@ -12,7 +12,7 @@ namespace perlin {
     class ConnectionPortsImpl final : public screen::ConnectionPorts {
     public:
         struct Deps {
-            std::unique_ptr<BedrockSession>& session;
+            std::unique_ptr<GameSession>& session;
             std::unique_ptr<LevelRenderer>& levelRenderer;
             std::atomic<bool>& sessionReady;
             std::mutex& statusMutex;
@@ -32,7 +32,7 @@ namespace perlin {
 
         explicit ConnectionPortsImpl(Deps deps);
 
-        BedrockSession* Session() override;
+        GameSession* Session() override;
         LevelRenderer* Level() override;
         bool SessionReady() override;
         void SetSessionReady(bool ready) override;
@@ -52,7 +52,7 @@ namespace perlin {
         void CloseGameplayScreens() override;
 
     private:
-        std::unique_ptr<BedrockSession>& session;
+        std::unique_ptr<GameSession>& session;
         std::unique_ptr<LevelRenderer>& levelRenderer;
         std::atomic<bool>& sessionReady;
         std::mutex& statusMutex;

@@ -175,7 +175,7 @@ namespace perlin::worldview {
         }
     }
 
-    void ViewEnvironment::UpdateThirdPersonDistance(BedrockSession* live, float dt) {
+    void ViewEnvironment::UpdateThirdPersonDistance(GameSession* live, float dt) {
         constexpr float desired = 4.0f;
         if (camera.mode == PerspectiveMode::FirstPerson) {
             camera.thirdPersonDistance = -1.0f;

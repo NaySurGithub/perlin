@@ -22,11 +22,11 @@ namespace {
         bool ready = false;
         bool local = false;
         bool online = false;
-        BedrockSession* session = nullptr;
+        GameSession* session = nullptr;
 
         int Count(const std::string& s) const { return static_cast<int>(std::count(calls.begin(), calls.end(), s)); }
 
-        BedrockSession* Session() override { return session; }
+        GameSession* Session() override { return session; }
         LevelRenderer* Level() override { return nullptr; }
         bool SessionReady() override { return ready; }
         void SetSessionReady(bool value) override {
@@ -111,7 +111,7 @@ namespace perlin::selftest {
                 r.ports.local = true;
                 r.ports.online = true; // Cached account does not make loopback online.
                 r.ports.hint = "local setup";
-                BedrockSession session;
+                GameSession session;
                 r.ports.session = &session;
                 t.Check(r.loadingController.Update(r.hud, 800, 600), "local setup opens loading");
                 t.Check(r.loading.signature.contains("local setup"), "local setup retains its status");
@@ -134,7 +134,7 @@ namespace perlin::selftest {
                 t.Check(!r.loading.modHidden && !r.loading.signature.empty(), "loading returns when the mod stops hiding it");
             }
             {
-                BedrockSession session;
+                GameSession session;
                 Rig r;
                 r.titleScreen.active = false;
                 r.ports.session = &session;

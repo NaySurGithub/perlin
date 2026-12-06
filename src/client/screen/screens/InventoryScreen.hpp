@@ -4,7 +4,7 @@
 #include "client/screen/Frame.hpp"
 #include "client/screen/screens/ChestScreen.hpp"
 #include "client/screen/screens/InventoryView.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include <chrono>
 #include <set>
 #include <string>
@@ -29,7 +29,7 @@ namespace perlin::screen {
         InventoryScreen(Id id, Traits traits, const Host& host) : OverlayScreen(id, traits), host(host) {}
         Claim Update(Frame& frame) override;
         void Open(TimePoint now);
-        void ApplyServerOptions(BedrockSession& live);
+        void ApplyServerOptions(GameSession& live);
 
         CreativeState creative;
         bool rightDown = false, middleDown = false, previewOpened = false, bookInit = false;
@@ -42,7 +42,7 @@ namespace perlin::screen {
         int dragButton = 0;
         std::vector<int> dragSlots;
         int bookPage = 0;
-        std::vector<BedrockSession::RecipeEntry> recipeAll;
+        std::vector<GameSession::RecipeEntry> recipeAll;
         std::chrono::steady_clock::time_point recipeAt;
         float panel[4] = {};
         bool jsonPanel = false, closeClicked = false;
@@ -50,15 +50,15 @@ namespace perlin::screen {
         ui::ChestUi chestUi;
 
     private:
-        void UpdateInventory(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
-        void UpdateCreative(ui::Hud& hud, BedrockSession* live, int fbW, int fbH);
+        void UpdateInventory(ui::Hud& hud, GameSession* live, int fbW, int fbH);
+        void UpdateCreative(ui::Hud& hud, GameSession* live, int fbW, int fbH);
 
         const Host& host;
         TimePoint lastWarm{};
-        BedrockSession::CreativeCatalog creativeCatalog;
+        GameSession::CreativeCatalog creativeCatalog;
         uint32_t creativeCatalogVersion = ~0u;
-        BedrockSession* creativeCatalogSession = nullptr;
-        BedrockSession* optionsSession = nullptr;
+        GameSession* creativeCatalogSession = nullptr;
+        GameSession* optionsSession = nullptr;
         uint64_t optionsSerialSeen = 0;
         bool optionsWorkbench = false;
     };

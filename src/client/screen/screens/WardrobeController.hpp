@@ -13,7 +13,7 @@
 #include <vector>
 
 namespace perlin {
-    class BedrockSession;
+    class GameSession;
 }
 
 namespace perlin::screen {
@@ -25,7 +25,7 @@ namespace perlin::screen {
         std::function<void(const std::string& url)> openUrl;
         std::function<bool(const char* kind)> pickFile;
         ui::Hud& hud;
-        BedrockSession* live;
+        GameSession* live;
         std::string& overlaySignature;
     };
 

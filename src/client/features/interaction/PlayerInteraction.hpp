@@ -9,7 +9,7 @@
 #include "client/systems/input/Input.hpp"
 #include "client/systems/input/InputManager.hpp"
 #include "client/systems/model/HudState.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/particle/ParticleSystem.hpp"
 #include "client/systems/player/HeldBuild.hpp"
 #include "client/systems/player/HeldDestroy.hpp"
@@ -87,11 +87,11 @@ namespace perlin::interaction {
         Player& operator=(const Player&) = delete;
 
         void UpdateGameInput(FrameContext& f, const View& frameView);
-        void TickCreativeBreaking(BedrockSession& live);
-        void UpdateEatingAndDrinking(FrameContext& f, BedrockSession& live);
-        void StopBreaking(BedrockSession* live);
+        void TickCreativeBreaking(GameSession& live);
+        void UpdateEatingAndDrinking(FrameContext& f, GameSession& live);
+        void StopBreaking(GameSession* live);
         void SwingHand();
-        void DropSelected(BedrockSession& live, bool wholeStack);
+        void DropSelected(GameSession& live, bool wholeStack);
         void StopHeldBuild() { heldBuild.Stop(); }
 
         AimHit aimHit;
@@ -103,24 +103,24 @@ namespace perlin::interaction {
 
     private:
         void UpdateHotbar(FrameContext& f);
-        void UpdateTechnicalBlocks(const ui::HudItem& held, bool creative, BedrockSession* live);
+        void UpdateTechnicalBlocks(const ui::HudItem& held, bool creative, GameSession* live);
         void UpdateAim(FrameContext& f, bool spectator, bool creative);
         glm::dvec3 AimDirection(const FrameContext& f) const;
         void ApplyTouchActions();
         Action touchHoldAction = Action::Count;
         void UpdateBlockBreaking(FrameContext& f, const ui::HudItem& held, bool creative);
-        bool TrackCreativeHold(BedrockSession& live, const ui::HudItem& held);
-        bool BreakCreativeTarget(BedrockSession& live, helddestroy::Target target);
-        bool ExtinguishTargetFire(BedrockSession& live, int x, int y, int z, int face);
-        void FinishBlockBreak(BedrockSession& live, int x, int y, int z, const std::string& blockName);
+        bool TrackCreativeHold(GameSession& live, const ui::HudItem& held);
+        bool BreakCreativeTarget(GameSession& live, helddestroy::Target target);
+        bool ExtinguishTargetFire(GameSession& live, int x, int y, int z, int face);
+        void FinishBlockBreak(GameSession& live, int x, int y, int z, const std::string& blockName);
         void UpdateBlockUse(FrameContext& f, const ui::HudItem& held, bool creative);
-        int HeldUseDuration(const ui::HudItem& held, BedrockSession& live) const;
-        void UpdateHeldItemMovement(bool active, const std::string& name, BedrockSession& live);
-        void BeginHeldItemUse(const ui::HudItem& held, BedrockSession& live);
+        int HeldUseDuration(const ui::HudItem& held, GameSession& live) const;
+        void UpdateHeldItemMovement(bool active, const std::string& name, GameSession& live);
+        void BeginHeldItemUse(const ui::HudItem& held, GameSession& live);
         void StopHeldItemUse();
         void ReconcileHeldItemUse(const ui::HudItem& held);
-        bool RainingOnPlayer(BedrockSession& live) const;
-        void ReleaseHeldItem(BedrockSession* live, const ui::HudItem& held, const float eye[3]);
+        bool RainingOnPlayer(GameSession& live) const;
+        void ReleaseHeldItem(GameSession* live, const ui::HudItem& held, const float eye[3]);
 
         Options& options;
         BlockPalette& blockPalette;
@@ -146,7 +146,7 @@ namespace perlin::interaction {
 
         heldbuild::HeldBuild heldBuild;
         helddestroy::HeldDestroy heldDestroy;
-        const BedrockSession* creativeBreakSession = nullptr;
+        const GameSession* creativeBreakSession = nullptr;
         uint64_t creativeBreakWorld = 0, creativeBreakTeleport = 0;
         int creativeBreakDimension = 0;
         Mining mining;

@@ -8,7 +8,7 @@ namespace perlin {
     using namespace proto;
     using namespace handlers;
 
-    void BedrockSession::RegisterEntityStateHandlers() {
+    void GameSession::RegisterEntityStateHandlers() {
         On<PlayerListPacket>([this](const PlayerListPacket& p) {
             for (const PlayerRecord& r : p.records) {
                 const std::string key = UuidKey(r.uuid);

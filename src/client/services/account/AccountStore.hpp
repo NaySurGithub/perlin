@@ -1,5 +1,6 @@
 #pragma once
 #include <functional>
+#include "network/JavaExperiment.hpp"
 #include <string>
 #include <vector>
 
@@ -11,6 +12,7 @@ namespace perlin::services {
         std::string authFile;
         bool skinKnown = false;
         std::string skin, cape;
+        bool IsJava() const { return microsoft && authFile.starts_with("accounts/java-auth-"); }
     };
 
     class AccountStore {
@@ -19,9 +21,10 @@ namespace perlin::services {
         void Load(const std::string& dataDir, bool onlineLogin, const std::string& playerName, Forget forget = {});
         void Save() const;
 
-        const std::vector<AccountEntry>& Entries() const { return entries; }
+        std::vector<AccountEntry> Entries() const;
+        bool HasHiddenJavaAccount() const;
         const AccountEntry* Active() const;
-        const std::string& ActiveId() const { return activeId; }
+        std::string ActiveId() const { const auto* e = Active(); return e ? e->id : std::string(); }
         bool SetActive(const std::string& id);
 
         const AccountEntry& AddOffline(const std::string& name);
@@ -30,7 +33,7 @@ namespace perlin::services {
         void SetSkin(const std::string& id, const std::string& skin, const std::string& cape);
         void Remove(const std::string& id);
 
-        std::string NewAuthFile() const;
+        std::string NewAuthFile(bool java = false) const;
         std::string AuthPath(const AccountEntry& entry) const { return dataDir + "/" + entry.authFile; }
 
     private:

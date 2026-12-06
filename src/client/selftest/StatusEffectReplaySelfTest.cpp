@@ -9,7 +9,7 @@ namespace {
     using namespace perlin;
 
     struct Rig {
-        BedrockSession session;
+        GameSession session;
         LocalPlayer player;
 
         explicit Rig(int protocol) {
@@ -25,7 +25,7 @@ namespace {
         void Frames(int id, int amplifier, int duration) {
             for (int frame = 0; frame < 8; ++frame) {
                 const int remaining = duration == -1 ? -1 : std::max(0, duration - frame);
-                std::vector<BedrockSession::EffectState> effects;
+                std::vector<GameSession::EffectState> effects;
                 physics::Attributes attributes;
                 if (remaining) {
                     effects.push_back({id, amplifier, remaining, false, true});
@@ -55,7 +55,7 @@ namespace {
             MovementProtocolTestAccess::Effects(player, session);
         }
 
-        std::optional<BedrockSession::EffectState> Effect(size_t index, int id) const {
+        std::optional<GameSession::EffectState> Effect(size_t index, int id) const {
             const auto& effects = MovementProtocolTestAccess::FrameEffects(player, index);
             const auto found = std::find_if(effects.begin(), effects.end(),
                                              [id](const auto& effect) { return effect.id == id; });

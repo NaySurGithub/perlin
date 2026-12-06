@@ -1,5 +1,5 @@
 #include "client/selftest/SelfTests.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "network/Stream.hpp"
 
 #include <algorithm>
@@ -15,7 +15,7 @@ namespace {
         }
     }
 
-    template<class Packet> void Inject(perlin::BedrockSession& session, const Packet& packet) {
+    template<class Packet> void Inject(perlin::GameSession& session, const Packet& packet) {
         session.InjectIncoming(Packet::kId, perlin::net::Encode(packet));
     }
 
@@ -45,14 +45,14 @@ namespace {
         return recipe;
     }
 
-    void Unlock(perlin::BedrockSession& session, int type, std::vector<std::string> names = {}) {
+    void Unlock(perlin::GameSession& session, int type, std::vector<std::string> names = {}) {
         perlin::proto::UnlockedRecipesPacket packet;
         packet.unlockType = static_cast<perlin::proto::UnlockedRecipesPacketUnlockType>(type);
         packet.recipes = std::move(names);
         Inject(session, packet);
     }
 
-    void Rule(perlin::BedrockSession& session, bool value) {
+    void Rule(perlin::GameSession& session, bool value) {
         perlin::proto::GameRulesChangedPacket packet;
         perlin::proto::GameRuleI32 rule;
         rule.name = "recipesUnlock";
@@ -62,7 +62,7 @@ namespace {
         Inject(session, packet);
     }
 
-    bool Has(const std::vector<perlin::BedrockSession::RecipeEntry>& recipes, const char* item) {
+    bool Has(const std::vector<perlin::GameSession::RecipeEntry>& recipes, const char* item) {
         return std::ranges::any_of(recipes, [&](const auto& recipe) { return recipe.out.name == item; });
     }
 }
@@ -70,7 +70,7 @@ namespace {
 namespace perlin::selftest {
     int RecipePackets() {
         failures = 0;
-        BedrockSession session;
+        GameSession session;
         session.BeginReplayMode("recipes", 7, kBedrockProtocol);
         int sends = 0;
         session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) { ++sends; });
@@ -149,7 +149,7 @@ namespace perlin::selftest {
         Check(sends > sendsBeforeStaleSelection && session.GetInventory().craft[0].name == "minecraft:oak_planks",
               "an unlocked recipe remains usable through the normal inventory request path");
         session.SetSentTap({});
-        BedrockSession crafting;
+        GameSession crafting;
         crafting.BeginReplayMode("craft-maximum", 7, kBedrockProtocol);
         Inject(crafting, registry);
         auto sticks = Recipe("test:bulk_sticks", "minecraft:oak_planks", 3);
@@ -182,7 +182,7 @@ namespace perlin::selftest {
             if (decoded)
                 requests.insert(requests.end(), packet.requests.begin(), packet.requests.end());
         });
-        crafting.InvShiftClick(BedrockSession::kInvOutput);
+        crafting.InvShiftClick(GameSession::kInvOutput);
         const auto limited = crafting.GetInventory();
         Check(limited.hotbar[0].count == 64 && limited.craft[0].count == 6 && limited.cursor.Empty(),
               "shift-click crafts all whole batches that fit and leaves excess ingredients in the grid");
@@ -202,7 +202,7 @@ namespace perlin::selftest {
         inventory.slot = 1;
         inventory.item = {};
         Inject(crafting, inventory);
-        crafting.InvShiftClick(BedrockSession::kInvOutput);
+        crafting.InvShiftClick(GameSession::kInvOutput);
         const auto remaining = crafting.GetInventory();
         Check(requests.size() == 2 && remaining.hotbar[1].count == 12 && remaining.craft[0].Empty() &&
                   remaining.output.Empty(),

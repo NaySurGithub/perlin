@@ -21,7 +21,7 @@
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/mods/ModManager.hpp"
 #include "client/systems/mods/ModUiRequest.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/renderer/Fog.hpp"
 #include "client/ui/Hud.hpp"
 #include "util/ModSocket.hpp"
@@ -105,7 +105,7 @@ namespace perlin {
             audio::AudioEngine& audioEngine;
             particle::ParticleSystem& particles;
             std::unique_ptr<RenderContext>& renderer;
-            std::unique_ptr<BedrockSession>& session;
+            std::unique_ptr<GameSession>& session;
             TaskGroup& tasks;
             float& rainLevel;
             float& thunderLevel;
@@ -156,14 +156,14 @@ namespace perlin {
         void RegisterScreenHooks();
         void RegisterWorldHooks();
         void ToggleMod(const std::string& name);
-        void PumpMods(BedrockSession* live, Level* level, ui::Hud* hudPtr, float dt);
-        void TickMods(BedrockSession* live);
-        bool InterceptOutgoing(BedrockSession* live, const std::string& text);
+        void PumpMods(GameSession* live, Level* level, ui::Hud* hudPtr, float dt);
+        void TickMods(GameSession* live);
+        bool InterceptOutgoing(GameSession* live, const std::string& text);
         bool FilterIncomingChat(const std::string& line);
         void UpdateModLayer(ui::Hud& hud, bool forceScreen = false);
         void ApplyModHud(ui::HudState& s);
         void NoteModSound(const std::string& name, double x, double y, double z, float volume, float pitch);
-        void MergePluginCommands(BedrockSession* live);
+        void MergePluginCommands(GameSession* live);
         void StartModHttp(const std::string& plugin, uint32_t id, std::string method, std::string url,
                           int timeoutMs, std::vector<std::pair<std::string, std::string>> headers,
                           std::vector<uint8_t> body, std::string savePath = {});
@@ -180,7 +180,7 @@ namespace perlin {
         std::optional<uint32_t> ModOutline();
         void DrawModTint(int fbW, int fbH);
         int ModFrameLimit(int fps) const;
-        void PumpModHooks(BedrockSession* live);
+        void PumpModHooks(GameSession* live);
         void SetupModExtra();
         void SetupModRev2();
         void PumpModRev2();
@@ -193,7 +193,7 @@ namespace perlin {
         bool DetachedPlayerView(glm::vec3& eye, float& yaw, float& pitch);
         void DetachLook(float dyaw, float dpitch);
         void PrepareModBones(entity::EntityRenderer::FrameIn& in);
-        void PumpModExtra(BedrockSession* live);
+        void PumpModExtra(GameSession* live);
         void DropModExtra(const std::string& plugin);
         void ApplyModSlotOverlays(ui::HudState& state);
         void ApplyModSkins(std::vector<entity::Entity>& entities);
@@ -204,14 +204,14 @@ namespace perlin {
         void PumpModInput(mods::ModManager& mm);
         void DrawModGfx(int fbW, int fbH, bool hudBand);
 
-        BedrockSession* modLive = nullptr;
+        GameSession* modLive = nullptr;
         // Content the server announced over the mod channel (revision 3), for ContentList.
         std::vector<abi::ContentEntry> modContent;
 #if PERLIN_API_REVISION >= 8
         std::atomic<uint32_t> remoteApiRevision{0};
 #endif
-        BedrockSession* modChannelSession=nullptr;
-        void PumpModChannel(BedrockSession* live, mods::ModManager& mm);
+        GameSession* modChannelSession=nullptr;
+        void PumpModChannel(GameSession* live, mods::ModManager& mm);
         Level* modLevel = nullptr;
         ui::Hud* modHud = nullptr;
         float modDt = 0.0f;

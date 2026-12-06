@@ -41,7 +41,7 @@ namespace perlin {
         bool LoadingDone() const override;
         void ResetLoading() override;
         bool PauseOpen() const override;
-        void UpdatePause(ui::Hud& hud, BedrockSession* live, int fbW, int fbH) override;
+        void UpdatePause(ui::Hud& hud, GameSession* live, int fbW, int fbH) override;
         void OpenPauseOptions(std::chrono::steady_clock::time_point now) override;
         void ClosePause() override;
         void DeactivateTitle() override;

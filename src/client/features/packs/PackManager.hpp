@@ -15,7 +15,7 @@
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/model/HudState.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/player/HeldBuild.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
 #include "client/systems/resources/ShaderPackCache.hpp"
@@ -69,7 +69,7 @@ namespace perlin::packs {
         void CommitTexturePacks(const std::vector<std::string>& pending);
         void ApplyShaderPack();
         void UnloadServerPacks(bool leavingLevel = false);
-        void PollJavaPack(BedrockSession* live);
+        void PollJavaPack(GameSession* live);
         void PollHotReload();
 
         bool TakeLevelUnloadPending() { return std::exchange(levelUnloadPending, false); }

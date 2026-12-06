@@ -1,6 +1,6 @@
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/Check.hpp"
-#include "client/systems/multiplayer/BedrockSession.hpp"
+#include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/multiplayer/CustomBlocks.hpp"
 #include "util/VarInt.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -18,24 +18,24 @@
 
 namespace perlin {
     struct ChunkPipelineTestAccess {
-        static void StopWorker(BedrockSession& session) {
+        static void StopWorker(GameSession& session) {
             session.StopChunkWorker();
             session.decodePool.reset();
         }
-        static void PreparationWorkers(BedrockSession& session) {
+        static void PreparationWorkers(GameSession& session) {
             session.decodePool = std::make_unique<ThreadPool>(2, false, "chunk-test");
         }
-        static void StartWorker(BedrockSession& session) { session.StartChunkWorker(); }
-        static void Reset(BedrockSession& session) { session.ResetWorldForDimension(); }
-        static net::PacketDispatcher::Result Dispatch(BedrockSession& session, uint32_t id,
+        static void StartWorker(GameSession& session) { session.StartChunkWorker(); }
+        static void Reset(GameSession& session) { session.ResetWorldForDimension(); }
+        static net::PacketDispatcher::Result Dispatch(GameSession& session, uint32_t id,
                                                        const std::vector<uint8_t>& bytes) {
             return session.dispatcher.Dispatch(id, bytes.data(), bytes.size());
         }
-        static size_t PendingBlobs(BedrockSession& session) {
+        static size_t PendingBlobs(GameSession& session) {
             std::lock_guard lock(session.blobMutex);
             return session.blobWaits.size();
         }
-        static void ExpireBlobs(BedrockSession& session) {
+        static void ExpireBlobs(GameSession& session) {
             {
                 std::lock_guard lock(session.blobMutex);
                 for (auto& [id, wait] : session.blobWaits) {
@@ -46,7 +46,7 @@ namespace perlin {
             }
             session.RetryBlobWaits();
         }
-        static std::pair<size_t, size_t> Changes(BedrockSession& session, int x, int z) {
+        static std::pair<size_t, size_t> Changes(GameSession& session, int x, int z) {
             std::lock_guard lock(session.chunkCommitMutex);
             const auto found = session.chunkChanges.find({x, z});
             if (found == session.chunkChanges.end())
@@ -62,20 +62,20 @@ namespace perlin {
             }
             return {cells, entities};
         }
-        static size_t ChangeColumns(BedrockSession& session) {
+        static size_t ChangeColumns(GameSession& session) {
             std::lock_guard lock(session.chunkCommitMutex);
             return session.chunkChanges.size();
         }
-        static bool WaitForReaderBarrier(BedrockSession& session) {
+        static bool WaitForReaderBarrier(GameSession& session) {
             std::unique_lock lock(session.chunkMutex);
             return session.chunkCompletionCv.wait_for(lock, std::chrono::seconds(5),
                                                        [&] { return session.chunkBarrierWaiters != 0; });
         }
-        static proto::ContainerSlotType ChestSlotType(BedrockSession& session) {
+        static proto::ContainerSlotType ChestSlotType(GameSession& session) {
             std::lock_guard lock(session.statusMutex);
             return session.chestSlotType;
         }
-        static bool InventoryOpen(BedrockSession& session) {
+        static bool InventoryOpen(GameSession& session) {
             std::lock_guard lock(session.statusMutex);
             return session.inventoryOpen;
         }
@@ -152,7 +152,7 @@ namespace {
 
     struct Rig {
         selftest::Checker& check;
-        BedrockSession session;
+        GameSession session;
         int protocol;
 
         Rig(selftest::Checker& check, int protocol) : check(check), protocol(protocol) {
@@ -285,7 +285,7 @@ namespace {
                     "neither the in-progress old decode nor the next old local-batch packet repopulates the reset world");
         check.Check(rig.session.BlockEntities().Size() == 0,
                     "discarded old chunk work publishes no block entities after reset");
-        BedrockSession::ServerForm stale;
+        GameSession::ServerForm stale;
         check.Check(!rig.session.TakeServerForm(stale), "a cancelled old sign reader does not recreate a reset form");
     }
 
@@ -358,7 +358,7 @@ namespace {
             }
             InstallPersistentChunkResolver();
             decodeGate = nullptr;
-            BedrockSession::ServerForm form;
+            GameSession::ServerForm form;
             if (stop) {
                 check.Check(!rig.session.TakeServerForm(form) && handledThread == std::thread::id{},
                             "stop cancellation cannot dispatch a stale reader after wakeup");
@@ -597,7 +597,7 @@ namespace perlin::selftest {
                             rig.session.NetLevel().GetLiquid(112, 0, 0) == local(132) &&
                             rig.Text(112, 0, 0, "queued-current"),
                         "the actual receive queue preserves direct section, block, liquid and BE packet order");
-            BedrockSession::ServerForm form;
+            GameSession::ServerForm form;
             check.Check(rig.session.TakeServerForm(form) && form.json.find("queued-current") != std::string::npos,
                         "OpenSign observes earlier queued block-entity data");
             const auto cracks = rig.session.Cracks();

@@ -11,7 +11,7 @@ namespace perlin {
           closeGameplayScreens(std::move(d.closeGameplayScreens)),
           singleplayerStatus(std::move(d.singleplayerStatus)) {}
 
-    BedrockSession* ConnectionPortsImpl::Session() {
+    GameSession* ConnectionPortsImpl::Session() {
         return session.get();
     }
 

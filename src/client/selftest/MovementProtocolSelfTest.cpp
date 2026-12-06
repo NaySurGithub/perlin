@@ -12,7 +12,7 @@
 namespace {
     using namespace perlin;
 
-    template <class P> void Inject(BedrockSession& session, const P& packet) {
+    template <class P> void Inject(GameSession& session, const P& packet) {
         session.InjectIncoming(P::kId, net::Encode(packet));
     }
 
@@ -21,7 +21,7 @@ namespace {
     }
 
     struct Rig {
-        BedrockSession session;
+        GameSession session;
         movement::MoveInput move;
         std::vector<proto::PlayerAuthInputPacket> attempts;
         std::vector<uint8_t> predictionSyncBody;
@@ -499,7 +499,7 @@ namespace perlin::selftest {
                     "committing an old send cannot erase the new connection's input flags");
         }
         {
-            BedrockSession session;
+            GameSession session;
             session.BeginReplayMode("start-position", 7, kBedrockProtocol);
             proto::StartGamePacket start;
             start.runtimeEntityId = 7;
@@ -514,7 +514,7 @@ namespace perlin::selftest {
         }
         for (float invalidY : {std::numeric_limits<float>::quiet_NaN(), movement::kPositionLimit,
                                -movement::kPositionLimit}) {
-            BedrockSession session;
+            GameSession session;
             session.BeginReplayMode("invalid-start-position", 7, kBedrockProtocol);
             proto::StartGamePacket start;
             start.runtimeEntityId = 7;
@@ -529,7 +529,7 @@ namespace perlin::selftest {
             respawn.state = 1;
             respawn.position = {150000, 20000, -150000};
             Inject(rig.session, respawn);
-            BedrockSession::ServerMotion motion;
+            GameSession::ServerMotion motion;
             t.Check(rig.session.GetPose().x == 150000 &&
                         rig.session.GetPose().y == 20000 - kPlayerEyeHeight &&
                         rig.session.TakeServerMotion(motion) && motion.teleport,
@@ -545,7 +545,7 @@ namespace perlin::selftest {
             dimension.dimension = 1;
             dimension.position = {-150000, 20000, 150000};
             Inject(rig.session, dimension);
-            BedrockSession::ServerMotion motion;
+            GameSession::ServerMotion motion;
             t.Check(rig.session.GetPose().x == -150000 && rig.session.GetPose().y == 20000 &&
                         rig.session.DimensionId() == 1 && rig.session.TakeServerMotion(motion) &&
                         motion.teleport,
@@ -560,7 +560,7 @@ namespace perlin::selftest {
             proto::MoveEntityPacket absolute;
             absolute.runtimeEntityId = 7;
             absolute.position = {96967.5f, 117.62001f, 35.5f};
-            BedrockSession::ServerMotion motion;
+            GameSession::ServerMotion motion;
             Inject(rig.session, absolute);
             t.Check(!rig.session.TakeServerMotion(motion), "ordinary actor updates do not control the local player");
             absolute.flags = 5;
@@ -587,7 +587,7 @@ namespace perlin::selftest {
             correction.predictionType = proto::CorrectPlayerMovePredictionPacketPredictionType::Player;
             correction.position = {150000, 20000, -150000};
             correction.delta = {0.125f, -0.25f, 0.5f};
-            BedrockSession::ServerMotion motion;
+            GameSession::ServerMotion motion;
             Inject(rig.session, correction);
             t.Check(rig.session.GetPose().x == 0 && rig.session.CorrectionCount() == 0 &&
                         !rig.session.TakeServerMotion(motion),
@@ -606,7 +606,7 @@ namespace perlin::selftest {
             correction.position.x = -150000;
             correction.tick = 0;
             Inject(rig.session, correction);
-            BedrockSession::VehicleCorrection vehicle;
+            GameSession::VehicleCorrection vehicle;
             t.Check(!rig.session.TakeVehicleCorrection(vehicle),
                     "tick zero is also ineligible for vehicle prediction correction");
             correction.tick = 2;

@@ -518,6 +518,36 @@ namespace perlin::entity {
         e.moveSerial++;
     }
 
+    void EntityTracker::MoveJava(uint64_t rid,glm::dvec3 position,bool relative,bool hasPosition,
+                                std::optional<float> yaw,std::optional<float> pitch,bool onGround) {
+        std::lock_guard lock(mutex);
+        const auto it=entities.find(rid);if(it==entities.end())return;
+        auto& e=it->second;
+        const auto base=e.haveNet?e.netPos:e.pos;
+        const auto next=hasPosition?(relative?base+position:position):base;
+        const float nextYaw=yaw.value_or(e.haveNet?e.netYaw:e.yaw);
+        const float nextPitch=SignedPitch(pitch.value_or(e.haveNet?e.netPitch:e.pitch));
+        const float head=e.haveNet?e.netHeadYaw:e.headYaw;
+        if(e.isItem&&e.simulated){e.haveNet=true;e.netPos=next;ItemServerUpdate(e,next,onGround);return;}
+        Receive(e,next,nextPitch,nextYaw,head,MoveKind::Lerp,3,false,onGround);
+        e.onGround=onGround;++e.moveSerial;
+    }
+
+    void EntityTracker::RotateJavaHead(uint64_t rid,float head){
+        std::lock_guard lock(mutex);const auto it=entities.find(rid);if(it==entities.end())return;
+        auto& e=it->second;e.headYaw=e.netHeadYaw=head;if(e.lerp.steps)e.lerp.headYaw=head;
+        if(e.hasQueued)e.queued.headYaw=head;
+    }
+
+    void EntityTracker::SetJavaPlayerInfo(const std::string& uuid,const std::string& name,int mode){
+        std::lock_guard lock(mutex);
+        for(auto& [rid,e]:entities)if(e.isPlayer&&e.uuid==uuid){if(!name.empty())e.name=name;if(mode>=0)e.spectator=mode==3;}
+    }
+
+    void EntityTracker::SetJavaSkinParts(uint64_t rid,uint8_t parts){
+        std::lock_guard lock(mutex);if(auto it=entities.find(rid);it!=entities.end())it->second.javaSkinParts=parts&0x7f;
+    }
+
     void EntityTracker::MoveDelta(uint64_t rid, const double* x, const double* y, const double* z,
                                   const float* pitch, const float* yaw, const float* headYaw, bool onGround,
                                   bool teleport, uint64_t ticks, bool forceCompletion) {

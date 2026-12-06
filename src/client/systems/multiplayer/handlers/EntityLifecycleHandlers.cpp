@@ -5,7 +5,7 @@ namespace perlin {
     using namespace proto;
     using namespace handlers;
 
-    void BedrockSession::RegisterEntityLifecycleHandlers() {
+    void GameSession::RegisterEntityLifecycleHandlers() {
         // Collision is part of session simulation, not of drawing the entity pass.
         // Query neighbor-dependent shapes (fences, doors, walls), including boxes
         // that extend out of the block cell. Unknown chunks remain solid.
