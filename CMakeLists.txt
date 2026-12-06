@@ -1641,6 +1641,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(general_performance_selftest PRIVATE src)
     target_compile_features(general_performance_selftest PRIVATE cxx_std_23)
     add_test(NAME general_performance_selftest COMMAND general_performance_selftest)
+    add_test(NAME renderer_startup_options_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/renderer_startup_options_selftest.py")
 
     add_executable(post_effects_selftest
         tests/post_effects_selftest.cpp
