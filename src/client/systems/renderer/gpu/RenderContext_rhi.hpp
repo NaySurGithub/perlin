@@ -21,6 +21,7 @@
 #include <glm/glm.hpp>
 
 #include <atomic>
+#include <cstddef>
 #include <deque>
 #include <functional>
 #include <future>
@@ -321,10 +322,12 @@ namespace perlin {
             float uv[4];
             uint32_t count, flat, outBase, pad;
         };
-        static_assert(sizeof(SkinParams) == 112);
+        static_assert(sizeof(SkinParams) == 112 && offsetof(SkinParams, light) == 48 &&
+                      offsetof(SkinParams, tint) == 64 && offsetof(SkinParams, uv) == 80 &&
+                      offsetof(SkinParams, count) == 96 && offsetof(SkinParams, outBase) == 104);
         struct SkinJob {
             conduit::buffer_handle skin;
-            gpu::RingSlice bones, indices;
+            gpu::RingSlice bones, indices, uniform;
             uint64_t bonesBytes = 0;
             uint32_t boneCount = 0;
             SkinParams params{};
@@ -349,6 +352,7 @@ namespace perlin {
             std::vector<uint32_t> freeSlots;
             std::vector<uint32_t> quadIndices;
             bool failed = false;
+            bool uniformParams = false;
         } skinning;
         bool EnsureSkinning();
         void BeginSkinFrame();

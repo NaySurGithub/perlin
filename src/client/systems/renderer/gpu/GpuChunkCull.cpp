@@ -16,7 +16,8 @@ namespace perlin::gpu {
     bool GpuChunkCull::Init(Gpu& g) {
         gpu = &g;
         ready = false;
-        if (!g.Caps().features.multi_draw_indirect || !g.Caps().features.compute_dispatch || !g.Caps().features.indexed_indirect)
+        if (!g.Caps().features.multi_draw_indirect || !g.Caps().features.compute_dispatch ||
+            !g.Caps().features.indexed_indirect || g.Caps().limits.max_push_constant_bytes < sizeof(Params))
             return false;
         const conduit::shader_library& library = g.Library();
         const conduit::program_info* info = library.find("chunk_cull");

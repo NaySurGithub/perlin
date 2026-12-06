@@ -1090,6 +1090,7 @@ jobs:
           cmp web/static/perlin-loader.js build-web/perlin-loader.js
           cmp web/static/perlin.css build-web/perlin.css
           grep -aFq 'engine presentation bridge v3' build-web/index.wasm
+          python3 tests/webgpu_skin_selftest.py --pack build-web/shaders/perlin_shaders.pack
       - name: Cache bedrock-samples index
         uses: actions/cache@v4
         with:

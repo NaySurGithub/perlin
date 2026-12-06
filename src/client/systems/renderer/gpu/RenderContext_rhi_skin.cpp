@@ -19,43 +19,53 @@ namespace perlin {
             return false;
         skinning.failed = true;
         static const bool off = PERLIN_ENV("PERLIN_NO_GPU_SKINNING") != nullptr;
-        if (off || !gpu.RingStorage())
-            return false;
-        const conduit::shader_library& library = gpu.Library();
-        const conduit::program_info* info = library.find("entity_skin");
-        if (!info)
+        const auto& caps = gpu.Caps();
+        if (off || !gpu.RingStorage() || !caps.features.compute_dispatch)
             return false;
         const conduit::shader_target target = gpu.ShaderTarget();
-        const auto code = library.code(*info, conduit::shader_stage::compute, target);
-        if (code.empty())
+        // WebGPU has no push constants. Keep the native fast path where it is
+        // supported, and use the existing CPU pose path on other unsupported backends.
+        skinning.uniformParams = target == conduit::shader_target::wgsl;
+        if (!skinning.uniformParams && caps.limits.max_push_constant_bytes < sizeof(SkinParams))
             return false;
+        const char* name = skinning.uniformParams ? "entity_skin_uniform" : "entity_skin";
+        const conduit::shader_library& library = gpu.Library();
+        const conduit::program_info* info = library.find(name);
+        if (!info || library.code(*info, conduit::shader_stage::compute, target).empty()) {
+            Log("render", "{} is missing from the shader pack: entities are posed on the cpu", name);
+            return false;
+        }
+        const auto code = library.code(*info, conduit::shader_stage::compute, target);
         conduit::device& dev = gpu.Dev();
         conduit::shader_desc sd;
         sd.stage = conduit::shader_stage::compute;
         sd.format = conduit::shader_library::format_for(target);
         sd.code = code;
         sd.entry = conduit::shader_library::entry_for(conduit::shader_stage::compute, target);
-        sd.name = "entity_skin";
+        sd.name = name;
         skinning.shader = dev.create_shader(sd);
         const conduit::bind_layout_entry entries[] = {
             {0, conduit::binding_type::storage_buffer, conduit::shader_stage::compute},
             {1, conduit::binding_type::storage_buffer, conduit::shader_stage::compute},
             {2, conduit::binding_type::storage_buffer_rw, conduit::shader_stage::compute},
+            {3, conduit::binding_type::uniform_buffer, conduit::shader_stage::compute},
         };
         conduit::bind_layout_desc bl;
-        bl.entries = entries;
+        bl.entries = std::span(entries, skinning.uniformParams ? 4u : 3u);
         bl.name = "entity skin bindings";
         skinning.bindLayout = dev.create_bind_layout(bl);
         conduit::pipeline_layout_desc pl;
         pl.sets[0] = skinning.bindLayout;
-        pl.push_constant_bytes = sizeof(SkinParams);
-        pl.push_constant_stages = conduit::shader_stage::compute;
+        if (!skinning.uniformParams) {
+            pl.push_constant_bytes = sizeof(SkinParams);
+            pl.push_constant_stages = conduit::shader_stage::compute;
+        }
         pl.name = "entity skin layout";
         skinning.layout = dev.create_pipeline_layout(pl);
         conduit::compute_pipeline_desc cp;
         cp.compute = skinning.shader;
         cp.layout = skinning.layout;
-        cp.name = "entity_skin";
+        cp.name = name;
         skinning.pipeline = skinning.shader && skinning.bindLayout && skinning.layout
                                 ? dev.create_compute_pipeline(cp)
                                 : conduit::pipeline_handle{};
@@ -63,7 +73,8 @@ namespace perlin {
         if (skinning.failed)
             Log("render", "gpu entity skinning is unavailable: entities are posed on the cpu");
         else
-            Log("render", "entities are posed on the gpu");
+            Log("render", "entities are posed on the gpu ({})",
+                skinning.uniformParams ? "uniform parameters" : "push constants");
         return !skinning.failed;
     }
 
@@ -147,7 +158,8 @@ namespace perlin {
     }
 
     uint32_t RenderContext_rhi::UiCreateSkinnedFrameMesh(uint32_t skin, const SkinDraw& draw) {
-        if (!initialized || !frameOpen || PackRunning() || !draw.bones || !UiSkinValid(skin) || !skinning.pipeline)
+        if (!initialized || !frameOpen || PackRunning() || !draw.bones || !draw.boneCount ||
+            !UiSkinValid(skin) || !skinning.pipeline || !gpu.RingStorage())
             return 0;
         SkinGpu& rec = skinning.skins[(skin & kSkinSlotMask) - 1];
         const uint32_t count = rec.count;
@@ -212,7 +224,7 @@ namespace perlin {
         }
         const uint64_t align = std::max<uint64_t>(256, gpu.Caps().limits.storage_buffer_alignment);
         job.bones = gpu.Ring(bonesBytes, align);
-        if (!job.bones.data) return 0;
+        if (!job.bones.data || !gpu.RingStorage()) return 0;
         job.indices.buffer = meshes.QuadIndicesFor(count / 4);
         if (!job.indices.buffer) {
             job.indices = gpu.IndexRing(static_cast<uint64_t>(indexCount) * sizeof(uint32_t), 4);
@@ -222,6 +234,14 @@ namespace perlin {
         }
         std::memcpy(job.bones.data, draw.bones, static_cast<size_t>(draw.boneCount) * 64);
         p.outBase = static_cast<uint32_t>(skinning.used / 4);
+        if (skinning.uniformParams) {
+            // A separate aligned range for every dispatch. The frame ring is
+            // flushed before submission and kept alive until the GPU is done.
+            const uint64_t alignment = std::max<uint64_t>(16, gpu.Caps().limits.uniform_buffer_alignment);
+            job.uniform = gpu.Ring(sizeof(SkinParams), alignment);
+            if (!job.uniform.data) return 0;
+            std::memcpy(job.uniform.data, &p, sizeof(p));
+        }
         const uint32_t id = store(job);
         if (!id) return 0;
         if (draw.boneCount && skinning.jobs.size() < gpu::RecentSkinJobs::missing)
@@ -237,7 +257,7 @@ namespace perlin {
         list.barrier(conduit::buffer_barrier{skinning.out, conduit::state::vertex_buffer, conduit::state::shader_write});
         list.set_pipeline(skinning.pipeline);
         for (const SkinJob& job : skinning.jobs) {
-            conduit::bind_group_entry entries[3] = {};
+            conduit::bind_group_entry entries[4] = {};
             entries[0].binding = 0;
             entries[0].buffer = {job.skin, 0, 0};
             entries[1].binding = 1;
@@ -245,15 +265,20 @@ namespace perlin {
             entries[2].binding = 2;
             entries[2].buffer = {skinning.out, 0, 0};
             conduit::bind_group_desc bg;
+            if (skinning.uniformParams) {
+                entries[3].binding = 3;
+                entries[3].buffer = {job.uniform.buffer, job.uniform.offset, sizeof(SkinParams)};
+            }
             bg.layout = skinning.bindLayout;
-            bg.entries = entries;
+            bg.entries = std::span(entries, skinning.uniformParams ? 4u : 3u);
             bg.per_frame = true;
             bg.name = "entity skin group";
             const conduit::bind_group_handle group = gpu.Dev().create_bind_group(bg);
             if (!group)
                 continue;
             list.set_bind_group(0, group);
-            list.push_constants(&job.params, sizeof(job.params));
+            if (!skinning.uniformParams)
+                list.push_constants(&job.params, sizeof(job.params));
             list.dispatch((job.params.count + 63) / 64, 1, 1);
         }
         list.barrier(conduit::buffer_barrier{skinning.out, conduit::state::shader_write, conduit::state::vertex_buffer});

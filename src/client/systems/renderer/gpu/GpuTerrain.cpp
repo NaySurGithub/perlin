@@ -217,7 +217,8 @@ namespace perlin::gpu {
         gpu = &g;
         meshes = &store;
         const conduit::device_features& f = g.Caps().features;
-        if (!f.multi_draw_indirect || !f.draw_indirect_count || !f.compute_dispatch || !f.indexed_indirect)
+        if (!f.multi_draw_indirect || !f.draw_indirect_count || !f.compute_dispatch || !f.indexed_indirect ||
+            g.Caps().limits.max_push_constant_bytes < std::max(sizeof(CullPush), sizeof(HizPush)))
             return false;
         if (!CreatePipelines())
             return false;

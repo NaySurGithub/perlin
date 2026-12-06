@@ -974,6 +974,8 @@ namespace perlin {
         if (uiCull.failed)
             return false;
         uiCull.failed = true;
+        if (!gpu.Caps().features.compute_dispatch || gpu.Caps().limits.max_push_constant_bytes < 112)
+            return false;
         const conduit::shader_library& library = gpu.Library();
         const conduit::program_info* info = library.find("ui_cull");
         if (!info)
