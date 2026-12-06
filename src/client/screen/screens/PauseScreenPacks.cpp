@@ -1,6 +1,7 @@
 #include "client/screen/screens/ScreenInternal.hpp"
 #include "client/screen/screens/PauseFrame.hpp"
 #include <algorithm>
+#include <cstdio>
 #include "util/Strings.hpp"
 #include "util/Utf8.hpp"
 #include "util/Log.hpp"
@@ -821,6 +822,18 @@ namespace perlin::screen {
                     body += "\n" + i18n::TrOr("perlin.mods.keys", "Keys") + ": " + keysText;
             }
             body += "\n" + i18n::TrOr("perlin.mods.loads", "Loads") + ": " + std::to_string(info.loads);
+            if (packUi.modTimingName != info.name || now - packUi.modTimingAt >= std::chrono::seconds(1)) {
+                packUi.modTimingName = info.name;
+                packUi.modTimingAt = now;
+                packUi.modTimingText.clear();
+                if (info.observedEvents) {
+                    char timing[180];
+                    std::snprintf(timing, sizeof timing, "\n\nPerformance (host wait): %llu events\nLast %.3f ms | Average %.3f ms | Peak %.3f ms",
+                                  static_cast<unsigned long long>(info.observedEvents), info.lastEventMs, info.averageEventMs, info.peakEventMs);
+                    packUi.modTimingText = timing;
+                }
+            }
+            body += packUi.modTimingText;
             if (!info.website.empty())
                 body += "\n\n" + info.website;
             detail.body = body;

@@ -1,6 +1,6 @@
 #include "client/features/interaction/PlayerInteraction.hpp"
 #include "client/systems/blocks/BlockUse.hpp"
-#include "client/systems/player/BlockCollision.hpp"
+#include "client/systems/blocks/BlockCollision.hpp"
 #include "client/systems/player/BlockDestroy.hpp"
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
 #include "client/systems/sprites/ItemData.hpp"

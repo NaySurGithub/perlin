@@ -1,5 +1,5 @@
 #include "client/features/worldview/ViewEnvironment.hpp"
-#include "client/systems/player/BlockCollision.hpp"
+#include "client/systems/blocks/BlockCollision.hpp"
 #include "util/Log.hpp"
 #include "util/Env.hpp"
 #include "client/systems/preview/PreviewWorld.hpp"

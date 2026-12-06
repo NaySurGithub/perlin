@@ -706,6 +706,7 @@ namespace perlin {
         StopBatchPipeline();
         if (net)
             net->Disconnect();
+        { std::lock_guard<std::mutex> lk(scriptMutex); scriptMessages.Clear(); }
         entities.ClearServerAnimations();
         compressEnabled = false;
         cacheStatusSent = false;
@@ -973,13 +974,13 @@ namespace perlin {
         const auto receiveStart = std::chrono::steady_clock::now();
         int handled = 0;
         const auto receiveBudget = std::chrono::milliseconds(
-            batchPipeline.PendingCount() >= 32 || batchPipeline.PendingBytes() >= 1024 * 1024 ? 8 : 4);
+            !Initialized() ? 12 : (batchPipeline.PendingCount() >= 32 || batchPipeline.PendingBytes() >= 1024 * 1024 ? 8 : 4));
         while (!Cancelled() && NextBatch(msg)) {
             HandleBatch(std::move(msg));
             if (state == State::Failed)
                 return;
-            if ((++handled & 3) == 0 && std::chrono::steady_clock::now() - receiveStart >
-                                            receiveBudget) {
+            ++handled;
+            if (std::chrono::steady_clock::now() - receiveStart > receiveBudget) {
                 if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
                     Log("net", "receive budget reached batches={} afterAuthTick={}", handled, LastAuthTick());
                 break;
@@ -1371,6 +1372,7 @@ namespace perlin {
 
     void BedrockSession::ResetForTransfer() {
         StopBatchPipeline();
+        { std::lock_guard<std::mutex> lk(scriptMutex); scriptMessages.Clear(); }
         grantedRadius.store(0);
         viewRadiusChunks = 0;
         {
@@ -3087,7 +3089,8 @@ namespace perlin {
             }
         }
         FinishColumns(completed);
-        for (int i = 0; i < budget; i++) {
+        const auto deadline = now + std::chrono::milliseconds(Initialized() ? 2 : 6);
+        for (int i = 0; i < budget && (i == 0 || std::chrono::steady_clock::now() < deadline); i++) {
             int dimension = 0, cx = 0, cz = 0, firstY = 0, count = 0;
             {
                 std::lock_guard<std::mutex> lk(reqMutex);
@@ -3107,20 +3110,21 @@ namespace perlin {
                 cx = std::get<1>(key);
                 firstY = std::get<2>(key);
                 cz = std::get<3>(key);
-                std::vector<int> ys;
-                while (!queue.empty() && ys.size() < kMaxBatch) {
+                std::array<int, kMaxBatch> ys{};
+                size_t used = 0;
+                while (!queue.empty() && used < kMaxBatch) {
                     auto k = queue.front();
                     if (std::get<0>(k) != dimension || std::get<1>(k) != cx || std::get<3>(k) != cz)
                         break;
                     queue.pop();
                     if (!requestedSlots.contains(k)) continue;
-                    ys.push_back(std::get<2>(k));
+                    ys[used++] = std::get<2>(k);
                     inflight[k] = now;
                 }
-                count = static_cast<int>(ys.size());
-                for (size_t j = 1; j < ys.size(); j++) {
+                count = static_cast<int>(used);
+                for (size_t j = 1; j < used; j++) {
                     if (ys[j] != ys[j - 1] + 1) {
-                        for (size_t k = j; k < ys.size(); k++) {
+                        for (size_t k = j; k < used; k++) {
                             auto rk = std::make_tuple(dimension, cx, ys[k], cz);
                             inflight.erase(rk);
                             queue.push(rk);
@@ -3130,7 +3134,9 @@ namespace perlin {
                     }
                 }
             }
+            if (count == 0) continue;
             SubchunkRequestPacket req;
+            req.requests.reserve(static_cast<size_t>(count));
             req.dimension = dimension;
             req.origin = {cx, 0, cz};
             for (int i = 0; i < count; i++)

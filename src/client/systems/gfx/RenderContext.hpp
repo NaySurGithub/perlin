@@ -145,6 +145,7 @@ namespace perlin {
         uint32_t frameIndex;
         int worldDay = -1, worldTick = -1;
         int eyeSkyLight = 15, eyeBlockLight = 0;
+        bool fullbright = false;
         int renderDistance = 8;
         char biome[48] = "minecraft:plains";
         float thunder = 0.0f;

@@ -9,6 +9,7 @@ namespace perlin {
     void Perlin::LeaveToServerList(ui::Hud& hud) {
         Log("perlin", "left {}, back to the server list", options.server);
         replayStudio.FinishRecording("you left the server");
+        replayCtl.DetachSession();
         connectGeneration++;
         Accounts().CancelConnect();
         SetStatusHint({});

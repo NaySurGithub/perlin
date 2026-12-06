@@ -52,6 +52,8 @@ namespace perlin::jshader {
         float lightningBoltPosition[4] = {0, 0, 0, 0};
         float cloudTime = 0.0f;
         float jitter[2] = {0, 0};
+        float dynamicLights[8][4] = {};
+        int dynamicCount = 0;
         bool dimensionNether = false, dimensionEnd = false;
         int dimensionId = 0;
         float skyBrightnessSmooth = 1.0f;

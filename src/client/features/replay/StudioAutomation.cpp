@@ -49,22 +49,16 @@ namespace perlin::replay {
         }
     }
 
-    uint64_t Studio::SubmitAutomation(const abi::ReplayActionData& request) {
-        std::lock_guard lock(automationMutex);
-        if (automationQueue.size() >= 64 || request.timeline.camera.size() > 10000 ||
-            request.timeline.speed.size() > 10000 || request.timeline.timeOfDay.size() > 10000)
-            return 0;
-        const uint64_t ticket = nextAutomationTicket++;
-        automationQueue.emplace_back(ticket, request);
-        automationResults.emplace(ticket, abi::ReplayCommandInfo{ticket, false, false, {}, {}});
-        return ticket;
+    uint64_t Studio::SubmitAutomation(const abi::ReplayActionData& request,const std::string& owner) {
+        const auto& settings=request.exportSettings;
+        if(settings.container.size()>64 || settings.codec.size()>64 || settings.outputDir.size()>4096 ||
+           settings.nameTemplate.size()>1024 || settings.preset.size()>64 || settings.pixelFormat.size()>64) return 0;
+        if(request.timeline.camera.size()>10000 || request.timeline.speed.size()>10000 || request.timeline.timeOfDay.size()>10000 ||
+           request.path.size()>4096 || request.marker.size()>1024) return 0;
+        return automationJobs.Submit(owner,request);
     }
-
-    std::optional<abi::ReplayCommandInfo> Studio::AutomationResult(uint64_t ticket) const {
-        std::lock_guard lock(automationMutex);
-        const auto it = automationResults.find(ticket);
-        if (it == automationResults.end()) return std::nullopt;
-        return it->second;
+    std::optional<abi::ReplayCommandInfo> Studio::AutomationResult(uint64_t ticket,const std::string& owner) const {
+        return automationJobs.Get(owner,ticket);
     }
     abi::ReplayStateInfo Studio::AutomationState() const {
         std::lock_guard lock(automationMutex);
@@ -98,23 +92,16 @@ namespace perlin::replay {
         automationTimeline = std::move(data);
     }
     void Studio::PumpAutomation() {
-        std::deque<std::pair<uint64_t, abi::ReplayActionData>> queue;
-        {
-            std::lock_guard lock(automationMutex);
-            queue.swap(automationQueue);
+        bool processed=false;
+        for(unsigned i=0;i<64;++i) {
+            auto job=automationJobs.Take();if(!job) break;processed=true;
+            const auto& [ticket,req]=*job;abi::ReplayCommandInfo result;
+            try { result=ExecuteAutomation(ticket,req); }
+            catch(const std::exception& e) {result={ticket,true,false,e.what(),{}};}
+            catch(...) {result={ticket,true,false,"Unexpected replay automation error",{}};}
+            automationJobs.Complete(ticket,std::move(result));
         }
-        for (const auto& [ticket, req] : queue) {
-            abi::ReplayCommandInfo result;
-            try { result = ExecuteAutomation(ticket, req); }
-            catch (const std::exception& e) { result = {ticket, true, false, e.what(), {}}; }
-            catch (...) { result = {ticket, true, false, "Unexpected replay automation error", {}}; }
-            std::lock_guard lock(automationMutex);
-            automationResults[ticket] = std::move(result);
-            // Retain recent completed tickets; never evict a pending request.
-            while (automationResults.size() > 512 && automationResults.begin()->second.done)
-                automationResults.erase(automationResults.begin());
-        }
-        if (!queue.empty()) PublishAutomation();
+        if(processed) PublishAutomation();
     }
 
     bool Studio::OpenAutomationReplay(const std::string& path, std::string& error) {

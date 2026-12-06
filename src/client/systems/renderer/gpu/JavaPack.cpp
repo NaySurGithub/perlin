@@ -1,6 +1,7 @@
 #include "client/systems/renderer/gpu/FeedbackPoolPlan.hpp"
 #include "client/systems/renderer/gpu/PackTargetPolicy.hpp"
 #include "client/systems/renderer/gpu/PackFrameWork.hpp"
+#include "client/systems/renderer/gpu/PackEntityPolicy.hpp"
 #include "client/systems/renderer/gpu/JavaPack.hpp"
 #include "client/systems/javashaders/Biomes.hpp"
 #include "util/Log.hpp"
@@ -1834,6 +1835,7 @@ namespace perlin::gpu {
             opts.zeroToOneDepth = true;
             opts.splitSamplers = true;
             opts.alphaTest = alpha;
+            opts.dynamicLights = progName.starts_with("gbuffers") && !progName.starts_with("gbuffers_sky") && !progName.starts_with("gbuffers_hand");
             opts.explicitLod = !progName.starts_with("gbuffers") && !progName.starts_with("shadow") &&
                                !progName.starts_with("hand") && !progName.starts_with("entity");
 
@@ -2106,7 +2108,7 @@ namespace perlin::gpu {
         *b++ = static_cast<uint8_t>(st.colorCount);
         *b++ = static_cast<uint8_t>(st.depth);
         *b++ = static_cast<uint8_t>((st.depthTest ? 1 : 0) | (st.depthWrite ? 2 : 0) | (st.blend ? 4 : 0) |
-                                    (st.cull ? 8 : 0) | (st.firstTargetOnly ? 16 : 0));
+                                    (st.cull ? 8 : 0) | (st.firstTargetOnly ? 16 : 0) | (st.glintFallback ? 32 : 0));
         *b++ = static_cast<uint8_t>(st.depthOp);
         *b++ = static_cast<uint8_t>(st.src);
         *b++ = static_cast<uint8_t>(st.dst);
@@ -2164,10 +2166,13 @@ namespace perlin::gpu {
             bt.dst_color = st.dst;
             bt.src_alpha = st.srcA;
             bt.dst_alpha = st.dstA;
-            bt.write_mask = (p.silentMask >> i) & 1u || (st.firstTargetOnly && i > 0) ? conduit::color_mask::none : st.mask;
+            const bool protectedGlintTarget = st.glintFallback &&
+                (i >= p.attachments.size() || !PackGlintWritesAttachment(false, p.attachments[i]));
+            bt.write_mask = (p.silentMask >> i) & 1u || (st.firstTargetOnly && i > 0) || protectedGlintTarget
+                                ? conduit::color_mask::none : st.mask;
         }
 
-        if (p.source) {
+        if (p.source && !st.glintFallback) {
             const std::string& n = p.source->sourceName.empty() ? p.source->name : p.source->sourceName;
             if (const jshader::ProgramConfig* pc = config.Find(n); pc && !pc->blendPerBuffer.empty())
                 for (uint32_t i = 0; i < st.colorCount && i < p.attachments.size(); i++) {
@@ -2776,6 +2781,8 @@ namespace perlin::gpu {
         scene.viewWidth = static_cast<int>(width);
         scene.viewHeight = static_cast<int>(height);
         tracker.Update(params, config, scene, frameState);
+        frameState.dynamicCount = params.dynMode ? std::clamp(params.dynCount, 0, 8) : 0;
+        std::memcpy(frameState.dynamicLights, params.dynLights, sizeof(frameState.dynamicLights));
 
         jshader::FrameTracker::ShadowInputs inputs;
         inputs.depthReady = shadowSkipState == 1 && static_cast<bool>(shadowDepth);
@@ -3409,6 +3416,7 @@ namespace perlin::gpu {
             return NormalMode::Reversed;
         }();
         const bool useCentre = !faceToward && normalMode == NormalMode::Centre;
+        const bool reverseWinding = ReversePackWinding(glm::determinant(nm));
 
         static thread_local std::vector<glm::vec3> world;
         world.resize(vertexCount);
@@ -3441,9 +3449,9 @@ namespace perlin::gpu {
             if (faceToward) {
                 if (glm::dot(n, glm::vec3(faceToward[0], faceToward[1], faceToward[2]) - p[0]) < 0.0f)
                     n = -n;
-            } else if (normalMode == NormalMode::Reversed ||
+            } else if ((normalMode == NormalMode::Reversed && reverseWinding) ||
                        (useCentre && glm::dot(n, (p[0] + p[1] + p[2]) / 3.0f - centre) < 0.0f)) {
-                // The mesh builder emits outward-facing triangles with clockwise winding.
+                // Clockwise local winding is inverted by a reflected model (e.g. player Z mirror).
                 n = -n;
             }
             const glm::vec2 uv0(tv[0]->u, tv[0]->v), uv1(tv[1]->u, tv[1]->v), uv2(tv[2]->u, tv[2]->v);
@@ -3451,12 +3459,17 @@ namespace perlin::gpu {
             const glm::vec2 d1 = uv1 - uv0, d2 = uv2 - uv0;
             const float det = d1.x * d2.y - d2.x * d1.y;
             glm::vec3 tangent = std::fabs(det) > 1e-10f ? (e1 * d2.y - e2 * d1.y) / det : e1;
+            // Orthogonalize the tangent and carry the UV handedness through
+            // mirrored skin/armor UVs. A constant +1 breaks normal-mapped faces.
+            tangent -= n * glm::dot(n, tangent);
             if (glm::dot(tangent, tangent) < 1e-12f)
-                tangent = glm::vec3(1, 0, 0);
+                tangent = glm::cross(std::fabs(n.y) < 0.9f ? glm::vec3(0, 1, 0) : glm::vec3(1, 0, 0), n);
             tangent = glm::normalize(tangent);
+            const glm::vec3 bitangent = std::fabs(det) > 1e-10f ? (e2 * d1.x - e1 * d2.x) / det : glm::cross(n, tangent);
+            const float handedness = PackTangentSign(glm::dot(glm::cross(n, tangent), bitangent));
             const float mid[2] = {(uv0.x + uv1.x + uv2.x) / 3.0f, (uv0.y + uv1.y + uv2.y) / 3.0f};
             const uint16_t normal[4] = {ToHalf(n.x), ToHalf(n.y), ToHalf(n.z), 0};
-            const uint16_t tang[4] = {ToHalf(tangent.x), ToHalf(tangent.y), ToHalf(tangent.z), ToHalf(1.0f)};
+            const uint16_t tang[4] = {ToHalf(tangent.x), ToHalf(tangent.y), ToHalf(tangent.z), ToHalf(handedness)};
             const uint16_t midBlock[4] = {0, 0, 0, 0};
             const uint32_t tri[3] = {i0, i1, i2};
             for (int k = 0; k < 3; k++) {
@@ -3720,13 +3733,21 @@ namespace perlin::gpu {
                 }
                 PipeState st = commonPipe;
                 st.depthTest = shadowPass || d->depthTest;
-                st.depthWrite = shadowPass || d->depthWrite;
-                st.depthOp = conduit::compare_op::less_equal;
+                st.depthWrite = shadowPass || (d->depthTest && d->depthWrite);
+                st.depthOp = shadowPass ? conduit::compare_op::less_equal : d->depthOp;
+                st.mask = shadowPass ? conduit::color_mask::all : d->colorMask;
                 st.blend = !shadowPass && (d->blend || d->additive || d->glintBlend);
                 st.src = conduit::blend_factor::src_alpha;
                 st.dst = d->additive ? conduit::blend_factor::one : conduit::blend_factor::inv_src_alpha;
                 st.srcA = conduit::blend_factor::one;
                 st.dstA = conduit::blend_factor::inv_src_alpha;
+                if (!shadowPass && d->premultiplied) st.src = conduit::blend_factor::one;
+                if (!shadowPass && d->customBlend) {
+                    st.src = d->blendSrc;
+                    st.dst = d->blendDst;
+                    st.srcA = d->blendSrc == conduit::blend_factor::src_alpha ? conduit::blend_factor::one : d->blendSrc;
+                    st.dstA = d->blendDst;
+                }
                 if (!shadowPass && kind == K::Eyes) {
                     st.firstTargetOnly = true;
                     st.blend = true;
@@ -3748,8 +3769,10 @@ namespace perlin::gpu {
                     st.dstA = conduit::blend_factor::one;
                     st.depthOp = conduit::compare_op::equal;
                     st.depthWrite = false;
+                    st.mask = conduit::color_mask::rgb;
+                    st.glintFallback = !p.source || p.source->sourceName != "gbuffers_armor_glint";
                 }
-                if (!shadowPass && pc && pc->blend.set) {
+                if (!shadowPass && !st.glintFallback && pc && pc->blend.set) {
                     st.blend = !pc->blend.off;
                     if (st.blend) {
                         st.src = GlFactor(pc->blend.src);
@@ -3770,14 +3793,15 @@ namespace perlin::gpu {
                     r.slice = {};
                     r.slice.buffer = d->buffer;
                 } else {
-                    if (d->ringStamp != frameStamp || !d->ring.data) {
-                        d->ring = gpu.Ring(d->vertices.size(), 16);
-                        if (d->ring.data) {
-                            std::memcpy(d->ring.data, d->vertices.data(), d->vertices.size());
-                            d->ringStamp = frameStamp;
+                    const ExternalDraw& geometry = d->geometrySource < queued.size() ? queued[d->geometrySource] : *d;
+                    if (geometry.ringStamp != frameStamp || !geometry.ring.data) {
+                        geometry.ring = gpu.Ring(geometry.vertices.size(), 16);
+                        if (geometry.ring.data) {
+                            std::memcpy(geometry.ring.data, geometry.vertices.data(), geometry.vertices.size());
+                            geometry.ringStamp = frameStamp;
                         }
                     }
-                    r.slice = d->ring;
+                    r.slice = geometry.ring;
                     if (!r.slice.data)
                         continue;
                 }
@@ -3795,6 +3819,10 @@ namespace perlin::gpu {
                 r.state.currentRenderedItemId = d->itemId;
                 std::memcpy(r.state.textureMatrix0, d->textureMatrix, sizeof(d->textureMatrix));
                 std::memcpy(r.state.entityColor, d->entityColor, sizeof(d->entityColor));
+                if (d->glintBlend) {
+                    const float strength = std::sqrt(std::max(0.0f, d->glintStrength));
+                    for (int i = 0; i < 3; ++i) r.state.colorModulator[i] = strength;
+                }
                 ready.push_back(r);
             }
             if (ready.empty())
@@ -4194,7 +4222,7 @@ namespace perlin::gpu {
         const uint32_t iw = std::max(1u, static_cast<uint32_t>(static_cast<float>(out.width) * scale));
         const uint32_t ih = std::max(1u, static_cast<uint32_t>(static_cast<float>(out.height) * scale));
         if (width != iw || height != ih || !depth[0]) {
-            gpu.Dev().wait_idle();
+            if (gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
             DestroyTargets();
             if (!CreateTargets(iw, ih)) {
                 lastError = "could not create the shader pack's render targets";

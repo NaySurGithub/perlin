@@ -7,7 +7,13 @@ float dynamicLevel(vec3 rel)
     // The count is uniform across the draw: do not evaluate inactive lights.
     int count = clamp(int(floor(u_dynParams.y + 0.5)), 0, 8);
     [loop] for (int i = 0; i < count; i++)
-        best = max(best, u_dynLights[i].w - length(rel - u_dynLights[i].xyz));
+    {
+        vec3 d = rel - u_dynLights[i].xyz;
+        float reach = u_dynLights[i].w - best;
+        float d2 = dot(d, d);
+        if (reach > 0.0 && d2 < reach * reach)
+            best = max(best, u_dynLights[i].w - sqrt(d2));
+    }
     return clamp(best, 0.0, 15.0);
 }
 

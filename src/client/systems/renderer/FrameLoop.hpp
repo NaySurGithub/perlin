@@ -31,7 +31,8 @@ namespace perlin {
         int frameStatsCounted = 0;
         bool frameStatsAway = false;
         std::chrono::steady_clock::time_point frameStatsSettle{};
-        std::chrono::steady_clock::time_point paceDeadline{};
+        std::chrono::steady_clock::time_point paceDeadline{}, nextPerformanceReport{};
+        std::chrono::steady_clock::time_point webFrameDeadline{};
         uint64_t animationStep = 0;
         bool appliedVsync;
 

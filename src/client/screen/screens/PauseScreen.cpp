@@ -486,8 +486,8 @@ namespace perlin::ui {
         SceneDoc doc;
         doc.scene.theme = Theme::Pause;
         doc.scene.sprites = true;
-        const int top = (guiH - (t.showReplay ? 178 : 154)) / 4;
-        const int quitY = t.showReplay ? top + 174 : top + 150;
+        const int top = (guiH - (t.showReplay ? 178 : 154) - (t.showMoment ? 24 : 0)) / 4;
+        const int quitY = top + (t.showReplay ? 174 : 150) + (t.showMoment ? 24 : 0);
         const int x1 = guiW / 2 - 102;
         const float xs1 = static_cast<float>(x1), xs2 = static_cast<float>(x1 + 104);
         SceneBuilder b(doc.scene.nodes);
@@ -518,6 +518,7 @@ namespace perlin::ui {
             kit::Button(b, kPauseReplayStopId, static_cast<float>(x1 + 104), static_cast<float>(top + 150),
                         100.0f, kit::Plain(t.replayStop), !t.replayRecording);
         }
+        if (t.showMoment) kit::Button(b, kPauseMomentId, static_cast<float>(x1), static_cast<float>(top + 174), 204, kit::Plain("Save Moment"));
         if (t.showPanel) {
             const int pw = 150;
             const int rows = std::max<int>(1, static_cast<int>(t.panel.size()));

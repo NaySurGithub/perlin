@@ -190,6 +190,12 @@ namespace perlin {
             offerClean.push_back(offer[i]);
         }
         offer.swap(offerClean);
+        if (offer.find("a=candidate:")==std::string::npos) {
+            lastError="WebRTC did not gather usable ICE candidates; check browser WebRTC policy";Disconnect();return false;
+        }
+        if (!offer.ends_with("\r\n")) { if(!offer.ends_with("\n")) offer += "\r\n"; }
+        if(offer.find("a=end-of-candidates")==std::string::npos) offer+="a=end-of-candidates\r\n";
+        Log("nethernet", "completed browser ICE offer: {} bytes, host candidates {}",offer.size(),offer.find(" typ host")!=std::string::npos);
 
         if (!identity.Valid() || identity.MultiplayerToken().empty()) {
             lastError = "no client identity for offer";
@@ -223,6 +229,8 @@ namespace perlin {
         if (answer.status < 200 || answer.status >= 300) {
             lastError = "POST /v1/join/" + netIdStr + " -> HTTP " + std::to_string(answer.status) + " " +
                         answer.body.substr(0, 300);
+            if (answer.status == 400)
+                lastError += " (server rejected the complete browser WebRTC offer; check server/browser SDP compatibility)";
             Disconnect();
             return false;
         }

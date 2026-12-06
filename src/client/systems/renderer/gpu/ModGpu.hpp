@@ -31,6 +31,19 @@ namespace perlin::gpu {
         bool Active() const { return started; }
 
     private:
+        static constexpr uint32_t kProfileLayers=128;
+        struct ProfileMark { std::string plugin; uint64_t epoch; };
+        struct ProfileSlot {
+            conduit::query_set_handle queries{};
+            conduit::buffer_handle readback{};
+            std::vector<ProfileMark> marks;
+            bool pending=false;
+        };
+        std::vector<ProfileSlot> profileSlots;
+        bool profileActive=false;
+        ProfileSlot* profileSlot=nullptr;
+        void BeginProfile();
+        void ResolveProfile(conduit::command_list& list);
         struct Program {
             std::string name;
             conduit::shader_handle vertex, fragment, compute;
@@ -128,6 +141,7 @@ namespace perlin::gpu {
         void RestoreBuffers(conduit::command_list& list);
 
         Gpu& gpu;
+        ModGpuHub& hub;
         bool started = false;
         uint32_t generation = 0;
         uint32_t screenW = 0, screenH = 0;

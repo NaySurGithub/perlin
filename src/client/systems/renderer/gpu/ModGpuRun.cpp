@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <chrono>
 
 namespace perlin::gpu {
     namespace {
@@ -52,6 +53,7 @@ namespace perlin::gpu {
         Uses* collect = nullptr;
         uint32_t errors = 0;
         uint32_t labels = 0;
+        ModProfile profile;
 
         uint32_t pipelineId = 0;
         Pipeline* pipeline = nullptr;
@@ -426,9 +428,8 @@ namespace perlin::gpu {
                     Err("indirect draw needs a buffer with the Indirect usage and a range that fits");
                     return;
                 }
-                if (!g.gpu.Caps().features.multi_draw_indirect && indirectDraws > 1) {
-                    Err("this device cannot run more than one indirect draw at a time");
-                    return;
+                if (indirectDraws > 4096 || indirectOffset % 4 || indirectStride % 4) {
+                    Err("indirect draw count or alignment is out of range"); return;
                 }
             }
             if (!BindCommon(false))
@@ -439,9 +440,13 @@ namespace perlin::gpu {
             if (indexed && bound.Index(indexBuffer->handle.value, ib.offset, ibWide))
                 list->set_index_buffer(indexBuffer->handle, ibWide ? conduit::index_type::u32 : conduit::index_type::u16,
                                        ib.offset);
-            if (indirect)
-                list->draw_indexed_indirect(indirect->handle, indirectOffset, indirectDraws, indirectStride);
-            else if (indexed)
+            if (profile.epoch) { ++profile.drawCommands; if(indirect) profile.indirectDraws+=indirectDraws; else profile.instances+=instances; }
+            if (indirect) {
+                if (g.gpu.Caps().features.multi_draw_indirect || indirectDraws==1)
+                    list->draw_indexed_indirect(indirect->handle, indirectOffset, indirectDraws, indirectStride);
+                else for(uint32_t i=0;i<indirectDraws;++i)
+                    list->draw_indexed_indirect(indirect->handle, indirectOffset+uint64_t(i)*indirectStride, 1, indirectStride);
+            } else if (indexed)
                 list->draw_indexed(count, instances, first, vertexOffset, firstInstance);
             else
                 list->draw(count, instances, first, firstInstance);
@@ -468,6 +473,7 @@ namespace perlin::gpu {
             if (!BindCommon(true))
                 return;
             list->dispatch(d.x, d.y, d.z);
+            if(profile.epoch) ++profile.dispatches;
         }
 
         void BeginPass(const stream::Command& c, const std::vector<stream::Command>& cmds, size_t index) {
@@ -1049,12 +1055,48 @@ namespace perlin::gpu {
         }
     }
 
+    void ModGpu::BeginProfile() {
+        auto& dev=gpu.Dev();
+        profileActive=hub.Profiling(); profileSlot=nullptr;
+        // The current frame slot has already been waited on by the renderer.
+        if(profileSlots.empty() && profileActive && dev.caps().features.timestamp_queries) profileSlots.resize(gpu.Frames());
+        if(profileSlots.empty() || gpu.FrameSlot()>=profileSlots.size()) return;
+        auto& slot=profileSlots[gpu.FrameSlot()];
+        if(slot.pending && slot.readback) {
+            const auto bytes=slot.marks.size()*2*sizeof(uint64_t);
+            dev.invalidate(slot.readback,0,bytes);
+            if(auto* data=dev.map(slot.readback)) for(size_t i=0;i<slot.marks.size();++i) {
+                uint64_t t[2]; std::memcpy(t,data+i*sizeof(t),sizeof(t));
+                if(t[1]>=t[0]) {
+                    ModProfile sample; sample.epoch=slot.marks[i].epoch; sample.gpuSamples=1;
+                    const double ns=double(t[1]-t[0])*dev.timestamp_period_ns();
+                    if(std::isfinite(ns)&&ns>=0&&ns<1e15) {sample.gpuNanos=static_cast<uint64_t>(ns);hub.RecordProfile(slot.marks[i].plugin,sample);}
+                }
+            }
+        }
+        slot.pending=false;slot.marks.clear();
+        if(!profileActive || !dev.caps().features.timestamp_queries) return;
+        if(!slot.queries) {conduit::query_set_desc q; q.count=kProfileLayers*2;q.name="plugin layer timestamps";slot.queries=dev.create_query_set(q);}
+        if(!slot.readback) {conduit::buffer_desc b;b.size=kProfileLayers*2*sizeof(uint64_t);b.usage=conduit::buffer_usage::copy_dst;b.memory=conduit::memory_class::readback;b.name="plugin layer timestamps";slot.readback=dev.create_buffer(b);}
+        if(slot.queries&&slot.readback) profileSlot=&slot;
+    }
+    void ModGpu::ResolveProfile(conduit::command_list& list) {
+        if(!profileSlot||profileSlot->marks.empty()) return;
+        list.resolve_queries(profileSlot->queries,0,static_cast<uint32_t>(profileSlot->marks.size()*2),profileSlot->readback,0);
+        profileSlot->pending=true;profileSlot=nullptr;
+    }
+
     void ModGpu::RunLayer(conduit::command_list& list, const ModLayer& layer, const Screen* screen) {
         if (!layer.stream)
             return;
         PluginResources& res = plugins[layer.plugin];
         const auto& cmds = layer.stream->commands;
         Run run(*this, res, layer, &list, screen);
+        if(profileActive) run.profile.epoch=hub.Profile(layer.plugin).epoch;
+        using Clock=std::chrono::steady_clock;
+        const auto begin=run.profile.epoch?Clock::now():Clock::time_point{};
+        const bool timed=run.profile.epoch && profileSlot && profileSlot->marks.size()<kProfileLayers;
+        if(timed) list.write_timestamp(profileSlot->queries,static_cast<uint32_t>(profileSlot->marks.size()*2));
         for (size_t i = 0; i < cmds.size(); i++) {
             if (cmds[i].op == Cmd::BeginPass)
                 run.BeginPass(cmds[i], cmds, i);
@@ -1071,19 +1113,31 @@ namespace perlin::gpu {
         }
         for (; run.labels; run.labels--)
             list.end_debug_label();
+        if(timed) {
+            list.write_timestamp(profileSlot->queries,static_cast<uint32_t>(profileSlot->marks.size()*2+1));
+            profileSlot->marks.push_back({layer.plugin,run.profile.epoch});
+        }
+        if(run.profile.epoch) {
+            run.profile.recordedLayers=1;
+            run.profile.cpuRecordNanos=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-begin).count();
+            hub.RecordProfile(layer.plugin,run.profile);
+        }
     }
 
     void ModGpu::Record(conduit::command_list& list, ModStage stage, const Screen* screen) {
         if (!started)
             return;
         if (stage == ModStage::Pre) {
+            BeginProfile();
             FlushWrites(list);
         }
-        const auto layers = ModGpuHub::Instance().SnapshotLayers(stage);
+        const auto layers = hub.SnapshotLayers(stage);
         for (const ModLayer& layer : *layers)
             RunLayer(list, layer, screen);
-        if (stage == ModStage::Overlay)
+        if (stage == ModStage::Overlay) {
             FlushReads(list);
+            ResolveProfile(list);
+        }
         RestoreBuffers(list);
     }
 }

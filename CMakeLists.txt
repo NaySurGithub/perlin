@@ -54,6 +54,44 @@ else()
 endif()
 
 set(PERLIN_BUNDLE_VERSION "${PROJECT_VERSION}" CACHE STRING "CFBundleShortVersionString / CFBundleVersion")
+# Only the window-title translation unit depends on the revision.
+set(PERLIN_BUILD_CHANNEL "" CACHE STRING "Window title ref override")
+set(PERLIN_TITLE_COMMIT "" CACHE STRING "Window title commit override")
+set(_perlin_channel "${PERLIN_BUILD_CHANNEL}")
+set(_perlin_commit "${PERLIN_TITLE_COMMIT}")
+if(_perlin_commit STREQUAL "" AND DEFINED PERLIN_BUILD_COMMIT)
+    set(_perlin_commit "${PERLIN_BUILD_COMMIT}")
+endif()
+if(_perlin_channel STREQUAL "")
+    set(_perlin_channel "$ENV{GITHUB_REF_NAME}")
+endif()
+if(_perlin_commit STREQUAL "")
+    set(_perlin_commit "$ENV{GITHUB_SHA}")
+endif()
+find_package(Git QUIET)
+if(GIT_FOUND AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/.git")
+    if(_perlin_commit STREQUAL "")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" rev-parse HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE _perlin_commit OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    endif()
+    if(_perlin_channel STREQUAL "")
+        execute_process(COMMAND "${GIT_EXECUTABLE}" describe --exact-match --tags HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE _perlin_channel OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        if(_perlin_channel STREQUAL "")
+            execute_process(COMMAND "${GIT_EXECUTABLE}" symbolic-ref --short HEAD WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}" OUTPUT_VARIABLE _perlin_channel OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+        endif()
+    endif()
+endif()
+if(_perlin_channel STREQUAL "")
+    set(_perlin_channel "dev")
+endif()
+string(REGEX REPLACE "[^a-zA-Z0-9._+/-]" "_" _perlin_channel "${_perlin_channel}")
+string(SUBSTRING "${_perlin_channel}" 0 64 _perlin_channel)
+if(_perlin_commit MATCHES "^[0-9a-fA-F]+$")
+    string(SUBSTRING "${_perlin_commit}" 0 6 _perlin_commit)
+else()
+    set(_perlin_commit "")
+endif()
+set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/client/platform/sdl/AppPlatform_SDL.cpp" APPEND PROPERTY COMPILE_DEFINITIONS
+    "PERLIN_BUILD_CHANNEL=\"${_perlin_channel}\"" "PERLIN_TITLE_COMMIT=\"${_perlin_commit}\"")
 
 if(WIN32 AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang" AND CMAKE_CXX_COMPILER_FRONTEND_VARIANT STREQUAL "MSVC")
     set(PERLIN_CLANG_CL_BUILD ON)
@@ -1188,7 +1226,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         PASS_REGULAR_EXPRESSION "screens=2 +built=2 +failed=0 +missing=0")
     add_executable(block_classify_dump
         tests/block_classify_dump.cpp
-        src/client/systems/player/BlockCollision.cpp
+        src/client/systems/blocks/BlockCollision.cpp
         src/world/level/block/BlockPalette.cpp
         src/util/Json.cpp
         src/util/Resources.cpp
@@ -1379,6 +1417,10 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(replay_tick_clock_selftest PRIVATE src)
     target_compile_features(replay_tick_clock_selftest PRIVATE cxx_std_23)
     add_test(NAME replay_tick_clock_selftest COMMAND replay_tick_clock_selftest)
+    add_executable(replay_owned_jobs_selftest tests/replay_owned_jobs_selftest.cpp)
+    target_include_directories(replay_owned_jobs_selftest PRIVATE src)
+    target_compile_features(replay_owned_jobs_selftest PRIVATE cxx_std_23)
+    add_test(NAME replay_owned_jobs_selftest COMMAND replay_owned_jobs_selftest)
 
     add_executable(mod_color_selftest tests/mod_color_selftest.cpp
         src/client/ui/draw/Color.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp)
@@ -1467,6 +1509,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     if(PERLIN_TEST_NODE)
         add_test(NAME web_nethernet_handshake_selftest COMMAND "${PERLIN_TEST_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_nethernet_handshake_selftest.mjs")
         add_test(NAME web_gpu_startup_selftest COMMAND "${PERLIN_TEST_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_gpu_startup_selftest.mjs")
+        add_test(NAME web_viewport_recovery_selftest COMMAND "${PERLIN_TEST_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_viewport_recovery_selftest.mjs")
         add_test(NAME web_display_density_selftest COMMAND "${PERLIN_TEST_NODE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_display_density_selftest.mjs")
     endif()
     add_test(NAME web_signaling_relay_selftest COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/web_signaling_relay_selftest.py")
@@ -1492,6 +1535,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(launch_overrides_selftest PRIVATE cxx_std_23)
     add_test(NAME launch_overrides_selftest COMMAND launch_overrides_selftest)
 
+    add_test(NAME mod_catalog_resolve_selftest COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/mod_catalog_resolve_selftest.py)
     add_test(NAME layering COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_layers.py ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME singleton_ratchet COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_singletons.py ${CMAKE_CURRENT_SOURCE_DIR})
     add_test(NAME libcxx_portability COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_portability.py ${CMAKE_CURRENT_SOURCE_DIR})
@@ -1592,6 +1636,12 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(pack_texture_util_selftest PRIVATE src)
     target_compile_features(pack_texture_util_selftest PRIVATE cxx_std_23)
     add_test(NAME pack_texture_util_selftest COMMAND pack_texture_util_selftest)
+    add_executable(general_performance_selftest tests/general_performance_selftest.cpp
+        src/client/systems/renderer/gpu/PostEffects.cpp)
+    target_include_directories(general_performance_selftest PRIVATE src)
+    target_compile_features(general_performance_selftest PRIVATE cxx_std_23)
+    add_test(NAME general_performance_selftest COMMAND general_performance_selftest)
+
     add_executable(post_effects_selftest
         tests/post_effects_selftest.cpp
         src/client/systems/renderer/gpu/PostEffects.cpp)
@@ -2041,7 +2091,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
             src/util/Json.cpp src/util/Paths.cpp
             src/world/level/block/BlockPalette.cpp src/util/Resources.cpp
             src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/resources/ServerBlocks.cpp src/util/JsonValue.cpp
-            src/client/systems/player/BlockCollision.cpp src/world/movement/VoxelShapes.cpp src/world/movement/PlayerPhysics.cpp
+            src/client/systems/blocks/BlockCollision.cpp src/world/movement/VoxelShapes.cpp src/world/movement/PlayerPhysics.cpp
             src/client/systems/resources/BlockBoxDefinition.cpp src/client/systems/resources/BlockOffsetDefinition.cpp
             src/world/level/Level.cpp src/world/level/chunk/ChunkCodec.cpp
             src/world/level/lighting/LightRegistry.cpp src/world/level/lighting/ChunkLighting.cpp
@@ -2157,6 +2207,11 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(glsl_image_decl_selftest PRIVATE src)
     target_compile_features(glsl_image_decl_selftest PRIVATE cxx_std_23)
     add_test(NAME glsl_image_decl_selftest COMMAND glsl_image_decl_selftest)
+
+    add_executable(plugin_lighting_selftest tests/plugin_lighting_selftest.cpp)
+    target_include_directories(plugin_lighting_selftest PRIVATE src)
+    target_compile_features(plugin_lighting_selftest PRIVATE cxx_std_23)
+    add_test(NAME plugin_lighting_selftest COMMAND plugin_lighting_selftest)
 
     add_executable(light_selftest
         tests/light_selftest.cpp

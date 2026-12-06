@@ -35,17 +35,6 @@ EM_JS(char*, perlin_js_signaling_relay, (), {
 #endif
 
 namespace perlin {
-    namespace {
-        std::string FormatClock(int64_t day, int tickOfDay) {
-            const int hours = (tickOfDay / 1000 + 6) % 24;
-            const int minutes = (tickOfDay % 1000) * 60 / 1000;
-            char buffer[32];
-            std::snprintf(buffer, sizeof(buffer), "Day %lld %02d:%02d", static_cast<long long>(day + 1),
-                          hours, minutes);
-            return buffer;
-        }
-    }
-
     LocalBreakState Perlin::LocalBreak() const {
         return {interaction.localCrack.active, interaction.localCrack.x, interaction.localCrack.y, interaction.localCrack.z, interaction.localCrack.progress};
     }
@@ -222,13 +211,13 @@ namespace perlin {
                 if (std::string versions; resources::Read(resources::path::kBlockVersions, versions))
                     palette.LoadVersionDeltas(versions);
             }
-        });
-        workers->Submit([this] {
-            themefonts::Ensure(paths::DataDir(), [this] { themeFontsDownloaded = true; });
-        });
+        }, true);
         workers->Submit([this] {
             if (MojangFonts::Ensure(paths::DataDir()))
                 fontsDownloaded = true;
+        });
+        workers->Submit([this] {
+            themefonts::Ensure(paths::DataDir(), [this] { themeFontsDownloaded = true; });
         });
     }
 
@@ -451,28 +440,6 @@ namespace perlin {
         char stamp[32];
         std::strftime(stamp, sizeof(stamp), "%Y-%m-%d_%H.%M.%S", std::localtime(&now));
         renderer->RequestScreenshot(dir + "/" + stamp + ".bmp");
-    }
-
-    void Perlin::UpdateTitle(int fps) {
-        std::string title = "Perlin";
-        if (renderer && renderReady) {
-            const std::string backend = renderer->RendererName();
-            if (!backend.empty())
-                title += " (" + backend + ")";
-        }
-        title += " | " + i18n::Tr("perlin.title.fps", {std::to_string(fps)});
-        int64_t day = 0;
-        int tick = 0;
-        if (sessionReady && session && session->GetWorldTime(day, tick))
-            title += " | " + FormatClock(day, tick);
-        if (levelRenderer)
-            title += " | " + i18n::Tr("perlin.title.chunks", {std::to_string(levelRenderer->MeshedChunks())});
-        {
-            std::lock_guard lock(statusMutex);
-            if (!statusHint.empty())
-                title += " | " + statusHint;
-        }
-        platform->SetTitle(title);
     }
 
     void Perlin::JoinWorld(const screen::WorldLaunch& world) {

@@ -16,11 +16,18 @@ def run(seed, pack, work):
     args = [exe, root, os.path.join(root, 'perlin')] + (['pack'] if pack else [])
     out = subprocess.run(args, env=env, check=True, capture_output=True, text=True).stdout
     kept = [line for line in out.splitlines() if not line.startswith('[')]
+    evidence = os.path.join(os.getcwd(), "block_library_golden_evidence", str(seed) + ("+pack" if pack else ""))
+    os.makedirs(evidence, exist_ok=True)
+    with open(os.path.join(evidence, "dump.txt"), "w", encoding="utf-8") as f:
+        f.write("\n".join(kept))
     digest = hashlib.sha256('\n'.join(kept).encode())
     with open(os.path.join(data, 'blocks.log'), 'rb') as f:
-        digest.update(f.read())
+        content = f.read()
+        digest.update(content)
+        with open(os.path.join(evidence, "blocks.log"), "wb") as output: output.write(content)
     for name in ('blocks.json', 'shapes.json'):
         path = os.path.join(root, 'perlin', name)
+        if os.path.exists(path): shutil.copyfile(path, os.path.join(evidence, name))
         digest.update(open(path, 'rb').read() if os.path.exists(path) else b'-')
     return digest.hexdigest()
 

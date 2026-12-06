@@ -152,7 +152,6 @@ namespace perlin {
         void OpenUrl(const std::string& url);
         bool PickFile(const char* kind);
         void TakeScreenshot();
-        void UpdateTitle(int fps);
         void VibrateBlockBroken();
         LocalBreakState LocalBreak() const;
 
@@ -418,7 +417,7 @@ namespace perlin {
             [this](const std::string& id, const std::string& skin, const std::string& cape) {
                 Accounts().SetSkin(id, skin, cape);
             },
-            [this] { return inSingleplayer; }};
+            [this] { return inSingleplayer; }, [this] { replayStudio.SaveMoment(); }};
         screen::PauseScreen& pause = screens.Emplace<screen::PauseScreen>(screen::Id::Pause, screen::Traits{true}, screenHost, pauseHost);
         std::unique_ptr<BedrockSession> session;
         std::vector<std::unique_ptr<BedrockSession>> retiredSessions;
@@ -473,7 +472,7 @@ namespace perlin {
             [this](const std::string& address) { serverBrowser.JoinServer(address); },
             [this] { return LocalBreak(); },
             [this]() -> replay::Studio& { return replayStudio; },
-            [this] { return args.headless; }}};
+            [this] { return args.headless; }, &packManager.Lights()}};
         struct FrameLocals {
             bool anyShotDone = false;
             int anyShotFrames = 0;

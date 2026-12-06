@@ -1,3 +1,6 @@
+#ifdef NDEBUG
+#undef NDEBUG
+#endif
 #include "client/ui/ReplayControls.hpp"
 #include "client/systems/replay/EditorHistory.hpp"
 #include <cassert>

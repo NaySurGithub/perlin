@@ -156,6 +156,25 @@ int main(int argc, char** argv) {
         return true;
     });
 
+    // A real plugin override must alter propagation, not only a rendered gamma value.
+    {
+        Level level;
+        level.EnsureChunk(0, 0);
+        level.SetBlock(8, 64, 8, kStone);
+        level.MarkComplete(0, 0);
+        auto sample = [&] {
+            ChunkLighting::Result lit;
+            std::lock_guard lock(level.mutex);
+            LightStore::For(level, registry).Extract(level, {0,0}, 64,64,lit);
+            return ChunkLighting::Result::Block(lit.At(9,64,8));
+        };
+        if (sample() != 0) ++failures;
+        const auto epoch = registry.PluginEpoch();
+        if (!registry.ReplacePluginRules("lighting_test", {{"stone",15,0}})) ++failures;
+        if (registry.PluginEpoch() == epoch || registry.Resolve(kStone).emission != 15 || sample() != 14) ++failures;
+        registry.DropPluginLighting("lighting_test");
+        if (registry.Resolve(kStone).emission != 0 || sample() != 0) ++failures;
+    }
     std::mt19937 rng(seed);
     const int radius = 3;
     for (int round = 0; round < rounds; round++) {

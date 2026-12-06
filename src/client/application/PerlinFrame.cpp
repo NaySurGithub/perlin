@@ -7,6 +7,8 @@
 #include "util/FileIo.hpp"
 #include "util/JsonValue.hpp"
 #include "util/GamePerformance.hpp"
+#include "util/PerformancePolicy.hpp"
+#include "client/systems/diagnostics/Benchmark.hpp"
 #include <filesystem>
 #include <algorithm>
 #include <cmath>
@@ -28,11 +30,11 @@ namespace perlin {
     Perlin::~Perlin() = default;
 
     int Perlin::FrameGenMultiplier() {
-        if (options.frameGen == "off" || !renderer || !renderer->CanGenerateFrames())
+        if (options.batterySaver || options.lowLatency || options.frameGen == "off" || !renderer || !renderer->CanGenerateFrames())
             return 1;
         const int requested = options.frameGen == "4x" ? 4 : options.frameGen == "3x" ? 3 : 2;
         return fgPacer.RecommendTotal(requested, FrameGenShownCap(),
-                                      std::max(0, modHost.ModFrameLimit(options.maxFps)));
+                                      std::max(0, modHost.ModFrameLimit(options.EffectiveFpsCap())));
     }
 
     bool Perlin::FrameGenScreenSafe() {
@@ -197,7 +199,10 @@ namespace perlin {
 #ifdef __EMSCRIPTEN__
         // A fence cannot be synchronously waited on from the JS event loop.
         // Yield instead of overwriting an in-flight uniform/upload ring slot.
-        if (!renderer->FrameSlotReady()) {
+        const auto webNow = Clock::now();
+        const bool webSaver = options.batterySaver && !replayStudio.Exporting();
+        const bool webCapped = webSaver && webNow + std::chrono::milliseconds(1) < loop->webFrameDeadline;
+        if (!renderer->FrameSlotReady() || webCapped) {
             if (sessionReady && session && !session->Transferring()) {
                 session->Update();
                 session->PumpRequests(256);
@@ -205,6 +210,10 @@ namespace perlin {
             platform->PumpFrame();
             return;
         }
+        if (webSaver) {
+            const auto period = std::chrono::microseconds(1000000LL / std::max(1, options.EffectiveFpsCap()));
+            loop->webFrameDeadline = performance::NextFrameDeadline<Clock>(loop->webFrameDeadline, webNow, webNow, period);
+        } else loop->webFrameDeadline = {};
 #endif
         replayStudio.PumpAutomation();
         FrameContext f;
@@ -1006,15 +1015,12 @@ namespace perlin {
         if (!replayStudio.Exporting()) {
             const auto realEnd = Clock::now();
             const double work = std::chrono::duration<double, std::milli>(realEnd - frameStart).count();
-            const int cap = modHost.ModFrameLimit(options.maxFps);
+            const int cap = modHost.ModFrameLimit(options.EffectiveFpsCap());
             auto idleUntil = realEnd;
             if (cap > 0) {
                 const auto period = std::chrono::microseconds(1000000LL / cap);
                 // Use no more idle time than the existing real-frame limiter.
-                const auto nextDeadline = loop->paceDeadline + period;
-                idleUntil = nextDeadline < realEnd - period || nextDeadline > realEnd + period * 2 ||
-                            nextDeadline < frameStart ? std::max(realEnd, frameStart + period)
-                                                     : nextDeadline;
+                idleUntil = performance::NextFrameDeadline<Clock>(loop->paceDeadline, frameStart, realEnd, period);
             }
             const bool canGenerate = f.params.frameGen > 1 && renderer->CanPresentGenerated() && FrameGenScreenSafe();
             fgCaptured = canGenerate;
@@ -1049,6 +1055,11 @@ namespace perlin {
             for (const std::string& pack : options.texturePacks)
                 key = key * 31 + std::hash<std::string>{}(pack);
             key = key * 31 + static_cast<size_t>(options.renderDistance);
+            key = key * 31 + std::hash<std::string>{}(options.upscaler);
+            key = key * 31 + std::hash<std::string>{}(options.dynamicLights);
+            key = key * 31 + static_cast<size_t>(options.EffectiveFpsCap());
+            key = key * 31 + static_cast<size_t>(options.vsync);
+            key = key * 31 + std::hash<std::string>{}(options.renderer);
             key = key * 31 + (renderer ? static_cast<size_t>(renderer->MeshFormatEpoch()) : 0);
             key = key * 31 + (renderer && renderer->JavaShaderPackActive() ? 1 : 0);
             if (key != loop->frameStatsKey) {
@@ -1056,6 +1067,7 @@ namespace perlin {
                 loop->frameMsCount = 0;
                 loop->frameMsHead = 0;
                 loop->frameStatsSettle = now + std::chrono::seconds(3);
+                loop->nextPerformanceReport = now + std::chrono::seconds(12);
             }
             const bool busy = !sessionReady.load() || (levelRenderer && levelRenderer->AssetsBusy()) ||
                               loop->frameStatsAway;
@@ -1065,7 +1077,7 @@ namespace perlin {
             loop->lastFrameEnd = now;
             const int produced = std::max(1, frames - loop->frameStatsCounted);
             loop->frameStatsCounted = frames;
-            if (!busy && now >= loop->frameStatsSettle && ms > 0.0f && ms < 2000.0f) {
+            if (!busy && !replayStudio.Exporting() && now >= loop->frameStatsSettle && ms > 0.0f && ms < 10000.0f) {
                 const float each = ms / static_cast<float>(produced);
                 for (int k = 0; k < produced; k++) {
                     loop->frameMs[loop->frameMsHead] = each;
@@ -1109,15 +1121,32 @@ namespace perlin {
                 }
             }
             debugOverlay.state.lowFps = low;
+            if (options.automaticPerformanceReport && sessionReady.load() && !loop->frameStatsAway &&
+                !replayStudio.Exporting() && levelRenderer && !levelRenderer->AssetsBusy() && loop->frameMsCount >= 120 &&
+                now >= loop->frameStatsSettle && now >= loop->nextPerformanceReport) {
+                std::vector<double> samples;
+                samples.reserve(loop->frameMsCount);
+                double span = 0;
+                for (size_t i = 0; i < loop->frameMsCount && span < 20000.0; ++i) {
+                    const float ms = loop->frameMs[(loop->frameMsHead + loop->frameMs.size() - 1 - i) % loop->frameMs.size()];
+                    samples.push_back(ms); span += ms;
+                }
+                if (span >= 2000.0) {
+                    const auto stats = bench::Compute(std::move(samples));
+                    Log("performance-report", "renderer={} frames={} avg_fps={} low1_fps={} p95_ms={} p99_ms={} worst_ms={} hitches={} effective_rd={}",
+                        renderer->RendererName(), stats.frames, stats.averageFps, stats.low1Fps, stats.p95Ms,
+                        stats.p99Ms, stats.worstMs, stats.hitches, levelRenderer->EffectiveDistance());
+                }
+                loop->nextPerformanceReport = now + std::chrono::seconds(30);
+            }
             if (options.frameGen != "off" && now >= nextFrameGenLog) {
                 Log("framegen", "requested={} planned={} supported={} captured={} real_fps={} generated_fps={} total_fps={} real_ms={} generated_ms={} vsync={} real_cap={} busy_skips={} refused_presents={}",
                     options.frameGen, fgActive, renderer->CanGenerateFrames(), fgCaptured,
                     debugOverlay.state.renderedFps, static_cast<int>(generated / seconds + 0.5),
                     debugOverlay.state.fps, fgPacer.WorkMs(), fgPacer.PredictedGeneratedMs(), options.vsync,
-                    modHost.ModFrameLimit(options.maxFps), fgPacer.BusySkips(), fgPacer.RefusedPresents());
+                    modHost.ModFrameLimit(options.EffectiveFpsCap()), fgPacer.BusySkips(), fgPacer.RefusedPresents());
                 nextFrameGenLog = now + std::chrono::seconds(5);
             }
-            UpdateTitle(debugOverlay.state.fps);
             titleAt = now;
             frames = 0;
             loop->frameStatsCounted = 0;
@@ -1231,7 +1260,7 @@ namespace perlin {
                         std::min(target, Clock::now() + std::chrono::milliseconds(5)));
             }
         }
-        const int baseCap = options.maxFps;
+        const int baseCap = options.EffectiveFpsCap();
         // Unlimited is uncapped on mobile too. Previously, mobile silently
         // replaced Unlimited with the display rate (or 60 when undetected).
         // VSync presentation and explicit user caps remain separate.
@@ -1240,10 +1269,9 @@ namespace perlin {
             const auto period = std::chrono::microseconds(1000000LL / fpsCap);
             auto& deadline = loop->paceDeadline;
             const auto now = Clock::now();
-            deadline += period;
-            if (deadline < now - period || deadline > now + period * 2 || deadline < frameStart)
-                deadline = std::max(now, frameStart + period);
-            FrameGenPacer::SleepUntil(deadline);
+            deadline = performance::NextFrameDeadline<Clock>(deadline, frameStart, now, period);
+            if (options.batterySaver) std::this_thread::sleep_until(deadline);
+            else FrameGenPacer::SleepUntil(deadline);
         } else {
             loop->paceDeadline = Clock::now();
         }

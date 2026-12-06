@@ -438,6 +438,13 @@ int main() {
     if (reads.size() == 1 && reads[0].data.size() == 20)
         { CHECK(std::memcmp(reads[0].data.data(), verts, 20) == 0); for (int i = 0; i < 20; i++) std::fprintf(stderr, "%02x ", reads[0].data[i]); std::fprintf(stderr, "\n"); }
 
+    // The retained offscreen layer now has 35 draws, not the original two.
+    // Measure the clean frame on this backend (indirect draw accounting differs).
+    const uint64_t cleanBefore = gpu.Dev().stats().draws;
+    RunFrame(gpu, mod);
+    const uint64_t cleanDraws = gpu.Dev().stats().draws - cleanBefore;
+    CHECK(cleanDraws >= 38);
+    Drain("clean reference", plugin, true);
     {
         S::Writer w;
         w.add(S::Cmd::Draw, S::Draw{3, 1, 0, 0});
@@ -454,7 +461,7 @@ int main() {
         bp.colors[0].texture = 0;
         w.add(S::Cmd::BeginPass, bp);
         w.add(S::Cmd::SetPipeline, S::SetPipeline{targetPipe});
-        w.add(S::Cmd::SetVertexBuffer, S::SetVertexBuffer{0, vb, 0, 0});
+        w.add(S::Cmd::SetVertexBuffer, S::SetVertexBuffer{0, 0, 0, 0});
         w.add(S::Cmd::Draw, S::Draw{3, 1, 0, 0});
         w.add(S::Cmd::EndPass);
         w.add(S::Cmd::SetPipeline, S::SetPipeline{screenPipe});
@@ -468,7 +475,7 @@ int main() {
     }
     const uint64_t drawsBefore = gpu.Dev().stats().draws;
     RunFrame(gpu, mod);
-    CHECK(gpu.Dev().stats().draws == drawsBefore + 6);
+    CHECK(gpu.Dev().stats().draws == drawsBefore + cleanDraws);
     const std::vector<std::string> broken = hub.TakeErrors(plugin);
     CHECK(broken.size() >= 5);
     for (const std::string& e : broken)

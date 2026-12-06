@@ -795,7 +795,7 @@ namespace perlin::screen {
                      options.heldLight = static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 15.0f));
                  });
         m.Choice("Dynamic Lights", options.dynamicLights,
-                 {{"off", "Off"}, {"fast", "Fast"}, {"fancy", "Fancy"}});
+                 {{"off", "Off"}, {"fast", "Fast (4 lights)"}, {"fancy", "Fancy (8 lights)"}});
         }
 
         void AddVideoCamera(OptionsModel& m, Options& options) {
@@ -873,13 +873,19 @@ namespace perlin::screen {
         }
         if (options.upscaler == "off")
             m.Toggle(i18n::TrOr("options.rgss", "Supersampling"), options.rgss);
-        m.Choice("Upscaler", options.upscaler,
+        m.Toggle("Low Latency (restart required)", options.lowLatency);
+        m.Toggle("Battery Saver (60 FPS maximum)", options.batterySaver);
+        m.Toggle("Adaptive Render Distance", options.adaptivePerformance);
+        m.Toggle("Automatic Performance Report", options.automaticPerformanceReport);
+        m.Toggle("Perlin Moments (opt-in replay buffer)", options.momentsEnabled);
+        m.Choice("Anti-aliasing / Upscaler", options.upscaler,
                  {{"off", "Off"},
                   {"bilinear", "Bilinear"},
                   {"bicubic", "Bicubic"},
                   {"fsr1", "FSR 1.0"},
-                  {"temporal", "Temporal"}});
-        if (options.upscaler != "off") {
+                  {"temporal", "Temporal Upscaling"},
+                  {"taa", "TAA (native resolution)"}});
+        if (options.upscaler != "off" && options.upscaler != "taa") {
             m.Slider("Upscale Quality", std::to_string(options.upscaleCustom) + "%",
                      static_cast<float>(options.upscaleCustom - 25) / 75.0f, [&options](float f) {
                          options.upscaleCustom =

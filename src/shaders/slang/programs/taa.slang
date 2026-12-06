@@ -66,13 +66,14 @@ void stageMain()
     vec2 uv = v_texcoord0;
     vec2 low = u_taaSize.xy;
     vec2 centre = (uv + u_taaJit.xy) * low - vec2_splat(0.5);
-    vec2 base = floor(centre);
+    vec2 base = floor(centre + vec2_splat(0.5));
 
     vec3 sum = vec3_splat(0.0);
     float wsum = 0.0;
     vec3 m1 = vec3_splat(0.0);
     vec3 m2 = vec3_splat(0.0);
-    float nearest = 0.0;
+    float nearest = fetchDepth(base);
+    vec2 depthTexel = base;
     for (int y = -1; y <= 1; y++)
     {
         for (int x = -1; x <= 1; x++)
@@ -85,12 +86,13 @@ void stageMain()
             wsum += w;
             m1 += c;
             m2 += c * c;
-            nearest = max(nearest, fetchDepth(texel));
+            float depth = fetchDepth(texel);
+            if (depth > nearest) { nearest = depth; depthTexel = texel; }
         }
     }
     vec3 resolved = sum / max(wsum, 1.0e-4);
 
-    if (nearest > 0.9995) {
+    if (u_taa.y < 0.5 || nearest <= 0.0000001) {
         gl_FragColor = vec4(resolved, 1.0);
         return;
     }
@@ -98,12 +100,16 @@ void stageMain()
     vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3_splat(0.0)));
 
     float ySign = u_taa.z;
-    vec3 ndc = vec3(uv.x * 2.0 - 1.0, (uv.y * 2.0 - 1.0) * ySign, u_taa.w > 0.5 ? nearest * 2.0 - 1.0 : nearest);
+    // Reconstruct from the actual foreground depth sample, undoing projection jitter.
+    vec2 depthUv = (clamp(depthTexel, vec2_splat(0.0), low - vec2_splat(1.0)) + vec2_splat(0.5)) / low - u_taaJit.xy;
+    vec3 ndc = vec3(depthUv.x * 2.0 - 1.0, (depthUv.y * 2.0 - 1.0) * ySign, u_taa.w > 0.5 ? nearest * 2.0 - 1.0 : nearest);
     vec4 world = mul(u_taaInvVp, vec4(ndc, 1.0));
+    if (abs(world.w) < 0.0000001) { gl_FragColor = vec4(resolved, 1.0); return; }
     world /= world.w;
     vec4 prev = mul(u_taaPrevVp, world);
+    if (prev.w <= 0.0000001) { gl_FragColor = vec4(resolved, 1.0); return; }
     vec2 pn = prev.xy / prev.w;
-    vec2 puv = vec2(pn.x * 0.5 + 0.5, 0.5 + ySign * pn.y * 0.5);
+    vec2 puv = uv + vec2(pn.x * 0.5 + 0.5, 0.5 + ySign * pn.y * 0.5) - depthUv;
 
     bool ok = u_taa.y > 0.5 && prev.w > 0.0 && puv.x > 0.0 && puv.x < 1.0 && puv.y > 0.0 && puv.y < 1.0;
     if (!ok)
@@ -116,7 +122,9 @@ void stageMain()
     vec3 hi = mean + 1.3 * sigma + vec3_splat(0.004);
     vec3 clamped = clamp(hist, lo, hi);
     float rejected = clamp(length(hist - clamped) * 6.0, 0.0, 0.7);
-    float alpha = clamp(u_taa.x + rejected, 0.0, 1.0);
+    // Stronger rejection on rapidly changing pixels limits moving-entity trails.
+    float motion = length((puv - uv) * u_taaSize.zw);
+    float alpha = clamp(u_taa.x + rejected + min(motion * 0.015, 0.35), 0.0, 1.0);
     gl_FragColor = vec4(mix(clamped, resolved, alpha), 1.0);
 }
 }

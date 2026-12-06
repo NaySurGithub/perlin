@@ -5,6 +5,7 @@
 #include "util/ThreadPool.hpp"
 #include "util/Platform.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
+#include "util/PerformancePolicy.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
 #include "client/systems/resources/BedrockSamples.hpp"
 #include "util/Resources.hpp"
@@ -41,7 +42,7 @@ namespace perlin {
     }
 
     LevelRenderer::LevelRenderer(RenderContext& context, const Options& options)
-        : context(context), options(options) {
+        : context(context), options(options), lightRegistry(LightRegistry::Instance()) {
         blocks->SetFancy(options.fancyGraphics);
         BlockLibrary::SetLiveTilePx(blocks->OwnTilePx());
         const auto policy = DefaultRenderWorkers();
@@ -79,7 +80,7 @@ namespace perlin {
     }
 
     void LevelRenderer::ConfigureLighting(const std::string& packDir) {
-        LightRegistry& registry = LightRegistry::Instance();
+        LightRegistry& registry = lightRegistry;
         const std::string path = packDir + "/light.json";
         std::string rules = ReadText(path);
         if (rules.empty()) {
@@ -165,7 +166,7 @@ namespace perlin {
     }
 
     void LevelRenderer::InvalidateMeshes(bool keepVisible) {
-        LightRegistry::Instance().Invalidate();
+        lightRegistry.Invalidate();
         MesherInvalidateCaches();
         meshKey.clear();
         inFlight.clear();
@@ -389,7 +390,10 @@ namespace perlin {
         const auto uploadStart = std::chrono::steady_clock::now();
         size_t uploaded = 0;
         uint64_t bytes = 0;
+        size_t examined = 0;
+        const uint64_t byteBudget = options.batterySaver ? std::min<uint64_t>(uploadBytes, 4ull << 20) : uploadBytes;
         while (!pendingUploads.empty()) {
+            if (examined++ && (examined % 16 == 0) && RemainingMs() <= 0) break;
             MeshResult& r = pendingUploads.front();
             // Never remove a replacement job's in-flight marker when an old
             // world/asset generation completes late.
@@ -410,7 +414,7 @@ namespace perlin {
             uint64_t meshBytes = r.mesh->Vertices().size() * sizeof(Vertex) + r.mesh->packVertices.size();
             for (int layer = 0; layer < kRenderLayerCount; ++layer)
                 meshBytes += r.mesh->Indices(static_cast<RenderLayer>(layer)).size() * sizeof(uint32_t);
-            if (!CanUploadMesh(bytes, meshBytes, uploadBytes, uploaded) ||
+            if (!CanUploadMesh(bytes, meshBytes, byteBudget, uploaded) ||
                 (uploaded && (RemainingMs() <= 0 || std::chrono::duration<double, std::milli>(
                     std::chrono::steady_clock::now() - uploadStart).count() >= uploadBudgetMs)))
                 break;
@@ -947,6 +951,10 @@ namespace perlin {
             remapSeen = remap;
             InvalidateMeshes(true);
         }
+        if (const uint64_t lighting = lightRegistry.PluginEpoch(); lighting != pluginLightingSeen) {
+            pluginLightingSeen = lighting;
+            InvalidateMeshes(true);
+        }
         if (options.cullInnerLeaves != cullLeavesApplied) {
             cullLeavesApplied = options.cullInnerLeaves;
             MesherSetCullInnerLeaves(cullLeavesApplied);
@@ -961,15 +969,15 @@ namespace perlin {
             }
             lastUpdate = now;
             static const bool adaptive = PERLIN_ENV("PERLIN_ADAPTIVE_DISTANCE") != nullptr;
-            if (adaptive && options.renderDistance > 8) {
+            if ((adaptive || options.adaptivePerformance) && options.renderDistance > 8) {
                 const double since = lastScaleStep.time_since_epoch().count() == 0
                                          ? 1e9
                                          : std::chrono::duration<double, std::milli>(now - lastScaleStep).count();
-                if (frameEma > 22.0 && since > 700.0) {
-                    distanceScale = std::max(0.4, distanceScale - 0.05);
-                    lastScaleStep = now;
-                } else if (frameEma < 17.5 && distanceScale < 1.0 && since > 5000.0) {
-                    distanceScale = std::min(1.0, distanceScale + 0.03);
+                const int maximum = EffectiveViewDistance(options.renderDistance, serverRadius);
+                const int current = EffectiveDistance();
+                const int next = performance::AdaptiveDistance(current, maximum, frameEma, options.EffectiveFpsCap(), since);
+                if (next != current && maximum > 8) {
+                    distanceScale = static_cast<double>(next) / maximum;
                     lastScaleStep = now;
                 }
             } else {
@@ -979,7 +987,7 @@ namespace perlin {
                 const char* v = PERLIN_ENV("PERLIN_WORLD_BUDGET");
                 return v ? std::clamp(std::atof(v), 0.02, 0.5) : 0.12;
             }();
-            const double budget = MeshMaintenanceMs(frameEma, options.maxFps, scale);
+            const double budget = MeshMaintenanceMs(frameEma, options.EffectiveFpsCap(), options.batterySaver ? scale * 0.75 : scale);
             maintenanceDeadline = now + std::chrono::microseconds(static_cast<int64_t>(budget * 1000.0));
             uploadBudgetMs = std::max(0.20, budget * 0.65);
         }

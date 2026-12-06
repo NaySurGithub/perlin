@@ -981,7 +981,7 @@ namespace perlin::gpu {
                 surfaceResize.Complete(desired, true);
                 return true;
             }
-            device->wait_idle();
+            if (settings.api != api::webgpu) device->wait_idle();
             texture_desc td;
             td.format = targetFormat;
             td.width = w;
@@ -1030,7 +1030,7 @@ namespace perlin::gpu {
     bool Gpu::RecreateSurface(uint32_t w, uint32_t h) {
         if (offscreen || w == 0 || h == 0)
             return false;
-        device->wait_idle();
+        if (settings.api != api::webgpu) device->wait_idle();
         // Keep the native HWND alive while retiring the old swapchain. In particular, do not
         // destroy a Win32 child surface while the Vulkan presentation engine is using it.
         swapchain.reset();

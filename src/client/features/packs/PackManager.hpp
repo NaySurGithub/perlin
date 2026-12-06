@@ -85,6 +85,8 @@ namespace perlin::packs {
 
         struct HotStamps {
             std::string tex, shader;
+            std::vector<std::string> textureNames;
+            std::string shaderName;
         };
 
         Options& options;

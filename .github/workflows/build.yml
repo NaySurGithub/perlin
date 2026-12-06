@@ -1045,6 +1045,10 @@ jobs:
           make install_dev
       - name: Check shader uniform ABI
         run: python3 tests/java_to_slang_selftest.py
+      - name: Validate general feature tools and static mod catalog
+        run: |
+          python3 tests/general_features_selftest.py
+          python3 tools/validate_mod_catalog.py catalog/mods-v1.json
       - name: Configure
         run: |
           python3 tools/ci/retry_configure.py -- emcmake cmake -S . -B build-web -G Ninja -DCMAKE_BUILD_TYPE=Release -DPERLIN_REQUIRE_FFMPEG=ON \

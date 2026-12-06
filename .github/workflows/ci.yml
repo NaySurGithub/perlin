@@ -118,6 +118,7 @@ jobs:
           path: |
             build/Testing/Temporary/LastTest.log
             build/block_library_golden.candidate.json
+            build/block_library_golden_evidence/
           if-no-files-found: ignore
 
       - name: Runtime smoke

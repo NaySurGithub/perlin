@@ -1,4 +1,4 @@
-#include "client/systems/entity/ClassicVisuals.hpp"
+#include "client/systems/model/ClassicVisuals.hpp"
 #include <cassert>
 #include <cmath>
 #include <cstdio>

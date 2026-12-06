@@ -404,8 +404,9 @@
       Module.perlinWebGpuInfo = {vendor: info.vendor || '', name: info.description || info.device || info.architecture || 'Browser GPU', format: format};
       device.lost.then(function (lost) {
         if (Module.preinitializedWebGPUDevice !== device) return;
+        if (lost.reason === 'destroyed') return;
         Module.perlinWebGpuLost = true;
-        console.warn('[webgpu] device lost: ' + lost.message);
+        console.warn('[webgpu] device lost: ' + lost.reason + ': ' + lost.message);
         if (Module.perlinWebGpuUsed) webGpuFailure('WebGPU device lost: ' + lost.message);
       });
       device.addEventListener('uncapturederror', function (event) {
@@ -486,6 +487,63 @@
     arm();
   }
 
+  // ResizeObserver also fires when an embedded viewport changes without a Window
+  // resize. Never set the backing-buffer dimensions here; SDL and the swapchain own those.
+  function watchCanvasViewport() {
+    var canvas = el('canvas');
+    var pending = false, last = '';
+    function measure() {
+      var rect = canvas.getBoundingClientRect();
+      return [Math.round(rect.width), Math.round(rect.height), window.devicePixelRatio || 1].join(':');
+    }
+    function refresh() {
+      if (pending) return;
+      pending = true;
+      window.requestAnimationFrame(function () {
+        pending = false;
+        var key = measure();
+        if (key === last) return;
+        last = key;
+        window.dispatchEvent(new Event('resize'));
+      });
+    }
+    last = measure();
+    window.addEventListener('resize', refresh);
+    if (window.ResizeObserver) new ResizeObserver(refresh).observe(canvas);
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', refresh);
+    document.addEventListener('visibilitychange', refresh);
+  }
+
+  // Downloads may be blocked when initiated by a synthetic click (notably Brave).
+  // Keep an explicit user-activated link until dismissed; never revoke it on a timer before the click.
+  function offerDownload(name, bytes) {
+    var container = el('perlin-downloads');
+    if (!container) return;
+    var url = URL.createObjectURL(new Blob([bytes]));
+    var row = document.createElement('div'); row.className = 'perlin-download';
+    var link = document.createElement('a'); link.href = url; link.download = name; link.textContent = 'Save ' + name;
+    var close = document.createElement('button'); close.type = 'button'; close.textContent = 'Dismiss';
+    function remove() { URL.revokeObjectURL(url); row.remove(); }
+    close.addEventListener('click', remove);
+    row.appendChild(link); row.appendChild(close); row.perlinDismiss = remove;
+    while (container.children.length >= 4) container.firstElementChild.perlinDismiss();
+    container.appendChild(row);
+    link.addEventListener('click', function () { setTimeout(remove, 1000); });
+    if (document.pointerLockElement && document.exitPointerLock) document.exitPointerLock();
+  }
+
+  // Only continuous visible stalls are a reason to fall back. Browser callbacks
+  // are throttled in hidden tabs, and transient canvas reconfiguration is normal.
+  var lastGpuProbe = 0, gpuBlockedMs = 0;
+  function reportGpuFrameReady(ready) {
+    var now = performance.now();
+    var elapsed = lastGpuProbe ? now - lastGpuProbe : 0;
+    lastGpuProbe = now;
+    if (ready || document.hidden || elapsed > 1000 || elapsed < 0) { gpuBlockedMs = 0; return; }
+    gpuBlockedMs += elapsed;
+    if (gpuBlockedMs > 20000) webGpuFailure('WebGPU queue did not complete frames for 20 seconds');
+  }
+
   async function start() {
     if (starting || !runtimeReady) return;
     starting = true;
@@ -518,6 +576,7 @@
       Module.perlinAuthRelay = relays[0];
       Module.perlinSignalingRelay = relays[1];
       watchDisplayDensity();
+      watchCanvasViewport();
       Module.callMain(['--nethernet']);
     } catch (e) {
       setProgress(-1);
@@ -531,6 +590,8 @@
     canvas: el('canvas'),
     perlinSaveState: saveState,
     perlinWebGpuFailure: webGpuFailure,
+    perlinGpuFrameReady: reportGpuFrameReady,
+    perlinOfferDownload: offerDownload,
     noInitialRun: true,
     print: function (text) { console.log(text); },
     printErr: function (text) { console.warn(text); },

@@ -2462,6 +2462,20 @@ namespace perlin::jshader {
         if (!program.ok())
             return program;
 
+        const bool dynamicLights = options.dynamicLights && program.vertex.vertexInputs.uv2 &&
+            (options.availableAttribs & AttribBit(kAttribPosition)) && (options.availableAttribs & AttribBit(kAttribTexCoord5));
+        if (dynamicLights) {
+            program.vertex.vertexInputs.position = true;
+            auto& uniforms = program.vertex.uniforms;
+            auto add = [&](UniformDecl d) {
+                if (std::none_of(uniforms.begin(), uniforms.end(), [&](const auto& u) { return u.name == d.name; }))
+                    uniforms.push_back(std::move(d));
+            };
+            add({"iris_ModelViewMat", "mat4", "", 0});
+            add({"gbufferModelViewInverse", "mat4", "", 0});
+            add({"perlinDynamicLights", "vec4", "8", 8});
+            add({"perlinDynamicCount", "float", "", 0});
+        }
         {
             std::vector<UniformDecl> merged = program.vertex.uniforms;
             for (const UniformDecl& u : program.fragment.uniforms) {
@@ -2678,8 +2692,10 @@ namespace perlin::jshader {
                 emitAttr(kAttribTexCoord1, "vec2", "iris_UV1", "vec2(0.0)");
             if (vi.normal)
                 emitAttr(kAttribNormal, "vec3", "iris_Normal", "vec3(0.0, 1.0, 0.0)");
-            if (vi.uv2)
-                emitAttr(kAttribTexCoord5, "vec2", "iris_UV2", "vec2(240.0)");
+            if (vi.uv2) {
+                emitAttr(kAttribTexCoord5, "vec2", dynamicLights ? "iris_UV2Raw" : "iris_UV2", "vec2(240.0)");
+                if (dynamicLights) attrs += "vec2 iris_UV2;\n";
+            }
             int userAttrib = 0;
             for (const InterfaceVar& v : r.inputs) {
                 int loc;
@@ -2748,7 +2764,20 @@ namespace perlin::jshader {
                 prelude += "vec4 iris_FrontColorSink;\n";
             if (body.contains("mc_chunkFade") && !attrs.contains("mc_chunkFade"))
                 prelude += "const float mc_chunkFade = 1.0;\n";
-            std::string footer = "\nvoid main() {\n" + zeroFill + "    iris_user_main();\n" + flatCopy;
+            std::string lightInit;
+            if (dynamicLights) lightInit = R"glsl(
+    iris_UV2 = iris_UV2Raw;
+    if (perlinDynamicCount > 0.0) {
+        vec3 relative = (gbufferModelViewInverse * iris_ModelViewMat * vec4(iris_Position, 1.0)).xyz;
+        float level = iris_UV2Raw.x / 16.0;
+        for (int i = 0; i < clamp(int(perlinDynamicCount), 0, 8); ++i) {
+            vec4 light = perlinDynamicLights[i];
+            level = max(level, light.w - length(relative - light.xyz));
+        }
+        iris_UV2.x = clamp(level * 16.0, 0.0, 240.0);
+    }
+)glsl";
+            std::string footer = "\nvoid main() {\n" + zeroFill + lightInit + "    iris_user_main();\n" + flatCopy;
             if (frontColor)
                 footer += std::string("    iris_FrontColorIn = ") +
                           (body.contains("iris_FrontColorSink") ? "iris_FrontColorSink" : "vec4(1.0)") + ";\n";

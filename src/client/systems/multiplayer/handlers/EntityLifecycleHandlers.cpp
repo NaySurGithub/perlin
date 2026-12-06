@@ -1,5 +1,5 @@
 #include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
-#include "client/systems/player/BlockCollision.hpp"
+#include "client/systems/blocks/BlockCollision.hpp"
 
 namespace perlin {
     using namespace proto;
@@ -31,9 +31,7 @@ namespace perlin {
             bool loaded = false;
             const auto id = netLevel.GetBlock(bx, by, bz, loaded);
             if (!loaded || !id) return false;
-            const auto name = BlockPalette::Instance().Name(id);
-            return name == "minecraft:water" || name == "minecraft:flowing_water" ||
-                   name == "minecraft:lava" || name == "minecraft:flowing_lava";
+            return LevelCollision::ShapeOf(id).fluid != 0;
         });
         On<AddPlayerPacket>([this](const AddPlayerPacket& p) {
             if (runtimeId != 0 && p.runtimeId == runtimeId)

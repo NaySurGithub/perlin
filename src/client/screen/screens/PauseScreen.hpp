@@ -33,6 +33,7 @@ namespace perlin::ui {
         std::string title, back, options, quit, advancements, stats, feedback, bugs, lan, players, world,
             mods;
         bool showReplay = false;
+        bool showMoment = false;
         bool replayRecording = false;
         std::string replayStart, replayStop;
         bool optionsEnabled = false;
@@ -53,6 +54,7 @@ namespace perlin::ui {
     inline constexpr const char* kPauseWardrobeId = "wardrobe";
     inline constexpr const char* kPauseModsId = "mods";
     inline constexpr const char* kPauseBugsId = "bugs";
+    inline constexpr const char* kPauseMomentId = "savemoment";
     inline constexpr const char* kPauseReplayStartId = "replaystart";
     inline constexpr const char* kPauseReplayStopId = "replaystop";
     inline constexpr const char* kOptionsDoneId = "done";
@@ -265,6 +267,7 @@ namespace perlin::screen {
         std::function<void(const std::string&, const std::string&, const std::string&)> setAccountSkin;
         // in a singleplayer world, where leaving saves it ("Save and Quit to Title")
         std::function<bool()> inSingleplayer = [] { return false; };
+        std::function<void()> saveMoment;
     };
 
     struct PackMenuInput {
@@ -327,6 +330,8 @@ namespace perlin::screen {
         ui::ScrollbarDrag scrollA, scrollB;
         int scrollPage = -1;
         std::string modSelected, modSearch;
+        std::string modTimingName, modTimingText;
+        TimePoint modTimingAt{};
         std::string shaderPending, metaStampDir;
         bool shaderPendingEnabled = false, shaderPendingInit = false;
         bool closeWhenLoaded = false, shaderLoadWatch = false;

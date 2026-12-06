@@ -1,6 +1,6 @@
 #include "client/selftest/Check.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
-#include "client/systems/player/BlockCollision.hpp"
+#include "client/systems/blocks/BlockCollision.hpp"
 #include "network/Stream.hpp"
 
 #include <algorithm>

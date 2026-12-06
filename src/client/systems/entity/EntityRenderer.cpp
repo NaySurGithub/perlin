@@ -3,7 +3,7 @@
 #include <string_view>
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
-#include "client/systems/entity/ClassicVisuals.hpp"
+#include "client/systems/model/ClassicVisuals.hpp"
 #include "client/systems/text/FontTexture.hpp"
 #include "client/systems/entity/EntityColor.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -1938,9 +1938,9 @@ namespace perlin::entity {
                 SkinCache& skin = *layer.skin;
                 if (skin.gpu && !renderer->UiSkinValid(skin.gpu))
                     skin.gpu = 0;
-                if (!skin.gpu && !skinUnsupported)
+                if (!packLit && !skin.gpu && !skinUnsupported)
                     skin.gpu = renderer->UiCreateSkin(skin.vertices.data(), static_cast<uint32_t>(skin.vertices.size()));
-                if (skin.gpu) {
+                if (!packLit && skin.gpu) {
                     SkinDraw sd;
                     sd.bones = &layer.bones[0][0][0];
                     sd.boneCount = static_cast<uint32_t>(layer.bones.size());
@@ -1985,7 +1985,7 @@ namespace perlin::entity {
                         std::copy_n(layer.skinBounds.begin(), 4, sd.bounds);
                     }
                     mesh = renderer->UiCreateSkinnedFrameMesh(skin.gpu, sd);
-                } else {
+                } else if (!packLit) {
                     skinUnsupported = true;
                 }
                 if (!mesh) {

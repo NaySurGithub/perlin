@@ -22,6 +22,7 @@
 #include "client/systems/replay/FfmpegDownload.hpp"
 #include "client/systems/replay/ReplayController.hpp"
 #include "client/systems/replay/ReplayTickClock.hpp"
+#include "client/systems/replay/OwnedJobs.hpp"
 #include "client/systems/replay/Timeline.hpp"
 #include "client/systems/replay/TimelineEditor.hpp"
 #include "client/ui/ChatLog.hpp"
@@ -73,8 +74,12 @@ namespace perlin::replay {
         Studio& operator=(const Studio&) = delete;
 
         // All mutations are executed at a render-frame boundary, never inside a WASM callback.
-        uint64_t SubmitAutomation(const abi::ReplayActionData& request);
-        std::optional<abi::ReplayCommandInfo> AutomationResult(uint64_t ticket) const;
+        uint64_t SubmitAutomation(const abi::ReplayActionData& request, const std::string& owner = {});
+        std::optional<abi::ReplayCommandInfo> AutomationResult(uint64_t ticket, const std::string& owner = {}) const;
+        using AutomationJobs = OwnedJobs<abi::ReplayActionData,abi::ReplayCommandInfo>;
+        AutomationJobs::CancelResult CancelAutomation(const std::string& owner,uint64_t ticket) {return automationJobs.Cancel(owner,ticket);}
+        std::vector<abi::ReplayCommandInfo> ListAutomation(const std::string& owner) const {return automationJobs.List(owner);}
+        void DropAutomation(const std::string& owner) {automationJobs.Drop(owner);}
         abi::ReplayStateInfo AutomationState() const;
         abi::ReplayTimelineData AutomationTimeline() const;
         void PumpAutomation();
@@ -83,6 +88,8 @@ namespace perlin::replay {
         bool OpenAutomationReplay(const std::string& path, std::string& error);
 
         void ToggleRecording(bool start);
+        void SaveMoment();
+        ReplayController::MomentStatus MomentsStatus() { return replayCtl.MomentsStatus(); }
         void FinishRecording(const char* why);
         void StartPlayback(const std::string& path);
         bool ImportMedia(const std::string& path);
@@ -123,9 +130,7 @@ namespace perlin::replay {
 
         abi::ReplayCommandInfo ExecuteAutomation(uint64_t ticket, const abi::ReplayActionData& request);
         mutable std::mutex automationMutex;
-        uint64_t nextAutomationTicket = 1;
-        std::deque<std::pair<uint64_t, abi::ReplayActionData>> automationQueue;
-        std::map<uint64_t, abi::ReplayCommandInfo> automationResults;
+        AutomationJobs automationJobs;
         abi::ReplayStateInfo automationState;
         abi::ReplayTimelineData automationTimeline;
         abi::ReplayExportState automationExportState = abi::ReplayExportState::Idle;

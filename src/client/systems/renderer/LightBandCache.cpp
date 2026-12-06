@@ -4,7 +4,9 @@
 
 namespace perlin {
     uint8_t LightBandCache::At(Level& level, int bx, int by, int bz, TimePoint now) {
-        if (owner != &level || bands.size() > 2048) {
+        const uint64_t currentGeneration = registry.Generation();
+        if (owner != &level || bands.size() > 2048 || lightGeneration != currentGeneration) {
+            lightGeneration = currentGeneration;
             bands.clear();
             owner = &level;
         }

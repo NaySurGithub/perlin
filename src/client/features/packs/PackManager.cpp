@@ -207,11 +207,13 @@ namespace perlin::packs {
         if (!options.hotReload)
             return;
         const auto now = Clock::now();
-        if (now - hotPollAt < std::chrono::milliseconds(500))
+        if (now - hotPollAt < std::chrono::milliseconds(options.batterySaver ? 2000 : 500))
             return;
         hotPollAt = now;
         const auto scan = [](std::vector<std::string> texturePacks, std::string shaderPack) {
             HotStamps out;
+            out.textureNames = texturePacks;
+            out.shaderName = shaderPack;
             for (const std::string& name : texturePacks)
                 out.tex += TreeStamp(paths::DataDir() + "/texturepacks/" + name) + ";";
             out.shader = "none";
@@ -240,6 +242,7 @@ namespace perlin::packs {
             return;
         stamps = hotScan.get();
 #endif
+        if (stamps.textureNames != options.texturePacks || stamps.shaderName != options.shaderPack) return;
         const std::string& tex = stamps.tex;
         if (hotTexStamp.empty())
             hotTexStamp = tex;

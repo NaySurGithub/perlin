@@ -31,6 +31,8 @@ namespace perlin::mods {
         std::vector<std::string> permissions;
         uint64_t size = 0;
         double lastEventMs = 0;
+        uint64_t observedEvents = 0;
+        double averageEventMs = 0, peakEventMs = 0;
         std::string arch;
         uint32_t apiRevision = 0;
         bool hasSettings = false;

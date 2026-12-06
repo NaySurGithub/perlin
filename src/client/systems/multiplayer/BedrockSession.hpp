@@ -26,6 +26,7 @@
 #include "client/systems/multiplayer/RecipeUnlocks.hpp"
 #include "client/systems/multiplayer/GuiDataState.hpp"
 #include "client/systems/multiplayer/DduiState.hpp"
+#include "client/systems/multiplayer/ModChannelQueue.hpp"
 
 using EC_KEY = struct ec_key_st;
 #include "client/systems/multiplayer/PackDownloader.hpp"
@@ -422,19 +423,14 @@ namespace perlin {
         bool SendChat(const std::string& message);
         // Script messages (ScriptMessagePacket): the carrier of the Perlin mod channel. The server
         // sends "perlin:<channel>" ones to client mods; the rest are the scripting API's own.
-        struct ScriptMessage {
-            std::string id;
-            std::string data;
-        };
+        using ScriptMessage = ModChannelQueue::Message;
         bool SendScriptMessage(const std::string& id, const std::string& data);
         std::vector<ScriptMessage> TakeScriptMessages() {
             std::lock_guard<std::mutex> lk(scriptMutex);
-            std::vector<ScriptMessage> out;
-            out.swap(scriptMessages);
-            return out;
+            return scriptMessages.Take();
         }
         std::mutex scriptMutex;
-        std::vector<ScriptMessage> scriptMessages; // received, not yet taken by the mod host
+        ModChannelQueue scriptMessages; // received, not yet taken by the mod host
         float TransportPingMs() const { return transportPingMs.load(std::memory_order_relaxed); }
         uint64_t PacketsSent() const { return txPackets; }
         uint64_t BytesSent() const { return txBytes; }

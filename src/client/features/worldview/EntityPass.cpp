@@ -428,6 +428,7 @@ namespace perlin::worldview {
             return entry;
         };
         ein.light = [&, staticLight](const glm::dvec3& p) -> glm::vec3 {
+            if (params.fullbright) return glm::vec3(1.0f);
             const auto& entry = staticLight(p);
             if (!dyn.empty()) {
                 const int extra = static_cast<int>(dynlight::LevelAt(dyn, p + glm::dvec3(0.0, 0.5, 0.0)));
@@ -440,6 +441,7 @@ namespace perlin::worldview {
             return entry.colour;
         };
         ein.lightLevels = [&, staticLight](const glm::dvec3& p) -> glm::ivec2 {
+            if (params.fullbright) return {15,15};
             const auto& entry = staticLight(p);
             int block = entry.block;
             if (!dyn.empty())

@@ -1,6 +1,6 @@
 #include "client/application/ControlBridge.hpp"
 #include "client/platform/AppPlatform.hpp"
-#include "client/systems/player/BlockCollision.hpp"
+#include "client/systems/blocks/BlockCollision.hpp"
 #include "world/level/block/BlockPalette.hpp"
 #include "util/Json.hpp"
 #include "client/features/replay/Studio.hpp"

@@ -120,6 +120,35 @@ namespace perlin {
         generation.fetch_add(1, std::memory_order_acq_rel);
     }
 
+    void LightRegistry::PluginLightingChanged() {
+        for (auto& slot : memo) slot.store(kUnresolved, std::memory_order_relaxed);
+        pluginFullbright.store(pluginLighting.Fullbright(), std::memory_order_release);
+        generation.fetch_add(1, std::memory_order_acq_rel);
+        pluginEpoch.fetch_add(1, std::memory_order_release);
+    }
+
+    bool LightRegistry::ReplacePluginRules(const std::string& owner, std::vector<PluginLightRule> rules) {
+        std::unique_lock lock(mutex);
+        bool changed = false;
+        if (!pluginLighting.Replace(owner, std::move(rules), changed)) return false;
+        if (changed) PluginLightingChanged();
+        return true;
+    }
+    void LightRegistry::SetPluginFullbright(const std::string& owner, bool enabled) {
+        std::unique_lock lock(mutex);
+        if (pluginLighting.SetFullbright(owner, enabled)) PluginLightingChanged();
+    }
+    void LightRegistry::DropPluginLighting(const std::string& owner) {
+        std::unique_lock lock(mutex);
+        if (pluginLighting.Drop(owner)) PluginLightingChanged();
+    }
+    std::vector<PluginLightRule> LightRegistry::PluginRules(const std::string& owner) const {
+        std::shared_lock lock(mutex); return pluginLighting.Rules(owner);
+    }
+    bool LightRegistry::OwnFullbright(const std::string& owner) const {
+        std::shared_lock lock(mutex); return pluginLighting.OwnFullbright(owner);
+    }
+
     void LightRegistry::SetDerivedOpacity(OpacityFn fn) {
         std::unique_lock lock(mutex);
         derivedOpacity = std::move(fn);
@@ -310,7 +339,8 @@ namespace perlin {
         if (opacity < 0 && derivedOpacity)
             opacity = derivedOpacity(id);
 
-        props.emission = static_cast<uint8_t>(std::max(emission, 0));
+        pluginLighting.Apply(name, emission, opacity);
+        props.emission = static_cast<uint8_t>(Clamp(emission));
         props.opacity = static_cast<uint8_t>(opacity < 0 ? kMaxLight : Clamp(opacity));
 
         if (rulesLoaded && derivedOpacity)

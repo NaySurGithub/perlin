@@ -183,6 +183,74 @@ namespace perlin::gpu {
         return Queue(std::move(op)) ? HubStatus::Ok : HubStatus::Unavailable;
     }
 
+    HubStatus ModGpuHub::WriteBatch(const std::string& plugin, std::vector<ModBufferPatch> writes) {
+        if (writes.size()>256) return HubStatus::BadArguments;
+        size_t total=0;
+        for (const auto& w:writes) {
+            if (w.data.empty() || w.data.size()>(8u<<20)-total) return HubStatus::BadArguments;
+            total+=w.data.size();
+        }
+        std::lock_guard lock(mutex);
+        if (!info.available) return HubStatus::Unavailable;
+        if (writes.empty()) return HubStatus::Ok;
+        const auto p=plugins.find(plugin);
+        if (p==plugins.end()) return HubStatus::NotFound;
+        for (const auto& w:writes) {
+            auto it=p->second.buffers.find(w.id);
+            if (it==p->second.buffers.end()) return HubStatus::NotFound;
+            if (w.offset>it->second || w.data.size()>it->second-w.offset) return HubStatus::BadArguments;
+        }
+        if (ops.size()>kModMaxPendingOps || writes.size()>kModMaxPendingOps-ops.size()) return HubStatus::Unavailable;
+        // Prepare every allocation before publishing; Queue cannot reject at this capacity.
+        std::vector<ModOp> prepared; prepared.reserve(writes.size());
+        for (auto& w:writes) {
+            ModOp op; op.kind=ModOp::Kind::BufferWrite; op.plugin=plugin; op.id=w.id; op.offset=w.offset;
+            op.bytes=std::make_shared<const std::vector<uint8_t>>(std::move(w.data)); prepared.push_back(std::move(op));
+        }
+        ops.reserve(ops.size()+prepared.size());
+        for (auto& op:prepared) Queue(std::move(op));
+        return HubStatus::Ok;
+    }
+    ModResourceUsage ModGpuHub::Usage(const std::string& plugin) const {
+        std::lock_guard lock(mutex); ModResourceUsage out; out.generation=generation;
+        if (auto p=plugins.find(plugin);p!=plugins.end()) {
+            const auto& st=p->second; out.packs=st.packs.size();out.buffers=st.buffers.size();out.textures=st.textures.size();
+            out.samplers=st.samplers.size();out.pipelines=st.pipelines.size();out.estimatedResourceBytes=st.bytes;
+        }
+        for (const auto& [_,layer]:layers) if(layer.plugin==plugin) {
+            ++out.layers; if(layer.stream) out.retainedStreamBytes+=layer.stream->bytes.size();
+        }
+        for (const auto& op:ops) if(op.plugin==plugin) {
+            ++out.pendingOps; out.pendingUploadBytes+= (op.bytes?op.bytes->size():0)+op.buffer.data.size()+op.texture.data.size()+op.textureWrite.data.size();
+        }
+        return out;
+    }
+    std::vector<ModLayer> ModGpuHub::OwnLayers(const std::string& plugin) const {
+        std::lock_guard lock(mutex); std::vector<ModLayer> out;
+        for(const auto& [_,layer]:layers) if(layer.plugin==plugin) out.push_back(layer);
+        return out;
+    }
+    HubStatus ModGpuHub::ProfileEnable(const std::string& plugin,bool enabled) {
+        std::lock_guard lock(mutex);
+        if(!info.available) return HubStatus::Unavailable;
+        auto& p=State(plugin).profile; p={}; if(enabled) p.epoch=nextProfileEpoch++;
+        return HubStatus::Ok;
+    }
+    ModProfile ModGpuHub::Profile(const std::string& plugin) const {
+        std::lock_guard lock(mutex); auto it=plugins.find(plugin); return it==plugins.end()?ModProfile{}:it->second.profile;
+    }
+    bool ModGpuHub::Profiling() const {
+        std::lock_guard lock(mutex); return std::ranges::any_of(plugins,[](const auto& v){return v.second.profile.epoch!=0;});
+    }
+    void ModGpuHub::RecordProfile(const std::string& plugin,const ModProfile& sample) {
+        std::lock_guard lock(mutex); auto it=plugins.find(plugin);
+        if(it==plugins.end()||!sample.epoch||sample.epoch!=it->second.profile.epoch) return;
+        auto& p=it->second.profile;
+        p.recordedLayers+=sample.recordedLayers;p.drawCommands+=sample.drawCommands;p.instances+=sample.instances;
+        p.indirectDraws+=sample.indirectDraws;p.dispatches+=sample.dispatches;p.cpuRecordNanos+=sample.cpuRecordNanos;
+        p.gpuSamples+=sample.gpuSamples;p.gpuNanos+=sample.gpuNanos;
+    }
+
     HubStatus ModGpuHub::ReadBuffer(const std::string& plugin, uint32_t id, uint64_t offset, uint64_t size,
                                     uint32_t tag) {
         std::lock_guard lock(mutex);

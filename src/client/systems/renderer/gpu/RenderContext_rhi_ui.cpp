@@ -513,19 +513,36 @@ namespace perlin {
             d.kind = translucent ? K::EntityTranslucent : K::Entity;
             d.alphaRef = translucent || draw.alphaCutoff > 0.0f ? kTenth : -1.0f;
         }
-        const int blockLevel = draw.blockLight >= 0 ? draw.blockLight : frame.eyeBlockLight;
-        const int skyLevel = draw.skyLight >= 0 ? draw.skyLight : frame.eyeSkyLight;
-        d.vertices = jpack->TakeVertexBuffer();
-        gpu::JavaPack::BuildVertices(mesh.cpuVertices->data(), mesh.cpuVertices->size(),
-                                     mesh.cpuIndices->data(), mesh.cpuIndices->size(), draw.model, blockLevel,
-                                     skyLevel, d.vertices, draw.vertexLight, nullptr,
-                                     jpackDimension != "world0");
-        d.count = static_cast<uint32_t>(d.vertices.size() / gpu::kPackVertexBytes);
+        const int blockLevel = frame.fullbright ? 15 : (draw.blockLight >= 0 ? draw.blockLight : frame.eyeBlockLight);
+        const int skyLevel = frame.fullbright ? 15 : (draw.skyLight >= 0 ? draw.skyLight : frame.eyeSkyLight);
+        if (!draw.vertexLight) {
+            d.sourceMesh = draw.mesh;
+            std::copy_n(draw.model, 16, d.sourceModel.begin());
+            d.sourceBlockLight = blockLevel;
+            d.sourceSkyLight = skyLevel;
+        }
+        if (!glint || !jpack->ReusePreviousGeometry(d)) {
+            d.vertices = jpack->TakeVertexBuffer();
+            gpu::JavaPack::BuildVertices(mesh.cpuVertices->data(), mesh.cpuVertices->size(),
+                                         mesh.cpuIndices->data(), mesh.cpuIndices->size(), draw.model, blockLevel,
+                                         skyLevel, d.vertices, draw.vertexLight, nullptr,
+                                         jpackDimension != "world0");
+            d.count = static_cast<uint32_t>(d.vertices.size() / gpu::kPackVertexBytes);
+        }
         if (d.count == 0)
             return true;
         d.texture = texture;
         d.depthTest = draw.depth || layer == UiLayer::Hand;
         d.depthWrite = draw.depthWrite;
+        d.depthOp = ToRhi(draw.depthFunc);
+        d.colorMask = conduit::color_mask::none;
+        if (draw.colorWrite) d.colorMask = d.colorMask | conduit::color_mask::rgb;
+        if (draw.alphaWrite) d.colorMask = d.colorMask | conduit::color_mask::a;
+        d.customBlend = draw.customBlend;
+        d.premultiplied = draw.premultiplied;
+        d.blendSrc = ToRhi(draw.blendSrc);
+        d.blendDst = ToRhi(draw.blendDst);
+        d.glintStrength = draw.glintStrength;
         d.blend = translucent;
         d.additive = draw.blend == 2;
         std::memcpy(d.entityColor, draw.overlay, sizeof(d.entityColor));

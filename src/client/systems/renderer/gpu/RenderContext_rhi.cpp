@@ -3,6 +3,7 @@
 #include <chrono>
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
+#include "client/systems/renderer/gpu/PostEffects.hpp"
 #include "util/GraphicsDebugger.hpp"
 
 #include "client/systems/config/Options.hpp"
@@ -37,8 +38,15 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
-EM_JS(void, perlin_web_gpu_stalled, (), {
-    if (Module['perlinWebGpuFailure']) Module['perlinWebGpuFailure']('WebGPU queue stopped completing frames');
+EM_JS(void, perlin_web_gpu_ready, (int ready), {
+    if (Module.perlinGpuFrameReady) Module.perlinGpuFrameReady(!!ready);
+});
+EM_JS(void, perlin_web_saved_screenshot, (const char* path), {
+    try {
+        var name = UTF8ToString(path);
+        if (Module.perlinOfferDownload && name.indexOf('/screenshots/') !== -1)
+            Module.perlinOfferDownload(name.substring(name.lastIndexOf('/')+1), Module.FS.readFile(name));
+    } catch (e) { console.warn('[screenshot] ' + e); }
 });
 EM_JS(int, perlin_web_renderer_override, (), {
     return Module['perlinRendererOverride'] === 'webgpu' ? 1 : Module['perlinRendererOverride'] === 'gles' ? 2 : 0;
@@ -350,6 +358,9 @@ namespace perlin {
             s.height = static_cast<uint32_t>(std::max(1, height));
             s.present = vsync ? conduit::present_mode::fifo
                               : (selected.tearing ? conduit::present_mode::immediate : conduit::present_mode::mailbox);
+#ifdef __EMSCRIPTEN__
+            s.present = conduit::present_mode::fifo;
+#endif
             s.framesInFlight = std::max(1u, selected.frames_in_flight);
             s.hdr = selected.hdr;
 #ifdef PERLIN_UWP
@@ -360,6 +371,7 @@ namespace perlin {
             // allow CPU/GPU overlap without a deep latency-inducing queue.
             s.framesInFlight = (debugger || s.validation || gpu::SafeModeLevel().load() != 0) ? 1u : 2u;
 #endif
+            if (options.lowLatency) s.framesInFlight = 1;
             s.asyncPipelines = selected.async_pipelines;
             s.pipelineThreads = selected.pipeline_threads;
             // Native capabilities and workload size are checked by Gpu and the schedulers.
@@ -733,6 +745,10 @@ namespace perlin {
     }
 
     void RenderContext_rhi::ApplyPresentMode() {
+#ifdef __EMSCRIPTEN__
+        // Browser compositor owns presentation timing and the canvas context.
+        if (gpu.Api() == conduit::api::webgpu || gpu.Api() == conduit::api::gles) return;
+#endif
         if (!initialized || offscreen)
             return;
         const conduit::present_mode want = vsync ? conduit::present_mode::fifo
@@ -1406,14 +1422,8 @@ namespace perlin {
     bool RenderContext_rhi::FrameSlotReady() {
 #if defined(__EMSCRIPTEN__) && defined(CONDUIT_FRAME_SLOT_READINESS_ABI)
         if (initialized && gpu.Api() == conduit::api::webgpu) {
-            static auto blockedSince = std::chrono::steady_clock::time_point{};
             if (auto ready = gpu.Dev().next_frame_ready()) {
-                if (*ready) blockedSince = {};
-                else {
-                    const auto now = std::chrono::steady_clock::now();
-                    if (blockedSince == std::chrono::steady_clock::time_point{}) blockedSince = now;
-                    else if (now - blockedSince > std::chrono::seconds(10)) perlin_web_gpu_stalled();
-                }
+                perlin_web_gpu_ready(*ready ? 1 : 0);
                 return *ready;
             }
         }
@@ -1510,7 +1520,7 @@ namespace perlin {
         gpu.BeginFrame();
         // Vulkan can recreate a chain during acquire(). Acquire before sizing attachments and
         // planning passes; never combine an old depth target with a new swapchain image.
-        frameAcquireEarly = !offscreen && gpu.Api() == conduit::api::vulkan;
+        frameAcquireEarly = !offscreen && (gpu.Api() == conduit::api::vulkan || gpu.Api() == conduit::api::webgpu);
         frameImage = {};
         frameImageReady = frameSurfaceReady && (!frameAcquireEarly || gpu.AcquireImage(frameImage));
         width = static_cast<int>(gpu.TargetWidth());
@@ -1814,20 +1824,33 @@ namespace perlin {
             if (plan.packUpscale && post.packLow) {
                 po.color = post.packLow;
                 po.colorFormat = conduit::format::rgba8_unorm;
-                po.depth = {};
+                po.depth = plan.temporal ? post.packDepth : conduit::texture_handle{};
                 po.width = post.packLowW;
                 po.height = post.packLowH;
                 po.scale = 1.0f;
             }
 
-            const bool recorded = jpack->Record(*list, frame, po);
+            FrameParams packFrame = frame;
+            if (plan.temporal) gpu::ApplyJitter(packFrame.projection, plan.jitter[0], plan.jitter[1]);
+            const bool recorded = jpack->Record(*list, packFrame, po);
             if (recorded && plan.packUpscale && post.packLow) {
+                if (plan.temporal) {
+                    if (jpack->EngineDepthReady()) gpu.Transition(*list, post.packDepth, conduit::state::shader_read);
+                    else {
+                        views[static_cast<size_t>(View::Up0)].draws.clear();
+                        views[static_cast<size_t>(View::Up1)].draws.clear();
+                        views[static_cast<size_t>(View::BlurOut)].draws.clear();
+                        post.upHistoryValid = false;
+                        RecordTemporalOutput(post.packLow);
+                    }
+                }
                 const bool depthReady = jpack->WriteEngineDepth(*list, full);
                 generate = generate && depthReady;
                 gpu.Transition(*list, post.packLow, conduit::state::shader_read);
             } else if (plan.packUpscale) {
                 views[static_cast<size_t>(View::Up0)].draws.clear();
                 views[static_cast<size_t>(View::Up1)].draws.clear();
+                if (plan.temporal) { views[static_cast<size_t>(View::BlurOut)].draws.clear(); post.upHistoryValid = false; }
             }
             if (!recorded || (!plan.packUpscale && !jpack->EngineDepthReady())) generate = false;
             jpack->DropQueued();
@@ -2119,6 +2142,12 @@ namespace perlin {
             }
             gpu.Dev().invalidate(r.buffer, 0, static_cast<uint64_t>(r.pitch) * r.h);
             const uint8_t* data = gpu.Dev().map(r.buffer);
+#ifdef __EMSCRIPTEN__
+            // WebGPU buffer mapping is asynchronous. The queue fence becoming ready
+            // does not guarantee that the browser has delivered the map callback yet.
+            if (!data && gpu.Api() == conduit::api::webgpu && gpu.FrameNumber()-r.frame < 120) { ++i; continue; }
+#endif
+            if (!data) Log("capture", "readback did not become available for frame {}", r.frame);
             if (data) {
                 const uint8_t* bgra = data;
                 if (!r.bgra) {
@@ -2139,7 +2168,7 @@ namespace perlin {
             const uint64_t bytes = static_cast<uint64_t>(r.pitch) * r.h;
             uint64_t pooled = 0;
             for (const auto& b : capturePool) pooled += b.bytes;
-            if (capturePool.size() < gpu.Frames() + 1 && pooled + bytes <= (128ull << 20))
+            if (gpu.Api() != conduit::api::webgpu && capturePool.size() < gpu.Frames() + 1 && pooled + bytes <= (128ull << 20))
                 capturePool.push_back({r.buffer, bytes});
             else
                 gpu.Dev().destroy(r.buffer);
@@ -2195,7 +2224,11 @@ namespace perlin {
             }
             fwrite(row.data(), 1, rowBytes, f);
         }
-        fclose(f);
+        const bool saved=ferror(f)==0;
+        if(fclose(f)!=0||!saved) { Log("capture", "screenshot write failed: {}",path);return; }
+#ifdef __EMSCRIPTEN__
+        perlin_web_saved_screenshot(path.c_str());
+#endif
     }
 
     bool RenderContext_rhi::ReadBackFrame(std::vector<uint8_t>& rgba, uint32_t& w, uint32_t& h) {

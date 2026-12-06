@@ -84,7 +84,7 @@ namespace perlin::gpu::program_cache {
         const int flags[] = {kCacheVersion,    kind,
                              o.flipVertexY,    o.flipFragCoordY,
                              o.zeroToOneDepth, o.splitSamplers,
-                             o.explicitLod,    static_cast<int>(o.availableAttribs)};
+                             o.explicitLod, o.dynamicLights, static_cast<int>(o.availableAttribs)};
         h = HashBytes(h, flags, sizeof(flags));
         h = HashString(h, o.alphaTest);
         for (const auto& [img, slot] : o.imageSlots) {

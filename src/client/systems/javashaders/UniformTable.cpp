@@ -667,6 +667,8 @@ namespace perlin::jshader {
         auto F = [](C c) -> const FrameState& { return *c.frame; };
         auto D = [](C c) -> const PackDrawState& { return *c.draw; };
 
+        Add("perlinDynamicLights", 32, [=](C c, float* o) { std::memcpy(o, F(c).dynamicLights, 32 * sizeof(float)); });
+        Add("perlinDynamicCount", 1, [=](C c, float* o) { o[0] = static_cast<float>(F(c).dynamicCount); });
         Add("gbufferModelView", 16, [=](C c, float* o) { CopyMat(F(c).modelView, o); });
         Add("gbufferModelViewInverse", 16, [=](C c, float* o) { Invert(F(c).modelView, o); });
         Add("gbufferProjection", 16, [=](C c, float* o) { CopyMat(F(c).projection, o); });
@@ -1040,7 +1042,7 @@ namespace perlin::jshader {
     }
 
     bool UniformTable::Scalar(const std::string& name, const Context& ctx, double& out) const {
-        float tmp[16] = {};
+        float tmp[96] = {};
         int comps = 0;
         if (!Evaluate(name, ctx, tmp, comps))
             return false;

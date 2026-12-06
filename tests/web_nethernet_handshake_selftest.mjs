@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const heap = new Uint8Array(new SharedArrayBuffer(65536));
-let next = 1024, closed = [], received = [], peers = [];
+let next = 1024, closed = [], received = [], peers = [], incomplete = false, timers = [];
 class Channel {
     constructor(label, options) { this.label = label; this.options = options; this.readyState = 'connecting'; this.frames = []; }
     open() { this.readyState = 'open'; this.onopen(); }
@@ -16,7 +16,7 @@ class Channel {
     close() { this.readyState = 'closed'; this.onclose(); }
 }
 class Peer {
-    constructor() { this.channels = []; this.iceGatheringState = 'complete'; this.sctp = { maxMessageSize: 65536 }; peers.push(this); }
+    constructor() { this.channels = []; this.iceGatheringState = incomplete ? 'gathering' : 'complete'; this.sctp = { maxMessageSize: 65536 }; peers.push(this); }
     createDataChannel(label, options) { const ch = new Channel(label, options); this.channels.push(ch); return ch; }
     async createOffer() { return { type: 'offer', sdp: 'v=0\r\n' }; }
     async setLocalDescription(desc) { this.localDescription = desc; }
@@ -32,7 +32,7 @@ const context = vm.createContext({
     Module: { _malloc: n => { const p = next; next += n; return p; }, _free: () => {},
         _perlin_nn_on_closed: generation => closed.push(generation),
         _perlin_nn_on_message: (generation, p, n, reliable) => received.push([generation, Array.from(heap.slice(p, p+n)), reliable]) },
-    setTimeout: () => {}
+    setTimeout: fn => { timers.push(fn); return timers.length; }, clearTimeout: id => { timers[id-1] = null; }
 });
 vm.runInContext(fs.readFileSync(new URL('../web/library_nethernet.js', import.meta.url), 'utf8'), context);
 const call = (name, ...args) => library['perlin_nn_js_' + name](...args);
@@ -79,4 +79,20 @@ assert.equal(call('state', 2), 3);
 call('close', 2);
 assert.equal(call('state', 2), 0);
 assert.deepEqual(closed, [1]);
-console.log('Web NetherNet handshake regression passed');
+incomplete = true;
+call('begin', 3, 0);
+await settle();
+assert.equal(call('state', 3), 1);
+assert.equal(call('offer', 3, 32, 64), 0);
+peers.at(-1).iceGatheringState = 'complete';
+peers.at(-1).onicegatheringstatechange();
+assert.equal(call('state', 3), 2);
+assert.equal(timers.at(-1), null);
+call('close', 3);
+call('begin', 4, 0);
+await settle();
+assert.equal(call('state', 4), 1);
+timers.at(-1)();
+assert.equal(call('state', 4), 4);
+assert.equal(call('offer', 4, 32, 64), 0);
+console.log('Web NetherNet handshake and complete-ICE timeout regression passed');

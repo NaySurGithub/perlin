@@ -40,7 +40,7 @@ namespace perlin::gpu {
         uint32_t maxTexture2d = 0, maxTextureLayers = 0, maxMsaa = 1, maxColorTargets = 1;
         uint64_t maxBufferBytes = 0;
         bool compute = false, multiDrawIndirect = false, float16 = false, int64 = false, subgroups = false,
-             sceneCopy = false;
+             sceneCopy = false, timestampSupported = false;
         std::string shaderTarget;
         conduit::shader_target target = conduit::shader_target::spirv;
     };
@@ -185,6 +185,15 @@ namespace perlin::gpu {
         std::vector<uint8_t> data;
     };
 
+    struct ModBufferPatch { uint32_t id; uint64_t offset; std::vector<uint8_t> data; };
+    struct ModResourceUsage {
+        uint32_t generation=0,packs=0,buffers=0,textures=0,samplers=0,pipelines=0,layers=0,pendingOps=0;
+        uint64_t estimatedResourceBytes=0,retainedStreamBytes=0,pendingUploadBytes=0;
+    };
+    struct ModProfile {
+        uint64_t epoch=0, recordedLayers=0,drawCommands=0,instances=0,indirectDraws=0,dispatches=0,cpuRecordNanos=0,gpuSamples=0,gpuNanos=0;
+    };
+
     class ModGpuHub {
     public:
         static ModGpuHub& Instance();
@@ -194,6 +203,13 @@ namespace perlin::gpu {
         HubStatus LoadPack(const std::string& plugin, std::vector<uint8_t> bytes, ModPackSummary& out);
         HubStatus CreateBuffer(const std::string& plugin, ModBufferDesc desc, uint32_t& id);
         HubStatus WriteBuffer(const std::string& plugin, uint32_t id, uint64_t offset, std::vector<uint8_t> data);
+        HubStatus WriteBatch(const std::string& plugin, std::vector<ModBufferPatch> writes);
+        ModResourceUsage Usage(const std::string& plugin) const;
+        std::vector<ModLayer> OwnLayers(const std::string& plugin) const;
+        HubStatus ProfileEnable(const std::string& plugin, bool enabled);
+        ModProfile Profile(const std::string& plugin) const;
+        bool Profiling() const;
+        void RecordProfile(const std::string& plugin, const ModProfile& sample);
         HubStatus ReadBuffer(const std::string& plugin, uint32_t id, uint64_t offset, uint64_t size, uint32_t tag);
         HubStatus CreateTexture(const std::string& plugin, ModTextureDesc desc, uint32_t& id);
         HubStatus WriteTexture(const std::string& plugin, uint32_t id, ModTextureWrite write);
@@ -231,6 +247,7 @@ namespace perlin::gpu {
             std::set<uint32_t> samplers, pipelines;
             std::unordered_map<uint32_t, uint8_t> bufferUsage;
             uint64_t bytes = 0;
+            ModProfile profile;
             std::vector<std::string> errors;
         };
 
@@ -242,6 +259,7 @@ namespace perlin::gpu {
         mutable std::mutex mutex;
         ModDeviceInfo info;
         uint32_t generation = 1;
+        uint64_t nextProfileEpoch = 1;
         std::map<std::string, PluginState> plugins;
         std::vector<ModOp> ops;
         std::map<std::string, ModLayer> layers;

@@ -3,6 +3,7 @@
 #include "client/systems/bindings/TouchState.hpp"
 #include "util/Platform.hpp"
 
+#include <algorithm>
 #include <map>
 #include <string>
 #include <vector>
@@ -143,6 +144,12 @@ namespace perlin {
         bool betterGrass = false;
     bool cullInnerLeaves = false;
         std::string upscaler = "off";
+        bool lowLatency = false;
+        bool batterySaver = false;
+        bool adaptivePerformance = false;
+        bool momentsEnabled = false;
+        bool automaticPerformanceReport = true;
+        int EffectiveFpsCap() const { return batterySaver ? (maxFps > 0 ? std::min(maxFps, 60) : 60) : maxFps; }
         std::string upscaleQuality = "quality";
         int upscaleSharpness = 50;
         int upscaleCustom = 70;

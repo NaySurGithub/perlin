@@ -3,6 +3,10 @@
 
     serve.py [port]
 """
+import argparse
+import concurrent.futures
+import json
+import threading
 import http.client
 import http.server
 import ipaddress
@@ -67,6 +71,55 @@ def signaling_connection(host, port, tls, timeout):
     return conn
 
 
+def lan_hosts(subnets):
+    hosts = {"127.0.0.1"}
+    for value in subnets:
+        network = ipaddress.ip_network(value, strict=False)
+        if network.version != 4 or network.prefixlen < 24 or not any(
+                network.subnet_of(n) for n in PRIVATE_NETWORKS if n.version == 4):
+            raise ValueError("LAN subnet must be private IPv4 /24 or smaller")
+        hosts.update(str(ip) for ip in network.hosts())
+        if len(hosts) > 512:
+            raise ValueError("at most 512 LAN addresses")
+    return sorted(hosts)
+
+
+def probe_lan_host(host, port=19132):
+    conn = None
+    try:
+        conn = signaling_connection(host, port, False, 0.6)
+        conn.request("GET", "/v1/join", headers={"Accept": "application/json"})
+        reply = conn.getresponse()
+        if reply.status != 200:
+            return False
+        data = reply.read(32769)
+        if len(data) > 32768:
+            return False
+        info = json.loads(data)
+        return isinstance(info, dict) and isinstance(info.get("protocol"), int) and info["protocol"] > 0
+    except (OSError, ValueError, http.client.HTTPException):
+        return False
+    finally:
+        if conn is not None:
+            conn.close()
+
+
+class LanScan:
+    def __init__(self, hosts):
+        self.hosts = hosts
+        self.lock = threading.Lock()
+        self.expires = 0
+        self.result = []
+
+    def scan(self):
+        with self.lock:
+            if time.monotonic() >= self.expires:
+                with concurrent.futures.ThreadPoolExecutor(max_workers=32) as pool:
+                    self.result = [host for host, ok in zip(self.hosts, pool.map(probe_lan_host, self.hosts)) if ok]
+                self.expires = time.monotonic() + 5
+            return self.result.copy()
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     extensions_map = {**http.server.SimpleHTTPRequestHandler.extensions_map, ".wasm": "application/wasm", ".js": "text/javascript"}
 
@@ -125,6 +178,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             data = b"perlin-nethernet-relay-v1"
             self.send_response(200)
             self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+            return
+        if rest == "lan" and self.command == "GET":
+            scan = getattr(self.server, "lan_scan", None)
+            if scan is None:
+                self.send_error(503, "Enable local LAN discovery in serve.py")
+                return
+            data = json.dumps(scan.scan()).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
             self.wfile.write(data)
@@ -253,11 +318,21 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         pass
 
 def main():
-    port = int(sys.argv[1]) if len(sys.argv) > 1 else 8080
+    parser = argparse.ArgumentParser(description="Local Perlin web server")
+    parser.add_argument("port", nargs="?", type=int, default=8080)
+    parser.add_argument("--lan-subnet", action="append", default=[], help="Private IPv4 /24 or smaller to discover NetherNet servers (repeatable)")
+    args = parser.parse_args()
+    port = args.port
+    try:
+        hosts = lan_hosts(args.lan_subnet)
+    except ValueError as exc:
+        parser.error(str(exc))
     os.chdir(ROOT)
     socketserver.ThreadingTCPServer.allow_reuse_address = True
     with socketserver.ThreadingTCPServer(("127.0.0.1", port), Handler) as server:
+        server.lan_scan = LanScan(hosts)
         print(f"Perlin web: http://localhost:{port}/")
+        print(f"LAN discovery: {len(hosts)} addresses (local NetherNet HTTP servers)")
         server.serve_forever()
 
 if __name__ == "__main__":

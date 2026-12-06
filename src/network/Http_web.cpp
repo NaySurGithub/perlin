@@ -160,6 +160,17 @@ namespace perlin::http {
         signalingRelayBase = std::move(base);
     }
 
+    Response DiscoverWebLan() {
+        std::string base;
+        { std::lock_guard lock(relayMutex); base = signalingRelayBase; }
+        if (base.empty()) {
+            Response out;
+            out.error = "LAN discovery requires the local serve.py helper";
+            return out;
+        }
+        return Fetch(base + "/lan", "GET", {}, {}, {}, 30);
+    }
+
     Response RequestWebSignaling(const std::string& host, uint16_t port, bool tls,
                                  const std::string& method, const std::string& path,
                                  const std::string& body, const std::string& contentType,

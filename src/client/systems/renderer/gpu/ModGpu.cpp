@@ -106,7 +106,7 @@ namespace perlin::gpu {
         return static_cast<size_t>(h);
     }
 
-    ModGpu::ModGpu(Gpu& g) : gpu(g) {}
+    ModGpu::ModGpu(Gpu& g) : gpu(g), hub(ModGpuHub::Instance()) {}
 
     ModGpu::~ModGpu() {
         Shutdown();
@@ -137,6 +137,7 @@ namespace perlin::gpu {
         info.maxBufferBytes = std::min<uint64_t>(caps.limits.max_buffer_size, kModMaxBufferBytes);
         info.compute = true;
         info.multiDrawIndirect = caps.features.multi_draw_indirect;
+        info.timestampSupported = caps.features.timestamp_queries;
         info.float16 = caps.features.shader_float16;
         info.int64 = caps.features.shader_int64;
         info.subgroups = caps.features.subgroup_ops;
@@ -145,7 +146,6 @@ namespace perlin::gpu {
         static const char* kTargets[] = {"spirv", "dxil", "hlsl", "msl", "wgsl"};
         info.shaderTarget = kTargets[static_cast<size_t>(info.target)];
         (void)rendererName;
-        auto& hub = ModGpuHub::Instance();
         hub.RendererUp(info);
         generation = hub.Generation();
         screenW = gpu.TargetWidth();
@@ -160,6 +160,8 @@ namespace perlin::gpu {
         started = false;
         conduit::device& dev = gpu.Dev();
         dev.wait_idle();
+        for(auto& slot:profileSlots) { if(slot.queries) dev.destroy(slot.queries); if(slot.readback) dev.destroy(slot.readback); }
+        profileSlots.clear();
         for (auto& [name, res] : plugins)
             DropAll(res);
         plugins.clear();
@@ -175,14 +177,14 @@ namespace perlin::gpu {
         textureGroups.clear();
         transientTextureGroups.clear();
         storageGroups.clear();
-        ModGpuHub::Instance().RendererDown();
+        hub.RendererDown();
     }
 
     void ModGpu::Report(const std::string& plugin, const std::string& message) {
         PluginResources& res = plugins[plugin];
         if (res.reported.size() >= kMaxReportedPerPlugin || !res.reported.insert(message).second)
             return;
-        ModGpuHub::Instance().Error(plugin, message);
+        hub.Error(plugin, message);
     }
 
     void ModGpu::DestroyPipeline(Pipeline& p) {
@@ -281,7 +283,7 @@ namespace perlin::gpu {
         screenW = width;
         screenH = height;
         screenFormat = fmt;
-        ModGpuHub::Instance().SetScreen(width, height, SchemaFormat(fmt));
+        hub.SetScreen(width, height, SchemaFormat(fmt));
         for (auto& [name, res] : plugins) {
             for (auto& [id, t] : res.textures) {
                 if (!t.desc.screenSized)
@@ -312,7 +314,6 @@ namespace perlin::gpu {
     void ModGpu::BeginFrame(uint32_t width, uint32_t height) {
         if (!started)
             return;
-        ModGpuHub& hub = ModGpuHub::Instance();
         frameCounter++;
         if (frameCounter - lastReportClear > 3600) {
             lastReportClear = frameCounter;
@@ -839,7 +840,7 @@ namespace perlin::gpu {
                 rb.ok = true;
                 rb.data.assign(mapped, mapped + it->size);
             }
-            ModGpuHub::Instance().PushReadback(std::move(rb));
+            hub.PushReadback(std::move(rb));
             dev.destroy(it->staging);
             it = reads.erase(it);
         }

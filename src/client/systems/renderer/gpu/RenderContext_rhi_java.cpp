@@ -1,5 +1,6 @@
 #include "util/Strings.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
+#include "client/systems/renderer/gpu/PostEffects.hpp"
 
 #include "client/systems/javashaders/PackSource.hpp"
 #include "client/systems/javashaders/Properties.hpp"
@@ -275,12 +276,13 @@ namespace perlin {
         pass(View::JavaComposite6, Program::JavaComposite6, 2);
         pass(View::JavaComposite7, Program::JavaComposite7, 1);
         JavaChainBinds();
-        FullscreenPass(View::JavaFinal, Program::JavaFinal, gpu.TargetFormat(), w, h, false);
+        FullscreenPass(View::JavaFinal, Program::JavaFinal, plan.temporal ? conduit::format::rgba8_unorm : gpu.TargetFormat(), w, h, false);
     }
 
     void RenderContext_rhi::FeedJavaUniforms(const FrameParams& params) {
         const glm::mat4 view = glm::make_mat4(params.view);
-        const glm::mat4 proj = glm::make_mat4(params.projection);
+        glm::mat4 proj = glm::make_mat4(params.projection);
+        if (plan.temporal) gpu::ApplyJitter(glm::value_ptr(proj), plan.jitter[0], plan.jitter[1]);
         glm::mat4 playerView = view;
         playerView[3] = glm::vec4(0, 0, 0, 1);
         glm::mat4 glProj = proj;

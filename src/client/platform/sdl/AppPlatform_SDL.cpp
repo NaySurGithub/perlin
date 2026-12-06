@@ -1,3 +1,4 @@
+#include "util/BuildTitle.hpp"
 #include <algorithm>
 #include "client/platform/sdl/AppPlatform_SDL.hpp"
 #include "client/platform/sdl/DesktopEntry.hpp"
@@ -210,6 +211,13 @@ namespace {
 
 #ifdef __EMSCRIPTEN__
 
+EM_JS(void, perlin_js_viewport, (int* result), {
+    var rect = Module.canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    var i = result >> 2;
+    HEAP32[i] = Math.max(0, Math.round(rect.width)); HEAP32[i+1] = Math.max(0, Math.round(rect.height));
+    HEAP32[i+2] = Math.max(0, Math.round(rect.width*dpr)); HEAP32[i+3] = Math.max(0, Math.round(rect.height*dpr));
+});
+
 EM_JS(int, perlin_js_confirm, (const char* title, const char* message), {
     return confirm(UTF8ToString(title) + "\n\n" + UTF8ToString(message)) ? 1 : 0;
 });
@@ -387,12 +395,7 @@ double AppPlatform_SDL::DisplayRefreshHz() {
 
 EM_JS(void, perlin_js_offer_download, (const char* name, const void* data, size_t size), {
     var bytes = HEAPU8.slice(data, data + size);
-    var link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([bytes]));
-    link.download = UTF8ToString(name);
-    document.body.appendChild(link);
-    link.click();
-    setTimeout(function () { URL.revokeObjectURL(link.href); link.remove(); }, 10000);
+    if (Module.perlinOfferDownload) Module.perlinOfferDownload(UTF8ToString(name), bytes);
 });
 
 namespace {
@@ -798,7 +801,8 @@ bool AppPlatform_SDL::Initialize() {
     touchMode = false;
 #endif
     SDL_PropertiesID props = SDL_CreateProperties();
-    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, "Perlin");
+    const std::string windowTitle = perlin::build::WindowTitle(PERLIN_VERSION, PERLIN_BUILD_CHANNEL, PERLIN_TITLE_COMMIT);
+    SDL_SetStringProperty(props, SDL_PROP_WINDOW_CREATE_TITLE_STRING, windowTitle.c_str());
     int startW = 1280, startH = 720;
     if (const char* size = PERLIN_ENV("PERLIN_WINDOW_SIZE"))
         if (std::sscanf(size, "%dx%d", &startW, &startH) != 2 || startW < 64 || startH < 64)
@@ -1107,12 +1111,24 @@ void AppPlatform_SDL::SyncWindowMetrics(bool force) {
     const auto now = std::chrono::steady_clock::now();
     // Window events handle normal resizing immediately; poll for DPI-only
     // changes, delayed native surface resizes and mobile resume as a fallback.
+#ifndef __EMSCRIPTEN__
     if (!force && now - metricsChecked < std::chrono::milliseconds(100)) return;
+#endif
     metricsChecked = now;
     perlin::display::Metrics next;
     if (!SDL_GetWindowSize(window, &next.logical.width, &next.logical.height) ||
         !SDL_GetWindowSizeInPixels(window, &next.pixels.width, &next.pixels.height)) return;
+#ifdef __EMSCRIPTEN__
+    int viewport[4]{};perlin_js_viewport(viewport);
+    if(viewport[0]>0&&viewport[1]>0&&viewport[2]>0&&viewport[3]>0){
+        if(next.logical.width!=viewport[0]||next.logical.height!=viewport[1])
+            SDL_SetWindowSize(window,viewport[0],viewport[1]);
+        next.logical={viewport[0],viewport[1]};next.pixels={viewport[2],viewport[3]};
+        next.contentScale=float(viewport[2])/float(viewport[0]);
+    }else return;
+#else
     next.contentScale = SDL_GetWindowDisplayScale(window);
+#endif
     if (!std::isfinite(next.contentScale) || next.contentScale <= 0.0f)
         next.contentScale = 1.0f;
 #ifdef PERLIN_UWP

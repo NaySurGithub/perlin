@@ -59,6 +59,7 @@ namespace perlin {
             return layoutVerified;
         }
         uint16_t InternRuntime(int32_t runtimeId);
+        std::string RuntimeName(int32_t runtimeId) const;
         int32_t RuntimeId(uint16_t local) const;
         bool LearnName(int32_t networkId, const std::string& name);
         void LearnState(int32_t networkId, const std::string& name,

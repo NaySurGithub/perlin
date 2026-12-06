@@ -3224,6 +3224,11 @@ VsOut vsMain(VsIn input)
     vs_stage::a_color0 = input.a_color0;
     vs_stage::a_texcoord0 = input.a_texcoord0;
     vs_stage::a_texcoord1 = input.a_texcoord1;
+    float3 perlinLightRelative = input.a_position - u_camera.xyz;
+    float perlinLight = input.a_texcoord1.x * 255.0 / 16.0;
+    for (int i = 0; i < clamp(int(u_dynParams.y), 0, 8); ++i)
+        perlinLight = max(perlinLight, u_dynLights[i].w - length(perlinLightRelative - u_dynLights[i].xyz));
+    if (u_dynParams.y > 0.0) vs_stage::a_texcoord1.x = clamp(perlinLight * 16.0 / 255.0, 0.0, 240.0 / 255.0);
     vs_stage::a_mcEntity = float4(input.a_ePacked, 0.0, 0.0, 0.0);
     vs_stage::a_mcMidTexCoord = float4(input.a_mPacked, 0.0, 0.0);
     { float ti = floor(input.a_tPacked); float ix = floor(ti * 0.5); float hd = (ti - ix * 2.0) * 2.0 - 1.0;

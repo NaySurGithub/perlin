@@ -815,9 +815,10 @@ namespace perlin::ui {
             const size_t hashAt = key.find('#');
             if (hashAt != std::string::npos) {
                 const auto hash = static_cast<int32_t>(std::strtoul(key.c_str() + hashAt + 1, nullptr, 10));
-                auto& palette = BlockPalette::Instance();
-                const auto block = palette.Name(palette.InternRuntime(hash));
-                if (block != "minecraft:air") blockIcon = block;
+                if (blocks) {
+                    const auto block = blocks->RuntimeBlockName(hash);
+                    if (block != "minecraft:air") blockIcon = block;
+                }
             }
         }
         if (!flat && blocks && blocks->Ready()) {

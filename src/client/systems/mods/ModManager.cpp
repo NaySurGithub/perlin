@@ -341,6 +341,9 @@ namespace perlin::mods {
             info.loads = mod->loads;
             info.error = mod->error;
             info.lastEventMs = mod->lastEventMs.load();
+            info.observedEvents = mod->observedEvents.load(std::memory_order_relaxed);
+            info.averageEventMs = info.observedEvents ? mod->observedEventNanos.load(std::memory_order_relaxed) / (1000000.0 * info.observedEvents) : 0.0;
+            info.peakEventMs = mod->observedPeakNanos.load(std::memory_order_relaxed) / 1000000.0;
             info.arch = mod->arch;
             info.apiRevision = mod->apiRevision;
             info.hasSettings = mod->loaded && !mod->settings.empty();

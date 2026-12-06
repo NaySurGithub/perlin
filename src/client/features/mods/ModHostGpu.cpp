@@ -1,3 +1,4 @@
+#include "perlin_abi.h"
 #include "client/features/mods/ModHostGpu.hpp"
 
 #include "client/systems/mods/ModManager.hpp"
@@ -52,6 +53,39 @@ namespace perlin {
     void RegisterModGpuOps(gpu::ModGpuHub& hub, mods::OpScope& scope) {
         using abi::Op;
 
+#if PERLIN_API_REVISION >= 8
+        scope.Register(Op::GpuBufferWriteBatch,[&hub](CallContext& ctx,abi::Reader& r,abi::Writer&) {
+            // Check envelope before decoding potentially large lists.
+            if(r.Remaining()>(8u<<20)+8192) return Status::BadArguments;
+            const auto n=r.get<uint32_t>(); if(!r.Ok()||n>256) return Status::BadArguments;
+            std::vector<gpu::ModBufferPatch> writes; writes.reserve(n); size_t total=0;
+            for(uint32_t i=0;i<n;++i) {
+                auto q=r.read<abi::GpuBufferWriteRequest>();
+                if(!r.Ok()||q.data.size()>(8u<<20)-total) return Status::BadArguments;
+                total+=q.data.size(); writes.push_back({q.id,q.offset,std::move(q.data)});
+            }
+            if(r.Remaining()) return Status::BadArguments;
+            return ToStatus(hub.WriteBatch(ctx.plugin,std::move(writes)));
+        });
+        scope.Handle<Op::GpuResourcesGet>([&hub](CallContext& ctx) {
+            const auto v=hub.Usage(ctx.plugin); abi::GpuResourceUsage out;
+            out.generation=v.generation;out.packs=v.packs;out.buffers=v.buffers;out.textures=v.textures;out.samplers=v.samplers;
+            out.pipelines=v.pipelines;out.layers=v.layers;out.estimatedResourceBytes=v.estimatedResourceBytes;
+            out.retainedStreamBytes=v.retainedStreamBytes;out.pendingOps=v.pendingOps;out.pendingUploadBytes=v.pendingUploadBytes;return out;
+        });
+        scope.Handle<Op::GpuLayersGet>([&hub](CallContext& ctx) {
+            abi::GpuLayersGetResponse out;for(const auto& l:hub.OwnLayers(ctx.plugin)) if(l.stream)
+                out.layers.push_back({l.name,static_cast<abi::GpuStage>(l.stage),l.z,l.once,static_cast<uint32_t>(l.stream->commands.size()),l.stream->bytes.size()});
+            return out;
+        });
+        scope.Handle<Op::GpuProfileEnable>([&hub](CallContext& ctx,const abi::GpuProfileEnableRequest& r){return ToStatus(hub.ProfileEnable(ctx.plugin,r.enabled));});
+        scope.Handle<Op::GpuProfileGet>([&hub](CallContext& ctx){
+            const auto p=hub.Profile(ctx.plugin); abi::GpuProfileData out;
+            out.enabled=p.epoch!=0;out.timestampSupported=hub.Info().timestampSupported;out.recordedLayers=p.recordedLayers;
+            out.drawCommands=p.drawCommands;out.instances=p.instances;out.indirectDraws=p.indirectDraws;out.dispatches=p.dispatches;
+            out.cpuRecordNanos=p.cpuRecordNanos;out.gpuSamples=p.gpuSamples;out.gpuNanos=p.gpuNanos;return out;
+        });
+#endif
         scope.Register(Op::GpuInfo, [&hub](CallContext&, abi::Reader&, abi::Writer& w) {
             const gpu::ModDeviceInfo i = hub.Info();
             abi::GpuInfoData d;

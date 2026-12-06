@@ -64,6 +64,7 @@ namespace perlin::mods {
         std::atomic<bool> revoked{false};
         AtomicSubscriptions subs;
         std::atomic<double> lastEventMs{0};
+        std::atomic<uint64_t> observedEvents{0}, observedEventNanos{0}, observedPeakNanos{0};
         std::atomic<bool> profileEnabled{false};
         std::atomic<uint64_t> events{0}, eventNanos{0}, maxEventNanos{0}, hostCalls{0}, hostNanos{0}, requestBytes{0}, responseBytes{0};
         void ResetProfile() { events=0; eventNanos=0; maxEventNanos=0; hostCalls=0; hostNanos=0; requestBytes=0; responseBytes=0; }

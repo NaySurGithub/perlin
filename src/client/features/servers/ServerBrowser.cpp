@@ -256,6 +256,7 @@ namespace perlin::servers {
                 std::vector<ui::ServerEntry> rows;
                 std::set<std::string> discoveredIps;
                 std::string lanError;
+#ifndef __EMSCRIPTEN__
                 {
                     std::shared_ptr<lan::Session> session;
                     {
@@ -286,7 +287,23 @@ namespace perlin::servers {
                         Log("lan", "discovery unavailable: {}", lanError);
                     }
                 }
+#endif
                 {
+#ifdef __EMSCRIPTEN__
+                    std::vector<std::string> hosts;
+                    auto discovery = http::DiscoverWebLan();
+                    json::Value found;
+                    std::string parseError;
+                    if (discovery.status == 200 && json::Value::Parse(discovery.body, found, parseError) && found.IsArray()) {
+                        for (const auto& value : found.array) {
+                            auto host = value.StringOr("");
+                            if (!host.empty() && host.size() <= 15 && host.find_first_not_of("0123456789.") == std::string::npos && hosts.size() < 512)
+                                hosts.push_back(std::move(host));
+                        }
+                    } else {
+                        lanError = discovery.error.empty() ? "Run serve.py locally with --lan-subnet" : discovery.error;
+                    }
+#else
                     std::vector<std::string> hosts{"127.0.0.1"};
 #ifdef PERLIN_HAS_IFADDRS
                     net::ForEachInterface([&](const net::InterfaceAddress& i) {
@@ -302,6 +319,7 @@ namespace perlin::servers {
                             hosts.push_back(text);
                         }
                     });
+#endif
 #endif
                     std::ranges::sort(hosts);
                     hosts.erase(std::unique(hosts.begin(), hosts.end()), hosts.end());
@@ -328,7 +346,11 @@ namespace perlin::servers {
                                 rows.push_back(std::move(e));
                         }
                     };
+#ifdef __EMSCRIPTEN__
+                    const size_t concurrency = std::min<size_t>(4, hosts.size());
+#else
                     const size_t concurrency = std::min<size_t>(48, hosts.size());
+#endif
                     if (concurrency <= 1) {
                         worker();
                     } else {

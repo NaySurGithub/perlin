@@ -55,3 +55,23 @@ WEB GRAPHICS
   Rebuild both repositories together so WGSL and SPIR-V shader targets are
   included. Shader ZIPs and server resource-pack ZIPs are retained in
   IndexedDB, subject to browser storage quotas.
+
+WEB LAN AND SCREENSHOTS
+  The local helper discovers compatible NetherNet HTTP signaling servers on port 19132.
+  Loopback is scanned automatically; for your own private network, run for example:
+      python serve.py 8080 --lan-subnet 192.168.1.0/24
+  Substitute your actual subnet. Open the LAN tab in Perlin. The local helper is
+  required; public static hosting does not provide native UDP broadcast discovery.
+  Native Bedrock peer-hosted LAN worlds and friend-world signaling are not yet
+  implemented in the browser.
+
+  The default web screenshot key is F2 (F12 is reserved by most browsers).
+  Existing saved bindings can be changed in Controls. A completed in-game screenshot
+  offers a visible Save link rather than relying on a synthetic click. System Print
+  Screen capture is controlled by the OS/browser compositor, not by the page.
+  Canvas resize and presentation changes may improve compositor behavior, but
+  do not guarantee that Brave or the OS capture tool will include hardware surfaces.
+
+  WebRTC offers are published only after ICE gathering completes. A HTTP 400
+  after successful registration is a server rejection, not an ICE timeout;
+  server-specific SDP interoperability must be tested against that server.

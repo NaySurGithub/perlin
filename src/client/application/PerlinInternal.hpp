@@ -18,7 +18,7 @@
 #include "client/systems/resources/SkinLoader.hpp"
 #include "client/platform/AppPlatform.hpp"
 #include "client/platform/web/WebLoop.hpp"
-#include "client/systems/player/BlockCollision.hpp"
+#include "client/systems/blocks/BlockCollision.hpp"
 #include "client/systems/player/BlockDestroy.hpp"
 #include "client/systems/blocks/BlockUse.hpp"
 #include "client/systems/player/DamageEffect.hpp"

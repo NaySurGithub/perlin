@@ -71,6 +71,7 @@ namespace perlin::jshader {
         bool splitSamplers = false;
 
         bool explicitLod = false;
+        bool dynamicLights = false; // Geometry programs with a Minecraft lightmap vertex attribute.
 
         std::map<std::string, int> imageSlots;
 

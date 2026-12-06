@@ -5,6 +5,9 @@
 #include <filesystem>
 #include <thread>
 #include "client/features/mods/ModHost.hpp"
+#if PERLIN_API_REVISION >= 8
+#include <perlin/peer_api.hpp>
+#endif
 
 #include "client/systems/i18n/Lang.hpp"
 #include "client/systems/bindings/Keys.hpp"
@@ -193,6 +196,7 @@ namespace perlin {
         SetupModActions();
         SetupModAdvanced();
         SetupModAutomation();
+        SetupModLighting();
         SetupModHooks();
         SetupModExtra();
         SetupModExtensions();
@@ -392,6 +396,23 @@ namespace perlin {
     }
 
     void ModHost::RegisterBlockOps() {
+        auto* blockPalette = &BlockPalette::Instance();
+#if PERLIN_API_REVISION >= 9
+        scope.Handle<abi::Op::ClientRegionSnapshot>([this,blockPalette](mods::CallContext&,const abi::ServerRegionSpec& r)->std::expected<abi::WorldVolumeSnapshot,abi::Status>{
+            using S=abi::Status;
+            if(!modLevel)return std::unexpected(S::Unavailable);
+            if(int(r.dimension)!=(modLive?modLive->DimensionId():0))return std::unexpected(S::Unavailable);
+            const auto cells=modLevel->SnapshotRegion(r.x,r.y,r.z,r.width,r.height,r.depth);
+            if(cells.empty())return std::unexpected(S::BadArguments);
+            abi::WorldVolumeSnapshot out;out.region=r;std::map<uint16_t,uint16_t> indices;auto& palette=*blockPalette;
+            auto index=[&](uint16_t id){auto [it,added]=indices.try_emplace(id,uint16_t(out.palette.size()));
+                if(added){abi::BlockInfo info;info.loaded=true;info.name=palette.Name(id);info.runtimeId=uint32_t(palette.RuntimeId(id));
+                    for(const auto& [k,v]:palette.States(id))info.states.emplace_back(k,StateText(v));out.palette.push_back(std::move(info));}return it->second;};
+            for(const auto& c:cells){out.primary.push_back(c.loaded?index(c.primary):uint16_t(65535));
+                out.secondary.push_back(c.loaded?index(c.secondary):uint16_t(65535));out.biomes.push_back(c.biome);}
+            return out;
+        });
+#endif
         using abi::Op;
         using mods::CallContext;
 
@@ -429,7 +450,7 @@ namespace perlin {
             return Status::Ok;
         });
 
-        scope.Register(Op::Block, [this](CallContext&, abi::Reader& r, abi::Writer& w) {
+        scope.Register(Op::Block, [this,blockPalette](CallContext&, abi::Reader& r, abi::Writer& w) {
             const int32_t x = r.get<int32_t>(), y = r.get<int32_t>(), z = r.get<int32_t>();
             if (!r.Ok())
                 return Status::BadArguments;
@@ -440,7 +461,7 @@ namespace perlin {
             const uint16_t id = modLevel->GetBlock(x, y, z, loaded);
             info.loaded = loaded;
             if (loaded) {
-                BlockPalette& palette = BlockPalette::Instance();
+                BlockPalette& palette = *blockPalette;
                 info.runtimeId = static_cast<uint32_t>(palette.RuntimeId(id));
                 info.name = palette.Name(id);
                 for (const auto& s : palette.States(id))
@@ -1101,6 +1122,10 @@ namespace perlin {
             boolean("showHud", deps.options.showHud);
             choice("glass", deps.options.glass, {"normal", "connected", "connectedClear", "clear"});
             choice("dynamicLights", deps.options.dynamicLights, {"off", "fast", "fancy"});
+            choice("upscaler", deps.options.upscaler, {"off", "bilinear", "bicubic", "fsr1", "temporal", "taa"});
+            boolean("adaptivePerformance", deps.options.adaptivePerformance);
+            t.push_back({"batterySaver", [this] { return deps.options.batterySaver ? "true" : "false"; }, nullptr});
+            t.push_back({"lowLatency", [this] { return deps.options.lowLatency ? "true" : "false"; }, nullptr});
             choice("sprintMode", deps.options.sprintMode, {"hold", "toggle"});
             choice("sneakMode", deps.options.sneakMode, {"hold", "toggle"});
             choice("capePhysics", deps.options.capePhysics, {"off", "noshoulder", "shoulder"});
@@ -1374,14 +1399,20 @@ namespace perlin {
             return Status::Ok;
         });
 
+#if PERLIN_API_REVISION >= 8
+        scope.Handle<Op::RemoteApiGet>([this](CallContext&) {
+            abi::RemoteApiInfo out;out.revision=modLive?remoteApiRevision.load():0;out.negotiated=out.revision>=8;
+            out.features=::perlin::peer_api::Features(out.revision);return out;
+        });
+#endif
         scope.Register(Op::ModChannelSend, [this](CallContext&, abi::Reader& r, abi::Writer&) {
             const abi::ModChannelMessage m = r.read<abi::ModChannelMessage>();
             if (!r.Ok() || m.channel.empty() || m.channel.size() > 64 || m.body.size() > 65536 || m.channel.starts_with("perlin:"))
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;
-            modLive->SendScriptMessage("perlin:" + m.channel, std::string(m.body.begin(), m.body.end()));
-            return Status::Ok;
+            return modLive->SendScriptMessage("perlin:" + m.channel, std::string(m.body.begin(), m.body.end()))
+                       ? Status::Ok : Status::Failed;
         });
 
         scope.Register(Op::Command, [this](CallContext&, abi::Reader& r, abi::Writer&) {

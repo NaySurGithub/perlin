@@ -2,6 +2,7 @@
 #include "client/features/worldview/FrameParamsBuilder.hpp"
 #include "client/ui/GuiScale.hpp"
 #include <glm/gtc/type_ptr.hpp>
+#include <algorithm>
 #include "util/Log.hpp"
 #include "util/Env.hpp"
 
@@ -214,16 +215,25 @@ namespace perlin::worldview {
         if (dynMode && (live || previewLevel)) {
             const std::vector<entity::Entity>& lightEntities = frameEntities;
             for (const entity::Entity& le : lightEntities)
-                if (!le.isSelf)
+                if (!le.isSelf || replayCtl.Playing())
                     dynlight::Collect(le, dyn);
-            if (hudState.mode != ui::GameMode::Spectator) {
+            if (!replayCtl.Playing() && hudState.mode != ui::GameMode::Spectator) {
                 const int own = std::max(
                     dynlight::ItemLevel(hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name),
                     dynlight::ItemLevel(hudState.offhand.name));
-                if (own > 0)
-                    dyn.push_back({glm::dvec3(camera.x, camera.y - 0.25, camera.z), static_cast<float>(own)});
+                if (own > 0) {
+                    const auto& p = player.State();
+                    const glm::dvec3 origin = live ? glm::dvec3(p.x, p.y + 1.25, p.z)
+                                                   : glm::dvec3(camera.x, camera.y - 0.25, camera.z);
+                    dyn.push_back({origin, static_cast<float>(own)});
+                }
             }
-            dynlight::Select(dyn, glm::dvec3(camera.x, camera.y, camera.z), 8);
+        }
+        if (live || previewLevel) modHost.CollectModLights(dyn);
+        if (!dyn.empty()) {
+            // Explicit, permitted plugin lights work even with automatic held-item lights off.
+            if (!dynMode) dynMode = 2;
+            dynlight::Select(dyn, glm::dvec3(camera.x, camera.y, camera.z), dynMode == 1 ? 4 : 8);
         }
     }
 
@@ -254,8 +264,9 @@ namespace perlin::worldview {
         params.cameraMedium = view.headUnderwater ? 1 : (view.headInLava ? 2 : 0);
         params.waterSurfaceAbove = view.waterSurfaceAbove;
         params.renderDistance = levelRenderer ? levelRenderer->EffectiveDistance() : options.renderDistance;
-        params.eyeSkyLight = loop->handSky;
-        params.eyeBlockLight = loop->handBlock;
+        params.fullbright = modHost.ModFullbright();
+        params.eyeSkyLight = params.fullbright ? 15 : loop->handSky;
+        params.eyeBlockLight = params.fullbright ? 15 : loop->handBlock;
         std::snprintf(params.biome, sizeof(params.biome), "%s", f.eyeBiome.c_str());
         params.thunder = f.thunder;
         if (menuOpen() && options.menuBlur > 0)
@@ -346,7 +357,11 @@ namespace perlin::worldview {
     void FrameParamsBuilder::FillUpscaleParams(FrameContext& f) {
         auto& dt = f.dt;
         auto& params = f.params;
-        if (!replayStudio.Exporting() && options.upscaler != "off") {
+        if (!replayStudio.Exporting() && options.upscaler == "taa") {
+            params.renderScale = 1.0f;
+            params.upscaler = 3;
+            params.upscaleSharpness = 0.0f;
+        } else if (!replayStudio.Exporting() && options.upscaler != "off") {
             float scale = static_cast<float>(options.upscaleCustom) / 100.0f;
             if (options.upscaleTargetFps > 0) {
         if (lastChange == std::chrono::steady_clock::time_point{})
@@ -381,7 +396,7 @@ namespace perlin::worldview {
             params.frameGenRequested = false;
         } else {
             params.frameGen = fgActive;
-            params.frameGenRequested = options.frameGen != "off";
+            params.frameGenRequested = !options.batterySaver && !options.lowLatency && options.frameGen != "off";
         }
         {
             const glm::mat4 handProjection = HandRenderer::Projection(70.0f, camera.aspect, camera.farPlane);
@@ -576,6 +591,7 @@ namespace perlin::worldview {
                         : std::sin(static_cast<float>(ticks - 1) * 3.1415927f * 0.2f) * 0.3f + 0.7f;
         }
         lightmap.brightness = options.gamma;
-        BuildLightmap(lightmap, params.lightmap);
+        if (params.fullbright) std::fill_n(params.lightmap, kLightmapBytes, uint8_t{255});
+        else BuildLightmap(lightmap, params.lightmap);
     }
 }

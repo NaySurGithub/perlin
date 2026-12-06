@@ -111,12 +111,16 @@ namespace perlin::dynlight {
     }
 
     void Select(std::vector<Light>& lights, const glm::dvec3& camera, size_t max) {
-        // Preserve the same comparator and full sort (including equal-score ordering),
-        // but compute the expensive distance only once per light.
         for (Light& light : lights) light.sortScore = light.level - glm::distance(light.pos, camera);
-        std::ranges::sort(lights, [](const Light& a, const Light& b) { return a.sortScore > b.sortScore; });
-        if (lights.size() > max)
-            lights.resize(max);
+        const auto better = [](const Light& a, const Light& b) {
+            if (a.sortScore != b.sortScore) return a.sortScore > b.sortScore;
+            if (a.pos.x != b.pos.x) return a.pos.x < b.pos.x;
+            if (a.pos.y != b.pos.y) return a.pos.y < b.pos.y;
+            return a.pos.z < b.pos.z;
+        };
+        const size_t count = std::min(max, lights.size());
+        std::partial_sort(lights.begin(), lights.begin() + count, lights.end(), better);
+        lights.resize(count);
     }
 
     float LevelAt(const std::vector<Light>& lights, const glm::dvec3& p) {

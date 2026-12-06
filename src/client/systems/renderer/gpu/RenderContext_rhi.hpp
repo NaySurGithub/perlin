@@ -564,11 +564,13 @@ namespace perlin {
             conduit::texture_handle javaTempA, javaTempB, javaTempC;
             bool javaChainClear = false;
             uint32_t javaChainW = 0, javaChainH = 0;
-            conduit::texture_handle packLow;
+            conduit::texture_handle packLow, packDepth, javaFinal;
+            uint32_t javaFinalW = 0, javaFinalH = 0;
             uint32_t packLowW = 0, packLowH = 0;
         } post;
         bool PlanPackUpscale(const FrameParams& params);
         void RecordPackUpscale();
+        void RecordTemporalOutput(conduit::texture_handle source);
         void PlanPost(const FrameParams& params);
         bool EnsureWorldTargets(uint32_t w, uint32_t h, bool sampledDepth, bool history);
         bool EnsureBloomTargets();

@@ -1,5 +1,6 @@
 #pragma once
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -80,8 +81,8 @@ namespace perlin::replay {
         size_t chunkBytes = 0, joinBytes = 0, listBytes = 0;
         std::vector<Entry> join;
         std::map<std::tuple<uint32_t, uint64_t, uint64_t, uint64_t>, Entry> chunks;
-        std::vector<Entry> blockUpdates;
-        std::vector<Entry> playerLists;
+        std::deque<Entry> blockUpdates;
+        std::deque<Entry> playerLists;
         std::map<uint64_t, Entry> entities;
         std::map<uint64_t, Entry> localActors;
         std::map<std::pair<uint32_t, uint64_t>, Entry> latest;

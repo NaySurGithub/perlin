@@ -199,6 +199,10 @@ namespace perlin::mods {
         }
         const double elapsed = std::chrono::duration<double, std::milli>(Clock::now() - started).count();
         mod.lastEventMs = elapsed;
+        const auto observedNs = static_cast<uint64_t>(elapsed * 1000000.0);
+        mod.observedEventNanos.fetch_add(observedNs, std::memory_order_relaxed);
+        mod.observedEvents.fetch_add(1, std::memory_order_relaxed);
+        mod.observedPeakNanos.store(std::max(mod.observedPeakNanos.load(std::memory_order_relaxed), observedNs), std::memory_order_relaxed);
         if (mod.profileEnabled.load(std::memory_order_relaxed)) {
             const auto ns = static_cast<uint64_t>(elapsed * 1000000.0);
             mod.events.fetch_add(1, std::memory_order_relaxed);

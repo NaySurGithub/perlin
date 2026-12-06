@@ -235,7 +235,12 @@ int main(int argc, char** argv) {
         classic.Reset(0);
         for (int i = 0; i < 60; ++i)
             classic.ClassicPlayerTick(0, -0.2, 0, false);
-        CHECK(Near(std::abs(perlin::math::WrapDegrees(classic.current)), 60.0f, .01f));
+        CHECK(Near(perlin::math::WrapDegrees(classic.current), 0.0f, .01f));
+        // Moving backward does not turn the torso around. A large head turn
+        // is still limited to the classic 75 degree separation.
+        classic.Reset(0);
+        classic.ClassicPlayerTick(0.2, 0, 0, false);
+        CHECK(Near(classic.current, -27.0f));
         classic.Reset(0);
         classic.ClassicPlayerTick(0, 0, 100, false);
         CHECK(Near(classic.current, 25 + 75 * 0.2f));

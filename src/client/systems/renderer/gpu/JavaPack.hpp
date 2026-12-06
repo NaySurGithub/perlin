@@ -120,6 +120,17 @@ namespace perlin::gpu {
             uint32_t count = 0;
             conduit::texture_handle texture;
             bool depthTest = true, depthWrite = true;
+            conduit::compare_op depthOp = conduit::compare_op::less_equal;
+            conduit::color_mask colorMask = conduit::color_mask::all;
+            bool customBlend = false, premultiplied = false;
+            conduit::blend_factor blendSrc = conduit::blend_factor::src_alpha;
+            conduit::blend_factor blendDst = conduit::blend_factor::inv_src_alpha;
+            float glintStrength = 1.0f;
+            // Adjacent enchantment draws may share the already converted base geometry.
+            uint32_t sourceMesh = 0;
+            std::array<float, 16> sourceModel{};
+            int sourceBlockLight = -1, sourceSkyLight = -1;
+            size_t geometrySource = size_t(-1);
             bool blend = false, additive = false;
             float entityColor[4] = {0, 0, 0, 0};
             bool castsShadow = false;
@@ -144,6 +155,16 @@ namespace perlin::gpu {
                                   std::vector<uint8_t>& out, const int8_t* vertexLight = nullptr,
                                   const float* faceToward = nullptr, bool noSkyLight = false);
         void QueueDraw(ExternalDraw draw) { queued.push_back(std::move(draw)); }
+        bool ReusePreviousGeometry(ExternalDraw& draw) const {
+            if (!draw.sourceMesh || queued.empty()) return false;
+            const ExternalDraw& last = queued.back();
+            if (last.glintBlend || last.vertices.empty() || last.sourceMesh != draw.sourceMesh ||
+                last.sourceModel != draw.sourceModel || last.sourceBlockLight != draw.sourceBlockLight ||
+                last.sourceSkyLight != draw.sourceSkyLight) return false;
+            draw.geometrySource = queued.size() - 1;
+            draw.count = last.count;
+            return true;
+        }
 
         void SetFluidTiles(int water, int waterFlow, int lava, int lavaFlow) {
             fluidTiles[0] = water;
@@ -279,7 +300,7 @@ namespace perlin::gpu {
             conduit::blend_factor src = conduit::blend_factor::one, dst = conduit::blend_factor::zero,
                              srcA = conduit::blend_factor::one, dstA = conduit::blend_factor::zero;
             conduit::color_mask mask = conduit::color_mask::all;
-            bool firstTargetOnly = false;
+            bool firstTargetOnly = false, glintFallback = false;
         };
         struct PackSet {
             std::array<conduit::texture_handle, kTextureSlots> texture{};

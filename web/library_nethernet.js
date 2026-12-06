@@ -70,10 +70,11 @@ mergeInto(LibraryManager.library, {
         if (pc.iceConnectionState === 'failed') fail('ICE connection failed');
       };
 
-      var finished = false;
+      var finished = false, gatherTimer = 0;
       function publishOffer() {
-        if (finished || globalThis.__perlinNN !== nn || nn.state === 4) return;
+        if (finished || globalThis.__perlinNN !== nn || nn.state === 4 || pc.iceGatheringState !== 'complete') return;
         finished = true;
+        if (gatherTimer) clearTimeout(gatherTimer);
         var desc = pc.localDescription;
         if (!desc || !desc.sdp) { fail('no local description'); return; }
         nn.offer = desc.sdp;
@@ -86,7 +87,9 @@ mergeInto(LibraryManager.library, {
         return pc.setLocalDescription(offer);
       }).then(function () {
         if (pc.iceGatheringState === 'complete') publishOffer();
-        else setTimeout(publishOffer, 10000);
+        else gatherTimer = setTimeout(function () {
+          if (!finished && globalThis.__perlinNN === nn) fail('ICE gathering did not complete (check browser WebRTC privacy settings or network)');
+        }, 18000);
       }).catch(function (e) { fail('createOffer: ' + e); });
     } catch (e) {
       fail(e);

@@ -1,4 +1,8 @@
 #pragma once
+#include "perlin_abi.h"
+#if PERLIN_API_REVISION >= 9
+#include "host/PluginDataCodec.hpp"
+#endif
 #include "client/systems/camera/Camera.hpp"
 #include "client/systems/model/EntityTracker.hpp"
 #include "client/systems/config/Options.hpp"
@@ -8,6 +12,7 @@
 #include "client/systems/particle/ParticleSystem.hpp"
 #include "client/systems/player/LocalPlayer.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
+#include "client/systems/renderer/DynamicLights.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/ui/ChatLog.hpp"
 #include "util/TaskGroup.hpp"
@@ -117,6 +122,7 @@ namespace perlin {
             std::function<LocalBreakState()> localBreak;
             std::function<replay::Studio&()> studio;
             std::function<bool()> headless;
+            LightRegistry* lighting = nullptr;
         };
 
         explicit ModHost(Deps d) : deps(std::move(d)) {}
@@ -134,6 +140,11 @@ namespace perlin {
         void SetupModActions();
         void SetupModAdvanced();
         void SetupModAutomation();
+        void SetupModLighting();
+        void DropModLighting(const std::string& plugin);
+        void SyncModLightingWorld(Level* level, int dimension);
+        void CollectModLights(std::vector<dynlight::Light>& out);
+        bool ModFullbright() const { return deps.lighting && deps.lighting->PluginFullbright(); }
         void SetupModExtensions();
         void DropModExtensions(const std::string& plugin);
         void PumpModExtensions();
@@ -196,12 +207,24 @@ namespace perlin {
         BedrockSession* modLive = nullptr;
         // Content the server announced over the mod channel (revision 3), for ContentList.
         std::vector<abi::ContentEntry> modContent;
+#if PERLIN_API_REVISION >= 8
+        std::atomic<uint32_t> remoteApiRevision{0};
+#endif
+        BedrockSession* modChannelSession=nullptr;
         void PumpModChannel(BedrockSession* live, mods::ModManager& mm);
         Level* modLevel = nullptr;
         ui::Hud* modHud = nullptr;
         float modDt = 0.0f;
         int modGuiW = 0, modGuiH = 0;
         std::mutex modMutex;
+        struct ModLighting {
+            std::mutex mutex;
+            Level* level = nullptr;
+            int dimension = -1;
+            uint64_t generation = 0;
+            struct Point { double x,y,z; float level; };
+            std::map<std::string, std::vector<Point>> points;
+        } modLighting;
         struct ModAdvanced {
             std::mutex mutex;
             abi::CameraControlState camera;
@@ -275,6 +298,8 @@ namespace perlin {
             std::vector<Button> buttons;
             std::string customOwner, customTitle;
             bool customOpen = false;
+            std::string customFocus;
+            bool customTabDown=false,customActivateDown=false;
             std::vector<std::string> tooltipLines;
             std::set<std::string> loadingHidden;
             std::map<std::string, abi::SkinOverrideData> skins;
@@ -298,6 +323,9 @@ namespace perlin {
             Level* chunkLevel=nullptr;
             uint64_t chunkGeneration=0;
         } extension;
+#if PERLIN_API_REVISION >= 9
+        mods::PluginAsync pluginAsync{mods::PluginDataCodec};
+#endif
         void RefreshModMixerLocked();
         struct ModExtra {
             struct Overlay {

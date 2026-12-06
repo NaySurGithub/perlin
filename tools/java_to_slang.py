@@ -1177,6 +1177,13 @@ def emit_program(pack: Path, program: str, world: str, out: Path,
         else:
             lines.append(f"    vs_stage::{nm} = input.{nm};")
     if program in ("gbuffers_terrain", "gbuffers_water"):
+        lines.extend([
+            "    float3 perlinLightRelative = input.a_position - u_camera.xyz;",
+            "    float perlinLight = input.a_texcoord1.x * 255.0 / 16.0;",
+            "    for (int i = 0; i < clamp(int(u_dynParams.y), 0, 8); ++i)",
+            "        perlinLight = max(perlinLight, u_dynLights[i].w - length(perlinLightRelative - u_dynLights[i].xyz));",
+            "    if (u_dynParams.y > 0.0) vs_stage::a_texcoord1.x = clamp(perlinLight * 16.0 / 255.0, 0.0, 240.0 / 255.0);",
+        ])
         lines.append("    { float ao = fract(input.a_tPacked) * 16.0; ao = ao > 0.0 ? ao : 1.0;")
         lines.append("      vs_stage::a_color0.rgb /= max(ao * input.a_nPacked.w, 1.0 / 255.0); vs_stage::a_color0.a = ao; }")
     if program in ("gbuffers_terrain", "gbuffers_water", "shadow"):

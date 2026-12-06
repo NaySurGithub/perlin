@@ -15,7 +15,7 @@
 #include "world/level/lighting/ChunkLighting.hpp"
 #include "world/level/lighting/LightRegistry.hpp"
 #include "world/level/lighting/LightStore.hpp"
-#include "client/systems/player/BlockCollision.hpp"
+#include "client/systems/blocks/BlockCollision.hpp"
 #include "world/movement/BambooShape.hpp"
 
 #include <algorithm>
@@ -3120,7 +3120,7 @@ namespace perlin {
             cache.FillRaw(level, pos, fLo, fHi, blendGrass);
         }
         const std::shared_ptr<const BlockRemapTable> remap = CurrentRemap();
-        tFullbright = remap && remap->fullbright;
+        tFullbright = lights.PluginFullbright() || (remap && remap->fullbright);
         if (remap && !remap->map.empty()) {
             const std::vector<uint16_t>& map = remap->map;
             const size_t n = map.size();

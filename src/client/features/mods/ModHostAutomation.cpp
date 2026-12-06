@@ -1,4 +1,6 @@
+#include "world/level/lighting/LightStore.hpp"
 #include "client/features/mods/ModHost.hpp"
+#include "perlin_abi.h"
 #include "client/features/replay/Studio.hpp"
 #include "world/level/Level.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -37,6 +39,46 @@ namespace perlin {
 
     void ModHost::SetupModAutomation() {
         using abi::Op; using abi::Status; using mods::CallContext;
+#if PERLIN_API_REVISION >= 9
+        scope.Handle<Op::TimerSet>([this](CallContext& ctx, const abi::TimerSpec& r) { return pluginAsync.SetTimer(ctx.plugin,r); });
+        scope.Handle<Op::TimerList>([this](CallContext& ctx) { return pluginAsync.ListTimers(ctx.plugin); });
+        scope.Handle<Op::TimerAcknowledge>([this](CallContext& ctx, const abi::TimerAcknowledgeRequest& r) { return pluginAsync.AckTimer(ctx.plugin,r.id,r.count); });
+        scope.Handle<Op::TimerCancel>([this](CallContext& ctx, const abi::TimerCancelRequest& r) { return pluginAsync.CancelTimer(ctx.plugin,r.id); });
+        scope.Handle<Op::DataJobSubmit>([this](CallContext& ctx, const abi::DataJobSpec& r) { return pluginAsync.Submit(ctx.plugin,r); });
+        scope.Handle<Op::DataJobList>([this](CallContext& ctx) { return pluginAsync.List(ctx.plugin); });
+        scope.Handle<Op::DataJobGet>([this](CallContext& ctx, const abi::DataJobGetRequest& r) { return pluginAsync.Get(ctx.plugin,r.id); });
+        scope.Handle<Op::DataJobCancel>([this](CallContext& ctx, const abi::DataJobCancelRequest& r) { return pluginAsync.Cancel(ctx.plugin,r.id); });
+        scope.Handle<Op::DataJobRelease>([this](CallContext& ctx, const abi::DataJobReleaseRequest& r) { return pluginAsync.Release(ctx.plugin,r.id); });
+#endif
+
+#if PERLIN_API_REVISION >= 6
+        scope.Handle<Op::ClientPerformanceGet>([this](CallContext&) {
+            abi::ClientPerformanceInfo info;
+            const auto fps = deps.frameStats().fps;
+            info.renderer = deps.renderer ? deps.renderer->RendererName() : "";
+            info.fps = fps; info.frameMsEstimate = fps > 0 ? 1000.f / fps : 0.f;
+            info.fpsCap = deps.options.EffectiveFpsCap(); info.renderDistance = deps.options.renderDistance;
+            info.antiAliasing = deps.options.upscaler; info.dynamicLights = deps.options.dynamicLights;
+            info.lowLatency = deps.options.lowLatency; info.batterySaver = deps.options.batterySaver;
+            info.adaptivePerformance = deps.options.adaptivePerformance;
+            return info;
+        });
+        scope.Handle<Op::MomentsStatus>([this](CallContext&) {
+            abi::MomentsInfo info;
+            info.optedIn = deps.options.momentsEnabled;
+            if (deps.studio && info.optedIn) {
+                const auto s = deps.studio().MomentsStatus();
+                info.capturing = s.enabled; info.durationMs = s.durationMs; info.bytes = s.bytes;
+            }
+            return info;
+        });
+        scope.Handle<Op::MomentsSave>([this](CallContext&) {
+            if (!deps.studio || !deps.options.momentsEnabled || !deps.studio().MomentsStatus().durationMs)
+                return Status::Unavailable;
+            scope.PostMain([this] { if (deps.studio && deps.options.momentsEnabled) deps.studio().SaveMoment(); });
+            return Status::Ok;
+        });
+#endif
         scope.Handle<Op::ResourceLayerList>([this](CallContext&) {
             const auto [generation, layers] = deps.texturePack.AssetLayers();
             abi::ResourceLayerSnapshot result;
@@ -60,18 +102,30 @@ namespace perlin {
             return Status::Ok;
         });
         scope.Handle<Op::ClientHeadless>([this](CallContext&) { return deps.headless && deps.headless(); });
-        scope.Handle<Op::ReplaySubmit>([this](CallContext&, const abi::ReplayActionData& req) -> std::expected<uint64_t,Status> {
+        scope.Handle<Op::ReplaySubmit>([this](CallContext& ctx, const abi::ReplayActionData& req) -> std::expected<uint64_t,Status> {
             if (!deps.studio) return std::unexpected(Status::Unavailable);
             if (static_cast<int>(req.action) < 0 || static_cast<int>(req.action) > 10) return std::unexpected(Status::BadArguments);
-            const auto ticket=deps.studio().SubmitAutomation(req);
+            const auto ticket=deps.studio().SubmitAutomation(req,ctx.plugin);
             if (!ticket) return std::unexpected(Status::Unavailable);
             return ticket;
         });
-        scope.Handle<Op::ReplayResult>([this](CallContext&, const abi::ReplayResultRequest& req) -> std::expected<abi::ReplayCommandInfo,Status> {
+        scope.Handle<Op::ReplayResult>([this](CallContext& ctx, const abi::ReplayResultRequest& req) -> std::expected<abi::ReplayCommandInfo,Status> {
             if (!deps.studio) return std::unexpected(Status::Unavailable);
-            if (auto result=deps.studio().AutomationResult(req.ticket)) return *result;
+            if (auto result=deps.studio().AutomationResult(req.ticket,ctx.plugin)) return *result;
             return std::unexpected(Status::NotFound);
         });
+#if PERLIN_API_REVISION >= 8
+        scope.Handle<Op::ReplayJobCancel>([this](CallContext& ctx,const abi::ReplayJobCancelRequest& r) {
+            if(!deps.studio) return Status::Unavailable;
+            using C=replay::Studio::AutomationJobs::CancelResult;
+            const auto v=deps.studio().CancelAutomation(ctx.plugin,r.ticket);
+            return v==C::Cancelled?Status::Ok:v==C::NotFound?Status::NotFound:Status::Unavailable;
+        });
+        scope.Handle<Op::ReplayJobsGet>([this](CallContext& ctx)->std::expected<abi::ReplayJobsGetResponse,Status>{
+            if(!deps.studio) return std::unexpected(Status::Unavailable);
+            return abi::ReplayJobsGetResponse{deps.studio().ListAutomation(ctx.plugin)};
+        });
+#endif
         scope.Handle<Op::ReplayStatus>([this](CallContext&) -> std::expected<abi::ReplayStateInfo,Status> {
             if (!deps.studio) return std::unexpected(Status::Unavailable);
             return deps.studio().AutomationState();
@@ -137,6 +191,11 @@ namespace perlin {
         deps.audioEngine.SetModVolumes(combined);
     }
     void ModHost::DropModExtensions(const std::string& plugin) {
+        DropModLighting(plugin);
+#if PERLIN_API_REVISION >= 9
+        pluginAsync.Drop(plugin);
+#endif
+        if(deps.studio) deps.studio().DropAutomation(plugin);
         const bool removed=deps.texturePack.RemoveRuntime(plugin);
         std::lock_guard lock(extension.mutex);
         extension.assetsDirty |= removed;
@@ -325,4 +384,86 @@ namespace perlin {
         });
         scope.Handle<Op::PostEffectAvailable>([this](CallContext&){return deps.renderer&&deps.renderer->SupportsModPostEffect();});
     }
+    void ModHost::SyncModLightingWorld(Level* level, int dimension) {
+        std::lock_guard lock(modLighting.mutex);
+        const uint64_t generation = level ? level->clearCounter.load(std::memory_order_acquire) : 0;
+        if (modLighting.level != level || modLighting.dimension != dimension || modLighting.generation != generation) {
+            modLighting.points.clear(); modLighting.level = level; modLighting.dimension = dimension;
+            modLighting.generation = generation;
+        }
+    }
+    void ModHost::CollectModLights(std::vector<dynlight::Light>& out) {
+        std::lock_guard lock(modLighting.mutex);
+        for (const auto& [owner, lights] : modLighting.points)
+            for (const auto& light : lights) out.push_back({{light.x, light.y, light.z}, light.level});
+    }
+    void ModHost::DropModLighting(const std::string& plugin) {
+        if (deps.lighting) deps.lighting->DropPluginLighting(plugin);
+        std::lock_guard lock(modLighting.mutex); modLighting.points.erase(plugin);
+    }
+    void ModHost::SetupModLighting() {
+#if PERLIN_API_REVISION >= 7
+        using abi::Op; using abi::Status; using mods::CallContext;
+        scope.Handle<Op::ClientFullbrightSet>([this](CallContext& ctx, const abi::ClientFullbrightSetRequest& r) {
+            if (!deps.lighting) return Status::Unavailable;
+            deps.lighting->SetPluginFullbright(ctx.plugin, r.enabled); return Status::Ok;
+        });
+        scope.Handle<Op::ClientLightingGet>([this](CallContext& ctx) -> std::expected<abi::ClientLightingStatus,Status> {
+            if (!deps.lighting) return std::unexpected(Status::Unavailable);
+            abi::ClientLightingStatus out;
+            out.ownFullbright = deps.lighting->OwnFullbright(ctx.plugin);
+            out.effectiveFullbright = ModFullbright();
+            for (const auto& r : deps.lighting->PluginRules(ctx.plugin)) out.rules.push_back({r.block,r.emission,r.opacity});
+            return out;
+        });
+        scope.Handle<Op::ClientBlockLightingReplace>([this](CallContext& ctx, const abi::ClientBlockLightingReplaceRequest& r) {
+            if (!deps.lighting) return Status::Unavailable;
+            if (r.rules.size() > PluginLighting::MaxRules) return Status::BadArguments;
+            std::vector<PluginLightRule> rules; rules.reserve(r.rules.size());
+            for (const auto& rule : r.rules) rules.push_back({rule.block,rule.emission,rule.opacity});
+            return deps.lighting->ReplacePluginRules(ctx.plugin, std::move(rules)) ? Status::Ok : Status::BadArguments;
+        });
+        scope.Handle<Op::ClientLightSampleAt>([this](CallContext&, const abi::ClientLightSampleAtRequest& r) -> std::expected<abi::ClientLightSample,Status> {
+            if (!deps.lighting || !modLevel) return std::unexpected(Status::Unavailable);
+            if (r.y < Chunk::MIN_Y || r.y >= Chunk::MIN_Y + Chunk::HEIGHT ||
+                std::abs(static_cast<int64_t>(r.x)) > 30000000 || std::abs(static_cast<int64_t>(r.z)) > 30000000)
+                return std::unexpected(Status::BadArguments);
+            std::unique_lock lock(modLevel->mutex, std::try_to_lock);
+            if (!lock.owns_lock()) return std::unexpected(Status::Unavailable);
+            const ChunkPos pos{r.x >> 4,r.z >> 4};
+            auto it = modLevel->chunks.find(pos);
+            if (it == modLevel->chunks.end()) return std::unexpected(Status::NotFound);
+            const uint16_t id = it->second.Get(r.x & 15, r.y, r.z & 15);
+            ChunkLighting::Result lit;
+            LightStore::For(*modLevel, *deps.lighting).Extract(*modLevel,pos,r.y,r.y,lit);
+            const uint8_t value = lit.At(r.x & 15,r.y,r.z & 15);
+            const auto props = deps.lighting->Resolve(id);
+            return abi::ClientLightSample{ChunkLighting::Result::Block(value),ChunkLighting::Result::Sky(value),props.emission,props.opacity,ModFullbright()};
+        });
+        scope.Handle<Op::ClientPointLightsReplace>([this](CallContext& ctx, const abi::ClientPointLightsReplaceRequest& r) {
+            if (r.lights.size() > 32) return Status::BadArguments;
+            std::vector<ModLighting::Point> points; points.reserve(r.lights.size());
+            for (const auto& l : r.lights) {
+                if (!std::isfinite(l.x) || !std::isfinite(l.y) || !std::isfinite(l.z) || !std::isfinite(l.level) ||
+                    std::abs(l.x) > 30000000 || std::abs(l.z) > 30000000 || std::abs(l.y) > 4096 || l.level < 0 || l.level > 15)
+                    return Status::BadArguments;
+                if (l.level > 0) points.push_back({l.x,l.y,l.z,l.level});
+            }
+            std::lock_guard lock(modLighting.mutex);
+            if (!modLighting.level && !points.empty()) return Status::Unavailable;
+            size_t total=points.size(); for (const auto& [owner, list] : modLighting.points) if (owner!=ctx.plugin) total+=list.size();
+            if (total > 128) return Status::Unavailable;
+            if (points.empty()) modLighting.points.erase(ctx.plugin); else modLighting.points[ctx.plugin]=std::move(points);
+            return Status::Ok;
+        });
+        scope.Handle<Op::ClientPointLightsGet>([this](CallContext& ctx) {
+            abi::ClientPointLightsGetResponse out;
+            std::lock_guard lock(modLighting.mutex);
+            if (auto it=modLighting.points.find(ctx.plugin); it!=modLighting.points.end())
+                for (const auto& l:it->second) out.lights.push_back({l.x,l.y,l.z,l.level});
+            return out;
+        });
+#endif
+    }
+
 }

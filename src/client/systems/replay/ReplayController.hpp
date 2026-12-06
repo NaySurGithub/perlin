@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "client/systems/replay/ReplayFormat.hpp"
+#include "client/systems/replay/MomentBuffer.hpp"
+#include <chrono>
 
 namespace perlin::replay {
     enum class CameraMode { Free = 0, Follow = 1, Keyframes = 2 };
@@ -27,6 +29,10 @@ namespace perlin::replay {
             std::vector<Pack> packs;
             uint32_t snapshotMs = 120000;
         };
+        struct MomentStatus { bool enabled = false; uint32_t durationMs = 0; size_t bytes = 0; };
+        void UpdateMoments(bool enabled, const std::function<LiveInfo()>& info);
+        MomentStatus MomentsStatus();
+        bool SaveMoment(const std::string& version, std::string& path, std::string& error);
         bool StartRecording(const LiveInfo& info, const std::string& perlinVersion, std::string& error);
         bool StopRecording(std::string& outPath, std::string& error);
         bool Recording() const { return recorder.Active(); }
@@ -81,6 +87,10 @@ namespace perlin::replay {
         Recorder recorder;
         std::vector<LiveInfo::Pack> recordingPacks;
         StateCache cache;
+        std::unique_ptr<MomentBuffer> moments;
+        LiveInfo momentInfo;
+        std::chrono::steady_clock::time_point momentStart{}, momentCheckpoint{};
+        std::atomic<bool> momentsActive{false};
         std::mutex tapGate; // Snapshot and recording start must be atomic relative to inbound/injected packets.
         std::atomic<uint64_t> generation{0};
         std::string workDir;

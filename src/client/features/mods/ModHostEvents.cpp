@@ -2,6 +2,9 @@
 #include <filesystem>
 #include <fstream>
 #include "client/features/mods/ModHost.hpp"
+#if PERLIN_API_REVISION >= 8
+#include <perlin/peer_api.hpp>
+#endif
 #include <filesystem>
 #include <fstream>
 #include "network/Http.hpp"
@@ -330,7 +333,11 @@ namespace perlin {
     // content list are the server's own and stay here.
     void ModHost::PumpModChannel(BedrockSession* live, mods::ModManager& mm) {
         for (BedrockSession::ScriptMessage& m : live->TakeScriptMessages()) {
+            if(!m.id.starts_with("perlin:")) continue;
             const std::string channel = m.id.substr(7);
+#if PERLIN_API_REVISION >= 8
+            if(channel=="perlin:api") {remoteApiRevision=::perlin::peer_api::ParseRevision(m.data);continue;}
+#endif
             if (channel == "perlin:content") {
                 json::Value list;
                 std::string error;
@@ -481,7 +488,8 @@ namespace perlin {
         }
         std::string buttonKey;
         for (const ScreenButtonView& b : modScreenButtons)
-            buttonKey += b.def.id + (b.hover ? "+" : "-") + b.def.label + "|";
+            buttonKey += std::to_string(b.def.id.size())+":"+b.def.id+(b.hover?"+":"-")+std::to_string(b.def.label.size())+":"+b.def.label+":"+
+                std::to_string(b.def.x)+":"+std::to_string(b.def.y)+":"+std::to_string(b.def.width)+":"+std::to_string(b.def.height)+"|";
         const int w = static_cast<int>(hud.GuiWidth()), h = static_cast<int>(hud.GuiHeight());
         const uint64_t version = mm.LayerVersion();
         if (modLayerShown && version == modLayerVersion && w == modLayerW && h == modLayerH &&
@@ -560,6 +568,7 @@ namespace perlin {
         mm.SetTick(deps.hudTicks());
         modLive = live;
         modLevel = level;
+        SyncModLightingWorld(level, live ? live->DimensionId() : -1);
         modHud = hudPtr;
         mm.Update();
         mm.Pump();
@@ -577,11 +586,20 @@ namespace perlin {
             modGuiW = static_cast<int>(hudPtr->GuiWidth());
             modGuiH = static_cast<int>(hudPtr->GuiHeight());
         }
-        if (!mm.HasPlugins())
+        if (!mm.HasPlugins()) {
+            if (modWasConnected) {modWasConnected=false;modChannelSession=nullptr;modEntitySeeded=false;modContent.clear();}
+#if PERLIN_API_REVISION >= 8
+            remoteApiRevision=0;
+#endif
             return;
+        }
 
         const bool connected = live && live->GetState() == BedrockSession::State::InGame;
-        if (connected != modWasConnected) {
+        if (connected != modWasConnected || (connected && modChannelSession!=live)) {
+            modChannelSession=connected?live:nullptr;
+#if PERLIN_API_REVISION >= 8
+            remoteApiRevision=0;
+#endif
             modWasConnected = connected;
             abi::EventConnection e;
             e.server = deps.options.server;
@@ -598,7 +616,13 @@ namespace perlin {
             // Tells a Perlin server that this client has mods: it answers with its content list
             // and the type of each content entity it shows. Other servers ignore the message.
             if (connected && live)
-                live->SendScriptMessage("perlin:perlin:hello", "");
+                live->SendScriptMessage("perlin:perlin:hello",
+#if PERLIN_API_REVISION >= 8
+                    std::to_string(abi::kApiRevision)
+#else
+                    ""
+#endif
+                );
         }
         if (connected && live)
             PumpModChannel(live, mm);

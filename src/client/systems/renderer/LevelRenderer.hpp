@@ -160,6 +160,7 @@ namespace perlin {
         uint32_t urgentTick = 0;
         RenderContext& context;
         const Options& options;
+        LightRegistry& lightRegistry;
 
         std::shared_ptr<BlockLibrary> blocks = std::make_shared<BlockLibrary>();
         std::shared_ptr<BiomeTints> biomeTints = std::make_shared<BiomeTints>();
@@ -222,7 +223,7 @@ namespace perlin {
         std::chrono::steady_clock::time_point queueBuilt{};
         int queueCamX = 0x7fffffff, queueCamZ = 0, queueRadius = -1;
         int serverRadius = 0;
-        uint64_t remapSeen = 0;
+        uint64_t remapSeen = 0, pluginLightingSeen = 0;
         bool cullLeavesApplied = false;
         uint64_t meshFormatSeen = 0;
         int viewChunkX = 0, viewChunkZ = 0;

@@ -566,6 +566,18 @@ namespace perlin {
         dirty.clear();
     }
 
+    std::vector<Level::SnapshotCell> Level::SnapshotRegion(int x,int y,int z,uint32_t w,uint32_t h,uint32_t d) const {
+        if(!w||!h||!d||w>4096||h>4096||d>4096||uint64_t(w)*h*d>4096||
+           x<-30000000||x>30000000-int(w)||z<-30000000||z>30000000-int(d)||
+           y<Chunk::MIN_Y||y>Chunk::MIN_Y+Chunk::HEIGHT-int(h))return {};
+        std::vector<SnapshotCell> out;out.reserve(size_t(w)*h*d);std::lock_guard lock(mutex);
+        for(uint32_t dy=0;dy<h;++dy)for(uint32_t dz=0;dz<d;++dz)for(uint32_t dx=0;dx<w;++dx){
+            const int wx=x+int(dx),wy=y+int(dy),wz=z+int(dz);const auto it=chunks.find({wx>>4,wz>>4});
+            if(it==chunks.end()){out.push_back({});continue;}
+            const auto& c=it->second;out.push_back({c.Get(wx&15,wy,wz&15),c.GetLiquid(wx&15,wy,wz&15),c.GetBiome(wx&15,wy,wz&15),true});
+        }return out;
+    }
+
     uint16_t Level::GetBlock(int x, int y, int z) const {
         std::lock_guard lock(mutex);
         const auto it = chunks.find({x >> 4, z >> 4});

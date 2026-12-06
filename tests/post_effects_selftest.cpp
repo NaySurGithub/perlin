@@ -47,7 +47,7 @@ namespace {
         if (in.javaActive && !in.postFailed && in.hasPostProgram)
             plan.active = true;
         if (in.javaChainReady) {
-            plan.scaled = plan.temporal = plan.bloom = plan.blur = false;
+            plan.scaled = plan.bloom = plan.blur = false;
             plan.sceneCopy = true;
             plan.w = in.width;
             plan.h = in.height;

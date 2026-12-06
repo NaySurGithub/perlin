@@ -22,7 +22,7 @@ namespace perlin::gpu {
         if (in.javaActive && !in.postFailed && in.hasPostProgram)
             fx.active = true;
         if (in.javaChainReady) {
-            fx.scaled = fx.temporal = fx.bloom = fx.blur = false;
+            fx.scaled = fx.bloom = fx.blur = false;
             fx.sceneCopy = true;
             fx.w = in.width;
             fx.h = in.height;

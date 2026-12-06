@@ -76,6 +76,7 @@ namespace perlin {
         int TechnicalVisible() const { return technicalMask.load(std::memory_order_relaxed); }
         const BlockAppearance& Look(int32_t localId) const;
         const BlockAppearance* LookByName(const std::string& name) const;
+        std::string RuntimeBlockName(int32_t runtimeId) const;
         bool TilePixels(int tile, std::vector<uint8_t>& rgba) const;
         const BlockModels& Models() const { return models; }
         int GlassMode() const { return glassMode.load(std::memory_order_relaxed); }

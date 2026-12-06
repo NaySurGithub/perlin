@@ -587,6 +587,24 @@ namespace perlin {
         return Intern(runtimeId);
     }
 
+    std::string BlockPalette::RuntimeName(int32_t runtimeId) const {
+        int32_t hash = runtimeId;
+        if (sequential.load(std::memory_order_acquire)) {
+            if (runtimeId == sequentialAir.load(std::memory_order_acquire)) return "minecraft:air";
+            std::lock_guard lock(mutex);
+            if (runtimeId < 0 || static_cast<size_t>(runtimeId) >= sequence.size()) return {};
+            hash = sequence[static_cast<size_t>(runtimeId)];
+        }
+        if (reservedHashes.contains(hash)) return "minecraft:air";
+        if (namesLoaded) {
+            const auto it = nameByHash.find(hash);
+            if (it != nameByHash.end()) return it->second;
+        }
+        std::lock_guard lock(learnedMutex);
+        const auto it = learned.find(hash);
+        return it == learned.end() ? std::string() : it->second;
+    }
+
     int32_t BlockPalette::RuntimeId(uint16_t local) const {
         const int32_t hash = NetworkId(local);
         if (!sequential.load(std::memory_order_acquire))

@@ -1,6 +1,6 @@
 #include "util/EnvVar.hpp"
 #include "client/systems/blocks/BlockLibrary.hpp"
-#include "client/systems/player/BlockCollision.hpp"
+#include "client/systems/blocks/BlockCollision.hpp"
 #include "world/level/block/BlockPalette.hpp"
 
 #include <algorithm>

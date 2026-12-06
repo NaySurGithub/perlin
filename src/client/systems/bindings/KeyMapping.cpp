@@ -158,7 +158,12 @@ namespace perlin {
         set(Action::Sneak, Binding::KeyboardKey(Key::Shift));
         set(Action::Look, Binding::MouseButton(Mouse::Left));
         set(Action::CyclePerspective, Binding::KeyboardKey(Key::F1 + 4));
+#ifdef __EMSCRIPTEN__
+        // F12 is reserved for browser developer tools.
+        set(Action::Screenshot, Binding::KeyboardKey(Key::F1 + 1));
+#else
         set(Action::Screenshot, Binding::KeyboardKey(Key::F12));
+#endif
         set(Action::Sprint, Binding::KeyboardKey(Key::Control));
         set(Action::Zoom, Binding::KeyboardKey('C'));
         set(Action::Attack, Binding::MouseButton(Mouse::Left));

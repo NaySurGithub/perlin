@@ -166,6 +166,11 @@ namespace perlin {
             float glintSpeed = 1.0f, glintStrength = 1.0f;
             int transportPolicyVersion = 0;
             bool mouseWheelHotbar = true;
+            bool lowLatency = false;
+            bool batterySaver = false;
+            bool adaptivePerformance = false;
+            bool momentsEnabled = false;
+            bool automaticPerformanceReport = true;
         };
     }
 
@@ -489,6 +494,11 @@ namespace perlin {
         o.clouds = stored.clouds;
         o.perlinBadges = stored.perlinBadges;
         o.backgroundFps = std::clamp(stored.backgroundFps, 0, 240);
+        o.lowLatency = stored.lowLatency;
+        o.batterySaver = stored.batterySaver;
+        o.adaptivePerformance = stored.adaptivePerformance;
+        o.momentsEnabled = stored.momentsEnabled;
+        o.automaticPerformanceReport = stored.automaticPerformanceReport;
         o.paperDollScale = std::clamp(stored.paperDollScale, 0.5f, 2.5f);
         o.glintSpeed = std::clamp(stored.glintSpeed, 0.0f, 1.0f);
         o.glintStrength = std::clamp(stored.glintStrength, 0.0f, 1.0f);
@@ -599,6 +609,11 @@ namespace perlin {
         stored.clouds = clouds;
         stored.perlinBadges = perlinBadges;
         stored.backgroundFps = backgroundFps;
+        stored.lowLatency = lowLatency;
+        stored.batterySaver = batterySaver;
+        stored.adaptivePerformance = adaptivePerformance;
+        stored.momentsEnabled = momentsEnabled;
+        stored.automaticPerformanceReport = automaticPerformanceReport;
         stored.paperDollScale = paperDollScale;
         stored.glintSpeed = glintSpeed;
         stored.glintStrength = glintStrength;

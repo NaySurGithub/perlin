@@ -55,6 +55,20 @@ int main() {
         CHECK(ops[3].offset == 6 && (*ops[3].bytes)[0] == 17);
     }
     ops.clear();
+    CHECK(hub.WriteBatch(plugin, {{id, 0, {1,2}}, {id, 127, {3,4}}}) == HubStatus::BadArguments);
+    CHECK(hub.Usage(plugin).pendingOps == 0);
+    CHECK(hub.WriteBatch("other", {{id,0,{1,2}}}) == HubStatus::NotFound);
+    CHECK(hub.WriteBatch(plugin, {{id,0,{1,2}}, {id,4,{3,4}}}) == HubStatus::Ok);
+    CHECK(hub.Usage(plugin).pendingOps == 2 && hub.Usage(plugin).pendingUploadBytes == 4);
+    CHECK(hub.Usage("other").buffers == 0);
+    hub.Drain(ops); CHECK(ops.size() == 2); ops.clear();
+    CHECK(hub.ProfileEnable(plugin, true) == HubStatus::Ok);
+    auto profile = hub.Profile(plugin); CHECK(profile.epoch != 0 && hub.Profiling());
+    profile.drawCommands=3;profile.recordedLayers=1;hub.RecordProfile(plugin,profile);
+    CHECK(hub.Profile(plugin).drawCommands==3 && hub.Profile("other").drawCommands==0);
+    CHECK(hub.ProfileEnable(plugin,false)==HubStatus::Ok);
+    CHECK(!hub.Profiling());hub.RecordProfile(plugin,profile);
+    CHECK(hub.Profile(plugin).drawCommands==0);
     ModTextureDesc texture;
     texture.width = texture.height = 4;
     texture.usage = 1;

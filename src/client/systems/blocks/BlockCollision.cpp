@@ -1,4 +1,4 @@
-#include "client/systems/player/BlockCollision.hpp"
+#include "client/systems/blocks/BlockCollision.hpp"
 #include "world/movement/VoxelShapes.hpp"
 #include "world/movement/BambooShape.hpp"
 #include "client/systems/blocks/BlockGeometry.hpp"

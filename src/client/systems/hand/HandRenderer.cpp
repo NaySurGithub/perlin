@@ -2,7 +2,7 @@
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
-#include "client/systems/entity/ClassicVisuals.hpp"
+#include "client/systems/model/ClassicVisuals.hpp"
 #include "util/Env.hpp"
 
 #include "client/systems/sprites/ItemDisplay.hpp"

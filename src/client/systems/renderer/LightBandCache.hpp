@@ -29,5 +29,6 @@ namespace perlin {
         const Level* owner = nullptr;
         TimePoint budgetFrame{};
         int budget = 0;
+        uint64_t lightGeneration = 0;
     };
 }

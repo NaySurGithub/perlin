@@ -71,7 +71,7 @@ namespace perlin {
         if (post.javaC1 && post.javaC2 && post.javaC3 && post.javaC4 && post.javaC5 && post.javaC7 &&
             post.javaTempA && post.javaTempB && (aliasScene || post.javaTempC) && post.javaChainW == w && post.javaChainH == h)
             return true;
-        gpu.Dev().wait_idle();
+        if (gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
         for (conduit::texture_handle* t : {&post.javaC1, &post.javaC2, &post.javaC3, &post.javaC4, &post.javaC5,
                                       &post.javaC7, &post.javaTempA, &post.javaTempB, &post.javaTempC}) {
             ReleasePostTexture(*t);
@@ -201,13 +201,18 @@ namespace perlin {
                 pushCopy(post.javaTempB, r.d1);
         }
         Stage out;
-        out.toScreen = true;
+        out.toScreen = !plan.temporal;
+        if (plan.temporal) {
+            out.target.color = post.javaFinal;
+            out.target.w = w; out.target.h = h;
+            out.target.colorFormat = conduit::format::rgba8_unorm;
+        }
         out.views = {View::JavaFinal};
         out.overwrite = true;
         stages.push_back(out);
         {
             ViewData& vd = views[static_cast<size_t>(View::JavaFinal)];
-            vd.colorFormat = gpu.TargetFormat();
+            vd.colorFormat = plan.temporal ? conduit::format::rgba8_unorm : gpu.TargetFormat();
             vd.depthFormat = conduit::format::unknown;
         }
     }
@@ -253,12 +258,12 @@ namespace perlin {
               &post.bloom[1],   &post.bloom[2],   &post.bloom[3],   &post.up[0],   &post.up[1],
               &post.up[2],      &post.sceneColor, &post.sceneDepth, &post.javaAux, &post.javaC1,
               &post.javaC2,     &post.javaC3,     &post.javaC4,     &post.javaC5,  &post.javaC7,
-              &post.javaTempA,  &post.javaTempB,  &post.javaTempC, &post.packLow})
+              &post.javaTempA,  &post.javaTempB,  &post.javaTempC, &post.packLow, &post.packDepth, &post.javaFinal})
             if (*t) {
                 gpu.DestroyTexture(*t);
                 *t = {};
             }
-        post.packLowW = post.packLowH = 0;
+        post.packLowW = post.packLowH = post.javaFinalW = post.javaFinalH = 0;
         post.worldW = post.worldH = post.upW = post.upH = 0;
         post.worldFormat = conduit::format::unknown;
         post.histIdle = post.bloomIdle = post.sceneIdle = post.inactiveFrames = 0;
@@ -273,7 +278,7 @@ namespace perlin {
             // A real size/format change may temporarily require two complete
             // sets of large targets. Keep the existing conservative resize wait
             // to avoid GPU memory spikes. Enabling blur alone does not resize.
-            if (post.worldColor || post.worldDepth) gpu.Dev().wait_idle();
+            if ((post.worldColor || post.worldDepth) && gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
             DestroyPostTargets();
             post.worldColor = MakeTarget(gpu, w, h, format, kColorRt, "world color");
             post.worldDepth = MakeTarget(gpu, w, h, kPostDepth,
@@ -332,7 +337,7 @@ namespace perlin {
         if (!required || required > 3) return false;
         const uint32_t w = static_cast<uint32_t>(width), h = static_cast<uint32_t>(height);
         if (post.upW != w || post.upH != h) {
-            if (post.up[0] || post.up[1] || post.up[2]) gpu.Dev().wait_idle();
+            if ((post.up[0] || post.up[1] || post.up[2]) && gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
             for (auto& t : post.up) {
                 if (t) {
                     std::erase(postTextures, t);
@@ -672,7 +677,8 @@ namespace perlin {
             if (post.worldColor && (PackRunning() || post.inactiveFrames >= 120))
                 DestroyPostTargets();
             else if (post.worldColor) ++post.inactiveFrames;
-            post.histValid = post.upHistoryValid = post.sceneValid = false;
+            post.histValid = post.sceneValid = false;
+            if (!PackRunning() || jpackUpscaler != 3) post.upHistoryValid = false;
             PlanPackUpscale(params);
             PlanDirectFrame(params);
             return;
@@ -692,8 +698,7 @@ namespace perlin {
         plan.bloomMasked = plan.bloom && menuBlurOutput;
         plan.bloom = plan.bloom && !menuBlurOutput && EnsureBloomTargets();
         TrimPostTargets(plan.blur, plan.bloom || (menuBlurOutput && fx.bloom), plan.sceneCopy);
-        if (plan.temporal)
-            ApplyTemporalJitter();
+        if (!plan.temporal) post.upHistoryValid = false;
         ConfigureWorldViews(colorFormat);
 
         if (JavaChainReady() &&
@@ -724,7 +729,22 @@ namespace perlin {
 
         if (JavaChainReady() &&
             EnsureJavaChainTargets(static_cast<uint32_t>(plan.w), static_cast<uint32_t>(plan.h))) {
+            if (plan.temporal && ProgramIndex(Program::Upscale) >= 0) {
+                const uint32_t w = static_cast<uint32_t>(plan.w), h = static_cast<uint32_t>(plan.h);
+                if (post.javaFinalW != w || post.javaFinalH != h) ReleasePostTexture(post.javaFinal);
+                if (!post.javaFinal) {
+                    post.javaFinal = MakeTarget(gpu, w, h, conduit::format::rgba8_unorm, kColorRt, "java temporal input");
+                    if (post.javaFinal) postTextures.push_back(post.javaFinal);
+                    post.javaFinalW = w; post.javaFinalH = h; post.upHistoryValid = false;
+                }
+                plan.temporal = post.javaFinal && EnsureUpscaleTargets(params.upscaleSharpness > 0.001f ? 3 : 2);
+            } else plan.temporal = false;
             BuildJavaChainStages();
+            if (plan.temporal) {
+                PlanUpscaleStages(params, noUpscale, conduit::format::rgba8_unorm);
+                ApplyTemporalJitter();
+                PlanOutputStage();
+            } else { post.upHistoryValid = false; ReleasePostTexture(post.javaFinal); }
             PlanOverlayStages();
             return;
         }
@@ -733,6 +753,9 @@ namespace perlin {
         if (plan.blur)
             PlanBlurStage(world, colorFormat);
         PlanUpscaleStages(params, noUpscale, colorFormat);
+        // Jitter only after we know a resolve pass and its history targets exist.
+        if (plan.temporal) ApplyTemporalJitter();
+        else post.upHistoryValid = false;
         PlanOutputStage();
         PlanOverlayStages();
     }
@@ -741,11 +764,14 @@ namespace perlin {
         plan.packUpscale = plan.packSharpen = false;
         static const bool noUpscale = PERLIN_ENV("PERLIN_NO_UPSCALE") != nullptr;
         const float scale = std::max(0.4f, std::min(1.0f, jpackScale));
-        const bool want = PackRunning() && !noUpscale && scale < 0.999f && jpackUpscaler != 0 &&
+        const bool temporal = jpackUpscaler == 3 && ProgramIndex(Program::Temporal) >= 0;
+        const bool want = PackRunning() && !noUpscale && (scale < 0.999f || temporal) && jpackUpscaler != 0 &&
                           ProgramIndex(Program::Upscale) >= 0 && width > 0 && height > 0;
         if (!want) {
+            ReleasePostTexture(post.packDepth);
+            post.upHistoryValid = false;
             if (post.packLow) {
-                gpu.Dev().wait_idle();
+                if (gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
                 postTextures.erase(std::remove(postTextures.begin(), postTextures.end(), post.packLow),
                                    postTextures.end());
                 gpu.DestroyTexture(post.packLow);
@@ -757,8 +783,9 @@ namespace perlin {
         const uint32_t iw = std::max(1u, static_cast<uint32_t>(static_cast<float>(width) * scale));
         const uint32_t ih = std::max(1u, static_cast<uint32_t>(static_cast<float>(height) * scale));
         if (!post.packLow || post.packLowW != iw || post.packLowH != ih) {
+            ReleasePostTexture(post.packDepth); post.upHistoryValid = false;
             if (post.packLow) {
-                gpu.Dev().wait_idle();
+                if (gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
                 postTextures.erase(std::remove(postTextures.begin(), postTextures.end(), post.packLow),
                                    postTextures.end());
                 gpu.DestroyTexture(post.packLow);
@@ -771,6 +798,24 @@ namespace perlin {
             postTextures.push_back(post.packLow);
         }
         const bool sharpen = params.upscaleSharpness > 0.001f;
+        if (temporal) {
+            if (!post.packDepth) {
+                post.packDepth = MakeTarget(gpu, iw, ih, kPostDepth,
+                    conduit::texture_usage::depth_target | conduit::texture_usage::sampled, "pack temporal depth");
+                if (post.packDepth) postTextures.push_back(post.packDepth);
+                post.upHistoryValid = false;
+            }
+            if (post.packDepth && EnsureUpscaleTargets(sharpen ? 3 : 2)) {
+                plan.packUpscale = plan.temporal = true; plan.w = static_cast<int>(iw); plan.h = static_cast<int>(ih);
+                PlanUpscaleStages(params, noUpscale, conduit::format::rgba8_unorm);
+                const auto j = gpu::JitterFor(post.frameIndex++, plan.w, plan.h, kOrigin > 0.5f);
+                plan.jitter[0] = j.clip[0]; plan.jitter[1] = j.clip[1];
+                plan.jitterUv[0] = j.uv[0]; plan.jitterUv[1] = j.uv[1];
+                PlanOutputStage();
+                return true;
+            }
+        }
+        ReleasePostTexture(post.packDepth); post.upHistoryValid = false;
         if (sharpen && !EnsureUpscaleTargets(1))
             return false;
         plan.packUpscale = true;
@@ -797,6 +842,7 @@ namespace perlin {
     void RenderContext_rhi::RecordPackUpscale() {
         if (!post.packLow || !jpackGathered)
             return;
+        if (plan.temporal) { RecordTemporalOutput(RecordUpscale(post.packLow, post.packLowW, post.packLowH)); return; }
         const FrameParams& params = frame;
         const uint32_t W = static_cast<uint32_t>(width), H = static_cast<uint32_t>(height);
         const float sharp = std::clamp(params.upscaleSharpness, 0.0f, 1.0f);
@@ -817,6 +863,16 @@ namespace perlin {
         } else {
             pass(View::Up0, post.packLow, mode, post.packLowW, post.packLowH, gpu.TargetFormat());
         }
+    }
+
+    void RenderContext_rhi::RecordTemporalOutput(conduit::texture_handle source) {
+        const uint32_t W = static_cast<uint32_t>(width), H = static_cast<uint32_t>(height);
+        uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
+        uni.Vec4("u_up", 0.0f, 0.0f, 0.0f, 0.0f);
+        uni.Vec4("u_upSize", static_cast<float>(W), static_cast<float>(H), static_cast<float>(W), static_cast<float>(H));
+        BindTexture("s_cur", source, gpu::SamplerKind::LinearClamp);
+        FullscreenPass(View::BlurOut, Program::Upscale, gpu.TargetFormat(), W, H, false);
+        ResetBindings();
     }
 
     bool RenderContext_rhi::PrepareEditorPreview(conduit::texture_handle image) {
@@ -983,7 +1039,10 @@ namespace perlin {
 
         const int write = 1 - post.upHistory;
         const int read = post.upHistory;
-        const bool useHistory = post.upHistoryValid && cam.havePrev && !cam.teleported;
+        const bool useHistory = post.upHistoryValid && cam.havePrev && !cam.teleported &&
+            cam.firstPerson == cam.prevFirstPerson && cam.time >= cam.prevTime && cam.time - cam.prevTime < 0.25 &&
+            std::abs(cam.prevProj[0][0] - cam.proj[0][0]) < 0.025 &&
+            std::abs(cam.prevProj[1][1] - cam.proj[1][1]) < 0.025;
         const double ratio = static_cast<double>(sourceW) / static_cast<double>(std::max(1u, W));
         const float alpha = static_cast<float>(0.08 + (1.0 - std::min(1.0, ratio)) * 0.2);
         const float ySign = kOrigin > 0.5f ? 1.0f : -1.0f;
@@ -1001,7 +1060,7 @@ namespace perlin {
         uni.Mat4("u_taaInvVp", invVp);
         uni.Mat4("u_taaPrevVp", prevVpF);
         BindTexture("s_cur", source, gpu::SamplerKind::PointClamp);
-        BindTexture("s_depth", post.worldDepth, gpu::SamplerKind::PointClamp);
+        BindTexture("s_depth", plan.packUpscale ? post.packDepth : post.worldDepth, gpu::SamplerKind::PointClamp);
         BindTexture("s_hist", post.up[read], gpu::SamplerKind::LinearClamp);
         FullscreenPass(View::Up0, Program::Temporal, kPostColor, W, H, false);
         ResetBindings();
@@ -1022,6 +1081,7 @@ namespace perlin {
             return;
         if (JavaChainReady()) {
             RecordJavaChain();
+            if (plan.temporal) RecordTemporalOutput(RecordUpscale(post.javaFinal, plan.w, plan.h));
             return;
         }
         const FrameParams& params = frame;
@@ -1124,7 +1184,7 @@ namespace perlin {
             if (++fgen.stableDepthAttempts < 4) return false;
         }
         if (fgen.final)
-            gpu.Dev().wait_idle();
+            if (gpu.Api() != conduit::api::webgpu) gpu.Dev().wait_idle();
         DestroyFrameGenTargets();
         const conduit::texture_usage colorUsage = conduit::texture_usage::sampled | conduit::texture_usage::copy_dst;
         fgen.final = MakeTarget(gpu, w, h, format, colorUsage, "framegen final");

@@ -113,6 +113,38 @@ class RelayTests(unittest.TestCase):
             self.assertEqual(request(base + "/v1/join")[:2], (400, b"Bad request"))
             self.assertEqual(request("/__relay-nethernet/http/8.8.8.8/80/v1/join")[0], 403)
 
+    def test_lan_discovery(self):
+        self.assertEqual(serve.lan_hosts([]), ["127.0.0.1"])
+        self.assertEqual(set(serve.lan_hosts(["192.168.10.0/30"])), {"127.0.0.1", "192.168.10.1", "192.168.10.2"})
+        for invalid in ("8.8.8.0/24", "192.168.0.0/16", "169.254.0.0/24"):
+            with self.assertRaises(ValueError):
+                serve.lan_hosts([invalid])
+        Upstream.status = 200
+        Upstream.payload = b'{"name":"test","protocol":2225}'
+        with running(Upstream) as port:
+            self.assertTrue(serve.probe_lan_host("127.0.0.1", port))
+            Upstream.payload = b'{"name":"unrelated HTTP server"}'
+            self.assertFalse(serve.probe_lan_host("127.0.0.1", port))
+        scan = serve.LanScan(["127.0.0.1", "192.168.10.1"])
+        with mock.patch.object(serve, "probe_lan_host", side_effect=[True, False]) as probe:
+            self.assertEqual(scan.scan(), ["127.0.0.1"])
+            self.assertEqual(scan.scan(), ["127.0.0.1"])
+            self.assertEqual(probe.call_count, 2)
+        class LanHandler(QuietHandler):
+            def do_GET(self):
+                self.server.lan_scan = scan
+                super().do_GET()
+        with running(LanHandler) as port:
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", "/__relay-nethernet/lan")
+            response=conn.getresponse()
+            self.assertEqual((response.status, response.read()), (200, b'["127.0.0.1"]'))
+            conn.close()
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+            conn.request("GET", "/__relay-nethernet/lan", headers={"Origin":"https://evil.example"})
+            self.assertEqual(conn.getresponse().status, 403)
+            conn.close()
+
     def test_tls_validation_and_pinned_resolution(self):
         addr = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 19132))
         with mock.patch.object(socket, "getaddrinfo", return_value=[addr]) as resolve:

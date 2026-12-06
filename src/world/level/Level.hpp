@@ -183,6 +183,8 @@ namespace perlin {
         void MarkAllDirty();
         static uint64_t NowMs();
 
+        struct SnapshotCell { uint16_t primary=0, secondary=0; uint8_t biome=0; bool loaded=false; };
+        std::vector<SnapshotCell> SnapshotRegion(int x,int y,int z,uint32_t w,uint32_t h,uint32_t d) const;
         uint16_t GetBlock(int x, int y, int z) const;
         uint16_t GetBlock(int x, int y, int z, bool& loaded) const;
         uint16_t GetLiquid(int x, int y, int z) const;

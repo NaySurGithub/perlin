@@ -321,6 +321,42 @@ namespace perlin::replay {
         if (IsHandshakePacket(id))
             return;
         std::lock_guard<std::mutex> lk(mutex);
+        if (joined && id != entity::kLocalActorRecord) {
+            switch (id) {
+            case kChangeDimension:
+            case kLevelChunk:
+            case kSubChunk:
+            case kUpdateBlock:
+            case kUpdateBlockSynced:
+            case kUpdateSubChunkBlocks:
+            case kPlayerList:
+            case kAddActor:
+            case kAddItemActor:
+            case kAddPlayer:
+            case kRemoveActor:
+            case kSetActorData:
+            case kMobEffect:
+            case kUpdateAttributes:
+            case kMobEquipment:
+            case kMobArmorEquipment:
+            case kMoveActorAbsolute:
+            case kMoveActorDelta:
+            case kMovePlayer:
+            case kSetActorMotion:
+            case kPlayerHotbar:
+            case kInventoryContent:
+            case kInventorySlot:
+            case kSetTime:
+            case kSetSpawnPosition:
+            case kSetDifficulty:
+            case kSetPlayerGameType:
+            case kGameRulesChanged:
+            case kNetworkChunkPublisher:
+            case kPlayStatus:
+                break;
+            default: return;
+            }
+        }
         Entry e;
         e.seq = ++seq;
         e.id = id;
@@ -388,17 +424,14 @@ namespace perlin::replay {
         case kUpdateBlockSynced:
         case kUpdateSubChunkBlocks:
             blockUpdates.push_back(std::move(e));
-            if (blockUpdates.size() > kBlockUpdateCap)
-                blockUpdates.erase(blockUpdates.begin(),
-                                   blockUpdates.begin() +
-                                       static_cast<long>(blockUpdates.size() - kBlockUpdateCap));
+            if (blockUpdates.size() > kBlockUpdateCap) blockUpdates.pop_front();
             return;
         case kPlayerList:
             listBytes += body.size();
             playerLists.push_back(std::move(e));
             while (listBytes > kListByteCap && playerLists.size() > 1) {
                 listBytes -= playerLists.front().body.size();
-                playerLists.erase(playerLists.begin());
+                playerLists.pop_front();
             }
             return;
         case kAddActor:

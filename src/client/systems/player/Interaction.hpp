@@ -1,6 +1,6 @@
 #pragma once
 #include "client/systems/model/EntityTracker.hpp"
-#include "client/systems/player/BlockCollision.hpp"
+#include "client/systems/blocks/BlockCollision.hpp"
 #include "client/systems/player/Targeting.hpp"
 
 #include <cstdint>

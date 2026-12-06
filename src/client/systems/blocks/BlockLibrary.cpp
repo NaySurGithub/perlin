@@ -1692,6 +1692,14 @@ namespace perlin {
         return any;
     }
 
+    namespace {
+        BlockPalette& AppearancePalette() { return BlockPalette::Instance(); }
+    }
+    std::string BlockLibrary::RuntimeBlockName(int32_t runtimeId) const {
+        auto& palette = AppearancePalette();
+        return palette.RuntimeName(runtimeId);
+    }
+
     const BlockAppearance& BlockLibrary::Look(int32_t localId) const {
         static BlockAppearance fallback;
         if (localId <= 0 || localId >= static_cast<int32_t>(BlockPalette::kMaxLocal))
@@ -1702,7 +1710,7 @@ namespace perlin {
         const BlockAppearance*& cached = localLook[static_cast<size_t>(localId)];
         if (cached)
             return *cached;
-        std::string name = BlockPalette::Instance().Name(static_cast<uint16_t>(localId));
+        std::string name = AppearancePalette().Name(static_cast<uint16_t>(localId));
         if (name.empty()) {
             if (!unknownLogged[localId]) {
                 unknownLogged[localId] = true;
@@ -1710,7 +1718,7 @@ namespace perlin {
                     fprintf(f,
                             "unknown network block id %d (no vanilla definition produces this hash; "
                             "custom block or newer game data than mojang-blocks.json)\n",
-                            BlockPalette::Instance().NetworkId(static_cast<uint16_t>(localId)));
+                            AppearancePalette().NetworkId(static_cast<uint16_t>(localId)));
                     fclose(f);
                 }
             }

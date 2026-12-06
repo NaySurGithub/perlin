@@ -27,7 +27,14 @@ namespace perlin::hand {
         }
 
         void Tick(int ticks) {
-            duration = std::max(1, ticks);
+            if (ticks <= 0) {
+                swinging = false;
+                time = 0;
+                duration = 1;
+                anim = oAnim = 0.0f;
+                return;
+            }
+            duration = ticks;
             oAnim = anim;
             if (swinging && ++time >= duration) {
                 swinging = false;

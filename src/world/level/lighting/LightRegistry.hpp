@@ -1,4 +1,5 @@
 #pragma once
+#include "world/level/lighting/PluginLighting.hpp"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -51,6 +52,13 @@ namespace perlin {
         void SetOcclusion(OcclusionFn fn);
         void SetCustom(const std::string& name, int emission, int opacity);
         void ClearCustom();
+        bool ReplacePluginRules(const std::string& owner, std::vector<PluginLightRule> rules);
+        void SetPluginFullbright(const std::string& owner, bool enabled);
+        void DropPluginLighting(const std::string& owner);
+        std::vector<PluginLightRule> PluginRules(const std::string& owner) const;
+        bool OwnFullbright(const std::string& owner) const;
+        bool PluginFullbright() const { return pluginFullbright.load(std::memory_order_acquire); }
+        uint64_t PluginEpoch() const { return pluginEpoch.load(std::memory_order_acquire); }
         const FaceOcclusion* Occlusion(uint16_t id) const;
         void Invalidate();
         bool HasRules() const;
@@ -100,6 +108,10 @@ namespace perlin {
         std::unordered_map<std::string, size_t> emissionExact, opacityExact;
         std::unordered_map<std::string, int> packEmission, packOpacity;
         std::unordered_map<std::string, int> customEmission, customOpacity;
+        PluginLighting pluginLighting;
+        std::atomic<bool> pluginFullbright{false};
+        std::atomic<uint64_t> pluginEpoch{0};
+        void PluginLightingChanged(); // mutex held
         OpacityFn derivedOpacity;
         bool rulesLoaded = false;
         std::atomic<uint64_t> generation{1};
