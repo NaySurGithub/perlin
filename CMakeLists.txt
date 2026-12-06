@@ -582,23 +582,21 @@ if(EMSCRIPTEN)
         "-sEXPORTED_RUNTIME_METHODS=FS,callMain,ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8"
         "--js-library=${PERLIN_WEB_DIR}/library_nethernet.js"
         "--shell-file=${PERLIN_WEB_DIR}/shell.html")
-    # Runtime compiler for Java shader packs. Separate pure WASM module so the
-    # normal renderer and every native build remain independent of Rust.
+    # Compile Java packs directly in C++/WASM with Tint, without a sidecar.
     option(PERLIN_WEB_JAVA_SHADERS "Build the browser Java-to-WGSL compiler" ${CONDUIT_WEBGPU})
+    option(PERLIN_WEB_TINT_SELFTEST "Build the Emscripten Tint translator test CLI" OFF)
     if(PERLIN_WEB_JAVA_SHADERS AND CONDUIT_WEBGPU)
-        find_program(PERLIN_CARGO cargo REQUIRED)
-        set(_translator_src "${CMAKE_CURRENT_SOURCE_DIR}/tools/web/shader-translator")
-        set(_translator_target "${CMAKE_CURRENT_BINARY_DIR}/shader-translator-target")
-        set(_translator_wasm "${CMAKE_CURRENT_BINARY_DIR}/perlin-shader-translator.wasm")
-        file(GLOB_RECURSE _translator_sources CONFIGURE_DEPENDS "${_translator_src}/src/*.rs" "${_translator_src}/Cargo.toml" "${_translator_src}/Cargo.lock")
-        add_custom_command(OUTPUT "${_translator_wasm}"
-            COMMAND "${PERLIN_CARGO}" build --release --target wasm32-unknown-unknown --manifest-path "${_translator_src}/Cargo.toml" --target-dir "${_translator_target}"
-            COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${_translator_target}/wasm32-unknown-unknown/release/perlin_shader_translator.wasm" "${_translator_wasm}"
-            DEPENDS ${_translator_sources}
-            COMMENT "Building the standalone WebGPU Java shader translator (Naga)"
-            VERBATIM)
-        add_custom_target(perlin_web_shader_translator ALL DEPENDS "${_translator_wasm}")
-        add_dependencies(Perlin perlin_web_shader_translator)
+        include(cmake/PerlinWebTint.cmake)
+        perlin_add_web_tint()
+        target_link_libraries(perlin_gpu PRIVATE perlin_web_tint)
+        target_compile_definitions(perlin_gpu PRIVATE PERLIN_HAS_TINT_TRANSLATOR=1)
+        if(PERLIN_WEB_TINT_SELFTEST)
+            add_executable(perlin_tint_selftest tests/web_java_shader_translator_cli.cpp)
+            set_target_properties(perlin_tint_selftest PROPERTIES SUFFIX ".js")
+            target_link_libraries(perlin_tint_selftest PRIVATE perlin_web_tint)
+            target_link_options(perlin_tint_selftest PRIVATE -sENVIRONMENT=node -sNODERAWFS=1
+                -sEXIT_RUNTIME=1 -sALLOW_MEMORY_GROWTH=1 -sSTACK_SIZE=8MB)
+        endif()
     endif()
     option(PERLIN_WEB_PROFILING "Keep function names and enable runtime checks in the web build" OFF)
     if(PERLIN_WEB_PROFILING)

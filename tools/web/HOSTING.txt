@@ -10,7 +10,7 @@ Requirements
     response you can also set them yourself (the page then skips the service worker):
         Cross-Origin-Opener-Policy: same-origin
         Cross-Origin-Embedder-Policy: require-corp
-  * Serve index.wasm and perlin-shader-translator.wasm as application/wasm.
+  * Serve index.wasm as application/wasm.
   * assets-manifest.json is the list of Minecraft Bedrock sample files the page downloads from
     GitHub (Mojang/bedrock-samples) on first load, together with Mojang's client download for fonts
     and menu art. Nothing from Mojang is included in this folder. Everything is cached in the

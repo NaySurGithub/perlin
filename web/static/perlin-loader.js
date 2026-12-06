@@ -13,6 +13,12 @@
   var CDN_BASE = 'https://cdn.jsdelivr.net/gh/';
 
   var el = function (id) { return document.getElementById(id); };
+  // Cancel only the browser menu, not right-button input or clicks elsewhere.
+  document.addEventListener('contextmenu', function (event) {
+    var canvas = el('canvas');
+    if (canvas && (event.target === canvas || document.pointerLockElement === canvas))
+      event.preventDefault();
+  }, true);
   var statusEl = el('status');
   var barEl = el('bar');
   var progressEl = el('progress');
@@ -542,24 +548,6 @@
     }
   }
 
-  async function loadJavaShaderCompiler() {
-    // Optional: a missing compiler must never prevent vanilla WebGPU startup.
-    var controller = new AbortController();
-    var timeout = setTimeout(function () { controller.abort(); }, 15000);
-    try {
-      var response = await fetch(new URL('perlin-shader-translator.wasm', location.href),
-        {signal: controller.signal, credentials: 'same-origin'});
-      if (!response.ok) throw new Error('HTTP ' + response.status);
-      var data = new Uint8Array(await response.arrayBuffer());
-      if (data.length > 32 * 1024 * 1024 || !WebAssembly.validate(data))
-        throw new Error('invalid shader compiler binary');
-      Module.FS.writeFile('/perlin-shader-translator.wasm', data);
-      console.info('[web] Java shader pack WGSL compiler available');
-    } catch (e) {
-      console.warn('[web] Java shader packs unavailable on WebGPU: ' + e.message);
-    } finally { clearTimeout(timeout); }
-  }
-
   async function start() {
     if (starting || !runtimeReady) return;
     starting = true;
@@ -577,7 +565,7 @@
       persistence.then(function () {});
       setStatus('Starting...');
       setProgress(-1);
-      if (await acquireWebGpu()) await loadJavaShaderCompiler();
+      await acquireWebGpu();
       await new Promise(function (resolve) { setTimeout(resolve, 30); });
       firstFrame = new Promise(function (resolve) { Module['onFirstFrame'] = resolve; });
       firstFrame.then(function () {

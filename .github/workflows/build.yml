@@ -1025,18 +1025,6 @@ jobs:
           actions-cache-folder: emsdk-cache
       - name: Install tools
         run: sudo apt-get update && sudo apt-get install -y ninja-build python3 perl ccache glslang-tools
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - name: Cache Java shader translator
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.cargo/registry
-            build-web/shader-translator-target
-          key: java-wgsl-24-${{ runner.os }}-${{ hashFiles('tools/web/shader-translator/**') }}
-      - name: Test Java shader translation
-        run: cargo test --manifest-path tools/web/shader-translator/Cargo.toml
       - uses: hendrikmuhs/ccache-action@v1.2
         with:
           key: web
@@ -1063,6 +1051,12 @@ jobs:
           node tests/web_gpu_queue_selftest.mjs
           node tests/web_display_density_selftest.mjs
           node tests/web_viewport_recovery_selftest.mjs
+          node tests/web_contextmenu_selftest.mjs
+          node tests/web_nethernet_handshake_selftest.mjs
+          for test in web_frame_schedule inventory_book_policy web_offer_compatibility; do
+            c++ -std=c++20 -I src "tests/${test}_selftest.cpp" -o /tmp/perlin-selftest && /tmp/perlin-selftest || exit 1
+          done
+          c++ -std=c++20 -I tools/web/shader-translator tests/web_wgsl_resources_selftest.cpp tools/web/shader-translator/WgslResources.cpp -o /tmp/perlin-wgsl && /tmp/perlin-wgsl
       - name: Validate general feature tools and static mod catalog
         run: |
           python3 tests/general_features_selftest.py
@@ -1070,7 +1064,7 @@ jobs:
       - name: Configure
         run: |
           python3 tools/ci/retry_configure.py -- emcmake cmake -S . -B build-web -G Ninja -DCMAKE_BUILD_TYPE=Release -DPERLIN_REQUIRE_FFMPEG=ON \
-            -DCONDUIT_WEBGPU=ON -DCONDUIT_GLES=ON \
+            -DCONDUIT_WEBGPU=ON -DCONDUIT_GLES=ON -DPERLIN_WEB_TINT_SELFTEST=ON \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DOPENSSL_ROOT_DIR="$GITHUB_WORKSPACE/ossl-wasm" \
             -DOPENSSL_INCLUDE_DIR="$GITHUB_WORKSPACE/ossl-wasm/include" \
@@ -1097,8 +1091,8 @@ jobs:
       - name: Check build output
         run: |
           test -s build-web/index.wasm && test -s build-web/index.js && test -s build-web/index.html
-          test -s build-web/perlin-shader-translator.wasm
-          node tests/web_java_shader_translator_selftest.mjs build-web/perlin-shader-translator.wasm
+          test -s build-web/perlin_tint_selftest.js && test -s build-web/perlin_tint_selftest.wasm
+          node tests/web_java_shader_translator_selftest.mjs build-web/perlin_tint_selftest.js
           ! grep -q 'id="launcher"' build-web/index.html
           grep -q 'perlin-loader.js' build-web/index.html
           cmp web/static/perlin-loader.js build-web/perlin-loader.js
@@ -1120,7 +1114,8 @@ jobs:
       - name: Assemble site
         run: |
           mkdir site
-          cp build-web/index.html build-web/index.js build-web/index.wasm build-web/perlin-shader-translator.wasm site/
+          cp build-web/index.html build-web/index.js build-web/index.wasm site/
+          cp -r build-web/third-party-licenses site/
           cp build-web/*.worker.js site/ 2>/dev/null || true
           cp build-web/*.data site/ 2>/dev/null || true
           cp build-web/perlin-*.js build-web/coi-sw.js build-web/perlin.css build-web/assets-manifest.json site/

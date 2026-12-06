@@ -77,7 +77,15 @@ namespace perlin {
 #endif
 #ifdef __EMSCRIPTEN__
         RunWebMainLoop([this] { return renderRunning && platform->isRunning ? (FrameStep(), true) : false; },
-                       [this] { TearDownRenderThread(); });
+                       [this] { TearDownRenderThread(); }, [this] {
+                           const bool exporting = replayStudio.Exporting();
+                           const bool minimized = !exporting && platform->WindowMinimized();
+                           const bool background = !exporting && !platform->WindowFocused();
+                           const int cap = web_detail::FrameCap(modHost.ModFrameLimit(options.EffectiveFpsCap()),
+                                                               options.backgroundFps, background, minimized, exporting);
+                           return web_detail::ChooseSchedule(options.vsync && !exporting, cap,
+                                                             loop->webWaitingForGpu, background || minimized);
+                       });
 #else
         while (renderRunning && platform->isRunning)
             FrameStep();
@@ -200,9 +208,19 @@ namespace perlin {
         // A fence cannot be synchronously waited on from the JS event loop.
         // Yield instead of overwriting an in-flight uniform/upload ring slot.
         const auto webNow = Clock::now();
-        const bool webSaver = options.batterySaver && !replayStudio.Exporting();
-        const bool webCapped = webSaver && webNow + std::chrono::milliseconds(1) < loop->webFrameDeadline;
-        if (!renderer->FrameSlotReady() || webCapped) {
+        const bool exporting = replayStudio.Exporting();
+        const bool minimized = !exporting && platform->WindowMinimized();
+        const bool background = !exporting && !platform->WindowFocused();
+        const int webCap = web_detail::FrameCap(modHost.ModFrameLimit(options.EffectiveFpsCap()),
+                                                options.backgroundFps, background, minimized, exporting);
+        loop->frameStatsAway = background || minimized;
+        if (webCap != loop->webAppliedCap) {
+            loop->webAppliedCap = webCap;
+            loop->webFrameDeadline = {};
+        }
+        const bool webCapped = webCap > 0 && webNow + std::chrono::microseconds(250) < loop->webFrameDeadline;
+        loop->webWaitingForGpu = !renderer->FrameSlotReady();
+        if (loop->webWaitingForGpu || webCapped) {
             if (sessionReady && session && !session->Transferring()) {
                 session->Update();
                 session->PumpRequests(256);
@@ -210,8 +228,8 @@ namespace perlin {
             platform->PumpFrame();
             return;
         }
-        if (webSaver) {
-            const auto period = std::chrono::microseconds(1000000LL / std::max(1, options.EffectiveFpsCap()));
+        if (webCap > 0) {
+            const auto period = std::chrono::microseconds(1000000LL / webCap);
             loop->webFrameDeadline = performance::NextFrameDeadline<Clock>(loop->webFrameDeadline, webNow, webNow, period);
         } else loop->webFrameDeadline = {};
 #endif

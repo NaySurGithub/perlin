@@ -1,5 +1,6 @@
 #pragma once
 #include "client/ui/Scene.hpp"
+#include "client/screen/screens/InventoryBookPolicy.hpp"
 #include <chrono>
 #include <string>
 #include <vector>
@@ -41,6 +42,13 @@ namespace perlin::ui {
         std::array<HudItem, 54> chestItems;
         bool advancedTooltips = false;
     };
+
+    inline bool SupportsCraftingBook(const InventoryView& view) {
+        return SupportsCraftingBook(view.horse, view.chestRows, view.furnace);
+    }
+    inline bool CraftingBookOpen(const InventoryView& view) {
+        return SupportsCraftingBook(view) && view.bookOpen;
+    }
 
     inline constexpr int kInvPanelW = 176;
     inline constexpr int kInvPanelH = 166;

@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace perlin::gpu::program_cache {
-    inline constexpr int kCacheVersion = 9;
+    inline constexpr int kCacheVersion = 10;
 
     struct Program {
         std::vector<jshader::UniformDecl> uniforms;

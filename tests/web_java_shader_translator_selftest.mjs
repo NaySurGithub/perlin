@@ -1,24 +1,17 @@
-// Exercise the exact standalone WASM shipped with the browser build.
+// Exercise the exact C++ Tint library compiled for the game, through a Node WASM test CLI.
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
-const bytes = readFileSync(process.argv[2]);
-const mod = new WebAssembly.Module(bytes);
-assert.deepEqual(WebAssembly.Module.imports(mod), [], 'standalone compiler must not depend on JS/WASI');
-const x = new WebAssembly.Instance(mod, {}).exports;
-const decoder = new TextDecoder();
+const cli = process.argv[2];
+assert.ok(cli, 'Pass the C++ Tint test CLI .js file');
 function convert(input) {
-  const p = x.alloc(input.length) >>> 0;
   try {
-    new Uint8Array(x.memory.buffer, p, input.length).set(input);
-    const len = x.convert(p, input.length);
-    assert.notEqual(len, 0);
-    const output = decoder.decode(new Uint8Array(x.memory.buffer, x.output_ptr() >>> 0, Math.abs(len)));
-    x.clear_output();
-    return {len, output};
-  } finally { x.release(p, input.length); }
+    return {len: 1, output: execFileSync(process.execPath, [cli, input], {encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']})};
+  } catch (e) {
+    return {len: -1, output: String(e.stderr || e.message)};
+  }
 }
 const dir = mkdtempSync(join(tmpdir(), 'perlin-wgsl-'));
 try {
@@ -26,11 +19,13 @@ try {
     const src = join(dir, 'test.' + stage), out = src + '.spv';
     writeFileSync(src, source);
     execFileSync('glslangValidator', ['-V', '--target-env', 'vulkan1.1', '-S', stage, '-o', out, src], {stdio: 'pipe'});
-    const r = convert(readFileSync(out));
+    const r = convert(out);
     assert.ok(r.len > 0, r.output);
     return r.output;
   }
-  assert.ok(convert(new Uint8Array([1,2,3,4])).len < 0);
+  const invalid = join(dir, "invalid.spv");
+  writeFileSync(invalid, new Uint8Array([1,2,3,4]));
+  assert.ok(convert(invalid).len < 0);
   const v = shader('vert', `#version 450
 layout(location=0) in vec3 position;
 layout(location=0) out vec2 uv;

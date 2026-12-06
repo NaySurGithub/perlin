@@ -279,8 +279,9 @@ namespace perlin::screen {
             }
         }
         v.workbench = this->workbench;
-        v.bookOpen = this->book;
-        if (this->book && now - this->recipeAt > std::chrono::milliseconds(300)) {
+        const bool bookAllowed = ui::SupportsCraftingBook(v);
+        v.bookOpen = bookAllowed && this->book;
+        if (v.bookOpen && now - this->recipeAt > std::chrono::milliseconds(300)) {
             this->recipeAt = now;
             std::vector<BedrockSession::RecipeEntry> all;
             if (live) {
@@ -305,7 +306,7 @@ namespace perlin::screen {
                 std::erase_if(all, [](const auto& recipe) { return !recipe.craftable; });
             this->recipeAll = std::move(all);
         }
-        if (this->book) {
+        if (v.bookOpen) {
             constexpr int perPage = ui::kBookCols * ui::kBookRows;
             v.bookPages = std::max(1, static_cast<int>((this->recipeAll.size() + perPage - 1) / perPage));
             this->bookPage = std::clamp(this->bookPage, 0, v.bookPages - 1);
@@ -342,7 +343,7 @@ namespace perlin::screen {
 
         std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "|" +
                                 std::to_string(this->hoverAddr) + this->hoverId +
-                                (this->book ? "B" : "b") + std::to_string(this->bookPage) +
+                                (v.bookOpen ? "B" : "b") + std::to_string(this->bookPage) +
                                 (this->workbench ? "W" : "w") + std::to_string(v.recipes.size());
         for (const auto& e : v.effects)
             signature += std::to_string(e.id) + ":" + std::to_string(e.amplifier) + ":" +
@@ -402,6 +403,9 @@ namespace perlin::screen {
             if (!this->jsonPanel)
                 hud.Overlay().SetOverlay(ui::BuildInventoryScreen(v, guiW, guiH), error);
             hud.Overlay().MouseMove(gx, gy);
+            hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
+            this->hoverId = hud.Overlay().OverlayHover();
+            this->hoverAddr = ui::InventoryAddrFromId(this->hoverId);
         }
         hud.Overlay().MoveOverlayElement("cursor", static_cast<int>(gx) - 8, static_cast<int>(gy) - 8);
         {
@@ -431,17 +435,17 @@ namespace perlin::screen {
                                          : gx < px || gy < py || gx > px + ui::kInvPanelW || gy > py + panelH;
                 const bool isRight = !leftEdge;
                 const bool overBook =
-                    this->book && gx >= (guiW - 147) / 2 - 86 && gx < (guiW - 147) / 2 + 61;
+                    v.bookOpen && gx >= (guiW - 147) / 2 - 86 && gx < (guiW - 147) / 2 + 61;
                 if (this->hoverId == "close") {
                     this->closeClicked = true;
-                } else if (this->hoverId == "rb") {
+                } else if (bookAllowed && this->hoverId == "rb") {
                     this->book = !this->book;
                     this->recipeAt = {};
-                } else if (this->hoverId == "rp") {
+                } else if (v.bookOpen && this->hoverId == "rp") {
                     this->bookPage--;
-                } else if (this->hoverId == "rn") {
+                } else if (v.bookOpen && this->hoverId == "rn") {
                     this->bookPage++;
-                } else if (this->book && this->hoverId.size() > 1 && this->hoverId[0] == 'r' &&
+                } else if (v.bookOpen && this->hoverId.size() > 1 && this->hoverId[0] == 'r' &&
                            std::isdigit(static_cast<unsigned char>(this->hoverId[1]))) {
                     const size_t n = static_cast<size_t>(std::atoi(this->hoverId.c_str() + 1));
                     if (n < v.recipes.size())

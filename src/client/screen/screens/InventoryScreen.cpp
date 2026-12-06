@@ -40,7 +40,7 @@ namespace perlin::ui {
     }
 
     int InventoryPanelX(const InventoryView& v, int guiW) {
-        return (guiW - kInvPanelW) / 2 + (v.bookOpen ? 77 : 0);
+        return (guiW - kInvPanelW) / 2 + (CraftingBookOpen(v) ? 77 : 0);
     }
 
     int InventoryPanelH(const InventoryView& v) {
@@ -275,7 +275,7 @@ namespace perlin::ui {
 
         const int bx = (guiW - 147) / 2 - 86;
         SceneBuilder book(doc.scene.lists["book"]);
-        if (v.bookOpen) {
+        if (CraftingBookOpen(v)) {
             kit::Begin(book, static_cast<float>(bx), static_cast<float>(py), 147, 166, {}, "bookpanel", "2");
             AddSprite(book, "ui_recipe_book.png", 0, 0, 147, 166, 0, 0);
             book.End();
@@ -308,7 +308,7 @@ namespace perlin::ui {
         }
         const int btnX = wb ? px + 5 : px + 104, btnY = wb ? py + 34 : py + 61;
         SceneBuilder bookButton(doc.scene.lists["bookbutton"]);
-        if (!(v.horse || rows > 0)) {
+        if (SupportsCraftingBook(v)) {
             kit::Begin(bookButton, static_cast<float>(btnX), static_cast<float>(btnY), 20, 18, "rbtn", "rb", "6");
             kit::Begin(bookButton, 0, 0, 0, 0, "rn");
             AddSprite(bookButton, "ui_recipe_button.png", 0, 0, 20, 18, 0, 0);

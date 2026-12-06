@@ -1,6 +1,7 @@
 #include "network/NetherNet.hpp"
 #include "network/NetherNetSignal.hpp"
 #include "network/NetherNetJoin.hpp"
+#include "network/WebOfferCompatibility.hpp"
 
 #include "network/Http.hpp"
 #include "util/Json.hpp"
@@ -202,25 +203,43 @@ namespace perlin {
             Disconnect();
             return false;
         }
-        std::string identified = identity.AssertOffer(offer);
-        if (identified.empty()) {
+        // First try the browser's original complete SDP. Only a 400 triggers
+        // the alternate formatting; never retry authentication or policy errors.
+        std::string netIdStr;
+        http::Response answer;
+        const auto postOffer = [&](uint64_t id, const std::string& raw) {
+            const std::string identified = identity.AssertOffer(raw);
+            if (identified.empty()) return false;
+            netIdStr = std::to_string(id);
+            const auto registration = http::RequestWebSignaling(host, route.port, route.https, "GET",
+                nethernet::JoinRegistrationPath(serverInfo, id), "", "", 5);
+            Log("nethernet", "join registration HTTP {}", registration.status);
+            if (registration.status < 200 || registration.status >= 300)
+                Log("nethernet", "join registration not confirmed; trying the SDP offer (use the matching serve.py)");
+            Log("nethernet", "offer ready ({} bytes), POSTing to /v1/join/{}...", identified.size(), netIdStr);
+            answer = http::RequestWebSignaling(host, route.port, route.https, "POST",
+                "/v1/join/" + netIdStr, identified, "application/sdp", 15);
+            Log("nethernet", "POST status {}, answer {} bytes", answer.status, answer.body.size());
+            return true;
+        };
+        if (!postOffer(netId, offer)) {
             lastError = "failed to build offer identity assertion";
             Disconnect();
             return false;
         }
-        offer.swap(identified);
-
-        const std::string netIdStr = std::to_string(netId);
-        const auto registration = http::RequestWebSignaling(host, route.port, route.https, "GET",
-            nethernet::JoinRegistrationPath(serverInfo, netId), "", "", 5);
-        Log("nethernet", "join registration HTTP {}", registration.status);
-        if (registration.status < 200 || registration.status >= 300)
-            Log("nethernet", "join registration not confirmed; trying the SDP offer (use the matching serve.py)");
-        // Match native NetherNet: registration is advisory on servers that do not implement it.
-        Log("nethernet", "offer ready ({} bytes), POSTing to /v1/join/{}...", offer.size(), netIdStr);
-        http::Response answer = http::RequestWebSignaling(host, route.port, route.https, "POST",
-                                              "/v1/join/" + netIdStr, offer, "application/sdp", 15);
-        Log("nethernet", "POST status {}, answer {} bytes", answer.status, answer.body.size());
+        if (answer.status == 400) {
+            auto compatible = nethernet::CompatibleWebOffer(offer);
+            if (compatible != offer && perlin_nn_js_state(generation) == kOfferReady) {
+                uint64_t retryId;
+                do { retryId = rng(); } while (retryId == 0 || retryId == netId);
+                Log("nethernet", "HTTP 400; retrying once with a normalized data-channel SDP");
+                if (!postOffer(retryId, compatible)) {
+                    lastError = "failed to sign normalized WebRTC offer";
+                    Disconnect();
+                    return false;
+                }
+            }
+        }
         if (answer.status == 0) {
             lastError = "POST offer: request failed (CORS or connection). " + answer.error;
             Disconnect();
@@ -230,7 +249,7 @@ namespace perlin {
             lastError = "POST /v1/join/" + netIdStr + " -> HTTP " + std::to_string(answer.status) + " " +
                         answer.body.substr(0, 300);
             if (answer.status == 400)
-                lastError += " (server rejected the complete browser WebRTC offer; check server/browser SDP compatibility)";
+                lastError += " (server rejected the browser WebRTC offer; check server/browser SDP compatibility)";
             Disconnect();
             return false;
         }

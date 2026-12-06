@@ -33,6 +33,8 @@ namespace perlin {
         std::chrono::steady_clock::time_point frameStatsSettle{};
         std::chrono::steady_clock::time_point paceDeadline{}, nextPerformanceReport{};
         std::chrono::steady_clock::time_point webFrameDeadline{};
+        int webAppliedCap = -1;
+        bool webWaitingForGpu = false;
         uint64_t animationStep = 0;
         bool appliedVsync;
 
