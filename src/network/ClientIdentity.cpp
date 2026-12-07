@@ -187,7 +187,19 @@ namespace perlin {
         std::string fps = headerB64 + ".." + B64Url(raw.data(), raw.size());
 
         const std::string assertion = json::Write(claims::Assertion{fps, mpToken});
-        const std::string& provider = identityProvider.empty() ? mpIssuer : identityProvider;
+        // Like the game, name the token's own issuer: its "iss" claim, kept
+        // exactly as signed (with its trailing slash).
+        std::string provider = identityProvider;
+        if (provider.empty()) {
+            const size_t a = mpToken.find('.');
+            const size_t b = a == std::string::npos ? a : mpToken.find('.', a + 1);
+            if (b != std::string::npos)
+                if (const auto claims = json::Document::Parse(B64UrlDecode(mpToken.substr(a + 1, b - a - 1))))
+                    if (claims->root()["iss"].isString())
+                        provider = claims->root()["iss"].str();
+        }
+        if (provider.empty())
+            provider = mpIssuer;
         const std::string outer = json::Write(claims::Envelope{assertion, {provider, "default"}});
         std::string env = B64Standard(outer);
 

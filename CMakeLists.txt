@@ -551,6 +551,10 @@ target_compile_definitions(Perlin PRIVATE PERLIN_SOURCE_DIR="${CMAKE_SOURCE_DIR}
 if(NOT EMSCRIPTEN)
     target_compile_definitions(Perlin PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT)
 endif()
+# Bedrock's HTTP stack never sends "Expect: 100-continue". Some signaling
+# servers answer such a request early and close it, which cpp-httplib then
+# reports as a read failure instead of the server's response.
+target_compile_definitions(Perlin PRIVATE CPPHTTPLIB_EXPECT_100_THRESHOLD=0)
 
 if(WIN32)
     target_compile_definitions(Perlin PRIVATE _WIN32_WINNT=0x0A00)

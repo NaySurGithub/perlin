@@ -661,6 +661,12 @@ static void TestFlow() {
         CHECK(creds.issuer == "x");
         checkProvider(id.AssertOffer(sdp), "x");
         checkProvider(id.AssertOffer(sdp, "friend-provider"), "friend-provider");
+        // A signed token names its own issuer; the game uses that claim as is.
+        const std::string issuerClaims =
+            B64Url(std::string(R"({"iss":"https://authorization.franchise.minecraft-services.net/"})"));
+        id.SetMultiplayerToken("e30." + issuerClaims + ".sig", creds.issuer);
+        checkProvider(id.AssertOffer(sdp), "https://authorization.franchise.minecraft-services.net/");
+        id.SetMultiplayerToken(creds.multiplayerToken, creds.issuer);
         CHECK(creds.gamertag == "MockGamer" && creds.xuid == "2535400000000001");
         auto chain = json::Document::Parse(creds.chainJson);
         CHECK(chain && chain->root()["chain"].size() == 2);
