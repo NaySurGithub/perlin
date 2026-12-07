@@ -1,5 +1,4 @@
 #include "network/JavaOAuth.hpp"
-#include "network/JavaExperiment.hpp"
 #include "network/Http.hpp"
 #include "network/TokenStore.hpp"
 #include "client/services/account/JavaLogin.hpp"
@@ -53,7 +52,6 @@ int main(){
     Check(r.path==p.path&&r.body.find("refresh_token=a%2Bb%26c")!=std::string::npos,"Live refresh form");
     Check(DeviceVerificationUrl("http://www.microsoft.com/link")=="https://www.microsoft.com/link","legacy link upgrades HTTPS");
     Check(DeviceVerificationUrl("https://www.microsoft.com.evil.test/link").empty()&&DeviceVerificationUrl("https://login.live.com@evil.test/").empty(),"reject untrusted verification URLs");
-    EnableExperiment("--java-experiment");
     auto store=auth::TokenStore::Open("java-auth-fixture");
     services::JavaLogin login("java-auth-fixture");std::string error;int prompts=0;
     auto prompt=[&](const std::string& url,const std::string& code){++prompts;Check(url=="https://www.microsoft.com/link"&&code=="FIXTURE","device prompt uses expected URL and code");};

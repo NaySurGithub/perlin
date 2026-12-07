@@ -1,6 +1,5 @@
 #pragma once
 #include <functional>
-#include "network/JavaExperiment.hpp"
 #include <string>
 #include <vector>
 
@@ -24,7 +23,6 @@ namespace perlin::services {
         void Save() const;
 
         std::vector<AccountEntry> Entries() const;
-        bool HasHiddenJavaAccount() const;
         const AccountEntry* Active() const;
         std::string ActiveId() const { const auto* e = Active(); return e ? e->id : std::string(); }
         bool SetActive(const std::string& id);

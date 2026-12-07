@@ -9,8 +9,7 @@ static const SceneNode* Find(const std::vector<SceneNode>& nodes,const std::stri
 int main(){
     TitleModel m;m.page=TitlePage::Edit;
     const auto l=ServerProtocolLayout(426,240,true);
-    OpenProtocolPicker(m);SelectProtocol(m,true);Check(!m.protocolOpen&&!m.javaProtocol&&Build(m,l).scene.nodes.empty());
-    Check(perlin::java::EnableExperiment("--java-experiment"));
+    OpenProtocolPicker(m);SelectProtocol(m,true);Check(!m.protocolOpen&&m.javaProtocol&&SceneHasId(Build(m,l),kProtocolDropdown));
     for(auto page:{TitlePage::Edit,TitlePage::Direct}){
         m.page=page;
         for(int width:{240,320,426,640,1280})for(int height:{200,240,360,720}){

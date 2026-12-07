@@ -133,7 +133,7 @@ namespace perlin {
     }
 
     bool NetherNet::Connect(const std::string& host, SignalingRoute route, const ClientIdentity& identity,
-                            int probeTimeout) {
+                            int probeTimeout, const nethernet::JoinPreference& preference) {
         Disconnect();
         receive = std::make_shared<ReceiveState>();
         lastError.clear();
@@ -149,8 +149,12 @@ namespace perlin {
         if (netId == 0)
             netId = 1;
 
-        serverInfo.advertisedProtocol = serverInfo.protocol;
-        serverInfo.advertisedVersion = serverInfo.version;
+        if (!nethernet::ApplyJoinProfile(serverInfo, preference)) {
+            lastError = "No supported version for the requested Bedrock protocol";
+            return false;
+        }
+        Log("nethernet", "join profile: protocol {} version {} (advertised {} {})",
+            serverInfo.protocol, serverInfo.version, serverInfo.advertisedProtocol, serverInfo.advertisedVersion);
         impl = std::make_unique<Impl>();
         uint32_t generation = g_nextGeneration.fetch_add(1);
         if (!generation) generation = g_nextGeneration.fetch_add(1);

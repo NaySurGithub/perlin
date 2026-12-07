@@ -286,12 +286,12 @@ namespace perlin::ui {
         void Accounts(Sb& b, const TitleModel& m, int w, int h) {
             PanoramaFallback(b, m, w, h);
             Shade(b, w, h);
-            const int pw = java::ExperimentEnabled() ? std::min(304, std::max(180, w - 16)) : 240;
+            const int pw = std::min(304, std::max(180, w - 16));
             const int rowH = 24;
             const int count = static_cast<int>(m.accounts.size());
             const int rows = std::max(1, std::min(count, TitleAccountRows(h)));
             const int scroll = std::clamp(m.accountScroll, 0, std::max(0, count - rows));
-            const int ph = 46 + rows * rowH + (java::ExperimentEnabled() ? 80 : 56);
+            const int ph = 46 + rows * rowH + 80;
             const int px = w / 2 - pw / 2, py = std::max(20, h / 2 - ph / 2 + 8);
             Panel(b, px, py, pw, ph);
             Fill(b, px + pw / 2 - 40, py - 16, 80, 16, "#e0e0e0", 11);
@@ -302,7 +302,7 @@ namespace perlin::ui {
             if (!m.accountHead.empty())
                 Head(b, m.accountHead, px + 10, py + 11, 14, "13");
             Plain(b, px + labelX, py + 14, pw - labelX - 10, m.accountLabel, "dim", 13);
-            if (java::ExperimentEnabled()) Plain(b, px + 10, py + 24, pw - 20, "Select an account, then Link on the other edition.", "gray", 13);
+            Plain(b, px + 10, py + 24, pw - 20, "Select an account, then Link on the other edition.", "gray", 13);
             Fill(b, px + 2, py + 35, pw - 4, 1, "#555555", 12);
             int y = py + 41;
             const auto selected = std::ranges::find_if(m.accounts, [](const auto& a) { return a.active; });
@@ -310,8 +310,8 @@ namespace perlin::ui {
                 Plain(b, px, y + 6, pw, "No accounts yet", "ctr gray", 13);
             for (int i = scroll; i < count && i < scroll + rows; i++, y += rowH) {
                 const AccountRow& a = m.accounts[static_cast<size_t>(i)];
-                const bool linked = java::ExperimentEnabled() && !a.linkedId.empty();
-                const bool canLink = java::ExperimentEnabled() && !linked && a.microsoft && !a.name.empty() &&
+                const bool linked = !a.linkedId.empty();
+                const bool canLink = !linked && a.microsoft && !a.name.empty() &&
                     selected != m.accounts.end() && selected->microsoft && !selected->name.empty() &&
                     selected->linkedId.empty() && selected->java != a.java;
                 const int rowWidth = pw - 36 - ((linked || canLink) ? 48 : 0);
@@ -334,7 +334,7 @@ namespace perlin::ui {
                 Txt(b, 26, 2, rowWidth - 30,
                     kit::Plain(a.name.empty() ? (a.java ? "(profile not loaded)" : a.microsoft ? "(gamertag not known yet)" : "?") : a.name), "", 4,
                     true);
-                const std::string kind = std::string(linked ? "Bedrock/Java Account" : a.java ? "Java Account" : (a.microsoft ? (java::ExperimentEnabled() ? "Bedrock Account" : "Microsoft account") : (java::ExperimentEnabled() ? "Offline Account" : "Offline account"))) +
+                const std::string kind = std::string(linked ? "Bedrock/Java Account" : a.java ? "Java Account" : (a.microsoft ? "Bedrock Account" : "Offline Account")) +
                                          (a.active ? " - in use" : "");
                 Plain(b, 26, 12, rowWidth - 30, kind, a.active ? "green" : "gray");
                 b.End();
@@ -342,19 +342,13 @@ namespace perlin::ui {
                     px + pw - 76, y + 1, 44, linked ? "Unlink" : "Link");
                 if (!linked) SmallBtn(b, std::string(kAccountRemovePrefix) + N(i), px + pw - 28, y + 1, 20, "x");
             }
-            const int by = py + ph - (java::ExperimentEnabled() ? 74 : 50);
+            const int by = py + ph - 74;
             Fill(b, px + 2, by - 6, pw - 4, 1, "#555555", 12);
             const int half = (pw - 20) / 2;
-            if (java::ExperimentEnabled()) {
-                SmallBtn(b, kAccountAddMicrosoft, px + 8, by, half, "Add Bedrock Account");
-                SmallBtn(b, kAccountAddJava, px + 12 + half, by, pw - 20 - half, "Add Java Account");
-                SmallBtn(b, kAccountAddOffline, px + 8, by + 24, pw - 16, "Add Offline Account");
-                SmallBtn(b, kAccountDone, px + 8, by + 48, pw - 16, "Done");
-            } else {
-                SmallBtn(b, kAccountAddMicrosoft, px + 8, by, half, "Add Microsoft");
-                SmallBtn(b, kAccountAddOffline, px + 12 + half, by, half, "Add Offline");
-                SmallBtn(b, kAccountDone, px + 8, by + 24, pw - 16, "Done");
-            }
+            SmallBtn(b, kAccountAddMicrosoft, px + 8, by, half, "Add Bedrock Account");
+            SmallBtn(b, kAccountAddJava, px + 12 + half, by, pw - 20 - half, "Add Java Account");
+            SmallBtn(b, kAccountAddOffline, px + 8, by + 24, pw - 16, "Add Offline Account");
+            SmallBtn(b, kAccountDone, px + 8, by + 48, pw - 16, "Done");
         }
 
         void AccountName(Sb& b, const TitleModel& m, int w, int h) {
@@ -381,7 +375,7 @@ namespace perlin::ui {
             const auto line = [&](int y, const std::string& text, const std::string& cls) {
                 Plain(b, px, py + y, pw, text, "ctr " + cls, 13);
             };
-            line(10, java::ExperimentEnabled() ? (m.javaSignIn ? "Add Java Account" : "Add Bedrock Account") : "Sign in with Microsoft", "");
+            line(10, m.javaSignIn ? "Add Java Account" : "Add Bedrock Account", "");
             if (m.signInCode.empty()) {
                 line(40, m.signInStatus.empty() ? "Contacting Microsoft..." : m.signInStatus, "gray");
             } else {
@@ -562,47 +556,29 @@ namespace perlin::ui {
 
         void Edit(Sb& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
-            const int cx = w / 2;
             Plain(b, 0, 17, w, m.adding ? "Add Server" : "Edit Server Info", "ctr");
-            if(java::ExperimentEnabled()) {
-                const auto l=ServerProtocolLayout(w,h,true);
-                Text(b,l.x,l.nameLabel,l.width,"Server Name","dim");
-                Field(b,kEditName,l.x,l.nameLabel+12,l.width,m.name,m.focus==0&&!m.protocolOpen,m.caret);
-                Text(b,l.x,l.addressLabel,l.width,"Server Address","dim");
-                Field(b,kEditAddress,l.x,l.addressLabel+12,l.width,m.address,m.focus==1&&!m.protocolOpen,m.caret);
-                Text(b,l.x,l.protocolLabel,l.width,"Protocol","dim");
-                Btn(b,kEditDone,l.x,l.action,l.width,"Done");
-                Btn(b,kEditCancel,l.x,l.cancel,l.width,"Cancel");
-                BuildProtocolPicker(b,m,l);
-                return;
-            }
-            Text(b, cx - 100, 53, 200, "Server Name", "dim");
-            Field(b, kEditName, cx - 100, 66, 200, m.name, m.focus == 0, m.caret);
-            Text(b, cx - 100, 94, 200, "Server Address", "dim");
-            Field(b, kEditAddress, cx - 100, 106, 200, m.address, m.focus == 1, m.caret);
-            Btn(b, kEditDone, cx - 100, h / 4 + 114, 200, "Done");
-            Btn(b, kEditCancel, cx - 100, h / 4 + 138, 200, "Cancel");
+            const auto l=ServerProtocolLayout(w,h,true);
+            Text(b,l.x,l.nameLabel,l.width,"Server Name","dim");
+            Field(b,kEditName,l.x,l.nameLabel+12,l.width,m.name,m.focus==0&&!m.protocolOpen,m.caret);
+            Text(b,l.x,l.addressLabel,l.width,"Server Address","dim");
+            Field(b,kEditAddress,l.x,l.addressLabel+12,l.width,m.address,m.focus==1&&!m.protocolOpen,m.caret);
+            Text(b,l.x,l.protocolLabel,l.width,"Protocol","dim");
+            Btn(b,kEditDone,l.x,l.action,l.width,"Done");
+            Btn(b,kEditCancel,l.x,l.cancel,l.width,"Cancel");
+            BuildProtocolPicker(b,m,l);
         }
 
         void Direct(Sb& b, const TitleModel& m, int w, int h) {
             Backdrop(b, m, w, h);
-            const int cx = w / 2;
             Plain(b, 0, 20, w, "Direct Connection", "ctr");
-            if(java::ExperimentEnabled()) {
-                const auto l=ServerProtocolLayout(w,h,false);
-                if (!m.joinMessage.empty()) Plain(b, 4, std::max(32, l.addressLabel-16), w-8, m.joinMessage, "ctr yellow");
-                Text(b,l.x,l.addressLabel,l.width,"Server Address","dim");
-                Field(b,kEditAddress,l.x,l.addressLabel+12,l.width,m.address,m.focus!=2&&!m.protocolOpen,m.caret);
-                Text(b,l.x,l.protocolLabel,l.width,"Protocol","dim");
-                Btn(b,kEditDone,l.x,l.action,l.width,"Join Server");
-                Btn(b,kEditCancel,l.x,l.cancel,l.width,"Cancel");
-                BuildProtocolPicker(b,m,l);
-                return;
-            }
-            Text(b, cx - 100, 94, 200, "Server Address", "dim");
-            Field(b, kEditAddress, cx - 100, 106, 200, m.address, true, m.caret);
-            Btn(b, kEditDone, cx - 100, h / 4 + 108, 200, "Join Server");
-            Btn(b, kEditCancel, cx - 100, h / 4 + 132, 200, "Cancel");
+            const auto l=ServerProtocolLayout(w,h,false);
+            if (!m.joinMessage.empty()) Plain(b, 4, std::max(32, l.addressLabel-16), w-8, m.joinMessage, "ctr yellow");
+            Text(b,l.x,l.addressLabel,l.width,"Server Address","dim");
+            Field(b,kEditAddress,l.x,l.addressLabel+12,l.width,m.address,m.focus!=2&&!m.protocolOpen,m.caret);
+            Text(b,l.x,l.protocolLabel,l.width,"Protocol","dim");
+            Btn(b,kEditDone,l.x,l.action,l.width,"Join Server");
+            Btn(b,kEditCancel,l.x,l.cancel,l.width,"Cancel");
+            BuildProtocolPicker(b,m,l);
         }
 
         void AddRealm(Sb& b, const TitleModel& m, int w, int h) {
@@ -959,8 +935,8 @@ namespace perlin::ui {
         case TitlePage::Accounts: {
             count = static_cast<int>(m.accounts.size()); rows = std::max(1, std::min(count, TitleAccountRows(h)));
             scroll = m.accountScroll;
-            const int ph = 46 + rows * 24 + (java::ExperimentEnabled() ? 80 : 56);
-            const int pw = java::ExperimentEnabled() ? std::min(304, std::max(180, w - 16)) : 240;
+            const int ph = 46 + rows * 24 + 80;
+            const int pw = std::min(304, std::max(180, w - 16));
             x = std::clamp(float(w / 2 + pw / 2 - 10), 0.0f, std::max(0.0f, float(w - 7)));
             top = std::max(20, h / 2 - ph / 2 + 8) + 41;
             height = rows * 24 - 2; break;
@@ -1035,6 +1011,6 @@ namespace perlin::ui {
     }
 
     int TitleAccountRows(int guiH) {
-        return std::max(1, (guiH - 20 - 6 - (java::ExperimentEnabled() ? 126 : 102)) / 24);
+        return std::max(1, (guiH - 20 - 6 - 126) / 24);
     }
 }

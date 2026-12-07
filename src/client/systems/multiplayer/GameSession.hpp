@@ -3,7 +3,6 @@
 #include "util/ServerAddress.hpp"
 #include "network/JavaConnection.hpp"
 #include "network/JavaChat.hpp"
-#include "network/JavaExperiment.hpp"
 #include "network/JavaMovement.hpp"
 #include "network/JavaEntityMetadata.hpp"
 #include "network/JavaInventory.hpp"
@@ -135,7 +134,7 @@ namespace perlin {
         int GrantedRadius() const { return grantedRadius.load(); }
 
         bool Connect(const std::string& host, uint16_t port);
-        void SelectJava189() { javaMode = java::ExperimentEnabled(); }
+        void SelectJava189() { javaMode = true; }
         bool IsJava() const { return javaMode; }
         void SetJavaAuthorization(java::Connection::Authorize authorize) { javaAuthorize = std::move(authorize); }
         void SetJavaProfileTextures(java::Textures textures) { javaOwnTextures=std::move(textures); }

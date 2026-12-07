@@ -37,7 +37,7 @@ namespace perlin::session {
                                  (version.empty() || version == "1.0" || version == "1.0.0"));
     }
 
-    bool ShouldRetryTransferProtocol(int attemptedProtocol, int overrideProtocol,
+    bool ShouldRetryLoginProtocol(int attemptedProtocol, int overrideProtocol,
                                      bool explicitClientRejection) {
         // Only a genuine pre-login version rejection permits a fresh handshake
         // using the client's current implemented protocol. Never retry bans,

@@ -1,4 +1,3 @@
-#include "network/JavaExperiment.hpp"
 #include "client/features/servers/ServerBrowser.hpp"
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
@@ -55,8 +54,6 @@ namespace perlin::selftest {
         {
             Rig r;
             ui::TitleModel title;
-            const bool old=java::experimentEnabled;
-            java::experimentEnabled=true;
             r.editionError=[](bool isJava){return isJava?std::string("Java account required"):std::string();};
             r.browser.JoinServer("java://localhost:25565");
             r.browser.Poll(title);
@@ -68,7 +65,6 @@ namespace perlin::selftest {
             r.editionError={};
             r.browser.JoinServer("java://localhost:25565");
             t.Check(r.connected==1&&r.hidden==1,"compatible edition starts connection");
-            java::experimentEnabled=old;
         }
         {
             Rig r;

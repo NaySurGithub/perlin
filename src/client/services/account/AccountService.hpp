@@ -63,7 +63,6 @@ namespace perlin::services {
         void Stop();
 
         std::vector<AccountEntry> Entries() const { return store.Entries(); }
-        bool HasHiddenJavaAccount() const { return store.HasHiddenJavaAccount(); }
         const AccountEntry* Active() const { return store.Active(); }
         std::string ActiveId() const { return store.ActiveId(); }
         bool ActiveIsMicrosoft() const;
@@ -79,7 +78,7 @@ namespace perlin::services {
         bool SetActive(const std::string& id) { return store.SetActive(id); }
         void AddOffline(const std::string& name) { store.AddOffline(name); }
         void AddMicrosoft(const std::string& gamertag, const std::string& authFile) {
-            if (java::JavaEntryVisible(authFile.starts_with("accounts/java-auth-"))) store.AddMicrosoft(gamertag, authFile);
+            store.AddMicrosoft(gamertag, authFile);
         }
         void Remove(const std::string& id) { store.Remove(id); }
         void SetSkin(const std::string& id, const std::string& skin, const std::string& cape) {

@@ -1,10 +1,8 @@
 #pragma once
 #include "util/ServerAddress.hpp"
-#include "network/JavaExperiment.hpp"
 namespace perlin::java {
     inline constexpr std::string_view kScheme="java://";
     inline bool IsTarget(std::string_view s) { return str::TrimView(s).starts_with(kScheme); }
-    inline bool TargetVisible(std::string_view s) { return JavaEntryVisible(IsTarget(s)); }
     inline std::string Address(std::string_view s) { s=str::TrimView(s);if(IsTarget(s))s.remove_prefix(kScheme.size());return std::string(s); }
     inline std::string Target(std::string_view s,bool java) { auto address=Address(str::TrimView(s));return java?std::string(kScheme)+address:address; }
     inline bool ParseTarget(std::string_view s,std::string& host,uint16_t& port) {

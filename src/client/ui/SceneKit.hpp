@@ -30,6 +30,7 @@ namespace perlin::ui::kit {
     std::string Px(float v);
     void Backdrop(SceneBuilder& b, float w, float h, bool panorama);
     SceneNode& Dim(SceneBuilder& b, float w, float h, int alpha);
+    SceneNode& JavaContainerBackdrop(SceneBuilder& b, float w, float h);
     void Append(std::vector<SceneNode>& dst, std::vector<SceneNode>& src);
     SceneNode& Container(std::vector<SceneNode>& dst, const std::string& id, float x, float y, float w, float h,
                          const std::string& z, std::vector<SceneNode> children = {});

@@ -519,7 +519,9 @@ namespace perlin::ui {
         auto& out = doc.scene.nodes;
         {
             SceneBuilder sb(out);
-            if (!v.javaEdition)
+            if (v.javaEdition)
+                kit::JavaContainerBackdrop(sb, static_cast<float>(guiW), static_cast<float>(guiH));
+            else
                 kit::Rect(sb, 0, 0, static_cast<float>(guiW), static_cast<float>(guiH), "#101010c8", "auto", {}, "dim");
         }
         kit::Append(out, L["book"]);

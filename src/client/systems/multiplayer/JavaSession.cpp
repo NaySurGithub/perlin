@@ -11,6 +11,7 @@
 #include "util/JsonValue.hpp"
 #include "util/Log.hpp"
 #include "world/level/block/BlockPalette.hpp"
+#include <random>
 
 namespace perlin {
     namespace {
@@ -47,7 +48,6 @@ namespace perlin {
     }
     bool GameSession::ConnectJava(const std::string& host,uint16_t port){
         if(Cancelled())return false;
-        if(!java::ExperimentEnabled()){FailConnect("Java Edition experiment is disabled");return false;}
         if(!javaAuthorize&&!java::Loopback(host)){FailConnect("Select a verified Java Account before joining a remote Java server. Offline accounts are for local testing.");return false;}
         javaConnection=std::make_unique<java::Connection>();
         serverAddress=host+":"+std::to_string(port);lastHost=host;lastPort=port;gameVersion="1.8.9";serverProtocol=java::kProtocol;
@@ -741,7 +741,37 @@ namespace perlin {
         case 0x15:case 0x16:case 0x17:{auto eid=in.Var();double x=0,y=0,z=0;float yaw=0,pitch=0;bool move=id!=0x16,look=id!=0x15;if(move){x=static_cast<int8_t>(in.U8())/32.0;y=static_cast<int8_t>(in.U8())/32.0;z=static_cast<int8_t>(in.U8())/32.0;}if(look){yaw=Angle(in.U8());pitch=Angle(in.U8());}bool ground=in.U8()!=0;if(in.ok)entities.MoveJava(eid,{x,y,z},true,move,look?std::optional<float>(yaw):std::nullopt,look?std::optional<float>(pitch):std::nullopt,ground);return in.ok;}
         case 0x18:{auto eid=in.Var();double x=static_cast<int32_t>(in.U32())/32.0,y=static_cast<int32_t>(in.U32())/32.0,z=static_cast<int32_t>(in.U32())/32.0;float yaw=Angle(in.U8()),pitch=Angle(in.U8());bool ground=in.U8()!=0;if(in.ok)entities.MoveJava(eid,{x,y,z},false,true,yaw,pitch,ground);return in.ok;}
         case 0x19:{auto eid=in.Var();float head=Angle(in.U8());if(in.ok)entities.RotateJavaHead(eid,head);return in.ok;}
-        case 0x1a:{auto eid=in.U32();auto action=in.U8();if(!in.ok)return false;if(action==2){if(eid==runtimeId)NoteHurt();else entities.Hurt(eid);}else if(action==3)entities.Die(eid);else if(action==9&&eid==runtimeId)serverStoppedUsingItem=true;return true;}
+        case 0x1a:{
+            java::EntityStatus event;
+            if (!java::ReadEntityStatus(in, event)) return false;
+            const auto eid = event.entity;
+            const auto action = event.status;
+            if (action == 2 || action == 3) {
+                const bool self = eid == runtimeId;
+                entity::Entity e;
+                const bool known = !self && entities.Find(eid, e);
+                // EntityLivingBase.handleStatusUpdate plays the player's sound at
+                // the damaged entity, not at the attacker. An attack or arm swing
+                // alone does not prove a hit and must never synthesize hurt audio.
+                if (self || (known && e.isPlayer)) {
+                    static thread_local std::mt19937 rng{std::random_device{}()};
+                    std::uniform_real_distribution<float> random(0.f, 1.f);
+                    SoundRequest sound;
+                    sound.name = java::PlayerStatusSound(action);
+                    sound.x = float(self ? javaPosition[0] : e.pos.x);
+                    sound.y = float(self ? javaPosition[1] : e.pos.y);
+                    sound.z = float(self ? javaPosition[2] : e.pos.z);
+                    const float a = random(rng), b = random(rng);
+                    sound.pitch = java::LivingDamagePitch(a, b);
+                    sound.serverInitiated = true;
+                    PushSound(std::move(sound));
+                }
+                if (action == 2) {
+                    if (self) NoteHurt(); else entities.Hurt(eid);
+                } else entities.Die(eid);
+            } else if (action == 9 && eid == runtimeId) serverStoppedUsingItem = true;
+            return true;
+        }
         case 0x1b:{auto eid=static_cast<int32_t>(in.U32()),vehicle=static_cast<int32_t>(in.U32());bool leash=in.U8()!=0;if(!in.ok)return false;
             if(leash)return true;
             entity::Entity mount;const bool known=vehicle>=0&&entities.Find(static_cast<uint64_t>(vehicle),mount);

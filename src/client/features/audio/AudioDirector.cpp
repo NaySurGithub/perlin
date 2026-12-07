@@ -77,7 +77,9 @@ namespace perlin::audio {
                 }
                 const PlaybackOptions playback{r.loopCount, r.serverInitiated || r.bypassListenerRangeCheck,
                                                 r.handle.has_value(), r.playbackPositionSeconds};
-                const uint64_t id = deps.sounds.PlayNamed(r.name, at, r.volume, r.pitch, !r.global, playback);
+                uint64_t id = deps.sounds.PlayNamed(r.name, at, r.volume, r.pitch, !r.global, playback);
+                if (id == 0 && live.IsJava() && (r.name == "game.player.hurt" || r.name == "game.player.die"))
+                    id = deps.sounds.PlayNamed("damage.hit", at, r.volume, r.pitch, !r.global, playback);
                 if (r.serverInitiated && id != 0)
                     serverVoices.insert(id);
                 if (r.handle && id != 0)

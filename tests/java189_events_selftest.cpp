@@ -15,6 +15,16 @@ static Writer Particle(uint32_t id,uint32_t count){
     p.F32(.25f);p.F32(.5f);p.F32(.75f);p.F32(.1f);p.U32(count);return p;
 }
 int main(){
+    for (unsigned status = 0; status < 256; ++status) {
+        Writer packet; packet.U32(0xfe123456); packet.U8(static_cast<uint8_t>(status));
+        EntityStatus event; Reader input{packet.bytes};
+        Check(ReadEntityStatus(input,event) && event.entity == 0xfe123456 && event.status == status,"entity status fixed-width fields");
+        const auto sound = PlayerStatusSound(event.status);
+        Check(sound == (status == 2 ? "game.player.hurt" : status == 3 ? "game.player.die" : ""),"only confirmed player hurt/death has audio");
+        packet.bytes.push_back(0); Reader extra{packet.bytes}; Check(!ReadEntityStatus(extra,event),"entity status rejects extra bytes");
+        packet.bytes.resize(4); Reader shortPacket{packet.bytes}; Check(!ReadEntityStatus(shortPacket,event),"entity status rejects truncation");
+    }
+    Check(std::abs(LivingDamagePitch(0,1)-.8f)<1e-6f && std::abs(LivingDamagePitch(1,0)-1.2f)<1e-6f && LivingDamagePitch(.5f,.5f)==1.f,"vanilla damage pitch range");
     Writer w;w.Var(245);w.Position(-1024,255,4096);w.U8(7);
     Reader r{w.bytes};BlockBreakAnimation a;
     Check(ReadBreakAnimation(r,a)&&a.entity==245&&a.x==-1024&&a.y==255&&a.z==4096&&a.stage==7&&!a.Clear(),"break animation fields");

@@ -1,7 +1,6 @@
 #include "client/services/account/JavaLogin.hpp"
 #include "network/JavaProtocol.hpp"
 #include "network/JavaOAuth.hpp"
-#include "network/JavaExperiment.hpp"
 #include "network/Http.hpp"
 #include "network/TokenStore.hpp"
 #include "util/JsonValue.hpp"
@@ -25,7 +24,6 @@ namespace {
 }
 namespace perlin::java {
     bool JoinServer(const Profile& p,const std::string& hash,std::string& error) {
-        if(!ExperimentEnabled()) {error="Java Edition experiment is disabled";return false;}
         if(!p.Valid() || hash.empty()) {error="A verified Java account is required for online-mode servers.";return false;}
         auto r=Post("sessionserver.mojang.com","/session/minecraft/join",Obj({{"accessToken",Value(p.accessToken)},{"selectedProfile",Value(p.uuid)},{"serverId",Value(hash)}}));
         return Status(r,"Java multiplayer session authorization",error);
@@ -34,13 +32,11 @@ namespace perlin::java {
 namespace perlin::services {
     bool JavaLogin::IsPath(const std::string& path) {return std::filesystem::path(path).filename().string().starts_with("java-auth-");}
     bool JavaLogin::HasSavedLogin() const {
-        if (!java::ExperimentEnabled()) return false;
         const auto saved=auth::TokenStore::Open(path)->Refresh();
         return !saved->data.refreshToken.empty() && saved->data.oauthClientId==java::kJavaAppId;
     }
     bool JavaLogin::FetchGamertag(std::string& name,std::string& error) { std::lock_guard lock(mutex); if(!profile.Valid()) {error="No verified Java profile";return false;} name=profile.name;return true; }
     bool JavaLogin::SignIn(const AccountService::Prompt& prompt,std::string& error) {
-        if (!java::ExperimentEnabled()) {error="Java Edition experiment is disabled";return false;}
         if(HasSavedLogin()) {
             if(SignInSaved(error)) return true;
             // Re-prompt only when the saved refresh token was invalidated.
@@ -50,7 +46,6 @@ namespace perlin::services {
         return DeviceLogin(prompt,error);
     }
     bool JavaLogin::SignInSaved(std::string& error) {
-        if (!java::ExperimentEnabled()) {error="Java Edition experiment is disabled";return false;}
         const auto saved=auth::TokenStore::Open(path)->Refresh();
         if(saved->data.refreshToken.empty() || saved->data.oauthClientId!=java::kJavaAppId){error="Sign in again to update your saved Java login.";return false;}
         const auto& refresh=saved->data.refreshToken;

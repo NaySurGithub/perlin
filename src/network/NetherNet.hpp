@@ -6,6 +6,7 @@
 #include <atomic>
 #include "network/ReceiveQueue.hpp"
 #include "network/NetherNetFraming.hpp"
+#include "network/NetherNetJoin.hpp"
 #include <cstdint>
 #include <expected>
 #include <memory>
@@ -53,7 +54,8 @@ namespace perlin {
             return ProbeAt(host, {port, 0, false}, info, error, timeoutSecs);
         }
 
-        bool Connect(const std::string& host, SignalingRoute route, const ClientIdentity& identity, int probeTimeout);
+        bool Connect(const std::string& host, SignalingRoute route, const ClientIdentity& identity, int probeTimeout,
+                     const nethernet::JoinPreference& preference = {});
         bool ConnectFriend(friendworld::Lease& lease, const ClientIdentity& identity);
         void Disconnect() override;
 

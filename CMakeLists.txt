@@ -998,6 +998,11 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(title_protocol_picker_selftest PRIVATE src)
     target_compile_features(title_protocol_picker_selftest PRIVATE cxx_std_23)
     add_test(NAME title_protocol_picker_selftest COMMAND title_protocol_picker_selftest)
+    add_executable(java189_gui_backdrop_selftest tests/java189_gui_backdrop_selftest.cpp
+        src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp)
+    target_include_directories(java189_gui_backdrop_selftest PRIVATE src)
+    target_compile_features(java189_gui_backdrop_selftest PRIVATE cxx_std_23)
+    add_test(NAME java189_gui_backdrop_selftest COMMAND java189_gui_backdrop_selftest)
     add_executable(java189_connection_selftest tests/java189_connection_selftest.cpp
         src/network/JavaProtocol.cpp src/network/JavaConnection.cpp src/util/ModSocket.cpp src/util/WebSocket.cpp)
     target_include_directories(java189_connection_selftest PRIVATE src)

@@ -130,7 +130,7 @@ namespace perlin {
 
 
     bool NetherNet::Connect(const std::string& host, SignalingRoute route, const ClientIdentity& identity,
-                            int probeTimeout) {
+                            int probeTimeout, const nethernet::JoinPreference& preference) {
         Disconnect();
         receive = std::make_shared<ReceiveState>();
         lastError.clear();
@@ -139,8 +139,12 @@ namespace perlin {
             return false;
         Log("nethernet", "probe ok: '{}' protocol {} version {}", serverInfo.name, serverInfo.protocol,
             serverInfo.version);
-        serverInfo.advertisedProtocol = serverInfo.protocol;
-        serverInfo.advertisedVersion = serverInfo.version;
+        if (!nethernet::ApplyJoinProfile(serverInfo, preference)) {
+            lastError = "No supported version for the requested Bedrock protocol";
+            return false;
+        }
+        Log("nethernet", "join profile: protocol {} version {} (advertised {} {})",
+            serverInfo.protocol, serverInfo.version, serverInfo.advertisedProtocol, serverInfo.advertisedVersion);
 
         std::random_device rd;
         std::mt19937_64 rng((static_cast<uint64_t>(rd()) << 32) | rd());
@@ -254,9 +258,9 @@ namespace perlin {
         Log("nethernet", "offer identity added ({} bytes)", offer.size());
 
         std::string netIdStr = std::to_string(netId);
-        HttpRequest(host, route, "GET",
-                    nethernet::JoinRegistrationPath(serverInfo, netId),
-                    "", "", 5);
+        const auto registration = HttpRequest(host, route, "GET",
+                    nethernet::JoinRegistrationPath(serverInfo, netId), "", "", 5);
+        Log("nethernet", "join registration HTTP {}", registration.first);
         std::string wpath = "/v1/join/" + netIdStr;
         Log("nethernet", "offer ready ({} bytes), POSTing to /v1/join/{}...", offer.size(), netIdStr);
         auto [status, answer] = HttpRequest(host, route, "POST", wpath, offer, "application/sdp");

@@ -1,7 +1,6 @@
 #pragma once
 #include "client/ui/SceneKit.hpp"
 #include "client/ui/TitleModel.hpp"
-#include "network/JavaExperiment.hpp"
 #include <algorithm>
 #include <array>
 
@@ -23,15 +22,15 @@ namespace perlin::ui {
         return page==TitlePage::Edit || page==TitlePage::Direct;
     }
     inline void OpenProtocolPicker(TitleModel& m) {
-        if(!java::ExperimentEnabled()||!ProtocolPickerPage(m.page))return;
+        if(!ProtocolPickerPage(m.page))return;
         m.protocolOpen=true;m.protocolHighlight=m.javaProtocol;
     }
     inline void SelectProtocol(TitleModel& m,bool useJava) {
-        if(!java::ExperimentEnabled()||!ProtocolPickerPage(m.page))return;
+        if(!ProtocolPickerPage(m.page))return;
         m.javaProtocol=useJava;m.protocolHighlight=useJava;m.protocolOpen=false;
     }
     inline void BuildProtocolPicker(SceneBuilder& b,const TitleModel& m,const ProtocolFormLayout& l) {
-        if(!java::ExperimentEnabled()||!ProtocolPickerPage(m.page))return;
+        if(!ProtocolPickerPage(m.page))return;
         const int w=l.width;
         // Closed control: separate arrow, left-aligned selection and a single field border.
         kit::Begin(b,l.x,l.picker,w,20,"btn",kProtocolDropdown,"5");

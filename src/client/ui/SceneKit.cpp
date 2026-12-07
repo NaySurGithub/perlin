@@ -13,6 +13,12 @@ namespace perlin::ui::kit {
         }
     }
 
+    SceneNode& JavaContainerBackdrop(SceneBuilder& b, float w, float h) {
+        auto& node = Gradient(b, 0, 0, w, h, "vertical-gradient(#101010c0 #101010d0)");
+        node.id = "dim";
+        return node;
+    }
+
     std::string Px(float v) {
         return std::to_string(static_cast<int>(std::lround(v)));
     }

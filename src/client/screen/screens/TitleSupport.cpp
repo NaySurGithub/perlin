@@ -133,18 +133,10 @@ namespace perlin::screen::title {
     }
     void LoadServers(std::vector<ui::ServerEntry>& out, const std::string& fallback) {
         LoadAllServers(out, fallback);
-        std::erase_if(out, [](const auto& s) { return !java::TargetVisible(s.address); });
     }
     void SaveServers(const std::vector<ui::ServerEntry>& servers) {
-        // Retain hidden Java servers when editing the ordinary Bedrock list.
-        auto all = servers;
-        if (!java::ExperimentEnabled()) {
-            std::vector<ui::ServerEntry> previous;
-            LoadAllServers(previous, "");
-            for (const auto& s : previous) if (java::IsTarget(s.address)) all.push_back(s);
-        }
         json::Value list = json::Value::MakeArray();
-        for (const ui::ServerEntry& s : all) {
+        for (const ui::ServerEntry& s : servers) {
             json::Value entry = json::Value::MakeObject();
             entry.Set("name", json::Value(s.name));
             entry.Set("ip", json::Value(s.address));

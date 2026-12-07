@@ -1,5 +1,4 @@
 #include "network/JavaConnection.hpp"
-#include "network/JavaExperiment.hpp"
 #include "network/JavaTeams.hpp"
 #include <chrono>
 #include <iostream>
@@ -10,8 +9,7 @@ int main(int argc,char** argv){
     const bool online=argc==3;bool authorized=false;std::string hash;
     Connection::Authorize auth;
     if(online)auth=[&](const std::string& h,std::string&){authorized=true;hash=h;return true;};
-    Connection c; if(c.Open("127.0.0.1",1,"Perlin",{}))return 5;
-    if(!EnableExperiment("--java-experiment"))return 6;
+    Connection c;
     if(!c.Open("127.0.0.1",static_cast<uint16_t>(std::stoi(argv[1])),"Perlin",std::move(auth)))return 3;
     bool joined=false,keepalive=false,team=false,recovered=false;TeamBook teams;
     auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(10);

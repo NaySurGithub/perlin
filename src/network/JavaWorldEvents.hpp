@@ -17,6 +17,20 @@ namespace perlin::java {
         out.entity=in.Var();in.Position(out.x,out.y,out.z);out.stage=in.U8();
         return in.ok&&in.Remaining()==0;
     }
+    struct EntityStatus {
+        uint32_t entity = 0;
+        uint8_t status = 0;
+    };
+    inline bool ReadEntityStatus(Reader& in, EntityStatus& out) {
+        EntityStatus status{in.U32(), in.U8()};
+        if (!in.ok || in.Remaining()) return false;
+        out = status;
+        return true;
+    }
+    inline constexpr std::string_view PlayerStatusSound(uint8_t status) {
+        return status == 2 ? "game.player.hurt" : status == 3 ? "game.player.die" : "";
+    }
+    inline constexpr float LivingDamagePitch(float a, float b) { return (a - b) * .2f + 1.f; }
     struct NamedSound {
         std::string name;
         double x=0,y=0,z=0;

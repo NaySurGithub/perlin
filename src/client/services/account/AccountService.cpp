@@ -105,7 +105,6 @@ namespace perlin::services {
     }
 
     void AccountService::BeginSignIn(bool java) {
-        if (!perlin::java::JavaEntryVisible(java)) return;
         CancelSignIn();
         std::shared_ptr<Login> flow;
         {

@@ -243,7 +243,6 @@ namespace perlin {
             host = "singleplayer";
             port = 1;
         } else if (java::IsTarget(options.server)) {
-            if (!java::ExperimentEnabled()) {Log("perlin","Java Edition experiment is disabled");return false;}
             if (!java::ParseTarget(options.server,host,port)) {Log("java","invalid Java server address");return false;}
         } else {
             const auto target = ParseServerTarget(options.server, args.secure);

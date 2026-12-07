@@ -396,7 +396,17 @@ namespace perlin {
     }
 
     bool GameSession::Connect(const std::string& host, uint16_t port) {
-        return javaMode ? ConnectJava(host, port) : ConnectImpl(host, port, false);
+        if (javaMode) return ConnectJava(host, port);
+        const bool direct = !friendLease && !injectedTransport;
+        bool connected = ConnectImpl(host, port, false);
+        if (!connected && direct && session::ShouldRetryLoginProtocol(serverProtocol.load(), protocolOverride,
+                                                        !Cancelled() && loginRejectedAsOutdated)) {
+            Log("bedrock", "initial login rejected protocol {} as outdated; retrying once with {}",
+                serverProtocol.load(), kBedrockProtocol);
+            ResetForTransfer();
+            connected = ConnectImpl(host, port, false, true);
+        }
+        return connected;
     }
 
     void GameSession::SetDisconnectInfo(int reason, const std::string& message, bool lost) {
@@ -463,6 +473,7 @@ namespace perlin {
     bool GameSession::ConnectImpl(const std::string& host, uint16_t port, bool transfer, bool retryCurrent) {
         if (Cancelled()) return false;
         const bool embedded = injectedTransport && injectedTransport->IsLocalLoopback();
+        const bool direct = !injectedTransport && !friendLease;
         loginRejectedAsOutdated = false;
         const int previousProtocol = serverProtocol.load(std::memory_order_relaxed);
         const std::string previousVersion = gameVersion;
@@ -612,8 +623,10 @@ namespace perlin {
                 route.fallbackPort = route.https && port == 19132 ? 443 : 0;
             }
             auto nether = std::make_unique<NetherNet>();
+            const nethernet::JoinPreference preference{previousProtocol, previousVersion, protocolOverride,
+                                                       versionOverride, transfer, retryCurrent};
             if (!(friendLease ? nether->ConnectFriend(*friendLease, *identity)
-                              : nether->Connect(host, route, *identity, 10))) {
+                              : nether->Connect(host, route, *identity, 10, preference))) {
                 lastError = "transport: NetherNet: " + nether->LastError();
                 state = State::Failed;
                 return false;
@@ -633,35 +646,38 @@ namespace perlin {
         gameVersion = net->Info().version;
         if (gameVersion.empty())
             gameVersion = "1.26.60";
-        const auto protocolSelection = session::SelectLoginProtocol(
-            serverProtocol.load(std::memory_order_relaxed), net->Info().advertisedProtocol,
-            previousProtocol, transfer, protocolOverride, retryCurrent);
-        using ProtocolSource = session::LoginProtocolSelection::Source;
-        if (protocolSelection.source == ProtocolSource::Override) {
-            Log("bedrock", "announcing protocol {} ({}) instead of {}", protocolOverride,
-                versionOverride.empty() ? gameVersion : versionOverride, serverProtocol.load());
-            serverProtocol = protocolOverride;
-            if (!versionOverride.empty())
-                gameVersion = versionOverride;
-        } else if (protocolSelection.source == ProtocolSource::CurrentRetry) {
-            serverProtocol = protocolSelection.protocol;
-            gameVersion = kBedrockVersion;
-            Log("bedrock", "retrying the destination with current protocol {} ({})",
-                serverProtocol.load(), gameVersion);
-        } else if (protocolSelection.source == ProtocolSource::Advertisement) {
-            const int theirs = protocolSelection.protocol;
-            Log("bedrock", "speaking the server's protocol {} ({})", theirs, net->Info().advertisedVersion);
-            serverProtocol = theirs;
-            if (!net->Info().advertisedVersion.empty())
-                gameVersion = net->Info().advertisedVersion;
-        } else if (protocolSelection.source == ProtocolSource::Transfer) {
-            serverProtocol = protocolSelection.protocol;
-            if (!previousVersion.empty())
-                gameVersion = previousVersion;
-            Log("bedrock", "keeping protocol {} ({}) across transfer; destination advertises {}",
-                serverProtocol.load(), gameVersion, net->Info().advertisedProtocol);
+        if (!direct) {
+            const auto protocolSelection = session::SelectLoginProtocol(
+                serverProtocol.load(std::memory_order_relaxed), net->Info().advertisedProtocol,
+                previousProtocol, transfer, protocolOverride, retryCurrent);
+            using ProtocolSource = session::LoginProtocolSelection::Source;
+            if (protocolSelection.source == ProtocolSource::Override) {
+                Log("bedrock", "announcing protocol {} ({}) instead of {}", protocolOverride,
+                    versionOverride.empty() ? gameVersion : versionOverride, serverProtocol.load());
+                serverProtocol = protocolOverride;
+                if (!versionOverride.empty())
+                    gameVersion = versionOverride;
+            } else if (protocolSelection.source == ProtocolSource::CurrentRetry) {
+                serverProtocol = protocolSelection.protocol;
+                gameVersion = kBedrockVersion;
+                Log("bedrock", "retrying the destination with current protocol {} ({})",
+                    serverProtocol.load(), gameVersion);
+            } else if (protocolSelection.source == ProtocolSource::Advertisement) {
+                const int theirs = protocolSelection.protocol;
+                Log("bedrock", "speaking the server's protocol {} ({})", theirs, net->Info().advertisedVersion);
+                serverProtocol = theirs;
+                if (!net->Info().advertisedVersion.empty())
+                    gameVersion = net->Info().advertisedVersion;
+            } else if (protocolSelection.source == ProtocolSource::Transfer) {
+                serverProtocol = protocolSelection.protocol;
+                if (!previousVersion.empty())
+                    gameVersion = previousVersion;
+                Log("bedrock", "keeping protocol {} ({}) across transfer; destination advertises {}",
+                    serverProtocol.load(), gameVersion, net->Info().advertisedProtocol);
+            }
         }
         net::context::SetProtocol(serverProtocol);
+        Log("bedrock", "login profile: protocol {} version {}", serverProtocol.load(), gameVersion);
         if (!SendRequestNetworkSettings()) {
             lastError = "failed to send RequestNetworkSettings";
             state = State::Failed;
@@ -1352,7 +1368,7 @@ namespace perlin {
             ResetForTransfer();
             bool connected = ConnectImpl(host, port, true);
             if (!connected && !friendLease &&
-                session::ShouldRetryTransferProtocol(serverProtocol.load(), protocolOverride,
+                session::ShouldRetryLoginProtocol(serverProtocol.load(), protocolOverride,
                                                      !Cancelled() && loginRejectedAsOutdated)) {
                 Log("bedrock", "destination rejected protocol {} as outdated; reconnecting once with {}",
                     serverProtocol.load(), kBedrockProtocol);

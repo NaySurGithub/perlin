@@ -174,9 +174,8 @@ namespace perlin::screen {
 
     void TitleController::TitleCommit() {
         if (title.protocolOpen && ui::ProtocolPickerPage(title.page)) return;
-        if (title.address.empty() || !java::TargetVisible(title.address))
+        if (title.address.empty())
             return;
-        if (!java::ExperimentEnabled()) title.javaProtocol = false;
         if (title.page == ui::TitlePage::Direct) {
             ports.JoinServer(java::Target(title.address,title.javaProtocol));
             return;
@@ -248,7 +247,7 @@ namespace perlin::screen {
         title.page = ui::TitlePage::Edit;
         title.focus = 0;
         title.protocolOpen = false;
-        title.javaProtocol = java::ExperimentEnabled() && java::IsTarget(options.server);
+        title.javaProtocol = java::IsTarget(options.server);
         if (adding) {
             title.name = "Minecraft Server";
             title.address.clear();
@@ -257,7 +256,7 @@ namespace perlin::screen {
         const ui::ServerEntry& s = title.servers[static_cast<size_t>(std::max(0, title.SavedIndex()))];
         title.name = s.name;
         title.address = java::Address(s.address);
-        title.javaProtocol = java::ExperimentEnabled() && java::IsTarget(s.address);
+        title.javaProtocol = java::IsTarget(s.address);
     }
 
     void TitleController::HandleTitleTyping() {
@@ -289,7 +288,7 @@ namespace perlin::screen {
             } else if (title::IsServerFieldPage(title.page)) {
                 const bool editingAddress = title.page != ui::TitlePage::Edit || title.focus == 1;
                 std::string& field = editingAddress ? title.address : title.name;
-                const bool picker=java::ExperimentEnabled()&&ui::ProtocolPickerPage(title.page);
+                const bool picker=ui::ProtocolPickerPage(title.page);
                 if (special && t.key == Key::Tab && picker)
                     title.focus=title.page==ui::TitlePage::Edit?(title.focus+1)%3:(title.focus==2?1:2);
                 else if (picker && title.focus==2) {
@@ -365,7 +364,7 @@ namespace perlin::screen {
             title.accountUser = snapshot.activeName;
         if (snapshot.hasActive && title.accountUser.empty()) {
             const auto it = std::ranges::find_if(snapshot.entries, [](const auto& a) { return a.active; });
-            title.accountUser = it != snapshot.entries.end() && it->java ? "Java Account" : java::ExperimentEnabled() ? "Bedrock Account" : "Microsoft Account";
+            title.accountUser = it != snapshot.entries.end() && it->java ? "Java Account" : "Bedrock Account";
         }
         else if (!snapshot.hasActive)
             title.accountUser = options.playerName;
@@ -596,7 +595,7 @@ namespace perlin::screen {
         } else if (hover == ui::kAccountAddOffline) {
             title.accountName.clear();
             showPage(ui::TitlePage::AccountName);
-        } else if (hover == ui::kAccountAddJava && java::ExperimentEnabled()) {
+        } else if (hover == ui::kAccountAddJava) {
             title.javaSignIn = true;
             ports.BeginJavaSignIn();
             showPage(ui::TitlePage::AccountSignIn);
@@ -608,9 +607,9 @@ namespace perlin::screen {
             TitleAddOffline();
         } else if (hover == ui::kAccountCancel || hover == ui::kServerCancel || hover == ui::kEditCancel) {
             TitleBack();
-        } else if (const int link = rowOf(ui::kAccountLinkPrefix); link >= 0 && java::ExperimentEnabled()) {
+        } else if (const int link = rowOf(ui::kAccountLinkPrefix); link >= 0) {
             if (link < static_cast<int>(title.accounts.size())) ports.LinkAccount(title.accounts[static_cast<size_t>(link)].id);
-        } else if (const int unlink = rowOf(ui::kAccountUnlinkPrefix); unlink >= 0 && java::ExperimentEnabled()) {
+        } else if (const int unlink = rowOf(ui::kAccountUnlinkPrefix); unlink >= 0) {
             if (unlink < static_cast<int>(title.accounts.size())) ports.UnlinkAccount(title.accounts[static_cast<size_t>(unlink)].id);
         } else if (const int rm = rowOf(ui::kAccountRemovePrefix); rm >= 0) {
             if (rm < static_cast<int>(title.accounts.size())) {
@@ -641,11 +640,11 @@ namespace perlin::screen {
             TitleJoinRow(title.selected);
         } else if (hover == ui::kServerDirect) {
             showPage(ui::TitlePage::Direct);
-            title.address = java::TargetVisible(options.server) ? java::Address(options.server) : std::string();
+            title.address = java::Address(options.server);
             title.focus = 1;
-            title.javaProtocol = java::ExperimentEnabled() && java::IsTarget(options.server);
+            title.javaProtocol = java::IsTarget(options.server);
             title.protocolOpen = false;
-        } else if (hover == ui::kProtocolDropdown && java::ExperimentEnabled()) {
+        } else if (hover == ui::kProtocolDropdown) {
             title.focus=2;
             ui::OpenProtocolPicker(title);
         } else if (hover == ui::kServerAddRealm) {

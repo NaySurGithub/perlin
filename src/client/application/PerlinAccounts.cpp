@@ -12,7 +12,6 @@ namespace perlin {
             xbox::Account::SignOut(paths::DataDir() + "/auth.json");
             Log("auth", "saved Microsoft login removed");
         }
-        if (!java::TargetVisible(options.server)) options.server = "127.0.0.1:19132";
         services::AccountService::Config config;
         config.dataDir = paths::DataDir();
         config.onlineLogin = options.onlineLogin;
@@ -42,11 +41,7 @@ namespace perlin {
 
     void Perlin::ApplyActiveAccount() {
         const services::AccountEntry* a = Accounts().Active();
-        if (!a) {
-            // A hidden Java profile must not supply the Bedrock identity.
-            if (Accounts().HasHiddenJavaAccount()) { options.playerName = "Perlin"; options.onlineLogin = false; }
-            return;
-        }
+        if (!a) return;
         options.onlineLogin = a->microsoft && !a->IsJava();
         if (!a->microsoft || a->IsJava())
             options.playerName = a->name;

@@ -1,13 +1,13 @@
-# Experimental Java authentication
+# Java authentication
 
-The Java experiment uses the legacy Microsoft Live public client ID
+Java Edition uses the legacy Microsoft Live public client ID
 `00000000402b5328`. This is the identifier associated with the official Java
 launcher (title `1794566092`), not a secret. The title ID is not required by
 this implementation's Xbox user-token / XSTS exchange. Use only application
 identities authorized by Microsoft; the fixed identity's availability for
 independent clients is not established by the local tests.
 
-Start with `--java-experiment` and select Add Java Account. The existing device
+Select Add Java Account from Accounts; no launch flag is required. The existing device
 code UI handles the Microsoft login. No application ID configuration is
 required or supported. The Bedrock login path is unchanged.
 

@@ -16,7 +16,6 @@
 #endif
 #include "network/JavaConnection.hpp"
 #include "network/JavaSrv.hpp"
-#include "network/JavaExperiment.hpp"
 #include "network/JavaWire.hpp"
 #include <openssl/evp.h>
 #include <openssl/rand.h>
@@ -82,7 +81,6 @@ namespace perlin::java {
     Connection::Connection()=default;
     Connection::~Connection(){Close();}
     bool Connection::Open(std::string h,uint16_t p,std::string name,Authorize auth,bool status){
-        if(!ExperimentEnabled()){error="Java Edition experiment is disabled";return false;}
         if(state!=State::Closed || h.empty() || !p || (!status&&!ValidUsername(name)))return false;
         error.clear();cipher.reset();pending.clear();offset=0;compression=-1;uuid.clear();txBytes=rxBytes=txPackets=rxPackets=0;
 #if defined(__EMSCRIPTEN__)

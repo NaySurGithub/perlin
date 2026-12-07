@@ -176,7 +176,6 @@ namespace perlin::servers {
 
     void ServerBrowser::Ping(const std::vector<std::string>& addresses) {
         for (const std::string& address : addresses) {
-            if (!java::TargetVisible(address)) continue;
             {
                 std::lock_guard lock(pingMutex);
                 ui::ServerEntry& r = pingResults[address];
@@ -229,7 +228,7 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinServer(const std::string& address) {
-        if (address.empty() || !java::TargetVisible(address))
+        if (address.empty())
             return;
         if (accountEditionError) {
             auto error = accountEditionError(java::IsTarget(address));

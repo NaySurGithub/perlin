@@ -288,6 +288,10 @@ namespace perlin::ui {
         doc.scene.theme = Theme::Creative;
         auto& L = doc.scene.lists;
         auto& out = doc.scene.nodes;
+        {
+            SceneBuilder sb(out);
+            kit::JavaContainerBackdrop(sb, static_cast<float>(guiW), static_cast<float>(guiH));
+        }
         kit::Container(out, "panel", static_cast<float>(px), static_cast<float>(py), kCreativeW, kCreativeH, "2", std::move(L["chrome"]));
         kit::Append(out, L["tabs"]);
         kit::Append(out, L["effects"]);

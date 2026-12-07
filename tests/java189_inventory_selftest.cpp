@@ -10,9 +10,8 @@ static void Check(bool ok){++checks;if(!ok){std::cerr<<"Java inventory check "<<
 static Slot Item(int id,int count,int damage=0){Slot s;s.id=id;s.count=count;s.damage=damage;Writer w;WriteSlot(w,s);Reader r{w.bytes};Check(ReadSlot(r,s)&&r.Remaining()==0);return s;}
 static void NString(Writer& w,std::string_view s){w.U16(s.size());for(char c:s)w.U8(c);}
 int main(){
-    Check(!ExperimentEnabled()&&TargetVisible("localhost")&&!TargetVisible(" java://localhost"));
-    Check(!EnableExperiment("--java-experiment=false"));Check(!ExperimentEnabled());
-    Check(EnableExperiment("--java-experiment")&&TargetVisible("java://localhost"));
+    Check(!IsTarget("localhost")&&IsTarget(" java://localhost"));
+    Check(Target("localhost",true)=="java://localhost"&&Target("java://localhost",false)=="localhost");
     Check(StackLimit(387)==16&&StackLimit(386)==1);
     Inventory books;books.Set(0,9,Item(387,12));books.Set(0,10,Item(387,10));books.Click(9,0,0);books.Click(10,0,0);Check(books.player[10].count==16&&books.cursor.count==6);
     constexpr int ids[]={0,1,2,3,4,5,6,7,8,16,17,18,19,20,21,32,33,34,35,48,49,50,51,61,62};
@@ -68,5 +67,5 @@ int main(){
     Check(!book.NameVisible("Player","Friend",false)&&book.NameVisible("Player","Other",false));
     alpha.visibility="never";book.Apply(alpha);Check(!book.NameVisible("Player","Other",false));
     alpha.visibility="always";alpha.flags=0;book.Apply(alpha);Check(!book.NameVisible("Player","Friend",true));
-    std::cout<<checks<<" Java inventory, team, chat and launch-gate checks passed\n";
+    std::cout<<checks<<" Java inventory, team, chat and launch-target checks passed\n";
 }

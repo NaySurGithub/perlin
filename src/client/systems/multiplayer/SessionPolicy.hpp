@@ -24,7 +24,7 @@ namespace perlin::session {
                                                 int overrideProtocol = 0, bool retryCurrent = false);
 
     bool IsInformativeAdvertisement(int protocol, std::string_view version);
-    bool ShouldRetryTransferProtocol(int attemptedProtocol, int overrideProtocol,
+    bool ShouldRetryLoginProtocol(int attemptedProtocol, int overrideProtocol,
                                      bool explicitClientRejection);
 
     enum class PlayStatusKind { LoginSuccess, FailedClient, FailedSpawn, PlayerSpawn, Other };

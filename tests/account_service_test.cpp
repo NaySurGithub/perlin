@@ -360,13 +360,6 @@ namespace {
         r.Drain();
         CHECK(r.service->Poll());
         const auto bedrockId = r.service->ActiveId();
-        const int opens = r.script.opened;
-        r.service->BeginSignIn(true);
-        r.Drain();
-        CHECK(!r.service->Poll());
-        CHECK(r.script.opened == opens);
-        CHECK(r.service->Entries().size() == 1);
-        CHECK(perlin::java::EnableExperiment("--java-experiment"));
         r.service->BeginSignIn(true);
         r.Drain();
         CHECK(r.service->Poll());
@@ -379,24 +372,14 @@ namespace {
         CHECK(r.service->Entries().size() == 2);
         CHECK(r.service->ActiveId() == javaId);
         CHECK(r.service->Active() && r.service->Active()->IsJava());
-        const auto javaPath = r.service->ActiveAuthPath();
-        perlin::java::experimentEnabled = false;
-        r.Make(false, {});
-        CHECK(r.service->Entries().size() == 1);
-        CHECK(r.service->ActiveId() == bedrockId);
-        CHECK(!r.service->SetActive(javaId));
-        r.service->Remove(javaId);
-        CHECK(fs::exists(javaPath));
-        CHECK(r.service->HasHiddenJavaAccount());
+        CHECK(fs::exists(r.service->ActiveAuthPath()));
         r.service->SetSkin(bedrockId, "test.png", "");
-        perlin::java::EnableExperiment("--java-experiment");
         r.Make(false, {});
         CHECK(r.service->Entries().size() == 2);
         CHECK(r.service->ActiveId() == javaId);
         CHECK(r.service->SetActive(bedrockId));
         CHECK(r.service->ActiveIsMicrosoft());
         CHECK(r.service->Active() && !r.service->Active()->IsJava());
-        perlin::java::experimentEnabled = false;
     }
 
     void LegacyMigration() {
@@ -536,7 +519,6 @@ namespace {
     }
 
     void LinkedAccounts() {
-        perlin::java::experimentEnabled = true;
         Rig r;
         auto& service = *r.service;
         service.AddMicrosoft("Another", "accounts/auth-other.json");
@@ -576,16 +558,6 @@ namespace {
         CHECK(service.SetActive(bedrock));
         CHECK(service.ForEdition(true)->id == java);
         CHECK(service.SetActive(java));
-        // The saved selected Java profile is retained, but hidden launches prefer its
-        // Bedrock counterpart (not the first unrelated Bedrock account).
-        perlin::java::experimentEnabled = false;
-        r.Make(false, "");
-        CHECK(r.service->ActiveId() == bedrock);
-        CHECK(r.service->Entries().size() == 2);
-        CHECK(r.service->ForEdition(true) == nullptr);
-        CHECK(!r.service->Unlink(bedrock));
-        for(const auto& entry : r.service->Entries()) CHECK(entry.linkedId.empty());
-        perlin::java::experimentEnabled = true;
         r.Make(false, "");
         CHECK(r.service->ActiveId() == java);
         CHECK(r.service->ForEdition(false)->id == bedrock);
@@ -609,7 +581,6 @@ namespace {
         CHECK(r.service->ForEdition(false) == nullptr);
         CHECK(r.service->SetActive(other));
         CHECK(r.service->ForEdition(true) == nullptr);
-        perlin::java::experimentEnabled = false;
     }
 
     void ConnectCancelAndStopCancelLogin() {
