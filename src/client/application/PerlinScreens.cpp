@@ -60,7 +60,10 @@ namespace perlin {
             data.toastTitle = toast.title;
             data.toastMessage = toast.message;
         }
-        if (!(hud.Ready() && hud.Overrides("hud")))
+        // Java: this layer is the only boss bar (the Bedrock HUD would draw a second copy in
+        // Bedrock metrics, which split apart on bold names).
+        data.java = live->IsJava();
+        if (data.java || !(hud.Ready() && hud.Overrides("hud")))
             for (const auto& b : live->BossBars())
                 data.bars.push_back({b.title, b.progress, b.color, b.overlay});
 

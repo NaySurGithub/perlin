@@ -31,7 +31,6 @@
 #include <chrono>
 #include <cmath>
 #include <limits>
-#include <memory_resource>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -3758,9 +3757,10 @@ namespace perlin::gpu {
             ready.clear();
             ready.reserve(draws.size());
             using TextureKey = std::pair<const Program*, uint64_t>;
-            alignas(std::max_align_t) std::array<std::byte, 8192> groupScratch;
-            std::pmr::monotonic_buffer_resource groupMemory(groupScratch.data(), groupScratch.size());
-            std::pmr::map<TextureKey, conduit::bind_group_handle> textureGroups(&groupMemory);
+            // Sorted and reused across passes: no per-pass allocation once warm, and no
+            // std::pmr, which macOS only ships from 14.0 (Perlin targets 12.0).
+            static thread_local std::vector<std::pair<TextureKey, conduit::bind_group_handle>> textureGroups;
+            textureGroups.clear();
             PackRecent<TextureKey, conduit::bind_group_handle> recentTextures;
             static thread_local std::vector<std::pair<float, Program*>> programByAlpha;
             programByAlpha.clear();
@@ -3805,12 +3805,13 @@ namespace perlin::gpu {
                 const auto texKey = std::make_pair(static_cast<const Program*>(r.program),
                                                    static_cast<uint64_t>(skin.value));
                 if (!recentTextures.get(texKey, r.textures)) {
-                    auto cachedGroup = textureGroups.find(texKey);
-                    if (cachedGroup == textureGroups.end()) {
+                    auto cachedGroup = std::lower_bound(textureGroups.begin(), textureGroups.end(), texKey,
+                                                        [](const auto& e, const TextureKey& k) { return e.first < k; });
+                    if (cachedGroup == textureGroups.end() || cachedGroup->first != texKey) {
                         textureOverride = skin;
                         const conduit::bind_group_handle group = Textures(list, p, attached);
                         textureOverride = {};
-                        cachedGroup = textureGroups.emplace(texKey, group).first;
+                        cachedGroup = textureGroups.insert(cachedGroup, {texKey, group});
                     }
                     r.textures = cachedGroup->second;
                     recentTextures.put(texKey, r.textures);

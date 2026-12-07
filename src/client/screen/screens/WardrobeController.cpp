@@ -66,8 +66,8 @@ namespace perlin::screen {
         // Only a choice made in the wardrobe changes the Mojang profile.
         {
             std::error_code e;
-            const auto stamp = deps.options.skin.empty() ? 0 : fsys::last_write_time(deps.options.skin, e).time_since_epoch().count();
-            java->uploadedSkin = deps.options.skin + "|" + std::to_string(stamp) + "|" + std::to_string(deps.options.slimArms);
+            const long long stamp = deps.options.skin.empty() ? 0 : fsys::last_write_time(deps.options.skin, e).time_since_epoch().count();
+            java->uploadedSkin = deps.options.skin + "|" + std::to_string(stamp) + "|" + std::to_string(deps.options.slimArms ? 1 : 0);
             java->baseCape = deps.options.cape;
         }
         state.java = java;
@@ -204,8 +204,8 @@ namespace perlin::screen {
             }
             const bool hideCape = options.cape.empty();
             std::error_code stampError;
-            const auto stamp = options.skin.empty() ? 0 : fsys::last_write_time(options.skin, stampError).time_since_epoch().count();
-            const std::string skinKey = options.skin + "|" + std::to_string(stamp) + "|" + std::to_string(loaded.slimArms);
+            const long long stamp = options.skin.empty() ? 0 : fsys::last_write_time(options.skin, stampError).time_since_epoch().count();
+            const std::string skinKey = options.skin + "|" + std::to_string(stamp) + "|" + std::to_string(loaded.slimArms ? 1 : 0);
             bool uploadSkin = false, capeChanged = false;
             {
                 std::lock_guard lock(state.java->mutex);

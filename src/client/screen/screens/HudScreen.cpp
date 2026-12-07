@@ -514,7 +514,7 @@ namespace perlin::screen {
             hud->SetJavaStyle(true);
         FillHudState(hudState, live, preview);
         hudState.bossBars.clear();
-        if (live)
+        if (live && !live->IsJava()) // Java boss bars are drawn by the server layer
             for (const auto& b : live->BossBars()) {
                 if (hudState.bossBars.size() == 8)
                     break;
