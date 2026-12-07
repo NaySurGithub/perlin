@@ -131,3 +131,65 @@ namespace perlin::services {
         std::lock_guard lock(mutex);profile=std::move(p);return true;
     }
 }
+
+namespace perlin::java {
+    namespace {
+        std::map<std::string, std::string> Bearer(const Profile& p) {
+            return {{"Authorization", "Bearer " + p.accessToken}, {"Accept", "application/json"}};
+        }
+        bool Ok(const perlin::http::Response& r, const char* what, std::string& error) {
+            if (r.status >= 200 && r.status < 300) return true;
+            error = std::string(what) + " failed (" + std::to_string(r.status) + (r.error.empty() ? "" : ": " + r.error) + ")";
+            return false;
+        }
+    }
+    bool FetchCapes(const Profile& p, std::vector<OwnedCape>& out, std::string& error) {
+        out.clear();
+        auto r = perlin::http::Request("api.minecraftservices.com", 443, true, "GET", "/minecraft/profile", {}, {}, Bearer(p));
+        if (!Ok(r, "Minecraft profile", error)) return false;
+        Value v; std::string why;
+        if (!Value::Parse(r.body, v, why)) { error = "Minecraft profile: " + why; return false; }
+        if (const auto* capes = v.Find("capes"); capes && capes->IsArray())
+            for (const auto& c : capes->array) {
+                OwnedCape cape;
+                cape.id = Get(c, "id");
+                cape.alias = Get(c, "alias");
+                cape.texture = TexturePath(Get(c, "url"));
+                cape.active = Get(c, "state") == "ACTIVE";
+                if (!cape.id.empty()) out.push_back(std::move(cape));
+            }
+        return true;
+    }
+    bool UploadSkin(const Profile& p, const std::vector<uint8_t>& png, bool slim, std::string& error) {
+        const std::string boundary = "----PerlinSkin" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+        std::string body;
+        body += "--" + boundary + "\r\nContent-Disposition: form-data; name=\"variant\"\r\n\r\n" + std::string(slim ? "slim" : "classic") + "\r\n";
+        body += "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"skin.png\"\r\nContent-Type: image/png\r\n\r\n";
+        body.append(reinterpret_cast<const char*>(png.data()), png.size());
+        body += "\r\n--" + boundary + "--\r\n";
+        auto r = perlin::http::Request("api.minecraftservices.com", 443, true, "POST", "/minecraft/profile/skins", body,
+                                       "multipart/form-data; boundary=" + boundary, Bearer(p), 30);
+        return Ok(r, "Skin upload", error);
+    }
+    bool ResetSkin(const Profile& p, std::string& error) {
+        auto r = perlin::http::Request("api.minecraftservices.com", 443, true, "DELETE", "/minecraft/profile/skins/active", {}, {}, Bearer(p));
+        return Ok(r, "Skin reset", error);
+    }
+    bool SetActiveCape(const Profile& p, const std::string& capeId, std::string& error) {
+        if (capeId.empty()) {
+            auto r = perlin::http::Request("api.minecraftservices.com", 443, true, "DELETE", "/minecraft/profile/capes/active", {}, {}, Bearer(p));
+            return Ok(r, "Hiding the cape", error);
+        }
+        auto r = perlin::http::Request("api.minecraftservices.com", 443, true, "PUT", "/minecraft/profile/capes/active",
+                                       Obj({{"capeId", Value(capeId)}}).Dump(), "application/json", Bearer(p));
+        return Ok(r, "Changing the cape", error);
+    }
+    bool DownloadTexture(const std::string& texturePath, std::vector<uint8_t>& out) {
+        if (texturePath.empty()) return false;
+        auto r = perlin::http::Request("textures.minecraft.net", 443, true, "GET", texturePath, {}, {}, {}, 20);
+        if (r.status != 200 || r.body.empty()) return false;
+        out.assign(r.body.begin(), r.body.end());
+        return true;
+    }
+}
+

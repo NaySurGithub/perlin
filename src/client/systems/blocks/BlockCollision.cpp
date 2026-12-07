@@ -976,6 +976,10 @@ namespace perlin {
     physics::BlockShape LevelCollision::QueryMain(int x, int y, int z) const {
         if(const auto raw=level.GetJavaBlock(x,y,z))
             return physics::java189::LegacyCollision(*raw,x,y,z,[&](int bx,int by,int bz){return level.GetJavaBlock(bx,by,bz).value_or(0);});
+        // A Java client collides with nothing in a chunk it has not received (EmptyChunk is
+        // air) and nothing outside 0..255; Bedrock's solid stand-in would push the player back.
+        if (level.HasJavaStates())
+            return {};
         if (y < Chunk::MIN_Y)
             return {};
         if (y >= Chunk::MIN_Y + Chunk::HEIGHT)

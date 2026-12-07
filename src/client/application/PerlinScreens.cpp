@@ -111,9 +111,10 @@ namespace perlin {
                     platform->OpenUrl(url);
             } else if (link.starts_with("link:java:suggest:") && live && live->IsJava()) {
                 chat.Open(link.substr(18),detail::MsNow());
-            } else if (link.starts_with("link:java:run:/") && live && live->IsJava()) {
-                live->SendChat(link.substr(14));
-                chat.Close();input.SetTextMode(false);
+            } else if (link.starts_with("link:java:run:") && live && live->IsJava()) {
+                // GuiChat stays open after a RUN_COMMAND click.
+                java::Writer p; p.String(java::Utf8(java::Utf16(link.substr(14)).substr(0, 100)));
+                live->SendJava(0x01, p);
             } else if (link.size() > 6 && link[5] == '/' && live) {
                 live->SendCommand(link.substr(6));
                 chat.Close();

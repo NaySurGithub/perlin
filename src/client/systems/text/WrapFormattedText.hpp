@@ -17,6 +17,7 @@ namespace perlin::ui {
         std::string rest = text;
         std::string carry;
         size_t offset=0;
+        const bool java = McFont::JavaMetrics();
         while (true) {
             const std::string full = carry + rest;
             if (font.Width(full) <= static_cast<float>(width) || rest.empty()) {
@@ -37,19 +38,21 @@ namespace perlin::ui {
                 if (font.Width(candidate) > static_cast<float>(width))
                     break;
                 fit = next;
-                if (rest[i] == '[')
+                if (!java && rest[i] == '[')
                     bracket++;
-                else if (rest[i] == ']' && bracket > 0)
+                else if (!java && rest[i] == ']' && bracket > 0)
                     bracket--;
                 if (rest[i] == ' ' && bracket == 0) {
-                    lastSpace = next;
+                    // GuiUtilRenderComponents.splitText (trimSpace false): the space starts
+                    // the next line in 1.8.9.
+                    lastSpace = java ? i : next;
                 }
                 i = next;
             }
             if (fit == 0)
                 fit = NextWrapChar(rest, 0);
             size_t cut = fit;
-            if (lastSpace != std::string::npos && fit < rest.size())
+            if (lastSpace != std::string::npos && fit < rest.size() && (!java || lastSpace > 0))
                 cut = lastSpace;
             const std::string head = rest.substr(0, cut);
             out.push_back(carry + head);

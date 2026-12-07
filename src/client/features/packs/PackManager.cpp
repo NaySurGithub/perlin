@@ -150,6 +150,26 @@ namespace perlin::packs {
         hotShaderStamp.clear();
     }
 
+    void PackManager::PollJavaServerPack(GameSession* live) {
+        const GameSession* session = live && live->IsJava() ? live : nullptr;
+        if (session != javaPackSession) {
+            javaPackSession = session;
+            if (!javaServerPack.empty()) {
+                // Minecraft.loadWorld(null): ResourcePackRepository.func_148529_f.
+                javaServerPack.clear();
+                texturePack.SetServerOverlay({});
+                ApplyTexturePacks();
+            }
+        }
+        std::string path;
+        if (live && live->IsJava() && live->TakeJavaPackApply(path)) {
+            javaServerPack = path;
+            texturePack.SetServerOverlay(path);
+            ApplyTexturePacks();
+            live->JavaPackApplied();
+        }
+    }
+
     void PackManager::PollJavaPack(GameSession* live) {
         if (!renderer)
             return;

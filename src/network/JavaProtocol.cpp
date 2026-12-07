@@ -48,6 +48,13 @@ namespace perlin::java {
         offset+=prefix+len;
         return Decode::Packet;
     }
+    std::string Sha1Hex(std::span<const uint8_t> data) {
+        unsigned char hash[EVP_MAX_MD_SIZE]; unsigned n=0;
+        if(EVP_Digest(data.data(),data.size(),hash,&n,EVP_sha1(),nullptr)!=1 || n!=20) return {};
+        static constexpr char digits[]="0123456789abcdef";
+        std::string out; for(unsigned i=0;i<n;++i){out+=digits[hash[i]>>4];out+=digits[hash[i]&15];}
+        return out;
+    }
     std::string SignedSha1(std::string_view serverId,std::span<const uint8_t> secret,std::span<const uint8_t> key) {
         Writer all; all.bytes.insert(all.bytes.end(),serverId.begin(),serverId.end()); all.Raw(secret); all.Raw(key);
         unsigned char hash[EVP_MAX_MD_SIZE]; unsigned n=0;

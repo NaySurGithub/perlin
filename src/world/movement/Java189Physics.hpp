@@ -1,4 +1,5 @@
 #pragma once
+#include <unordered_map>
 #include "world/movement/PlayerPhysics.hpp"
 #include "network/JavaBorderBounds.hpp"
 #include <algorithm>
@@ -49,16 +50,24 @@ namespace perlin::physics::java189 {
     public:
         BorderedWorld(const World& source,java::BorderBounds border,double x,double z):base(source),bounds(border),inside(border.Contains(x,z)),entities(source.CollisionEntityBoxes()){}
         BorderedWorld(const World& source,java::BorderBounds border,double x,double z,const std::vector<Box>& boxes):base(source),bounds(border),inside(border.Contains(x,z)),entities(&boxes){}
-        BlockShape Query(int x,int y,int z)const override{return base.CollisionQuery(x,y,z);}
+        BlockShape Query(int x,int y,int z)const override{return Cached(x,y,z);}
         BlockShape CollisionQuery(int x,int y,int z)const override{
             if(inside&&!bounds.ContainsCell(x,z)){BlockShape s;s.isAir=false;s.boxes.push_back({0,0,0,1,1,1});return s;}
-            return base.CollisionQuery(x,y,z);
+            return Cached(x,y,z);
         }
         bool CollisionChunkReady(int x,int z)const override{return base.CollisionChunkReady(x,z);}
         bool CollisionColumnPresent(int x,int z)const override{return base.CollisionColumnPresent(x,z);}
         bds::TerrainHeightLimits CollisionHeightLimits()const override{return base.CollisionHeightLimits();}
         const std::vector<Box>* CollisionEntityBoxes()const override{return entities;}
     private:
+        // One tick queries the same cells many times (sneak probes, two step paths); each
+        // lookup locks the level, so keep the shapes for the lifetime of this tick's world.
+        BlockShape Cached(int x,int y,int z)const{
+            const uint64_t key=(static_cast<uint64_t>(static_cast<uint32_t>(x))<<36)^(static_cast<uint64_t>(static_cast<uint32_t>(z))<<12)^static_cast<uint64_t>(y&4095);
+            if(auto it=cache.find(key);it!=cache.end())return it->second;
+            return cache.emplace(key,base.CollisionQuery(x,y,z)).first->second;
+        }
+        mutable std::unordered_map<uint64_t,BlockShape> cache;
         const World& base;java::BorderBounds bounds;bool inside;const std::vector<Box>* entities;
     };
     inline Box Body(const State& s) {

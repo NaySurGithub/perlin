@@ -27,6 +27,8 @@ namespace perlin::screen {
         ui::Hud& hud;
         GameSession* live;
         std::string& overlaySignature;
+        // The auth file of the active Java account, or empty.
+        std::function<std::string()> javaAuthPath = {};
     };
 
     struct WardrobeFrame {
@@ -60,6 +62,7 @@ namespace perlin::screen {
         void EnsureCape(const std::string& path);
         void EnsureDefaultCards();
         void Commit();
+        void StartJava();
         Cards BuildCards(const std::string& defaultName);
         ui::WardrobeLayout LayoutFor(const Cards& cards) const;
         void ScrollList(const ui::WardrobeLayout& layout);

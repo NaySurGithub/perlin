@@ -48,6 +48,8 @@ namespace perlin::java {
     enum class Decode { NeedMore, Packet, Invalid };
     Bytes Frame(uint32_t id, std::span<const uint8_t> body, int compression);
     Decode Extract(Bytes& pending, size_t& offset, Bytes& packet, int compression);
+    // Guava Hashing.sha1().hashBytes(...).toString(): lowercase hex.
+    std::string Sha1Hex(std::span<const uint8_t> data);
     std::string SignedSha1(std::string_view serverId, std::span<const uint8_t> secret, std::span<const uint8_t> key);
     // Java strings are limited in UTF-16 code units; supplementary characters count twice.
     inline size_t Utf16Length(std::string_view s) {

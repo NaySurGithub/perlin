@@ -104,7 +104,8 @@ namespace perlin::java {
         case 145:{static constexpr const char* d[]={"south","west","north","east"};text("cardinal_direction",d[m&3]);break;}
         case 151:case 178:number("redstone_signal",m);break;
         case 175:number("upper_block_bit",(m>>3)&1);break;
-        case 50:case 75:case 76:{static constexpr const char* d[]={"unknown","east","west","south","north","top"};if(m<6)text("torch_facing_direction",d[m]);break;}
+        case 50:case 75:case 76:{// Bedrock names the side the torch hangs on: a Java east-facing wall torch is "west".
+            static constexpr const char* d[]={"unknown","west","east","north","south","top"};if(m<6)text("torch_facing_direction",d[m]);break;}
         case 63:case 176:number("ground_sign_direction",m);break;
         case 177:number("facing_direction",m&7);break;
         case 78:number("height",m&7);number("layers",(m&7)+1);break;

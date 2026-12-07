@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 
 namespace perlin::clientassets {
     namespace {
-        constexpr const char* kMarker = ".ready11";
+        constexpr const char* kMarker = ".ready12";
         const std::string kBase = "assets/minecraft/textures/";
 
         struct Image {
@@ -230,6 +230,47 @@ namespace perlin::clientassets {
             emit("ui_horse_icons.png", icons);
         }
         emit("ui_crafting_table.png", Crop(gui("container/crafting_table.png"), 0, 0, 176, 166));
+        // Java 1.8.9 container screens.
+        emit("ui_hopper.png", Crop(gui("container/hopper.png"), 0, 0, 176, 133));
+        emit("ui_dispenser.png", Crop(gui("container/dispenser.png"), 0, 0, 176, 166));
+        emit("ui_brewing.png", Crop(gui("container/brewing_stand.png"), 0, 0, 176, 166));
+        emit("ui_brew_progress.png", gui("sprites/container/brewing_stand/brew_progress.png"));
+        emit("ui_enchanting.png", Crop(gui("container/enchanting_table.png"), 0, 0, 176, 166));
+        emit("ui_anvil.png", Crop(gui("container/anvil.png"), 0, 0, 176, 166));
+        emit("ui_beacon.png", Crop(gui("container/beacon.png"), 0, 0, 230, 219));
+        emit("ui_villager189.png", Crop(gui("container/villager.png"), 100, 0, 176, 166));
+        emit("ui_villager_x.png", gui("sprites/container/villager/out_of_stock.png"));
+        {
+            Image slots = Blank(108, 57);
+            Paste(slots, gui("sprites/container/enchanting_table/enchantment_slot.png"), 0, 0);
+            Paste(slots, gui("sprites/container/enchanting_table/enchantment_slot_disabled.png"), 0, 19);
+            Paste(slots, gui("sprites/container/enchanting_table/enchantment_slot_highlighted.png"), 0, 38);
+            emit("ui_ench_slots.png", slots);
+            Image levels = Blank(96, 16);
+            for (int k = 0; k < 3; k++) {
+                Paste(levels, gui("sprites/container/enchanting_table/level_" + std::to_string(k + 1) + ".png"), 16 * k, 0);
+                Paste(levels, gui("sprites/container/enchanting_table/level_" + std::to_string(k + 1) + "_disabled.png"), 48 + 16 * k, 0);
+            }
+            emit("ui_ench_levels.png", levels);
+        }
+        {
+            Image field = Blank(110, 32);
+            Paste(field, gui("sprites/container/anvil/text_field.png"), 0, 0);
+            Paste(field, gui("sprites/container/anvil/text_field_disabled.png"), 0, 16);
+            emit("ui_anvil_field.png", field);
+            emit("ui_anvil_error.png", gui("sprites/container/anvil/error.png"));
+        }
+        {
+            Image buttons = Blank(88, 22);
+            const char* names[] = {"button", "button_disabled", "button_highlighted", "button_selected"};
+            for (int k = 0; k < 4; k++)
+                Paste(buttons, gui(std::string("sprites/container/beacon/") + names[k] + ".png"), 22 * k, 0);
+            emit("ui_beacon_buttons.png", buttons);
+            Image marks = Blank(36, 18);
+            Paste(marks, gui("sprites/container/beacon/confirm.png"), 0, 0);
+            Paste(marks, gui("sprites/container/beacon/cancel.png"), 18, 0);
+            emit("ui_beacon_marks.png", marks);
+        }
         emit("ui_furnace.png", Crop(gui("container/furnace.png"), 0, 0, 176, 166));
         emit("ui_blast_furnace.png", Crop(gui("container/blast_furnace.png"), 0, 0, 176, 166));
         emit("ui_smoker.png", Crop(gui("container/smoker.png"), 0, 0, 176, 166));

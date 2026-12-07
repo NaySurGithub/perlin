@@ -207,4 +207,95 @@ namespace perlin::ui {
         L.clear();
         return doc;
     }
+
+    void JavaCreativeTabPos(int tab, int& x, int& y, bool& top) {
+        top = tab < 6;
+        const int col = tab % 6;
+        x = col == 5 ? kCreativeW - 27 + 1 : 27 * col;
+        y = top ? -28 : kCreativeH - 4;
+    }
+
+    SceneDoc BuildJavaCreativeScreen(const JavaCreativeView& v, int guiW, int guiH) {
+        const int px = (guiW - kCreativeW) / 2, py = (guiH - kCreativeH) / 2;
+        const bool survival = v.tab == 11, search = v.tab == 5;
+        SceneDoc doc;
+        SceneBuilder tabs(doc.scene.lists["tabs"]);
+        for (int t = 0; t < 12; t++) {
+            int x, y;
+            bool top;
+            JavaCreativeTabPos(t, x, y, top);
+            const bool selected = t == v.tab;
+            const int row = (top ? 0 : 2) + (selected ? 1 : 0);
+            const int col = t % 6 == 5 ? 6 : t % 6;
+            kit::Begin(tabs, static_cast<float>(px + x), static_cast<float>(py + y), 26, 32, selected ? "tab on" : "tab off",
+                       "t" + std::to_string(t), selected ? "3" : "1");
+            AddSprite(tabs, "ui_creative_tabs.png", col * 26, row * 32, 26, 32, 0, 0);
+            if (!v.icons[static_cast<size_t>(t)].Empty())
+                kit::Item(tabs, 5, top ? 9 : 7, 16, 16, v.icons[static_cast<size_t>(t)].Key(), "4");
+            tabs.End();
+        }
+        SceneBuilder slots(doc.scene.lists["slots"]);
+        SceneBuilder scrollbar(doc.scene.lists["scrollbar"]);
+        SceneBuilder searchList(doc.scene.lists["search"]);
+        if (!survival)
+            kit::Label(slots, static_cast<float>(px + 8), static_cast<float>(py + 6), 0, "label", kit::Formatted(v.titles[static_cast<size_t>(v.tab)]), "3");
+        if (survival) {
+            for (int i = 0; i < 4; i++)
+                Cell(slots, "a" + std::to_string(i), px, py, true, v.armor[static_cast<size_t>(i)], i);
+            for (int i = 9; i < 36; i++)
+                Cell(slots, "s" + std::to_string(i), px, py, true, v.slots[static_cast<size_t>(i)], -1);
+            Cell(slots, "del", px, py, true, HudItem{}, -1);
+        } else {
+            for (int i = 0; i < 45; i++)
+                Cell(slots, "g" + std::to_string(i), px, py, false, v.grid[static_cast<size_t>(i)], -1);
+            const int thumb = 18 + static_cast<int>(97.0f * std::clamp(v.scroll, 0.0f, 1.0f));
+            kit::Begin(scrollbar, static_cast<float>(px + 175), static_cast<float>(py + thumb), 12, 15, {}, "scroll", "3");
+            AddSprite(scrollbar, "ui_creative_misc.png", v.scrollable ? 0 : 12, 0, 12, 15, 0, 0);
+            scrollbar.End();
+            kit::Box(scrollbar, static_cast<float>(px + 174), static_cast<float>(py + 18), 14, 112, {}, "sbar");
+            if (search)
+                kit::Label(searchList, static_cast<float>(px + 84), static_cast<float>(py + 6), 0, "search", TextFieldRuns(v.search, true), "3");
+        }
+        for (int i = 0; i < 9; i++)
+            Cell(slots, "s" + std::to_string(i), px, py, survival, v.slots[static_cast<size_t>(i)], -1);
+
+        SceneBuilder cursor(doc.scene.lists["cursor"]);
+        if (!v.cursor.Empty()) {
+            kit::Begin(cursor, static_cast<float>(static_cast<int>(v.mouseX) - 8), static_cast<float>(static_cast<int>(v.mouseY) - 8), 16, 16, {}, "cursor", "30");
+            SceneNode& item = kit::Item(cursor, 0, 0, 16, 16, v.cursor.Key());
+            if (v.cursor.enchanted) item.glint = "1";
+            if (v.cursor.count > 1) kit::Label(cursor, -3, 9, 19, "cnt", kit::Plain(std::to_string(v.cursor.count)), "31");
+            cursor.End();
+        }
+        SceneBuilder tooltip(doc.scene.lists["tooltip"]);
+        if (!v.hovered.empty() && v.cursor.Empty()) {
+            const int n = v.hovered.size() > 1 ? std::atoi(v.hovered.c_str() + 1) : 0;
+            const HudItem* it = nullptr;
+            std::string tip;
+            if (v.hovered[0] == 'g' && n >= 0 && n < 45) it = &v.grid[static_cast<size_t>(n)];
+            else if (v.hovered[0] == 's' && n >= 0 && n < 36) it = &v.slots[static_cast<size_t>(n)];
+            else if (v.hovered[0] == 'a' && n >= 0 && n < 4) it = &v.armor[static_cast<size_t>(n)];
+            else if (v.hovered[0] == 't' && n >= 0 && n < 12) tip = v.titles[static_cast<size_t>(n)];
+            std::vector<TooltipLine> lines;
+            if (it && !it->Empty()) lines = BuildItemTooltip(*it, v.advancedTooltips, {}, true);
+            else if (!tip.empty()) lines.push_back({tip, 0xFFFFFF, false});
+            AddTooltip(tooltip, lines, static_cast<int>(v.mouseX), static_cast<int>(v.mouseY), guiW, guiH);
+        }
+        SceneBuilder chrome(doc.scene.lists["chrome"]);
+        AddSprite(chrome, survival ? "ui_creative_survival.png" : search ? "ui_creative_search.png" : "ui_creative_items.png", 0, 0, kCreativeW, kCreativeH, 0, 0);
+        SceneBuilder effects(doc.scene.lists["effects"]);
+        AddEffectsPanel(effects, v.effects, px + kCreativeW + 2, py, guiW);
+        doc.scene.theme = Theme::Creative;
+        auto& L = doc.scene.lists;
+        auto& out = doc.scene.nodes;
+        kit::Container(out, "panel", static_cast<float>(px), static_cast<float>(py), kCreativeW, kCreativeH, "2", std::move(L["chrome"]));
+        kit::Append(out, L["tabs"]);
+        kit::Append(out, L["effects"]);
+        kit::Append(out, L["search"]);
+        kit::Append(out, L["scrollbar"]);
+        kit::Append(out, L["slots"]);
+        kit::TopLayer(out, static_cast<float>(guiW), static_cast<float>(guiH), "50", L["cursor"], L["tooltip"]);
+        L.clear();
+        return doc;
+    }
 }

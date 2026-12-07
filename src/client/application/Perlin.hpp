@@ -417,7 +417,11 @@ namespace perlin {
             [this](const std::string& id, const std::string& skin, const std::string& cape) {
                 Accounts().SetSkin(id, skin, cape);
             },
-            [this] { return inSingleplayer; }};
+            [this] { return inSingleplayer; },
+            [this] {
+                const auto* a = Accounts().Active();
+                return a && a->IsJava() ? paths::DataDir() + "/" + a->authFile : std::string();
+            }};
         screen::PauseScreen& pause = screens.Emplace<screen::PauseScreen>(screen::Id::Pause, screen::Traits{true}, screenHost, pauseHost);
         std::unique_ptr<GameSession> session;
         std::vector<std::unique_ptr<GameSession>> retiredSessions;

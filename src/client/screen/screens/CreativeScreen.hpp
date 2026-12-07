@@ -36,6 +36,22 @@ namespace perlin::ui {
     inline constexpr int kCreativeSurvivalTab = 5;
     void CreativeTabPos(int tab, int& x, int& y, bool& top);
     void CreativeSlotPos(const std::string& id, bool survival, int& x, int& y);
+    // GuiContainerCreative of Java 1.8.9: twelve tabs, item icons on the tabs.
+    struct JavaCreativeView {
+        int tab = 0;
+        std::array<HudItem, 12> icons;
+        std::array<std::string, 12> titles;
+        std::array<HudItem, 45> grid;
+        std::array<HudItem, 36> slots;
+        std::array<HudItem, 4> armor;
+        HudItem cursor;
+        std::string hovered, search;
+        float mouseX = 0, mouseY = 0, scroll = 0;
+        bool scrollable = false, advancedTooltips = false;
+        std::vector<HudEffect> effects;
+    };
+    void JavaCreativeTabPos(int tab, int& x, int& y, bool& top);
+    SceneDoc BuildJavaCreativeScreen(const JavaCreativeView& view, int guiW, int guiH);
     SceneDoc BuildCreativeScreen(const CreativeView& view, int guiW,
                                        int guiH);
 }

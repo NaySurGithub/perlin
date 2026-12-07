@@ -90,6 +90,7 @@ namespace perlin {
     }
 
     bool GameSession::SendFormResponse(uint32_t id, const std::string* data, bool busy) {
+        if (id >= 0xE0000000u && id < 0xF0000000u) return JavaLocalFormResponse(id, data);
         if (id >= 0xF0000000u) {
             SignEditRequest request;
             bool known = false;
@@ -138,6 +139,31 @@ namespace perlin {
     }
 
     std::vector<GameSession::BossBar> GameSession::BossBars() const {
+        if (javaMode) {
+            // 1.8.9 has no boss bar packet: RenderWither / RenderDragon call
+            // BossStatus.setBossStatus for the boss being rendered (servers keep an invisible
+            // wither in front of the player). Its health fraction and display name are shown.
+            std::vector<BossBar> out;
+            const auto me = GetPose();
+            double best = 1e18;
+            BossBar bar;
+            for (const auto& e : entities.Snapshot()) {
+                const bool wither = e.type == "minecraft:wither", dragon = e.type == "minecraft:ender_dragon";
+                if (!wither && !dragon) continue;
+                const double dx = e.pos.x - me.x, dy = e.pos.y - me.y, dz = e.pos.z - me.z, d = dx * dx + dy * dy + dz * dz;
+                if (d > best || d > 256.0 * 256.0) continue;
+                best = d;
+                float max = wither ? 300.0f : 200.0f;
+                if (const auto it = e.attributes.find("minecraft:health"); it != e.attributes.end() && it->second.max > 0) max = it->second.max;
+                const float health = e.health >= 0 ? e.health : max;
+                bar.id = static_cast<int64_t>(e.runtimeId);
+                bar.title = e.nameTag.empty() ? std::string(wither ? "Wither" : "Ender Dragon") : java::LegacyDisplayText(e.nameTag);
+                bar.progress = std::clamp(health / max, 0.0f, 1.0f);
+                bar.color = 0; // the 1.8 bar is pink
+            }
+            if (best < 1e18) out.push_back(std::move(bar));
+            return out;
+        }
         std::lock_guard<std::mutex> lk(serverUiMutex);
         return bossBars;
     }

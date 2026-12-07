@@ -619,7 +619,7 @@ namespace perlin::ui {
                 if (n.id.starts_with("link:"))
                     return n.id;
             }
-            return {};
+            // A document above (a full-screen layer without links) must not hide the chat.
         }
         return {};
     }

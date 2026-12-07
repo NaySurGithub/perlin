@@ -1,6 +1,9 @@
 #pragma once
 #include "client/systems/resources/SkinLoader.hpp"
 
+#include <memory>
+#include <mutex>
+
 #include <chrono>
 #include <map>
 #include <string>
@@ -8,7 +11,17 @@
 #include <vector>
 
 namespace perlin::screen {
+    // The signed-in Java account's own capes, read from the Minecraft services API.
+    struct JavaWardrobe {
+        std::mutex mutex;
+        std::string authPath, error;
+        bool ready = false;
+        struct Cape { std::string file, id, name; };
+        std::vector<Cape> capes;
+        std::string activeId, uploadedSkin, baseCape;
+    };
     struct WardrobeState {
+        std::shared_ptr<JavaWardrobe> java;
         int line = 0;
         bool skinOpen = false, capeOpen = false, drag = false;
         float yaw = -25.0f, pitch = 0.0f, dragX = 0.0f, dragY = 0.0f;

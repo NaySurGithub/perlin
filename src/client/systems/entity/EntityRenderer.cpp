@@ -321,6 +321,10 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::ResolveSeats(std::vector<Entity>& entities) const {
+        ridden.clear();
+        for (const Entity& e : entities)
+            if (e.vehicleUid != 0)
+                ridden.insert(e.vehicleUid);
         // Most frames have no mounted actors. Do not allocate an index in that case.
         if (std::ranges::none_of(entities, [](const Entity& e) { return e.vehicleUid != 0; }))
             return;
@@ -2900,7 +2904,7 @@ namespace perlin::entity {
         const double range=java?(e.Has(flag::Sneaking)?32.:64.):(e.isPlayer?64.:16.);
         if(d2>=range*range)return;
         std::optional<std::string> javaLabel;
-        if(java)javaLabel=in.javaNameTag(e,in.javaPointedEntity==e.runtimeId,d2<100.);
+        if(java)javaLabel=in.javaNameTag(e,in.javaPointedEntity==e.runtimeId,d2<100.,ridden.contains(e.uniqueId));
         if(java&&!javaLabel)return;
         const std::string_view label=style&&style->nameTag==1?std::string_view{}:
             style&&style->nameTag==2?std::string_view(style->nameText):java?std::string_view(*javaLabel):e.NameTagText();
@@ -3088,7 +3092,7 @@ namespace perlin::entity {
             considered++;
         }
         const bool modelHidden = e.HiddenByMetadata();
-        if (modelHidden && (!in.nametags || (in.javaNameTag ? (!e.isPlayer&&!e.alwaysShowNameTag.value_or(false)) : (!e.NameAllowedByMetadata() || e.NameTagText().empty()))))
+        if (modelHidden && (!in.nametags || (in.javaNameTag ? (!e.isPlayer&&(e.type!="minecraft:armor_stand"||!e.alwaysShowNameTag.value_or(false))) : (!e.NameAllowedByMetadata() || e.NameTagText().empty()))))
             return;
         if (e.type == "minecraft:painting") {
             if (!modelHidden)

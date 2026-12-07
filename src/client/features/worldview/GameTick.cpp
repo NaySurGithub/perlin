@@ -71,6 +71,7 @@ namespace perlin::worldview {
                 handIn.main = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
                 handIn.off = hudState.offhand;
                 handIn.slot = std::clamp(hudState.selectedSlot, 0, 8);
+                handIn.javaEdition = live && live->IsJava();
                 if (live) {
                     int fast = -1, slow = -1;
                     for (const auto& fx : live->GetEffects()) {

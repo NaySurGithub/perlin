@@ -1,3 +1,5 @@
+#include "client/systems/text/JavaFont189.hpp"
+#include <atomic>
 #include "client/systems/text/McFont.hpp"
 #include "util/FileIo.hpp"
 #include "client/systems/text/FontProviderTables.hpp"
@@ -683,6 +685,15 @@ namespace perlin::ui {
         return same[state % static_cast<uint32_t>(count)];
     }
 
+    namespace { std::atomic<bool> gJavaMetrics{false}; }
+    void McFont::SetJavaMetrics(bool on) { gJavaMetrics.store(on, std::memory_order_relaxed); }
+    bool McFont::JavaMetrics() { return gJavaMetrics.load(std::memory_order_relaxed); }
+    float McFont::Advance(uint32_t cp) const {
+        if (JavaMetrics() && cp != '\n' && cp != '\r')
+            return static_cast<float>(cp == '\t' ? 4 : font189::CharWidth(cp));
+        return static_cast<float>(Get(cp).advance);
+    }
+
     float McFont::Width(std::string_view s, float scale, bool bold) const {
         float width = 0;
         size_t i = 0;
@@ -698,7 +709,8 @@ namespace perlin::ui {
                 }
                 continue;
             }
-            width += static_cast<float>(Get(cp).advance + (bold ? 1 : 0));
+            const float adv = Advance(cp);
+            width += adv + (bold && adv > 0 ? 1.0f : 0.0f);
         }
         return width * scale;
     }

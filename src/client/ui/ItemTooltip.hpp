@@ -22,6 +22,8 @@ namespace perlin::ui {
     void SetTooltipExtender(std::function<std::vector<std::string>(const HudItem&)> extender);
     std::vector<TooltipLine> BuildItemTooltip(const HudItem& item, bool advanced,
                                               const std::string& nameOverride = {}, bool javaEdition = false);
+    // Enchantment.getTranslatedName for a Java 1.8.9 enchantment id.
+    std::string JavaEnchantmentName(int id, int level);
     void PlaceTooltip(int mouseX, int mouseY, int guiW, int guiH, int& x, int& y);
     void AddTooltip(SceneBuilder& builder, const std::vector<TooltipLine>& lines, int mouseX, int mouseY, int guiW,
                     int guiH);

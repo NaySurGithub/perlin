@@ -60,7 +60,7 @@ namespace perlin::ui::draw {
         size_t i = 0;
         uint32_t cp;
         while (McFont::Next(text, i, cp))
-            width += static_cast<float>(font.Get(cp).advance + (face.bold ? 1 : 0));
+            { const float adv = font.Advance(cp); width += adv + (face.bold && adv > 0 ? 1.0f : 0.0f); }
         return width * s;
     }
 
@@ -124,7 +124,7 @@ namespace perlin::ui::draw {
                             sink.Skewed(texture, xy, uv, ink);
                         }
                     }
-                    pen += static_cast<float>(g.advance + (f.bold ? 1 : 0)) * kGeo;
+                    { const float adv = McFont::JavaMetrics() ? font.Advance(cp) : static_cast<float>(g.advance); pen += (adv + (f.bold && adv > 0 ? 1.0f : 0.0f)) * kGeo; }
                 }
                 return pen;
             };

@@ -109,7 +109,7 @@ namespace perlin::screen {
         }
         const bool creativeMode = (live || preview) && host.hudState.mode == ui::GameMode::Creative &&
                                   !this->workbench && !this->horse && !this->chest;
-        const bool searching = creativeMode && creative.tab == ui::kCreativeSearchTab;
+        const bool searching = creativeMode && (live && live->IsJava() ? javaTab == 5 : creative.tab == ui::kCreativeSearchTab);
         if (host.screens.IsOpen(Id::Death) || (live && live->TakeServerClosedInventory()))
             close = true;
         if (this->closeClicked) {
@@ -122,11 +122,26 @@ namespace perlin::screen {
                 return b.device == Binding::Device::Mouse && b.code == t.mouse;
             return !t.character && b.device == Binding::Device::Keyboard && t.key == b.code;
         };
+        std::optional<GameSession::JavaScreenView> javaScreen;
+        if (live && live->IsJava())
+            javaScreen = live->GetJavaScreen();
+        const bool anvilTyping = javaScreen && javaScreen->kind == ui::kJavaAnvil && javaScreen->anvilFocused;
         for (const auto& t : host.inputManager.TakeTyped()) {
             if (now - this->openedAt < std::chrono::milliseconds(150))
                 continue;
             if (!t.character && t.key == Key::Escape)
                 close = true;
+            else if (creativeMode && live && live->IsJava() && JavaCreativeKey(*live, t)) {
+            }
+            else if (anvilTyping) {
+                // GuiRepair.keyTyped: every key the focused GuiTextField handles renames.
+                std::string text = javaScreen->anvilText;
+                ui::TextLimits limits{.maxBytes = 120, .maxChars = 30, .accept = [](uint32_t c) { return java::AllowedChar(c); }};
+                if (ui::TextEdit::Focused().Apply(t, text, limits))
+                    live->JavaAnvilEdited(text);
+                else if (typedIs(t, Action::Inventory))
+                    close = true;
+            }
             else if (searching &&
                      ui::TextEdit::Focused().Apply(t, creative.search, ui::TextLimits{.maxBytes = 50})) {
             } else if (typedIs(t, Action::Inventory) && !searching)
@@ -156,6 +171,10 @@ namespace perlin::screen {
             return;
         }
 
+        if (creativeMode && live && live->IsJava()) {
+            UpdateJavaCreative(hud, *live, fbW, fbH);
+            return;
+        }
         if (creativeMode || (preview && PERLIN_ENV("PERLIN_PREVIEW_CREATIVE") && !this->workbench)) {
             UpdateCreative(hud, live, fbW, fbH);
             return;
@@ -235,6 +254,14 @@ namespace perlin::screen {
             }
         }
 
+        if (javaScreen) {
+            const int k = javaScreen->kind;
+            if (k == ui::kJavaHopper || k == ui::kJavaDispenser || k == ui::kJavaBrewing || k == ui::kJavaEnchanting ||
+                k == ui::kJavaAnvil || k == ui::kJavaBeacon || k == ui::kJavaVillager || k == ui::kJavaHorse) {
+                v.javaKind = k;
+                v.java = *javaScreen;
+            }
+        }
         v.effects = host.hudState.effects;
         if (this->dragButton != 0 && this->dragSlots.size() >= 2 && !v.cursor.Empty()) {
             const auto viewItem = [&](int a) -> ui::HudItem* {
@@ -349,6 +376,14 @@ namespace perlin::screen {
         for (const auto& e : v.effects)
             signature += std::to_string(e.id) + ":" + std::to_string(e.amplifier) + ":" +
                          std::to_string(e.ticks / 20) + ";";
+        if (v.javaKind >= 0) {
+            signature += "JK" + std::to_string(v.javaKind) + "L" + std::to_string(v.java.xpLevel) + v.java.anvilText +
+                         (v.java.anvilFocused ? "F" : "f") + (v.java.anvilEnabled ? "E" : "e") + (v.java.beaconConfirm ? "C" : "c") +
+                         "T" + std::to_string(v.java.tradeIndex) + "/" + std::to_string(v.java.trades.size()) +
+                         (v.java.tradeIndex >= 0 && v.java.tradeIndex < static_cast<int>(v.java.trades.size()) && v.java.trades[static_cast<size_t>(v.java.tradeIndex)].disabled ? "D" : "d");
+            for (int p : v.java.property) signature += "," + std::to_string(p);
+            for (bool ok : v.java.enchantOk) signature += ok ? "1" : "0";
+        }
         const auto sig = [&](const ui::HudItem& it) {
             signature += it.name + ":" + std::to_string(it.count) + ":" + std::to_string(it.aux) +
                          (it.enchanted ? "g" : "") + std::to_string(it.enchants.size()) +
@@ -434,12 +469,26 @@ namespace perlin::screen {
                                          ? gx < this->panel[0] || gy < this->panel[1] ||
                                                gx > this->panel[0] + this->panel[2] ||
                                                gy > this->panel[1] + this->panel[3]
-                                         : gx < px || gy < py || gx > px + ui::kInvPanelW || gy > py + panelH;
+                                         : gx < px || gy < py || gx > px + ui::InventoryPanelW(v) || gy > py + panelH;
                 const bool isRight = !leftEdge;
                 const bool overBook =
                     v.bookOpen && gx >= (guiW - 147) / 2 - 86 && gx < (guiW - 147) / 2 + 61;
+                if (v.javaKind == ui::kJavaAnvil)
+                    live->JavaAnvilFocus(this->hoverId == "af"); // GuiTextField.mouseClicked
+                const bool leftButton = leftEdge;
                 if (this->hoverId == "close") {
                     this->closeClicked = true;
+                } else if (v.javaKind == ui::kJavaEnchanting && this->hoverId.size() == 3 && this->hoverId.starts_with("en")) {
+                    live->JavaEnchant(this->hoverId[2] - '0');
+                } else if (v.javaKind == ui::kJavaBeacon && leftButton && this->hoverId == "bc") {
+                    live->JavaBeaconConfirm();
+                } else if (v.javaKind == ui::kJavaBeacon && leftButton && this->hoverId == "bx") {
+                    live->JavaBeaconCancel();
+                } else if (v.javaKind == ui::kJavaBeacon && leftButton && this->hoverId.size() > 2 && this->hoverId.starts_with("bb")) {
+                    live->JavaBeaconButton(std::atoi(this->hoverId.c_str() + 2));
+                } else if (v.javaKind == ui::kJavaVillager && leftButton && (this->hoverId == "tn" || this->hoverId == "tp")) {
+                    live->JavaTradeStep(this->hoverId == "tn" ? 1 : -1);
+                } else if (v.javaKind >= 0 && (this->hoverId == "af" || this->hoverId == "tb" || this->hoverId == "ts" || this->hoverId == "tr" || this->hoverId == "tx" || this->hoverId.starts_with("en") || this->hoverId.starts_with("bb") || this->hoverId == "bc" || this->hoverId == "bx")) {
                 } else if (bookAllowed && this->hoverId == "rb") {
                     this->book = !this->book;
                     this->recipeAt = {};

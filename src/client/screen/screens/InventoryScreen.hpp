@@ -4,6 +4,7 @@
 #include "client/screen/Frame.hpp"
 #include "client/screen/screens/ChestScreen.hpp"
 #include "client/screen/screens/InventoryView.hpp"
+#include "client/systems/input/InputManager.hpp"
 #include "client/systems/multiplayer/GameSession.hpp"
 #include <chrono>
 #include <set>
@@ -52,6 +53,15 @@ namespace perlin::screen {
     private:
         void UpdateInventory(ui::Hud& hud, GameSession* live, int fbW, int fbH);
         void UpdateCreative(ui::Hud& hud, GameSession* live, int fbW, int fbH);
+        void UpdateJavaCreative(ui::Hud& hud, GameSession& live, int fbW, int fbH);
+        bool JavaCreativeKey(GameSession& live, const InputManager::Typed& t);
+        // GuiContainerCreative.selectedTabIndex is static: it survives closing the screen.
+        int javaTab = 0;
+        float javaScroll = 0.0f;
+        bool javaScrollDrag = false;
+        TimePoint javaOpenedFor{};
+        std::string javaSignature;
+        std::vector<int> javaShown;
 
         const Host& host;
         TimePoint lastWarm{};

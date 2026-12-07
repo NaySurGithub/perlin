@@ -785,7 +785,9 @@ namespace perlin {
         physics::java189::Controls controls;
         controls.forward=forward;controls.strafe=strafe;controls.jump=jump;controls.sneak=sneak;
         controls.sprint=sprinting;controls.flying=flying;controls.noClip=session.Spectator();controls.usingItem=usingItem;
-        controls.speed=session.MovementSpeedAttribute()*(sprinting?1.3f:1.0f);
+        // IAttributeInstance: the sprint modifier (0.30000001192092896, operation 2) is applied in
+        // double precision and read back as a float by getAIMoveSpeed.
+        controls.speed=static_cast<float>(static_cast<double>(session.MovementSpeedAttribute())*(sprinting?1.3000000119209290:1.0));
         controls.flySpeed=session.FlySpeed();controls.jumpBoost=jumpBoost;controls.depthStrider=session.WaterWalkSpeedEnchant();
         state.yaw=javaYaw;
 

@@ -8,6 +8,8 @@
 #include "world/movement/Java189Physics.hpp"
 #include "world/movement/Java189Interact.hpp"
 #include "world/movement/Java189Mining.hpp"
+#include "network/JavaWindows.hpp"
+#include "util/JsonValue.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -43,6 +45,14 @@ namespace perlin::interaction {
                 "minecraft:lightning_bolt", "minecraft:item"};
             return std::ranges::find(passive, e.type) == std::end(passive);
         }
+        // Material.circuits: an anvil may replace these (World.canBlockBePlaced).
+        bool Circuits(int id) {
+            switch (id) { case 27: case 28: case 50: case 55: case 65: case 66: case 69: case 75: case 76: case 77: case 93: case 94:
+            case 131: case 132: case 140: case 144: case 149: case 150: case 157: return true; default: return false; }
+        }
+        // ItemBlock subclasses above the block ids (ItemBanner places the standing banner).
+        int ItemBlockOf(int item) { return item == 425 ? 176 : IsItemBlock(item) ? item : 0; }
+        std::string ShortName(std::string n) { if (n.starts_with("minecraft:")) n.erase(0, 10); return n; }
         // An ItemReed or seed-like item and the block it places.
         int ReedBlock(int item) {
             switch (item) {
@@ -306,9 +316,11 @@ namespace perlin::interaction {
         }
         const uint16_t target = RawAt(live, x, y, z);
         const int tid = BlockId(target);
-        const bool material = tid == 0 || tid == 8 || tid == 9 || tid == 10 || tid == 11 || tid == 51 || tid == 31 ||
-                              tid == 32 || tid == 106 || tid == 175 || tid == 78;
-        return material && CanPlaceAt(block, x, y, z, face, [&](int a, int b, int c) { return RawAt(live, a, b, c); });
+        if (Circuits(tid) && block == 145)
+            return true;
+        int light = 0;
+        if (block == 39 || block == 40) light = live.NetLevel().GetJavaLight(x, y, z).value_or(0);
+        return MaterialReplaceable(tid) && CanPlaceAt(block, x, y, z, face, [&](int a, int b, int c) { return RawAt(live, a, b, c); }, light);
     }
 
     // ItemBlock.canPlaceBlockOnSide (ItemSlab merges with a matching single slab).
@@ -324,11 +336,12 @@ namespace perlin::interaction {
             if (BlockId(next) == held.id && (BlockMeta(next) & 7) == (held.damage & 7))
                 return true;
         }
+        const int block = ItemBlockOf(held.id);
         if (BlockId(clicked) == 78)
-            return JavaCanBlockBePlaced(live, held.id, x, y, z, 1);
+            return JavaCanBlockBePlaced(live, block, x, y, z, 1);
         if (!Replaceable(clicked, RawAt(live, x, y - 1, z)))
-            return JavaCanBlockBePlaced(live, held.id, ox, oy, oz, face);
-        return JavaCanBlockBePlaced(live, held.id, x, y, z, face);
+            return JavaCanBlockBePlaced(live, block, ox, oy, oz, face);
+        return JavaCanBlockBePlaced(live, block, x, y, z, face);
     }
 
     // Item.onItemUse on the client. Successful placements are predicted locally, as the
@@ -342,6 +355,36 @@ namespace perlin::interaction {
         const uint16_t clicked = RawAt(live, x, y, z);
         const int cid = BlockId(clicked);
         const int ox = x + kFaceOffset[face][0], oy = y + kFaceOffset[face][1], oz = z + kFaceOffset[face][2];
+        const auto get = [&](int a, int b, int c) { return RawAt(live, a, b, c); };
+        // EntityPlayer.canPlayerEdit(pos, side, stack): adventure mode needs CanPlaceOn naming
+        // the block the new one attaches to (pos.offset(side.getOpposite())).
+        const auto mayEdit = [&](int px, int py, int pz, int side) {
+            if (allowEdit) return true;
+            if (type != 2) return false;
+            const auto tag = java::SlotNbt(held);
+            const java::Nbt* list = tag ? tag->Find("CanPlaceOn") : nullptr;
+            if (!list || list->type != java::Nbt::List) return false;
+            const std::string name = ShortName(JavaBlockName(live, px - kFaceOffset[side][0], py - kFaceOffset[side][1], pz - kFaceOffset[side][2]));
+            for (const auto& e : list->list) if (e.type == java::Nbt::String && ShortName(e.s) == name) return true;
+            return false;
+        };
+        // World.checkNoEntityCollision for a box (the local player included).
+        const auto clear = [&](int px, int py, int pz, const BoxY& box, bool anyEntity) {
+            const double x0 = px + box.minX, y0 = py + box.minY, z0 = pz + box.minZ, x1 = px + box.maxX, y1 = py + box.maxY, z1 = pz + box.maxZ;
+            const auto hits = [&](double ax, double ay, double az, double bx, double by, double bz) {
+                return bx > x0 && ax < x1 && by > y0 && ay < y1 && bz > z0 && az < z1;
+            };
+            const auto& st = player.State();
+            if (hits(st.x - 0.3, st.y, st.z - 0.3, st.x + 0.3, st.y + 1.8, st.z + 0.3)) return false;
+            if (view.entities)
+                for (const entity::Entity& e : *view.entities) {
+                    if (e.runtimeId == live.GetRuntimeId() || (!anyEntity && !Blocks(e))) continue;
+                    const auto hb = entityRenderer.HitBox(e);
+                    const double w = hb.first * 0.5;
+                    if (hits(e.pos.x - w, e.pos.y, e.pos.z - w, e.pos.x + w, e.pos.y + hb.second, e.pos.z + w)) return false;
+                }
+            return true;
+        };
         const auto place = [&](int px, int py, int pz, uint16_t state, const std::string& sound) {
             live.PredictJavaPlace(px, py, pz, state);
             if (!sound.empty())
@@ -351,35 +394,54 @@ namespace perlin::interaction {
         };
         const auto heldName = [&] { return hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name; };
         const int id = held.id;
-        if (IsItemBlock(id)) {
-            if (Slab(id) && allowEdit) {
+        if (const int block = ItemBlockOf(id)) {
+            if (id == 425) {                                                       // ItemBanner
+                if (face == 0 || !MaterialSolid(cid) || !mayEdit(ox, oy, oz, face)) return false;
+                return CanPlaceAt(176, ox, oy, oz, face, get) && MaterialReplaceable(BlockId(get(ox, oy, oz)));
+            }
+            if (Slab(id)) {                                                        // ItemSlab
+                if (held.count <= 0 || !mayEdit(ox, oy, oz, face)) return false;
                 const bool top = (BlockMeta(clicked) & 8) != 0;
+                const uint16_t dbl = static_cast<uint16_t>((DoubleSlab(id) << 4) | (held.damage & 7));
                 if (cid == id && (BlockMeta(clicked) & 7) == (held.damage & 7) && ((face == 1 && !top) || (face == 0 && top))) {
-                    place(x, y, z, static_cast<uint16_t>((DoubleSlab(id) << 4) | (held.damage & 7)), heldName());
+                    if (clear(x, y, z, BoxY{0, 0, 0, 1, 1, 1}, false)) place(x, y, z, dbl, heldName());
                     return true;
                 }
                 const uint16_t next = RawAt(live, ox, oy, oz);
                 if (BlockId(next) == id && (BlockMeta(next) & 7) == (held.damage & 7)) {
-                    place(ox, oy, oz, static_cast<uint16_t>((DoubleSlab(id) << 4) | (held.damage & 7)), heldName());
+                    if (clear(ox, oy, oz, BoxY{0, 0, 0, 1, 1, 1}, false)) place(ox, oy, oz, dbl, heldName());
                     return true;
                 }
             }
+            if (id == 78) {                                                        // ItemSnow: add a layer
+                if (held.count <= 0 || !mayEdit(x, y, z, face)) return false;
+                int sx = x, sy = y, sz = z;
+                uint16_t st = clicked;
+                if ((face != 1 || cid != 78) && !Replaceable(clicked, RawAt(live, x, y - 1, z))) { sx = ox; sy = oy; sz = oz; st = RawAt(live, sx, sy, sz); }
+                if (BlockId(st) == 78 && BlockMeta(st) <= 6) {
+                    const int layers = BlockMeta(st) + 2;
+                    if (clear(sx, sy, sz, BoxY{0, 0, 0, 1, (layers - 1) * 0.125, 1}, false)) {
+                        place(sx, sy, sz, static_cast<uint16_t>((78 << 4) | (layers - 1)), heldName());
+                        return true;
+                    }
+                }
+            }
             int px = x, py = y, pz = z, side = face;
-            if (cid == 78 && BlockMeta(clicked) < 1) side = 1;
-            else if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) { px = ox; py = oy; pz = oz; }
-            if (!allowEdit || held.count <= 0)
+            if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) { px = ox; py = oy; pz = oz; }
+            if (held.count <= 0 || !mayEdit(px, py, pz, side))
                 return false;
-            if (py == 255 && !NoCollision(id))
+            if (py == 255 && MaterialSolid(block))
                 return false;
-            if (!JavaCanBlockBePlaced(live, id, px, py, pz, side))
+            if (!JavaCanBlockBePlaced(live, block, px, py, pz, side))
                 return false;
             place(px, py, pz, PlacedState(id, held.damage, side, hy, player.JavaYaw()), heldName());
             return true;
         }
-        if (const int block = ReedBlock(id)) {
+        if (const int block = ReedBlock(id)) {                                     // ItemReed / ItemRedstone
             int px = x, py = y, pz = z, side = face;
-            if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) { px = ox; py = oy; pz = oz; }
-            if (!allowEdit || !JavaCanBlockBePlaced(live, block, px, py, pz, side))
+            if (cid == 78 && BlockMeta(clicked) < 1) side = 1;
+            else if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) { px = ox; py = oy; pz = oz; }
+            if (!mayEdit(px, py, pz, side) || held.count <= 0 || !JavaCanBlockBePlaced(live, block, px, py, pz, side))
                 return false;
             uint16_t state = static_cast<uint16_t>(block << 4);
             if (block == 93 || block == 149)
@@ -389,11 +451,12 @@ namespace perlin::interaction {
         }
         switch (id) {
         case 324: case 330: case 427: case 428: case 429: case 430: case 431: { // ItemDoor
-            if (face != 1 || !allowEdit) return false;
+            if (face != 1) return false;
             int px = x, py = y, pz = z;
-            if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) { px = ox; py = oy; pz = oz; }
-            if (py >= 255 || !SolidTop(RawAt(live, px, py - 1, pz)) || !Replaceable(RawAt(live, px, py, pz)) ||
-                !Replaceable(RawAt(live, px, py + 1, pz)))
+            if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) py = y + 1;
+            if (!mayEdit(px, py, pz, face)) return false;
+            if (py >= 255 || !SolidTop(RawAt(live, px, py - 1, pz)) || !MaterialReplaceable(BlockId(RawAt(live, px, py, pz))) ||
+                !MaterialReplaceable(BlockId(RawAt(live, px, py + 1, pz))))
                 return false;
             const int block = id == 324 ? 64 : id == 330 ? 71 : 193 + (id - 427);
             const int lower = (HorizontalFacing(player.JavaYaw()) + 1) & 3;
@@ -402,19 +465,37 @@ namespace perlin::interaction {
             if (!creative) live.JavaAdjustHeld(-1);
             return true;
         }
-        case 355: return true;                                         // ItemBed (client)
-        case 323: return face != 0 && !NoCollision(cid) && cid != 78 && allowEdit && Replaceable(RawAt(live, ox, oy, oz));
+        case 355: return true;                                         // ItemBed: isRemote returns true
+        case 323:                                                      // ItemSign
+            if (face == 0 || !MaterialSolid(cid) || !mayEdit(ox, oy, oz, face)) return false;
+            return CanPlaceAt(63, ox, oy, oz, face, get) && MaterialReplaceable(BlockId(get(ox, oy, oz)));
+        case 397: {                                                    // ItemSkull
+            if (face == 0) return false;
+            int px = x, py = y, pz = z;
+            if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) {
+                if (!MaterialSolid(cid)) return false;
+                px = ox; py = oy; pz = oz;
+            }
+            if (!mayEdit(px, py, pz, face) || !MaterialReplaceable(BlockId(get(px, py, pz)))) return false;
+            if (!creative) live.JavaAdjustHeld(-1);
+            return true;
+        }
         case 295: case 361: case 362: case 391: case 392: case 372: {  // ItemSeeds / ItemSeedFood
             const int soil = id == 372 ? 88 : 60;
-            if (face != 1 || !allowEdit || cid != soil || RawAt(live, x, y + 1, z) != 0) return false;
+            if (face != 1 || !mayEdit(ox, oy, oz, face) || cid != soil || RawAt(live, x, y + 1, z) != 0) return false;
             const int crop = id == 295 ? 59 : id == 361 ? 104 : id == 362 ? 105 : id == 391 ? 141 : id == 392 ? 142 : 115;
             place(x, y + 1, z, static_cast<uint16_t>(crop << 4), {});
             return true;
         }
-        case 290: case 291: case 292: case 293: case 294:              // ItemHoe
-            return allowEdit && face != 0 && RawAt(live, x, y + 1, z) == 0 &&
-                   (cid == 2 || (cid == 3 && (BlockMeta(clicked) == 0 || BlockMeta(clicked) == 1)));
+        case 290: case 291: case 292: case 293: case 294: {            // ItemHoe
+            if (!mayEdit(ox, oy, oz, face) || face == 0 || RawAt(live, x, y + 1, z) != 0) return false;
+            const int m = BlockMeta(clicked);
+            if (cid == 2 || (cid == 3 && m == 0)) { live.PredictJavaPlace(x, y, z, static_cast<uint16_t>(60 << 4)); return true; }
+            if (cid == 3 && m == 1) { live.PredictJavaPlace(x, y, z, static_cast<uint16_t>(3 << 4)); return true; }
+            return false;
+        }
         case 351: {
+            if (!mayEdit(ox, oy, oz, face)) return false;
             if (held.damage == 15) { // ItemDye.applyBonemeal: IGrowable.canGrow on the client
                 const int m = BlockMeta(clicked);
                 return cid == 2 || cid == 6 || cid == 39 || cid == 40 || (cid == 31 && m != 0) ||
@@ -424,27 +505,38 @@ namespace perlin::interaction {
             }
             if (held.damage == 3 && cid == 17 && (BlockMeta(clicked) & 3) == 3) { // cocoa on jungle logs
                 if (face < 2) return false;
+                if (RawAt(live, ox, oy, oz) == 0) {
+                    static constexpr int kCocoaFacing[6] = {0, 0, 0, 2, 3, 1}; // facing of the log seen from the pod
+                    place(ox, oy, oz, static_cast<uint16_t>((127 << 4) | kCocoaFacing[face]), {});
+                }
                 return true;
             }
             return false;
         }
-        case 259: return allowEdit;                                    // ItemFlintAndSteel
+        case 259:                                                      // ItemFlintAndSteel
+            if (!mayEdit(ox, oy, oz, face)) return false;
+            if (RawAt(live, ox, oy, oz) == 0) live.PredictJavaPlace(ox, oy, oz, static_cast<uint16_t>(51 << 4));
+            return true;
         case 385: case 383: case 401: return true;                     // fire charge, spawn egg, firework (client)
         case 328: case 342: case 343: case 407: case 408: case 422:     // ItemMinecart on rails
-            return cid == 27 || cid == 28 || cid == 66 || cid == 157;
+            if (cid == 27 || cid == 28 || cid == 66 || cid == 157) { if (!creative) live.JavaAdjustHeld(-1); return true; }
+            return false;
         case 416: {                                                    // ItemArmorStand
-            if (face == 0 || !allowEdit) return false;
+            if (face == 0) return false;
             int px = x, py = y, pz = z;
             if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) { px = ox; py = oy; pz = oz; }
-            return Replaceable(RawAt(live, px, py, pz)) && Replaceable(RawAt(live, px, py + 1, pz));
+            if (!mayEdit(px, py, pz, face)) return false;
+            const auto blocked = [&](uint16_t r) { return r != 0 && !Replaceable(r); };
+            if (blocked(get(px, py, pz)) || blocked(get(px, py + 1, pz))) return false;
+            if (!clear(px, py, pz, BoxY{0, 0, 0, 1, 2, 1}, true)) return false; // getEntitiesWithinAABBExcludingEntity
+            if (!creative) live.JavaAdjustHeld(-1);
+            return true;
         }
-        case 321: case 389: return face >= 2 && allowEdit;             // ItemHangingEntity
-        case 397: return face != 0 && allowEdit && (Replaceable(clicked) || !NoCollision(cid));
-        case 425: return face != 0 && allowEdit && !NoCollision(cid) && Replaceable(RawAt(live, ox, oy, oz));
-        case 420: return cid == 85 || cid == 113 || (cid >= 188 && cid <= 192);
-        case 381: return allowEdit && cid == 120 && (BlockMeta(clicked) & 4) == 0;
+        case 321: case 389: return face >= 2 && mayEdit(ox, oy, oz, face); // ItemHangingEntity
+        case 420: return interact::Fence(cid);                                  // ItemLead on any BlockFence
+        case 381: return mayEdit(ox, oy, oz, face) && cid == 120 && (BlockMeta(clicked) & 4) == 0;
         default:
-            if (id >= 2256 && id <= 2267) return cid == 84 && (BlockMeta(clicked) & 1) == 0;
+            if (id >= 2256 && id <= 2267) return cid == 84 && (BlockMeta(clicked) & 1) == 0; // ItemRecord
             return false;
         }
     }
@@ -459,9 +551,22 @@ namespace perlin::interaction {
         bool activated = false;
         if (!spectator) {
             const uint16_t raw = RawAt(live, x, y, z);
-            if ((!player.Sneaking() || java::Empty(held)) && BlockActivates(raw, held.id, held.damage, allowEdit, type == 1))
+            BlockEntity be;
+            const bool tile = live.BlockEntities().Get(x, y, z, be);
+            bool potEmpty = true;
+            if (tile) { // TileEntityFlowerPot.getFlowerPotItem
+                json::Value nbt; std::string error;
+                if (json::Value::Parse(be.nbt, nbt, error))
+                    if (const auto* item = nbt.Find("Item"))
+                        potEmpty = (item->IsString() && (item->string.empty() || item->string == "minecraft:air")) ||
+                                   (item->IsNumber() && item->number == 0);
+            }
+            if ((!player.Sneaking() || java::Empty(held)) && BlockActivates(raw, held.id, held.damage, allowEdit, type == 1, tile, potEmpty)) {
                 activated = true;
-            if (!activated && !java::Empty(held) && IsItemBlock(held.id) && !JavaCanPlaceItemBlock(live, held, x, y, z, face))
+                if (BlockId(raw) == 137)
+                    live.JavaOpenCommandBlock(x, y, z); // CommandBlockLogic.tryOpenEditCommandBlock
+            }
+            if (!activated && !java::Empty(held) && ItemBlockOf(held.id) && !JavaCanPlaceItemBlock(live, held, x, y, z, face))
                 return false;
         }
         live.SendJavaBlockPlacement(x, y, z, face, hx, hy, hz);
@@ -490,6 +595,8 @@ namespace perlin::interaction {
             live.JavaAdjustHeld(-1);
         if (held.id == 346)
             JavaSwing(live); // ItemFishingRod.onItemRightClick swings after casting or reeling.
+        if (held.id == 386)
+            live.JavaOpenWritableBook(); // ItemWritableBook: EntityPlayerSP.displayGUIBook
         return true;
     }
 
@@ -513,6 +620,8 @@ namespace perlin::interaction {
                     useItem = false;
                 } else {
                     live.SendJavaInteract(aimHit.entity);
+                    if (type == 1 && target.type == "minecraft:minecart" && target.variant == 6)
+                        live.JavaOpenCommandMinecart(aimHit.entity); // EntityMinecartCommandBlock.interactFirst
                     const auto& hud = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
                     if (type != 6 &&
                         InteractSucceeds(target.type, target.isPlayer, (target.flags & entity::flag::Baby) != 0,

@@ -145,6 +145,7 @@ namespace perlin {
         int cakeBites = -1;
         int vineBits = -1; // vine_direction_bits: 1 south, 2 west, 4 north, 8 east
         bool fire = false;
+        bool endPortal = false;
         bool fireConnKnown = false;
         uint8_t fireConn = 0;
         bool kelp = false;
@@ -175,6 +176,7 @@ namespace perlin {
             {
                 const std::string nm = pal.Name(id);
                 g.fire = nm == "minecraft:fire" || nm == "minecraft:soul_fire";
+                g.endPortal = nm == "minecraft:end_portal";
                 if (g.fire && pal.HasState(id, "minecraft:connection_north")) {
                     g.fireConnKnown = true;
                     static const char* kConn[5] = {"minecraft:connection_north", "minecraft:connection_east",
@@ -1569,6 +1571,22 @@ namespace perlin {
             BlockCtx blk{x, y, z, pass, id, app, modelEntry, cellLight, bx, by, bz, biomeName, &gi, bhash};
             if (gi.fire && app) {
                 EmitFire(blk);
+                return;
+            }
+            if (gi.endPortal) {
+                // TileEntityEndPortalRenderer: only the top surface, 0.75 above the block's base,
+                // seen from above and fully lit; no sides, no bottom.
+                if (!app || !(app->top | app->side))
+                    return;
+                const int tile = app->top ? app->top : app->side;
+                float u0, v0, u1, v1;
+                BlockLibrary::TileUV(tile, u0, v0, u1, v1);
+                const float h = by + 0.75f;
+                float quad[4][3] = {{bx, h, bz}, {bx + 1, h, bz}, {bx + 1, h, bz + 1}, {bx, h, bz + 1}};
+                float uv[4][2] = {{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}};
+                float col[4][3];
+                for (auto& c : col) c[0] = c[1] = c[2] = 1.0f;
+                tess.AddQuad(quad, col, uv, false, 15, 15);
                 return;
             }
             if (app && !modelEntry && (gi.stair || gi.fence || gi.wall || gi.cakeBites >= 0)) {

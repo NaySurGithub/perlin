@@ -63,6 +63,9 @@ The full client was not linked or run, and no live server (including Hypixel) wa
 
 ## Known gaps
 
+Pass 5 (`java189-parity-pass5.md`) closes the gaps below.
+
+
 - The client brand is still `Perlin`, and server resource packs are still declined (C19 status 1); servers that require a pack will refuse the player.
 - GUIs that vanilla drives with custom payloads are not implemented: anvil renaming (`MC|ItemName`), book editing and signing, beacon effects, command blocks, villager trade selection (`MC|TrSel`, and `MC|TrList` is not parsed) and the spectator teleport menu (C18).
 - Creative inventory tabs do not send C10; only middle click does.

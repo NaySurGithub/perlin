@@ -266,6 +266,7 @@ namespace perlin::screen {
         std::function<void(const std::string&, const std::string&, const std::string&)> setAccountSkin;
         // in a singleplayer world, where leaving saves it ("Save and Quit to Title")
         std::function<bool()> inSingleplayer = [] { return false; };
+        std::function<std::string()> activeJavaAuth = [] { return std::string(); };
     };
 
     struct PackMenuInput {

@@ -302,6 +302,7 @@ namespace perlin {
                                   is(user, "minecraft:trident");
             const bool shield = is(in.main, "minecraft:shield") || is(in.off, "minecraft:shield");
             useHeld = in.useHeld && drawable;
+            swordBlocking = in.useHeld && !in.useOff && in.javaEdition && in.main.name.ends_with("_sword");
             usedTicks = useHeld ? usedTicks + 1 : 0;
             blocking = OffhandExperiment()
                            ? shield && (in.sneaking || (in.useHeld && is(user, "minecraft:shield")))
@@ -521,6 +522,10 @@ namespace perlin {
         // Java picks a different model per display context for some items (the trident and spyglass are
         // flat on the ground, the raised shield is shield_blocking), so the context is part of the key.
         std::string key = item.Key();
+        // Java 1.8.9 draws a bed item as its flat sprite (items/bed.png), not a 3D bed.
+        const bool flatBed = javaItems && item.name.ends_with("bed");
+        if (flatBed)
+            key += "|j";
         if (context != itemdisplay::Context::Hand) {
             key += '|';
             key += static_cast<char>('0' + static_cast<int>(context));
@@ -533,7 +538,7 @@ namespace perlin {
         if (context == itemdisplay::Context::Hand && item.name == "minecraft:spyglass" &&
             BuildSpyglassModel(model))
             return items.emplace(key, std::move(model)).first->second;
-        if (display.found && display.kind == itemdisplay::Entry::Kind::Special &&
+        if (!flatBed && display.found && display.kind == itemdisplay::Entry::Kind::Special &&
             BuildSpecialModel(item, display, assets, model))
             return items.emplace(key, std::move(model)).first->second;
         // Use the actual Java inventory mesh for block items. The legacy
@@ -542,7 +547,7 @@ namespace perlin {
         // Flat items such as doors and signs skip the block mesh.
         const std::string_view itemId = item.name;
         const bool flatBedrock = itemId.starts_with("minecraft:") && ui::FlatBlockItemTexture(itemId.substr(10));
-        const bool flatKind = flatBedrock || (display.found && display.kind == itemdisplay::Entry::Kind::Flat);
+        const bool flatKind = flatBed || flatBedrock || (display.found && display.kind == itemdisplay::Entry::Kind::Flat);
         Texture itemAtlas;
         if (!flatKind && assets.ItemMesh(item.name, model.quads, itemAtlas)) {
             model.texture = renderer->UiCreateTexture(itemAtlas.width, itemAtlas.height,
@@ -1305,7 +1310,9 @@ namespace perlin {
         const bool isMain = (&item == &mainShown) != useOffhandAnim;
         const bool drawing = isMain && useHeld && item.name == "minecraft:bow";
         const bool eating = isMain && eatTicks > 0 && ui::IsFood(item.name);
-        swing = drawing || eating ? 0.0f : std::clamp(swing, 0.0f, 1.0f);
+        // ItemRenderer.renderItemInFirstPerson: an item in use is drawn without the swing.
+        const bool swordBlock = isMain && swordBlocking;
+        swing = drawing || eating || swordBlock ? 0.0f : std::clamp(swing, 0.0f, 1.0f);
         if (eating) {
             const auto pose = entity::classic::Eating(33.0f - static_cast<float>(eatTicks) - in.partial);
             m = m * T(0.0f, pose.bob, 0.0f) * T(pose.ease * 0.6f, -pose.ease * 0.5f, 0.0f) *
@@ -1319,6 +1326,8 @@ namespace perlin {
         m = m * Ry(-std::sin(swing * swing * kPi) * 20.0f) * Rz(-std::sin(sq * kPi) * 20.0f) *
             Rx(-std::sin(sq * kPi) * 80.0f);
         m = m * S(0.4f);
+        if (swordBlock) // ItemRenderer.doBlockTransformations
+            m = m * T(-0.5f, 0.2f, 0.0f) * Ry(30.0f) * Rx(-80.0f) * Ry(60.0f);
         ui::HudItem shown = item;
         if (drawing) {
             const float used = std::max(0.0f, static_cast<float>(usedTicks) - 1.0f + in.partial);
@@ -1658,8 +1667,9 @@ namespace perlin {
         const float offEquip = 1.0f - Lerp(in.partial, oOffHandHeight, offHandHeight);
         const bool mainRight = !s.leftHanded;
         const bool rig = s.bedrockRig && PERLIN_ENV("PERLIN_BEDROCK_RIG");
+        javaItems = local.javaEdition;
         const auto item = [&](const ui::HudItem& held, bool right, float progress, float equip) {
-            if ((local.javaEdition && LegacySkull(held)) ||
+            if ((local.javaEdition && (LegacySkull(held) || !ModernItem(held.name))) ||
                 (ClassicAnimations() && !ModernItem(held.name) && !LegacySkull(held)))
                 RenderClassicItem(local, s, held, right, progress, equip);
             else

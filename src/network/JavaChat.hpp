@@ -42,8 +42,10 @@ namespace perlin::java {
         const auto& s=value->string;
         if(s.empty()||s.size()>4096||std::ranges::any_of(s,[](unsigned char c){return c<32||c==127;}))return {};
         if(kind->string=="open_url"&&(s.starts_with("https://")||s.starts_with("http://"))&&!s.contains(' '))return "url:"+s;
-        if(kind->string=="run_command"&&s.starts_with('/')&&s.size()<=100)return "java:run:"+s;
-        if(kind->string=="suggest_command"&&s.size()<=100)return "java:suggest:"+s;
+        // GuiScreen.handleComponentClick: RUN_COMMAND sends the value as a chat message
+        // (C01 keeps 100 characters), SUGGEST_COMMAND replaces the chat input.
+        if(kind->string=="run_command")return "java:run:"+s;
+        if(kind->string=="suggest_command")return "java:suggest:"+s;
         // Do not execute local file actions or unsupported component events.
         return {};
     }

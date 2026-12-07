@@ -682,6 +682,17 @@ namespace perlin {
         return it->second.javaStates->Get(x,y,z);
     }
 
+    std::optional<int> Level::GetJavaLight(int x,int y,int z) const {
+        if(y<0||y>255)return std::nullopt;
+        std::lock_guard lock(mutex);
+        const auto it=chunks.find({x>>4,z>>4});
+        if(it==chunks.end()||!it->second.javaLight)return std::nullopt;
+        const auto& section=it->second.javaLight->sections[static_cast<size_t>(y>>4)];
+        if(!section)return it->second.javaLight->sky?15:0;
+        const uint8_t v=(*section)[static_cast<size_t>(((y&15)*16+(z&15))*16+(x&15))];
+        return std::max(v&15,it->second.javaLight->sky?v>>4:0);
+    }
+
     void Level::SetJavaStates(int cx,int cz,JavaChunkStates states,uint16_t mask,bool full) {
         std::lock_guard lock(mutex);
         const auto it=chunks.find({cx,cz});if(it==chunks.end())return;

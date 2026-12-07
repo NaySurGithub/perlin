@@ -38,6 +38,8 @@ namespace perlin::interaction {
         // Java spectators never change InventoryPlayer.currentItem: number keys belong to the
         // spectator menu and the wheel changes the local fly speed by 0.005 per event.
         if (live && live->IsJava() && live->GameType() == 6) {
+            if (newSlot >= 0)
+                live->JavaSpectatorMenu(); // GuiSpectator.onHotbarSelected opens the SpectatorMenu
             if (!inputManager.IsDown(Action::Zoom)) {
                 scrollAccum += inputManager.Scroll();
                 while (scrollAccum >= 1.0f || scrollAccum <= -1.0f) {

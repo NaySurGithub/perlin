@@ -55,7 +55,7 @@ namespace perlin {
         javaSkinRequests.clear();javaSkinQueue.clear();javaSkinCache.clear();
         {std::lock_guard lock(crackMutex);crackStates.clear();}
         {std::lock_guard lock(tabMutex);tabPlayers.clear();javaTabHeader.clear();javaTabFooter.clear();}
-        javaBlocksKnown.fill(false);javaAppearanceCache.clear();javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;javaSentHeldSlot=0;javaSentViewDistance=-1;javaInvulnerable=false;ridingUid=0;{std::lock_guard lock(worldExtraMutex);javaLookBlock.reset();}javaScoreIds.clear();javaTeamWarningAt={};{std::lock_guard lock(serverUiMutex);javaTeams.Clear();javaDisplayObjectives={};objectives.clear();scoreValues.clear();sidebarObjective.clear();scoreboardCache.Invalidate();}{std::lock_guard lock(statusMutex);javaInventory={};javaSlotViewCache={};ResetJavaWindowLocked();javaServerClosed=false;}BlockPalette::Instance().SetSequential(false);
+        javaBlocksKnown.fill(false);javaCreativeSnapshot={};javaCommandMinecarts.clear();javaAppearanceCache.clear();javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;javaSentHeldSlot=0;javaSentViewDistance=-1;javaInvulnerable=false;ridingUid=0;{std::lock_guard lock(worldExtraMutex);javaLookBlock.reset();}javaScoreIds.clear();javaTeamWarningAt={};{std::lock_guard lock(serverUiMutex);javaTeams.Clear();javaDisplayObjectives={};objectives.clear();scoreValues.clear();sidebarObjective.clear();scoreboardCache.Invalidate();}{std::lock_guard lock(statusMutex);javaInventory={};javaSlotViewCache={};ResetJavaWindowLocked();javaServerClosed=false;}BlockPalette::Instance().SetSequential(false);
         state=State::Connecting;
         Log("java", "connecting to {} (protocol 47)",serverAddress);
         if(!javaConnection->Open(host,port,playerName,javaAuthorize)){
@@ -531,7 +531,7 @@ namespace perlin {
             if(javaPendingClicks.empty())javaClickAt=now;
             javaPendingClicks.push_back(action);changed=true;
         }
-        if(changed)SyncJavaInventoryLocked();
+        if(changed){if(javaInventory.window)JavaWindowChangedLocked();SyncJavaInventoryLocked();}
     }
     bool GameSession::JavaWindowPacket(uint32_t id,java::Reader& in){
         if(id==0x2d){ // S2D: every type opens a screen and takes the server's window id.
@@ -541,7 +541,7 @@ namespace perlin {
             auto spec=java::DescribeWindow(type,count);
             if(spec&&horse>=0){entity::Entity e;if(!entities.Find(static_cast<uint64_t>(horse),e)||e.type!="minecraft:horse")spec.reset();}
             if(!spec)return true;
-            std::lock_guard lock(statusMutex);ResetJavaWindowLocked();javaInventory.Open(window,*spec);inventoryOpen=true;javaServerClosed=false;inventoryWindow=window;
+            std::lock_guard lock(statusMutex);ResetJavaWindowLocked();javaInventory.Open(window,*spec);JavaWindowOpenedLocked();inventoryOpen=true;javaServerClosed=false;inventoryWindow=window;
             workbenchOpen=spec->kind==java::WindowKind::Workbench;workbenchJustOpened=workbenchOpen;
             inventory.chestOpen=!workbenchOpen;inventory.chestFitRows=true;inventory.chestSlots=workbenchOpen?0:spec->slots;inventory.chestTitle=std::move(title);
             inventory.furnaceKind=spec->kind==java::WindowKind::Furnace?0:-1;
@@ -558,6 +558,7 @@ namespace perlin {
             else if(window==0&&slot>=36&&slot<45){javaInventory.player[slot]=std::move(item);changed=true;}
             else if(window==javaInventory.window){
                 if(auto* target=javaInventory.window?javaInventory.At(slot):(slot>=0&&slot<45?&javaInventory.player[slot]:nullptr)){*target=std::move(item);changed=true;}
+                if(changed&&javaInventory.window)JavaWindowChangedLocked();
             }
             if(changed)SyncJavaInventoryLocked();return true;
         }
@@ -566,7 +567,7 @@ namespace perlin {
             std::vector<java::Slot> slots(count);for(auto& item:slots)if(!java::ReadSlot(in,item))return false;
             std::lock_guard lock(statusMutex);
             if(window==0){const size_t n=std::min<size_t>(slots.size(),45);for(size_t i=0;i<n;++i)javaInventory.player[i]=std::move(slots[i]);if(javaInventory.window==0)javaAwaitWindowSync=false;SyncJavaInventoryLocked();}
-            else if(window==javaInventory.window){javaInventory.PutStacks(slots);javaAwaitWindowSync=false;SyncJavaInventoryLocked();}
+            else if(window==javaInventory.window){javaInventory.PutStacks(slots);JavaWindowChangedLocked(true);javaAwaitWindowSync=false;SyncJavaInventoryLocked();}
             return true;
         }
         if(id==0x31){auto window=in.U8();auto key=static_cast<int16_t>(in.U16());auto value=static_cast<int16_t>(in.U16());if(!in.ok)return false;
@@ -592,18 +593,30 @@ namespace perlin {
         if(face==255)return SendJavaUseItem();
         return SendJavaBlockPlacement(x,y,z,face,click[0],click[1],click[2]);
     }
-    std::optional<std::string> GameSession::JavaNameTag(const entity::Entity& e,bool pointed,bool near) const {
+    std::optional<std::string> GameSession::JavaNameTag(const entity::Entity& e,bool pointed,bool near,bool ridden) const {
         if(e.spectator||e.isItem||e.dying||e.scale<=0)return std::nullopt;
         if(!e.isPlayer){
+            // Render.canRenderName (not living): only always-shown custom names.
+            // RenderArmorStand.canRenderName: getAlwaysRenderNameTag, invisible or not.
+            // RenderLiving.canRenderName: visible, not ridden, and always shown or pointed at.
             if(e.nameTag.empty())return std::nullopt;
-            const bool stand=e.type=="minecraft:armor_stand";
             const bool always=e.alwaysShowNameTag.value_or(false);
-            if(!always&&(stand||!pointed||e.HiddenByMetadata()))return std::nullopt;
+            static constexpr std::string_view kNotLiving[]={"minecraft:minecart","minecraft:boat","minecraft:item_frame","minecraft:painting",
+                "minecraft:falling_block","minecraft:tnt","minecraft:xp_orb","minecraft:arrow","minecraft:ender_crystal","minecraft:leash_knot",
+                "minecraft:snowball","minecraft:egg","minecraft:fireball","minecraft:small_fireball","minecraft:ender_pearl","minecraft:wither_skull",
+                "minecraft:potion","minecraft:splash_potion","minecraft:xp_bottle","minecraft:fireworks_rocket","minecraft:eye_of_ender_signal","minecraft:fishing_hook"};
+            const bool living=std::ranges::find(kNotLiving,e.type)==std::end(kNotLiving);
+            if(e.type=="minecraft:armor_stand"||!living)return always?std::optional<std::string>(java::LegacyDisplayText(e.nameTag)):std::nullopt;
+            if(e.HiddenByMetadata()||ridden||!(always||pointed))return std::nullopt;
             return java::LegacyDisplayText(e.nameTag);
         }
         if(e.name.empty())return std::nullopt;
         std::lock_guard lock(serverUiMutex);
-        if(!javaTeams.NameVisible(e.name,playerName,e.HiddenByMetadata()))return std::nullopt;
+        // RendererLivingEntity.canRenderName for another player: a team decides alone;
+        // without a team the player must be visible and carry no passenger.
+        const auto* team=javaTeams.Find(e.name);
+        if(team){if(!javaTeams.NameVisible(e.name,playerName,false))return std::nullopt;}
+        else if(ridden||(e.HiddenByMetadata()&&GameType()!=6))return std::nullopt;
         std::string label=javaTeams.Format(e.name);
         if(near&&!javaDisplayObjectives[2].empty()){
             auto id=javaScoreIds.find(e.name);auto obj=objectives.find(javaDisplayObjectives[2]);
@@ -622,6 +635,7 @@ namespace perlin {
             if(m.index==1&&m.type==1&&eid==runtimeId){std::lock_guard lock(statusMutex);vitals.air=std::max(0,m.integer);}
             if(m.index==2&&m.type==4&&(!e.isPlayer||!m.text.empty()))entities.SetNameTag(eid,m.text);
             if(m.index==3&&m.type==0)entities.SetAlwaysShowNameTag(eid,m.integer!=0);
+            if((m.index==23||m.index==24)&&m.type==4&&e.type=="minecraft:minecart"){std::lock_guard lock(worldExtraMutex);auto& c=javaCommandMinecarts[eid];(m.index==23?c.first:c.second)=m.text;}
             // Protocol 47 armor stands have independent small and marker bits.
             // Marker stands are point-sized, including for label placement and targeting.
             if(m.index==10&&m.type==0&&e.type=="minecraft:armor_stand") {
@@ -662,7 +676,7 @@ namespace perlin {
             playerName=javaConnection->Username();playerUuid=java::CanonicalUuid(javaConnection->UUID());entities.SetSelf(runtimeId,playerUuid);
             {std::lock_guard lock(tabMutex);auto textures=javaOwnTextures.value_or(java::Textures{});if(!javaOwnTextures)textures.slim=java::DefaultSlim(playerUuid);QueueJavaSkin(playerUuid,textures);}worldSerial=NextJavaWorld();javaJoined=true;
             JavaSendClientSettings();
-            java::Writer brand;brand.String("MC|Brand");brand.String("Perlin");SendJava(0x17,brand);
+            java::Writer brand;brand.String("MC|Brand");brand.String("vanilla");SendJava(0x17,brand);
             return true;
         }
         case 0x02:{auto text=java::ReadRichChat(in.String());uint8_t where=in.U8();if(in.ok){if(where==2){std::lock_guard lock(statusMutex);titleText.SetAction(text.text,TitleText::Clock::now());}else PushJavaChat(std::move(text));}return in.ok;}
@@ -675,7 +689,7 @@ namespace perlin {
             // Minecraft.setDimensionAndSpawnPlayer creates a new EntityPlayerSP: empty inventory,
             // hotbar slot 0, a new player container, default attributes and no vehicle. The
             // controller (and the hotbar slot it last reported) is kept.
-            {std::lock_guard lock(statusMutex);const bool wasOpen=inventoryOpen||javaInventory.window;ResetJavaWindowLocked();javaInventory.ResetPlayer();inventory.selected=0;javaSlotViewCache={};SyncJavaInventoryLocked();javaServerClosed=wasOpen;activeEffects.clear();vitals.maxHealth=20;}
+            {std::lock_guard lock(statusMutex);const bool wasOpen=inventoryOpen||javaInventory.window;ResetJavaWindowLocked();javaInventory.ResetPlayer();javaCreativeSnapshot={};inventory.selected=0;javaSlotViewCache={};SyncJavaInventoryLocked();javaServerClosed=wasOpen;activeEffects.clear();vitals.maxHealth=20;}
             {std::lock_guard lock(attrMutex);ownAttributes["minecraft:movement"]=0.1f;}
             ridingUid=0;javaCameraEntity=0;SetJavaSleeping(runtimeId,false);
             pose={};javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;initializedSent=false;gotSpawn=false;javaSkyLight=dim==0;dimensionId=Dimension(dim);
@@ -928,6 +942,7 @@ namespace perlin {
             std::lock_guard lock(serverUiMutex);javaTeams.Apply(update);scoreboardCache.Invalidate();return true;}
         case 0x3f:{auto channel=in.String(80);if(!in.ok)return false;
             if(channel=="MC|Brand"||channel=="REGISTER"||channel=="UNREGISTER"){std::lock_guard lock(worldExtraMutex);return javaPlugins.Read(channel,in);}
+            if(channel=="MC|TrList"||channel=="MC|BOpen")return JavaCustomPayload(channel,in);
             auto data=in.Raw(in.Remaining());if(channel.starts_with("perlin:")){std::lock_guard lock(scriptMutex);scriptMessages.Push(channel,std::string_view(reinterpret_cast<const char*>(data.data()),data.size()));}
             // Unknown extension channels have no vanilla consumer and must not terminate the session.
             return in.ok;}
@@ -937,8 +952,8 @@ namespace perlin {
         case 0x44:{std::lock_guard lock(worldExtraMutex);return javaBorder.Read(in,java::WorldBorder::Clock::now());}
         case 0x45:{auto action=in.Var();std::string text;int a=0,b=0,c=0;if(action<2)text=Chat(in.String());else if(action==2){a=static_cast<int32_t>(in.U32());b=static_cast<int32_t>(in.U32());c=static_cast<int32_t>(in.U32());}else if(action>4)return false;if(!in.ok)return false;std::lock_guard lock(statusMutex);auto now=TitleText::Clock::now();if(action==0)titleText.SetTitle(text,now);else if(action==1)titleText.SetSubtitle(text,now);else if(action==2)titleText.Durations(a,b,c,now);else if(action==3)titleText.Clear(now);else titleText.Reset(now);return true;}
         case 0x47:{auto header=Chat(in.String());auto footer=Chat(in.String());if(!in.ok||in.Remaining())return false;std::lock_guard lock(tabMutex);javaTabHeader=std::move(header);javaTabFooter=std::move(footer);return true;}
-        case 0x48:{ // Explicitly decline server resource packs until a safe Java pack importer is available.
-            in.String(32767*4);auto hash=in.String(40*4);if(!in.ok)return false;java::Writer reply;reply.String(hash);reply.Var(1);return SendJava(0x19,reply);}
+        case 0x48:{ // NetHandlerPlayClient.handleResourcePack.
+            auto url=in.String(32767*4);auto hash=in.String(40*4);if(!in.ok)return false;JavaResourcePack(url,hash);return true;}
         case 0x40:{auto reason=Chat(in.String());if(!in.ok)return false;SetDisconnectInfo(-1,reason,false);FailConnect(reason);javaConnection->Close();return true;}
         case 0x41:{auto difficulty=in.U8();if(!in.ok)return false;std::lock_guard lock(worldMutex);world.difficulty=std::clamp<int>(difficulty,0,3);return true;}
         case 0x42:{java::CombatEvent combat;if(!combat.Read(in))return false;

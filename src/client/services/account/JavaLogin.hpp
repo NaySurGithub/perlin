@@ -3,6 +3,7 @@
 #include "network/JavaTextures.hpp"
 #include <atomic>
 #include <mutex>
+#include <vector>
 
 namespace perlin::java {
     struct Profile {
@@ -12,6 +13,15 @@ namespace perlin::java {
     };
     std::string ClientId();
     bool JoinServer(const Profile& profile, const std::string& hash, std::string& error);
+    // Minecraft services profile API: the account's real skin and cape, as every Java client
+    // and server sees them.
+    struct OwnedCape { std::string id, alias, texture; bool active = false; };
+    bool FetchCapes(const Profile& profile, std::vector<OwnedCape>& out, std::string& error);
+    bool UploadSkin(const Profile& profile, const std::vector<uint8_t>& png, bool slim, std::string& error);
+    bool ResetSkin(const Profile& profile, std::string& error);
+    // An empty id hides the cape.
+    bool SetActiveCape(const Profile& profile, const std::string& capeId, std::string& error);
+    bool DownloadTexture(const std::string& texturePath, std::vector<uint8_t>& out);
 }
 namespace perlin::services {
     class JavaLogin final : public AccountService::Login {

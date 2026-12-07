@@ -606,7 +606,7 @@ namespace perlin::screen {
         frame.guiH = guiH;
         WardrobeController controller(wardrobe, {services.options, services.activeAccountId,
                                                  services.setAccountSkin, services.openUrl, services.pickFile, hud,
-                                                 live, optionsUi.signature});
+                                                 live, optionsUi.signature, services.activeJavaAuth});
         if (controller.Update(frame) == WardrobeController::Outcome::Done) {
             this->view = 0;
             this->signature.clear();

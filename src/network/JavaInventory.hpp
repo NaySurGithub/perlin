@@ -1,4 +1,5 @@
 #pragma once
+#include <functional>
 #include "network/JavaSlot.hpp"
 #include <algorithm>
 #include <array>
@@ -104,7 +105,7 @@ namespace perlin::java {
         }
     }
     inline bool HoldsPotion(int id) {return id==373||id==374;}
-    enum class WindowKind { Player, Chest, Workbench, Furnace, Hopper, Dispenser, Brewing, Enchanting, Anvil, Beacon, Villager, Horse, Other };
+    enum class WindowKind { Player, Chest, Workbench, Furnace, Hopper, Dispenser, Brewing, Enchanting, Anvil, Beacon, Villager, Horse, Creative, Other };
     struct WindowSpec {
         WindowKind kind=WindowKind::Other;
         int slots=0;
@@ -141,6 +142,11 @@ namespace perlin::java {
         // container lives as long as the player entity, a new window starts again.
         uint16_t playerAction=0;
         bool horseArmor=true;
+        // Slot.canTakeStack overrides (the anvil output) and the client-side side effects of
+        // taking an output (SlotMerchantResult, the anvil output slot), set by the session.
+        std::function<bool(int)> canTake;
+        std::function<void(int,const Slot&)> pickupHook;
+        bool CanTake(int slot) const {return !canTake||canTake(slot);}
         void Open(uint8_t id,WindowSpec spec) {
             if(!window)playerAction=action;
             window=id;kind=spec.kind;container.assign(spec.slots,{});action=0;
@@ -245,7 +251,7 @@ namespace perlin::java {
             auto* out=At(0);if(!out)return;
             *out=same&&any&&!Empty(result)?result:Slot{};
         }
-        void OnPickup(int slot,const Slot& taken) {PickupCrafting(slot,taken);}
+        void OnPickup(int slot,const Slot& taken) {PickupCrafting(slot,taken);if(pickupHook&&!CraftResult(slot)&&Output(slot))pickupHook(slot,taken);}
         // ItemStack.splitStack on the slot (InventoryCraftResult returns the whole stack).
         Slot Decr(int slot,int amount) {
             auto* s=At(slot);if(!s||Empty(*s))return {};
@@ -361,6 +367,11 @@ namespace perlin::java {
                 else if(n<=2||!merge(2,n,false))return {};
                 return tail(false,false);
             }
+            case WindowKind::Creative:{
+                // ContainerCreative.transferStackInSlot deletes a hotbar stack and moves nothing.
+                if(index>=end-9&&index<end)*slot={};
+                return {};
+            }
             case WindowKind::Hopper:{
                 if(index<n){if(!merge(n,end,true))return {};}
                 else if(!merge(0,n,false))return {};
@@ -428,7 +439,7 @@ namespace perlin::java {
                     else ResetDrag();
                 }else if(dragEvent==1){
                     if(At(slot)&&CanAdd(slot,cursor,true)&&Valid(slot,cursor)&&cursor.count>static_cast<int>(dragSlots.size())&&
-                       !CraftResult(slot)&&std::ranges::find(dragSlots,slot)==dragSlots.end())dragSlots.push_back(slot);
+                       !CraftResult(slot)&&(kind!=WindowKind::Creative||slot>=Own())&&std::ranges::find(dragSlots,slot)==dragSlots.end())dragSlots.push_back(slot);
                 }else if(dragEvent==2){
                     if(!dragSlots.empty()){
                         const Slot original=cursor;
@@ -463,6 +474,7 @@ namespace perlin::java {
                 if(slot<0)return result;
                 auto* s=At(slot);if(!s)return result;
                 if(mode==1){
+                    if(!CanTake(slot))return result;
                     // Shift click repeats while the slot keeps the same item (retrySlotClick).
                     for(int guard=0;guard<256;++guard){
                         const Slot moved=Transfer(slot);
@@ -478,6 +490,7 @@ namespace perlin::java {
                         const int n=std::min(button==0?cursor.count:1,Limit(slot,cursor));
                         if(cursor.count>=n){*s=WithCount(cursor,n);Count(cursor,cursor.count-n);}
                     }
+                }else if(!CanTake(slot)){
                 }else if(Empty(cursor)){
                     const int n=button==0?s->count:(s->count+1)/2;
                     const Slot taken=Decr(slot,n);
@@ -501,7 +514,7 @@ namespace perlin::java {
                 return result;
             }
             if(mode==2&&button>=0&&button<9){
-                auto* s=At(slot);if(!s)return result;
+                auto* s=At(slot);if(!s||!CanTake(slot))return result;
                 const int hotWire=MainWire(button);
                 const Slot hot=*At(hotWire);
                 const bool own=PlayerSlot(slot);
@@ -527,7 +540,7 @@ namespace perlin::java {
                 return result;
             }
             if(mode==4&&Empty(cursor)&&slot>=0){
-                if(const auto* s=At(slot);s&&!Empty(*s)){
+                if(const auto* s=At(slot);s&&!Empty(*s)&&CanTake(slot)){
                     const Slot thrown=Decr(slot,button==0?1:s->count);
                     OnPickup(slot,thrown);
                 }
@@ -535,13 +548,13 @@ namespace perlin::java {
             }
             if(mode==6&&slot>=0){
                 const auto* s=At(slot);
-                if(!Empty(cursor)&&(!s||Empty(*s))){
+                if(!Empty(cursor)&&(!s||Empty(*s)||!CanTake(slot))){
                     const int size=Size();
                     const int first=button==0?0:size-1,step=button==0?1:-1;
                     for(int pass=0;pass<2;++pass){
                         for(int i=first;i>=0&&i<size&&cursor.count<StackLimit(cursor.id);i+=step){
                             auto* from=At(i);
-                            if(!Empty(*from)&&CanAdd(i,cursor,true)&&!CraftResult(i)&&(pass!=0||from->count!=StackLimit(from->id))){
+                            if(!Empty(*from)&&CanAdd(i,cursor,true)&&CanTake(i)&&!CraftResult(i)&&(kind!=WindowKind::Creative||i>=Size()-9)&&(pass!=0||from->count!=StackLimit(from->id))){
                                 const int n=std::min(StackLimit(cursor.id)-cursor.count,from->count);
                                 const Slot taken=Decr(i,n);
                                 Count(cursor,cursor.count+n);

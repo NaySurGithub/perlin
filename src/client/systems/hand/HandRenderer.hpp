@@ -46,6 +46,7 @@ namespace perlin {
             bool useHeld = false;
             bool eating = false;
             bool useOff = false;
+            bool javaEdition = false;
             int slot = 0;
             int swingTicks = 6;
         };
@@ -208,6 +209,8 @@ namespace perlin {
         bool eatLatched = false;
         int usedTicks = 0;
         bool blocking = false;
+        bool swordBlocking = false; // Java 1.8.9 EnumAction.BLOCK of a held sword
+        bool javaItems = false;     // the frame draws Java 1.8.9 held items
         bool scoping = false;
         std::vector<uint32_t> scopeMeshes;
         float scopeScale = 0.5f, oScopeScale = 0.5f;

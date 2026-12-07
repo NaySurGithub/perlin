@@ -243,6 +243,17 @@ namespace perlin::ui {
         Extender() = std::move(extender);
     }
 
+    std::string JavaEnchantmentName(int id, int level) {
+        const int displayId = java::DisplayEnchantIndex(id);
+        if (displayId < 0 || displayId >= static_cast<int>(sizeof(kEnchants) / sizeof(kEnchants[0])))
+            return "enchantment.unknown";
+        const Enchant& e = kEnchants[displayId];
+        std::string text = e.name;
+        if (!(level == 1 && e.maxLevel == 1))
+            text += " " + Roman(level);
+        return text;
+    }
+
     std::vector<TooltipLine> BuildItemTooltip(const HudItem& item, bool advanced,
                                               const std::string& nameOverride, bool javaEdition) {
         std::vector<TooltipLine> lines;

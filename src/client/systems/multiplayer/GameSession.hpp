@@ -33,6 +33,7 @@
 #include "client/systems/multiplayer/InventorySlots.hpp"
 #include "client/systems/multiplayer/InventoryTransactions.hpp"
 #include "client/systems/multiplayer/InventorySnapshots.hpp"
+#include "network/JavaWindows.hpp"
 #include "client/systems/multiplayer/ItemCooldowns.hpp"
 #include "client/systems/multiplayer/RecipeUnlocks.hpp"
 #include "client/systems/multiplayer/GuiDataState.hpp"
@@ -562,7 +563,8 @@ namespace perlin {
         std::pair<std::string,std::string> JavaTabDecoration() const {
             std::lock_guard lock(tabMutex);return {javaTabHeader,javaTabFooter};
         }
-        std::optional<std::string> JavaNameTag(const entity::Entity& e,bool pointed,bool near) const;
+        // RendererLivingEntity / RenderLiving / RenderArmorStand / Render.canRenderName of 1.8.9.
+        std::optional<std::string> JavaNameTag(const entity::Entity& e,bool pointed,bool near,bool ridden) const;
         std::vector<TabPlayer> JavaTabPlayers() const {
             auto players=PlayerList();
             std::lock_guard lock(serverUiMutex);
@@ -1021,6 +1023,35 @@ namespace perlin {
             return trackedPlayerLocations;
         }
         InventoryView GetInventory() const;
+        // Java 1.8.9 screens the client drives itself (JavaScreens.cpp).
+        struct JavaTradeView { ItemStackInfo buy, second, sell; bool hasSecond=false, disabled=false; };
+        struct JavaScreenView {
+            int kind=0; std::array<int,10> property{}; int xpLevel=0; bool creative=false;
+            std::array<bool,3> enchantOk{};
+            std::string anvilText; bool anvilEnabled=false, anvilFocused=false, anvilCanTake=false, anvilHasOutput=false; int anvilCost=0;
+            std::vector<java::BeaconButton> beacon; bool beaconConfirm=false;
+            std::vector<JavaTradeView> trades; int tradeIndex=0;
+            bool horseArmor=false, horseChest=false;
+        };
+        JavaScreenView GetJavaScreen() const;
+        void JavaEnchant(int option);
+        void JavaAnvilFocus(bool focused);
+        void JavaAnvilEdited(const std::string& text);
+        void JavaBeaconButton(int id);
+        void JavaBeaconConfirm();
+        void JavaBeaconCancel();
+        void JavaTradeStep(int delta);
+        std::vector<ItemStackInfo> JavaCreativeItems(int tab);
+        ItemStackInfo JavaCreativeIcon(int tab);
+        void JavaCreativeOpened();
+        void JavaCreativeClick(int tab,int target,int index,int button,int clickType);
+        void JavaCreativeDrag(int tab,const std::vector<int>& slots,int button);
+        void JavaOpenWritableBook();
+        void JavaOpenCommandBlock(int x,int y,int z);
+        void JavaOpenCommandMinecart(uint64_t eid);
+        void JavaSpectatorMenu();
+        bool TakeJavaPackApply(std::string& path);
+        void JavaPackApplied();
         EquipmentSnapshot<ItemStackInfo> GetEquipment() const {
             std::lock_guard lock(statusMutex);
             return CopyEquipment<ItemStackInfo>(inventory);
@@ -1383,6 +1414,46 @@ namespace perlin {
         std::array<uint16_t,4096> javaBlocks{};
         std::array<bool,4096> javaBlocksKnown{};
         java::Inventory javaInventory;
+        java::AnvilName javaAnvil;
+        std::vector<java::Trade> javaTrades;
+        int javaTradeIndex=0, javaTradeUsed=-1;
+        std::array<java::Slot,2> javaWindowSeen{};
+        bool javaBeaconBuilt=false;
+        std::array<java::Slot,45> javaCreativeSnapshot{};
+        std::pair<int,int> javaCreativeDrag{0,0};
+        std::vector<int> javaCreativeDragSlots;
+        std::map<uint64_t,std::pair<std::string,std::string>> javaCommandMinecarts;
+        struct JavaLocalForm {
+            enum class Kind { Book, Command, SpectatorRoot, SpectatorPlayers, SpectatorTeams, PackPrompt } kind=Kind::Book;
+            java::BookState book; int page=0, pages=0;
+            std::vector<std::pair<std::string,std::string>> clicks;
+            std::vector<std::string> actions;
+            java::CommandBlockEdit command;
+        };
+        std::map<uint32_t,JavaLocalForm> javaForms;
+        uint32_t javaFormSerial=0;
+        struct JavaPackJob { std::string path, hash; std::atomic<bool> done{false}, taken{false}, cancel{false}; };
+        std::mutex javaPackMutex;
+        std::shared_ptr<JavaPackJob> javaPackJob;
+        void JavaWindowOpenedLocked();
+        void JavaWindowChangedLocked(bool serverResult=false);
+        void SendJavaAnvilNameLocked();
+        std::string JavaDisplayName(const java::Slot& s) const;
+        std::string JavaItemViewName(const java::Slot& s) const;
+        bool JavaCustomPayload(const std::string& channel, java::Reader& in);
+        const std::vector<java::Slot>& JavaCreativeStacks(int tab);
+        java::Slot JavaCatalogSlot(int index);
+        void JavaCreativeSyncLocked();
+        bool SendJavaCreativeSlotRaw(int slot,const java::Slot& item);
+        void JavaCreativeDropLocked(const java::Slot& stack);
+        uint32_t PushJavaFormLocked(JavaLocalForm form,const std::string& json);
+        void JavaShowBook(java::BookState book,int page);
+        void JavaShowCommandBlock(java::CommandBlockEdit edit);
+        void JavaSpectatorPlayers(const std::vector<std::string>& names);
+        void JavaSpectatorTeams();
+        void JavaResourcePack(const std::string& url,const std::string& hash);
+        void JavaDownloadPack(const std::string& url,const std::string& hash);
+        bool JavaLocalFormResponse(uint32_t id,const std::string* data);
         std::array<std::optional<java::Slot>,109> javaSlotViewCache;
         ItemStackInfo JavaItemView(const java::Slot& item);
         void SyncJavaInventoryLocked();

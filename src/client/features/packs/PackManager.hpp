@@ -70,6 +70,8 @@ namespace perlin::packs {
         void ApplyShaderPack();
         void UnloadServerPacks(bool leavingLevel = false);
         void PollJavaPack(GameSession* live);
+        // Applies a Java server resource pack once downloaded; removes it when the session ends.
+        void PollJavaServerPack(GameSession* live);
         void PollHotReload();
 
         bool TakeLevelUnloadPending() { return std::exchange(levelUnloadPending, false); }
@@ -116,6 +118,8 @@ namespace perlin::packs {
         std::function<void()> resetLevelScreens;
 
         std::string javaPackPending;
+        std::string javaServerPack;
+        const GameSession* javaPackSession = nullptr;
         int javaPackDimension = 0;
         bool startupChecked = false;
         bool levelUnloadPending = false;

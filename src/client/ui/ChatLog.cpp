@@ -746,7 +746,7 @@ namespace perlin::ui {
             v.alpha = d;
             v.row = i;
             const McFont& font = McFont::Instance();
-            if (l.fontVersion != font.Version()) {
+            if (l.fontVersion != (font.Version() ^ (McFont::JavaMetrics() ? 0x40000000u : 0u))) {
                 l.urlClicks.clear();
                 l.coordinateClicks.clear();
                 l.coordinateClicksReady = false;
@@ -760,7 +760,7 @@ namespace perlin::ui {
                     const float end=font.Width(l.text.substr(0,action.end));
                     if(end>x)l.urlClicks.push_back({x,end-x,action.command});
                 }
-                l.fontVersion = font.Version();
+                l.fontVersion = font.Version() ^ (McFont::JavaMetrics() ? 0x40000000u : 0u);
             }
             v.clicks = l.urlClicks;
             if (open) {

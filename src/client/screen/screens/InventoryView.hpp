@@ -42,6 +42,9 @@ namespace perlin::ui {
         std::array<HudItem, 54> chestItems;
         bool advancedTooltips = false;
         bool javaEdition = false;
+        // A Java 1.8.9 container drawn with its own layout (java::WindowKind), or -1.
+        int javaKind = -1;
+        GameSession::JavaScreenView java;
     };
 
     inline bool SupportsCraftingBook(const InventoryView& view) {
@@ -62,6 +65,10 @@ namespace perlin::ui {
     void AddSlotItem(SceneBuilder& builder, const HudItem& item, int countX, int countY);
     void EndSlot(SceneBuilder& builder);
     int InventoryPanelX(const InventoryView& view, int guiW);
+    int InventoryPanelW(const InventoryView& view);
+    // java::WindowKind values with their own layout.
+    inline constexpr int kJavaHopper = 4, kJavaDispenser = 5, kJavaBrewing = 6, kJavaEnchanting = 7, kJavaAnvil = 8,
+                         kJavaBeacon = 9, kJavaVillager = 10, kJavaHorse = 11;
     inline constexpr int kBookCols = 5, kBookRows = 4;
 
     SceneDoc BuildInventoryScreen(const InventoryView& view, int guiW, int guiH);

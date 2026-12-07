@@ -43,6 +43,11 @@ namespace perlin::ui {
         size_t TtfCount() const { return ttfs.size(); }
 
         const Glyph& Get(uint32_t codepoint) const;
+        // Java 1.8.9 sessions measure text with FontRenderer.getCharWidth (chat wrapping,
+        // centring with spaces), whatever glyph is drawn.
+        static void SetJavaMetrics(bool on);
+        static bool JavaMetrics();
+        float Advance(uint32_t cp) const;
         float Width(std::string_view utf8, float scale = 1.0f, bool bold = false) const;
 
         uint32_t Obfuscated(uint32_t codepoint) const;

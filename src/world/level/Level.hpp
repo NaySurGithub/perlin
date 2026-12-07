@@ -214,6 +214,8 @@ namespace perlin {
         void SetJavaAppearance(int x,int y,int z,uint16_t id);
         std::shared_ptr<const JavaChunkStates> JavaStatesSnapshot(int cx,int cz) const;
         std::optional<uint16_t> GetJavaBlock(int x,int y,int z) const;
+        // Chunk.getLightSubtracted(pos, 0): the larger of the block and sky light.
+        std::optional<int> GetJavaLight(int x,int y,int z) const;
         bool HasJavaStates() const {return javaStateEnabled.load(std::memory_order_acquire); }
         void SetJavaStates(int cx,int cz,JavaChunkStates states,uint16_t mask,bool full);
         bool EnsureChunk(int cx, int cz, bool streaming = false, bool lodOnly = false);

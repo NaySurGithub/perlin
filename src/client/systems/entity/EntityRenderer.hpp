@@ -1,4 +1,5 @@
 #pragma once
+#include <unordered_set>
 #include "client/systems/text/FontTexture.hpp"
 #include <optional>
 #include <span>
@@ -49,6 +50,7 @@ namespace perlin::entity {
         }
         void SetItemRenderer(HandRenderer* items) { itemRenderer = items; }
         void ResolveSeats(std::vector<Entity>& entities) const;
+        mutable std::unordered_set<int64_t> ridden; // entities with a passenger this frame
         void Shutdown();
         void ClearCaches();
         void ResetReplayViews();
@@ -86,7 +88,7 @@ namespace perlin::entity {
             bool perlinBadges = true;
             bool nametags = true;
             bool nametagDepth = false;
-            std::function<std::optional<std::string>(const Entity&,bool,bool)> javaNameTag;
+            std::function<std::optional<std::string>(const Entity&,bool,bool,bool)> javaNameTag;
             uint64_t javaPointedEntity=0;
             SkinParts ownParts;
             glm::vec3 ownPose{0.0f};

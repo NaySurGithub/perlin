@@ -951,6 +951,8 @@ namespace perlin {
         levelRenderer->SetServerRadius(live ? live->GrantedRadius() : 0);
         levelRenderer->ReloadAssetsIfNeeded();
         packManager.PollJavaPack(live);
+        packManager.PollJavaServerPack(live);
+        ui::McFont::SetJavaMetrics(live && live->IsJava());
     }
 
     void Perlin::UpdateChat(FrameContext& f) {

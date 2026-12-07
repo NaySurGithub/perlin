@@ -1,3 +1,6 @@
+#include "client/services/account/JavaLogin.hpp"
+#include <fstream>
+#include <thread>
 #include "client/screen/screens/WardrobeController.hpp"
 
 #include "client/systems/i18n/Lang.hpp"
@@ -50,6 +53,53 @@ namespace perlin::screen {
         state.previewKey.clear();
         state.skinOpen = true;
         state.capeOpen = true;
+        StartJava();
+    }
+
+    // Reads the Java account's capes in the background and caches their textures.
+    void WardrobeController::StartJava() {
+        const std::string path = deps.javaAuthPath ? deps.javaAuthPath() : std::string();
+        if (path.empty()) { state.java.reset(); return; }
+        if (state.java && state.java->authPath == path) return;
+        auto java = std::make_shared<JavaWardrobe>();
+        java->authPath = path;
+        // Only a choice made in the wardrobe changes the Mojang profile.
+        {
+            std::error_code e;
+            const auto stamp = deps.options.skin.empty() ? 0 : fsys::last_write_time(deps.options.skin, e).time_since_epoch().count();
+            java->uploadedSkin = deps.options.skin + "|" + std::to_string(stamp) + "|" + std::to_string(deps.options.slimArms);
+            java->baseCape = deps.options.cape;
+        }
+        state.java = java;
+        const std::string dir = paths::DataDir() + "/java-capes";
+        std::thread([java, path, dir] {
+            services::JavaLogin login(path);
+            std::string error;
+            std::vector<perlin::java::OwnedCape> owned;
+            if (!login.SignInSaved(error) || !perlin::java::FetchCapes(login.Profile(), owned, error)) {
+                std::lock_guard lock(java->mutex);
+                java->error = error;
+                return;
+            }
+            std::error_code ec;
+            fsys::create_directories(dir, ec);
+            std::vector<JavaWardrobe::Cape> capes;
+            std::string active;
+            for (const auto& c : owned) {
+                std::string file = dir + "/" + c.id + ".png";
+                if (!fsys::exists(file, ec)) {
+                    std::vector<uint8_t> png;
+                    if (perlin::java::DownloadTexture(c.texture, png)) std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+                }
+                if (!fsys::exists(file, ec)) continue;
+                capes.push_back({file, c.id, (c.alias.empty() ? std::string("Cape") : c.alias) + " (Java)"});
+                if (c.active) active = c.id;
+            }
+            std::lock_guard lock(java->mutex);
+            java->capes = std::move(capes);
+            java->activeId = active;
+            java->ready = true;
+        }).detach();
     }
 
     void WardrobeController::RefreshListing() {
@@ -143,6 +193,51 @@ namespace perlin::screen {
             deps.live->SetSkin(std::move(loaded));
             deps.live->SendSkinUpdate();
         }
+        // A Java account's skin and cape live on its Minecraft profile: upload the chosen skin
+        // and switch or hide the Mojang cape. Custom capes stay Perlin/Bedrock only.
+        if (state.java) {
+            std::string capeId;
+            bool javaCape = false;
+            {
+                std::lock_guard lock(state.java->mutex);
+                for (const auto& c : state.java->capes) if (c.file == options.cape) { capeId = c.id; javaCape = true; }
+            }
+            const bool hideCape = options.cape.empty();
+            std::error_code stampError;
+            const auto stamp = options.skin.empty() ? 0 : fsys::last_write_time(options.skin, stampError).time_since_epoch().count();
+            const std::string skinKey = options.skin + "|" + std::to_string(stamp) + "|" + std::to_string(loaded.slimArms);
+            bool uploadSkin = false, capeChanged = false;
+            {
+                std::lock_guard lock(state.java->mutex);
+                uploadSkin = state.java->uploadedSkin != skinKey;
+                state.java->uploadedSkin = skinKey;
+                capeChanged = state.java->baseCape != options.cape;
+                state.java->baseCape = options.cape;
+            }
+            const std::string skinPath = options.skin;
+            const bool slim = loaded.slimArms;
+            const std::string authPath = state.java->authPath;
+            auto java = state.java;
+            std::thread([java, authPath, skinPath, slim, capeId, javaCape, hideCape, uploadSkin, capeChanged] {
+                services::JavaLogin login(authPath);
+                std::string error;
+                if (!login.SignInSaved(error)) { Log("wardrobe", "Java profile: {}", error); return; }
+                const auto profile = login.Profile();
+                if (!uploadSkin) {
+                } else if (skinPath.empty()) {
+                    if (!perlin::java::ResetSkin(profile, error)) Log("wardrobe", "{}", error);
+                } else {
+                    std::ifstream file(skinPath, std::ios::binary);
+                    std::vector<uint8_t> png((std::istreambuf_iterator<char>(file)), {});
+                    if (png.empty() || !perlin::java::UploadSkin(profile, png, slim, error)) Log("wardrobe", "{}", error);
+                    else Log("wardrobe", "Java skin uploaded; servers show it from your next join");
+                }
+                if (capeChanged && (javaCape || hideCape)) {
+                    if (!perlin::java::SetActiveCape(profile, capeId, error)) Log("wardrobe", "{}", error);
+                    else { std::lock_guard lock(java->mutex); java->activeId = capeId; }
+                }
+            }).detach();
+        }
     }
 
     WardrobeController::Cards WardrobeController::BuildCards(const std::string& defaultName) {
@@ -156,6 +251,14 @@ namespace perlin::screen {
         }
         cards.capes.push_back({TrOr("perlin.wardrobe.noCape", "No Cape"), "mchead:cape:none", state.cape.empty()});
         cards.capePaths.push_back("");
+        if (state.java) {
+            std::lock_guard lock(state.java->mutex);
+            for (const auto& c : state.java->capes) {
+                EnsureCape(c.file);
+                cards.capes.push_back({c.name, "mchead:cape:" + c.file, state.cape == c.file});
+                cards.capePaths.push_back(c.file);
+            }
+        }
         for (const std::string& path : state.capes) {
             EnsureCape(path);
             cards.capes.push_back({Stem(path), "mchead:cape:" + path, state.cape == path});
@@ -258,6 +361,8 @@ namespace perlin::screen {
         wt.title = TrOr("perlin.wardrobe", "Wardrobe");
         wt.skins = TrOr("perlin.wardrobe.skins", "Skins");
         wt.capes = TrOr("perlin.wardrobe.capes", "Capes");
+        if (state.java)
+            wt.capes += " - custom capes only show for others on Bedrock";
         wt.addSkin = "    " + TrOr("perlin.wardrobe.addSkin", "Add Skin");
         wt.addCape = "    " + TrOr("perlin.wardrobe.addCape", "Add Cape");
         wt.slim = TrOr("perlin.wardrobe.slim", "Slim Arms");
