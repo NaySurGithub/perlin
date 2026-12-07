@@ -1,7 +1,19 @@
 #pragma once
 #include "network/JavaProtocol.hpp"
 #include <array>
+#include <algorithm>
 namespace perlin::java {
+    inline double WireVelocity(uint16_t value) {
+        return (value>=32768?int(value)-65536:int(value))/8000.0;
+    }
+    // S20 replaces the attribute's modifier set. The entity's sprint metadata
+    // and the attribute instance are independent, just as in the 1.8.9 client.
+    struct MovementAttribute {
+        double withoutSprint=double(.1f);
+        double sprintMultiplier=1.0;
+        float Speed() const {return static_cast<float>(std::clamp(withoutSprint*sprintMultiplier,0.0,1024.0));}
+        void SetSprinting(bool sprinting){sprintMultiplier=sprinting?1.300000011920929:1.0;}
+    };
     struct PositionLook {
         std::array<double,3> position{};
         float yaw=0,pitch=0;

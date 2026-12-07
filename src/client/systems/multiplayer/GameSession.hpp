@@ -169,8 +169,10 @@ namespace perlin {
         java::Slot JavaInventoryStack(int playerSlot) const;
         bool JavaInvulnerable() const { return javaInvulnerable; }
         void JavaAdjustFlySpeed(float delta) { flySpeed = std::clamp(flySpeed + delta, 0.0f, 0.2f); ++abilitiesSeq; }
-        // The server's entity flags for the local player cleared the sprint bit (S1C index 0).
-        bool TakeJavaSprintReset() { return javaSprintReset.exchange(false); }
+        // The local entity data watcher can independently change its sprint bit.
+        int TakeJavaSprintState() { return javaSprintState.exchange(-1); }
+        float JavaMovementSpeed() const {std::lock_guard lock(attrMutex);return javaMovementAttribute.Speed();}
+        void SetJavaSprintingAttribute(bool sprint) {std::lock_guard lock(attrMutex);javaMovementAttribute.SetSprinting(sprint);}
         bool JavaRidingHorse() const;
         void SetJavaLookBlock(std::optional<std::array<int,3>> block){std::lock_guard lock(worldExtraMutex);javaLookBlock=block;}
         // Last C03 rotation sent, unwrapped as EntityPlayerSP.rotationYaw.
@@ -338,6 +340,7 @@ namespace perlin {
             bool stampedVelocity = false;
             uint8_t javaRelativeAxes = 0;
             bool javaAddVelocity = false;
+            std::array<double,3> javaVelocity{};
             uint64_t tick = 0;
             bool onGround = false;
             double pos[3] = {0, 0, 0};
@@ -1491,7 +1494,8 @@ namespace perlin {
         int javaSentHeldSlot = 0;
         int javaSentViewDistance = -1;
         bool javaInvulnerable = false;
-        std::atomic<bool> javaSprintReset{false};
+        std::atomic<int> javaSprintState{-1};
+        java::MovementAttribute javaMovementAttribute;
         std::optional<std::array<int,3>> javaLookBlock;
         void JavaSendClientSettings();
         void JavaApplyGameType(int type);

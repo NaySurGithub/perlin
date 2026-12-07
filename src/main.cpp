@@ -15,7 +15,6 @@
 #include "util/GamePerformance.hpp"
 #include "util/Paths.hpp"
 #include "util/Platform.hpp"
-#include "network/JavaAppId.hpp"
 #include "network/JavaExperiment.hpp"
 #include "network/JavaTarget.hpp"
 
@@ -366,13 +365,7 @@ namespace {
                 continue;
             if (perlin::java::EnableExperiment(arg))
                 continue;
-            if (arg == "--app-id" || arg.starts_with("--app-id=")) {
-                const std::string id = arg == "--app-id" ? (i + 1 < argc ? argv[++i] : "") : arg.substr(9);
-                if (!perlin::java::SetAppIdOverride(id)) {
-                    std::fprintf(stderr, "Invalid --app-id: expected a Microsoft Application (client) ID GUID\n");
-                    std::exit(2);
-                }
-            } else if (arg == "--join" && i + 1 < argc)
+            if (arg == "--join" && i + 1 < argc)
                 args.server = argv[++i];
             else if (arg == "--name" && i + 1 < argc)
                 args.playerName = argv[++i];
@@ -458,7 +451,6 @@ namespace {
                     "  --cape <png>         cape image (64x32)\n"
                     "  --slim               slim (Alex) arms for the skin\n"
                     "  --java-experiment   enable experimental Java Edition client features\n"
-                    "  --app-id=<GUID>      Java experiment: override Microsoft application ID\n"
                     "  --login              sign in with a Microsoft/Xbox account (remembered afterwards)\n"
                     "  --offline            skip the saved Microsoft login for this run\n"
                     "  --hidden             run without showing or focusing the game window\n"

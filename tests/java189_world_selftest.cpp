@@ -1,4 +1,3 @@
-#include "network/JavaAppId.hpp"
 #include "network/JavaLegacyText.hpp"
 #include "world/movement/Java189Collision.hpp"
 #include "network/JavaMovement.hpp"
@@ -36,10 +35,6 @@ struct FixtureWorld:physics::World {
 };
 int main(){
     using namespace java;
-    Check(ResolveAppId("","","")==kDefaultAppId,"default app id");
-    const std::string other="12345678-ABCD-1234-1234-0123456789AB";
-    Check(ResolveAppId(other,kDefaultAppId,kDefaultAppId)=="12345678-abcd-1234-1234-0123456789ab","cli priority");
-    Check(!ValidAppId("not-a-guid")&&!ValidAppId("00000000-0000-0000-0000-000000000000"),"invalid app id");
     PositionLook old{{20000000.125,64,4.5},170,15,0},next;
     Writer tele;tele.F64(.03125);tele.F64(80);tele.F64(-1.25);tele.F32(30);tele.F32(-20);tele.U8(1|4|8|16);
     Reader r{tele.bytes};Check(ReadPositionLook(r,old,next)&&next.position[0]==20000000.15625&&next.position[1]==80&&next.position[2]==3.25&&next.yaw==200&&next.pitch==-5,"relative teleport precision");
@@ -106,5 +101,5 @@ int main(){
     Check(s.onGround&&std::abs(s.y-(1.125+double(.6f)))<1e-9,"land on boat");
     s={};s.x=s.z=.5;s.y=1;s.vx=1;
     Move(s,occupied,1,0,0,false,true);Check(std::abs(s.x-1.5)<1e-9&&!s.horizontalCollision,"spectator ignores boats");
-    std::cout<<"Java 1.8.9 app ID, teleport, movement packets, chunk coordinates and light, metadata, attributes, legacy states and physics fixtures passed\n";
+    std::cout<<"Java 1.8.9 teleport, movement packets, chunk coordinates and light, metadata, attributes, legacy states and physics fixtures passed\n";
 }

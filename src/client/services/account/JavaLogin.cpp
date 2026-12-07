@@ -1,10 +1,9 @@
 #include "client/services/account/JavaLogin.hpp"
 #include "network/JavaProtocol.hpp"
-#include "network/JavaAppId.hpp"
+#include "network/JavaOAuth.hpp"
 #include "network/JavaExperiment.hpp"
 #include "network/Http.hpp"
 #include "network/TokenStore.hpp"
-#include "util/Env.hpp"
 #include "util/JsonValue.hpp"
 #include <chrono>
 #include <thread>
@@ -16,23 +15,15 @@ namespace {
     using perlin::http::Response;
     std::string Get(const Value& v, std::string_view k) { auto* p=v.Find(k); return p?p->StringOr(""):""; }
     int Number(const Value& v,std::string_view k,int d) { auto* p=v.Find(k); if(!p || !p->IsNumber() || p->number<0 || p->number>86400) return d; return static_cast<int>(p->number); }
-    std::string Form(std::string_view s) { static const char h[]="0123456789ABCDEF"; std::string out; for(unsigned char c:s) { if((c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='-'||c=='_'||c=='.'||c=='~') out+=char(c); else {out+='%';out+=h[c>>4];out+=h[c&15];} } return out; }
     bool Parse(const Response& r,Value& out) { std::string why; return Value::Parse(r.body,out,why); }
     Value Obj(std::initializer_list<std::pair<const char*,Value>> fields) { Value v=Value::MakeObject(); for(auto& [k,x]:fields)v.Set(k,x); return v; }
     Response Post(const char* host,const char* path,const Value& v) { return perlin::http::Request(host,443,true,"POST",path,v.Dump(),"application/json",{{"Accept","application/json"}},15); }
-    Response OAuth(const char* route,const std::string& body) { return perlin::http::Request("login.microsoftonline.com",443,true,"POST",std::string("/consumers/oauth2/v2.0/")+route,body,"application/x-www-form-urlencoded",{},15); }
-    bool Status(const Response& r,const char* stage,std::string& e) { if(r.status>=200&&r.status<300) return true; e=std::string(stage)+" failed (HTTP "+std::to_string(r.status)+")"; if(r.status==403 && std::string_view(stage)=="Minecraft login") e+=". Your application ID may still need Microsoft Minecraft API approval."; return false; }
-    constexpr const char* scope="XboxLive.signin offline_access";
+    Response OAuth(const perlin::java::OAuthRequest& r) {
+        return perlin::http::Request(r.host,443,true,"POST",r.path,r.body,"application/x-www-form-urlencoded",{{"Accept","application/json"}},15);
+    }
+    bool Status(const Response& r,const char* stage,std::string& e) { if(r.status>=200&&r.status<300) return true; e=std::string(stage)+" failed (HTTP "+std::to_string(r.status)+")"; if(r.status==403 && std::string_view(stage)=="Minecraft login") e+=". Microsoft rejected this application for Minecraft services. Microsoft must authorize the Java sign-in application before login can succeed."; return false; }
 }
 namespace perlin::java {
-    std::string ClientId() {
-        std::string_view build;
-#ifdef PERLIN_JAVA_CLIENT_ID
-        build=PERLIN_JAVA_CLIENT_ID;
-#endif
-        const char* env=PERLIN_ENV("PERLIN_JAVA_CLIENT_ID");
-        return ResolveAppId(appIdOverride,env?env:"",build);
-    }
     bool JoinServer(const Profile& p,const std::string& hash,std::string& error) {
         if(!ExperimentEnabled()) {error="Java Edition experiment is disabled";return false;}
         if(!p.Valid() || hash.empty()) {error="A verified Java account is required for online-mode servers.";return false;}
@@ -45,42 +36,60 @@ namespace perlin::services {
     bool JavaLogin::HasSavedLogin() const {
         if (!java::ExperimentEnabled()) return false;
         const auto saved=auth::TokenStore::Open(path)->Refresh();
-        return !saved->data.refreshToken.empty() && !java::ClientId().empty() &&
-            saved->data.oauthClientId==java::ClientId();
+        return !saved->data.refreshToken.empty() && saved->data.oauthClientId==java::kJavaAppId;
     }
     bool JavaLogin::FetchGamertag(std::string& name,std::string& error) { std::lock_guard lock(mutex); if(!profile.Valid()) {error="No verified Java profile";return false;} name=profile.name;return true; }
     bool JavaLogin::SignIn(const AccountService::Prompt& prompt,std::string& error) {
         if (!java::ExperimentEnabled()) {error="Java Edition experiment is disabled";return false;}
-        if(java::ClientId().empty()){error="Invalid Java application ID. Use --app-id=<GUID> with your Microsoft Entra application (client) ID.";return false;}
-        if(HasSavedLogin()) return SignInSaved(error);
+        if(HasSavedLogin()) {
+            if(SignInSaved(error)) return true;
+            // Re-prompt only when the saved refresh token was invalidated.
+            if(cancelled || HasSavedLogin()) return false;
+            error.clear();
+        }
         return DeviceLogin(prompt,error);
     }
     bool JavaLogin::SignInSaved(std::string& error) {
         if (!java::ExperimentEnabled()) {error="Java Edition experiment is disabled";return false;}
-        auto id=java::ClientId(); if(id.empty()){error="Java application ID is not configured";return false;}
         const auto saved=auth::TokenStore::Open(path)->Refresh();
-        if(saved->data.refreshToken.empty() || saved->data.oauthClientId!=id){error="Sign in again with the selected Java application ID.";return false;}
+        if(saved->data.refreshToken.empty() || saved->data.oauthClientId!=java::kJavaAppId){error="Sign in again to update your saved Java login.";return false;}
         const auto& refresh=saved->data.refreshToken;
-        auto r=OAuth("token","grant_type=refresh_token&client_id="+Form(id)+"&refresh_token="+Form(refresh)+"&scope="+Form(scope));
+        auto r=OAuth(java::OAuthClient::Refresh(refresh));
+        if (r.status == 400 || r.status == 401) {
+            Value v;
+            if (Parse(r,v) && Get(v,"error")=="invalid_grant") {
+                auth::TokenStore::Open(path)->Publish([&](auth::State& state){
+                    if (state.data.oauthClientId==java::kJavaAppId && state.data.refreshToken==refresh) state.data.refreshToken.clear();
+                });
+                error="The saved Java login has expired. Sign in again.";return false;
+            }
+        }
         return Status(r,"Microsoft token refresh",error)&&UseTokenResponse(r.body,error);
     }
     bool JavaLogin::DeviceLogin(const AccountService::Prompt& prompt,std::string& error) {
-        auto id=java::ClientId(); auto r=OAuth("devicecode","client_id="+Form(id)+"&scope="+Form(scope)); Value v;
+        auto r=OAuth(java::OAuthClient::DeviceCode()); Value v;
         if(!Status(r,"Microsoft device authorization",error)||!Parse(r,v)){if(error.empty())error="Invalid device authorization response";return false;}
-        auto code=Get(v,"device_code"), user=Get(v,"user_code"), url=Get(v,"verification_uri");
-        if(code.empty()||user.empty()||!url.starts_with("https://")){error="Incomplete device authorization response";return false;}
+        auto code=Get(v,"device_code"), user=Get(v,"user_code"), rawUrl=Get(v,"verification_uri");
+        if(rawUrl.empty()) rawUrl=Get(v,"verification_url");
+        if(rawUrl.empty()) rawUrl="https://www.microsoft.com/link";
+        auto url=java::DeviceVerificationUrl(std::move(rawUrl));
+        if(code.empty()||user.empty()||url.empty()){error="Incomplete device authorization response";return false;}
         if(cancelled){error="Cancelled";return false;} if(prompt)prompt(url,user);
         auto deadline=std::chrono::steady_clock::now()+std::chrono::seconds(Number(v,"expires_in",900));
         int interval=std::clamp(Number(v,"interval",5),1,60);
         while(!cancelled && std::chrono::steady_clock::now()<deadline){
             for(int i=0;i<interval*10&&!cancelled;i++)std::this_thread::sleep_for(std::chrono::milliseconds(100));
             if(cancelled)break;
-            auto t=OAuth("token","grant_type=urn%3Aietf%3Aparams%3Aoauth%3Agrant-type%3Adevice_code&client_id="+Form(id)+"&device_code="+Form(code));
+            if (std::chrono::steady_clock::now()>=deadline) break;
+            auto t=OAuth(java::OAuthClient::Poll(code));
             if(t.status==200)return UseTokenResponse(t.body,error);
             Value result; Parse(t,result); auto why=Get(result,"error");
             if(why=="authorization_pending"||t.status==0)continue;
             if(why=="slow_down"){interval=std::min(interval+5,60);continue;}
-            error="Microsoft device authorization failed ("+std::to_string(t.status)+")";return false;
+            if(why=="expired_token") error="Device code expired";
+            else if(why=="authorization_declined"||why=="access_denied"||why=="bad_verification_code") error="Microsoft sign-in declined";
+            else error="Microsoft device authorization failed ("+std::to_string(t.status)+")";
+            return false;
         }
         error=cancelled?"Cancelled":"Device code expired";return false;
     }
@@ -91,12 +100,12 @@ namespace perlin::services {
         if(!Exchange(Get(v,"access_token"),error))return false;
         if(cancelled){error="Cancelled";return false;}
         auto refresh=Get(v,"refresh_token");
-        if(!refresh.empty())auth::TokenStore::Open(path)->Publish([&](auth::State& state){state.data.refreshToken=refresh;state.data.oauthClientId=java::ClientId();});
+        if(!refresh.empty())auth::TokenStore::Open(path)->Publish([&](auth::State& state){state.data.refreshToken=refresh;state.data.oauthClientId=java::kJavaAppId;});
         return true;
     }
     bool JavaLogin::Exchange(const std::string& msa,std::string& error) {
         auto fail=[&](const char* stage){error=std::string(stage)+": invalid or incomplete response";return false;};
-        auto xbl=Post("user.auth.xboxlive.com","/user/authenticate",Obj({{"Properties",Obj({{"AuthMethod",Value("RPS")},{"SiteName",Value("user.auth.xboxlive.com")},{"RpsTicket",Value("d="+msa)}})},{"RelyingParty",Value("http://auth.xboxlive.com")},{"TokenType",Value("JWT")}}));
+        auto xbl=Post("user.auth.xboxlive.com","/user/authenticate",Obj({{"Properties",Obj({{"AuthMethod",Value("RPS")},{"SiteName",Value("user.auth.xboxlive.com")},{"RpsTicket",Value(java::OAuthClient::RpsTicket(msa))}})},{"RelyingParty",Value("http://auth.xboxlive.com")},{"TokenType",Value("JWT")}}));
         Value x; if(!Status(xbl,"Xbox Live authentication",error))return false; if(!Parse(xbl,x)||Get(x,"Token").empty())return fail("Xbox Live authentication");
         if(cancelled){error="Cancelled";return false;}
         Value tokens=Value::MakeArray();tokens.Push(Value(Get(x,"Token")));

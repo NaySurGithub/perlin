@@ -941,6 +941,7 @@ namespace perlin {
     }
 
     bool LevelCollision::CollisionChunkReady(int x, int z) const {
+        if(level.HasJavaStates())return bool(level.JavaStatesSnapshot(x,z));
         return level.HasChunk(x, z);
     }
 

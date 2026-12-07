@@ -28,6 +28,7 @@ namespace perlin {
     struct FrameContext {
         std::chrono::steady_clock::time_point frameStart;
         float dt = frame::kDefaultFrameDelta;
+        float javaSimulationDt = frame::kDefaultFrameDelta;
         int width = 0, height = 0;
         GameSession* live = nullptr;
         bool earlyItemUse = false, blockedFoodUse = false;

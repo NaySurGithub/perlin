@@ -11,7 +11,6 @@ namespace perlin::java {
         Textures textures;
         bool Valid() const { return !name.empty() && uuid.size()==32 && !accessToken.empty(); }
     };
-    std::string ClientId();
     bool JoinServer(const Profile& profile, const std::string& hash, std::string& error);
     // Minecraft services profile API: the account's real skin and cape, as every Java client
     // and server sees them.

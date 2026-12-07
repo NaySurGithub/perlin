@@ -477,25 +477,21 @@ namespace perlin {
     void LocalPlayer::ApplyServerMotion(GameSession& session, Camera& camera,
                                         GameSession::ServerMotion motion) {
         if (session.IsJava() && motion.hasVelocity && !motion.teleport) {
-            state.vx=(motion.javaAddVelocity?state.vx:0)+motion.velocity[0];
-            state.vy=(motion.javaAddVelocity?state.vy:0)+motion.velocity[1];
-            state.vz=(motion.javaAddVelocity?state.vz:0)+motion.velocity[2];
+            state.vx=(motion.javaAddVelocity?state.vx:0)+motion.javaVelocity[0];
+            state.vy=(motion.javaAddVelocity?state.vy:0)+motion.javaVelocity[1];
+            state.vz=(motion.javaAddVelocity?state.vz:0)+motion.javaVelocity[2];
             return;
         }
         if (session.IsJava() && motion.teleport) {
-            state.x = motion.pos[0]; state.y = motion.pos[1]; state.z = motion.pos[2];
-            if (!(motion.javaRelativeAxes & 1)) state.vx = 0;
-            if (!(motion.javaRelativeAxes & 2)) state.vy = 0;
-            if (!(motion.javaRelativeAxes & 4)) state.vz = 0;
-            state.onGround = false; state.hasBox = false;
-            state.horizontalCollision = state.horizontalCollisionX = state.horizontalCollisionZ = false;
-            state.verticalCollision = state.collision = false;
-            state.fallDistance = 0; state.javaWebPending=false; state.yaw = motion.yaw;
-            previous = state; accumulator = 0; history.clear(); correctionOffset = {};
+            physics::java189::ApplyPositionCorrection(state,motion.pos[0],motion.pos[1],motion.pos[2],motion.javaRelativeAxes);
+            previous = state; history.clear(); correctionOffset = {};
             ++teleportSerial; tickTravelDistance = 0;
-            camera.yaw = CameraYaw(motion.yaw);
-            camera.pitch = -std::clamp(motion.pitch,-90.0f,90.0f);
-            javaYaw = motion.yaw; javaPitch = motion.pitch; javaCameraYaw = camera.yaw; javaCameraPitch = camera.pitch;
+            if(motion.hasRotation){
+                state.yaw = motion.yaw;
+                camera.yaw = CameraYaw(motion.yaw);
+                camera.pitch = -std::clamp(motion.pitch,-90.0f,90.0f);
+                javaYaw = motion.yaw; javaPitch = motion.pitch; javaCameraYaw = camera.yaw; javaCameraPitch = camera.pitch;
+            }
             return;
         }
         if (motion.stampedVelocity) {
@@ -744,10 +740,13 @@ namespace perlin {
         // (the server's sprint flag), then key bindings, clicks and the held-block controller
         // run before the player entity's update sends its movement packets.
         session.JavaTickStart();
-        if (session.TakeJavaSprintReset()) sprinting = false;
+        if (const int sprintState=session.TakeJavaSprintState();sprintState>=0) sprinting=sprintState!=0;
         if (beforeTick) beforeTick();
         previous=state; history.clear(); forcedYaw.reset(); forcedPitch.reset();
         SyncJavaRotation(camera);
+        // EntityPlayerSP.onUpdate is gated by World.isBlockLoaded at the current position.
+        // A pending mesh rebuild is not an unloaded chunk; preserve motion and packet cadence.
+        if (!world.CollisionColumnPresent(static_cast<int>(std::floor(state.x)),static_cast<int>(std::floor(state.z)))) return;
         const bool oldSprint=sprinting, oldSneak=sneaking;
         const bool jump=input.IsDown(Action::Jump);
         const bool sneak=sneakToggle?sneakLatch:input.IsDown(Action::Sneak);
@@ -771,8 +770,9 @@ namespace perlin {
         } else horseJumpPower=0.0f;
         javaJumpInput=jump;
         const float sprintForward=physics::java189::InputForward(forward,sneak,usingItem);
-        physics::java189::UpdateSprint(sprinting,javaSprintTicks,sprintTapTicks,prevSneakInput,prevForwardHigh,
-            sprintForward,state.onGround,state.horizontalCollision,sprint,!tooHungryToSprint,usingItem,blind);
+        if(physics::java189::UpdateSprint(sprinting,javaSprintTicks,sprintTapTicks,prevSneakInput,prevForwardHigh,
+            sprintForward,state.onGround,state.horizontalCollision,sprint,!tooHungryToSprint,usingItem,blind))
+            session.SetJavaSprintingAttribute(sprinting);
         if(flyTapTicks>0)--flyTapTicks;
         bool flyChanged=sendStartFlying||sendStopFlying;
         if(session.MayFly()&&!session.Spectator()&&jump&&!jumpHeld) {
@@ -787,21 +787,20 @@ namespace perlin {
         controls.sprint=sprinting;controls.flying=flying;controls.noClip=session.Spectator();controls.usingItem=usingItem;
         // IAttributeInstance: the sprint modifier (0.30000001192092896, operation 2) is applied in
         // double precision and read back as a float by getAIMoveSpeed.
-        controls.speed=static_cast<float>(static_cast<double>(session.MovementSpeedAttribute())*(sprinting?1.3000000119209290:1.0));
+        controls.speed=session.JavaMovementSpeed();
         controls.flySpeed=session.FlySpeed();controls.jumpBoost=jumpBoost;controls.depthStrider=session.WaterWalkSpeedEnchant();
         state.yaw=javaYaw;
 
         if (asleep||session.JavaCameraEntity()) { state.vx=state.vy=state.vz=0; sprinting=false; }
         else if (rideLock) { state.x=rideX;state.y=rideY;state.z=rideZ;state.vx=state.vy=state.vz=0;state.hasBox=false; }
-        else if (session.ColumnSettled(static_cast<int>(std::floor(state.x))>>4,static_cast<int>(std::floor(state.z))>>4)){
+        else {
             // Interpolation has just advanced for this tick. Use current Java
             // vehicle boxes, not the previous render-frame's Bedrock snapshot.
             std::vector<physics::Box> entityBoxes;
             if (!controls.noClip) session.Entities().SnapshotJavaCollisionBoxes(session.RidingUid(), entityBoxes);
-            physics::java189::BorderedWorld bounded(world,session.JavaBorder(),state.x,state.z,entityBoxes);
+            physics::java189::BorderedWorld bounded(world,session.JavaBorder(),state,entityBoxes);
             physics::java189::Tick(state,controls,bounded);
         }
-        else state.vx=state.vy=state.vz=0;
         if(flying&&state.onGround&&!session.Spectator()){flying=false;flyChanged=true;}
         jumpHeld=jump;prevForwardHigh=sprintForward>=0.8f;prevSneakInput=sneak;sneakHeld=sneak;sprintHeld=sprint;
         const double horizontal=std::hypot(state.x-previous.x,state.z-previous.z), vertical=state.y-previous.y;
@@ -821,7 +820,7 @@ namespace perlin {
             float moveStrafe=-strafe,moveForward=forward;
             if(sneak){moveStrafe=static_cast<float>(static_cast<double>(moveStrafe)*0.3);moveForward=static_cast<float>(static_cast<double>(moveForward)*0.3);}
             packet.javaRiding=true;packet.javaStrafe=moveStrafe*0.98f;packet.javaForward=moveForward*0.98f;
-            packet.javaJump=jump;packet.javaSneak=sneak;packet.onGround=false;
+            packet.javaJump=jump;packet.javaSneak=sneak;
         }
         if(sprinting)packet.flags.push_back(Flag::Sprinting);
         if(sneaking)packet.flags.push_back(Flag::Sneaking);
@@ -1807,7 +1806,7 @@ namespace perlin {
             futureMotion.clear();
             futureTeleports.clear();
             GameSession::ServerMotion ignored;
-            while (session.TakeServerMotion(ignored)) {}
+            while (session.TakeServerMotion(ignored)) {if(session.IsJava())ApplyServerMotion(session,camera,ignored);}
             history.clear();
             ApplyVehicleCorrections(session);
         } else {
@@ -1850,19 +1849,24 @@ namespace perlin {
             }
         }
         LevelCollision world(session.NetLevel(), &blocks);
+        int javaTicks = 0;
+        const bool javaMode = session.IsJava();
         if (!session.Initialized()) {
             accumulator = 0.0;
             previous = state;
+        } else if (javaMode) {
+            javaTicks = physics::java189::AdvanceTickClock(accumulator,dt);
         } else {
-
-            accumulator += std::min(dt, session.IsJava()?0.25f:0.1f);
+            accumulator += std::min(dt, 0.1f);
         }
         int ticks = 0;
-        while (accumulator >= physics::kTickSeconds) {
-            accumulator -= physics::kTickSeconds;
-            if (++ticks > kMaxTicksPerFrame) {
-                accumulator = 0.0;
-                break;
+        while (javaMode ? javaTicks-- > 0 : accumulator >= physics::kTickSeconds) {
+            if (!javaMode) {
+                accumulator -= physics::kTickSeconds;
+                if (++ticks > kMaxTicksPerFrame) {
+                    accumulator = 0.0;
+                    break;
+                }
             }
             input.SetControlTick(tickCounter);
             session.Entities().TickInterpolation();

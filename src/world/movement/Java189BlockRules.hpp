@@ -19,6 +19,24 @@ namespace perlin::physics::java189 {
         if(id<=0||id>197||NonSolid(id)||Stair(id)||Fence(id)||Gate(id)||Door(id)||Pane(id))return false;
         switch(id){case 18:case 20:case 26:case 29:case 33:case 34:case 36:case 44:case 52:case 54:case 60:case 78:case 79:case 81:case 88:case 92:case 93:case 94:case 95:case 96:case 111:case 116:case 117:case 118:case 120:case 122:case 126:case 127:case 130:case 139:case 140:case 144:case 145:case 146:case 149:case 150:case 151:case 154:case 161:case 165:case 166:case 167:case 171:case 174:case 178:case 182:return false;default:return true;}
     }
+    // Block.isNormalCube: opaque material, full cube, and no redstone power.
+    // In particular a full collision AABB (glass, barrier, farmland) is not sufficient.
+    constexpr bool NormalCube(int id) {
+        // These blocks have full-cube semantics even though their render or
+        // collision geometry is not an opaque cube (afh.d and arm.k).
+        switch(id){case 52:case 88:case 165:case 166:case 174:return true;
+        case 46:case 89:case 138:case 152:case 169:return false;default:return OpaqueCube(id);}
+    }
+    // Material.isSolid (used by the legacy liquid-flow algorithm), not whether
+    // the block happens to have a nonempty collision box.
+    constexpr bool SolidMaterial(int id) {
+        if(id==0||(id>=8&&id<=11))return false;
+        switch(id){case 6:case 27:case 28:case 31:case 32:case 37:case 38:case 39:case 40:
+        case 50:case 51:case 55:case 59:case 65:case 66:case 69:case 75:case 76:case 77:
+        case 78:case 83:case 90:case 93:case 94:case 104:case 105:case 106:case 111:
+        case 115:case 119:case 127:case 131:case 132:case 140:case 141:case 142:case 143:
+        case 144:case 149:case 150:case 157:case 171:case 175:return false;default:return true;}
+    }
     constexpr bool Connects(int id,int other) {
         if(Pane(id))return Pane(other)||other==20||other==95||OpaqueCube(other);
         if(other==86||other==91||other==166)return false;

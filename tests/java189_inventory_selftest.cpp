@@ -3,7 +3,6 @@
 #include "network/JavaChat.hpp"
 #include "network/JavaEnchants.hpp"
 #include "network/JavaTarget.hpp"
-#include "network/JavaAppId.hpp"
 #include <iostream>
 using namespace perlin::java;
 static int checks=0;
@@ -12,7 +11,7 @@ static Slot Item(int id,int count,int damage=0){Slot s;s.id=id;s.count=count;s.d
 static void NString(Writer& w,std::string_view s){w.U16(s.size());for(char c:s)w.U8(c);}
 int main(){
     Check(!ExperimentEnabled()&&TargetVisible("localhost")&&!TargetVisible(" java://localhost"));
-    Check(!EnableExperiment("--java-experiment=false"));Check(SetAppIdOverride(kDefaultAppId)&&!ExperimentEnabled());
+    Check(!EnableExperiment("--java-experiment=false"));Check(!ExperimentEnabled());
     Check(EnableExperiment("--java-experiment")&&TargetVisible("java://localhost"));
     Check(StackLimit(387)==16&&StackLimit(386)==1);
     Inventory books;books.Set(0,9,Item(387,12));books.Set(0,10,Item(387,10));books.Click(9,0,0);books.Click(10,0,0);Check(books.player[10].count==16&&books.cursor.count==6);

@@ -62,6 +62,11 @@ namespace perlin::physics {
         int8_t scaffoldingStability = -1;
 
         bool portal = false;
+        // Java 1.8.9 normal-cube and material predicates are not collision-box tests.
+        bool javaNormalCube = false;
+        bool javaMaterialSolid = false;
+        bool javaFenceSupport = false;
+        bool javaIceMaterial = false;
         bool Empty() const { return boxes.empty(); }
         bds::Float3 OffsetAt(int x, int y, int z) const {
             return randomOffset ? bds::GenerateBlockOffset(*randomOffset, {x, y, z}) : bds::Float3{};
@@ -174,6 +179,8 @@ namespace perlin::physics {
         float swimAmount = 0;
         int jumpDelay = 0;
         bool javaWebPending = false;
+        bool javaOutsideBorder = false;
+        float javaAirSpeed = 0.02f;
         float stuckX = 0, stuckY = 0, stuckZ = 0;
 
         float requestX = 0, requestZ = 0, requestFromX = 0, requestFromZ = 0;

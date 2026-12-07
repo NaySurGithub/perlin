@@ -23,8 +23,14 @@ int main(){
     for(size_t size=0;size<mp.bytes.size();size++){Reader cut{std::span<const uint8_t>(mp.bytes).first(size)};Check(!ReadMapPatch(cut,patch),"reject truncated map");}
     auto badMap=mp;badMap.bytes[9]=127;Reader badBounds{badMap.bytes};Check(!ReadMapPatch(badBounds,patch),"reject rectangle outside map");
     const auto now=WorldBorder::Clock::time_point{};WorldBorder border;Writer init;init.Var(3);init.F64(10);init.F64(-10);init.F64(20);init.F64(10);VLong(init,2000);init.Var(29999984);init.Var(15);init.Var(5);Reader bi{init.bytes};Check(border.Read(bi,now)&&border.active&&border.Diameter(now)==20&&border.warningTime==15,"border init");Check(border.Diameter(now+std::chrono::milliseconds(1000))==15&&border.Diameter(now+std::chrono::seconds(3))==10,"border interpolation");auto bounds=border.Bounds(now);Check(bounds.minX==0&&bounds.maxX==20&&bounds.minZ==-20&&bounds.maxZ==0,"border bounds");
-    Air air;physics::java189::BorderedWorld inside(air,bounds,19.5,-5);Check(!inside.CollisionQuery(20,64,-5).Empty()&&inside.CollisionQuery(19,64,-5).Empty(),"border collision only outside cells");physics::java189::BorderedWorld outside(air,bounds,20.5,-5);Check(outside.CollisionQuery(20,64,-5).Empty(),"outside player may reenter");
-    physics::State player;player.x=19.5;player.y=64;player.z=-5;physics::java189::Move(player,inside,1,0,0,false,false);Check(player.x<20&&player.horizontalCollision,"movement stops at border");
+    Air air;physics::State player;player.x=19.5;player.y=64;player.z=-5;
+    physics::java189::BorderedWorld inside(air,bounds,player);Check(!inside.CollisionQuery(20,64,-5).Empty()&&inside.CollisionQuery(19,64,-5).Empty(),"border collision only outside cells");
+    physics::java189::Move(player,inside,1,0,0,false,false);Check(player.x<20&&player.horizontalCollision,"movement stops at border");
+    physics::State remote;remote.x=21.5;remote.y=64;remote.z=-5;
+    physics::java189::BorderedWorld outside(air,bounds,remote);Check(outside.CollisionQuery(20,64,-5).Empty()&&remote.javaOutsideBorder,"outside player may reenter");
+    remote.x=19.5;Check(outside.CollisionQuery(20,64,-5).Empty()&&remote.javaOutsideBorder,"outside player stays outside within one block of border");
+    remote.x=18.5;Check(!outside.CollisionQuery(20,64,-5).Empty()&&!remote.javaOutsideBorder,"solid border resumes after reentry margin");
+    remote.x=20.5;Check(!outside.CollisionQuery(20,64,-5).Empty()&&!remote.javaOutsideBorder,"inside player keeps border within one block outside");
     Writer center;center.Var(2);center.F64(-20);center.F64(15);Reader cr{center.bytes};Check(border.Read(cr,now)&&border.x==-20&&border.z==15,"border centre");
     Writer size;size.Var(0);size.F64(8);Reader sz{size.bytes};Check(border.Read(sz,now)&&border.Diameter(now)==8&&border.duration==0,"border instant resize");
     Writer bad;bad.Var(1);bad.F64(8);bad.F64(16);for(int i=0;i<11;i++)bad.U8(255);Reader br{bad.bytes};Check(!border.Read(br,now)&&border.Diameter(now)==8,"invalid duration leaves border intact");

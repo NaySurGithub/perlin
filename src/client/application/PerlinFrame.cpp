@@ -441,6 +441,8 @@ namespace perlin {
             }
         }
         dt = std::chrono::duration<float>(frameStart - previous).count();
+        // Rendering may clamp a long frame; the Java 20 Hz timer must see elapsed time.
+        f.javaSimulationDt = dt;
         previous = frameStart;
         fgActive = FrameGenMultiplier();
         if (dt <= 0.0f || dt > frame::kMaxFrameDelta)
@@ -830,7 +832,7 @@ namespace perlin {
         }
         if (!replayCtl.Playing()) {
             player.SetFovEffects(options.fovEffects);
-            player.Update(*live, inputManager, camera, levelRenderer->Blocks(), dt,
+            player.Update(*live, inputManager, camera, levelRenderer->Blocks(), live->IsJava() ? f.javaSimulationDt : dt,
                           [&] { interaction.TickCreativeBreaking(*live); });
         }
 

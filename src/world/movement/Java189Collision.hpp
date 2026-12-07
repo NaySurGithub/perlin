@@ -9,6 +9,8 @@ namespace perlin::physics::java189 {
     template<class Get>
     BlockShape LegacyCollision(uint16_t state, int x,int y,int z,const Get& get) {
         BlockShape s; const int id=BlockId(state),m=Meta(state);s.isAir=id==0;
+        s.javaNormalCube=NormalCube(id);s.javaMaterialSolid=SolidMaterial(id);s.javaIceMaterial=id==79;
+        s.javaFenceSupport=Fence(id)||Gate(id)||id==139;
         const auto add=[&](double x0,double y0,double z0,double x1,double y1,double z1){s.boxes.push_back({x0,y0,z0,x1,y1,z1});};
         const auto full=[&]{add(0,0,0,1,1,1);};
         const auto at=[&](int dx,int dy,int dz){return get(x+dx,y+dy,z+dz);};

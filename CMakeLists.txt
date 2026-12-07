@@ -544,13 +544,6 @@ if(NOT EMSCRIPTEN)
     target_include_directories(Perlin PRIVATE "${httplib_SOURCE_DIR}" "${libdatachannel_SOURCE_DIR}/include")
 endif()
 
-set(PERLIN_JAVA_CLIENT_ID "" CACHE STRING "Approved public Microsoft application ID for Java authentication")
-if(PERLIN_JAVA_CLIENT_ID)
-    if(NOT PERLIN_JAVA_CLIENT_ID MATCHES "^[0-9a-fA-F-]+$")
-        message(FATAL_ERROR "Invalid PERLIN_JAVA_CLIENT_ID")
-    endif()
-    target_compile_definitions(Perlin PRIVATE PERLIN_JAVA_CLIENT_ID="${PERLIN_JAVA_CLIENT_ID}")
-endif()
 target_compile_definitions(Perlin PRIVATE PERLIN_SOURCE_DIR="${CMAKE_SOURCE_DIR}" PERLIN_VERSION="${PROJECT_VERSION}"
     GLM_FORCE_DEPTH_ZERO_TO_ONE
     OPENSSL_SUPPRESS_DEPRECATED
@@ -680,6 +673,7 @@ foreach(PERLIN_PHYSICS_SOURCE IN ITEMS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/world/movement/PlayerPhysics.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/world/movement/VehiclePhysics.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/player/LocalPlayer.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/JavaSession.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/player/PlayerFov.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/camera/CameraEffects.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/resources/BlockOffsetDefinition.cpp"
@@ -958,12 +952,30 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(java189_world_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java189_world_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_world_selftest COMMAND java189_world_selftest)
+    add_executable(java189_movement_selftest tests/java189_movement_selftest.cpp src/world/movement/PlayerPhysics.cpp)
+    target_include_directories(java189_movement_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    target_compile_features(java189_movement_selftest PRIVATE cxx_std_23)
+    add_test(NAME java189_movement_selftest COMMAND java189_movement_selftest)
+
     add_executable(java189_parity_selftest tests/java189_parity_selftest.cpp
         src/world/movement/PlayerPhysics.cpp src/world/level/Level.cpp src/util/JsonValue.cpp)
     target_include_directories(java189_parity_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java189_parity_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_parity_selftest PRIVATE Threads::Threads)
     add_test(NAME java189_parity_selftest COMMAND java189_parity_selftest)
+    foreach(java_physics_test java189_world_selftest java189_movement_selftest java189_parity_selftest java189_play_selftest)
+        if(MSVC)
+            target_compile_options(${java_physics_test} PRIVATE /fp:strict)
+        else()
+            target_compile_options(${java_physics_test} PRIVATE -fno-fast-math -ffp-contract=off)
+        endif()
+    endforeach()
+    add_executable(java189_oauth_selftest tests/java189_oauth_selftest.cpp
+        src/client/services/account/JavaLogin.cpp src/util/JsonValue.cpp)
+    target_include_directories(java189_oauth_selftest PRIVATE src)
+    target_compile_features(java189_oauth_selftest PRIVATE cxx_std_23)
+    target_link_libraries(java189_oauth_selftest PRIVATE Threads::Threads)
+    add_test(NAME java189_oauth_selftest COMMAND java189_oauth_selftest)
     add_executable(java189_inventory_selftest tests/java189_inventory_selftest.cpp src/util/JsonValue.cpp)
     target_include_directories(java189_inventory_selftest PRIVATE src)
     target_compile_features(java189_inventory_selftest PRIVATE cxx_std_23)
