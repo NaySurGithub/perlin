@@ -11,6 +11,9 @@
 #include "util/Paths.hpp"
 
 #include <algorithm>
+#include <memory>
+#include <map>
+#include <cctype>
 #include <filesystem>
 #include <fstream>
 #include <thread>

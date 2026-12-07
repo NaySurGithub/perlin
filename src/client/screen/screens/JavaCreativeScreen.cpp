@@ -12,6 +12,9 @@
 #include "util/Strings.hpp"
 
 #include <algorithm>
+#include <vector>
+#include <array>
+#include <cctype>
 
 namespace perlin::screen {
     namespace {

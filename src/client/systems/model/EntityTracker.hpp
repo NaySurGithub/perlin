@@ -335,6 +335,8 @@ namespace perlin::entity {
         void SetSelf(uint64_t rid, const std::string& uuid);
 
         std::vector<Entity> Snapshot() const;
+        // Reads every entity under the lock without copying them.
+        void Visit(const std::function<void(const Entity&)>& visit) const;
         void Snapshot(std::vector<Entity>& out) const;
         void SnapshotCollision(std::vector<CollisionActor>& out) const;
         void SnapshotJavaCollisionBoxes(int64_t ridingUid, std::vector<physics::Box>& out) const;

@@ -27,15 +27,33 @@ namespace perlin::ui {
             }
             size_t fit = 0, lastSpace = std::string::npos;
             int bracket = 0;
+            // The running width of carry + rest[0, next), as McFont::Width measures it, kept
+            // incrementally instead of re-measuring every prefix.
+            bool bold = false;
+            float run = 0.0f;
+            {
+                size_t k = 0;
+                uint32_t cp;
+                while (McFont::Next(carry, k, cp)) {
+                    if (cp == 0xA7) { uint32_t code; if (McFont::Next(carry, k, code)) { if (code == 'l' || code == 'L') bold = true; else if (code == 'r' || code == 'R') bold = false; } continue; }
+                    const float adv = font.Advance(cp);
+                    run += adv + (bold && adv > 0 ? 1.0f : 0.0f);
+                }
+            }
             for (size_t i = 0; i < rest.size();) {
                 size_t next;
                 if (rest.compare(i, 2, "\xC2\xA7") == 0 && i + 2 < rest.size()) {
                     next = NextWrapChar(rest, i + 2);
+                    size_t k = i + 2;
+                    uint32_t code = 0;
+                    if (McFont::Next(rest, k, code)) { if (code == 'l' || code == 'L') bold = true; else if (code == 'r' || code == 'R') bold = false; }
                 } else {
                     next = NextWrapChar(rest, i);
+                    size_t k = i;
+                    uint32_t cp = 0;
+                    if (McFont::Next(rest, k, cp) && cp != 0xA7) { const float adv = font.Advance(cp); run += adv + (bold && adv > 0 ? 1.0f : 0.0f); }
                 }
-                const std::string candidate = carry + rest.substr(0, next);
-                if (font.Width(candidate) > static_cast<float>(width))
+                if (run > static_cast<float>(width))
                     break;
                 fit = next;
                 if (!java && rest[i] == '[')

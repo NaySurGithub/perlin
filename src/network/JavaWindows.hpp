@@ -7,6 +7,9 @@
 #include "network/JavaInventory.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <span>
+#include <cstdio>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -16,6 +19,7 @@
 
 namespace perlin::java {
     // ---------------------------------------------------------------- NBT tree
+    struct NbtField;
     struct Nbt {
         enum Type : uint8_t { End = 0, Byte, Short, Int, Long, Float, Double, ByteArray, String, List, Compound, IntArray };
         uint8_t type = End;
@@ -26,44 +30,59 @@ namespace perlin::java {
         std::vector<int32_t> ints;
         uint8_t listType = End;
         std::vector<Nbt> list;
-        std::vector<std::pair<std::string, Nbt>> compound;
+        std::vector<NbtField> compound; // a vector of an incomplete type, completed below
 
-        static Nbt MakeString(std::string v) { Nbt n; n.type = String; n.s = std::move(v); return n; }
-        static Nbt MakeShort(int v) { Nbt n; n.type = Short; n.i = static_cast<int16_t>(v); return n; }
-        static Nbt MakeCompound() { Nbt n; n.type = Compound; return n; }
-        static Nbt MakeList(uint8_t element) { Nbt n; n.type = List; n.listType = element; return n; }
-        const Nbt* Find(std::string_view key) const {
-            for (const auto& [k, v] : compound) if (k == key) return &v;
-            return nullptr;
-        }
-        Nbt* Find(std::string_view key) {
-            for (auto& [k, v] : compound) if (k == key) return &v;
-            return nullptr;
-        }
+        static inline Nbt MakeString(std::string v);
+        static inline Nbt MakeShort(int v);
+        static inline Nbt MakeCompound();
+        static inline Nbt MakeList(uint8_t element);
+        inline const Nbt* Find(std::string_view key) const;
+        inline Nbt* Find(std::string_view key);
         // NBTTagCompound.setTag replaces an existing key in place.
-        void Set(std::string key, Nbt value) {
-            if (Nbt* at = Find(key)) { *at = std::move(value); return; }
-            compound.emplace_back(std::move(key), std::move(value));
-        }
-        bool operator==(const Nbt& o) const {
-            if (type != o.type) return false;
-            switch (type) {
-            case Byte: case Short: case Int: case Long: return i == o.i;
-            case Float: case Double: return d == o.d;
-            case ByteArray: return bytes == o.bytes;
-            case IntArray: return ints == o.ints;
-            case String: return s == o.s;
-            case List: return listType == o.listType && list == o.list;
-            case Compound: {
-                // NBTTagCompound.equals compares the tag maps, independent of order.
-                if (compound.size() != o.compound.size()) return false;
-                for (const auto& [k, v] : compound) { const Nbt* w = o.Find(k); if (!w || !(*w == v)) return false; }
-                return true;
-            }
-            default: return true;
-            }
-        }
+        inline void Set(std::string key, Nbt value);
+        inline bool operator==(const Nbt& o) const;
     };
+    struct NbtField {
+        std::string key;
+        Nbt value;
+    };
+    inline Nbt Nbt::MakeString(std::string v) { Nbt n; n.type = String; n.s = std::move(v); return n; }
+    inline Nbt Nbt::MakeShort(int v) { Nbt n; n.type = Short; n.i = static_cast<int16_t>(v); return n; }
+    inline Nbt Nbt::MakeCompound() { Nbt n; n.type = Compound; return n; }
+    inline Nbt Nbt::MakeList(uint8_t element) { Nbt n; n.type = List; n.listType = element; return n; }
+    inline const Nbt* Nbt::Find(std::string_view key) const {
+        for (const auto& f : compound) if (f.key == key) return &f.value;
+        return nullptr;
+    }
+    inline Nbt* Nbt::Find(std::string_view key) {
+        for (auto& f : compound) if (f.key == key) return &f.value;
+        return nullptr;
+    }
+    inline void Nbt::Set(std::string key, Nbt value) {
+        if (Nbt* at = Find(key)) { *at = std::move(value); return; }
+        compound.push_back(NbtField{std::move(key), std::move(value)});
+    }
+    inline bool Nbt::operator==(const Nbt& o) const {
+        if (type != o.type) return false;
+        switch (type) {
+        case Byte: case Short: case Int: case Long: return i == o.i;
+        case Float: case Double: return d == o.d;
+        case ByteArray: return bytes == o.bytes;
+        case IntArray: return ints == o.ints;
+        case String: return s == o.s;
+        case List:
+            if (listType != o.listType || list.size() != o.list.size()) return false;
+            for (size_t k = 0; k < list.size(); ++k) if (!(list[k] == o.list[k])) return false;
+            return true;
+        case Compound: {
+            // NBTTagCompound.equals compares the tag maps, independent of order.
+            if (compound.size() != o.compound.size()) return false;
+            for (const auto& f : compound) { const Nbt* w = o.Find(f.key); if (!w || !(*w == f.value)) return false; }
+            return true;
+        }
+        default: return true;
+        }
+    }
 
     // DataInput.readUTF / DataOutput.writeUTF use modified UTF-8.
     inline std::string FromModifiedUtf8(std::span<const uint8_t> in) {
@@ -161,7 +180,7 @@ namespace perlin::java {
                 auto key = FromModifiedUtf8(in.Raw(in.U16()));
                 Nbt value;
                 if (!ReadNbtPayload(in, t, value, depth + 1)) return false;
-                out.compound.emplace_back(std::move(key), std::move(value));
+                out.compound.push_back(NbtField{std::move(key), std::move(value)});
             }
             break;
         default: return false;
@@ -187,10 +206,10 @@ namespace perlin::java {
             break;
         }
         case Nbt::Compound:
-            for (const auto& [k, v] : n.compound) {
-                w.U8(v.type);
-                auto b = ToModifiedUtf8(k); w.U16(static_cast<uint16_t>(b.size())); w.Raw(b);
-                WriteNbtPayload(w, v);
+            for (const auto& f : n.compound) {
+                w.U8(f.value.type);
+                auto b = ToModifiedUtf8(f.key); w.U16(static_cast<uint16_t>(b.size())); w.Raw(b);
+                WriteNbtPayload(w, f.value);
             }
             w.U8(Nbt::End);
             break;
@@ -226,7 +245,7 @@ namespace perlin::java {
         if (!have) return false;
         if (want->type != have->type) return false;
         if (want->type == Nbt::Compound) {
-            for (const auto& [k, v] : want->compound) if (!NbtSubset(&v, have->Find(k))) return false;
+            for (const auto& f : want->compound) if (!NbtSubset(&f.value, have->Find(f.key))) return false;
             return true;
         }
         return *want == *have;

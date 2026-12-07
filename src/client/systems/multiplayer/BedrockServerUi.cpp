@@ -147,11 +147,11 @@ namespace perlin {
             const auto me = GetPose();
             double best = 1e18;
             BossBar bar;
-            for (const auto& e : entities.Snapshot()) {
+            entities.Visit([&](const entity::Entity& e) {
                 const bool wither = e.type == "minecraft:wither", dragon = e.type == "minecraft:ender_dragon";
-                if (!wither && !dragon) continue;
+                if (!wither && !dragon) return;
                 const double dx = e.pos.x - me.x, dy = e.pos.y - me.y, dz = e.pos.z - me.z, d = dx * dx + dy * dy + dz * dz;
-                if (d > best || d > 256.0 * 256.0) continue;
+                if (d > best || d > 256.0 * 256.0) return;
                 best = d;
                 float max = wither ? 300.0f : 200.0f;
                 if (const auto it = e.attributes.find("minecraft:health"); it != e.attributes.end() && it->second.max > 0) max = it->second.max;
@@ -160,7 +160,7 @@ namespace perlin {
                 bar.title = e.nameTag.empty() ? std::string(wither ? "Wither" : "Ender Dragon") : java::LegacyDisplayText(e.nameTag);
                 bar.progress = std::clamp(health / max, 0.0f, 1.0f);
                 bar.color = 0; // the 1.8 bar is pink
-            }
+            });
             if (best < 1e18) out.push_back(std::move(bar));
             return out;
         }

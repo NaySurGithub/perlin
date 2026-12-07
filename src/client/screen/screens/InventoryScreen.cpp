@@ -294,7 +294,7 @@ namespace perlin::ui {
                     if (level > 0) {
                         AddSprite(b, "ui_ench_levels.png", (j.enchantOk[static_cast<size_t>(k)] ? 0 : 48) + 16 * k, 0, 16, 16, 1, 1);
                         const std::string n = std::to_string(level);
-                        Text(b, 106 - static_cast<int>(n.size()) * 6, 9, std::string(j.enchantOk[static_cast<size_t>(k)] ? "\xC2\xA7a" : "\xC2\xA72") + n, "4");
+                        Text(b, 106 - static_cast<int>(n.size()) * 6, 9, std::string(j.enchantOk[static_cast<size_t>(k)] ? "\xC2\xA7" "a" : "\xC2\xA7" "2") + n, "4");
                     }
                     b.End();
                 }
@@ -308,13 +308,13 @@ namespace perlin::ui {
                 kit::Label(b, static_cast<float>(px + 62), static_cast<float>(py + 24), 0, "label",
                            TextFieldRuns(j.anvilText, j.anvilFocused), "4");
                 if (j.anvilCost > 0) {
-                    std::string text = "\xC2\xA7a" + i18n::TrOr("container.repair.cost", "Enchantment Cost: %1$s");
+                    std::string text = "\xC2\xA7" "a" + i18n::TrOr("container.repair.cost", "Enchantment Cost: %1$s");
                     if (const size_t at = text.find("%1$s"); at != std::string::npos) text.replace(at, 4, std::to_string(j.anvilCost));
                     else if (const size_t at2 = text.find("%s"); at2 != std::string::npos) text.replace(at2, 2, std::to_string(j.anvilCost));
                     bool show = true;
-                    if (j.anvilCost >= 40 && !j.creative) text = "\xC2\xA7c" + i18n::TrOr("container.repair.expensive", "Too Expensive!");
+                    if (j.anvilCost >= 40 && !j.creative) text = "\xC2\xA7" "c" + i18n::TrOr("container.repair.expensive", "Too Expensive!");
                     else if (!j.anvilHasOutput) show = false;
-                    else if (!j.anvilCanTake) text = "\xC2\xA7c" + text.substr(3);
+                    else if (!j.anvilCanTake) text = "\xC2\xA7" "c" + text.substr(3);
                     if (show) Text(b, px + 168 - static_cast<int>(text.size() - 3) * 6, py + 69, text, "4");
                 }
                 if ((!v.chestItems[0].Empty() || !v.chestItems[1].Empty()) && !j.anvilHasOutput) {
@@ -325,8 +325,8 @@ namespace perlin::ui {
                 break;
             }
             case kJavaBeacon: {
-                Text(b, px + 62 - 30, py + 10, "\xC2\xA77" + i18n::TrOr("block.minecraft.beacon.primary", "Primary Power"), "3");
-                Text(b, px + 169 - 36, py + 10, "\xC2\xA77" + i18n::TrOr("block.minecraft.beacon.secondary", "Secondary Power"), "3");
+                Text(b, px + 62 - 30, py + 10, "\xC2\xA7" "7" + i18n::TrOr("block.minecraft.beacon.primary", "Primary Power"), "3");
+                Text(b, px + 169 - 36, py + 10, "\xC2\xA7" "7" + i18n::TrOr("block.minecraft.beacon.secondary", "Secondary Power"), "3");
                 for (const auto& btn : j.beacon) {
                     kit::Begin(b, static_cast<float>(px + btn.x), static_cast<float>(py + btn.y), 22, 22, "bb", "bb" + std::to_string(btn.id), "3");
                     AddSprite(b, "ui_beacon_buttons.png", !btn.enabled ? 22 : btn.selected ? 66 : 0, 0, 22, 22, 0, 0);

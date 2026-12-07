@@ -839,6 +839,12 @@ namespace perlin::entity {
         (void)finished;
     }
 
+    void EntityTracker::Visit(const std::function<void(const Entity&)>& visit) const {
+        std::lock_guard lock(mutex);
+        for (const auto& [rid, e] : entities)
+            visit(e);
+    }
+
     void EntityTracker::Snapshot(std::vector<Entity>& out) const {
         std::lock_guard lock(mutex);
         StepPickupsLocked(nullptr);

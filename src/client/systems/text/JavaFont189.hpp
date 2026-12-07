@@ -283,10 +283,20 @@ namespace perlin::ui::font189 {
         {65517,4}, {65519,0}, {65529,9}, {65533,4}, {65534,9},
     };
     // The advance of a character in the 1.8.9 default font (section sign: 0).
-    inline int CharWidth(uint32_t cp) {
+    inline int CharWidthSearch(uint32_t cp) {
         if (cp > 0xFFFF) return 0;
         std::size_t lo = 0, hi = sizeof(kRuns) / sizeof(kRuns[0]);
         while (hi - lo > 1) { const std::size_t mid = (lo + hi) / 2; if (kRuns[mid].from <= cp) lo = mid; else hi = mid; }
         return kRuns[lo].width;
+    }
+    // Text layout asks for every character it measures: the Latin-1 range (nearly all chat)
+    // is a direct table, the rest a binary search over the runs.
+    inline int CharWidth(uint32_t cp) {
+        static const auto low = [] {
+            struct Table { uint8_t w[256]; } t{};
+            for (uint32_t c = 0; c < 256; ++c) t.w[c] = static_cast<uint8_t>(CharWidthSearch(c));
+            return t;
+        }();
+        return cp < 256 ? low.w[cp] : CharWidthSearch(cp);
     }
 }
