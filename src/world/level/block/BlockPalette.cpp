@@ -626,6 +626,24 @@ namespace perlin {
         return it == learned.end() ? std::string() : it->second;
     }
 
+    int32_t BlockPalette::PlacementRuntimeId(const std::string& itemName, int32_t heldRuntimeId) {
+        const uint16_t held = InternRuntime(heldRuntimeId);
+        const std::string heldName = Name(held);
+        if (itemName.empty() || heldName.empty() || heldName == itemName)
+            return heldRuntimeId;
+        // Some servers send an item stack whose block ID names a different
+        // block than the item itself, while the world gets the right one.
+        // When the item names a block of its own, place that block instead.
+        const int32_t hash = FindHash(itemName, "", "");
+        if (hash == 0)
+            return heldRuntimeId;
+        const uint16_t own = Intern(hash);
+        if (own == 0 || !States(own).empty())
+            return 0;
+        const int32_t runtime = RuntimeId(own);
+        return InternRuntime(runtime) == own ? runtime : 0;
+    }
+
     int32_t BlockPalette::RuntimeId(uint16_t local) const {
         const int32_t hash = NetworkId(local);
         if (!sequential.load(std::memory_order_acquire))

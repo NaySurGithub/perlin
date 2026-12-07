@@ -621,6 +621,9 @@ namespace perlin::interaction {
         const bool usePressed = inputManager.Pressed(Action::Use);
         const bool holdsItem = !held.Empty();
         const bool holdsBlock = holdsItem && held.blockRuntimeId != 0;
+        const int32_t placeRuntime = !holdsBlock ? 0
+            : java ? static_cast<int32_t>(held.blockRuntimeId)
+                   : blockPalette.PlacementRuntimeId(held.name, static_cast<int32_t>(held.blockRuntimeId));
         blockuse::Use use = blockuse::Use::Nothing;
         int dest[3] = {0, 0, 0};
         if (useAim.kind == AimHit::Kind::Block && (live || previewLevel)) {
@@ -656,8 +659,7 @@ namespace perlin::interaction {
             use = blockuse::Use::Nothing;
         bool intoBody = false;
         if (!java && use == blockuse::Use::Place && holdsBlock) {
-            uint16_t placedId =
-                blockPalette.InternRuntime(static_cast<int32_t>(held.blockRuntimeId));
+            uint16_t placedId = placeRuntime != 0 ? blockPalette.InternRuntime(placeRuntime) : 0;
             if (held.name == "minecraft:ladder")
                 if (const uint16_t oriented = blockPalette.LadderFacing(useAim.face))
                     placedId = oriented;
@@ -712,8 +714,7 @@ namespace perlin::interaction {
                     lastBuildCell = destination;
                     if (sent && bedrockBuild) {
                         const auto& placedShape =
-                            LevelCollision::ShapeOf(blockPalette.InternRuntime(
-                                static_cast<int32_t>(held.blockRuntimeId)));
+                            LevelCollision::ShapeOf(placeRuntime != 0 ? blockPalette.InternRuntime(placeRuntime) : 0);
                         heldBuild.Built({{useAim.bx, useAim.by, useAim.bz}, useAim.face}, destination,
                                         heldbuild::IsSnappable(
                                             held.name, std::vector<physics::Box>(placedShape.boxes.begin(),
@@ -743,15 +744,17 @@ namespace perlin::interaction {
                         live->SendSwingArm(use == blockuse::Use::Place ? "build" : "interact");
                 }
                 if (sent && !overlapsPadded && use == blockuse::Use::Place && holdsBlock) {
-                    if (live && bedrockBuild) {
+                    if (placeRuntime == 0) {
+                        // No block state can be predicted; the server's update places it.
+                    } else if (live && bedrockBuild) {
                         float click[3];
                         clickOf(useAim, click);
                         live->PredictBridgePlace(dest[0], dest[1], dest[2],
-                                                 static_cast<int32_t>(held.blockRuntimeId), useAim.face,
+                                                 placeRuntime, useAim.face,
                                                  click);
                     } else if (live && !java) {
                         live->PredictPlace(dest[0], dest[1], dest[2],
-                                           static_cast<int32_t>(held.blockRuntimeId));
+                                           placeRuntime);
                     }
                     sounds.PlayBlockEvent(held.name, "place",
                                           glm::dvec3(dest[0] + 0.5, dest[1] + 0.5, dest[2] + 0.5));

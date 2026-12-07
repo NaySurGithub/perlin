@@ -22,6 +22,22 @@ int main(int argc, char** argv) {
     Check(palette.SequentialAir() == 17713, "undeclared blocks shifted Lifeboat air");
     Check(palette.InternRuntime(17713) == 0, "Lifeboat air rendered as a block");
 
+    const auto runtimeOf = [&](const char* name) {
+        return palette.RuntimeId(palette.Intern(palette.FindHash(name, "", "")));
+    };
+    const int32_t andesite = runtimeOf("minecraft:andesite");
+    const int32_t sandstone = runtimeOf("minecraft:sandstone");
+    Check(palette.Name(palette.InternRuntime(andesite)) == "minecraft:andesite", "andesite runtime ID did not resolve");
+    Check(palette.PlacementRuntimeId("minecraft:andesite", andesite) == andesite,
+          "a matching held block was not placed as sent");
+    Check(palette.PlacementRuntimeId("minecraft:andesite", sandstone) == andesite,
+          "an andesite item whose block ID names sandstone predicted sandstone");
+    const int32_t wheat = runtimeOf("minecraft:wheat");
+    Check(palette.PlacementRuntimeId("minecraft:wheat_seeds", wheat) == wheat,
+          "an item placing a block of another name lost its block");
+    Check(palette.PlacementRuntimeId("minecraft:oak_stairs", sandstone) == 0,
+          "a block whose state cannot be chosen was predicted anyway");
+
     const auto document = json::Document::Parse(text);
     Check(document.has_value(), "invalid palette JSON");
     std::map<std::string, BlockPalette::CustomRun> declared;

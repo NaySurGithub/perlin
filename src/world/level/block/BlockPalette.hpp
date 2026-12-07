@@ -63,6 +63,9 @@ namespace perlin {
         std::string RuntimeName(int32_t runtimeId) const;
         int32_t RuntimeId(uint16_t local) const;
         bool LearnName(int32_t networkId, const std::string& name);
+        // The runtime ID to predict when placing a held block item. Returns 0
+        // when no state can be chosen safely.
+        int32_t PlacementRuntimeId(const std::string& itemName, int32_t heldRuntimeId);
         void LearnState(int32_t networkId, const std::string& name,
                         std::vector<std::pair<std::string, StateValue>> states);
         int32_t NetworkId(uint16_t local) const;
