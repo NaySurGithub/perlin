@@ -70,18 +70,19 @@ int main() {
         const char* host;
         uint16_t gamePort, signalingPort, fallbackPort;
         bool https;
+        bool httpFallback;
     };
     const TargetCase targets[] = {
-        {"swimgg.club", false, "swimgg.club", 19132, 19132, 443, true},
-        {" playmrg.net:19132 ", false, "playmrg.net", 19132, 19132, 443, true},
-        {"example.org:8443", false, "example.org", 8443, 8443, 0, true},
-        {"https://example.org/", false, "example.org", 19132, 443, 0, true},
-        {"https://example.org:8443/", false, "example.org", 8443, 8443, 0, true},
-        {"example.org", true, "example.org", 19132, 443, 0, true},
-        {"http://192.168.1.2:19132", false, "192.168.1.2", 19132, 19132, 0, false},
-        {"127.0.0.1:8000", false, "127.0.0.1", 8000, 8000, 0, false},
-        {"[::1]:8000", false, "::1", 8000, 8000, 0, false},
-        {"https://[::1]/", false, "::1", 19132, 443, 0, true},
+        {"swimgg.club", false, "swimgg.club", 19132, 19132, 443, true, true},
+        {" playmrg.net:19132 ", false, "playmrg.net", 19132, 19132, 443, true, true},
+        {"example.org:8443", false, "example.org", 8443, 8443, 0, true, true},
+        {"https://example.org/", false, "example.org", 19132, 443, 0, true, false},
+        {"https://example.org:8443/", false, "example.org", 8443, 8443, 0, true, false},
+        {"example.org", true, "example.org", 19132, 443, 0, true, false},
+        {"http://192.168.1.2:19132", false, "192.168.1.2", 19132, 19132, 0, false, false},
+        {"127.0.0.1:8000", false, "127.0.0.1", 8000, 8000, 0, false, false},
+        {"[::1]:8000", false, "::1", 8000, 8000, 0, false, false},
+        {"https://[::1]/", false, "::1", 19132, 443, 0, true, false},
     };
     for (const auto& test : targets) {
         const auto target = perlin::ParseServerTarget(test.text, test.forceHttps);
@@ -93,6 +94,8 @@ int main() {
         CHECK(target->signaling.port == test.signalingPort);
         CHECK(target->signaling.fallbackPort == test.fallbackPort);
         CHECK(target->signaling.https == test.https);
+        // Without a scheme, plain HTTP is tried after HTTPS, as the game does.
+        CHECK(target->signaling.httpFallback == test.httpFallback);
     }
     CHECK(!perlin::ParseServerTarget("https://"));
     CHECK(!perlin::ParseServerTarget("example.org:0"));

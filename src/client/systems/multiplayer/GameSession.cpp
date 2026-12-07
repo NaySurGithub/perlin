@@ -621,6 +621,7 @@ namespace perlin {
                 route.port = port;
                 if (transfer) route.https = host != "localhost" && host != "127.0.0.1" && host != "::1";
                 route.fallbackPort = route.https && port == 19132 ? 443 : 0;
+                route.httpFallback = route.https;
             }
             auto nether = std::make_unique<NetherNet>();
             const nethernet::JoinPreference preference{previousProtocol, previousVersion, protocolOverride,

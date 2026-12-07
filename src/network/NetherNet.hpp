@@ -39,15 +39,34 @@ namespace perlin {
 
         static void SetIceServers(const std::string& servers);
 
+        // Tries the signaling addresses in the game's order: HTTPS on the
+        // port (and on 443 for the default port), then plain HTTP on the same
+        // ports. The route that answers is kept for the join.
         static bool Probe(const std::string& host, SignalingRoute& route, NetherNetServerInfo& info,
                           std::string& error, int timeoutSecs) {
-            if (ProbeAt(host, route, info, error, route.fallbackPort ? std::min(timeoutSecs, 3) : timeoutSecs))
-                return true;
-            if (!route.fallbackPort)
-                return false;
-            route.port = route.fallbackPort;
-            route.fallbackPort = 0;
-            return ProbeAt(host, route, info, error, timeoutSecs);
+            std::vector<SignalingRoute> candidates{route};
+            if (route.fallbackPort)
+                candidates.push_back({route.fallbackPort, 0, route.https, false});
+            if (route.httpFallback && route.https) {
+                candidates.push_back({route.port, 0, false, false});
+                if (route.fallbackPort)
+                    candidates.push_back({80, 0, false, false});
+            }
+            std::string firstError;
+            for (size_t i = 0; i < candidates.size(); ++i) {
+                SignalingRoute candidate = candidates[i];
+                candidate.fallbackPort = 0;
+                candidate.httpFallback = false;
+                const bool last = i + 1 == candidates.size();
+                if (ProbeAt(host, candidate, info, error, last ? timeoutSecs : std::min(timeoutSecs, 3))) {
+                    route = candidate;
+                    return true;
+                }
+                if (firstError.empty())
+                    firstError = error;
+            }
+            error = firstError;
+            return false;
         }
         static bool ProbeLocal(const std::string& host, uint16_t port, NetherNetServerInfo& info,
                                std::string& error, int timeoutSecs) {

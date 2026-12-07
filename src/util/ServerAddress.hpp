@@ -44,6 +44,9 @@ namespace perlin {
         uint16_t port = 0;
         uint16_t fallbackPort = 0;
         bool https = true;
+        // No scheme was given: like the game, fall back to plain HTTP when
+        // HTTPS cannot reach the signaling server.
+        bool httpFallback = false;
     };
 
     struct ServerTarget {
@@ -69,7 +72,7 @@ namespace perlin {
         const auto colon = address.find(':');
         const bool explicitPort = address.starts_with('[') ? !address.ends_with(']')
                                 : colon != std::string_view::npos && colon == address.rfind(':');
-        target.signaling = {target.gamePort, 0, https};
+        target.signaling = {target.gamePort, 0, https, !explicitHttps && !explicitHttp && !forceHttps && !loopback};
         if (https && !explicitPort && (explicitHttps || forceHttps)) {
             target.signaling.port = 443;
         } else if (https && target.gamePort == 19132) {
