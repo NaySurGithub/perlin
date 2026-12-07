@@ -533,8 +533,9 @@ namespace perlin {
         if (slot < 0 || slot > 8)
             return false;
         if(javaMode) {
-            {std::lock_guard lock(statusMutex);inventory.selected=slot;}
-            java::Writer p;p.U16(static_cast<uint16_t>(slot));return SendJava(0x09,p);
+            // InventoryPlayer.currentItem only; C09 is sent by syncCurrentPlayItem at the start
+            // of the next tick or before the next interaction.
+            std::lock_guard lock(statusMutex);inventory.selected=slot;return true;
         }
         MobEquipmentPacket p;
         {

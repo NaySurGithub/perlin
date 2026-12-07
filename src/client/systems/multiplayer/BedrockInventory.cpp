@@ -621,7 +621,19 @@ namespace perlin {
     }
 
     void GameSession::InvClick(int addr, bool right) {
-        if(javaMode){JavaClick(addr,right?1:0,0);return;}
+        if(javaMode){
+            // GuiContainer: a second left click on the same slot within 250 ms while holding
+            // a stack is sent as PICKUP_ALL (mode 6) instead of a normal click.
+            const auto now=std::chrono::steady_clock::now();
+            bool collect=false;
+            {std::lock_guard lock(statusMutex);
+                const int wire=JavaWireSlotLocked(addr);
+                collect=!right&&addr==javaLastClickAddr&&now-javaLastClickAt<std::chrono::milliseconds(250)&&
+                        !java::Empty(javaInventory.cursor)&&wire>=0&&!javaInventory.CraftResult(wire);}
+            if(collect){javaLastClickAddr=-1;JavaClick(addr,0,6);return;}
+            javaLastClickAddr=right?-1:addr;javaLastClickAt=now;
+            JavaClick(addr,right?1:0,0);return;
+        }
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
         InvEnqueue([this, addr, right](ItemStackRequest& r) {

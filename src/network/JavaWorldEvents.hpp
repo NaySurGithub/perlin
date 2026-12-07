@@ -28,7 +28,8 @@ namespace perlin::java {
         out.y=static_cast<int32_t>(in.U32())/8.0;
         out.z=static_cast<int32_t>(in.U32())/8.0;
         out.volume=in.F32();out.pitch=in.U8()/63.0f;
-        return in.ok&&in.Remaining()==0&&std::isfinite(out.volume)&&out.volume>=0&&out.volume<=1024;
+        // S29 accepts any float volume; the sound system clamps what it plays.
+        return in.ok&&in.Remaining()==0;
     }
     struct BlockAction {
         int x=0,y=0,z=0;
@@ -37,8 +38,8 @@ namespace perlin::java {
         bool ChestLid() const {return action==1&&(block==54||block==130||block==146);}
     };
     inline bool ReadBlockAction(Reader& in,BlockAction& out){
-        in.Position(out.x,out.y,out.z);out.action=in.U8();out.value=in.U8();out.block=in.Var();
-        return in.ok&&in.Remaining()==0&&out.y>=0&&out.y<256&&out.block<=4095;
+        in.Position(out.x,out.y,out.z);out.action=in.U8();out.value=in.U8();out.block=in.Var()&4095; // Block.getBlockById(id & 4095)
+        return in.ok&&in.Remaining()==0;
     }
     struct WorldEffect {
         uint32_t id=0;int x=0,y=0,z=0;uint32_t data=0;bool global=false;
@@ -56,15 +57,21 @@ namespace perlin::java {
         size_t ExtraCount()const{return id==36?2:(id==37||id==38?1:0);}
         uint16_t BlockState() const {return static_cast<uint16_t>(((extra[0]&0xfff)<<4)|((extra[0]>>12)&15));}
         bool IsBlock()const{return id==37||id==38;}
-        uint32_t SpawnCount()const{return count==0?1:std::min(count,1024u);}
+        // S2A reads a signed int: zero spawns one particle, a negative count spawns none.
+        uint32_t SpawnCount()const{const auto n=static_cast<int32_t>(count);return n==0?1u:n<0?0u:std::min(static_cast<uint32_t>(n),1024u);}
+        bool Finite()const{
+            if(!std::isfinite(speed))return false;
+            for(auto x:position)if(!std::isfinite(x)||std::abs(x)>33554432)return false;
+            for(auto x:offset)if(!std::isfinite(x))return false;
+            return true;
+        }
     };
     inline bool ReadParticleBurst(Reader& in,ParticleBurst& out){
         ParticleBurst p;p.id=in.U32();p.longDistance=in.U8()!=0;
+        // EnumParticleTypes.getParticleFromId: an unknown id becomes BARRIER (35), which has no arguments.
+        if(p.id>41)p.id=35;
         for(auto& x:p.position)x=in.F32();for(auto& x:p.offset)x=in.F32();
         p.speed=in.F32();p.count=in.U32();
-        if(p.id>41||p.count>0x7fffffff||!std::isfinite(p.speed)||std::abs(p.speed)>10000)return false;
-        for(auto x:p.position)if(!std::isfinite(x)||std::abs(x)>33554432)return false;
-        for(auto x:p.offset)if(!std::isfinite(x)||std::abs(x)>10000)return false;
         for(size_t i=0;i<p.ExtraCount();++i)p.extra[i]=in.Var();
         if(!in.ok||in.Remaining())return false;out=p;return true;
     }
@@ -74,17 +81,41 @@ namespace perlin::java {
     };
     inline bool ReadSignUpdate(Reader& in,SignUpdate& out){
         SignUpdate s;in.Position(s.x,s.y,s.z);for(auto& line:s.lines)line=in.String();
-        if(!in.ok||in.Remaining()||s.y<0||s.y>=256)return false;
+        if(!in.ok||in.Remaining())return false;
         out=std::move(s);return true;
+    }
+    // GuiEditSign.onGuiClosed serializes each line with IChatComponent.Serializer. A plain
+    // ChatComponentText with no style or siblings becomes a JSON string primitive.
+    inline std::string JsonStringLiteral(std::string_view text){
+        std::string out="\"";
+        for(unsigned char c:text){
+            switch(c){
+            case '"':out+="\\\"";break;case '\\':out+="\\\\";break;
+            case '\n':out+="\\n";break;case '\r':out+="\\r";break;case '\t':out+="\\t";break;
+            case '\b':out+="\\b";break;case '\f':out+="\\f";break;
+            case '<':out+="\\u003c";break;case '>':out+="\\u003e";break;case '&':out+="\\u0026";break;
+            case '=':out+="\\u003d";break;case '\'':out+="\\u0027";break;
+            default:
+                if(c<0x20){static constexpr char hex[]="0123456789abcdef";out+="\\u00";out+=hex[c>>4];out+=hex[c&15];}
+                else out+=static_cast<char>(c);
+            }
+        }
+        out+='"';return out;
     }
     inline std::optional<Writer> SignEditPacket(int x,int y,int z,std::string_view text){
         if(y<0||y>=256||x< -33554432||x>=33554432||z< -33554432||z>=33554432)return std::nullopt;
         Writer p;p.Position(x,y,z);
         for(int i=0;i<4;++i){
             auto end=text.find('\n');auto line=text.substr(0,end);
-            if(line.size()>384)return std::nullopt;
-            auto json=json::Value::MakeObject();json.Set("text",json::Value(std::string(line)));
-            auto encoded=json.Dump();if(encoded.size()>1536)return std::nullopt;p.String(encoded);
+            std::string filtered;filtered.reserve(line.size());
+            // GuiEditSign only accepts ChatAllowedCharacters (no section sign, control or DEL).
+            for(size_t k=0;k<line.size();++k){
+                const unsigned char c=line[k];
+                if(c<0x20||c==0x7f)continue;
+                if(c==0xc2&&k+1<line.size()&&static_cast<unsigned char>(line[k+1])==0xa7){++k;continue;}
+                filtered.push_back(static_cast<char>(c));
+            }
+            auto encoded=JsonStringLiteral(filtered);if(Utf16Length(encoded)>384)return std::nullopt;p.String(encoded);
             text=end==std::string_view::npos?std::string_view{}:text.substr(end+1);
         }
         return p;

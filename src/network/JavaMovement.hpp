@@ -19,20 +19,32 @@ namespace perlin::java {
         if(result.relative&16)result.pitch+=previous.pitch;
         return std::isfinite(result.yaw)&&std::isfinite(result.pitch);
     }
+    // EntityPlayerSP.onUpdateWalkingPlayer (bew.p). The reported position and rotation
+    // start at zero for every new player entity and are not updated by S08 teleports:
+    // the teleport reply is sent directly, and the next tick compares against the old
+    // reported values. The tick counter is incremented before it is reset.
     struct MovementEncoder {
         PositionLook last;
         int positionTicks=0;
-        bool known=false;
-        void Reset(const PositionLook& p) {last=p;known=true;positionTicks=0;}
+        void Reset(const PositionLook& p) {last=p;positionTicks=0;}
         uint32_t Encode(const PositionLook& p,bool ground,Writer& out) {
-            double distance=0;
-            for(size_t i=0;i<3;i++){const double d=p.position[i]-last.position[i];distance+=d*d;}
-            const bool moved=!known||distance>0.0009||positionTicks>=20;
-            const bool looked=!known||last.yaw!=p.yaw||last.pitch!=p.pitch;
-            if(moved){for(auto c:p.position)out.F64(c);last.position=p.position;positionTicks=0;}
-            if(looked){out.F32(p.yaw);out.F32(p.pitch);last.yaw=p.yaw;last.pitch=p.pitch;}
-            out.U8(ground?1:0);++positionTicks;known=true;
+            const double dx=p.position[0]-last.position[0],dy=p.position[1]-last.position[1],dz=p.position[2]-last.position[2];
+            const double dyaw=static_cast<double>(p.yaw-last.yaw),dpitch=static_cast<double>(p.pitch-last.pitch);
+            const bool moved=dx*dx+dy*dy+dz*dz>9.0E-4||positionTicks>=20;
+            const bool looked=dyaw!=0.0||dpitch!=0.0;
+            if(moved){for(auto c:p.position)out.F64(c);}
+            if(looked){out.F32(p.yaw);out.F32(p.pitch);}
+            out.U8(ground?1:0);
+            ++positionTicks;
+            if(moved){last.position=p.position;positionTicks=0;}
+            if(looked){last.yaw=p.yaw;last.pitch=p.pitch;}
             return moved?(looked?0x06:0x04):(looked?0x05:0x03);
         }
     };
+    // EntityPlayerSP.onUpdate while riding: C05 look followed by C0C steer input.
+    // The reported position, rotation and position tick counter are left unchanged.
+    inline void WriteLook(Writer& out,float yaw,float pitch,bool ground) {out.F32(yaw);out.F32(pitch);out.U8(ground?1:0);}
+    inline void WriteSteer(Writer& out,float strafe,float forward,bool jump,bool sneak) {
+        out.F32(strafe);out.F32(forward);out.U8(static_cast<uint8_t>((jump?1:0)|(sneak?2:0)));
+    }
 }

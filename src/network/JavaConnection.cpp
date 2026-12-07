@@ -1,4 +1,21 @@
+#if defined(PERLIN_JAVA_SRV) && defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <winsock2.h>
+#include <windows.h>
+#include <windns.h>
+#elif defined(PERLIN_JAVA_SRV)
+#include <sys/types.h>
+#include <netinet/in.h>
+#include <arpa/nameser.h>
+#include <resolv.h>
+#endif
 #include "network/JavaConnection.hpp"
+#include "network/JavaSrv.hpp"
 #include "network/JavaExperiment.hpp"
 #include "network/JavaWire.hpp"
 #include <openssl/evp.h>
@@ -6,8 +23,44 @@
 #include <openssl/x509.h>
 #include <openssl/rsa.h>
 #include <array>
+#include <optional>
+#include <span>
 
 namespace perlin::java {
+    namespace {
+        bool IpLiteral(std::string_view host) {
+            if(host.find(':')!=std::string_view::npos)return true;
+            return !host.empty()&&host.find_first_not_of("0123456789.")==std::string_view::npos;
+        }
+    }
+    // ServerAddress.getServerAddress: the first _minecraft._tcp SRV record, or nothing.
+    std::optional<std::pair<std::string,uint16_t>> LookupSrv(const std::string& host) {
+#if defined(PERLIN_JAVA_SRV) && defined(_WIN32)
+        PDNS_RECORDA records=nullptr;
+        const std::string query="_minecraft._tcp."+host;
+        if(DnsQuery_A(query.c_str(),DNS_TYPE_SRV,DNS_QUERY_STANDARD,nullptr,reinterpret_cast<PDNS_RECORD*>(&records),nullptr)!=0||!records)return std::nullopt;
+        std::optional<std::pair<std::string,uint16_t>> found;
+        for(auto* r=records;r&&!found;r=r->pNext)
+            if(r->wType==DNS_TYPE_SRV&&r->Data.SRV.pNameTarget&&r->Data.SRV.wPort)found=std::pair{std::string(r->Data.SRV.pNameTarget),static_cast<uint16_t>(r->Data.SRV.wPort)};
+        DnsRecordListFree(records,DnsFreeRecordList);
+        return found;
+#elif defined(PERLIN_JAVA_SRV)
+        std::array<uint8_t,4096> answer{};
+        const std::string query="_minecraft._tcp."+host;
+#if defined(__GLIBC__) || defined(__APPLE__)
+        struct __res_state state{};
+        if(res_ninit(&state)!=0)return std::nullopt;
+        const int n=res_nquery(&state,query.c_str(),1,33,answer.data(),static_cast<int>(answer.size()));
+        res_nclose(&state);
+#else
+        const int n=res_query(query.c_str(),1,33,answer.data(),static_cast<int>(answer.size()));
+#endif
+        if(n<=0)return std::nullopt;
+        return ParseSrvAnswer(std::span<const uint8_t>(answer.data(),std::min<size_t>(static_cast<size_t>(n),answer.size())));
+#else
+        (void)host;return std::nullopt;
+#endif
+    }
     struct Connection::Cipher {
         EVP_CIPHER_CTX* enc=EVP_CIPHER_CTX_new();
         EVP_CIPHER_CTX* dec=EVP_CIPHER_CTX_new();
@@ -36,6 +89,12 @@ namespace perlin::java {
         Fail("Java multiplayer requires a native TCP socket. Browsers need a separate gateway.");return false;
 #else
         host=std::move(h);port=p;username=std::move(name);authorize=std::move(auth);statusOnly=status;
+        // ServerAddress.fromString resolves SRV records when the port is 25565, and the
+        // handshake then carries the SRV target and port.
+        if(port==25565&&!IpLiteral(host)&&host!="localhost")if(auto srv=LookupSrv(host)){
+            std::string target=std::move(srv->first);if(target.ends_with('.'))target.pop_back();
+            if(!target.empty()){host=std::move(target);port=srv->second;}
+        }
         const std::string authority=host.find(':')!=std::string::npos?"["+host+"]":host;
         state=State::Opening;deadline=std::chrono::steady_clock::now()+std::chrono::seconds(status?5:30);
         if(socket.Open({.id=1,.url="tcp://"+authority+":"+std::to_string(port),.timeoutMs=status?4000:10000})!=util::SocketResult::Ok){Fail("Unable to open Java TCP connection");return false;}
@@ -93,7 +152,8 @@ namespace perlin::java {
         switch(id){
         case 0: {auto reason=in.String();if(!in.ok||in.Remaining())return false;Fail(std::move(reason));return false;}
         case 1: if(cipher)return false;return Encryption(in);
-        case 2: { auto idText=in.String(64);auto name=in.String(64);if(!in.ok||in.Remaining()||!ValidUsername(name))return false;uuid=std::move(idText);username=std::move(name);state=State::Play;return true; }
+        case 2: { // S02: readStringFromBuffer(36) parsed by UUID.fromString, then any name of up to 16 characters.
+            auto idText=in.String(36*4);auto name=in.String(16*4);if(!in.ok||in.Remaining()||!LooseUuid(idText)||Utf16Length(name)>16)return false;uuid=std::move(idText);username=std::move(name);state=State::Play;return true; }
         case 3: { return SetCompression(in); }
         default:return false;
         }

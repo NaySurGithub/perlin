@@ -595,8 +595,12 @@ namespace perlin {
             if (!lookTaken) {
                 if (modHost.DetachTakesLook())
                     modHost.DetachLook(look.yaw, look.pitch);
-                else if (!(sessionReady && session && session->Camera().ApplyLook(look.yaw, look.pitch)))
-                    camera.Rotate(look.yaw, look.pitch, sessionReady&&session&&session->IsJava());
+                else if (!(sessionReady && session && session->Camera().ApplyLook(look.yaw, look.pitch))) {
+                    if (sessionReady && session && session->IsJava())
+                        player.JavaLook(camera, look.yaw, look.pitch, options.mouseSensitivity);
+                    else
+                        camera.Rotate(look.yaw, look.pitch, false);
+                }
             }
         }
     }

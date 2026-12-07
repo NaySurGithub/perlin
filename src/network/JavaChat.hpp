@@ -1,4 +1,5 @@
 #pragma once
+#include <optional>
 #include "util/JsonValue.hpp"
 #include "network/JavaLegacyText.hpp"
 #include <array>
@@ -79,6 +80,8 @@ namespace perlin::java {
             struct Template {std::string_view key,pattern;};
             static constexpr Template messages[]={
                 {"chat.type.text","<%s> %s"},{"chat.type.announcement","[%s] %s"},
+                {"tile.bed.notValid","Your home bed was missing or obstructed"},{"tile.bed.noSleep","You can only sleep at night"},
+                {"tile.bed.notSafe","You may not rest now, there are monsters nearby"},{"tile.bed.occupied","This bed is occupied"},
                 {"chat.type.emote","* %s %s"},{"chat.type.admin","[%s: %s]"},
                 {"multiplayer.player.joined","%s joined the game"},
                 {"multiplayer.player.joined.renamed","%s (formerly known as %s) joined the game"},
@@ -129,5 +132,29 @@ namespace perlin::java {
         if(!json::Value::Parse(raw,value,error))return LegacyDisplayText(raw);
         std::string result;ChatStyle active;AppendChat(value,{},active,result);
         return result;
+    }
+    // GuiTextField filters typed text with ChatAllowedCharacters (no section sign, control
+    // characters or DEL), GuiChat trims it, and C01PacketChatMessage keeps the first 100
+    // UTF-16 units. The server disconnects a client that sends an illegal character.
+    inline std::optional<std::string> OutgoingChat(std::string_view message) {
+        std::string text;text.reserve(message.size());
+        for(size_t i=0;i<message.size();++i){
+            const unsigned char c=static_cast<unsigned char>(message[i]);
+            if(c<0x20||c==0x7f)continue;
+            if(c==0xc2&&i+1<message.size()&&static_cast<unsigned char>(message[i+1])==0xa7){++i;continue;}
+            text.push_back(static_cast<char>(c));
+        }
+        const auto first=text.find_first_not_of(' ');if(first==std::string::npos)return std::nullopt;
+        text=text.substr(first,text.find_last_not_of(' ')-first+1);
+        size_t units=0,end=0;
+        while(end<text.size()){
+            const unsigned char c=static_cast<unsigned char>(text[end]);
+            const size_t len=c<0x80?1:c<0xe0?2:c<0xf0?3:4,width=len==4?2:1;
+            if(units+width>100||end+len>text.size())break;
+            units+=width;end+=len;
+        }
+        text.resize(end);
+        if(text.empty())return std::nullopt;
+        return text;
     }
 }

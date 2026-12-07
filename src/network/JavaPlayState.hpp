@@ -43,7 +43,7 @@ namespace perlin::java {
     struct MapPatch {int32_t id=0;uint8_t scale=0;std::vector<MapIcon> icons;uint8_t width=0,height=0,x=0,y=0;Bytes pixels;};
     inline bool ReadMapPatch(Reader& in,MapPatch& p){
         MapPatch next;next.id=static_cast<int32_t>(in.Var());next.scale=in.U8();const auto count=in.Var();
-        if(!in.ok||next.id<0||next.scale>4||count>in.Remaining()/3||count>4096)return false;
+        if(!in.ok||count>in.Remaining()/3)return false;
         for(uint32_t i=0;i<count;i++){const auto t=in.U8();const auto x=static_cast<int8_t>(in.U8());const auto z=static_cast<int8_t>(in.U8());next.icons.push_back({uint8_t(t>>4),uint8_t(t&15),x,z});}
         next.width=in.U8();if(next.width){next.height=in.U8();next.x=in.U8();next.y=in.U8();auto b=in.Array(16384);
             if(!next.height||int(next.x)+next.width>128||int(next.y)+next.height>128||b.size()!=size_t(next.width)*next.height)return false;
@@ -69,19 +69,23 @@ namespace perlin::java {
         Clock::time_point start{};
         double Diameter(Clock::time_point now)const {if(!duration)return to;const auto elapsed=std::chrono::duration<double,std::milli>(now-start).count();return std::lerp(from,to,std::clamp(elapsed/double(duration),0.0,1.0));}
         BorderBounds Bounds(Clock::time_point now)const {const double r=Diameter(now)*.5;const double l=limit;return {std::max(-l,x-r),std::max(-l,z-r),std::min(l,x+r),std::min(l,z+r),active};}
+        // S44 values are applied without validation; non-finite or out-of-range values are
+        // clamped here so that collision code never sees them.
         bool Read(Reader& in,Clock::time_point now){auto next=*this;const auto action=in.Var();
-            auto diameter=[&](double& v){v=in.F64();return std::isfinite(v)&&v>=0&&v<=60000000;};
-            auto center=[&]{next.x=in.F64();next.z=in.F64();return std::isfinite(next.x)&&std::isfinite(next.z)&&std::abs(next.x)<=30000000&&std::abs(next.z)<=30000000;};
-            auto lerp=[&]{return diameter(next.from)&&diameter(next.to)&&VarLong(in,next.duration)&&next.duration<=uint64_t(INT64_MAX);};
+            auto sane=[](double v,double limit){return std::isfinite(v)?std::clamp(v,-limit,limit):0.0;};
+            auto diameter=[&](double& v){v=std::max(0.0,sane(in.F64(),6.0E7));return true;};
+            auto center=[&]{next.x=sane(in.F64(),3.0E7);next.z=sane(in.F64(),3.0E7);return true;};
+            auto lerp=[&]{diameter(next.from);diameter(next.to);if(!VarLong(in,next.duration))return false;if(int64_t(next.duration)<0)next.duration=0;return true;};
             switch(action){case 0:if(!diameter(next.to))return false;next.from=next.to;next.duration=0;break;
                 case 1:if(!lerp())return false;break;case 2:if(!center())return false;break;
                 case 3:if(!center()||!lerp())return false;next.limit=static_cast<int32_t>(in.Var());next.warningTime=static_cast<int32_t>(in.Var());next.warningBlocks=static_cast<int32_t>(in.Var());break;
                 case 4:next.warningTime=static_cast<int32_t>(in.Var());break;case 5:next.warningBlocks=static_cast<int32_t>(in.Var());break;default:return false;}
-            if(!in.ok||in.Remaining()||next.limit<=0||next.limit>30000000||next.warningTime<0||next.warningBlocks<0)return false;
+            if(!in.ok||in.Remaining())return false;
+            next.limit=std::clamp(next.limit,1,30000000);
             if(action==0||action==1||action==3)next.start=now;next.active=true;*this=next;return true;
         }
     };
-    inline bool ReadStringList(Reader& in,std::vector<std::string>& out){const auto count=in.Var();if(!in.ok||count>4096||count>in.Remaining())return false;
+    inline bool ReadStringList(Reader& in,std::vector<std::string>& out){const auto count=in.Var();if(!in.ok||count>in.Remaining())return false;
         std::vector<std::string> next;next.reserve(count);for(uint32_t i=0;i<count;i++)next.push_back(in.String());if(!in.ok||in.Remaining())return false;out=std::move(next);return true;}
     inline bool ReadStatistics(Reader& in,std::map<std::string,int32_t>& out){const auto count=in.Var();if(!in.ok||count>16384||count>in.Remaining()/2)return false;
         std::map<std::string,int32_t> next;for(uint32_t i=0;i<count;i++){auto name=in.String();auto value=static_cast<int32_t>(in.Var());if(!in.ok||name.empty())return false;next[std::move(name)]=value;}if(in.Remaining())return false;
@@ -96,12 +100,21 @@ namespace perlin::java {
     };
     struct PluginState {std::string brand;std::set<std::string> channels;
         bool Read(std::string_view channel,Reader& in){
-            if(channel=="MC|Brand"){auto v=in.String(256);if(!in.ok||in.Remaining())return false;brand=std::move(v);return true;}
-            if(channel=="REGISTER"||channel=="UNREGISTER"){
-                auto b=in.Raw(in.Remaining());std::string_view text(reinterpret_cast<const char*>(b.data()),b.size());if(text.size()>32767)return false;
-                auto next=channels;while(!text.empty()){auto end=text.find('\0');auto name=text.substr(0,end);if(name.empty()||name.size()>20)return false;if(channel=="REGISTER"){if(next.size()<1024)next.emplace(name);}else next.erase(std::string(name));if(end==std::string_view::npos)break;text.remove_prefix(end+1);}channels=std::move(next);return true;
+            // The vanilla client stores the brand (readStringFromBuffer(32767)) and does not
+            // interpret REGISTER/UNREGISTER. Malformed contents are kept as far as they parse.
+            if(channel=="MC|Brand"){
+                const auto at=in.at;auto v=in.String();
+                if(!in.ok||in.Remaining()){in.ok=true;in.at=at;in.Raw(in.Remaining());return in.ok;}
+                brand=std::move(v);return true;
             }
-            return false;
+            if(channel=="REGISTER"||channel=="UNREGISTER"){
+                auto b=in.Raw(in.Remaining());std::string_view text(reinterpret_cast<const char*>(b.data()),b.size());
+                while(!text.empty()){auto end=text.find('\0');auto name=text.substr(0,end);
+                    if(!name.empty()&&name.size()<=256){if(channel=="REGISTER"){if(channels.size()<1024)channels.emplace(name);}else channels.erase(std::string(name));}
+                    if(end==std::string_view::npos)break;text.remove_prefix(end+1);}
+                return in.ok;
+            }
+            in.Raw(in.Remaining());return in.ok;
         }
     };
 }

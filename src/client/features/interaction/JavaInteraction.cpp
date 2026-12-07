@@ -1,0 +1,613 @@
+// Java 1.8.9 click handling: Minecraft.clickMouse, rightClickMouse, middleClickMouse and
+// sendClickBlockToController, with PlayerControllerMP's block-breaking state machine. Key
+// presses are queued per frame and consumed in the game tick, as KeyBinding.isPressed is in
+// Minecraft.runTick, so the packets of one tick keep the reference order: dig, use and
+// swing packets precede the tick's C03 movement packet.
+#include "client/features/interaction/PlayerInteraction.hpp"
+#include "client/systems/player/BlockDestroy.hpp"
+#include "world/movement/Java189Physics.hpp"
+#include "world/movement/Java189Interact.hpp"
+#include "world/movement/Java189Mining.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace perlin::interaction {
+    namespace {
+        using namespace physics::java189;
+        using namespace physics::java189::interact;
+
+        bool BorderContains(GameSession& live, int x, int z) {
+            const auto b = live.JavaBorder();
+            if (!b.active)
+                return true;
+            // WorldBorder.contains(BlockPos)
+            return static_cast<double>(x + 1) > b.minX && static_cast<double>(x) < b.maxX &&
+                   static_cast<double>(z + 1) > b.minZ && static_cast<double>(z) < b.maxZ;
+        }
+        uint16_t RawAt(GameSession& live, int x, int y, int z) {
+            if (y < 0 || y > 255)
+                return 0;
+            return live.NetLevel().GetJavaBlock(x, y, z).value_or(0);
+        }
+        bool Sword(int id) { return id == 267 || id == 268 || id == 272 || id == 276 || id == 283; }
+        // Entity.preventEntitySpawning: the entities World.checkNoEntityCollision rejects.
+        bool Blocks(const entity::Entity& e) {
+            if (e.isItem)
+                return false;
+            static constexpr std::string_view passive[] = {
+                "minecraft:xp_orb", "minecraft:arrow", "minecraft:snowball", "minecraft:egg", "minecraft:fireball",
+                "minecraft:small_fireball", "minecraft:ender_pearl", "minecraft:wither_skull", "minecraft:item_frame",
+                "minecraft:eye_of_ender_signal", "minecraft:splash_potion", "minecraft:xp_bottle",
+                "minecraft:fireworks_rocket", "minecraft:leash_knot", "minecraft:fishing_hook", "minecraft:painting",
+                "minecraft:lightning_bolt", "minecraft:item"};
+            return std::ranges::find(passive, e.type) == std::end(passive);
+        }
+        // An ItemReed or seed-like item and the block it places.
+        int ReedBlock(int item) {
+            switch (item) {
+            case 338: return 83; case 354: return 92; case 356: return 93; case 404: return 149; case 379: return 117;
+            case 380: return 118; case 390: return 140; case 287: return 132; case 331: return 55;
+            default: return 0;
+            }
+        }
+    }
+
+    void Player::JavaSwing(GameSession& live) {
+        // EntityPlayerSP.swingItem: the animation may already be running, C0A is always sent.
+        SwingHand();
+        live.SendSwingArm("java");
+    }
+
+    std::string Player::JavaBlockName(GameSession& live, int x, int y, int z) const {
+        bool loaded = false;
+        const uint16_t id = live.NetLevel().GetBlock(x, y, z, loaded);
+        return loaded ? blockPalette.Name(id) : std::string();
+    }
+
+    // Block.getPlayerRelativeBlockHardness.
+    float Player::JavaRelativeHardness(GameSession& live, int x, int y, int z, uint16_t raw) const {
+        const auto& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
+        const std::string name = JavaBlockName(live, x, y, z);
+        MiningConditions c;
+        c.item = held.Empty() ? std::string_view{} : std::string_view{held.name};
+        c.onGround = player.State().onGround;
+        for (const auto& [id, level] : held.enchants)
+            if (id == 32) c.efficiency = std::max(c.efficiency, level);
+        for (const auto& [id, level] : hudState.armorItems[0].enchants)
+            if (id == 6 && level > 0) c.aquaAffinity = true;
+        for (const auto& fx : live.GetEffects()) {
+            if (fx.id == 3) c.haste = std::max(c.haste, fx.amplifier + 1);
+            if (fx.id == 4) c.fatigue = std::max(c.fatigue, fx.amplifier + 1);
+        }
+        const auto& state = player.State();
+        const double eye = state.y + (player.Sneaking() ? kSneakEyeHeight : kEyeHeight);
+        const int ey = Floor(eye);
+        c.headInWater = EyeInWater(RawAt(live, Floor(state.x), ey, Floor(state.z)), eye - ey);
+        const auto data = destroy::Lookup(name);
+        MiningTool fallback = MiningTool::None;
+        switch (data.tool) {
+        case 1: fallback = MiningTool::Pickaxe; break; case 2: fallback = MiningTool::Axe; break;
+        case 3: fallback = MiningTool::Shovel; break; case 5: fallback = MiningTool::Shears; break;
+        case 6: fallback = MiningTool::Sword; break; default: break;
+        }
+        return MiningProgress(raw, MiningProfile(raw, {data.hardness, fallback, data.harvestLevel}), c);
+    }
+
+    // PlayerControllerMP.isHittingPosition: same block and the same held item (metadata is
+    // ignored for damageable items).
+    bool Player::JavaHittingPosition(GameSession& live, int x, int y, int z) const {
+        const java::Slot held = live.JavaHeldStack();
+        const auto& was = javaCtl.item;
+        bool same = java::Empty(was) && java::Empty(held);
+        if (!java::Empty(was) && !java::Empty(held))
+            same = held.id == was.id && java::SameTag(held, was) && (java::Damageable(held.id) || held.damage == was.damage);
+        return x == javaCtl.x && y == javaCtl.y && z == javaCtl.z && same;
+    }
+
+    // The adventure-mode rules shared by clickBlock and onPlayerDestroyBlock.
+    bool Player::JavaMayEdit(GameSession& live, int x, int y, int z) const {
+        const int type = live.GameType();
+        if (type == 6)
+            return false;
+        if (type != 2)
+            return true;
+        const auto& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
+        if (held.Empty())
+            return false;
+        std::string name = JavaBlockName(live, x, y, z);
+        if (name.starts_with("minecraft:")) name.erase(0, 10);
+        return std::ranges::any_of(held.canDestroy, [&](std::string n) {
+            if (n.starts_with("minecraft:")) n.erase(0, 10);
+            return n == name;
+        });
+    }
+
+    // PlayerControllerMP.onPlayerDestroyBlock.
+    bool Player::JavaDestroyBlock(GameSession& live, int x, int y, int z) {
+        const int type = live.GameType();
+        if (type == 1 && Sword(live.JavaHeldStack().id))
+            return false;
+        const uint16_t raw = RawAt(live, x, y, z);
+        if (!JavaMayEdit(live, x, y, z) || raw == 0)
+            return false;
+        FinishBlockBreak(live, x, y, z, JavaBlockName(live, x, y, z));
+        javaCtl.y = -1;
+        return true;
+    }
+
+    // PlayerControllerMP.clickBlockCreative: World.extinguishFire, otherwise destroy.
+    void Player::JavaClickBlockCreative(GameSession& live, int x, int y, int z, int face) {
+        const int fx = x + kFaceOffset[face][0], fy = y + kFaceOffset[face][1], fz = z + kFaceOffset[face][2];
+        if (BlockId(RawAt(live, fx, fy, fz)) == 51) {
+            live.PredictJavaBreak(fx, fy, fz);
+            sounds.PlayBlockEvent("minecraft:fire", "break", glm::dvec3(fx + 0.5, fy + 0.5, fz + 0.5));
+            return;
+        }
+        JavaDestroyBlock(live, x, y, z);
+    }
+
+    // PlayerControllerMP.clickBlock.
+    bool Player::JavaClickBlock(GameSession& live, int x, int y, int z, int face) {
+        const uint16_t raw = RawAt(live, x, y, z);
+        if (live.GameType() == 6 || (live.GameType() == 2 && !JavaMayEdit(live, x, y, z)))
+            return false;
+        if (!BorderContains(live, x, z))
+            return false;
+        if (dispatchModInteract(abi::InteractKind::StartBreak, x, y, z, face, 0))
+            return false;
+        if (live.GameType() == 1) {
+            live.SendJavaDigging(0, x, y, z, face);
+            JavaClickBlockCreative(live, x, y, z, face);
+            javaCtl.hitDelay = 5;
+        } else if (!javaCtl.hitting || !JavaHittingPosition(live, x, y, z)) {
+            if (javaCtl.hitting)
+                live.SendJavaDigging(1, javaCtl.x, javaCtl.y, javaCtl.z, face);
+            live.SendJavaDigging(0, x, y, z, face);
+            const bool solid = raw != 0;
+            if (solid && JavaRelativeHardness(live, x, y, z, raw) >= 1.0f) {
+                JavaDestroyBlock(live, x, y, z);
+            } else {
+                javaCtl.hitting = true;
+                javaCtl.x = x;
+                javaCtl.y = y;
+                javaCtl.z = z;
+                javaCtl.item = live.JavaHeldStack();
+                javaCtl.damage = 0.0f;
+                javaCtl.stepSound = 0.0f;
+                localCrack.active = false;
+            }
+        }
+        return true;
+    }
+
+    // PlayerControllerMP.onPlayerDamageBlock.
+    bool Player::JavaDamageBlock(GameSession& live, int x, int y, int z, int face) {
+        live.JavaSyncHeldItem();
+        if (javaCtl.hitDelay > 0) {
+            --javaCtl.hitDelay;
+            return true;
+        }
+        if (live.GameType() == 1 && BorderContains(live, x, z)) {
+            javaCtl.hitDelay = 5;
+            live.SendJavaDigging(0, x, y, z, face);
+            JavaClickBlockCreative(live, x, y, z, face);
+            return true;
+        }
+        if (!JavaHittingPosition(live, x, y, z))
+            return JavaClickBlock(live, x, y, z, face);
+        const uint16_t raw = RawAt(live, x, y, z);
+        if (raw == 0) {
+            javaCtl.hitting = false;
+            return false;
+        }
+        javaCtl.damage += JavaRelativeHardness(live, x, y, z, raw);
+        const std::string name = JavaBlockName(live, x, y, z);
+        if (std::fmod(javaCtl.stepSound, 4.0f) == 0.0f)
+            sounds.PlayBlockEvent(name, "hit", glm::dvec3(x + 0.5, y + 0.5, z + 0.5));
+        ++javaCtl.stepSound;
+        if (javaCtl.damage >= 1.0f) {
+            javaCtl.hitting = false;
+            live.SendJavaDigging(2, x, y, z, face);
+            JavaDestroyBlock(live, x, y, z);
+            javaCtl.damage = 0.0f;
+            javaCtl.stepSound = 0.0f;
+            javaCtl.hitDelay = 5;
+        }
+        const int stage = static_cast<int>(javaCtl.damage * 10.0f) - 1;
+        localCrack = {stage >= 0, x, y, z, std::clamp(stage, 0, 9), std::clamp(javaCtl.damage, 0.0f, 1.0f)};
+        return true;
+    }
+
+    // PlayerControllerMP.resetBlockRemoving.
+    void Player::JavaResetBlockRemoving(GameSession& live) {
+        if (!javaCtl.hitting)
+            return;
+        live.SendJavaDigging(1, javaCtl.x, javaCtl.y, javaCtl.z, 0);
+        live.ClearCrack(javaCtl.x, javaCtl.y, javaCtl.z);
+        javaCtl.hitting = false;
+        javaCtl.damage = 0.0f;
+        localCrack.active = false;
+    }
+
+    // Minecraft.sendClickBlockToController.
+    void Player::JavaSendClickBlockToController(GameSession& live, bool leftClick) {
+        if (!leftClick)
+            javaCtl.leftClickCounter = 0;
+        if (javaCtl.leftClickCounter > 0 || usingItem)
+            return;
+        if (leftClick && aimHit.kind == AimHit::Kind::Block) {
+            const int x = aimHit.bx, y = aimHit.by, z = aimHit.bz, face = std::clamp(aimHit.face, 0, 5);
+            const uint16_t raw = RawAt(live, x, y, z);
+            if (raw != 0 && JavaDamageBlock(live, x, y, z, face)) {
+                bool loaded = false;
+                const uint16_t id = live.NetLevel().GetBlock(x, y, z, loaded);
+                if (loaded && id)
+                    particles.Crack(x, y, z, face, id);
+                JavaSwing(live);
+            }
+        } else {
+            JavaResetBlockRemoving(live);
+        }
+    }
+
+    // Minecraft.clickMouse.
+    void Player::JavaClickMouse(GameSession& live) {
+        if (javaCtl.leftClickCounter > 0)
+            return;
+        JavaSwing(live);
+        const bool creative = live.GameType() == 1;
+        if (aimHit.kind == AimHit::Kind::Entity) {
+            if (dispatchModInteract(abi::InteractKind::Attack, 0, 0, 0, 0, aimHit.entity))
+                return;
+            entity::Entity target;
+            const bool known = live.Entities().Find(aimHit.entity, target);
+            live.SendJavaAttack(aimHit.entity);
+            // attackTargetEntityWithCurrentItem runs on the client outside spectator mode.
+            if (known && live.GameType() != 6 && AttackKnocksBack(target.type, target.isPlayer)) {
+                int knockback = player.Sprinting() ? 1 : 0;
+                for (const auto& [id, level] : hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].enchants)
+                    if (id == 19) knockback += level;
+                if (knockback > 0)
+                    player.JavaAttackKnockback();
+            }
+            return;
+        }
+        if (aimHit.kind == AimHit::Kind::Block && RawAt(live, aimHit.bx, aimHit.by, aimHit.bz) != 0) {
+            JavaClickBlock(live, aimHit.bx, aimHit.by, aimHit.bz, std::clamp(aimHit.face, 0, 5));
+            return;
+        }
+        if (!creative)
+            javaCtl.leftClickCounter = 10;
+    }
+
+    // World.canBlockBePlaced(block, pos, false, side, null, stack).
+    bool Player::JavaCanBlockBePlaced(GameSession& live, int block, int x, int y, int z, int face) {
+        if (y < 0 || y > 255)
+            return false;
+        if (const auto box = DefaultCollision(block)) {
+            const double x0 = x + box->minX, y0 = y + box->minY, z0 = z + box->minZ;
+            const double x1 = x + box->maxX, y1 = y + box->maxY, z1 = z + box->maxZ;
+            const auto hits = [&](double ax, double ay, double az, double bx, double by, double bz) {
+                return bx > x0 && ax < x1 && by > y0 && ay < y1 && bz > z0 && az < z1;
+            };
+            const auto& s = player.State();
+            if (hits(s.x - 0.3, s.y, s.z - 0.3, s.x + 0.3, s.y + 1.8, s.z + 0.3))
+                return false;
+            if (view.entities)
+                for (const entity::Entity& e : *view.entities) {
+                    if (e.runtimeId == live.GetRuntimeId() || !Blocks(e))
+                        continue;
+                    const auto hb = entityRenderer.HitBox(e);
+                    const double w = hb.first * 0.5;
+                    if (hits(e.pos.x - w, e.pos.y, e.pos.z - w, e.pos.x + w, e.pos.y + hb.second, e.pos.z + w))
+                        return false;
+                }
+        }
+        const uint16_t target = RawAt(live, x, y, z);
+        const int tid = BlockId(target);
+        const bool material = tid == 0 || tid == 8 || tid == 9 || tid == 10 || tid == 11 || tid == 51 || tid == 31 ||
+                              tid == 32 || tid == 106 || tid == 175 || tid == 78;
+        return material && CanPlaceAt(block, x, y, z, face, [&](int a, int b, int c) { return RawAt(live, a, b, c); });
+    }
+
+    // ItemBlock.canPlaceBlockOnSide (ItemSlab merges with a matching single slab).
+    bool Player::JavaCanPlaceItemBlock(GameSession& live, const java::Slot& held, int x, int y, int z, int face) {
+        const uint16_t clicked = RawAt(live, x, y, z);
+        const int ox = x + kFaceOffset[face][0], oy = y + kFaceOffset[face][1], oz = z + kFaceOffset[face][2];
+        if (Slab(held.id)) {
+            const bool top = (BlockMeta(clicked) & 8) != 0;
+            if (BlockId(clicked) == held.id && (BlockMeta(clicked) & 7) == (held.damage & 7) &&
+                ((face == 1 && !top) || (face == 0 && top)))
+                return true;
+            const uint16_t next = RawAt(live, ox, oy, oz);
+            if (BlockId(next) == held.id && (BlockMeta(next) & 7) == (held.damage & 7))
+                return true;
+        }
+        if (BlockId(clicked) == 78)
+            return JavaCanBlockBePlaced(live, held.id, x, y, z, 1);
+        if (!Replaceable(clicked, RawAt(live, x, y - 1, z)))
+            return JavaCanBlockBePlaced(live, held.id, ox, oy, oz, face);
+        return JavaCanBlockBePlaced(live, held.id, x, y, z, face);
+    }
+
+    // Item.onItemUse on the client. Successful placements are predicted locally, as the
+    // reference client sets the block state before the server's S23 arrives.
+    bool Player::JavaItemOnUse(GameSession& live, const java::Slot& held, int x, int y, int z, int face, float hx,
+                               float hy, float hz) {
+        (void)hx;
+        (void)hz;
+        const int type = live.GameType();
+        const bool creative = type == 1, allowEdit = type == 0 || type == 1;
+        const uint16_t clicked = RawAt(live, x, y, z);
+        const int cid = BlockId(clicked);
+        const int ox = x + kFaceOffset[face][0], oy = y + kFaceOffset[face][1], oz = z + kFaceOffset[face][2];
+        const auto place = [&](int px, int py, int pz, uint16_t state, const std::string& sound) {
+            live.PredictJavaPlace(px, py, pz, state);
+            if (!sound.empty())
+                sounds.PlayBlockEvent(sound, "place", glm::dvec3(px + 0.5, py + 0.5, pz + 0.5));
+            if (!creative)
+                live.JavaAdjustHeld(-1);
+        };
+        const auto heldName = [&] { return hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name; };
+        const int id = held.id;
+        if (IsItemBlock(id)) {
+            if (Slab(id) && allowEdit) {
+                const bool top = (BlockMeta(clicked) & 8) != 0;
+                if (cid == id && (BlockMeta(clicked) & 7) == (held.damage & 7) && ((face == 1 && !top) || (face == 0 && top))) {
+                    place(x, y, z, static_cast<uint16_t>((DoubleSlab(id) << 4) | (held.damage & 7)), heldName());
+                    return true;
+                }
+                const uint16_t next = RawAt(live, ox, oy, oz);
+                if (BlockId(next) == id && (BlockMeta(next) & 7) == (held.damage & 7)) {
+                    place(ox, oy, oz, static_cast<uint16_t>((DoubleSlab(id) << 4) | (held.damage & 7)), heldName());
+                    return true;
+                }
+            }
+            int px = x, py = y, pz = z, side = face;
+            if (cid == 78 && BlockMeta(clicked) < 1) side = 1;
+            else if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) { px = ox; py = oy; pz = oz; }
+            if (!allowEdit || held.count <= 0)
+                return false;
+            if (py == 255 && !NoCollision(id))
+                return false;
+            if (!JavaCanBlockBePlaced(live, id, px, py, pz, side))
+                return false;
+            place(px, py, pz, PlacedState(id, held.damage, side, hy, player.JavaYaw()), heldName());
+            return true;
+        }
+        if (const int block = ReedBlock(id)) {
+            int px = x, py = y, pz = z, side = face;
+            if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) { px = ox; py = oy; pz = oz; }
+            if (!allowEdit || !JavaCanBlockBePlaced(live, block, px, py, pz, side))
+                return false;
+            uint16_t state = static_cast<uint16_t>(block << 4);
+            if (block == 93 || block == 149)
+                state |= static_cast<uint16_t>((HorizontalFacing(player.JavaYaw()) + 2) & 3);
+            place(px, py, pz, state, {});
+            return true;
+        }
+        switch (id) {
+        case 324: case 330: case 427: case 428: case 429: case 430: case 431: { // ItemDoor
+            if (face != 1 || !allowEdit) return false;
+            int px = x, py = y, pz = z;
+            if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) { px = ox; py = oy; pz = oz; }
+            if (py >= 255 || !SolidTop(RawAt(live, px, py - 1, pz)) || !Replaceable(RawAt(live, px, py, pz)) ||
+                !Replaceable(RawAt(live, px, py + 1, pz)))
+                return false;
+            const int block = id == 324 ? 64 : id == 330 ? 71 : 193 + (id - 427);
+            const int lower = (HorizontalFacing(player.JavaYaw()) + 1) & 3;
+            live.PredictJavaPlace(px, py, pz, static_cast<uint16_t>((block << 4) | lower));
+            live.PredictJavaPlace(px, py + 1, pz, static_cast<uint16_t>((block << 4) | 8));
+            if (!creative) live.JavaAdjustHeld(-1);
+            return true;
+        }
+        case 355: return true;                                         // ItemBed (client)
+        case 323: return face != 0 && !NoCollision(cid) && cid != 78 && allowEdit && Replaceable(RawAt(live, ox, oy, oz));
+        case 295: case 361: case 362: case 391: case 392: case 372: {  // ItemSeeds / ItemSeedFood
+            const int soil = id == 372 ? 88 : 60;
+            if (face != 1 || !allowEdit || cid != soil || RawAt(live, x, y + 1, z) != 0) return false;
+            const int crop = id == 295 ? 59 : id == 361 ? 104 : id == 362 ? 105 : id == 391 ? 141 : id == 392 ? 142 : 115;
+            place(x, y + 1, z, static_cast<uint16_t>(crop << 4), {});
+            return true;
+        }
+        case 290: case 291: case 292: case 293: case 294:              // ItemHoe
+            return allowEdit && face != 0 && RawAt(live, x, y + 1, z) == 0 &&
+                   (cid == 2 || (cid == 3 && (BlockMeta(clicked) == 0 || BlockMeta(clicked) == 1)));
+        case 351: {
+            if (held.damage == 15) { // ItemDye.applyBonemeal: IGrowable.canGrow on the client
+                const int m = BlockMeta(clicked);
+                return cid == 2 || cid == 6 || cid == 39 || cid == 40 || (cid == 31 && m != 0) ||
+                       (cid == 175 && (m & 8) == 0 && (m & 7) != 2 && (m & 7) != 3) ||
+                       ((cid == 59 || cid == 141 || cid == 142 || cid == 104 || cid == 105) && m < 7) ||
+                       (cid == 127 && (m >> 2) < 2);
+            }
+            if (held.damage == 3 && cid == 17 && (BlockMeta(clicked) & 3) == 3) { // cocoa on jungle logs
+                if (face < 2) return false;
+                return true;
+            }
+            return false;
+        }
+        case 259: return allowEdit;                                    // ItemFlintAndSteel
+        case 385: case 383: case 401: return true;                     // fire charge, spawn egg, firework (client)
+        case 328: case 342: case 343: case 407: case 408: case 422:     // ItemMinecart on rails
+            return cid == 27 || cid == 28 || cid == 66 || cid == 157;
+        case 416: {                                                    // ItemArmorStand
+            if (face == 0 || !allowEdit) return false;
+            int px = x, py = y, pz = z;
+            if (!Replaceable(clicked, RawAt(live, x, y - 1, z))) { px = ox; py = oy; pz = oz; }
+            return Replaceable(RawAt(live, px, py, pz)) && Replaceable(RawAt(live, px, py + 1, pz));
+        }
+        case 321: case 389: return face >= 2 && allowEdit;             // ItemHangingEntity
+        case 397: return face != 0 && allowEdit && (Replaceable(clicked) || !NoCollision(cid));
+        case 425: return face != 0 && allowEdit && !NoCollision(cid) && Replaceable(RawAt(live, ox, oy, oz));
+        case 420: return cid == 85 || cid == 113 || (cid >= 188 && cid <= 192);
+        case 381: return allowEdit && cid == 120 && (BlockMeta(clicked) & 4) == 0;
+        default:
+            if (id >= 2256 && id <= 2267) return cid == 84 && (BlockMeta(clicked) & 1) == 0;
+            return false;
+        }
+    }
+
+    // PlayerControllerMP.onPlayerRightClick.
+    bool Player::JavaRightClickBlock(GameSession& live, const java::Slot& held, int x, int y, int z, int face, float hx,
+                                     float hy, float hz) {
+        if (!BorderContains(live, x, z))
+            return false;
+        const int type = live.GameType();
+        const bool spectator = type == 6, allowEdit = type == 0 || type == 1;
+        bool activated = false;
+        if (!spectator) {
+            const uint16_t raw = RawAt(live, x, y, z);
+            if ((!player.Sneaking() || java::Empty(held)) && BlockActivates(raw, held.id, held.damage, allowEdit, type == 1))
+                activated = true;
+            if (!activated && !java::Empty(held) && IsItemBlock(held.id) && !JavaCanPlaceItemBlock(live, held, x, y, z, face))
+                return false;
+        }
+        live.SendJavaBlockPlacement(x, y, z, face, hx, hy, hz);
+        if (!activated && !spectator) {
+            if (java::Empty(held))
+                return false;
+            return JavaItemOnUse(live, held, x, y, z, face, hx, hy, hz);
+        }
+        return true;
+    }
+
+    // PlayerControllerMP.sendUseItem with Item.onItemRightClick on the client.
+    bool Player::JavaUseHeld(GameSession& live, const java::Slot& held) {
+        if (live.GameType() == 6)
+            return false;
+        live.SendJavaUseItem();
+        const bool creative = live.GameType() == 1;
+        bool arrow = false;
+        for (int i = 9; i < 45 && !arrow; ++i)
+            arrow = live.JavaInventoryStack(i).id == 262;
+        const auto vitals = live.GetVitals();
+        const int hunger = vitals.known ? static_cast<int>(vitals.hunger) : 20;
+        if (StartsUsing(held.id, held.damage, hunger, live.JavaInvulnerable(), creative, arrow))
+            BeginHeldItemUse(hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)], live);
+        if (ThrowsOnClient(held.id, held.damage, creative))
+            live.JavaAdjustHeld(-1);
+        if (held.id == 346)
+            JavaSwing(live); // ItemFishingRod.onItemRightClick swings after casting or reeling.
+        return true;
+    }
+
+    // Minecraft.rightClickMouse.
+    void Player::JavaRightClickMouse(GameSession& live) {
+        if (javaCtl.hitting)
+            return;
+        javaCtl.rightClickDelay = 4;
+        bool useItem = true;
+        const java::Slot held = live.JavaHeldStack();
+        const int type = live.GameType();
+        if (aimHit.kind == AimHit::Kind::Entity) {
+            entity::Entity target;
+            if (live.Entities().Find(aimHit.entity, target) &&
+                !dispatchModInteract(abi::InteractKind::InteractEntity, 0, 0, 0, 0, aimHit.entity)) {
+                live.SendJavaInteractAt(aimHit.entity, static_cast<float>(aimHit.point.x - target.pos.x),
+                                        static_cast<float>(aimHit.point.y - target.pos.y),
+                                        static_cast<float>(aimHit.point.z - target.pos.z));
+                // EntityArmorStand.interactAt succeeds on the client unless it is a marker.
+                if (type != 6 && target.type == "minecraft:armor_stand" && target.boxWidth != 0.0f) {
+                    useItem = false;
+                } else {
+                    live.SendJavaInteract(aimHit.entity);
+                    const auto& hud = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
+                    if (type != 6 &&
+                        InteractSucceeds(target.type, target.isPlayer, (target.flags & entity::flag::Baby) != 0,
+                                         player.Sneaking(), target.variant, held.id, !hud.customName.empty(), false))
+                        useItem = false;
+                }
+            }
+        } else if (aimHit.kind == AimHit::Kind::Block) {
+            const int x = aimHit.bx, y = aimHit.by, z = aimHit.bz, face = std::clamp(aimHit.face, 0, 5);
+            if (RawAt(live, x, y, z) != 0 &&
+                !dispatchModInteract(abi::InteractKind::UseOnBlock, x, y, z, face, 0)) {
+                const float hx = static_cast<float>(aimHit.point.x - x), hy = static_cast<float>(aimHit.point.y - y),
+                            hz = static_cast<float>(aimHit.point.z - z);
+                if (JavaRightClickBlock(live, held, x, y, z, face, hx, hy, hz)) {
+                    useItem = false;
+                    JavaSwing(live);
+                }
+                if (java::Empty(held))
+                    return;
+            }
+        }
+        if (useItem) {
+            const java::Slot current = live.JavaHeldStack();
+            if (!java::Empty(current) && !dispatchModInteract(abi::InteractKind::UseItem, 0, 0, 0, 0, 0))
+                JavaUseHeld(live, current);
+        }
+    }
+
+    void Player::UpdateJavaInput(GameSession& live) {
+        heldDestroy.Reset();
+        heldBuild.Stop();
+        if (aimHit.kind == AimHit::Kind::Block)
+            live.SetJavaLookBlock(std::array<int, 3>{aimHit.bx, aimHit.by, aimHit.bz});
+        else
+            live.SetJavaLookBlock(std::nullopt);
+        const auto queue = [](int& n) { n = std::min(n + 1, 8); };
+        if (inputManager.Pressed(Action::Attack)) queue(javaCtl.attackPresses);
+        if (inputManager.Pressed(Action::Use)) queue(javaCtl.usePresses);
+        if (inputManager.Pressed(Action::PickBlock)) queue(javaCtl.pickPresses);
+        if (inputManager.Pressed(Action::Drop)) {
+            queue(javaCtl.dropPresses);
+            javaCtl.dropAll = inputManager.IsDown(Action::Sprint);
+        }
+        live.SetUseOffhand(false);
+    }
+
+    // Item use state outside the click handlers: EntityPlayer clears the use when the held
+    // stack changes, and entity status 9 from the server finishes it without a release.
+    void Player::UpdateJavaItemUse(GameSession& live) {
+        offhandUse = false;
+        live.SetUseOffhand(false);
+        const auto& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
+        ReconcileHeldItemUse(held);
+        if (live.TakeServerStoppedUsingItem() && usingItem)
+            StopHeldItemUse();
+        UpdateHeldItemMovement(usingItem, held.name, live);
+    }
+
+    // The input part of Minecraft.runTick for a Java session; runs before the player's tick.
+    void Player::TickJavaInput(GameSession& live) {
+        if (javaCtl.rightClickDelay > 0)
+            --javaCtl.rightClickDelay;
+        const bool focused = input.Captured() && !input.TextMode() && !replayPlaying();
+        if (!focused) {
+            // A screen without user input skips the whole block, mining state included.
+            javaCtl.leftClickCounter = 10000;
+            javaCtl.attackPresses = javaCtl.usePresses = javaCtl.pickPresses = javaCtl.dropPresses = 0;
+            return;
+        }
+        if (javaCtl.leftClickCounter > 0)
+            --javaCtl.leftClickCounter;
+        for (; javaCtl.dropPresses > 0; --javaCtl.dropPresses)
+            if (live.GameType() != 6)
+                live.SendDropSelected(javaCtl.dropAll ? 0 : 1);
+        const bool useDown = inputManager.IsDown(Action::Use);
+        if (usingItem) {
+            if (!useDown) {
+                const float eye[3] = {camera.x, camera.y, camera.z};
+                ReleaseHeldItem(&live, hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)], eye);
+            }
+            javaCtl.attackPresses = javaCtl.usePresses = javaCtl.pickPresses = 0;
+        } else {
+            for (; javaCtl.attackPresses > 0; --javaCtl.attackPresses)
+                JavaClickMouse(live);
+            for (; javaCtl.usePresses > 0; --javaCtl.usePresses)
+                JavaRightClickMouse(live);
+            for (; javaCtl.pickPresses > 0; --javaCtl.pickPresses) {
+                if (aimHit.kind == AimHit::Kind::Block)
+                    live.SendPickBlock(aimHit.bx, aimHit.by, aimHit.bz);
+                else if (aimHit.kind == AimHit::Kind::Entity)
+                    live.SendPickEntity(aimHit.entity);
+            }
+        }
+        if (useDown && javaCtl.rightClickDelay == 0 && !usingItem)
+            JavaRightClickMouse(live);
+        JavaSendClickBlockToController(live, inputManager.IsDown(Action::Attack));
+    }
+}

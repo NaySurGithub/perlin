@@ -60,20 +60,24 @@ namespace perlin::java {
         std::map<std::string,TeamUpdate> teams;
         std::map<std::string,std::string> membership;
         void Clear(){teams.clear();membership.clear();}
+        // NetHandlerPlayClient.handleTeams: creating an existing team, or changing a team
+        // that does not exist, throws before anything changes. Removing a player who is not
+        // on the team throws and stops the remaining removals.
         void Apply(const TeamUpdate& t){
-            if(t.mode==0||t.mode==1){
+            const bool exists=teams.contains(t.id);
+            if(t.mode==0&&exists)return;
+            if(t.mode!=0&&!exists)return;
+            if(t.mode==1){
                 std::erase_if(membership,[&](const auto& entry){return entry.second==t.id;});
-                teams.erase(t.id);
-                if(t.mode==1)return;
+                teams.erase(t.id);return;
             }
             if(t.mode==0||t.mode==2){
                 auto data=t;data.members.clear();teams[t.id]=std::move(data);
             }
             if(t.mode==0||t.mode==3){
-                if(!teams.contains(t.id))return;
                 for(const auto& m:t.members)membership[m]=t.id;
             }else if(t.mode==4){
-                for(const auto& m:t.members){auto it=membership.find(m);if(it!=membership.end()&&it->second==t.id)membership.erase(it);}
+                for(const auto& m:t.members){auto it=membership.find(m);if(it==membership.end()||it->second!=t.id)break;membership.erase(it);}
             }
         }
         const TeamUpdate* Find(const std::string& member)const {

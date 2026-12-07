@@ -1852,7 +1852,11 @@ namespace perlin {
     }
 
     bool GameSession::SendChat(const std::string& message) {
-        if (javaMode) { if(message.empty() || message.size()>100) return false; java::Writer p; p.String(message); return SendJava(0x01,p); }
+        if (javaMode) {
+            const auto text = java::OutgoingChat(message);
+            if (!text) return false;
+            java::Writer p; p.String(*text); return SendJava(0x01,p);
+        }
         proto::TextPacket p;
         p.category = proto::TextPacketCategory::Authored;
         p.type = proto::TextPacketType::Chat;

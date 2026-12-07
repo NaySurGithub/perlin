@@ -144,7 +144,36 @@ namespace perlin {
         bool SendJavaDig(uint32_t action, int x, int y, int z, int face);
         bool SendJavaPlace(int x,int y,int z,int face,const float click[3]);
         void PredictJavaBreak(int x,int y,int z){SetJavaWorldBlock(x,y,z,0);}
+        void PredictJavaPlace(int x,int y,int z,uint16_t state){SetJavaWorldBlock(x,y,z,state);}
+        // ItemStack.stackSize changes made by the client before the server's slot update.
+        void JavaAdjustHeld(int delta);
         void SetJavaLocalAppearance(bool enabled){javaLocalAppearance=enabled;}
+        // Java 1.8.9 PlayerControllerMP packet operations. Each interaction first calls
+        // JavaSyncHeldItem (syncCurrentPlayItem), as the reference controller does.
+        void JavaTickStart();
+        void JavaSyncHeldItem();
+        bool SendJavaDigging(int action,int x,int y,int z,int face);
+        bool SendJavaAttack(uint64_t target);
+        bool SendJavaInteractAt(uint64_t target,float x,float y,float z);
+        bool SendJavaInteract(uint64_t target);
+        bool SendJavaBlockPlacement(int x,int y,int z,int face,float hitX,float hitY,float hitZ);
+        bool SendJavaUseItem();
+        bool SendJavaReleaseItem();
+        bool SendJavaHorseJump(int power);
+        bool SendJavaCreativeSlot(int slot,const java::Slot& item);
+        java::Slot JavaHeldStack() const;
+        bool JavaPickBlock(int x,int y,int z);
+        bool JavaPickEntity(uint64_t target);
+        bool JavaPickItem(int item,int damage);
+        java::Slot JavaInventoryStack(int playerSlot) const;
+        bool JavaInvulnerable() const { return javaInvulnerable; }
+        void JavaAdjustFlySpeed(float delta) { flySpeed = std::clamp(flySpeed + delta, 0.0f, 0.2f); ++abilitiesSeq; }
+        // The server's entity flags for the local player cleared the sprint bit (S1C index 0).
+        bool TakeJavaSprintReset() { return javaSprintReset.exchange(false); }
+        bool JavaRidingHorse() const;
+        void SetJavaLookBlock(std::optional<std::array<int,3>> block){std::lock_guard lock(worldExtraMutex);javaLookBlock=block;}
+        // Last C03 rotation sent, unwrapped as EntityPlayerSP.rotationYaw.
+        float JavaReportedYaw() const { return javaMovement.last.yaw; }
         void Disconnect();
         // Retirement is sticky: an abandoned session must never publish another world.
         void CancelConnect() noexcept { cancelled.store(true, std::memory_order_release); }
@@ -1369,6 +1398,8 @@ namespace perlin {
         std::deque<JavaClickRequest> javaClicks;
         std::deque<uint16_t> javaPendingClicks;
         std::chrono::steady_clock::time_point javaClickAt{};
+        int javaLastClickAddr = -1;
+        std::chrono::steady_clock::time_point javaLastClickAt{};
         bool javaAwaitWindowSync=false, javaAwaitCursorSync=false;
         bool javaCloseWanted=false;
         bool javaServerClosed=false;
@@ -1386,6 +1417,13 @@ namespace perlin {
         std::array<double,3> javaPosition{};
         java::MovementEncoder javaMovement;
         bool javaSentSprint = false, javaSentSneak = false;
+        int javaSentHeldSlot = 0;
+        int javaSentViewDistance = -1;
+        bool javaInvulnerable = false;
+        std::atomic<bool> javaSprintReset{false};
+        std::optional<std::array<int,3>> javaLookBlock;
+        void JavaSendClientSettings();
+        void JavaApplyGameType(int type);
         bool ConnectJava(const std::string& host, uint16_t port);
         void UpdateJava();
         void ApplyJavaMetadata(uint64_t eid,const std::vector<java::Metadata>& metadata);

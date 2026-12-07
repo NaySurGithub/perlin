@@ -42,7 +42,7 @@ namespace perlin::java {
             uint32_t plain=in.Var();
             if(!in.ok || plain>kMaxPacket || (plain && plain<static_cast<uint32_t>(compression))) return Decode::Invalid;
             if(plain) { packet.resize(plain); mz_ulong n=plain; auto b=in.Raw(in.Remaining()); if(mz_uncompress(packet.data(),&n,b.data(),static_cast<mz_ulong>(b.size()))!=MZ_OK || n!=plain) return Decode::Invalid; }
-            else { auto b=in.Raw(in.Remaining()); if(b.size()>=static_cast<size_t>(compression)) return Decode::Invalid; packet.assign(b.begin(),b.end()); }
+            else { auto b=in.Raw(in.Remaining()); packet.assign(b.begin(),b.end()); } // NettyCompressionDecoder accepts uncompressed bodies of any size.
         } else packet.assign(in.data.begin(),in.data.end());
         if(packet.empty()) return Decode::Invalid;
         offset+=prefix+len;

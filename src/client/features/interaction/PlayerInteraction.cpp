@@ -35,6 +35,19 @@ namespace perlin::interaction {
             if (inputManager.Pressed(static_cast<Action>(static_cast<int>(Action::Hotbar1) + i)))
                 newSlot = i;
         static constexpr int kSpectatorSpeeds[5] = {1, 2, 5, 10, 20};
+        // Java spectators never change InventoryPlayer.currentItem: number keys belong to the
+        // spectator menu and the wheel changes the local fly speed by 0.005 per event.
+        if (live && live->IsJava() && live->GameType() == 6) {
+            if (!inputManager.IsDown(Action::Zoom)) {
+                scrollAccum += inputManager.Scroll();
+                while (scrollAccum >= 1.0f || scrollAccum <= -1.0f) {
+                    const int step = scrollAccum > 0.0f ? 1 : -1;
+                    scrollAccum -= static_cast<float>(step);
+                    live->JavaAdjustFlySpeed(static_cast<float>(step) * 0.005f);
+                }
+            }
+            return;
+        }
         const bool wheelFliesFaster = live && !live->IsJava() && hudState.mode == ui::GameMode::Spectator;
         if (!wheelFliesFaster)
             spectatorSpeed = 0;
@@ -156,7 +169,7 @@ namespace perlin::interaction {
         const bool touchAim = input.TouchAim(nowMs, touchX, touchY);
         if (input.TouchInteract() && !touchAim)
             return;
-        if ((live || previewLevel) && !spectator && levelRenderer) {
+        if ((live || previewLevel) && (!spectator || (live && live->IsJava())) && levelRenderer) {
             const int64_t selfUid = live ? live->SelfUid() : 0;
             const auto ridesSelf = [&](const entity::Entity& e) {
                 int64_t vehicle = e.vehicleUid;
@@ -235,6 +248,11 @@ namespace perlin::interaction {
     }
 
     void Player::StopBreaking(GameSession* live) {
+        if (live && live->IsJava()) {
+            mining.breaking = false;
+            mining.progress = 0.0f;
+            return;
+        }
         if (mining.breaking && live) {
             live->SendPlayerAuthInputBlockAction(1, mining.x, mining.y, mining.z, live->IsJava() ? 0 : mining.face);
             live->ClearCrack(mining.x, mining.y, mining.z);
@@ -315,7 +333,7 @@ namespace perlin::interaction {
     }
 
     void Player::TickCreativeBreaking(GameSession& live) {
-        if (live.IsJava()) { heldDestroy.Reset(); return; }
+        if (live.IsJava()) { heldDestroy.Reset(); TickJavaInput(live); return; }
         const auto& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
         if (live.GameType() != 1 || !input.Captured() || input.TextMode() || replayPlaying() ||
             !inputManager.IsDown(Action::Attack) || inputManager.Pressed(Action::Attack) ||
@@ -361,84 +379,6 @@ namespace perlin::interaction {
             live.NoteBrokenSupport(x, y, z, std::move(clearedAbove));
     }
 
-    void Player::UpdateJavaBlockBreaking(GameSession& live, const ui::HudItem& held, bool creative) {
-        using namespace physics::java189;
-        heldDestroy.Reset();
-        constexpr double tick = .05;
-        const bool pressed = inputManager.Pressed(Action::Attack);
-        const bool down = inputManager.IsDown(Action::Attack);
-        if ((!down && !pressed) || usingItem || live.Spectator() || !live.MayMine() ||
-            aimHit.kind != AimHit::Kind::Block || live.DimensionChanging()) {
-            StopBreaking(&live);
-            if (!down) mining.delayTicks = 0;
-            mining.breakClock = std::min(mining.breakClock, tick);
-            return;
-        }
-        if (creative && held.name.ends_with("_sword")) { StopBreaking(&live); return; }
-        const int x=aimHit.bx, y=aimHit.by, z=aimHit.bz, face=aimHit.face;
-        const auto raw=live.NetLevel().GetJavaBlock(x,y,z);
-        if (!raw || *raw==0) { StopBreaking(&live); return; }
-        const auto name=BlockNameAt(live,blockPalette,x,y,z);
-        if (!MayStartBreaking(live,held,name)) { StopBreaking(&live); return; }
-        MiningConditions c;
-        c.item=held.Empty() ? std::string_view{} : std::string_view{held.name};
-        c.onGround=player.State().onGround;
-        // Java 1.8 enchantment IDs are not Bedrock IDs.
-        for (const auto& [id,level]:held.enchants) if(id==32)c.efficiency=std::max(c.efficiency,level);
-        for (const auto& [id,level]:hudState.armorItems[0].enchants) if(id==6&&level>0)c.aquaAffinity=true;
-        for (const auto& fx:live.GetEffects()) {
-            if(fx.id==3)c.haste=std::max(c.haste,fx.amplifier+1);
-            if(fx.id==4)c.fatigue=std::max(c.fatigue,fx.amplifier+1);
-        }
-        const auto& state=player.State();
-        const double eye=state.y+(player.Sneaking()?kSneakEyeHeight:kEyeHeight);
-        const int ey=Floor(eye);
-        c.headInWater=EyeInWater(live.NetLevel().GetJavaBlock(Floor(state.x),ey,Floor(state.z)).value_or(0),eye-ey);
-        const auto data=destroy::Lookup(name);
-        MiningTool fallback=MiningTool::None;
-        switch(data.tool){case 1:fallback=MiningTool::Pickaxe;break;case 2:fallback=MiningTool::Axe;break;case 3:fallback=MiningTool::Shovel;break;case 5:fallback=MiningTool::Shears;break;case 6:fallback=MiningTool::Sword;break;default:break;}
-        const auto block=MiningProfile(*raw,{data.hardness,fallback,data.harvestLevel});
-        if (block.hardness < 0 && !creative) { StopBreaking(&live); return; }
-        const float progress=MiningProgress(*raw,block,c);
-        if(mining.breaking&&(mining.x!=x||mining.y!=y||mining.z!=z||mining.javaBlock!=*raw||
-            mining.javaItem!=held.name||mining.javaSlot!=hudState.selectedSlot||mining.javaEfficiency!=c.efficiency))StopBreaking(&live);
-        // Presses start immediately; held attacks run at the ordinary 20 Hz game tick.
-        if(pressed&&mining.delayTicks==0)mining.breakClock=std::max(mining.breakClock,tick);
-        mining.breakClock=std::min(mining.breakClock, .25);
-        while(mining.breakClock>=tick){
-            mining.breakClock-=tick;
-            if(mining.delayTicks>0){--mining.delayTicks;continue;}
-            if(!mining.breaking){
-                if(dispatchModInteract(abi::InteractKind::StartBreak,x,y,z,face,0))return;
-                if(!live.SendPlayerAuthInputBlockAction(0,x,y,z,face))return;
-                if(!pressed){SwingHand();live.SendSwingArm("mine");}
-                // Instant survival/creative breaks use START only in protocol 47.
-                if(creative||progress>=1){
-                    FinishBlockBreak(live,x,y,z,name);
-                    mining.delayTicks=creative?5:0;
-                    mining.breakClock=0;
-                    return;
-                }
-                mining.breaking=true;mining.progress=0;mining.hitTicks=0;
-                mining.x=x;mining.y=y;mining.z=z;mining.face=face;
-                mining.javaBlock=*raw;mining.javaItem=held.name;mining.javaSlot=hudState.selectedSlot;mining.javaEfficiency=c.efficiency;
-                continue;
-            }
-            SwingHand();live.SendSwingArm("mine");
-            mining.progress+=progress;
-            if(++mining.hitTicks%4==0)sounds.PlayBlockEvent(name,"hit",glm::dvec3(x+.5,y+.5,z+.5));
-            bool loaded=false;const auto id=live.NetLevel().GetBlock(x,y,z,loaded);
-            if(loaded&&id)particles.Crack(x,y,z,face,id);
-            if(mining.progress>=1){
-                if(!live.SendPlayerAuthInputBlockAction(2,x,y,z,face))return;
-                FinishBlockBreak(live,x,y,z,name);
-                mining.breaking=false;mining.progress=0;mining.delayTicks=5;mining.breakClock=0;
-                localCrack.active=false;live.ClearCrack(x,y,z);return;
-            }
-            localCrack={mining.progress>0,x,y,z,std::clamp(static_cast<int>(mining.progress*10),0,9),mining.progress};
-        }
-    }
-
     void Player::UpdateBlockBreaking(FrameContext& f, const ui::HudItem& held, bool creative) {
         auto& live = f.live;
         const float eyeF[3] = {camera.x, camera.y, camera.z};
@@ -481,10 +421,6 @@ namespace perlin::interaction {
                 }
                 live->SetAttackOffhand(false);
             }
-        }
-        if (live && live->IsJava()) {
-            UpdateJavaBlockBreaking(*live, held, creative);
-            return;
         }
         if (creative) {
             StopBreaking(live);
@@ -905,6 +841,10 @@ namespace perlin::interaction {
         mining.breakClock += dt;
         mining.useClock += dt;
         mining.swingClock += dt;
+        if (live && live->IsJava()) {
+            UpdateJavaInput(*live);
+            return;
+        }
         if (spectator) {
             heldDestroy.Reset();
             heldBuild.Stop();
@@ -921,6 +861,10 @@ namespace perlin::interaction {
     }
 
     void Player::UpdateEatingAndDrinking(FrameContext& f, GameSession& live) {
+        if (live.IsJava()) {
+            UpdateJavaItemUse(live);
+            return;
+        }
         auto& earlyItemUse = f.earlyItemUse;
         auto& blockedFoodUse = f.blockedFoodUse;
         const auto& mainHeld = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];

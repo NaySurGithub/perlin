@@ -47,6 +47,20 @@ namespace perlin::interaction {
         uint16_t javaBlock = 0;
     };
 
+    // PlayerControllerMP and Minecraft click state for Java 1.8.9 sessions.
+    struct JavaController {
+        bool hitting = false;              // isHittingBlock
+        int x = 0, y = -1, z = 0;          // currentBlock
+        float damage = 0.0f;               // curBlockDamageMP
+        float stepSound = 0.0f;            // stepSoundTickCounter
+        int hitDelay = 0;                  // blockHitDelay
+        int leftClickCounter = 0;          // Minecraft.leftClickCounter
+        int rightClickDelay = 0;           // Minecraft.rightClickDelayTimer
+        java::Slot item;                   // currentItemHittingBlock
+        int attackPresses = 0, usePresses = 0, pickPresses = 0, dropPresses = 0;
+        bool dropAll = false;
+    };
+
     struct RecentBreak {
         int x = 0, y = 0, z = 0;
         std::chrono::steady_clock::time_point at;
@@ -92,6 +106,8 @@ namespace perlin::interaction {
 
         void UpdateGameInput(FrameContext& f, const View& frameView);
         void TickCreativeBreaking(GameSession& live);
+        // Java sessions: the click handling of Minecraft.runTick, run before each player tick.
+        void TickJavaInput(GameSession& live);
         void UpdateEatingAndDrinking(FrameContext& f, GameSession& live);
         void StopBreaking(GameSession* live);
         void SwingHand();
@@ -113,7 +129,27 @@ namespace perlin::interaction {
         void ApplyTouchActions();
         Action touchHoldAction = Action::Count;
         void UpdateBlockBreaking(FrameContext& f, const ui::HudItem& held, bool creative);
-        void UpdateJavaBlockBreaking(GameSession& live, const ui::HudItem& held, bool creative);
+        void UpdateJavaInput(GameSession& live);
+        void UpdateJavaItemUse(GameSession& live);
+        void JavaSwing(GameSession& live);
+        std::string JavaBlockName(GameSession& live, int x, int y, int z) const;
+        float JavaRelativeHardness(GameSession& live, int x, int y, int z, uint16_t raw) const;
+        bool JavaHittingPosition(GameSession& live, int x, int y, int z) const;
+        bool JavaMayEdit(GameSession& live, int x, int y, int z) const;
+        bool JavaDestroyBlock(GameSession& live, int x, int y, int z);
+        void JavaClickBlockCreative(GameSession& live, int x, int y, int z, int face);
+        bool JavaClickBlock(GameSession& live, int x, int y, int z, int face);
+        bool JavaDamageBlock(GameSession& live, int x, int y, int z, int face);
+        void JavaResetBlockRemoving(GameSession& live);
+        void JavaSendClickBlockToController(GameSession& live, bool leftClick);
+        void JavaClickMouse(GameSession& live);
+        bool JavaCanBlockBePlaced(GameSession& live, int block, int x, int y, int z, int face);
+        bool JavaCanPlaceItemBlock(GameSession& live, const java::Slot& held, int x, int y, int z, int face);
+        bool JavaItemOnUse(GameSession& live, const java::Slot& held, int x, int y, int z, int face, float hx, float hy, float hz);
+        bool JavaRightClickBlock(GameSession& live, const java::Slot& held, int x, int y, int z, int face, float hx, float hy, float hz);
+        bool JavaUseHeld(GameSession& live, const java::Slot& held);
+        void JavaRightClickMouse(GameSession& live);
+        JavaController javaCtl;
         bool TrackCreativeHold(GameSession& live, const ui::HudItem& held);
         bool BreakCreativeTarget(GameSession& live, helddestroy::Target target);
         bool ExtinguishTargetFire(GameSession& live, int x, int y, int z, int face);

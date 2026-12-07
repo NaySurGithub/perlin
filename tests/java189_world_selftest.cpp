@@ -47,7 +47,7 @@ int main(){
     p={};Check(enc.Encode(next,true,p)==3&&p.bytes.size()==1,"ground only");
     next.yaw=180;p={};Check(enc.Encode(next,true,p)==5&&p.bytes.size()==9,"look only");
     next.position[0]+=.03125;p={};Check(enc.Encode(next,true,p)==4&&p.bytes.size()==25,"position only");
-    for(int i=0;i<19;i++){p={};Check(enc.Encode(next,true,p)==3,"stationary tick");}p={};Check(enc.Encode(next,true,p)==4,"position heartbeat");
+    for(int i=0;i<20;i++){p={};Check(enc.Encode(next,true,p)==3,"stationary tick");}p={};Check(enc.Encode(next,true,p)==4,"position heartbeat after 20 stationary ticks");
     const auto j=JavaCell(3,7,12),q=PerlinCell(3,7,12);Check(j!=q,"coordinate fixture");
     Bytes col(ColumnBytes(5,true,true));col[j*2]=0x31;col[j*2+1]=1;col[8192*2+j/2]=0xa5;col[8192*2+2048*2+j/2]=0xc7;col[col.size()-256+12*16+3]=42;
     Reader chunk{col};bool section=false,light=false,biome=false;

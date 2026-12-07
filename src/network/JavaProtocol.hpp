@@ -8,6 +8,7 @@
 #include <vector>
 #include <limits>
 #include <algorithm>
+#include <cctype>
 
 namespace perlin::java {
     inline constexpr int kProtocol = 47;
@@ -48,5 +49,21 @@ namespace perlin::java {
     Bytes Frame(uint32_t id, std::span<const uint8_t> body, int compression);
     Decode Extract(Bytes& pending, size_t& offset, Bytes& packet, int compression);
     std::string SignedSha1(std::string_view serverId, std::span<const uint8_t> secret, std::span<const uint8_t> key);
+    // Java strings are limited in UTF-16 code units; supplementary characters count twice.
+    inline size_t Utf16Length(std::string_view s) {
+        size_t n=0;
+        for(unsigned char c:s){if((c&0xc0)!=0x80)n+=(c>=0xf0)?2:1;}
+        return n;
+    }
+    // java.util.UUID.fromString accepts five dash-separated hexadecimal groups.
+    inline bool LooseUuid(std::string_view s) {
+        int groups=1;size_t run=0;
+        if(s.empty()||s.size()>36)return false;
+        for(char c:s){
+            if(c=='-'){if(!run||++groups>5)return false;run=0;continue;}
+            if(!std::isxdigit(static_cast<unsigned char>(c))||++run>16)return false;
+        }
+        return groups==5&&run;
+    }
     inline bool ValidUsername(std::string_view s) { return !s.empty() && s.size()<=16 && std::ranges::all_of(s,[](unsigned char c){return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||(c>='0'&&c<='9')||c=='_';}); }
 }

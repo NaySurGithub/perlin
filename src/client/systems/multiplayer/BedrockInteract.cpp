@@ -329,7 +329,7 @@ namespace perlin {
     }
 
     bool GameSession::SendReleaseItem(const float eye[3]) {
-        if(javaMode){java::Writer p;p.U8(5);p.Position(0,0,0);p.U8(0);return SendJava(0x07,p);}
+        if(javaMode)return SendJavaReleaseItem();
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemRelease;
         TransactionTransactionDataCase2 r;
@@ -348,7 +348,7 @@ namespace perlin {
 
     bool GameSession::SendAttackEntity(uint64_t targetRuntimeId, const float eye[3],
                                           const float click[3]) {
-        if(javaMode){java::Writer j;j.Var(static_cast<uint32_t>(targetRuntimeId));j.Var(1);return SendJava(0x02,j);}
+        if(javaMode)return SendJavaAttack(targetRuntimeId);
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUseOnEntity;
         TransactionTransactionDataCase1 a;
@@ -369,12 +369,12 @@ namespace perlin {
     bool GameSession::SendInteractEntity(uint64_t targetRuntimeId, const float eye[3],
                                             const float click[3]) {
         if(javaMode){
-            entity::Entity target;if(!entities.Find(targetRuntimeId,target)||target.spectator)return false;
-            java::Writer at;at.Var(static_cast<uint32_t>(targetRuntimeId));at.Var(2);
-            at.F32(static_cast<float>(click[0]-target.pos.x));at.F32(static_cast<float>(click[1]-target.pos.y));at.F32(static_cast<float>(click[2]-target.pos.z));
-            if(!SendJava(0x02,at))return false;
-            if(target.type=="minecraft:armor_stand")return true;
-            java::Writer j;j.Var(static_cast<uint32_t>(targetRuntimeId));j.Var(0);return SendJava(0x02,j);
+            // Minecraft.rightClickMouse: INTERACT_AT with the hit offset; a non-marker armor
+            // stand accepts it on the client, any other entity is then sent INTERACT.
+            entity::Entity target;if(!entities.Find(targetRuntimeId,target))return false;
+            if(!SendJavaInteractAt(targetRuntimeId,static_cast<float>(click[0]-target.pos.x),static_cast<float>(click[1]-target.pos.y),static_cast<float>(click[2]-target.pos.z)))return false;
+            if(target.type=="minecraft:armor_stand"&&target.boxWidth!=0.f)return true;
+            return SendJavaInteract(targetRuntimeId);
         }
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUseOnEntity;
@@ -395,6 +395,7 @@ namespace perlin {
     }
 
     bool GameSession::SendLeaveVehicle() {
+        if(javaMode)return false; // Java riders dismount with the sneak flag of C0C.
         const int64_t uid = ridingUid.load();
         if (uid == 0)
             return false;
@@ -410,6 +411,7 @@ namespace perlin {
     }
 
     bool GameSession::SendPickBlock(int bx, int by, int bz) {
+        if(javaMode)return JavaPickBlock(bx,by,bz);
         BlockPickRequestPacket p;
         p.x = bx;
         p.y = by;
@@ -423,6 +425,7 @@ namespace perlin {
     }
 
     bool GameSession::SendCreditsFinished() {
+        if(javaMode){java::Writer p;p.Var(0);return SendJava(0x16,p);} // GuiWinGame: PERFORM_RESPAWN
         ShowCreditsPacket p;
         p.runtimeEntityId = runtimeId;
         p.status = 1;
@@ -430,6 +433,7 @@ namespace perlin {
     }
 
     bool GameSession::SendPickEntity(uint64_t runtimeId) {
+        if(javaMode)return JavaPickEntity(runtimeId);
         EntityPickRequestPacket p;
         p.runtimeEntityId = runtimeId;
         p.withData = false;
@@ -666,7 +670,8 @@ namespace perlin {
     }
 
     bool GameSession::OpenMountInventory() {
-        if(javaMode)return false;
+        // EntityPlayerSP.sendHorseInventory: C0B OPEN_INVENTORY while riding a horse.
+        if(javaMode){if(!JavaRidingHorse())return false;java::Writer p;p.Var(static_cast<uint32_t>(runtimeId));p.Var(6);p.Var(0);return SendJava(0x0b,p);}
         const int64_t uid = ridingUid.load();
         entity::Entity mount;
         if (uid == 0 || !entities.FindUnique(uid, mount))

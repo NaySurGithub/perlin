@@ -1,4 +1,5 @@
 #pragma once
+#include <limits>
 #include "client/systems/camera/Camera.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/input/InputManager.hpp"
@@ -116,8 +117,25 @@ namespace perlin {
         }
 
         float EyeOffset() const { return eyeOffset; }
+        // Java 1.8.9 mouse look: EntityRenderer.updateCameraAndRender turns integer mouse
+        // counts into rotation with Entity.setAngles, so every yaw and pitch step is a
+        // multiple of f1 * 0.15 for the sensitivity slider. degreesPerCount is Perlin's
+        // mouse sensitivity, which equals f1 * 0.15 at the vanilla default.
+        void JavaLook(Camera& camera, float yawDegrees, float pitchDegrees, float degreesPerCount);
+        // EntityPlayer.attackTargetEntityWithCurrentItem on a target whose client-side
+        // attackEntityFrom succeeds: knockback slows the attacker and ends sprinting.
+        void JavaAttackKnockback() { state.vx *= 0.6; state.vz *= 0.6; sprinting = false; }
+        float JavaYaw() const { return javaYaw; }
+        float JavaPitch() const { return javaPitch; }
 
     private:
+        void SyncJavaRotation(const Camera& camera);
+        float javaYaw = 0.0f, javaPitch = 0.0f;
+        float javaCameraYaw = std::numeric_limits<float>::quiet_NaN(), javaCameraPitch = std::numeric_limits<float>::quiet_NaN();
+        double javaLookX = 0.0, javaLookY = 0.0;
+        int horseJumpCounter = 0;
+        float horseJumpPower = 0.0f;
+        bool javaJumpInput = false;
         struct ModCommand {
             bool teleport = false, add = false, keep = false, ax = true, ay = true, az = true;
             double x = 0, y = 0, z = 0;

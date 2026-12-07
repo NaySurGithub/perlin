@@ -6,8 +6,13 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
+#include <span>
+#include <string>
+#include <utility>
 
 namespace perlin::java {
+    std::optional<std::pair<std::string,uint16_t>> LookupSrv(const std::string& host);
     // Transport, framing and login state are independent of the world and UI.
     class Connection {
     public:

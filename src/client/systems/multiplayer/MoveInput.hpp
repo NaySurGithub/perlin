@@ -44,6 +44,11 @@ namespace perlin::movement {
         BlockActionData blockAction;
         std::optional<std::array<float, 2>> vehicleRotation;
         std::optional<int64_t> predictedVehicle;
+        // Java 1.8.9: while riding, EntityPlayerSP sends C05 and C0C instead of the walking
+        // packets. Strafe and forward are moveStrafing and moveForward after the 0.98 decay.
+        bool javaRiding = false;
+        float javaStrafe = 0, javaForward = 0;
+        bool javaJump = false, javaSneak = false;
     };
 
     inline bool ValidMoveInput(const MoveInput& input) {

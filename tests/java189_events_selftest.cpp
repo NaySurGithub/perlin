@@ -4,6 +4,7 @@
 #include "client/systems/model/BlockEntities.hpp"
 #include <cstdlib>
 #include <iostream>
+#include <cmath>
 #include <limits>
 #include <thread>
 using namespace perlin::java;
@@ -23,7 +24,7 @@ int main(){
     Reader sound{s.bytes};NamedSound n;
     Check(ReadNamedSound(sound,n)&&n.name=="random.bow"&&n.x==-10.625&&n.y==64&&n.z==2.5&&n.volume==.75f&&n.pitch==1.f,"sound coordinates volume and pitch");
     s.bytes.pop_back();Reader bad{s.bytes};Check(!ReadNamedSound(bad,n),"truncated sound");
-    Writer invalid;invalid.String("random.bow");invalid.U32(0);invalid.U32(0);invalid.U32(0);invalid.F32(std::numeric_limits<float>::infinity());invalid.U8(63);Reader wrong{invalid.bytes};Check(!ReadNamedSound(wrong,n),"non-finite volume");
+    Writer invalid;invalid.String("random.bow");invalid.U32(0);invalid.U32(0);invalid.U32(0);invalid.F32(std::numeric_limits<float>::infinity());invalid.U8(63);Reader wrong{invalid.bytes};Check(ReadNamedSound(wrong,n)&&std::isinf(n.volume),"S29 accepts any float volume");
     for(auto block:{54u,130u,146u,25u}){
         Writer b;b.Position(-30,64,-17);b.U8(1);b.U8(4);b.Var(block);
         Reader br{b.bytes};BlockAction action;Check(ReadBlockAction(br,action)&&action.x==-30&&action.z==-17&&action.y==64&&action.action==1&&action.value==4&&action.block==block,"block action fields");
@@ -42,9 +43,11 @@ int main(){
         p.bytes.pop_back();Reader truncatedParticle{p.bytes};Check(!ReadParticleBurst(truncatedParticle,burst),"particle truncation");
     }
     auto huge=Particle(11,100000);Reader hr{huge.bytes};ParticleBurst burst;Check(ReadParticleBurst(hr,burst)&&burst.SpawnCount()==1024,"bounded particle counts");
-    auto neg=Particle(11,0xffffffffu);Reader nr{neg.bytes};Check(!ReadParticleBurst(nr,burst),"negative count");
-    auto nan=Particle(11,1);nan.bytes[5]=0x7f;nan.bytes[6]=0xc0;nan.bytes[7]=0;nan.bytes[8]=0;Reader nanr{nan.bytes};Check(!ReadParticleBurst(nanr,burst),"nonfinite particle position");
-    auto unknown=Particle(42,1);Reader ur{unknown.bytes};Check(!ReadParticleBurst(ur,burst),"unknown particle id");
+    auto neg=Particle(11,0xffffffffu);Reader nr{neg.bytes};Check(ReadParticleBurst(nr,burst)&&burst.SpawnCount()==0,"negative count spawns nothing");
+    auto nan=Particle(11,1);nan.bytes[5]=0x7f;nan.bytes[6]=0xc0;nan.bytes[7]=0;nan.bytes[8]=0;Reader nanr{nan.bytes};Check(ReadParticleBurst(nanr,burst)&&!burst.Finite(),"nonfinite particle position is decoded but not finite");
+    auto unknown=Particle(42,1);Reader ur{unknown.bytes};Check(ReadParticleBurst(ur,burst)&&burst.id==35&&!burst.ExtraCount(),"unknown particle id becomes barrier");
+    {Writer hi;hi.Position(1,300,2);hi.U8(0);hi.U8(0);hi.Var(4096+54);Reader hr2{hi.bytes};BlockAction act;Check(ReadBlockAction(hr2,act)&&act.block==54&&act.y==300,"block action id mask and no height limit");}
+    {auto edit2=SignEditPacket(0,64,0,"a\"<b>\xc2\xa7" "c");Reader er2{edit2->bytes};er2.U64();Check(er2.String()=="\"a\\\"\\u003cb\\u003ec\"","vanilla Gson sign line encoding");}
     Check(LegacyProperties(63*16+13)==Properties{{"ground_sign_direction","13"}},"standing sign rotation");
     Check(LegacyProperties(176*16+7)==Properties{{"ground_sign_direction","7"}},"standing banner rotation");
     auto edit=SignEditPacket(-33,65,2,"Hello \"world\"\nline 2\n\nline 4");Check(bool(edit),"sign edit encoding");
