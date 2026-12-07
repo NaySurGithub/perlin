@@ -199,10 +199,6 @@ namespace perlin {
             return r;
         }
         a.chunkCount = info.chunkCount;
-        // A 256 KiB chunk may span many transport frames. Wait for it
-        // before asking the server to send another such burst.
-        if (info.maxChunkSize >= 256u * 1024u)
-            a.window = 1;
         if (info.maxChunkSize > 0) {
             const uint64_t computed = (info.size + info.maxChunkSize - 1) / info.maxChunkSize;
             if (computed <= 0xFFFFFFFFull)

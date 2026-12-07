@@ -41,7 +41,8 @@ int main() {
     CHECK(packs.Plan({offer}).size() == 1);
     auto result = packs.OnDataInfo(info);
     CHECK(result.step == PackDownloader::Step::RequestChunk);
-    CHECK((result.chunks == std::vector<uint32_t>{0, 1}));
+    // Like the game, every chunk is requested at once (up to 100).
+    CHECK((result.chunks == std::vector<uint32_t>{0, 1, 2}));
     const auto now = PackDownloader::Clock::now();
     CHECK(packs.Tick(now + 1s).step == PackDownloader::Step::Ignore);
     // No responses whatsoever: retry the first missing chunk, not only gaps.
@@ -53,7 +54,7 @@ int main() {
     CHECK(result.step == PackDownloader::Step::Ignore);
     packs.OnChunk({.packId = id, .chunkIndex = 1, .payload = {'c', 'd'}});
     result = packs.OnChunk({.packId = id, .chunkIndex = 0, .payload = {'a', 'b'}});
-    CHECK(result.step == PackDownloader::Step::RequestChunk && result.chunks == std::vector<uint32_t>{2});
+    CHECK(result.step == PackDownloader::Step::Ignore && result.chunks.empty());
     CHECK(packs.GetProgress().bytes == 4);
     result = packs.OnChunk({.packId = id, .chunkIndex = 2, .payload = {'e', 'f'}});
     CHECK(result.step == PackDownloader::Step::PackDone && packs.AllReceived());
@@ -79,10 +80,10 @@ int main() {
     CHECK(packs.Plan({offer}).size() == 1);
     result = packs.OnDataInfo({.packId = id, .maxChunkSize = largeChunk,
                                .chunkCount = 2, .size = offer.size});
-    CHECK(result.step == PackDownloader::Step::RequestChunk && result.chunks == std::vector<uint32_t>{0});
+    CHECK(result.step == PackDownloader::Step::RequestChunk && (result.chunks == std::vector<uint32_t>{0, 1}));
     const std::vector<uint8_t> payload(largeChunk, 42);
     result = packs.OnChunk({.packId = id, .chunkIndex = 0, .payload = payload});
-    CHECK(result.step == PackDownloader::Step::RequestChunk && result.chunks == std::vector<uint32_t>{1});
+    CHECK(result.step == PackDownloader::Step::Ignore && result.chunks.empty());
     result = packs.OnChunk({.packId = id, .chunkIndex = 1, .payload = payload});
     CHECK(result.step == PackDownloader::Step::PackDone && packs.AllReceived());
     std::filesystem::remove_all(dir);

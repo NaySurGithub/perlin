@@ -55,8 +55,9 @@ namespace perlin {
             uint32_t chunkCount = 0;
             uint32_t next = 0;
             uint32_t requested = 0;
-            // Large chunks become hundreds of datagrams. Limit the initial burst.
-            uint32_t window = 2;
+            // Like the game: request up to 100 chunks at once, then one more
+            // for every chunk that arrives.
+            uint32_t window = 100;
             uint64_t size = 0;
             std::vector<uint8_t> hash;
             std::vector<uint8_t> data;
