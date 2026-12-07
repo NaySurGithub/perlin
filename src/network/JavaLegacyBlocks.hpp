@@ -125,6 +125,35 @@ namespace perlin::java {
         const int id=BlockId(state);
         return Stair(id)||Door(id)||Fence(id)||Pane(id)||Gate(id)||id==139||id==51||id==175;
     }
+    // Avoid constructing block names and property strings on a cache hit.
+    using AppearanceKey=std::array<uint16_t,7>;
+    template<class Get> AppearanceKey LegacyAppearanceKey(uint16_t state,const Get& at){
+        using namespace physics::java189;
+        AppearanceKey key{};key[0]=state;
+        const int id=BlockId(state),m=Meta(state);
+        const auto horizontal=[&](const auto& normalize){
+            key[1]=normalize(at(-1,0,0));key[2]=normalize(at(1,0,0));
+            key[3]=normalize(at(0,0,-1));key[4]=normalize(at(0,0,1));
+        };
+        if(Stair(id))horizontal([](uint16_t raw)->uint16_t{return Stair(BlockId(raw))?53*16+(Meta(raw)&7):0;});
+        else if(Door(id)){
+            if(m&8){const auto low=at(0,-1,0);if(BlockId(low)==id&&!(Meta(low)&8))key[6]=low;}
+            else {const auto up=at(0,1,0);if(BlockId(up)==id&&(Meta(up)&8))key[5]=id*16+(Meta(up)&9);}
+        }else if(Fence(id)||Pane(id)||id==139){
+            horizontal([&](uint16_t raw)->uint16_t{return Connects(id,BlockId(raw))?16:0;});
+            if(id==139)key[5]=BlockId(at(0,1,0))?16:0;
+        }else if(id==51){
+            const auto burn=[](uint16_t raw)->uint16_t{return FireConnects(BlockId(raw))?5*16:0;};
+            horizontal(burn);key[5]=burn(at(0,1,0));
+        }else if(Gate(id)){
+            const auto wall=[](uint16_t raw)->uint16_t{return BlockId(raw)==139?139*16:0;};
+            if(m&1){key[3]=wall(at(0,0,-1));key[4]=wall(at(0,0,1));}
+            else{key[1]=wall(at(-1,0,0));key[2]=wall(at(1,0,0));}
+        }else if(id==175&&(m&8)){
+            const auto low=at(0,-1,0);if(BlockId(low)==175&&!(Meta(low)&8))key[6]=low;
+        }
+        return key;
+    }
     inline void Property(Properties& p,const char* key,std::string value){
         for(auto& v:p)if(v.first==key){v.second=std::move(value);return;}
         p.emplace_back(key,std::move(value));
@@ -152,12 +181,7 @@ namespace perlin::java {
             static constexpr const char* d[]={"south","west","north","east"}; // modelgen's inverse door-facing mapping
             set("cardinal_direction",d[l&3]);bit("open_bit",l&4);bit("door_hinge_bit",u&1);
         }else if(Fence(id)||Pane(id)||id==139){
-            const auto connects=[&](int other){
-                if(Pane(id))return Pane(other)||other==20||other==95||OpaqueCube(other);
-                if(other==86||other==91||other==166)return false;
-                if(id==139)return other==139||Gate(other)||OpaqueCube(other);
-                return (Fence(other)&&((other==113)==(id==113)))||Gate(other)||OpaqueCube(other);
-            };
+            const auto connects=[&](int other){return Connects(id,other);};
             bool n=connects(BlockId(at(0,0,-1))),e=connects(BlockId(at(1,0,0))),s=connects(BlockId(at(0,0,1))),w=connects(BlockId(at(-1,0,0)));
             if(Pane(id)&&!n&&!e&&!s&&!w)n=e=s=w=true;
             if(id==139){set("wall_connection_type_north",n?"short":"none");set("wall_connection_type_east",e?"short":"none");set("wall_connection_type_south",s?"short":"none");set("wall_connection_type_west",w?"short":"none");bit("wall_post_bit",!((n&&s&&!e&&!w)||(e&&w&&!n&&!s))||BlockId(at(0,1,0))!=0);}
@@ -165,11 +189,18 @@ namespace perlin::java {
         }else if(Gate(id)){
             bit("in_wall_bit",(m&1)?BlockId(at(0,0,-1))==139||BlockId(at(0,0,1))==139:BlockId(at(-1,0,0))==139||BlockId(at(1,0,0))==139);
         }else if(id==51){
-            const auto burn=[](int b){return b==5||b==17||b==18||b==35||b==47||b==53||b==85||b==106||b==125||b==126||b==134||b==135||b==136||b==161||b==162||b==163||b==164||b==170||b==171||(b>=183&&b<=192);};
+            const auto burn=[](int b){return FireConnects(b);};
             bit("connection_north",burn(BlockId(at(0,0,-1))));bit("connection_east",burn(BlockId(at(1,0,0))));bit("connection_south",burn(BlockId(at(0,0,1))));bit("connection_west",burn(BlockId(at(-1,0,0))));bit("connection_up",burn(BlockId(at(0,1,0))));
         }else if(id==175&&(m&8)){
             auto low=at(0,-1,0);if(BlockId(low)==175&&!(Meta(low)&8))name=LegacyBlock(low);
         }
         return {std::move(name),std::move(p)};
+    }
+    inline std::pair<std::string,Properties> LegacyAppearance(const AppearanceKey& key){
+        return LegacyAppearance(key[0],[&](int x,int y,int z)->uint16_t{
+            if(x<0)return key[1];if(x>0)return key[2];
+            if(z<0)return key[3];if(z>0)return key[4];
+            if(y>0)return key[5];if(y<0)return key[6];return key[0];
+        });
     }
 }

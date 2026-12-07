@@ -6,6 +6,8 @@
 #include <numbers>
 #include <cmath>
 #include <vector>
+#include <optional>
+#include <string_view>
 
 namespace perlin::physics::java189 {
     constexpr double kEyeHeight = 1.62f;
@@ -19,12 +21,35 @@ namespace perlin::physics::java189 {
         int jumpBoost = 0, depthStrider = 0;
         bool jump = false, sneak = false, sprint = false, flying = false, noClip = false, usingItem = false;
     };
+    inline float InputForward(float forward,bool sneak,bool usingItem) {
+        if(sneak)forward*=.3f;
+        if(usingItem)forward*=.2f;
+        return forward;
+    }
+    // EntityPlayerSP evaluates both start conditions before the stop condition.
+    // Previous input is already reduced by sneak/item use.
+    inline void UpdateSprint(bool& sprinting,int& duration,int& tapTicks,
+                             bool previousSneak,bool previousForwardHigh,
+                             float forward,bool onGround,bool collision,
+                             bool sprintKey,bool allowed,bool usingItem,bool blind) {
+        if(duration>0&&--duration==0)sprinting=false;
+        if(tapTicks>0)--tapTicks;
+        if(usingItem)tapTicks=0;
+        const bool canStart=forward>=.8f&&allowed&&!usingItem&&!blind;
+        const auto start=[&]{sprinting=true;duration=600;};
+        if(onGround&&!previousSneak&&!previousForwardHigh&&!sprinting&&canStart){
+            if(tapTicks>0||sprintKey)start();else tapTicks=7;
+        }
+        if(!sprinting&&sprintKey&&canStart)start();
+        if(sprinting&&(forward<.8f||collision||!allowed)){sprinting=false;duration=0;}
+    }
     // Vanilla treats cells outside a world border as solid for an entity already inside it.
     // An entity teleported outside can still move back in.
     class BorderedWorld final : public World {
     public:
-        BorderedWorld(const World& source,java::BorderBounds border,double x,double z):base(source),bounds(border),inside(border.Contains(x,z)){}
-        BlockShape Query(int x,int y,int z)const override{return base.Query(x,y,z);}
+        BorderedWorld(const World& source,java::BorderBounds border,double x,double z):base(source),bounds(border),inside(border.Contains(x,z)),entities(source.CollisionEntityBoxes()){}
+        BorderedWorld(const World& source,java::BorderBounds border,double x,double z,const std::vector<Box>& boxes):base(source),bounds(border),inside(border.Contains(x,z)),entities(&boxes){}
+        BlockShape Query(int x,int y,int z)const override{return base.CollisionQuery(x,y,z);}
         BlockShape CollisionQuery(int x,int y,int z)const override{
             if(inside&&!bounds.ContainsCell(x,z)){BlockShape s;s.isAir=false;s.boxes.push_back({0,0,0,1,1,1});return s;}
             return base.CollisionQuery(x,y,z);
@@ -32,11 +57,12 @@ namespace perlin::physics::java189 {
         bool CollisionChunkReady(int x,int z)const override{return base.CollisionChunkReady(x,z);}
         bool CollisionColumnPresent(int x,int z)const override{return base.CollisionColumnPresent(x,z);}
         bds::TerrainHeightLimits CollisionHeightLimits()const override{return base.CollisionHeightLimits();}
-        const std::vector<Box>* CollisionEntityBoxes()const override{return base.CollisionEntityBoxes();}
+        const std::vector<Box>* CollisionEntityBoxes()const override{return entities;}
     private:
-        const World& base;java::BorderBounds bounds;bool inside;
+        const World& base;java::BorderBounds bounds;bool inside;const std::vector<Box>* entities;
     };
     inline Box Body(const State& s) {
+        if (s.hasBox) return s.box;
         return {s.x-kHalfWidth,s.y,s.z-kHalfWidth,s.x+kHalfWidth,s.y+kHeight,s.z+kHalfWidth};
     }
     inline bool Intersects(const Box& a,const Box& b) {
@@ -56,33 +82,37 @@ namespace perlin::physics::java189 {
     inline float JavaSin(float rad){return JavaSineTable()[TrigIndex(rad*10430.378f)];}
     inline float JavaCos(float rad){return JavaSineTable()[TrigIndex(rad*10430.378f+16384.f)];}
     inline int Floor(double x) { return static_cast<int>(std::floor(x)); }
-    inline std::vector<Box> Collision(const World& w,const Box& region) {
-        std::vector<Box> boxes;
+    template<class W,class Visit>
+    inline bool VisitCollision(const W& w,const Box& region,Visit visit) {
         for(int x=Floor(region.x0);x<=Floor(region.x1);++x)
             for(int z=Floor(region.z0);z<=Floor(region.z1);++z)
                 for(int y=std::max(0,Floor(region.y0)-1);y<=std::min(255,Floor(region.y1));++y) {
-                    auto shape=w.CollisionQuery(x,y,z);
+                    const auto& shape=w.CollisionQuery(x,y,z);
+                    if(shape.Empty())continue;
                     auto shift=shape.OffsetAt(x,y,z);
                     for(const auto& box:shape.boxes) {
                         auto b=Offset(box,x+shift.x,y+shift.y,z+shift.z);
-                        if(Intersects(region,b))boxes.push_back(b);
+                        if(Intersects(region,b)&&visit(b))return true;
                     }
                 }
-        if(const auto* entities=w.CollisionEntityBoxes())for(const auto& b:*entities)if(Intersects(region,b))boxes.push_back(b);
+        if(const auto* entities=w.CollisionEntityBoxes())for(const auto& b:*entities)if(Intersects(region,b)&&visit(b))return true;
+        return false;
+    }
+    template<class W> inline std::vector<Box> Collision(const W& w,const Box& region) {
+        std::vector<Box> boxes;
+        VisitCollision(w,region,[&](const Box& b){boxes.push_back(b);return false;});
         return boxes;
     }
-    // Entity.applyEntityCollision in the original protocol-47 client uses a float
-    // square root of the maximum horizontal separation, not Euclidean distance.
-    inline void PushFromEntity(State& s,const Box& other){
-        auto b=Body(s);b.x0-=double(.2f);b.x1+=double(.2f);b.z0-=double(.2f);b.z1+=double(.2f);
-        if(!Intersects(b,other))return;
-        double dx=(other.x0+other.x1)*.5-s.x,dz=(other.z0+other.z1)*.5-s.z;
-        const double distance=std::max(std::abs(dx),std::abs(dz));
-        if(distance<double(.01f))return;
-        const double root=static_cast<float>(std::sqrt(distance));
-        const double scale=std::min(1.0,1.0/root);
-        dx/=root;dz/=root;dx*=scale;dz*=scale;
-        s.vx-=dx*double(.05f);s.vz-=dz*double(.05f);
+    template<class W> inline bool AnyCollision(const W& w,const Box& region) {
+        return VisitCollision(w,region,[](const Box&){return true;});
+    }
+    // Protocol 47 Entity.getCollisionBoundingBox is null for living entities and
+    // minecarts. Boats return their own AABB; EntityLivingBase's push loop runs
+    // only on the logical server. Do not predict mob pushes on the client.
+    inline std::optional<Box> SolidEntityBox(std::string_view type,double x,double y,double z) {
+        if(type!="minecraft:boat")return std::nullopt;
+        constexpr double halfWidth=1.5f/2.0f,height=0.6f;
+        return Box{x-halfWidth,y,z-halfWidth,x+halfWidth,y+height,z+halfWidth};
     }
     inline double Clip(const Box& obstacle,const Box& moving,double delta,int axis) {
         const double lo[3]={moving.x0,moving.y0,moving.z0},hi[3]={moving.x1,moving.y1,moving.z1};
@@ -107,12 +137,12 @@ namespace perlin::physics::java189 {
         for(const auto& b:boxes)x=Clip(b,box,x,0);box=Offset(box,x,0,0);
         for(const auto& b:boxes)z=Clip(b,box,z,2);box=Offset(box,0,0,z);
         double down=-up;for(const auto& b:boxes)down=Clip(b,box,down,1);
-        box=Offset(box,0,down,0);return {box,x,up+down,z};
+        box=Offset(box,0,down,0);return {box,x,down,z};
     }
     inline double HorizontalSq(const Travel& t){return t.x*t.x+t.z*t.z;}
-    inline bool Supported(const World& w,const Box& b,double x,double z){return !Collision(w,Offset(b,x,-1,z)).empty();}
+    template<class W> inline bool Supported(const W& w,const Box& b,double x,double z){return AnyCollision(w,Offset(b,x,-1,z));}
     inline double TowardsZero(double v,double step){return std::abs(v)<step?0.0:v>0?v-step:v+step;}
-    inline void Move(State& s,const World& w,double x,double y,double z,bool sneak,bool noClip) {
+    template<class W> inline void Move(State& s,const W& w,double x,double y,double z,bool sneak,bool noClip) {
         const Box original=Body(s);const bool wasGround=s.onGround;
         if(!noClip&&s.javaWebPending){s.javaWebPending=false;x*=.25;y*=.05000000074505806;z*=.25;s.vx=s.vy=s.vz=0;s.fallDistance=0;}
         if(noClip){s.x+=x;s.y+=y;s.z+=z;s.onGround=s.horizontalCollision=s.horizontalCollisionX=s.horizontalCollisionZ=s.verticalCollision=s.collision=false;s.hasBox=false;s.javaWebPending=false;return;}
@@ -149,52 +179,63 @@ namespace perlin::physics::java189 {
         for(int xx=Floor(b.x0+.001);xx<=Floor(b.x1-.001);++xx)
             for(int zz=Floor(b.z0+.001);zz<=Floor(b.z1-.001);++zz)
                 for(int yy=Floor(b.y0+.001);yy<=Floor(b.y1-.001);++yy){
-                    auto shape=w.Query(xx,yy,zz);if(shape.web){s.javaWebPending=true;s.fallDistance=0;}
+                    const auto& shape=w.Query(xx,yy,zz);if(shape.web){s.javaWebPending=true;s.fallDistance=0;}
                     if(shape.speedFactor<1){s.vx*=shape.speedFactor;s.vz*=shape.speedFactor;}
                 }
-        const auto landed=w.Query(Floor(s.x),Floor(s.y-.2),Floor(s.z));
+        const auto& landed=w.Query(Floor(s.x),Floor(s.y-.2),Floor(s.z));
         if(landed.surface==1&&!sneak&&std::abs(s.vy)<.1){double factor=.4+std::abs(s.vy)*.2;s.vx*=factor;s.vz*=factor;}
-        s.box=moved.box;s.hasBox=false;
+        s.box=moved.box;s.hasBox=true;
     }
-    struct Medium { bool water=false,lava=false,web=false,ladder=false; double flowX=0,flowY=0,flowZ=0; };
+    struct Medium { bool water=false,lava=false,ladder=false; double flowX=0,flowY=0,flowZ=0; };
     struct Flow {double x=0,y=0,z=0;};
     inline Flow Normalize(Flow f){const double n=std::sqrt(f.x*f.x+f.y*f.y+f.z*f.z);return n<1e-4?Flow{}:Flow{f.x/n,f.y/n,f.z/n};}
     inline int WaterDecay(const BlockShape& b){return b.fluid==1?(b.fluidDepth>=8?0:b.fluidDepth):-1;}
-    inline Flow WaterFlow(const World& w,int x,int y,int z,const BlockShape& cell){
-        Flow result;constexpr int dirs[4][2]={{-1,0},{1,0},{0,-1},{0,1}};const int decay=WaterDecay(cell);bool fallingWall=false;
-        for(const auto& d:dirs){const auto near=w.CollisionQuery(x+d[0],y,z+d[1]);int n=WaterDecay(near),delta=0;
-            if(n<0&&near.Empty()){const auto below=w.CollisionQuery(x+d[0],y-1,z+d[1]);n=WaterDecay(below);if(n>=0)delta=n-(decay-8);}
+    template<class W> inline Flow WaterFlow(const W& w,int x,int y,int z,uint8_t depth){
+        Flow result;constexpr int dirs[4][2]={{-1,0},{1,0},{0,-1},{0,1}};const int decay=depth>=8?0:depth;bool fallingWall=false;
+        for(const auto& d:dirs){const auto& near=w.Query(x+d[0],y,z+d[1]);int n=WaterDecay(near),delta=0;const bool solid=!near.Empty();
+            if(n<0&&!solid){const auto& below=w.Query(x+d[0],y-1,z+d[1]);n=WaterDecay(below);if(n>=0)delta=n-(decay-8);}
             else if(n>=0)delta=n-decay;
             result.x+=d[0]*delta;result.z+=d[1]*delta;
-            if(cell.fluidDepth>=8&&(!near.Empty()||!w.CollisionQuery(x+d[0],y+1,z+d[1]).Empty()))fallingWall=true;
+            if(depth>=8&&(solid||!w.Query(x+d[0],y+1,z+d[1]).Empty()))fallingWall=true;
         }
         if(fallingWall){result=Normalize(result);result.y-=6;}
         return Normalize(result);
     }
-    inline bool HasLiquid(const World& w,const Box& b){
+    template<class W> inline bool HasLiquid(const W& w,const Box& b){
         for(int x=Floor(b.x0);x<=Floor(b.x1);++x)for(int z=Floor(b.z0);z<=Floor(b.z1);++z)
-            for(int y=Floor(b.y0);y<=Floor(b.y1);++y)if(w.CollisionQuery(x,y,z).fluid)return true;
+            for(int y=Floor(b.y0);y<=Floor(b.y1);++y)if(w.Query(x,y,z).fluid)return true;
         return false;
     }
-    inline Medium Sense(const World& w,const State& s) {
-        Medium m;const Box body=Body(s);const Box water{body.x0+.001,body.y0+.401,body.z0+.001,body.x1-.001,body.y1-.401,body.z1-.001};
-        const Box lava{body.x0+.1,body.y0+.4,body.z0+.1,body.x1-.1,body.y1-.4,body.z1-.1};
-        for(int x=Floor(body.x0+.001);x<=Floor(body.x1-.001);++x)
-            for(int z=Floor(body.z0+.001);z<=Floor(body.z1-.001);++z)
-                for(int y=Floor(body.y0+.001);y<=Floor(body.y1-.001);++y){
-                    const auto shape=w.CollisionQuery(x,y,z);m.web|=shape.web;
-                    if(shape.fluid==1||shape.fluid==2){
-                        const double top=y+1.0-(shape.fluidDepth<8?(shape.fluidDepth+1)/9.0:1.0/9.0);
-                        if(shape.fluid==1&&Intersects(water,{double(x),double(y),double(z),x+1.,top,z+1.})){m.water=true;auto f=WaterFlow(w,x,y,z,shape);m.flowX+=f.x;m.flowY+=f.y;m.flowZ+=f.z;}
-                        if(shape.fluid==2&&Intersects(lava,{double(x),double(y),double(z),x+1.,y+1.,z+1.}))m.lava=true;
-                    }
-                }
-        m.ladder=w.CollisionQuery(Floor(s.x),Floor(s.y),Floor(s.z)).climbable;return m;
+    template<class W> inline Medium Sense(const W& w,const State& s) {
+        Medium m;const Box body=Body(s);
+        constexpr double vertical=.4f,horizontal=.1f;
+        const Box water{body.x0+.001,body.y0+vertical+.001,body.z0+.001,body.x1-.001,body.y1-vertical-.001,body.z1-.001};
+        const Box lava{body.x0+horizontal,body.y0+vertical,body.z0+horizontal,body.x1-horizontal,body.y1-vertical,body.z1-horizontal};
+        // World.handleMaterialAcceleration scans integer cells; it does not
+        // perform a geometric fluid-surface/AABB intersection. In particular
+        // the upper comparison uses the integer exclusive maximum Y.
+        const int wx0=Floor(water.x0),wx1=Floor(water.x1+1),wy0=Floor(water.y0),wy1=Floor(water.y1+1),wz0=Floor(water.z0),wz1=Floor(water.z1+1);
+        bool loaded=true;
+        for(int cx=wx0>>4;cx<=((wx1-1)>>4);++cx)
+            for(int cz=wz0>>4;cz<=((wz1-1)>>4);++cz)loaded&=w.CollisionChunkReady(cx,cz);
+        if(loaded)for(int x=wx0;x<wx1;++x)for(int y=wy0;y<wy1;++y)for(int z=wz0;z<wz1;++z){
+            const auto& shape=w.Query(x,y,z);
+            if(shape.fluid!=1)continue;
+            const auto depth=shape.fluidDepth;
+            const double top=static_cast<float>(y+1)-(depth>=8?1.f:depth+1.f)/9.f;
+            if(wy1>=top){m.water=true;const auto f=WaterFlow(w,x,y,z,depth);m.flowX+=f.x;m.flowY+=f.y;m.flowZ+=f.z;}
+        }
+        for(int x=Floor(lava.x0);x<Floor(lava.x1+1)&&!m.lava;++x)
+            for(int y=Floor(lava.y0);y<Floor(lava.y1+1)&&!m.lava;++y)
+                for(int z=Floor(lava.z0);z<Floor(lava.z1+1)&&!m.lava;++z)
+                    m.lava=w.Query(x,y,z).fluid==2;
+        m.ladder=w.Query(Floor(s.x),Floor(s.y),Floor(s.z)).climbable;
+        return m;
     }
-    inline float Friction(const World& w,const State& s) {
+    template<class W> inline float Friction(const W& w,const State& s) {
         if(!s.onGround)return 0.91f;
-        auto block=w.Query(Floor(s.x),Floor(s.y-1.0),Floor(s.z));
-        return (block.surface==1?0.8f:std::clamp(block.friction,0.1f,1.0f))*0.91f;
+        const auto& block=w.Query(Floor(s.x),Floor(s.y)-1,Floor(s.z));
+        return block.friction*0.91f;
     }
     inline void Accelerate(State& s,float forward,float right,float amount) {
         float length=forward*forward+right*right;if(length<1e-4f)return;
@@ -203,9 +244,10 @@ namespace perlin::physics::java189 {
         const float sn=JavaSin(yaw),cs=JavaCos(yaw);
         s.vx+=-right*cs-forward*sn;s.vz+=forward*cs-right*sn;
     }
-    inline bool Tick(State& s,const Controls& c,const World& w) {
+    template<class W> inline bool Tick(State& s,const Controls& c,const W& w) {
         s.collisionHeight=kHeight;s.crawling=s.swimming=s.gliding=s.spinAttack=false;
-        auto medium=Sense(w,s);if(medium.water&&!c.flying){auto flow=Normalize({medium.flowX,medium.flowY,medium.flowZ});s.vx+=flow.x*.014;s.vy+=flow.y*.014;s.vz+=flow.z*.014;}s.inWater=medium.water;s.inLava=medium.lava;s.onClimbable=medium.ladder;
+        auto medium=Sense(w,s);if(medium.water)s.fallDistance=0;if(medium.water&&!c.flying){auto flow=Normalize({medium.flowX,medium.flowY,medium.flowZ});s.vx+=flow.x*.014;s.vy+=flow.y*.014;s.vz+=flow.z*.014;}s.inWater=medium.water;s.inLava=medium.lava;s.onClimbable=medium.ladder;
+        if(c.flying){if(c.sneak)s.vy-=3.0f*c.flySpeed;if(c.jump)s.vy+=3.0f*c.flySpeed;}
         if(std::abs(s.vx)<0.005)s.vx=0;if(std::abs(s.vy)<0.005)s.vy=0;if(std::abs(s.vz)<0.005)s.vz=0;
         if(s.jumpDelay>0)--s.jumpDelay;
         bool jumped=false;
@@ -219,7 +261,7 @@ namespace perlin::physics::java189 {
         if(c.usingItem){forward*=0.2f;right*=0.2f;}
         forward*=.98f;right*=.98f;
         if(c.flying){
-            const double oldY=s.vy+(c.jump?3.0f*c.flySpeed:0.0f)-(c.sneak?3.0f*c.flySpeed:0.0f);
+            const double oldY=s.vy;
             const float friction=Friction(w,s);
             Accelerate(s,forward,right,s.onGround?c.speed*(0.16277136f/(friction*friction*friction)):c.flySpeed*(c.sprint?2.0f:1.0f));
             s.vy=oldY;Move(s,w,s.vx,s.vy,s.vz,c.sneak&&!c.noClip,c.noClip);
@@ -231,7 +273,7 @@ namespace perlin::physics::java189 {
             if(medium.water){float depth=static_cast<float>(std::clamp(c.depthStrider,0,3));if(!s.onGround)depth*=0.5f;friction+=(0.54600006f-friction)*depth/3.0f;accel+=(c.speed-accel)*depth/3.0f;}
             Accelerate(s,forward,right,accel);
             Move(s,w,s.vx,s.vy,s.vz,c.sneak,false);s.vx*=friction;s.vz*=friction;s.vy*=medium.water?static_cast<double>(0.8f):0.5;s.vy-=0.02;
-            if(s.horizontalCollision){auto exit=Offset(Body(s),s.vx,s.vy+double(.6f)-s.y+startY,s.vz);if(Collision(w,exit).empty()&&!HasLiquid(w,exit))s.vy=.3f;}
+            if(s.horizontalCollision){auto exit=Offset(Body(s),s.vx,s.vy+double(.6f)-s.y+startY,s.vz);if(!AnyCollision(w,exit)&&!HasLiquid(w,exit))s.vy=.3f;}
             return jumped;
         }
         const float friction=Friction(w,s);
@@ -239,7 +281,7 @@ namespace perlin::physics::java189 {
         if(medium.ladder){s.vx=std::clamp(s.vx,-double(.15f),double(.15f));s.vz=std::clamp(s.vz,-double(.15f),double(.15f));s.vy=std::max(s.vy,-0.15);if(c.sneak&&s.vy<0)s.vy=0;s.fallDistance=0;}
         double x=s.vx,y=s.vy,z=s.vz;
         Move(s,w,x,y,z,c.sneak,false);
-        if(s.horizontalCollision&&w.CollisionQuery(Floor(s.x),Floor(s.y),Floor(s.z)).climbable)s.vy=0.2;
+        if(s.horizontalCollision&&w.Query(Floor(s.x),Floor(s.y),Floor(s.z)).climbable)s.vy=0.2;
         s.vy=(s.vy-0.08)*0.98f;s.vx*=friction;s.vz*=friction;
         return jumped;
     }

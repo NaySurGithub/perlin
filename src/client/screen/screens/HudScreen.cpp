@@ -1,3 +1,4 @@
+#include "network/JavaLegacyText.hpp"
 #include <algorithm>
 #include "client/screen/screens/HudScreen.hpp"
 #include "client/systems/multiplayer/HudItemConvert.hpp"
@@ -367,7 +368,7 @@ namespace perlin::screen {
         }
     }
 
-    void HudScreen::FillHudHeldName(ui::HudState& s) {
+    void HudScreen::FillHudHeldName(ui::HudState& s, bool javaEdition) {
         const ui::HudItem& held = s.hotbar[s.selectedSlot];
         if (held.Empty() || hudAnim.toolTimer <= 0 || s.mode == ui::GameMode::Spectator) {
             s.itemName.clear();
@@ -380,7 +381,8 @@ namespace perlin::screen {
         const bool customNamed = !held.customName.empty();
         const std::string display =
             customNamed ? held.customName : uiAssets.ItemName(held.name, held.aux);
-        s.itemName = ui::RarityItemName(ui::ItemRarity(shortName, held.enchanted), customNamed, display);
+        s.itemName = ui::RarityItemName(ui::ItemRarity(shortName, held.enchanted), customNamed && !javaEdition, display);
+        if (javaEdition) s.itemName = java::LegacyDisplayText(s.itemName);
         s.itemNameAlpha = ui::ItemNameAlpha(hudAnim.toolTimer);
         s.itemNameSerial = hudAnim.toolSerial;
     }
@@ -454,7 +456,7 @@ namespace perlin::screen {
         FillHudInventory(s, *live);
         FillHudLocator(s, *live);
         FillHudTabList(s, *live);
-        FillHudHeldName(s);
+        FillHudHeldName(s, live->IsJava());
         FillHudPickNotice(s, *live);
         FillHudTitleText(s, *live);
         s.paperDoll = options.paperDoll && (PaperDollActive(*live) || options.paperDollAlways);

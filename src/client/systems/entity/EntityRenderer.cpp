@@ -350,6 +350,7 @@ namespace perlin::entity {
 
     std::pair<float, float> EntityRenderer::HitBox(const Entity& e) const {
         const float scale = e.scale > 0.0f ? e.scale : 1.0f;
+        if (e.javaEdition && e.NoBox()) return {0.f, 0.f};
         if (e.boxWidth > 0.0f && e.boxHeight > 0.0f)
             return {e.boxWidth * scale, e.boxHeight * scale};
         if (e.isPlayer)
@@ -2120,11 +2121,12 @@ namespace perlin::entity {
         }
         if (itemRenderer && !e.spectator && !fpModel && (!dollModel || dollClip)) {
             const bool leftMain = e.isSelf && in.ownLeftHanded;
-            const auto held = [&](const std::string& name, const glm::mat4& arm, bool left) {
+            const auto held = [&](const std::string& name, int aux, const glm::mat4& arm, bool left) {
                 if (name.empty())
                     return;
                 ui::HudItem item;
                 item.name = name;
+                item.aux = aux;
                 item.count = 1;
                 item.maxDamage = ui::MaxDurability(name);
                 const bool main = left == leftMain;
@@ -2134,16 +2136,16 @@ namespace perlin::entity {
                 // both hands the main hand is the one in use.
                 const bool raised = v.blockingShield && name == "minecraft:shield" &&
                                     (main || e.mainHand != "minecraft:shield");
-                itemRenderer->DrawHeldItem(item, model * arm, left, light, bowTicks, raised);
+                itemRenderer->DrawHeldItem(item, model * arm, left, light, bowTicks, raised, e.javaEdition);
             };
             itemRenderer->SetWorldShadowOnly(shadowOnlyPass);
             itemRenderer->SetDollClip(dollModel ? dollClip : nullptr, dollLayer);
             itemRenderer->SetPackLight(levels.x, levels.y);
             itemRenderer->SetPackEntity(e.type.c_str());
             if (v.hasArmR && !v.attachedItem[0])
-                held(leftMain ? e.offHand : e.mainHand, v.armR, false);
+                held(leftMain ? e.offHand : e.mainHand, leftMain ? e.offHandAux : e.mainHandAux, v.armR, false);
             if (v.hasArmL && !v.attachedItem[1])
-                held(leftMain ? e.mainHand : e.offHand, v.armL, true);
+                held(leftMain ? e.mainHand : e.offHand, leftMain ? e.mainHandAux : e.offHandAux, v.armL, true);
             itemRenderer->SetPackLight(-1, -1);
             itemRenderer->SetPackEntity(nullptr);
             itemRenderer->SetDollClip(nullptr);
@@ -2588,11 +2590,13 @@ namespace perlin::entity {
         });
         for (const Tag& tag : tags) {
             const float kScale=tag.javaEdition?0.026666667f:0.025f;
-            std::vector<std::string> rows;
+            static thread_local std::vector<std::string_view> rows;
+            rows.clear();
+            const std::string_view label=tag.text;
             for (size_t start = 0;;) {
-                const size_t nl = tag.text.find('\n', start);
+                const size_t nl = label.find('\n', start);
                 rows.push_back(
-                    tag.text.substr(start, nl == std::string::npos ? std::string::npos : nl - start));
+                    label.substr(start, nl == std::string::npos ? std::string::npos : nl - start));
                 if (nl == std::string::npos)
                     break;
                 start = nl + 1;
@@ -2647,12 +2651,12 @@ namespace perlin::entity {
 
             ui::FormatState style;
             for (size_t row = 0; row < rows.size(); row++) {
-                const std::string& text = rows[row];
+                const std::string_view text = rows[row];
                 const float rowY = (static_cast<float>(row) - static_cast<float>(rows.size() - 1)) * 10.0f;
 
                 const bool badge = static_cast<int>(row) == badgeRow;
                 constexpr float kBadge = 8.0f, kBadgeGap = 1.5f;
-                const float textWidth = font.Width(style.Codes() + text);
+                const float textWidth = font.Width(text,1.0f,style.bold);
                 const float width = textWidth + (badge ? kBadge + kBadgeGap : 0.0f);
                 const float left = -width * 0.5f;
                 if (badge)
@@ -2891,7 +2895,7 @@ namespace perlin::entity {
                                       const glm::dvec3& delta, const FrameIn& in) {
         const bool java=bool(in.javaNameTag);
         if (!in.nametags || e.isItem || e.dying || e.spectator || (!java&&!e.NameAllowedByMetadata()) ||
-            (e.isSelf && (java||in.firstPerson || !in.ownNametag))) return;
+            (e.isSelf && (in.firstPerson || !in.ownNametag))) return;
         const double d2=glm::dot(delta,delta);
         const double range=java?(e.Has(flag::Sneaking)?32.:64.):(e.isPlayer?64.:16.);
         if(d2>=range*range)return;
@@ -2921,7 +2925,9 @@ namespace perlin::entity {
         if (!java && !e.scoreTag.empty() && (!style || style->nameTag == 0) &&
             t.text != e.scoreTag && !t.text.ends_with("\n" + e.scoreTag) && !t.text.ends_with("\n§r" + e.scoreTag))
             t.text += "\n§r" + e.scoreTag;
-        t.at = v.pos + glm::dvec3(0.0, static_cast<double>(hb.second) + 0.5, 0.0);
+        const double labelHeight = java && e.type == "minecraft:armor_stand" && e.boxSent
+            ? e.boxHeight : hb.second;
+        t.at = v.pos + glm::dvec3(0.0, labelHeight + 0.5, 0.0);
         t.sneaking = e.Has(flag::Sneaking);
         t.javaEdition=java;
         if(java&&t.sneaking)t.at.y-=0.25;

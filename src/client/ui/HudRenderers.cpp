@@ -395,22 +395,27 @@ namespace perlin::ui {
         void JavaSidebar(const HudState& s,const LNode& n,SceneWriter& w) {
             if(!s.visible||!s.javaSidebar||!s.sidebarVisible||s.sidebar.empty())return;
             const McFont& font=McFont::Instance();float width=font.Width(s.sidebarTitle);
-            for(const auto& row:s.sidebar)width=std::max(width,font.Width(row.name)+font.Width(": "+std::to_string(row.score)));
-            width=std::clamp(width,1.f,std::max(1.f,s.guiW-8.f));
-            const float left=s.guiW-width-3.f,base=s.guiH*.5f+float(s.sidebar.size())*3.f;
+            for(const auto& row:s.sidebar)
+                width=std::max(width,font.Width(row.name+": \xc2\xa7" "c"+std::to_string(row.score)));
+            // Protocol-47 GuiIngame: right edge is one logical pixel from the window,
+            // rows are nine pixels high and the title has a separate one-pixel rule.
+            const float right=std::floor(s.guiW)-1.f;
+            const float left=right-width-2.f;
+            const float base=std::floor(s.guiH*.5f)+float(s.sidebar.size())*3.f;
             TextStyle text;text.shadow=false;
             for(size_t i=0;i<s.sidebar.size();++i){
                 const auto& row=s.sidebar[i];const float y=base-9.f*float(s.sidebar.size()-i);
-                w.Rect(left-2,y,width+4,9,n.layer,0,0,0,.3f);
+                w.Rect(left-2,y,right-left+2,9,n.layer,0,0,0,80.f/255.f);
                 const auto score=std::to_string(row.score);const float sw=font.Width(score);
-                w.Text(left,y,std::max(0.f,width-sw-3),9,n.layer+1,{row.name},text);
-                TextStyle red=text;red.r=1;red.g=red.b=.3333f;
-                w.Text(left+width-sw,y,sw+1,9,n.layer+1,{score},red);
+                w.Text(left,y,std::max(1.f,font.Width(row.name)+1.f),9,n.layer+1,{row.name},text);
+                TextStyle red=text;red.r=1;red.g=red.b=1.f/3.f;
+                w.Text(right-sw,y,sw+1,9,n.layer+1,{score},red);
             }
             const float header=base-9.f*float(s.sidebar.size()+1);
-            w.Rect(left-2,header,width+4,9,n.layer,0,0,0,.4f);
-            TextStyle title=text;title.align="center";
-            w.Text(left,header,width,9,n.layer+1,{s.sidebarTitle},title);
+            w.Rect(left-2,header-1,right-left+2,9,n.layer,0,0,0,96.f/255.f);
+            w.Rect(left-2,header+8,right-left+2,1,n.layer,0,0,0,80.f/255.f);
+            const float titleWidth=font.Width(s.sidebarTitle);
+            w.Text(left+std::floor((width-titleWidth)*.5f),header,titleWidth+1,9,n.layer+1,{s.sidebarTitle},text);
         }
 
         void TabList(const HudState& s, const LNode& n, SceneWriter& w) {

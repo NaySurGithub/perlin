@@ -32,9 +32,9 @@ namespace perlin::java {
             (id>=2256&&id<=2267))return 1;
         switch(id) {
         case 261:case 282:case 326:case 327:case 328:case 329:case 333:case 335:case 342:case 343:case 346:
-        case 354:case 355:case 359:case 373:case 386:case 387:case 398:case 403:case 407:case 408:case 413:
+        case 354:case 355:case 359:case 373:case 386:case 398:case 403:case 407:case 408:case 413:
         case 417:case 418:case 419:case 422:return 1;
-        case 323:case 325:case 332:case 344:case 368:case 416:case 425:return 16;
+        case 323:case 325:case 332:case 344:case 368:case 387:case 416:case 425:return 16;
         default:return 64;
         }
     }

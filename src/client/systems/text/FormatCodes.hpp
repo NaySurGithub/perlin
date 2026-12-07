@@ -12,6 +12,7 @@ namespace perlin::ui {
         uint32_t rgb = 0xFFFFFF;
         bool bold = false, italic = false;
         bool lineBreak = false;
+        bool strike = false, underline = false;
     };
 
     std::vector<FormatRun> ParseFormatCodes(const std::string& text, bool breaks);
@@ -24,6 +25,7 @@ namespace perlin::ui {
         uint32_t rgb = 0xFFFFFF;
         char colorCode = 0;
         bool bold = false, italic = false, obfuscated = false;
+        bool strike = false, underline = false;
 
         bool Apply(uint32_t code);
 

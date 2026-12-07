@@ -1,5 +1,6 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/i18n/Lang.hpp"
+#include "network/JavaLegacyText.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -203,13 +204,13 @@ namespace perlin {
             if (obj == objectives.end())
                 return view;
             view.visible = true;
-            view.title = obj->second.display;
+            view.title = javaMode ? java::LegacyDisplayText(obj->second.display) : obj->second.display;
             view.descending = obj->second.sortOrder == 1;
             for (const auto& [key, value] : scoreValues) {
                 if (key.objective != activeObjective || (javaMode && value.name.starts_with('#')))
                     continue;
                 ScoreRow row;
-                row.name = javaMode ? javaTeams.FormatSidebar(value.name) : value.name;
+                row.name = javaMode ? java::LegacyDisplayText(javaTeams.FormatSidebar(value.name)) : value.name;
                 row.score = value.score;
                 row.order = key.id;
                 view.rows.push_back(std::move(row));

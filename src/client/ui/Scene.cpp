@@ -63,6 +63,8 @@ namespace perlin::ui {
                 r.weight = "bold";
             if (run.italic)
                 r.style = "italic";
+            r.strike = run.strike;
+            r.underline = run.underline;
             out.push_back(std::move(r));
         }
         return out;

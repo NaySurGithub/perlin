@@ -612,6 +612,20 @@ namespace perlin::ui::draw {
                         if (clipBox)
                             canvas.PushClip(fx, top, fx + f.w, top + s.line);
                         canvas.Text(face, f.text, fx, baseline, color);
+                        if (run && (run->strike || run->underline) && !f.text.empty()) {
+                            const float pixel = face.size / 8.0f;
+                            const float advance = ExactStringWidth(face, f.text);
+                            const auto decorate = [&](float y) {
+                                if (face.shadow) {
+                                    Color shadow{static_cast<uint8_t>(color.r/4), static_cast<uint8_t>(color.g/4),
+                                                 static_cast<uint8_t>(color.b/4), color.a};
+                                    canvas.Solid(fx + pixel, y + pixel, advance, pixel, shadow);
+                                }
+                                canvas.Solid(fx, y, advance, pixel, color);
+                            };
+                            if (run->strike) decorate(baseline - 3.0f * pixel);
+                            if (run->underline) decorate(baseline);
+                        }
                         if (clipBox)
                             canvas.PopClip();
                     }

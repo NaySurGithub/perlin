@@ -1,3 +1,4 @@
+#include "world/movement/Java189Physics.hpp"
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -139,6 +140,7 @@ namespace perlin::entity {
         e.haveNet = false;
         if (!e.flagsKnown || flags != 0) e.flags = flags;
         e.mainHand = mainHand;
+        e.mainHandAux = 0;
         e.isSelf = rid == selfRuntime && rid != 0;
         ReviveLocked(e);
         ++e.moveSerial;
@@ -724,8 +726,8 @@ namespace perlin::entity {
     PERLIN_ENTITY_SET(SetTarget(uint64_t rid, int64_t targetUid), e.targetUid = targetUid)
     PERLIN_ENTITY_SET(SetOwner(uint64_t rid, int64_t ownerUid), e.ownerUid = ownerUid)
     PERLIN_ENTITY_SET(Die(uint64_t rid), MarkDyingLocked(e))
-    PERLIN_ENTITY_SET(SetHeld(uint64_t rid, const std::string& item), e.mainHand = item)
-    PERLIN_ENTITY_SET(SetOffHand(uint64_t rid, const std::string& item), e.offHand = item)
+    PERLIN_ENTITY_SET(SetHeld(uint64_t rid, const std::string& item, int aux), e.mainHand = item; e.mainHandAux = aux)
+    PERLIN_ENTITY_SET(SetOffHand(uint64_t rid, const std::string& item, int aux), e.offHand = item; e.offHandAux = aux)
     PERLIN_ENTITY_SET(SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color, bool enchanted),
                       if (slot >= 0 && slot < 4) {
                           e.armor[slot] = item;
@@ -857,6 +859,17 @@ namespace perlin::entity {
             if (CopyCollisionActor(e, out[i])) ++i;
         }
         out.resize(i);
+    }
+
+    void EntityTracker::SnapshotJavaCollisionBoxes(int64_t ridingUid, std::vector<physics::Box>& out) const {
+        std::lock_guard lock(mutex);
+        out.clear();
+        for (const auto& [rid, e] : entities) {
+            if (!e.javaEdition || e.dying || e.localOnly || rid == selfRuntime ||
+                (ridingUid != 0 && e.uniqueId == ridingUid)) continue;
+            if (auto box = physics::java189::SolidEntityBox(e.type, e.pos.x, e.pos.y, e.pos.z))
+                out.push_back(*box);
+        }
     }
 
     std::vector<Entity> EntityTracker::Snapshot() const {

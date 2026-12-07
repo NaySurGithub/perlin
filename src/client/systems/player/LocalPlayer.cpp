@@ -718,18 +718,9 @@ namespace perlin {
             if(effect.id==15)blind=true;
             if(effect.id==8)jumpBoost=effect.amplifier+1;
         }
-        if(sprintTapTicks>0)--sprintTapTicks;
-        if(javaSprintTicks>0&&--javaSprintTicks==0)sprinting=false;
-        const bool canSprint=!sneak&&!usingItem&&!tooHungryToSprint&&!blind&&forward>=0.8f;
-        if(!canSprint||state.horizontalCollision)sprinting=false;
-        if(!sprinting&&canSprint) {
-            if(sprint)sprinting=true;
-            else if(state.onGround&&!prevForwardHigh) {
-                if(sprintTapTicks>0)sprinting=true;else sprintTapTicks=7;
-            }
-        }
-        if(sprinting&&!oldSprint)javaSprintTicks=600;
-        if(!sprinting)javaSprintTicks=0;
+        const float sprintForward=physics::java189::InputForward(forward,sneak,usingItem);
+        physics::java189::UpdateSprint(sprinting,javaSprintTicks,sprintTapTicks,prevSneakInput,prevForwardHigh,
+            sprintForward,state.onGround,state.horizontalCollision,sprint,!tooHungryToSprint,usingItem,blind);
         if(flyTapTicks>0)--flyTapTicks;
         bool flyChanged=sendStartFlying||sendStopFlying;
         if(session.MayFly()&&!session.Spectator()&&jump&&!jumpHeld) {
@@ -743,16 +734,20 @@ namespace perlin {
         controls.speed=session.MovementSpeedAttribute()*(sprinting?1.3f:1.0f);
         controls.flySpeed=session.FlySpeed();controls.jumpBoost=jumpBoost;controls.depthStrider=session.WaterWalkSpeedEnchant();
         state.yaw=BedrockYaw(camera.yaw);
-        physics::java189::BorderedWorld bounded(world,session.JavaBorder(),state.x,state.z);
+
         if (session.Sleeping()||session.JavaCameraEntity()) { state.vx=state.vy=state.vz=0; sprinting=false; sneaking=session.JavaCameraEntity()&&sneak; }
-        else if (rideLock) { state.x=rideX;state.y=rideY;state.z=rideZ;state.vx=state.vy=state.vz=0; }
+        else if (rideLock) { state.x=rideX;state.y=rideY;state.z=rideZ;state.vx=state.vy=state.vz=0;state.hasBox=false; }
         else if (session.ColumnSettled(static_cast<int>(std::floor(state.x))>>4,static_cast<int>(std::floor(state.z))>>4)){
+            // Interpolation has just advanced for this tick. Use current Java
+            // vehicle boxes, not the previous render-frame's Bedrock snapshot.
+            std::vector<physics::Box> entityBoxes;
+            if (!controls.noClip) session.Entities().SnapshotJavaCollisionBoxes(session.RidingUid(), entityBoxes);
+            physics::java189::BorderedWorld bounded(world,session.JavaBorder(),state.x,state.z,entityBoxes);
             physics::java189::Tick(state,controls,bounded);
-            if(!controls.noClip)for(const auto& mob:mobBoxes)physics::java189::PushFromEntity(state,mob);
         }
         else state.vx=state.vy=state.vz=0;
         if(flying&&state.onGround&&!session.Spectator()){flying=false;flyChanged=true;}
-        jumpHeld=jump;prevForwardHigh=forward>=0.8f;prevSneakInput=sneak;sneakHeld=sneak;sprintHeld=sprint;
+        jumpHeld=jump;prevForwardHigh=sprintForward>=0.8f;prevSneakInput=sneak;sneakHeld=sneak;sprintHeld=sprint;
         const double horizontal=std::hypot(state.x-previous.x,state.z-previous.z), vertical=state.y-previous.y;
         walkBob.Tick(horizontal,state.onGround&&!flying,false,vertical);
         tickTravelDistance=std::hypot(horizontal,vertical);travelDistance+=tickTravelDistance;++tickCounter;

@@ -297,4 +297,26 @@ namespace perlin {
         // The chunk light kept between meshes (LightStore); only touched with mutex held.
         std::shared_ptr<void> lightCache;
     };
+    // Scoped reader for a raw Java block update / column appearance pass.
+    // Raw states are immutable COW snapshots; discard the reader before the
+    // next raw-state mutation. Appearance-only writes do not invalidate it.
+    class JavaBlockSnapshotReader {
+    public:
+        explicit JavaBlockSnapshotReader(const Level& level) : level(level) {}
+        std::optional<uint16_t> Get(int x,int y,int z) {
+            const int cx=x>>4,cz=z>>4;
+            // A 3x3 neighborhood fits without aliasing in a 4x4 tile.
+            auto& e=columns[(static_cast<unsigned>(cz)&3u)*4+(static_cast<unsigned>(cx)&3u)];
+            if(!e.valid||e.x!=cx||e.z!=cz){
+                e.states=level.JavaStatesSnapshot(cx,cz);e.x=cx;e.z=cz;e.valid=true;
+            }
+            if(!e.states)return std::nullopt;
+            return e.states->Get(x,y,z);
+        }
+    private:
+        struct Entry { int x=0,z=0;bool valid=false;std::shared_ptr<const JavaChunkStates> states; };
+        const Level& level;
+        std::array<Entry,16> columns{};
+    };
+
 }

@@ -791,7 +791,8 @@ namespace perlin {
         if (live) {
             const physics::State& viewerState = player.State();
             live->Entities().SetViewer(live->GetRuntimeId(), {viewerState.x, viewerState.y, viewerState.z});
-            live->Entities().SnapshotCollision(frameLocals.collisionActors);
+            if (live->IsJava()) frameLocals.collisionActors.clear();
+            else live->Entities().SnapshotCollision(frameLocals.collisionActors);
         } else {
             frameLocals.collisionActors.clear();
             if (frameLocals.collisionActors.capacity() > 512)
@@ -873,7 +874,7 @@ namespace perlin {
             }
 
             const bool fallingBlock = e.fallingBlock;
-            if (live.IsJava() ? !e.stackable : (!e.stackable && !fallingBlock && !e.cushion))
+            if (!e.stackable && !fallingBlock && !e.cushion)
                 continue;
             float w = 0.999f, h = 0.249f;
             if (e.boxWidth > 0.0f && e.boxHeight > 0.0f) {

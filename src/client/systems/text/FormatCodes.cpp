@@ -11,6 +11,7 @@ namespace perlin::ui {
     static bool BuiltinFormatCodeColor(char code, uint32_t& rgb);
 
     bool FormatCodeColor(char code, uint32_t& rgb) {
+        if (code == '~') { rgb = 0x5555FF; return true; }
         if (!BuiltinFormatCodeColor(code, rgb))
             return false;
         FormatColorOverride(code, rgb);
@@ -129,6 +130,12 @@ namespace perlin::ui {
         case 'k':
             obfuscated = true;
             return true;
+        case '{':
+            strike = true;
+            return true;
+        case '}':
+            underline = true;
+            return true;
         case 'r':
             *this = FormatState{};
             return true;
@@ -151,6 +158,10 @@ namespace perlin::ui {
             add('o');
         if (obfuscated)
             add('k');
+        if (strike)
+            add('{');
+        if (underline)
+            add('}');
         return out;
     }
 
@@ -235,6 +246,8 @@ namespace perlin::ui {
             run.rgb = st.rgb;
             run.bold = st.bold;
             run.italic = st.italic;
+            run.strike = st.strike;
+            run.underline = st.underline;
             runs.push_back(std::move(run));
             chunk.clear();
         };

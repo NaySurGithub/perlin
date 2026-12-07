@@ -1,6 +1,7 @@
 #include "network/JavaInventory.hpp"
 #include "network/JavaTeams.hpp"
 #include "network/JavaChat.hpp"
+#include "network/JavaEnchants.hpp"
 #include "network/JavaTarget.hpp"
 #include "network/JavaAppId.hpp"
 #include <iostream>
@@ -13,6 +14,12 @@ int main(){
     Check(!ExperimentEnabled()&&TargetVisible("localhost")&&!TargetVisible(" java://localhost"));
     Check(!EnableExperiment("--java-experiment=false"));Check(SetAppIdOverride(kDefaultAppId)&&!ExperimentEnabled());
     Check(EnableExperiment("--java-experiment")&&TargetVisible("java://localhost"));
+    Check(StackLimit(387)==16&&StackLimit(386)==1);
+    Inventory books;books.Set(0,9,Item(387,12));books.Set(0,10,Item(387,10));books.Click(9,0,0);books.Click(10,0,0);Check(books.player[10].count==16&&books.cursor.count==6);
+    constexpr int ids[]={0,1,2,3,4,5,6,7,8,16,17,18,19,20,21,32,33,34,35,48,49,50,51,61,62};
+    constexpr int displayed[]={0,1,2,3,4,6,8,5,7,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24};
+    for(size_t i=0;i<std::size(ids);++i)Check(DisplayEnchantIndex(ids[i])==displayed[i]);
+    Check(DisplayEnchantIndex(9)==-1&&DisplayEnchantIndex(70)==-1);
     Inventory inv;Check(inv.Size()==45&&inv.PlayerWire(36)==36);
     inv.Set(0,36,Item(1,11));auto clicked=inv.Click(36,1,0);Check(clicked.count==11&&inv.cursor.count==6&&inv.player[36].count==5);
     inv.Click(37,1,0);Check(inv.player[37].count==1&&inv.cursor.count==5);
@@ -36,6 +43,12 @@ int main(){
     tw.bytes.pop_back();Reader bad{tw.bytes};Check(!ReadTeam(bad,t));
     Check(ChatText(R"({"text":"Hello","color":"green","extra":[{"text":"!","color":"red"}]})")=="\xc2\xa7" "aHello" "\xc2\xa7" "c!");
     Check(ChatText(R"({"translate":"chat.type.text","with":["Steve","Hello"]})")=="<Steve> Hello");
+    Check(ChatText(R"({"text":"A","bold":true,"extra":[{"text":"B","bold":false}]})")=="\xc2\xa7" "f\xc2\xa7" "lA\xc2\xa7" "r\xc2\xa7" "fB");
+    Check(ChatText(R"({"translate":"death.attack.player.item","with":["Steve","Alex","Sword"]})")=="Steve was slain by Alex using Sword");
+    Check(ChatText(R"({"translate":"multiplayer.player.joined.renamed","with":["New","Old"]})")=="New (formerly known as Old) joined the game");
+    Check(ChatText(R"({"translate":"commands.message.display.incoming","with":["Alex","Hello"]})")=="Alex whispers to you: Hello");
+    auto legacy=LegacyDisplayText("\xc2\xa7" "9\xc2\xa7" "nA\xc2\xa7" "mB\xc2\xa7" "cC");
+    Check(legacy=="\xc2\xa7" "~\xc2\xa7" "}A\xc2\xa7" "{B\xc2\xa7" "r\xc2\xa7" "cC"&&LegacyDisplayText(legacy)==legacy);
     auto rich=ReadRichChat(R"({"text":"Visit ","extra":[{"text":"the site","color":"aqua","clickEvent":{"action":"open_url","value":"https://example.com/page"},"extra":[{"text":" now","bold":true}]}]})");
     Check(rich.actions.size()==2);
     Check(rich.text.substr(rich.actions[0].begin,rich.actions[0].end-rich.actions[0].begin)=="the site");

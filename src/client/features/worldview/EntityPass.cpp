@@ -132,6 +132,7 @@ namespace perlin::worldview {
         self.runtimeId = 0xFFFFFFFFFFFF0001ull;
         self.type = "minecraft:player";
         self.isPlayer = self.isSelf = true;
+        self.javaEdition = live && live->IsJava();
         self.name = live ? live->PlayerName() : std::string("Perlin");
         if (live) {
             const auto actorFlags = live->OwnActorFlags();
@@ -162,6 +163,7 @@ namespace perlin::worldview {
         self.swingSerial = interaction.selfSwing;
         self.hurtSerial = live ? live->HurtCount() : 0;
         self.mainHand = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name;
+        self.mainHandAux = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].aux;
         for (int i = 0; i < 4; i++) {
             self.armor[i] = hudState.armorItems[i].name;
             self.armorEnchanted[i] = hudState.armorItems[i].enchanted;
@@ -170,6 +172,7 @@ namespace perlin::worldview {
                                      : -1;
         }
         self.offHand = hudState.offhand.name;
+        self.offHandAux = hudState.offhand.aux;
         {
             const HandRenderer::RigState rig = handRenderer.Rig(0.0f);
             if (rig.using_ || rig.blocking || handRenderer.EatTicks() > 0)

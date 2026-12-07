@@ -73,6 +73,23 @@ namespace perlin {
             return T(side * x, y, z) * Rx(rx) * Ry(side * ry) * Rz(side * rz) * S(scale);
         }
 
+        bool LegacySkull(const ui::HudItem& item) {
+            const auto& n = item.name;
+            return n == "minecraft:player_head" || n == "minecraft:skeleton_skull" ||
+                   n == "minecraft:wither_skeleton_skull" || n == "minecraft:zombie_head" ||
+                   n == "minecraft:creeper_head" || (n == "minecraft:skull" && item.aux >= 0 && item.aux < 5);
+        }
+
+        // Model display values from the supplied 1.8.9 skull item JSON files.
+        itemdisplay::Transform LegacySkullTransform(bool thirdPerson) {
+            itemdisplay::Transform t;
+            t.present = true;
+            t.rotation = thirdPerson ? glm::vec3(180.f,-45.f,0.f) : glm::vec3(0.f,-180.f,0.f);
+            t.translation = thirdPerson ? glm::vec3(0.f,1.f,-2.5f) : glm::vec3(0.f);
+            t.scale = glm::vec3(thirdPerson ? .25f : .55f);
+            return t;
+        }
+
         float Lerp(float t, float a, float b) {
             return a + (b - a) * t;
         }
@@ -1027,7 +1044,7 @@ namespace perlin {
             return static_cast<float>(x & 0xFFFFFF) / static_cast<float>(0x1000000);
         };
         const float bobOffs = hash(1) * 2.0f * kPi;
-        const itemdisplay::Entry& groundDisplay = itemdisplay::Lookup(item.name, itemdisplay::Context::Ground);
+        const itemdisplay::Entry& groundDisplay = itemdisplay::Lookup(item.name, item.aux, itemdisplay::Context::Ground);
         const bool tabled = groundDisplay.found && groundDisplay.ground.present;
         const float scale = tabled ? groundDisplay.ground.scale.y : (model.block ? 0.25f : 0.5f);
         const float display = model.block ? 3.0f / 16.0f : 2.0f / 16.0f;
@@ -1081,7 +1098,7 @@ namespace perlin {
     }
 
     void HandRenderer::DrawHeldItem(const ui::HudItem& item, const glm::mat4& arm, bool left,
-                                    const glm::vec3& light, float bowUseTicks, bool raised) {
+                                    const glm::vec3& light, float bowUseTicks, bool raised, bool javaEdition) {
         currentItem = item.name;
         if (!renderer || item.Empty())
             return;
@@ -1096,7 +1113,15 @@ namespace perlin {
         const Model& model = ItemModel(renderedItem, context);
         if (!model.valid)
             return;
-        if (classic) {
+        if (javaEdition && LegacySkull(item) && model.special) {
+            const glm::mat4 m = arm * (left ? kMirrorX : glm::mat4(1.0f)) *
+                T(-0.0625f, 0.4375f, 0.0625f) * itemdisplay::Pose(LegacySkullTransform(true), false);
+            worldPass = true;
+            DrawItemModel(model, m, light, item.enchanted);
+            worldPass = false;
+            return;
+        }
+        if (classic && !LegacySkull(item)) {
             glm::mat4 c = T(-0.0625f, 0.4375f, 0.0625f);
             if (model.block) {
                 c = c * T(0.0f, 0.1875f, -0.3125f) * Rx(20.0f) * Ry(45.0f) *
@@ -1127,7 +1152,7 @@ namespace perlin {
         const bool handheld = ends("_sword") || ends("_pickaxe") || ends("_axe") || ends("_shovel") ||
                               ends("_hoe") || n == "stick" || n == "blaze_rod" || n == "bone" ||
                               n == "mace" || n == "breeze_rod" || ends("_on_a_stick") || n == "fishing_rod";
-        const itemdisplay::Entry& display = itemdisplay::Lookup(item.name, context);
+        const itemdisplay::Entry& display = itemdisplay::Lookup(item.name, item.aux, context);
         const itemdisplay::Transform& third = display.ThirdPerson(left);
         if (item.name == "minecraft:trident") {
             const glm::mat4 base =
@@ -1312,7 +1337,10 @@ namespace perlin {
         const Model& model = ItemModel(shown.name == item.name ? item : shown);
         if (!model.valid)
             return;
-        m = m * S(s.scale) * ClassicItemSpace(model);
+        if (in.javaEdition && LegacySkull(item) && model.special)
+            m = m * itemdisplay::Apply(LegacySkullTransform(false), false) * S(s.scale) * T(-.5f,-.5f,-.5f);
+        else
+            m = m * S(s.scale) * ClassicItemSpace(model);
         DrawItemModel(model, m, in.light, item.enchanted);
     }
 
@@ -1410,7 +1438,7 @@ namespace perlin {
         const Model& model = ItemModel(pulled.name.empty() ? item : pulled, context);
         if (!model.valid)
             return;
-        const itemdisplay::Entry& display = itemdisplay::Lookup(item.name, context);
+        const itemdisplay::Entry& display = itemdisplay::Lookup(item.name, item.aux, context);
         if (display.found) {
             // ItemTransform.apply for the first-person context, exactly: an item without one (NO_TRANSFORM)
             // is only recentred. The user's hand scale sits between the transform and the recentring.
@@ -1443,7 +1471,7 @@ namespace perlin {
     bool HandRenderer::DrawGeometryItem(const ui::HudItem& item, const glm::mat4& base, bool leftHand,
                                         bool firstPerson, const glm::vec3& light) {
         currentItem = item.name;
-        const itemdisplay::Entry& display = itemdisplay::Lookup(item.name, false);
+        const itemdisplay::Entry& display = itemdisplay::Lookup(item.name, item.aux, itemdisplay::Context::Hand);
         const itemdisplay::Transform& t = firstPerson ? (leftHand ? display.firstLeft : display.firstRight)
                                                       : (leftHand ? display.thirdLeft : display.thirdRight);
         if (!display.found || !t.present)
@@ -1631,7 +1659,8 @@ namespace perlin {
         const bool mainRight = !s.leftHanded;
         const bool rig = s.bedrockRig && PERLIN_ENV("PERLIN_BEDROCK_RIG");
         const auto item = [&](const ui::HudItem& held, bool right, float progress, float equip) {
-            if (ClassicAnimations() && !ModernItem(held.name))
+            if ((local.javaEdition && LegacySkull(held)) ||
+                (ClassicAnimations() && !ModernItem(held.name) && !LegacySkull(held)))
                 RenderClassicItem(local, s, held, right, progress, equip);
             else
                 RenderItem(local, s, held, right, progress, equip);

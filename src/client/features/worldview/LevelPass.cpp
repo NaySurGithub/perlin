@@ -112,6 +112,7 @@ namespace perlin::worldview {
             hudState.mode != ui::GameMode::Spectator && !deathOpen() &&
             !uiAssets.VanillaRoot().empty()) {
             HandRenderer::FrameIn handFrame;
+            handFrame.javaEdition = live && live->IsJava();
             handFrame.partial = partial;
             handFrame.yaw = camera.yaw - 90.0f;
             handFrame.pitch = -camera.pitch;

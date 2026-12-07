@@ -176,7 +176,7 @@ namespace perlin::ui {
                 tipText = v.tabTitles[static_cast<size_t>(n)];
             std::vector<TooltipLine> lines;
             if (it && !it->Empty())
-                lines = BuildItemTooltip(*it, v.advancedTooltips, tipText);
+                lines = BuildItemTooltip(*it, v.advancedTooltips, tipText, v.javaEdition);
             else if (!tipText.empty())
                 lines.push_back({tipText, 0xFFFFFF, false});
             AddTooltip(tooltip, lines, static_cast<int>(v.mouseX), static_cast<int>(v.mouseY), guiW, guiH);

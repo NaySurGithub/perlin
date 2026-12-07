@@ -17,6 +17,8 @@
 #include <unordered_set>
 #include <vector>
 
+namespace perlin::physics { struct Box; }
+
 namespace perlin::molang {
     class Expr;
 }
@@ -209,6 +211,7 @@ namespace perlin::entity {
         int64_t ownerUid = 0;
         int64_t vehicleUid = 0;
         std::string mainHand, offHand;
+        int mainHandAux = 0, offHandAux = 0;
         std::string armor[4];
         bool armorEnchanted[4] = {};
         // Dye colour (0xRRGGBB) of each armour piece, -1 when it has none (leather then takes its
@@ -239,9 +242,10 @@ namespace perlin::entity {
         std::string type; // Only needed for dimensions not supplied by the server.
     };
     inline bool CopyCollisionActor(const Entity& e, CollisionActor& out) {
-        const bool mob = e.javaEdition ? !e.spectator&&!e.dying&&(e.isPlayer||e.health>0||e.attributes.contains("minecraft:health"))&&e.type!="minecraft:armor_stand" : e.isPlayer || e.attributes.contains("minecraft:health");
-        const bool stackable = e.javaEdition ? e.type=="minecraft:boat"||e.type.ends_with("minecart") : e.Has(flag::Stackable);
-        const bool falling = e.type == "minecraft:falling_block", cushion = e.type == "minecraft:cushion";
+        const bool mob = !e.javaEdition && (e.isPlayer || e.attributes.contains("minecraft:health"));
+        const bool stackable = e.javaEdition ? e.type == "minecraft:boat" && !e.dying : e.Has(flag::Stackable);
+        const bool falling = !e.javaEdition && e.type == "minecraft:falling_block";
+        const bool cushion = !e.javaEdition && e.type == "minecraft:cushion";
         if (!mob && !stackable && !falling && !cushion) return false;
         out.runtimeId = e.runtimeId;
         out.uniqueId = e.uniqueId;
@@ -312,8 +316,8 @@ namespace perlin::entity {
         void SetAttribute(uint64_t rid, const std::string& name, float min, float value, float max);
         void SetOwner(uint64_t rid, int64_t ownerUid);
         void SetTarget(uint64_t rid, int64_t targetUid);
-        void SetHeld(uint64_t rid, const std::string& item);
-        void SetOffHand(uint64_t rid, const std::string& item);
+        void SetHeld(uint64_t rid, const std::string& item, int aux = 0);
+        void SetOffHand(uint64_t rid, const std::string& item, int aux = 0);
         void SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color = -1,
                       bool enchanted = false);
         void SetVehicle(int64_t riderUid, int64_t vehicleUid);
@@ -333,6 +337,7 @@ namespace perlin::entity {
         std::vector<Entity> Snapshot() const;
         void Snapshot(std::vector<Entity>& out) const;
         void SnapshotCollision(std::vector<CollisionActor>& out) const;
+        void SnapshotJavaCollisionBoxes(int64_t ridingUid, std::vector<physics::Box>& out) const;
         size_t Count() const;
         bool Find(uint64_t rid, Entity& out) const;
         bool FindUnique(int64_t uid, Entity& out) const;

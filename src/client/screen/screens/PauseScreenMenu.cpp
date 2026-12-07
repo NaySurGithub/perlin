@@ -212,7 +212,7 @@ namespace perlin::screen {
                                                                        : i18n::Tr("menu.disconnect");
         t.advancements = i18n::TrOr("gui.advancements", "Advancements");
         t.stats = i18n::TrOr("gui.stats", "Statistics");
-        t.showJavaStats=live&&live->IsJava();
+        t.showJavaStats = false;
         t.feedback = i18n::TrOr("menu.sendFeedback", "Give Feedback");
         t.bugs = i18n::TrOr("menu.reportBugs", "Report Bugs");
         t.lan = i18n::TrOr("menu.shareToLan", "Open to LAN");

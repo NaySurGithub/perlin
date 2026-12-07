@@ -26,6 +26,7 @@ namespace perlin::ui {
         std::string title;
         std::vector<HudEffect> effects;
         bool advancedTooltips = false;
+        bool javaEdition = false;
     };
 
     inline constexpr int kCreativeW = 195;

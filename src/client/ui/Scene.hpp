@@ -22,6 +22,8 @@ namespace perlin::ui {
         std::string width = "auto";
         std::string overflow = "visible";
 
+        bool strike = false, underline = false;
+
         bool operator==(const SceneRun&) const = default;
     };
 

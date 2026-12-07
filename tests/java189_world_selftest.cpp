@@ -1,4 +1,6 @@
 #include "network/JavaAppId.hpp"
+#include "network/JavaLegacyText.hpp"
+#include "world/movement/Java189Collision.hpp"
 #include "network/JavaMovement.hpp"
 #include "network/JavaChunks.hpp"
 #include "network/JavaEntityMetadata.hpp"
@@ -7,8 +9,20 @@
 #include <cstdlib>
 using namespace perlin;
 static void Check(bool value,const char* message){if(!value){std::cerr<<message<<'\n';std::abort();}}
+struct CarpetWorld:physics::World {
+    static uint16_t Raw(int x,int y,int z) {
+        if(y==0)return 16;
+        if(y==1&&x==1&&z==0)return 171*16+14;
+        return 0;
+    }
+    physics::BlockShape Query(int x,int y,int z)const override {
+        return physics::java189::LegacyCollision(Raw(x,y,z),x,y,z,Raw);
+    }
+};
 struct FixtureWorld:physics::World {
     int kind=0;
+    std::vector<physics::Box> entities;
+    const std::vector<physics::Box>* CollisionEntityBoxes()const override{return &entities;}
     physics::BlockShape Query(int x,int y,int z)const override {
         physics::BlockShape b;
         if(y==0&&(kind!=3||x==0&&z==0)){b.boxes.push_back({0,0,0,1,1,1});b.isAir=false;}
@@ -53,5 +67,44 @@ int main(){
     w.kind=4;s={};s.x=s.z=.5;s.y=1;s.vy=0;c={};c.jump=true;Tick(s,c,w);Check(s.inWater&&s.y>1,"water jump");
     w.kind=5;s={};s.x=s.z=.5;s.y=1.1;s.vy=-.4;Move(s,w,0,s.vy,0,false,false);Check(s.vy>0&&s.onGround,"slime rebound");
     w.kind=6;s={};s.x=s.z=.5;s.y=1.5;s.vy=-.5;c={};c.sneak=true;Tick(s,c,w);Check(s.onClimbable&&s.y>=1.49,"ladder sneak hold");
+    const std::string styled="\xc2\xa7" "lBED \xc2\xa7" "eWARS";
+    const std::string normal="\xc2\xa7" "lBED \xc2\xa7" "r\xc2\xa7" "eWARS";
+    Check(LegacyDisplayText(styled)==normal&&LegacyDisplayText(normal)==normal,"Java color resets active styles, idempotent");
+    Check(LegacyDisplayText("\xc2\xa7" "e\xc2\xa7" "lBED WARS")=="\xc2\xa7" "e\xc2\xa7" "lBED WARS","Java color followed by explicit bold stays active");
+    CarpetWorld carpet;
+    for(int i=0;i<100;++i){
+        s={};s.x=s.z=.5;s.y=1;s.onGround=true;s.vy=-.0784;
+        Move(s,carpet,.7,s.vy,0,false,false);
+        Check(s.hasBox&&s.onGround&&!s.horizontalCollision&&std::abs(s.y-1.0625)<1e-10,"carpet step and ground state");
+        const auto box=s.box;
+        Move(s,carpet,.4,-.0784,0,false,false);
+        Check(s.onGround&&s.box.x0==box.x0+.4&&std::abs(s.y-1.0625)<1e-10,"persistent exact box while crossing carpet");
+        Move(s,carpet,.8,-.0784,0,false,false);
+        Move(s,carpet,.2,-.0784,0,false,false);
+        Check(s.onGround&&std::abs(s.y-1)<1e-10&&!s.horizontalCollision,"carpet exit returns to ground");
+    }
+    // Living entity contact is not locally solid and must not invent momentum.
+    FixtureWorld empty, occupied;
+    for (const char* type : {"minecraft:player","minecraft:zombie","minecraft:armor_stand","minecraft:minecart"}) {
+        if (auto b=SolidEntityBox(type,.5,1,1.5)) occupied.entities.push_back(*b);
+    }
+    for(int pass=0;pass<100;++pass){
+        State reference{}, contact{};reference.x=contact.x=.5;reference.z=contact.z=.5;
+        reference.y=contact.y=1;reference.onGround=contact.onGround=true;
+        reference.vy=contact.vy=-.0784;Controls walk;walk.forward=1;
+        for(int i=0;i<20;++i){Tick(reference,walk,empty);Tick(contact,walk,occupied);
+            Check(reference.x==contact.x&&reference.y==contact.y&&reference.z==contact.z&&reference.vx==contact.vx&&reference.vz==contact.vz,"no artificial Java mob push");}
+    }
+    // A boat has a real collision box and cannot be passed through horizontally
+    // when its top is above the player's step height.
+    occupied.entities.push_back(*SolidEntityBox("minecraft:boat",1.75,1.125,.5));
+    s={};s.x=s.z=.5;s.y=1;s.onGround=true;s.vx=.7;s.vy=-.0784;
+    Move(s,occupied,s.vx,s.vy,0,false,false);
+    Check(s.horizontalCollision&&s.vx==0&&std::abs(s.x-(1-kHalfWidth))<1e-9,"boat wall collision");
+    s={};s.x=1.75;s.z=.5;s.y=2;s.vy=-.5;
+    Move(s,occupied,0,s.vy,0,false,false);
+    Check(s.onGround&&std::abs(s.y-(1.125+double(.6f)))<1e-9,"land on boat");
+    s={};s.x=s.z=.5;s.y=1;s.vx=1;
+    Move(s,occupied,1,0,0,false,true);Check(std::abs(s.x-1.5)<1e-9&&!s.horizontalCollision,"spectator ignores boats");
     std::cout<<"Java 1.8.9 app ID, teleport, movement packets, chunk coordinates and light, metadata, attributes, legacy states and physics fixtures passed\n";
 }

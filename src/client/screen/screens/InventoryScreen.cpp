@@ -336,7 +336,7 @@ namespace perlin::ui {
         }
         kit::Append(out, L["book"]);
         kit::Append(out, L["effects"]);
-        kit::Container(out, "panel", static_cast<float>(px), static_cast<float>(py), 176, 166, "auto",
+        kit::Container(out, "panel", static_cast<float>(px), static_cast<float>(py), 176, static_cast<float>(InventoryPanelH(v)), "auto",
                        std::move(L["chrome"]));
         kit::Append(out, L["bookbutton"]);
         kit::Append(out, L["slots"]);
@@ -385,7 +385,7 @@ namespace perlin::ui {
                     it = &v.recipes[n].out;
             }
             if (it && !it->Empty())
-                AddTooltip(b, BuildItemTooltip(*it, v.advancedTooltips), static_cast<int>(v.mouseX),
+                AddTooltip(b, BuildItemTooltip(*it, v.advancedTooltips, {}, v.javaEdition), static_cast<int>(v.mouseX),
                            static_cast<int>(v.mouseY), guiW, guiH);
         }
     }

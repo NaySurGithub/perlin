@@ -1407,8 +1407,8 @@ namespace perlin {
         bool DecodeJavaPacket(uint32_t id, java::Reader& packet);
         bool JavaColumn(java::Reader& in, int x, int z, uint16_t mask, bool sky, bool full);
         uint16_t JavaBlock(uint16_t state);
-        std::map<std::pair<std::string,std::vector<std::pair<std::string,std::string>>>,uint16_t> javaAppearanceCache;
-        void RefreshJavaAppearance(int x,int y,int z);
+        std::map<std::array<uint16_t,7>,uint16_t> javaAppearanceCache;
+        void RefreshJavaAppearance(int x,int y,int z,JavaBlockSnapshotReader& reader);
         void RefreshJavaColumnBorder(int x,int z);
         void SetJavaWorldBlock(int x,int y,int z,uint16_t state);
         void QueueSignEditor(int x,int y,int z,bool front);

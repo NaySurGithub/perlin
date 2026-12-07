@@ -1,5 +1,6 @@
 #include "client/ui/ItemTooltip.hpp"
 #include "util/Resources.hpp"
+#include "network/JavaEnchants.hpp"
 
 #include "client/systems/i18n/Lang.hpp"
 #include "client/systems/text/FormatCodes.hpp"
@@ -243,7 +244,7 @@ namespace perlin::ui {
     }
 
     std::vector<TooltipLine> BuildItemTooltip(const HudItem& item, bool advanced,
-                                              const std::string& nameOverride) {
+                                              const std::string& nameOverride, bool javaEdition) {
         std::vector<TooltipLine> lines;
         if (item.Empty())
             return lines;
@@ -258,9 +259,10 @@ namespace perlin::ui {
         lines.push_back({title, kRarityColor[ItemRarity(item)], custom && !explicitStyle(title)});
 
         for (const auto& [id, level] : item.enchants) {
-            if (id < 0 || id >= static_cast<int>(sizeof(kEnchants) / sizeof(kEnchants[0])))
+            const int displayId = javaEdition ? java::DisplayEnchantIndex(id) : id;
+            if (displayId < 0 || displayId >= static_cast<int>(sizeof(kEnchants) / sizeof(kEnchants[0])))
                 continue;
-            const Enchant& e = kEnchants[id];
+            const Enchant& e = kEnchants[displayId];
             std::string text = e.name;
             if (!(level == 1 && e.maxLevel == 1))
                 text += " " + Roman(level);
@@ -275,7 +277,7 @@ namespace perlin::ui {
             lines.push_back({SlotLabel(attr.slot), 0xAAAAAA, false});
             if (attr.damage > 0)
                 lines.push_back({Num(attr.damage) + " " + std::string("Attack Damage"), 0x00AA00, false});
-            if (attr.speed > 0)
+            if (attr.speed > 0 && !javaEdition)
                 lines.push_back({Num(attr.speed) + " " + std::string("Attack Speed"), 0x00AA00, false});
             if (attr.armor > 0)
                 lines.push_back({"+" + Num(attr.armor) + " " + std::string("Armor"), 0x5555FF, false});

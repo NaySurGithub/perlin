@@ -62,9 +62,9 @@ namespace perlin {
                 p.item.networkId != 0 && it != itemNames.end())
                 name = it->second;
             if (static_cast<int>(p.windowId) == 119)
-                entities.SetOffHand(p.runtimeEntityId, name);
+                entities.SetOffHand(p.runtimeEntityId, name, static_cast<int>(p.item.metadata));
             else
-                entities.SetHeld(p.runtimeEntityId, name);
+                entities.SetHeld(p.runtimeEntityId, name, static_cast<int>(p.item.metadata));
         });
 
         On<MobArmorEquipmentPacket>([this](const MobArmorEquipmentPacket& p) {

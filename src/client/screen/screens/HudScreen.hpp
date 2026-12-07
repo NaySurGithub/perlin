@@ -69,7 +69,7 @@ namespace perlin::screen {
         void FillHudInventory(ui::HudState& s, GameSession& live);
         void FillHudLocator(ui::HudState& s, GameSession& live);
         void FillHudTabList(ui::HudState& s, GameSession& live);
-        void FillHudHeldName(ui::HudState& s);
+        void FillHudHeldName(ui::HudState& s, bool javaEdition);
         void FillHudPickNotice(ui::HudState& s, GameSession& live);
         void FillHudTitleText(ui::HudState& s, GameSession& live);
         void FillHudState(ui::HudState& s, GameSession* live, bool preview);

@@ -56,19 +56,19 @@ namespace perlin::physics::java189 {
             if(!(m&4)){if((m&1)==0)add(0,0,0.375,1,1.5,0.625);else add(0.375,0,0,0.625,1.5,1);}return s;
         }
         if(Fence(id)||id==139||Pane(id)){
-            const auto connects=[&](int other){
-                if(Pane(id))return Pane(other)||other==20||other==95||OpaqueCube(other);
-                if(other==86||other==91||other==166)return false;
-                if(id==139)return other==139||Gate(other)||OpaqueCube(other);
-                return (Fence(other)&&((other==113)==(id==113)))||Gate(other)||OpaqueCube(other);
-            };
+            const auto connects=[&](int other){return Connects(id,other);};
             bool west=connects(adjacent(-1,0)),east=connects(adjacent(1,0)),north=connects(adjacent(0,-1)),south=connects(adjacent(0,1));
             if(Pane(id)){
                 if(!west&&!east&&!north&&!south)west=east=north=south=true;
                 if(west||east)add(west?0:0.5,0,0.4375,east?1:0.5,1,0.5625);
                 if(north||south)add(0.4375,0,north?0:0.5,0.5625,1,south?1:0.5);
+            }else if(id==139){
+                // Legacy walls use one bounding box, not the two thin fence arms.
+                const bool ns=north&&south&&!west&&!east,ew=west&&east&&!north&&!south;
+                const double xlo=ns?.3125:.25,zlo=ew?.3125:.25;
+                add(west?0:xlo,0,north?0:zlo,east?1:1-xlo,1.5,south?1:1-zlo);
             }else{
-                const double lo=id==139?0.25:0.375,hi=1-lo;
+                constexpr double lo=.375,hi=.625;
                 if(west||east)add(west?0:lo,0,lo,east?1:hi,1.5,hi);
                 if(north||south)add(lo,0,north?0:lo,hi,1.5,south?1:hi);
                 if(!west&&!east&&!north&&!south)add(lo,0,lo,hi,1.5,hi);
@@ -102,6 +102,18 @@ namespace perlin::physics::java189 {
         case 118:add(0,0,0,1,.3125,1);add(0,0,0,.125,1,1);add(.875,0,0,1,1,1);add(0,0,0,1,1,.125);add(0,0,.875,1,1,1);break;
         case 120:add(0,0,0,1,.8125,1);if(m&4)add(.3125,.8125,.3125,.6875,1,.6875);break;
         case 122:add(.0625,0,.0625,.9375,1,.9375);break;
+        case 127:{
+            const int age=std::min(2,m>>2);
+            const double width=4+2*age,half=width/2;
+            const double lo=(8-half)/16,hi=(8+half)/16,y0=(7-2*age)/16.0;
+            const double near=1.0/16,far=(1+width)/16;
+            switch(m&3){
+            case 0:add(lo,y0,1-far,hi,.75,1-near);break;
+            case 1:add(near,y0,lo,far,.75,hi);break;
+            case 2:add(lo,y0,near,hi,.75,far);break;
+            case 3:add(1-far,y0,lo,1-near,.75,hi);break;
+            }break;
+        }
         case 140:add(.3125,0,.3125,.6875,.375,.6875);break;
         case 144:switch(m&7){case 2:add(.25,.25,.5,.75,.75,1);break;case 3:add(.25,.25,0,.75,.75,.5);break;case 4:add(.5,.25,.25,1,.75,.75);break;case 5:add(0,.25,.25,.5,.75,.75);break;default:add(.25,0,.25,.75,.5,.75);break;}break;
         case 145:if(m&1)add(0,0,.125,1,1,.875);else add(.125,0,0,.875,1,1);break;

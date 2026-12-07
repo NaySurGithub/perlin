@@ -63,6 +63,7 @@ namespace perlin {
         void ForceSwingProgress(float progress) { forcedSwing = progress; }
 
         struct FrameIn {
+            bool javaEdition = false;
             float partial = 0;
             float yaw = 0, pitch = 0;
             glm::vec3 light{1.0f};
@@ -84,7 +85,7 @@ namespace perlin {
         // Third person, at the arm's hand (after ModelPart.translateAndRotate); `raised` selects the in-use
         // model, i.e. shield_blocking.
         void DrawHeldItem(const ui::HudItem& item, const glm::mat4& arm, bool left, const glm::vec3& light,
-                          float bowUseTicks = -1.0f, bool raised = false);
+                          float bowUseTicks = -1.0f, bool raised = false, bool javaEdition = false);
         void SetWorldShadowOnly(bool on) { worldShadowOnly = on; }
         void SetPackLight(int blockLevel, int skyLevel) {
             packBlockLight = static_cast<int8_t>(blockLevel);

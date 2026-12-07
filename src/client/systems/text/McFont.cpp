@@ -75,7 +75,7 @@ namespace perlin::ui {
         return font;
     }
 
-    bool McFont::Next(const std::string& s, size_t& i, uint32_t& cp) {
+    bool McFont::Next(std::string_view s, size_t& i, uint32_t& cp) {
         if (i >= s.size())
             return false;
         const unsigned char c = static_cast<unsigned char>(s[i]);
@@ -683,9 +683,8 @@ namespace perlin::ui {
         return same[state % static_cast<uint32_t>(count)];
     }
 
-    float McFont::Width(const std::string& s, float scale) const {
+    float McFont::Width(std::string_view s, float scale, bool bold) const {
         float width = 0;
-        bool bold = false;
         size_t i = 0;
         uint32_t cp;
         while (Next(s, i, cp)) {

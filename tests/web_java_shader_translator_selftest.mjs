@@ -32,7 +32,7 @@ layout(location=0) out vec2 uv;
 layout(set=0,binding=0,std140) uniform Params { mat4 mvp; } params;
 void main(){gl_Position=params.mvp*vec4(position,1.0);uv=position.xy;}`);
   assert.match(v, /@vertex\s+fn main\b/);
-  assert.match(v, /@group\(0\) @binding\(0\) var/);
+  assert.match(v, /@group\(\s*0u?\s*\)\s+@binding\(\s*0u?\s*\)\s+var\b/);
   const f = shader('frag', `#version 450
 layout(location=0) in vec2 uv;
 layout(location=0) out vec4 color;
@@ -48,7 +48,7 @@ float e=texelFetch(sampler2D(depthtex0_iris_t,depthtex0_iris_s),ivec2(0),0).r;
 float s=texture(sampler2DShadow(shadowtex0_iris_t,shadowtex0_iris_s),vec3(uv,d));
 color=texture(sampler2D(colortex0_iris_t,colortex0_iris_s),uv)*s;aux=vec4(d,e,0,1);}`);
   assert.match(f, /@fragment\s+fn main\b/);
-  assert.match(f, /@group\(1\) @binding\(2\) var\s+\w+\s*:\s*texture_depth_2d/);
+  assert.match(f, /@group\(\s*1u?\s*\)\s+@binding\(\s*2u?\s*\)\s+var\s+\w+\s*:\s*texture_depth_2d\b/);
   assert.match(f, /sampler_comparison/);
   assert.match(f, /textureLoad/);
   assert.match(f, /textureSampleLevel/);

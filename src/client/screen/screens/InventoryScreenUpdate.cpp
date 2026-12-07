@@ -60,14 +60,14 @@ namespace perlin::screen {
         const bool workbenchOpened = live && live->TakeWorkbenchOpened();
         const bool horseOpened = live && live->TakeHorseOpened();
         const bool chestOpened = live && live->TakeChestOpened();
-        if (live) {
+        if (live && !live->IsJava()) {
             if (now - lastWarm > std::chrono::seconds(1)) {
                 lastWarm = now;
                 this->chestUi.Warm(host.serverPackDirectories());
             }
         }
         if (!this->IsOpen() && (workbenchOpened || horseOpened || chestOpened) && !host.screens.IsOpen(Id::Death)) {
-            if (chestOpened) {
+            if (chestOpened && live && !live->IsJava()) {
                 this->chestUi.Warm(host.serverPackDirectories());
                 this->chestUi.WaitReady(150);
             }
@@ -345,7 +345,7 @@ namespace perlin::screen {
         std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "|" +
                                 std::to_string(this->hoverAddr) + this->hoverId +
                                 (v.bookOpen ? "B" : "b") + std::to_string(this->bookPage) +
-                                (this->workbench ? "W" : "w") + std::to_string(v.recipes.size());
+                                (this->workbench ? "W" : "w") + (v.javaEdition ? "J" : "j") + std::to_string(v.recipes.size());
         for (const auto& e : v.effects)
             signature += std::to_string(e.id) + ":" + std::to_string(e.amplifier) + ":" +
                          std::to_string(e.ticks / 20) + ";";
@@ -363,10 +363,11 @@ namespace perlin::screen {
             sig(it);
         for (const auto& it : v.work)
             sig(it);
-        if (v.chestRows) {
-            this->chestUi.Warm(host.serverPackDirectories());
+        if (v.chestRows > 0) {
+            if (!v.javaEdition)
+                this->chestUi.Warm(host.serverPackDirectories());
             signature +=
-                "K" + std::to_string(v.chestRows) + v.title + (this->chestUi.Ready() ? "J" : "j");
+                "K" + std::to_string(v.chestRows) + v.title + (!v.javaEdition && this->chestUi.Ready() ? "J" : "j");
             for (const auto& it : v.chestItems)
                 sig(it);
         }
@@ -389,9 +390,9 @@ namespace perlin::screen {
             this->signature = signature;
             std::string error;
             ui::SceneDoc chestDoc;
-            this->jsonPanel = v.chestRows > 0 && this->chestUi.Build(v, this->chestScreen, guiW,
+            this->jsonPanel = !v.javaEdition && v.chestRows > 0 && this->chestUi.Build(v, this->chestScreen, guiW,
                                                                              guiH, chestDoc, this->panel);
-            if (v.chestRows > 0 && !this->jsonPanel &&
+            if (!v.javaEdition && v.chestRows > 0 && !this->jsonPanel &&
                 this->chestUi.Problem() != this->chestProblem) {
                 this->chestProblem = this->chestUi.Problem();
                 if (!this->chestProblem.empty())
@@ -417,7 +418,7 @@ namespace perlin::screen {
         hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
 
         const bool left = host.input.IsMouseDown(Mouse::Left), right = host.input.IsMouseDown(Mouse::Right);
-        const bool fresh = now - this->openedAt > std::chrono::milliseconds(150);
+        const bool fresh = now - this->openedAt > std::chrono::milliseconds(v.javaEdition ? 0 : 150);
         const bool leftEdge = left && !this->leftDown, rightEdge = right && !this->rightDown;
         if (live && fresh) {
             const bool slotTarget = this->hoverAddr >= 0 && this->hoverAddr != ui::kInvAddrOutput;
@@ -606,6 +607,7 @@ namespace perlin::screen {
 
         creative.dollVisible = creative.tab == ui::kCreativeSurvivalTab;
         ui::CreativeView v;
+        v.javaEdition = live && live->IsJava();
         v.tab = creative.tab;
         v.tabPresent = present;
         v.tabTitles[0] = i18n::TrOr("craftingScreen.tab.construction", "Construction");
@@ -681,7 +683,7 @@ namespace perlin::screen {
         v.mouseY = gy;
 
         const bool left = host.input.IsMouseDown(Mouse::Left), right = host.input.IsMouseDown(Mouse::Right);
-        const bool fresh = now - this->openedAt > std::chrono::milliseconds(150);
+        const bool fresh = now - this->openedAt > std::chrono::milliseconds(v.javaEdition ? 0 : 150);
         const int px = (guiW - ui::kCreativeW) / 2, py = (guiH - ui::kCreativeH) / 2;
         const bool leftEdge = left && !this->leftDown, rightEdge = right && !this->rightDown;
         if (live && fresh && (leftEdge || rightEdge)) {

@@ -4,6 +4,7 @@
 #include <memory>
 #include <cstdint>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -42,7 +43,7 @@ namespace perlin::ui {
         size_t TtfCount() const { return ttfs.size(); }
 
         const Glyph& Get(uint32_t codepoint) const;
-        float Width(const std::string& utf8, float scale = 1.0f) const;
+        float Width(std::string_view utf8, float scale = 1.0f, bool bold = false) const;
 
         uint32_t Obfuscated(uint32_t codepoint) const;
         static constexpr int kLineHeight = 9;
@@ -56,7 +57,7 @@ namespace perlin::ui {
         bool DirtySince(uint32_t seen, int& x, int& y, int& w, int& h) const;
         bool Builtin() const { return builtin; }
 
-        static bool Next(const std::string& s, size_t& i, uint32_t& cp);
+        static bool Next(std::string_view s, size_t& i, uint32_t& cp);
 
     private:
         FontProviderTables providerTables;
