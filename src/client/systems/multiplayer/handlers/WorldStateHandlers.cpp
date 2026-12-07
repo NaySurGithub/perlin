@@ -39,19 +39,17 @@ namespace perlin {
         });
 
         On<ItemRegistryPacket>([this](const ItemRegistryPacket& p) {
-            if (p.itemstates.empty()) {
-                std::lock_guard lock(statusMutex);
-                if (!itemNames.empty()) {
-                    Log("items", "ignoring an empty item registry");
-                    return;
-                }
-            }
+            // A later registry updates the items it lists and keeps the rest.
+            // Some networks resend only their custom items after the player
+            // spawns; dropping the vanilla entries then turns every vanilla
+            // item into an unknown one.
             std::map<std::string, itemcooldown::Definition, std::less<>> cooldowns;
-            Log("items", "server defines {} custom items", RegisterCustomItems(p.itemstates, cooldowns));
+            Log("items", "server defines {} custom items ({} items listed)",
+                RegisterCustomItems(p.itemstates, cooldowns), p.itemstates.size());
             {
                 std::lock_guard lock(statusMutex);
-                itemCooldownDefinitions = std::move(cooldowns);
-                itemNames.clear();
+                for (auto& [name, cooldown] : cooldowns)
+                    itemCooldownDefinitions.insert_or_assign(name, std::move(cooldown));
                 for (const ItemstatesEntry& item : p.itemstates)
                     itemNames[item.runtimeId] = item.name;
                 const auto rename = [this](ItemStackInfo& info) {
@@ -72,15 +70,13 @@ namespace perlin {
                 rename(v.output);
                 rename(v.cursor);
             }
-            int32_t shield = -1;
             for (const ItemstatesEntry& item : p.itemstates)
                 if (item.name == "minecraft:shield") {
-                    shield = item.runtimeId;
+                    shieldItemId.store(item.runtimeId, std::memory_order_relaxed);
+                    net::context::UpdateBoundShieldItemID(item.runtimeId);
+                    net::context::SetShieldItemID(item.runtimeId);
                     break;
                 }
-            shieldItemId.store(shield, std::memory_order_relaxed);
-            net::context::UpdateBoundShieldItemID(shield);
-            net::context::SetShieldItemID(shield);
         });
 
         On<SetTimePacket>([this](const SetTimePacket& p) {

@@ -92,8 +92,6 @@ namespace perlin {
 
     size_t RegisterCustomItems(const std::vector<proto::ItemstatesEntry>& items,
                               std::map<std::string, itemcooldown::Definition, std::less<>>& cooldowns) {
-        ServerBlocks::Instance().ClearItems();
-        cooldowns.clear();
         size_t count = 0;
         for (const proto::ItemstatesEntry& item : items) {
             json::Value nbt;

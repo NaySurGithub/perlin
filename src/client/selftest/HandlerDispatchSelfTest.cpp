@@ -1118,8 +1118,8 @@ int HandlerDispatch() {
         proto::ItemRegistryPacket replacement;
         replacement.itemstates.push_back(CooldownItem("test:first", 22, "test:changed"));
         Inject(session, replacement);
-        Check(!session.ItemUseOnCooldown("test:first") && !session.ItemUseOnCooldown("test:second"),
-              "registry replacement discards old item-to-category definitions");
+        Check(!session.ItemUseOnCooldown("test:first") && session.ItemUseOnCooldown("test:second"),
+              "a later registry updates the items it lists and keeps the others' categories");
         Inject(session, registry);
         Check(session.ItemCooldownTicks("test:first") == 5,
               "registry replacement preserves the player's active category durations");
@@ -1127,6 +1127,31 @@ int HandlerDispatch() {
         Check(session.ItemCooldownTicks("test:first") == 5,
               "an ignored empty registry does not discard cooldown definitions");
         session.SetSentTap({});
+    }
+    {
+        // Some networks resend only their custom items after the player spawns.
+        GameSession session;
+        session.BeginReplayMode("partial-registry", 7, kBedrockProtocol);
+        proto::ItemRegistryPacket full;
+        proto::ItemstatesEntry entry;
+        entry.name = "minecraft:stone_sword";
+        entry.runtimeId = 31;
+        full.itemstates.push_back(entry);
+        full.itemstates.push_back(CooldownItem("test:knockback_stick", 900, "test:stick"));
+        Inject(session, full);
+        proto::ItemRegistryPacket customOnly;
+        customOnly.itemstates.push_back(CooldownItem("test:knockback_stick", 900, "test:stick"));
+        Inject(session, customOnly);
+        proto::InventorySlotPacket sword;
+        sword.windowId = proto::WindowIDVarint::Inventory;
+        sword.slot = 0;
+        sword.item.networkId = 31;
+        sword.item.count = 1;
+        sword.item.hasStackId = true;
+        sword.item.stackId = 3;
+        Inject(session, sword);
+        Check(session.GetInventory().hotbar[0].name == "minecraft:stone_sword",
+              "a registry listing only custom items keeps the vanilla items from the first one");
     }
     if (failures == 0)
         std::puts("handler_dispatch_test: ok");

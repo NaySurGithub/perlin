@@ -28,6 +28,7 @@
 #include "world/level/block/BlockPalette.hpp"
 #include "world/level/chunk/ChunkCodec.hpp"
 #include "client/systems/config/Options.hpp"
+#include "client/systems/resources/ServerBlocks.hpp"
 
 #include "network/BatchCodec.hpp"
 
@@ -486,6 +487,8 @@ namespace perlin {
         if (!transfer)
             Disconnect();
         shieldItemId = -1;
+        // Item registries merge within a connection; start each one empty.
+        ServerBlocks::Instance().ClearItems();
         ResetServerGui();
         cameraEffects.Reset();
         ResetPlayerAbilities();
@@ -525,6 +528,7 @@ namespace perlin {
             serverMotions.clear();
             itemCooldowns.Clear();
             itemCooldownDefinitions.clear();
+            itemNames.clear();
             recipeUnlocks.Clear();
             creative.groups.clear();
             creative.items.clear();
