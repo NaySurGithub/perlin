@@ -447,8 +447,28 @@ namespace perlin {
     void GameSession::ApplyMovementAttribute(MovementAttributeState& state,
                                                 const PlayerAttributesEntry& entry) {
         state.known = true;
+        // The effect's speed modifier stays on the attribute across server
+        // updates, like the game keeps it. Dropping and re-adding it would
+        // recompute the speed from the base instead of using the server's
+        // value, and a base that already includes the effect would get it
+        // twice (Speed I moving like Speed II).
+        std::vector<PlayerAttributesEntryModifiersEntry> previous = std::move(state.modifiers);
+        const auto owned = state.effectModifiers;
         state.modifiers = entry.modifiers;
         state.effectModifiers = {};
+        for (size_t i = 0; i < physics::bds::kEffectSpeedModifiers.size(); ++i) {
+            if (!owned[i])
+                continue;
+            const auto sameId = [&](const PlayerAttributesEntryModifiersEntry& m) {
+                return std::ranges::equal(m.id, physics::bds::kEffectSpeedModifiers[i].id, {}, str::AsciiLower,
+                                          str::AsciiLower);
+            };
+            const auto kept = std::ranges::find_if(previous, sameId);
+            if (kept == previous.end() || std::ranges::any_of(state.modifiers, sameId))
+                continue;
+            state.modifiers.push_back(*kept);
+            state.effectModifiers[i] = true;
+        }
         const float baseMin = std::fmin(entry.defaultMax, entry.defaultMin);
         state.base = {baseMin, entry.defaultMax,
                         entry.defaultMax < entry.default_ ? entry.defaultMax
