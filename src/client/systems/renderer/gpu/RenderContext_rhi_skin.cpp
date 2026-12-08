@@ -12,6 +12,11 @@ namespace perlin {
         constexpr uint64_t kSkinOutMin = 4ull << 20;
     }
 
+    bool RenderContext_rhi::CpuEntityFallback() const {
+        static const bool forced = PERLIN_ENV("PERLIN_GPU_ENTITIES") != nullptr;
+        return !forced && gpu.Api() != conduit::api::webgpu && deviceTier == conduit::tier::minimal;
+    }
+
     bool RenderContext_rhi::EnsureSkinning() {
         if (skinning.pipeline)
             return true;
@@ -34,6 +39,10 @@ namespace perlin {
         // per-entity binding overhead; never risk an invalid GPU skinning dispatch.
         if (skinning.uniformParams && deviceTier <= conduit::tier::low) {
             Log("render", "WebGPU low-tier CPU entity skinning; world rendering remains hardware accelerated");
+            return false;
+        }
+        if (CpuEntityFallback()) {
+            Log("render", "minimal-tier device: entities are posed on the cpu");
             return false;
         }
         if (!skinning.uniformParams && caps.limits.max_push_constant_bytes < sizeof(SkinParams))

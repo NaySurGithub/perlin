@@ -432,6 +432,24 @@ namespace perlin {
         return false;
     }
 
+    javapack::GrassLayers TexturePack::LoadJavaGrassLayers(const std::vector<std::string>& sidePaths) const {
+        std::lock_guard lock(impl->mutex);
+        return javapack::ResolveGrassLayers(impl->layers.size(),
+            [&](size_t i) { return impl->layers[i]->java; },
+            [&](size_t i) {
+                const auto& layer = impl->layers[i];
+                Texture base;
+                return std::ranges::any_of(sidePaths, [&](const auto& path) {
+                    return LoadDirect(layer.get(), path, base);
+                }) || ((layer->java || layer->legacyGui) && std::ranges::any_of(sidePaths, [&](const auto& path) {
+                    return LoadJava(*layer, path, base);
+                }));
+            },
+            [&](size_t i, Texture& overlay) {
+                return LoadJava(*impl->layers[i], "textures/blocks/grass_side_overlay.png", overlay);
+            });
+    }
+
     size_t TexturePack::LayerCount() const {
         std::lock_guard lock(impl->mutex);
         return impl->layers.size();

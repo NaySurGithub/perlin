@@ -68,6 +68,8 @@ namespace perlin::javapack {
         const std::unordered_map<std::string, std::string>& LegacyBlocks() {
             static const std::unordered_map<std::string, std::string> map = {
                 {"grass_side_carried", "grass_side"},
+                {"grass_block_side", "grass_side"},
+                {"grass_block_side_overlay", "grass_side_overlay"},
                 {"fire_0", "fire_layer_0"},
                 {"fire_1", "fire_layer_1"},
                 {"leaves_oak_opaque", "leaves_oak"},
@@ -185,6 +187,7 @@ namespace perlin::javapack {
                 {"wheat_stage_7", "wheat_stage7"},
                 {"grass_top", "grass_block_top"},
                 {"grass_side", "grass_block_side"},
+                {"grass_side_overlay", "grass_block_side_overlay"},
                 {"grass_side_carried", "grass_block_side"},
                 {"grass_side_snowed", "grass_block_snow"},
                 {"farmland_wet", "farmland_moist"},

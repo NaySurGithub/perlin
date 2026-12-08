@@ -41,6 +41,10 @@ namespace {
         }
 
         template <typename Pixel> void Texture(const char* path, int size, Pixel pixel) {
+            TextureAt(rp / path, size, pixel);
+        }
+
+        template <typename Pixel> static void TextureAt(const fs::path& path, int size, Pixel pixel) {
             std::vector<uint8_t> rgba;
             for (int y = 0; y < size; ++y)
                 for (int x = 0; x < size; ++x) {
@@ -52,7 +56,7 @@ namespace {
             void* png = tdefl_write_image_to_png_file_in_memory(rgba.data(), size, size, 4, &bytes);
             Check(png != nullptr, "could not encode fixture image");
             if (png)
-                Write(rp / path, {static_cast<const char*>(png), bytes});
+                Write(path, {static_cast<const char*>(png), bytes});
             mz_free(png);
         }
 
@@ -357,6 +361,83 @@ int main() {
     mesh.End();
     Check(CheckQuads(mesh, 15, 0, 8, blocks.Look(shortGrass).side, 0x99c25a, 2),
           "custom pack grass lost the second biome column across the chunk edge");
+
+    // Java packs use independent side and tint-mask images. Exercise the full
+    // pack resolver, atlas build and shared mesher, not just the path aliases.
+    const auto packs = fixture.root / "packs";
+    const auto legacy = packs / "LegacyGrass/assets/minecraft/textures/blocks";
+    const auto modern = packs / "ModernGrass/assets/minecraft/textures/block";
+    const auto baseOnly = packs / "BaseGrass/assets/minecraft/textures/block";
+    const auto overlayOnly = packs / "OverlayGrass/assets/minecraft/textures/block";
+    const auto native = packs / "NativeGrass/textures/blocks";
+    const auto basePixel = [](int, int y) { return y < 3 ? 0xff358c24u : 0xff9b6532u; };
+    Fixture::TextureAt(legacy / "grass_side.png", 16, basePixel);
+    Fixture::TextureAt(legacy / "grass_side_overlay.png", 16,
+                       [](int, int y) { return y < 3 ? 0xffb0b0b0u : 0u; });
+    Fixture::TextureAt(modern / "grass_block_side.png", 16, basePixel);
+    Fixture::TextureAt(modern / "grass_block_side_overlay.png", 32,
+                       [](int x, int y) { return y < 8 && x < 16 ? 0xff808080u : 0u; });
+    Fixture::TextureAt(baseOnly / "grass_block_side.png", 16, basePixel);
+    Fixture::TextureAt(overlayOnly / "grass_block_side_overlay.png", 16, [](int, int) { return 0u; });
+    Fixture::TextureAt(native / "grass_side.png", 16,
+                       [](int, int y) { return y < 4 ? 0xff777777u : 0x00835d3cu; });
+
+    auto checkPack = [&](const std::vector<std::string>& names, int expectedPx, uint32_t expectedBase,
+                         uint32_t expectedOverlay, bool transparentMask, bool checkBetterGrass) {
+        Check(TexturePack::Instance().OpenStack(packs.string(), names, error), "Java grass pack did not open");
+        BlockLibrary packed;
+        packed.SetTexturePack(true);
+        Check(packed.OwnTilePx() == expectedPx, "grass overlay resolution not included in atlas size");
+        if (!packed.EnsureLoaded((fixture.root / "perlin").string(), rp)) {
+            Check(false, "packed grass block appearances did not load");
+            return;
+        }
+        const auto& look = packed.Look(grass);
+        std::vector<uint8_t> base, overlay;
+        Check(look.overlayTile > 0 && look.overlayFrac > 0 && !look.tintSide,
+              "Java grass side lost its independent untinted base or tint layer");
+        Check(packed.TilePixels(look.side, base) && packed.TilePixels(look.overlayTile, overlay),
+              "packed grass tiles missing");
+        if (base.size() < 4 || overlay.size() < 4)
+            return;
+        const auto pixel = [](const std::vector<uint8_t>& rgba, size_t i) {
+            return (uint32_t(rgba[i + 3]) << 24) | (uint32_t(rgba[i]) << 16) |
+                   (uint32_t(rgba[i + 1]) << 8) | uint32_t(rgba[i + 2]);
+        };
+        Check(pixel(base, base.size() - 4) == expectedBase, "pack changed the untinted side dirt");
+        Check(pixel(overlay, 0) == expectedOverlay, "wrong grass overlay selected from pack stack");
+        Check(overlay.back() == 0, "grass overlay alpha was lost");
+        Check(!packed.AlphaOf(look.side).holes, "grass base became transparent");
+        if (transparentMask) {
+            bool allClear = true;
+            for (size_t i = 3; i < overlay.size(); i += 4)
+                allClear &= overlay[i] == 0;
+            Check(allClear, "transparent Java overlay incorrectly inherited another mask");
+        }
+        Level single;
+        single.EnsureChunk(0, 0);
+        single.SetBlock(4, 0, 4, grass);
+        mesh.Begin();
+        BuildChunkMesh(single, {0, 0}, mesh, &packed, &tints);
+        mesh.End();
+        Check(CheckQuads(mesh, 4, 0, 4, look.side, 0xffffff, 4), "packed side base got a biome tint");
+        Check(CheckQuads(mesh, 4, 0, 4, look.overlayTile, 0x92bc58, 4), "packed grass overlay lost its biome tint");
+        if (checkBetterGrass) {
+            packed.SetBetterGrass(1);
+            mesh.Begin();
+            BuildChunkMesh(single, {0, 0}, mesh, &packed, &tints);
+            mesh.End();
+            Check(CheckQuads(mesh, 4, 0, 4, look.top, 0x92bc58, 5), "Better Grass failed with Java textures");
+            Check(CheckQuads(mesh, 4, 0, 4, look.overlayTile, 0x92bc58, 0), "Better Grass left side overlays");
+        }
+    };
+    checkPack({"LegacyGrass"}, 16, 0xff9b6532, 0xffb0b0b0, false, true);
+    checkPack({"ModernGrass"}, 32, 0xff9b6532, 0xff808080, false, true);
+    checkPack({"BaseGrass"}, 16, 0xff9b6532, 0xffcdcdcd, false, true);
+    checkPack({"BaseGrass", "LegacyGrass"}, 16, 0xff9b6532, 0xffb0b0b0, false, false);
+    checkPack({"OverlayGrass", "LegacyGrass"}, 16, 0xff9b6532, 0, true, true);
+    checkPack({"OverlayGrass"}, 16, 0xff835d3c, 0, true, false);
+    checkPack({"NativeGrass", "LegacyGrass"}, 16, 0xff835d3c, 0xff777777, false, false);
 
     // Test the actual vanilla registry, rather than the synthetic Bedrock
     // blend fixture above. A bush and short grass share the Java biome tint.

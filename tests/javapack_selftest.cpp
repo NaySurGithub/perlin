@@ -95,10 +95,17 @@ int main() {
     Image stone(32, 32);
     stone.fill(0, 0, 32, 32, 120, 120, 120);
 
+    Image grassSide(16, 16);
+    grassSide.fill(0, 0, 16, 16, 121, 85, 58);
+    Image grassOverlay(32, 32);
+    grassOverlay.fill(0, 0, 32, 6, 169, 169, 169);
+
     const std::string files[][2] = {{"assets/minecraft/textures/gui/widgets.png", widgets.png()},
                                     {"assets/minecraft/textures/gui/icons.png", icons.png()},
                                     {"assets/minecraft/textures/block/oak_planks.png", oak.png()},
                                     {"assets/minecraft/textures/blocks/stone.png", stone.png()},
+                                    {"assets/minecraft/textures/block/grass_block_side.png", grassSide.png()},
+                                    {"assets/minecraft/textures/block/grass_block_side_overlay.png", grassOverlay.png()},
                                     {"pack.mcmeta", "{\"pack\":{\"pack_format\":1,\"description\":\"x\"}}"}};
 
     {
@@ -138,6 +145,13 @@ int main() {
         CHECK(pack.Has("textures/ui/heart.png"));
         CHECK(!pack.Has("textures/blocks/not_there.png"));
         CHECK(!pack.Load("textures/blocks/not_there.png", t));
+        const auto grass = pack.LoadJavaGrassLayers({"textures/blocks/grass_side.tga", "textures/blocks/grass_side.png"});
+        CHECK(grass.baseIsJava && grass.overlay.width == 32 && grass.overlay.height == 32);
+        if (grass.overlay.pixels.size() == 32 * 32 * 4) {
+            CHECK(Pixel(grass.overlay, 0, 0, 169, 169, 169));
+            CHECK(grass.overlay.pixels[3] == 255 && grass.overlay.pixels.back() == 0);
+        }
+
     }
 
     {

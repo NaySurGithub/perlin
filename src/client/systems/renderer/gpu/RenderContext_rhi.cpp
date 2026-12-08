@@ -1810,7 +1810,7 @@ namespace perlin {
         }
         {
             const bool noBatch = !features.On(gpu::GpuFeatures::GpuUi);
-            const bool noCull = !features.On(gpu::GpuFeatures::EntityCull);
+            const bool noCull = !features.On(gpu::GpuFeatures::EntityCull) || CpuEntityFallback();
             const bool indirectUi = UseMultiDraw() && gpu.Caps().features.draw_indirect_first_instance;
             if (!noBatch && !javaActive && !packActive && !PackRunning() && !PERLIN_ENV("PERLIN_NO_INSTANCE_COALESCE")) {
                 CoalesceUiInstances(View::Entity, indirectUi && !noCull);

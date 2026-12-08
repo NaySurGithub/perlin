@@ -149,6 +149,7 @@ namespace perlin {
             bool blendFrames = true;
         };
         int FetchTile(const std::string& pngRelPath, const std::string& vanillaRpRoot, const Flipbook* flipbook);
+        int StoreTile(const std::string& path, const Texture& source, const Flipbook* flipbook);
         struct AnimSrc {
             std::vector<uint8_t> pixels;
             std::vector<int> order;
@@ -162,6 +163,7 @@ namespace perlin {
         void LoadBlockModels(const std::string& perlinPackDir, const std::string& vanillaRpRoot);
         void ScanBlockGeometry(const std::string& perlinPackDir, const std::string& vanillaRpRoot);
         bool SplitOverlayTile(BlockAppearance& app);
+        bool ApplyJavaGrassSide(BlockAppearance& app, const std::string& root, const std::string& path);
         void AverageCarriedColours(TextureResolver& textures);
         void TintWaterAppearances(const std::string& vanillaRpRoot);
         void BuildGlassVariants();

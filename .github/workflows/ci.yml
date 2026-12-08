@@ -108,7 +108,7 @@ jobs:
           path: .ffmpeg-cache
           key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
       - name: Test
-        run: env -u DISPLAY ctest --test-dir build --output-on-failure --parallel 4
+        run: env -u DISPLAY ctest --test-dir build --output-on-failure --no-tests=error --parallel 4
 
       - name: Upload failing test diagnostics
         if: failure()

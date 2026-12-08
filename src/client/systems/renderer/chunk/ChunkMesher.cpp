@@ -2823,8 +2823,12 @@ namespace perlin {
                     static constexpr std::array<float, 4> kSkip{0, 0, 0, 0};
                     ApplyBiomeTint(styleTop,
                                    needTop ? m.BiomeTintFor(blk, *topTexture, tileTop, true) : kSkip);
-                    ApplyBiomeTint(styleSide,
-                                   sideOpen ? m.BiomeTintFor(blk, *sideTexture, tileSide, false) : kSkip);
+                    // The side base is untinted; only the separate grass mask receives biome color.
+                    if (app && app->overlayFrac > 0 && app->overlayTile)
+                        styleSide.tinted = false;
+                    else
+                        ApplyBiomeTint(styleSide,
+                                       sideOpen ? m.BiomeTintFor(blk, *sideTexture, tileSide, false) : kSkip);
                     ApplyBiomeTint(styleBottom, needBottom
                                                     ? m.BiomeTintFor(blk, *bottomTexture, tileBottom, false)
                                                     : kSkip);
@@ -2868,7 +2872,8 @@ namespace perlin {
                 if (app && app->overlayFrac > 0 && app->overlayTile && !blk.gi->slab && styleTop.tinted &&
                     tileSide)
                     overlay = {app->overlayTile, styleTop.r, styleTop.g, styleTop.b};
-                if (overlay.tile && library() && library()->BetterGrass() && tileTop) {
+                if (library() && library()->BetterGrass() && tileTop && tileSide && styleTop.tinted &&
+                    (overlay.tile || (blk.gi->grass && !blk.gi->grassPlant && !blk.gi->slab))) {
                     overlay.tile = 0;
                     EmitFace(MakeFace(1, 0, 0, tileTop, styleTop, kShadeX, cPx, px));
                     EmitFace(MakeFace(-1, 0, 0, tileTop, styleTop, kShadeX, cNx, nx));

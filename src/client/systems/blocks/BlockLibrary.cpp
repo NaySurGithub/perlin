@@ -22,6 +22,7 @@
 #include <iterator>
 #include <limits>
 #include <numeric>
+#include <string_view>
 #include "util/Json.hpp"
 #include "util/Paths.hpp"
 #include "util/ThreadPool.hpp"
@@ -60,7 +61,7 @@ namespace perlin {
         if (active) {
             static const char* const kProbe[] = {"stone",  "dirt",       "cobblestone", "planks_oak",
                                                  "sand",   "grass_side", "log_oak",     "bedrock",
-                                                 "gravel", "iron_block"};
+                                                 "gravel", "iron_block", "grass_side_overlay", "grass_top"};
             TexturePack& pack = TexturePack::Instance();
             for (const char* name : kProbe) {
                 Texture t;
@@ -80,6 +81,18 @@ namespace perlin {
     }
 
     namespace {
+        std::vector<std::string> BlockTextureCandidates(std::string stem, bool fancy) {
+            if (stem.ends_with("_opaque"))
+                stem.resize(stem.size() - std::string_view("_opaque").size());
+            const std::string order[] = {fancy ? stem : stem + "_opaque", fancy ? stem + "_opaque" : stem};
+            std::vector<std::string> paths;
+            for (const auto& base : order) {
+                paths.push_back(base + ".tga");
+                paths.push_back(base + ".png");
+            }
+            return paths;
+        }
+
         void ResampleFrame(const unsigned char* data, int w, int h, size_t stride, int size, uint8_t* out) {
             for (int y = 0; y < size; y++) {
                 for (int x = 0; x < size; x++) {
@@ -326,12 +339,8 @@ namespace perlin {
                 Log("blocks", "atlas full at {} tiles: further textures fall back to tile 0", MaxTiles());
             return 0;
         }
-        const int kTilePx = tilePx;
-        int w = 0, h = 0;
         Texture scratch, tex;
         const Texture* source = nullptr;
-        std::vector<std::string> tries;
-
         std::string stem = pngRelPath;
         float crop[4] = {0, 0, 1, 1};
         bool cropped = false;
@@ -339,16 +348,7 @@ namespace perlin {
             cropped = std::sscanf(stem.c_str() + hash + 1, "%f,%f,%f,%f", &crop[0], &crop[1], &crop[2], &crop[3]) == 4;
             stem.resize(hash);
         }
-        const std::string suffix = "_opaque";
-        if (stem.size() > suffix.size() &&
-            stem.compare(stem.size() - suffix.size(), suffix.size(), suffix) == 0)
-            stem.resize(stem.size() - suffix.size());
-        const std::string order[2] = {fancy ? stem : stem + suffix, fancy ? stem + suffix : stem};
-        for (const std::string& base : order) {
-            tries.push_back(base + ".tga");
-            tries.push_back(base + ".png");
-        }
-        int tile = 0;
+        const auto tries = BlockTextureCandidates(stem, fancy);
         TexturePack& pack = TexturePack::Instance();
         for (const std::string& dir : ServerPacks::Instance().Directories()) {
             for (auto& t : tries) {
@@ -379,10 +379,23 @@ namespace perlin {
             tex = CropBlockTexture(*source, crop);
             source = &tex;
         }
-        w = source->width;
-        h = source->height;
-        if (w <= 0 || h <= 0) { ++fetchFails; return 0; }
-        const unsigned char* data = source->pixels.data();
+        return StoreTile(pngRelPath, *source, flipbook);
+    }
+
+    int BlockLibrary::StoreTile(const std::string& pngRelPath, const Texture& source, const Flipbook* flipbook) {
+        auto& tiles = flipbook ? tileByFlipbook : tileByPng;
+        const auto& key = flipbook ? flipbook->atlasTile : pngRelPath;
+        if (const auto it = tiles.find(key); it != tiles.end())
+            return it->second;
+        if (nextTile >= MaxTiles())
+            return 0;
+        const int kTilePx = tilePx;
+        const int w = source.width, h = source.height;
+        if (w <= 0 || h <= 0 || source.pixels.size() < static_cast<size_t>(w) * h * 4) {
+            ++fetchFails;
+            return 0;
+        }
+        const auto* data = source.pixels.data();
         const bool strip = (flipbook || !fetchingGeometry) && h > w && h % w == 0;
         const int fw = w, fh = strip ? w : h;
         const int frames = strip ? h / w : 1;
@@ -397,7 +410,7 @@ namespace perlin {
             anim.order.resize(static_cast<size_t>(frames));
             std::iota(anim.order.begin(), anim.order.end(), 0);
         }
-        tile = NewTile();
+        const int tile = NewTile();
         tiles[key] = tile;
         TileAlpha alpha;
         double satSum = 0;
@@ -795,12 +808,20 @@ namespace perlin {
                         const VanillaDefinitions& vanilla)
             : lib(library), root(vanillaRoot), vanilla(vanilla) {}
 
-        int Resolve(const std::string& texName);
+        int Resolve(const std::string& texName, std::string* resolvedPath = nullptr);
+        bool ApplyJavaGrassSide(BlockAppearance& app, const std::string& path) {
+            return lib.ApplyJavaGrassSide(app, root, path);
+        }
 
     private:
-        int Fetch(const std::string& path) { return lib.FetchTile(path, root); }
-        int ResolveUnlisted(const std::string& texName);
-        int ResolveListed(const json::View& entry);
+        int Fetch(const std::string& path, std::string* resolvedPath = nullptr) {
+            const int tile = lib.FetchTile(path, root);
+            if (tile && resolvedPath)
+                *resolvedPath = path;
+            return tile;
+        }
+        int ResolveUnlisted(const std::string& texName, std::string* resolvedPath);
+        int ResolveListed(const json::View& entry, std::string* resolvedPath);
         void NoteOverlay(const json::View& e, int tile);
         void RememberBaseTint(const std::string& texName, const json::View& entry);
 
@@ -825,7 +846,7 @@ namespace perlin {
         std::string VanillaKey(const std::string& name, const std::string& bare) const;
         FaceNames ChooseFaceNames(const json::View& ov, const FaceNames& vanillaFaces) const;
         void ResolveFaces(BlockAppearance& app, const FaceNames& names, const std::string& bare,
-                          bool hasOverride) const;
+                          bool hasOverride, std::string* sidePath) const;
         void ApplyTints(BlockAppearance& app, const json::View& ov, const FaceNames& names) const;
         const Tint* FindTint(const std::string& tex) const;
         static void ApplyCarriedTexture(BlockAppearance& app, const json::View& vit, const FaceNames& names,
@@ -857,24 +878,24 @@ namespace perlin {
                                       static_cast<float>(b) / 255.0f};
     }
 
-    int TextureResolver::ResolveUnlisted(const std::string& texName) {
-        int t = Fetch(texName);
+    int TextureResolver::ResolveUnlisted(const std::string& texName, std::string* resolvedPath) {
+        int t = Fetch(texName, resolvedPath);
         if (t == 0 && !texName.contains('/'))
-            t = Fetch(std::string("textures/blocks/") + texName);
+            t = Fetch(std::string("textures/blocks/") + texName, resolvedPath);
         return t;
     }
 
-    int TextureResolver::ResolveListed(const json::View& entry) {
+    int TextureResolver::ResolveListed(const json::View& entry, std::string* resolvedPath) {
         json::View list;
         if (entry.isObject() && entry.contains("textures")) {
             const json::View tx = entry["textures"];
             if (tx.isObject() && tx["path"].isString()) {
-                const int t = Fetch(tx["path"].str());
+                const int t = Fetch(tx["path"].str(), resolvedPath);
                 NoteOverlay(tx, t);
                 return t;
             }
             if (tx.isString())
-                return Fetch(tx.str());
+                return Fetch(tx.str(), resolvedPath);
             list = tx;
         } else if (entry.isArray()) {
             list = entry;
@@ -890,7 +911,7 @@ namespace perlin {
                 path = e["path"].str();
             if (path.empty())
                 continue;
-            const int tile = Fetch(path);
+            const int tile = Fetch(path, first ? nullptr : resolvedPath);
             NoteOverlay(e, tile);
             if (tile != 0 && !first)
                 first = tile;
@@ -898,9 +919,9 @@ namespace perlin {
         return first;
     }
 
-    int TextureResolver::Resolve(const std::string& texName) {
+    int TextureResolver::Resolve(const std::string& texName, std::string* resolvedPath) {
         if (texName.starts_with("path:"))
-            return Fetch(texName.substr(5));
+            return Fetch(texName.substr(5), resolvedPath);
         if (const auto fb = vanilla.flipbooks.find(texName); fb != vanilla.flipbooks.end()) {
             const json::View def = fb->second;
             BlockLibrary::Flipbook flipbook;
@@ -915,16 +936,19 @@ namespace perlin {
                 if (index >= 0 && index <= maxInt && std::floor(index) == index)
                     flipbook.order.push_back(static_cast<int>(index));
             }
-            if (const int t = lib.FetchTile(def["flipbook_texture"].str(), root, &flipbook))
+            if (const int t = lib.FetchTile(def["flipbook_texture"].str(), root, &flipbook)) {
+                if (resolvedPath)
+                    *resolvedPath = def["flipbook_texture"].str();
                 return t;
+            }
         }
         if (!vanilla.terrainData.contains(texName))
-            return ResolveUnlisted(texName);
+            return ResolveUnlisted(texName, resolvedPath);
         const json::View entry = vanilla.terrainData[texName];
         RememberBaseTint(texName, entry);
         if (entry.isString())
-            return Fetch(entry.str());
-        return ResolveListed(entry);
+            return Fetch(entry.str(), resolvedPath);
+        return ResolveListed(entry, resolvedPath);
     }
 
     std::string AppearanceBuilder::VanillaKey(const std::string& name, const std::string& bare) const {
@@ -959,9 +983,9 @@ namespace perlin {
     }
 
     void AppearanceBuilder::ResolveFaces(BlockAppearance& app, const FaceNames& names,
-                                         const std::string& bare, bool hasOverride) const {
+                                         const std::string& bare, bool hasOverride, std::string* sidePath) const {
         app.top = names.top.empty() ? 0 : textures.Resolve(names.top);
-        app.side = names.side.empty() ? app.top : textures.Resolve(names.side);
+        app.side = names.side.empty() ? app.top : textures.Resolve(names.side, sidePath);
         app.bottom = names.bottom.empty() ? app.top : textures.Resolve(names.bottom);
         app.varTop.clear();
         app.varSide.clear();
@@ -1120,6 +1144,93 @@ namespace perlin {
         return true;
     }
 
+    bool BlockLibrary::ApplyJavaGrassSide(BlockAppearance& app, const std::string& root,
+                                         const std::string& path) {
+        std::string_view stem(path);
+        if (stem.ends_with("_opaque"))
+            stem.remove_suffix(std::string_view("_opaque").size());
+        if (!app.side || (stem != "textures/blocks/grass_side" && stem != "textures/blocks/grass_block_side"))
+            return false;
+        auto& pack = TexturePack::Instance();
+        if (!pack.Active())
+            return false;
+        const auto candidates = BlockTextureCandidates(path, fancy);
+        // Bedrock server resources have higher priority than the local pack stack.
+        Texture scratch;
+        for (const auto& dir : ServerPacks::Instance().Directories())
+            for (const auto& candidate : candidates)
+                if (serverTextureReads.Read(dir + "/" + candidate, scratch, LoadTexture))
+                    return false;
+
+        auto layers = pack.LoadJavaGrassLayers(candidates);
+        if (!layers.baseIsJava && layers.overlay.pixels.empty())
+            return false;
+        // A partial Java pack inherits missing artwork. Use the vanilla Bedrock
+        // side mask if no Java overlay is available in the stack.
+        if (layers.overlay.pixels.empty()) {
+            for (const auto& candidate : BlockTextureCandidates("textures/blocks/grass_side", fancy)) {
+                Texture fallback;
+                if (!LoadTexture(root + "/" + candidate, fallback))
+                    continue;
+                bool opaque = false, clear = false;
+                for (size_t i = 3; i < fallback.pixels.size(); i += 4) {
+                    opaque |= fallback.pixels[i] >= 128;
+                    clear |= fallback.pixels[i] < 128;
+                }
+                if (opaque && clear) {
+                    layers.overlay = std::move(fallback);
+                    break;
+                }
+            }
+        }
+        if (layers.overlay.pixels.empty()) {
+            // The Java side is already complete even if no fallback overlay exists.
+            if (layers.baseIsJava)
+                app.tintSide = false;
+            return layers.baseIsJava;
+        }
+
+        // Java's RGB base is already a complete side; never interpret its alpha
+        // as Bedrock's grass mask. For an overlay-only pack, restore the alpha of
+        // the underlying Bedrock base before applying the replacement overlay.
+        const bool nativeMask = !layers.baseIsJava && overlayMaskTiles.contains(app.side) && AlphaOf(app.side).holes;
+        const std::string key = "__java_grass_overlay/" + std::string(stem);
+        const std::string baseKey = "__java_grass_base/" + std::to_string(app.side);
+        const int existingOverlay = tileByPng.contains(key) ? tileByPng.at(key) : 0;
+        const int existingBase = nativeMask && tileByPng.contains(baseKey) ? tileByPng.at(baseKey) : 0;
+        const int needed = (existingOverlay == 0) + (nativeMask && existingBase == 0);
+        if (nextTile + needed > MaxTiles())
+            return false;
+        const size_t pixels = static_cast<size_t>(tilePx) * tilePx;
+        if (nativeMask) {
+            int base = existingBase;
+            if (!base) {
+                base = NewTile();
+                const auto* src = atlas.data() + static_cast<size_t>(app.side) * pixels * 4;
+                auto* dst = atlas.data() + static_cast<size_t>(base) * pixels * 4;
+                std::copy_n(src, pixels * 4, dst);
+                for (size_t i = 3; i < pixels * 4; i += 4)
+                    dst[i] = 255;
+                SetAlpha(base, TileAlpha{});
+                pathByTile[base] = baseKey;
+                tileByPng[baseKey] = base;
+            }
+            app.side = base;
+        }
+        const int overlay = StoreTile(key, layers.overlay, nullptr);
+        if (!overlay)
+            return false;
+        app.overlayTile = overlay;
+        app.overlayFrac = 1.0f;
+        app.tintSide = false;
+        app.varSide.clear();
+        // Do not let the inventory replace the composed Java side with an
+        // imported, untinted Bedrock carried-texture alias.
+        app.carriedTex.clear();
+        app.useCarriedColor = false;
+        return true;
+    }
+
     void AppearanceBuilder::ApplyCutoutOverride(BlockAppearance& app, const json::View& ov) {
         using Shape = BlockAppearance::Shape;
         if (!ov["cutout"].isBool())
@@ -1155,13 +1266,16 @@ namespace perlin {
             return std::nullopt;
 
         BlockAppearance app;
-        ResolveFaces(app, names, bare, ov.isObject());
+        const bool grassBlock = bare == "grass_block" || bare == "grass";
+        std::string sidePath;
+        ResolveFaces(app, names, bare, ov.isObject(), grassBlock ? &sidePath : nullptr);
         ApplyTints(app, ov, names);
         ApplyCarriedTexture(app, vit, names, flags);
         app.shape = ChooseShape(app, name, bare, names, flags);
         if (app.shape == Shape::Cross || app.shape == Shape::Wall)
             app.cutout = true;
-        lib.SplitOverlayTile(app);
+        if (!(grassBlock && textures.ApplyJavaGrassSide(app, sidePath)))
+            lib.SplitOverlayTile(app);
         ApplyCutoutOverride(app, ov);
         return app;
     }

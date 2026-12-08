@@ -1,5 +1,5 @@
 #pragma once
-#include "client/systems/resources/TextureLoader.hpp"
+#include "client/systems/resources/JavaPack.hpp"
 #include "client/systems/resources/RuntimeAssetValidation.hpp"
 
 #include <cstdint>
@@ -24,6 +24,7 @@ namespace perlin {
         uint64_t Generation() const { return generation.load(); }
         bool Load(const std::string& rel, Texture& out) const;
         bool LoadCandidates(const std::vector<std::string>& paths, Texture& out) const;
+        javapack::GrassLayers LoadJavaGrassLayers(const std::vector<std::string>& sidePaths) const;
         bool Has(const std::string& rel) const;
         std::vector<std::string> ReadTextLayers(const std::string& rel) const;
         std::vector<std::string> ListFiles(const std::string& dirRel, const std::string& suffix) const;

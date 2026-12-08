@@ -10,6 +10,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <iostream>
+#include <string_view>
 
 using namespace perlin;
 namespace fs = std::filesystem;
@@ -39,11 +40,13 @@ static int failures = 0;
     } while (0)
 
 int main(int argc, char** argv) {
-    if (argc < 2) {
-        std::cout << "usage: texture_selftest <resource_pack dir>" << std::endl;
-        return 0;
+    if (argc != 2) {
+        std::cerr << "usage: texture_selftest <resource_pack dir | --pack-only>\n";
+        return 1;
     }
-    const fs::path tmp = fs::temp_directory_path() / "perlin_texture_test";
+    const bool packOnly = std::string_view(argv[1]) == "--pack-only";
+    const fs::path tmp = fs::temp_directory_path() /
+                         (packOnly ? "perlin_texture_pack_test" : "perlin_texture_test");
     fs::remove_all(tmp);
     fs::create_directories(tmp / "packs/Fake 64x/textures/blocks");
 
@@ -104,6 +107,12 @@ int main(int argc, char** argv) {
         CHECK((bytes == std::vector<uint8_t>{1, 2, 3}));
     }
     CHECK(pack.Open((tmp / "packs").string(), "Zipped.mcpack", error));
+    if (packOnly) {
+        pack.Close();
+        fs::remove_all(tmp);
+        std::cout << (failures ? "texture_pack_selftest FAILED" : "texture_pack_selftest passed") << std::endl;
+        return failures ? 1 : 0;
+    }
 
     BlockLibrary lib;
     lib.SetTexturePack(true);
@@ -179,6 +188,7 @@ int main(int argc, char** argv) {
     CHECK(u1 > u0 && v1 > v0);
     CHECK(std::abs((u1 - u0) - (1.0f / 128 - 1.0f / (128 * 64))) < 1e-6f);
 
+    pack.Close();
     fs::remove_all(tmp);
     std::cout << (failures ? "texture_selftest FAILED" : "texture_selftest passed") << std::endl;
     return failures ? 1 : 0;
