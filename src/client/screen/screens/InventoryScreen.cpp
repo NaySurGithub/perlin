@@ -517,13 +517,8 @@ namespace perlin::ui {
         doc.scene.theme = Theme::Inventory;
         auto& L = doc.scene.lists;
         auto& out = doc.scene.nodes;
-        {
-            SceneBuilder sb(out);
-            if (v.javaEdition)
-                kit::JavaContainerBackdrop(sb, static_cast<float>(guiW), static_cast<float>(guiH));
-            else
-                kit::Rect(sb, 0, 0, static_cast<float>(guiW), static_cast<float>(guiH), "#101010c8", "auto", {}, "dim");
-        }
+        SceneBuilder backdrop(out);
+        kit::ContainerBackdrop(backdrop, static_cast<float>(guiW), static_cast<float>(guiH));
         kit::Append(out, L["book"]);
         kit::Append(out, L["effects"]);
         kit::Container(out, "panel", static_cast<float>(px), static_cast<float>(py), static_cast<float>(InventoryPanelW(v)), static_cast<float>(InventoryPanelH(v)), "auto",

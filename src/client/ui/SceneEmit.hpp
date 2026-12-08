@@ -140,6 +140,7 @@ namespace perlin::ui {
         }
 
     private:
+        EmitLayout emitLayout = EmitLayout::Hud;
         void Visit(const LNode& n, SceneWriter& out);
         void EmitImage(const LNode& n, SceneWriter& out);
         void EmitLabel(const LNode& n, SceneWriter& out);

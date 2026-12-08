@@ -14,7 +14,6 @@
 #include "util/Paths.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -194,6 +193,7 @@ namespace perlin::ui {
         if (worker.joinable())
             worker.join();
         state = 0;
+        customLayout = false;
         key.clear();
         problem.clear();
         trees.clear();
@@ -213,6 +213,7 @@ namespace perlin::ui {
             worker.join();
         key = wanted;
         state = 1;
+        customLayout = false;
         dumped.clear();
         std::vector<std::string> roots;
         const std::string data = paths::DataDir();
@@ -230,6 +231,13 @@ namespace perlin::ui {
             if (!library.Scan()) {
                 problem = "no ui folder";
                 state = 3;
+                return;
+            }
+            // The last two roots contain Perlin defaults and vanilla samples.
+            // Only an actual pack/user chest override needs the JSON renderer.
+            customLayout = library.DefinedBefore("chest", roots.size() - 2);
+            if (!customLayout) {
+                state = 2;
                 return;
             }
             Vars vars = EngineRootVariables();
@@ -271,16 +279,9 @@ namespace perlin::ui {
         });
     }
 
-    bool ChestUi::WaitReady(int timeoutMs) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeoutMs);
-        while (state.load() == 1 && std::chrono::steady_clock::now() < deadline)
-            std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        return Ready();
-    }
-
     bool ChestUi::Build(const InventoryView& view, const std::string& screen, int guiW, int guiH,
                         SceneDoc& doc, float (&panel)[4]) {
-        if (state.load() != 2)
+        if (!HasCustomLayout())
             return false;
         auto it = trees.end();
         if (const std::string marker = TitleMarker(view.title); !marker.empty())

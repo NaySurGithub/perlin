@@ -1,6 +1,7 @@
 #include <cstdlib>
 #include "util/Resources.hpp"
 #include "client/ui/SceneEmit.hpp"
+#include "client/ui/BackdropPolicy.hpp"
 #include "util/Strings.hpp"
 #include "client/systems/text/FormatCodes.hpp"
 #include "client/systems/text/McFont.hpp"
@@ -853,7 +854,14 @@ namespace perlin::ui {
             VisitScroll(n, out);
             return;
         }
-        if (n.type == "image") {
+        const bool visualBackdrop = n.type == "image" ||
+                                    (n.type == "custom" && n.Str("renderer") == "gradient_renderer");
+        const bool hideBackdrop = visualBackdrop &&
+            ((emitLayout == EmitLayout::Hud && IsHudTextBackdrop(n.id, n.instanceKey)) ||
+             (emitLayout == EmitLayout::Chest && IsContainerScreenBackdrop(n.id)));
+        if (hideBackdrop) {
+            // Keep any children, labels and input mappings on the original layout.
+        } else if (n.type == "image") {
             EmitImage(n, out);
         } else if (n.type == "label") {
             EmitLabel(n, out);
@@ -887,6 +895,7 @@ namespace perlin::ui {
     }
 
     SceneDoc SceneEmitter::Emit(const LNode& root, float guiW, float guiH, EmitLayout layout) {
+        emitLayout = layout;
         sliderTracks.clear();
         SceneWriter writer;
         unknown.clear();
@@ -923,6 +932,10 @@ namespace perlin::ui {
         }
         std::vector<SceneNode> hud = std::move(writer.Nodes());
         auto& out = result.scene.nodes;
+        if (layout == EmitLayout::Chest) {
+            SceneBuilder backdrop(out);
+            kit::ContainerBackdrop(backdrop, guiW, guiH);
+        }
         if (layout == EmitLayout::Screen) {
             kit::Append(out, chat);
             kit::Append(out, hud);

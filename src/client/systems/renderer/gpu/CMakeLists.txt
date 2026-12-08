@@ -30,6 +30,8 @@ if(NOT TARGET perlin_gpu)
     add_library(perlin_gpu STATIC
         ${PERLIN_JSHADER_SOURCES}
         JavaPack.cpp
+        pack/JavaPackAtlas.cpp
+        pack/JavaPackFrame.cpp
         JavaProgramCache.cpp
         PackConvert.cpp
         PackSkyMesh.cpp

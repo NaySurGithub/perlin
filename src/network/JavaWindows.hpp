@@ -95,7 +95,7 @@ namespace perlin::java {
             if (a < 0x80) { c = a; at += 1; }
             else if ((a & 0xE0) == 0xC0 && at + 1 < in.size()) { c = static_cast<char16_t>(((a & 0x1F) << 6) | (in[at + 1] & 0x3F)); at += 2; }
             else if ((a & 0xF0) == 0xE0 && at + 2 < in.size()) { c = static_cast<char16_t>(((a & 0x0F) << 12) | ((in[at + 1] & 0x3F) << 6) | (in[at + 2] & 0x3F)); at += 3; }
-            else { c = u'�'; at += 1; }
+            else { c = u'\uFFFD'; at += 1; }
             units.push_back(c);
         }
         for (size_t k = 0; k < units.size(); ++k) {
@@ -298,7 +298,7 @@ namespace perlin::java {
         return a.text;
     }
     // ChatAllowedCharacters.isAllowedCharacter.
-    inline bool AllowedChar(char32_t c) { return c != U'§' && c >= 32 && c != 127; }
+    inline bool AllowedChar(char32_t c) { return c != U'\u00A7' && c >= 32 && c != 127; }
     // GuiTextField.writeText: filtered, clipped to the remaining length.
     inline std::string FilterTyped(std::string_view typed, size_t room) {
         std::u16string kept;

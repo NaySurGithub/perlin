@@ -339,8 +339,8 @@ namespace perlin::ui {
         }
 
         scale = JavaGuiScale(fbW, fbH, guiScaleOption);
-        const float newW = std::floor(static_cast<float>(fbW) / scale),
-                    newH = std::floor(static_cast<float>(fbH) / scale);
+        const float newW = static_cast<float>(ScaledGuiExtent(fbW, scale));
+        const float newH = static_cast<float>(ScaledGuiExtent(fbH, scale));
         const bool resized = newW != guiW || newH != guiH || fbW != lastFbW || fbH != lastFbH;
         guiW = newW;
         guiH = newH;
@@ -350,6 +350,7 @@ namespace perlin::ui {
             lastIncomingSignature = 0;
         lastFbW = fbW;
         lastFbH = fbH;
+        backend.Resize(static_cast<int>(guiW), static_cast<int>(guiH), scale);
 
         const double now = Now();
         bool rebuilt = false;
@@ -408,7 +409,6 @@ namespace perlin::ui {
         auto evaluated = EvaluateTree(*tree, *data, services, guiW, guiH);
         lastDoc = emitter.Emit(*evaluated, guiW, guiH);
         AppendScreenAnimation(state, lastDoc);
-        backend.Resize(static_cast<int>(guiW), static_cast<int>(guiH), scale);
         std::string error;
         if (!backend.SetDocument(lastDoc, error)) {
             Log("ui", "{}", error);
@@ -426,9 +426,8 @@ namespace perlin::ui {
     void Hud::UpdateOverlay(int fbW, int fbH, int guiScaleOption) {
         if (!backend.Ready())
             return;
-        const int s = JavaGuiScale(fbW, fbH, guiScaleOption);
-        backend.Resize(static_cast<int>(std::floor(static_cast<float>(fbW) / static_cast<float>(s))),
-                       static_cast<int>(std::floor(static_cast<float>(fbH) / static_cast<float>(s))), s);
+        scale = JavaGuiScale(fbW, fbH, guiScaleOption);
+        backend.Resize(ScaledGuiExtent(fbW, scale), ScaledGuiExtent(fbH, scale), scale);
         backend.Update();
     }
 

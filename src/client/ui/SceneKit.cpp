@@ -2,8 +2,6 @@
 
 #include <algorithm>
 #include <cstdio>
-
-#include <algorithm>
 #include <cmath>
 
 namespace perlin::ui::kit {
@@ -13,8 +11,8 @@ namespace perlin::ui::kit {
         }
     }
 
-    SceneNode& JavaContainerBackdrop(SceneBuilder& b, float w, float h) {
-        auto& node = Gradient(b, 0, 0, w, h, "vertical-gradient(#101010c0 #101010d0)");
+    SceneNode& ContainerBackdrop(SceneBuilder& b, float w, float h) {
+        auto& node = Gradient(b, 0, 0, w, h, "vertical-gradient(#101010c0 #101010d0)", "-10000");
         node.id = "dim";
         return node;
     }

@@ -1,4 +1,6 @@
 #include "client/ui/SceneKit.hpp"
+#include "client/ui/GuiScale.hpp"
+#include "client/ui/BackdropPolicy.hpp"
 #include <cstdlib>
 #include <iostream>
 using namespace perlin::ui;
@@ -9,7 +11,7 @@ int main() {
         for (float w : {240.f, 426.f, 1280.f}) for (float h : {200.f, 360.f, 720.f}) {
             SceneDoc doc; doc.scene.theme = theme;
             SceneBuilder builder(doc.scene.nodes);
-            kit::JavaContainerBackdrop(builder, w, h);
+            kit::ContainerBackdrop(builder, w, h);
             kit::Rect(builder, 20, 20, 176, 166, "#c6c6c6ff", "2", {}, "panel");
             const auto& nodes = doc.scene.nodes;
             check(nodes.size() == 2);
@@ -19,5 +21,21 @@ int main() {
             check(nodes.back().id == "panel" && nodes.back().z == "2");
         }
     }
-    std::cout << checks << " Java backdrop scene checks passed\n";
+    check(ScaledGuiExtent(1281, 3) == 427);
+    check(ScaledGuiExtent(721, 3) == 241);
+    for (int scale = 1; scale <= 8; ++scale)
+        for (int pixels : {0, 1, 319, 720, 721, 1280, 1281, 3840}) {
+            const int extent = ScaledGuiExtent(pixels, scale);
+            check(extent * scale >= pixels);
+            check(pixels == 0 || (extent - 1) * scale < pixels);
+        }
+    check(IsHudTextBackdrop("title_background", "hud/hud_title_text"));
+    check(IsHudTextBackdrop("background", "hud/hud_title_text/subtitle"));
+    check(IsHudTextBackdrop("actionbar_bg", "hud"));
+    check(IsHudTextBackdrop("item_name_background", "hud"));
+    check(!IsHudTextBackdrop("heart_background", "hud/health"));
+    check(!IsHudTextBackdrop("hotbar_background", "hud/hotbar"));
+    check(IsContainerScreenBackdrop("screen_background"));
+    check(!IsContainerScreenBackdrop("slot_background"));
+    std::cout << checks << " shared backdrop and HUD checks passed\n";
 }

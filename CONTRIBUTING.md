@@ -20,6 +20,8 @@ ctest --test-dir build/<preset>
 
 ## Code
 
+See [Source layout](docs/source-layout.md) for the session, renderer and screen boundaries.
+
 - C++23. `.clang-format` is the formatter.
 - Shared helpers have one home: string handling is `src/util/Strings.hpp`, paths `src/util/Paths.hpp`, file I/O `src/util/FileIo.hpp`. Before writing a local `Trim`, `Lower` or `StartsWith`, check those and the standard library (`std::string_view::starts_with`, `ends_with` and `contains` cover the prefix and substring cases).
 - Comments only where the code cannot say it: non-obvious algorithms, platform requirements, thread-safety and lifetime rules, protocol behavior.

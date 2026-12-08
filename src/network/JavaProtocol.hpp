@@ -17,9 +17,18 @@ namespace perlin::java {
     struct Writer {
         Bytes bytes;
         void U8(uint8_t x) { bytes.push_back(x); }
-        void U16(uint16_t x) { U8(x >> 8); U8(x); }
-        void U32(uint32_t x) { U16(x >> 16); U16(x); }
-        void U64(uint64_t x) { U32(x >> 32); U32(x); }
+        void U16(uint16_t x) {
+            U8(static_cast<uint8_t>(x >> 8));
+            U8(static_cast<uint8_t>(x));
+        }
+        void U32(uint32_t x) {
+            U16(static_cast<uint16_t>(x >> 16));
+            U16(static_cast<uint16_t>(x));
+        }
+        void U64(uint64_t x) {
+            U32(static_cast<uint32_t>(x >> 32));
+            U32(static_cast<uint32_t>(x));
+        }
         void F32(float x) { U32(std::bit_cast<uint32_t>(x)); }
         void F64(double x) { U64(std::bit_cast<uint64_t>(x)); }
         void Var(uint32_t x) { do { uint8_t v = x & 127; x >>= 7; U8(v | (x ? 128 : 0)); } while (x); }

@@ -51,8 +51,9 @@ namespace perlin::jshader {
     }
 
     bool AdaptWgslResources(std::string& wgsl, const std::unordered_set<uint32_t>& depthSlots, std::string& error) {
-        static const std::regex groupFirst(R"(@group\(\s*(\d+)\s*\)\s*@binding\(\s*(\d+)\s*\)\s*var)");
-        static const std::regex bindingFirst(R"(@binding\(\s*(\d+)\s*\)\s*@group\(\s*(\d+)\s*\)\s*var)");
+        // Tint prints either abstract integer literals or explicit unsigned literals.
+        static const std::regex groupFirst(R"(@group\(\s*(\d+)u?\s*\)\s*@binding\(\s*(\d+)u?\s*\)\s*var)");
+        static const std::regex bindingFirst(R"(@binding\(\s*(\d+)u?\s*\)\s*@group\(\s*(\d+)u?\s*\)\s*var)");
         wgsl = std::regex_replace(wgsl, bindingFirst, "@group($2) @binding($1) var");
         wgsl = std::regex_replace(wgsl, groupFirst, "@group($1) @binding($2) var");
         static const std::regex declarations(R"(@group\(1\) @binding\((\d+)\) var\s+(\w+)\s*:\s*texture_2d\s*<\s*f32\s*>\s*;)");

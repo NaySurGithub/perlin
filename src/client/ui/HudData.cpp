@@ -7,7 +7,7 @@
 
 namespace perlin::ui {
     namespace {
-        constexpr double kTextBackgroundOpacity = 0.5;
+        constexpr double kTextBackgroundOpacity = 0.0;
         json::Value B(bool v) {
             return json::Value(v);
         }
@@ -224,10 +224,8 @@ namespace perlin::ui {
             return set(json::Value(s.sidebarTitle));
         if (name == "#scoreboard_sidebar_size")
             return set(N(static_cast<double>(s.sidebar.size())));
-        if (name == "#objective_background_opacity")
-            return set(N(0.3));
-        if (name == "#scoreboard_objective_background_opacity")
-            return set(N(0.4));
+        if (name == "#objective_background_opacity" || name == "#scoreboard_objective_background_opacity")
+            return set(N(kTextBackgroundOpacity));
         if (name == "#interact_visible")
             return set(B(false));
         if (name == "#hud_text_background_alpha")
@@ -330,7 +328,7 @@ namespace perlin::ui {
                                  static_cast<int>(i)});
         } else if (name == "item_text_factory") {
             if (s.visible && !s.itemName.empty() && s.itemNameAlpha > 0.0f)
-                items.push_back({"item_text", {}});
+                items.push_back({"item_text", {{"$show_text_background", B(false)}}});
         } else if (name == "hud_actionbar_text_factory") {
             if (s.visible && !s.actionBar.empty() && s.actionBarAlpha > 0.0f) {
                 FactoryItem f{"hud_actionbar_text", {}};
@@ -350,8 +348,10 @@ namespace perlin::ui {
                 f.vars["$title_fade_in_time"] = N(s.titleFadeIn / 20.0);
                 f.vars["$title_stay_time"] = N(s.titleStay / 20.0);
                 f.vars["$title_fade_out_time"] = N(s.titleFadeOut / 20.0);
-                f.vars["$title_alpha"] = json::Value(kTextBackgroundOpacity);
-                f.vars["$title_shadow"] = B(kTextBackgroundOpacity < 0.5);
+                // This factory variable controls the backplate; #title_alpha is the text fade.
+                f.vars["$title_alpha"] = N(kTextBackgroundOpacity);
+                f.vars["$show_text_background"] = B(false);
+                f.vars["$title_shadow"] = B(true);
                 f.collection = "hud_title_instance";
                 f.identity = "title:" + std::to_string(s.titleSerial);
                 f.age = s.titleAge;

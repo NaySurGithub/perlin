@@ -21,7 +21,7 @@ namespace perlin::ui {
         void Reset();
         void Warm(const std::vector<std::string>& packDirs);
         bool Ready() const { return state.load() == 2; }
-        bool WaitReady(int timeoutMs);
+        bool HasCustomLayout() const { return Ready() && customLayout; }
         bool Build(const InventoryView& view, const std::string& screen, int guiW, int guiH, SceneDoc& doc,
                    float (&panel)[4]);
         const std::string& Problem() const { return problem; }
@@ -37,6 +37,7 @@ namespace perlin::ui {
         std::set<std::string> dumped;
         std::thread worker;
         std::atomic<int> state{0};
+        bool customLayout = false;
     };
 
     std::string ChestScreenName(const std::string& titleKey, int rows);
