@@ -26,6 +26,15 @@
 
 namespace perlin {
     namespace {
+        // While the hook is out, a held rod draws its second icon frame, the
+        // cast one. The frame index is the icon aux; durability must not mask it.
+        ui::HudItem CastFishingRod(const ui::HudItem& rod) {
+            ui::HudItem cast = rod;
+            cast.aux = 1;
+            cast.maxDamage = 0;
+            return cast;
+        }
+
         glm::mat4 AttachAttach() {
             if (const char* e = PERLIN_ENV("PERLIN_ATTACH_K")) {
                 float v[7] = {0, 0, 0, 0, 0, 0, 1};
@@ -1343,7 +1352,10 @@ namespace perlin {
         }
         if (RotatesAround(item.name))
             m = m * Ry(180.0f);
-        const Model& model = ItemModel(shown.name == item.name ? item : shown);
+        const bool cast = &item == &mainShown && in.fishingCast && item.name == "minecraft:fishing_rod";
+        if (cast)
+            shown = CastFishingRod(item);
+        const Model& model = ItemModel(shown.name == item.name && !cast ? item : shown);
         if (!model.valid)
             return;
         if (in.javaEdition && LegacySkull(item) && model.special)
@@ -1443,6 +1455,8 @@ namespace perlin {
             pulled = item;
             pulled.name = std::string(isBow ? "minecraft:bow_pulling_" : "minecraft:crossbow_pulling_") +
                           std::to_string(frame);
+        } else if (&item == &mainShown && in.fishingCast && item.name == "minecraft:fishing_rod") {
+            pulled = CastFishingRod(item);
         }
         const Model& model = ItemModel(pulled.name.empty() ? item : pulled, context);
         if (!model.valid)

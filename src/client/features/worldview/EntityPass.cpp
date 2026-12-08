@@ -132,6 +132,9 @@ namespace perlin::worldview {
         self.runtimeId = 0xFFFFFFFFFFFF0001ull;
         self.type = "minecraft:player";
         self.isPlayer = self.isSelf = true;
+        // Entities that name their owner by unique ID, like a fishing hook
+        // drawing its line to the rod, must find the local player too.
+        self.uniqueId = live ? live->SelfUid() : 0;
         self.javaEdition = live && live->IsJava();
         self.name = live ? live->PlayerName() : std::string("Perlin");
         if (live) {
@@ -320,6 +323,9 @@ namespace perlin::worldview {
             ein.pixelScale =
                 fh > 0 ? 2.0f * std::tan(glm::radians(camera.fov) * 0.5f) / static_cast<float>(fh) : 0.0f;
             ein.lineWidthPx = std::max(2.5f, static_cast<float>(fw) / 1920.0f * 2.5f);
+            ein.fovY = camera.fov;
+            if (fw > 0 && fh > 0)
+                ein.aspect = static_cast<float>(fw) / static_cast<float>(fh);
             ein.chunkBorders = debugOverlay.state.chunkBorders;
             ein.hitboxes = debugOverlay.state.hitboxes;
             ein.playerPos = glm::dvec3(camera.x, camera.y - 1.62, camera.z);

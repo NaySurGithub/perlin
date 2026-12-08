@@ -68,6 +68,7 @@ namespace perlin::entity {
             bool firstPerson = true;
             float maxDistance = 96.0f;
             float cameraYaw = 0, cameraPitch = 0;
+            float fovY = 70.0f, aspect = 16.0f / 9.0f; // world camera, in degrees and width/height
             double worldTicks = 0;
             const Frustum* frustum = nullptr;
             std::function<bool(int, int, int)> sectionReached;
@@ -160,6 +161,9 @@ namespace perlin::entity {
             int capePhysics = 1;
         };
         void Render(const std::vector<Entity>& entities, const FrameIn& in);
+        // Whether the entity with this unique ID had a fishing hook out in the
+        // last rendered frame; its held rod then shows the cast texture.
+        bool FishingCast(int64_t uniqueId) const { return uniqueId != 0 && fishingCasters.contains(uniqueId); }
         void RenderBlockEntities(const std::vector<BlockEntityDraw>& draws, const FrameIn& in);
 
         struct FpState {
@@ -258,6 +262,7 @@ namespace perlin::entity {
         void QueueHitboxes(const std::vector<Entity>& entities, const FrameIn& in);
         void QueueChunkBorders(const FrameIn& in);
         void QueueFishingLines(const std::vector<Entity>& entities, const FrameIn& in);
+        std::unordered_set<int64_t> fishingCasters;
         void QueueLightning(const std::vector<Entity>& entities, const FrameIn& in);
         void TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw);
         void DrawShadow(const glm::dvec3& pos, float radius, float strength, const FrameIn& in);
