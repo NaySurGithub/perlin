@@ -4,6 +4,7 @@
 #include "client/ui/TenFont.hpp"
 #include "client/ui/SceneEmit.hpp"
 
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -39,7 +40,94 @@ static void Tree(const LNode& n, int depth, bool onlyVisible) {
         Tree(*k, depth + 1, onlyVisible);
 }
 
+static int BackdropSelfTest() {
+    const auto check = [](bool ok, const char* message) {
+        if (!ok) {
+            std::cerr << "HUD backdrop: " << message << '\n';
+            std::exit(1);
+        }
+    };
+    HudState state;
+    state.guiW = 427;
+    state.guiH = 240;
+    state.titleAlpha = 0.75f;
+    HudData data(state);
+    UiServices services;
+    SceneEmitter emitter;
+    RegisterHudRenderers(emitter, state, services);
+    const auto render = [&](const char* renderer) {
+        LNode node;
+        node.type = "custom";
+        node.p.Set("renderer", json::Value(std::string(renderer)));
+        return emitter.Emit(node, state.guiW, state.guiH);
+    };
+    const auto backgrounds = [](const SceneDoc& doc) {
+        std::vector<const SceneNode*> result;
+        const auto visit = [&](auto&& self, const SceneNode& node) -> void {
+            if (node.kind == SceneNode::Image && node.src == "mc:white")
+                result.push_back(&node);
+            for (const auto& child : node.children)
+                self(self, child);
+        };
+        for (const auto& node : doc.scene.nodes)
+            visit(visit, node);
+        return result;
+    };
+    state.chatLines = {{"Hello", 0.5f, 0, {}}};
+    state.chatBackgroundAlpha = 0.5f;
+    auto scene = render("chat_renderer");
+    auto rects = backgrounds(scene);
+    check(rects.size() == 1 && std::abs(std::stof(rects.front()->alpha) - 0.25f) < 0.001f,
+          "closed chat must retain a fading background");
+    state.chatOpen = true;
+    scene = render("chat_renderer");
+    check(backgrounds(scene).size() >= 2, "open chat must retain the message and input backgrounds");
+    state.chatOpen = false;
+    state.chatBackgroundAlpha = 0.0f;
+    check(backgrounds(render("chat_renderer")).empty(), "zero chat opacity must hide the background");
+    state.debug = true;
+    state.debugLeft = {"Perlin", "", "FPS"};
+    state.debugRight = {"Renderer"};
+    scene = render("debug_renderer");
+    rects = backgrounds(scene);
+    check(rects.size() == 3, "F3 needs one background per non-empty line");
+    for (const auto* rect : rects)
+        check(std::abs(std::stof(rect->alpha) - 144.0f / 255.0f) < 0.001f, "F3 opacity");
+    state.javaSidebar = state.sidebarVisible = true;
+    state.sidebarTitle = "Scoreboard";
+    state.sidebar = {{"Kills", 2}, {"Deaths", 1}};
+    scene = render("java_sidebar_renderer");
+    check(backgrounds(scene).size() == 4, "Java scoreboard rows, title and separator need backgrounds");
+    state.javaSidebar = false;
+    check(backgrounds(render("java_sidebar_renderer")).empty(), "Bedrock must not draw a second sidebar");
+    state.subtitles = {{"Footsteps", 0, 1.0f}};
+    scene = render("subtitle_renderer");
+    rects = backgrounds(scene);
+    check(rects.size() == 1 && std::abs(std::stof(rects.front()->alpha) - 0.8f) < 0.001f,
+          "sound captions must have a background");
+
+    // Exercise JSON layout and emission as well as the name predicate.
+    const auto layout = [&](const char* path, float expectedAlpha, bool show) {
+        Node node;
+        node.name = "title_background";
+        node.path = path;
+        node.type = "custom";
+        node.props.Set("renderer", json::Value(std::string("gradient_renderer")));
+        node.props.Set("alpha", json::Value(std::string("@hud.anim_title_background")));
+        auto evaluated = EvaluateTree(node, data, services, state.guiW, state.guiH);
+        check(evaluated && std::abs(evaluated->alpha - expectedAlpha) < 0.001f, "JSON HUD animation alpha");
+        scene = emitter.Emit(*evaluated, state.guiW, state.guiH);
+        check((!scene.scene.nodes.empty()) == show, "JSON HUD background visibility");
+    };
+    layout("hud/scoreboard/title_background", 1.0f, true);
+    layout("hud/hud_title/title_background", 0.0f, false);
+    std::cout << "HUD renderer and JSON background checks passed\n";
+    return 0;
+}
+
 int main(int argc, char** argv) {
+    if (argc == 2 && std::string(argv[1]) == "--backdrop-selftest")
+        return BackdropSelfTest();
     if (argc == 2 && std::string(argv[1]) == "--boss-selftest") {
         HudState state;
         HudData data(state);

@@ -345,7 +345,8 @@ namespace perlin::ui {
             const McFont& font = McFont::Instance();
             TextStyle st;
             st.r = st.g = st.b = 224.0f / 255.0f;
-            st.shadow = true;
+            // Java F3 uses a translucent gray rectangle per non-empty line, without a text shadow.
+            constexpr float bg = 80.0f / 255.0f, bgAlpha = 144.0f / 255.0f;
             const auto column = [&](const std::vector<std::string>& lines, bool right) {
                 for (size_t i = 0; i < lines.size(); i++) {
                     if (lines[i].empty())
@@ -353,6 +354,7 @@ namespace perlin::ui {
                     const float width = font.Width(lines[i]);
                     const float y = 2.0f + 9.0f * static_cast<float>(i);
                     const float x = right ? s.guiW - 2.0f - width : 2.0f;
+                    w.Rect(x - 1, y - 1, width + 2, 9, n.layer, bg, bg, bg, bgAlpha);
                     w.Text(x, y, width + 1, 9, n.layer + 1, {lines[i]}, st);
                 }
             };
@@ -376,8 +378,9 @@ namespace perlin::ui {
             const float left = s.guiW - boxW - 2.0f;
             float y = s.guiH - 30.0f - 10.0f * static_cast<float>(s.subtitles.size());
             for (const HudState::SubtitleLine& l : s.subtitles) {
+                w.Rect(left, y, boxW, 10.0f, n.layer, 0, 0, 0, 0.8f);
                 TextStyle st;
-                st.shadow = true;
+                st.shadow = false;
                 st.r = st.g = st.b = l.brightness;
                 const float textW = font.Width(l.text);
                 w.Text(left + 2.0f + (inner - textW) * 0.5f, y + 1.0f, textW + 2.0f, 9, n.layer + 1, {l.text},
@@ -400,15 +403,18 @@ namespace perlin::ui {
             const float right=std::floor(s.guiW)-1.f;
             const float left=right-width-2.f;
             const float base=std::floor(s.guiH*.5f)+float(s.sidebar.size())*3.f;
-            TextStyle text; text.shadow = true;
+            TextStyle text;
             for(size_t i=0;i<s.sidebar.size();++i){
                 const auto& row=s.sidebar[i];const float y=base-9.f*float(s.sidebar.size()-i);
+                w.Rect(left-2,y,right-left+2,9,n.layer,0,0,0,80.f/255.f);
                 const auto score=std::to_string(row.score);const float sw=font.Width(score);
                 w.Text(left,y,std::max(1.f,font.Width(row.name)+1.f),9,n.layer+1,{row.name},text);
                 TextStyle red=text;red.r=1;red.g=red.b=1.f/3.f;
                 w.Text(right-sw,y,sw+1,9,n.layer+1,{score},red);
             }
             const float header=base-9.f*float(s.sidebar.size()+1);
+            w.Rect(left-2,header-1,right-left+2,9,n.layer,0,0,0,96.f/255.f);
+            w.Rect(left-2,header+8,right-left+2,1,n.layer,0,0,0,80.f/255.f);
             const float titleWidth=font.Width(s.sidebarTitle);
             w.Text(left+std::floor((width-titleWidth)*.5f),header,titleWidth+1,9,n.layer+1,{s.sidebarTitle},text);
         }
@@ -504,7 +510,7 @@ namespace perlin::ui {
                 const float top = s.chatAtTop ? static_cast<float>(topRows - 1 - l.row) * lineH * sc
                                               : kBottom - (static_cast<float>(l.row) + 1.0f) * lineH * sc;
                 const float textTop = top + ((lineH - 9.0f) * 0.5f + 1.0f) * sc;
-                if (s.chatOpen)
+                if (s.chatBackgroundAlpha > 0.0f)
                     w.Rect(0, top, (width + 8) * sc, lineH * sc, 1, 0, 0, 0, s.chatBackgroundAlpha * l.alpha);
                 for (const HudState::ChatLine::Click& c : l.clicks) {
                     const bool url = c.command.starts_with("url:");

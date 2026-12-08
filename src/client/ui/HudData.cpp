@@ -1,4 +1,5 @@
 #include "client/ui/HudData.hpp"
+#include "client/ui/BackdropPolicy.hpp"
 #include "client/systems/i18n/Lang.hpp"
 
 #include <algorithm>
@@ -7,7 +8,6 @@
 
 namespace perlin::ui {
     namespace {
-        constexpr double kTextBackgroundOpacity = 0.0;
         json::Value B(bool v) {
             return json::Value(v);
         }
@@ -224,12 +224,14 @@ namespace perlin::ui {
             return set(json::Value(s.sidebarTitle));
         if (name == "#scoreboard_sidebar_size")
             return set(N(static_cast<double>(s.sidebar.size())));
-        if (name == "#objective_background_opacity" || name == "#scoreboard_objective_background_opacity")
-            return set(N(kTextBackgroundOpacity));
+        if (name == "#objective_background_opacity")
+            return set(N(kSidebarRowOpacity));
+        if (name == "#scoreboard_objective_background_opacity")
+            return set(N(kSidebarHeaderOpacity));
         if (name == "#interact_visible")
             return set(B(false));
         if (name == "#hud_text_background_alpha")
-            return set(N(kTextBackgroundOpacity));
+            return set(N(kHudTextBackgroundOpacity));
         return false;
     }
 
@@ -349,7 +351,7 @@ namespace perlin::ui {
                 f.vars["$title_stay_time"] = N(s.titleStay / 20.0);
                 f.vars["$title_fade_out_time"] = N(s.titleFadeOut / 20.0);
                 // This factory variable controls the backplate; #title_alpha is the text fade.
-                f.vars["$title_alpha"] = N(kTextBackgroundOpacity);
+                f.vars["$title_alpha"] = N(kHudTextBackgroundOpacity);
                 f.vars["$show_text_background"] = B(false);
                 f.vars["$title_shadow"] = B(true);
                 f.collection = "hud_title_instance";

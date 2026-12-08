@@ -33,6 +33,14 @@ int main() {
     check(IsHudTextBackdrop("background", "hud/hud_title_text/subtitle"));
     check(IsHudTextBackdrop("actionbar_bg", "hud"));
     check(IsHudTextBackdrop("item_name_background", "hud"));
+    check(!IsHudTextBackdrop("scoreboard_background", "hud"));
+    check(!IsHudTextBackdrop("title_background", "hud/scoreboard"));
+    check(!IsHudTextBackdrop("objective_title_bg", "hud"));
+    check(!IsHudTextBackdrop("chat_background", "hud/chat"));
+    check(!IsHudTextBackdrop("item_text_background", "hud/chat/messages"));
+    check(!IsHudTextBackdrop("debug_background", "hud/debug"));
+    check(!IsHudTextBackdrop("subtitle_background", "hud/sound_subtitles"));
+    check(!IsHudTextBackdrop("title_background", "hud/boss_bar"));
     check(!IsHudTextBackdrop("heart_background", "hud/health"));
     check(!IsHudTextBackdrop("hotbar_background", "hud/hotbar"));
     check(IsContainerScreenBackdrop("screen_background"));

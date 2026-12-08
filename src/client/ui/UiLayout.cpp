@@ -1,4 +1,5 @@
 #include "client/ui/UiLayout.hpp"
+#include "client/ui/BackdropPolicy.hpp"
 #include "client/ui/LabelText.hpp"
 #include "client/ui/TenFont.hpp"
 #include "client/ui/UiExpr.hpp"
@@ -492,7 +493,7 @@ namespace perlin::ui {
                                         ? static_cast<float>(it->second.number)
                                         : 1.0f;
                         } else {
-                            alpha = AnimatedAlpha(a->string);
+                            alpha = AnimatedAlpha(a->string, n->instanceKey);
                         }
                     }
                 }
@@ -1609,20 +1610,20 @@ namespace perlin::ui {
                 return n.instanceKey.empty() ? n.id : n.instanceKey;
             }
 
-            float AnimatedAlpha(const std::string& reference) const {
-                if(reference.contains("actionbar")&&reference.contains("background"))return 0.0f;
+            float AnimatedAlpha(const std::string& reference, std::string_view path) const {
                 json::Value v;
-                float backdrop = 1.0f;
-                if (reference.contains("background") && data.Global("#hud_text_background_alpha", v) &&
+                if (IsHudTextBackdrop(reference, path) && data.Global("#hud_text_background_alpha", v) &&
                     v.IsNumber())
-                    backdrop = static_cast<float>(v.number);
-                if (reference.contains("item_name") && data.Global("#item_name_alpha", v) && v.IsNumber())
-                    return static_cast<float>(v.number) * backdrop;
-                if (reference.contains("actionbar") && data.Global("#actionbar_alpha", v) && v.IsNumber())
-                    return static_cast<float>(v.number) * backdrop;
-                if (reference.contains("title") && data.Global("#title_alpha", v) && v.IsNumber())
-                    return static_cast<float>(v.number) * backdrop;
+                    return static_cast<float>(v.number);
                 if (reference.contains("chat") && data.Global("#chat_alpha", v) && v.IsNumber())
+                    return static_cast<float>(v.number);
+                if (HasPersistentHudTextBackdrop(reference) || HasPersistentHudTextBackdrop(path))
+                    return 1.0f;
+                if (reference.contains("item_name") && data.Global("#item_name_alpha", v) && v.IsNumber())
+                    return static_cast<float>(v.number);
+                if (reference.contains("actionbar") && data.Global("#actionbar_alpha", v) && v.IsNumber())
+                    return static_cast<float>(v.number);
+                if (reference.contains("title") && data.Global("#title_alpha", v) && v.IsNumber())
                     return static_cast<float>(v.number);
                 return 1.0f;
             }

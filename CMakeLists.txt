@@ -1092,6 +1092,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(hud_dump PRIVATE src "${stb_SOURCE_DIR}")
     target_compile_features(hud_dump PRIVATE cxx_std_23)
     add_test(NAME hud_boss_bindings COMMAND hud_dump --boss-selftest)
+    add_test(NAME hud_backdrop_rendering COMMAND hud_dump --backdrop-selftest)
     add_executable(hud_text_background_selftest tests/hud_text_background_selftest.cpp
         src/client/ui/HudData.cpp src/util/JsonValue.cpp src/client/systems/i18n/Lang.cpp
         src/client/systems/i18n/BuiltinEnglish.cpp src/client/systems/resources/ServerPackRegistry.cpp
