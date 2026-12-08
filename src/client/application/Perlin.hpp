@@ -571,7 +571,8 @@ namespace perlin {
             }}};
         worldview::GameTick gameTick{worldview::GameTick::Deps{
             modHost, input, inputManager, hudState, handRenderer, sounds, camera, player, blockLight, tickDebt, rainLevel,
-            previousRainLevel, thunderLevel, previousThunderLevel, loop, [this] { hudScreen.TickHud(); }}};
+            previousRainLevel, thunderLevel, previousThunderLevel, loop, [this] { hudScreen.TickHud(); },
+            [this] { return interaction.usingItem; }}};
         screen::HudScreen hudScreen{screen::HudScreen::Deps{
             ui::UiAssets::Instance(),
             view.headUnderwater,

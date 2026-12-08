@@ -75,7 +75,6 @@ namespace perlin {
             uint64_t skinSerial = 0;
             bool skins3d = false;
             float hurt = 0.0f;
-            bool fishingCast = false; // the player's fishing hook is out
         };
         void Render(const FrameIn& in, const HandSettings& settings);
 
@@ -209,6 +208,8 @@ namespace perlin {
         int eatTicks = 0;
         bool eatLatched = false;
         int usedTicks = 0;
+        std::string usedItemName;
+        int usedItemSlot = -1;
         bool blocking = false;
         bool swordBlocking = false; // Java 1.8.9 EnumAction.BLOCK of a held sword
         bool javaItems = false;     // the frame draws Java 1.8.9 held items

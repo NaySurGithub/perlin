@@ -73,6 +73,7 @@ namespace {
         GameSession session;
         ui::HudState hud;
         std::vector<proto::TransactionUseItem> sentUses;
+        std::vector<proto::TransactionTransactionDataCase2> sentReleases;
         bool decoded = true;
 
         explicit Rig(int protocol) {
@@ -86,6 +87,9 @@ namespace {
                 decoded &= proto::Read(stream, packet) && stream.remaining() == 0;
                 if (const auto* use = std::get_if<proto::TransactionUseItem>(&packet.transaction.transactionData))
                     sentUses.push_back(*use);
+                if (const auto* release = std::get_if<proto::TransactionTransactionDataCase2>(
+                        &packet.transaction.transactionData))
+                    sentReleases.push_back(*release);
             });
             proto::ItemRegistryPacket registry;
             int16_t id = 10;
@@ -131,6 +135,25 @@ namespace perlin::selftest {
         const int previousProtocol = net::context::ProtocolSlot().load(std::memory_order_relaxed);
         for (int protocol : {944, 2193, kBedrockProtocol}) {
             Rig rig(protocol);
+            rig.Slot(0, Item(13, 110));
+            rig.Slot(0, Item(11, 111), true);
+            test.Check(rig.Ammo("minecraft:bow"), "authoritative offhand arrows permit bow draw even before HUD sync");
+            const float bowEye[]{0, 65, 0};
+            test.Check(rig.session.SendReleaseItem(bowEye) && rig.decoded && rig.sentReleases.size() == 1,
+                       "bow release is an encoded item-release transaction");
+            if (!rig.sentReleases.empty()) {
+                const auto& release = rig.sentReleases.back();
+                const auto& held = release.heldItem;
+                test.Check(release.actionType == proto::TransactionTransactionDataCase2ActionType::Release &&
+                               held.networkId == 13 && (protocol == 2193 ? !held.hasStackId && !held.stackId
+                                                                        : held.hasStackId && held.stackId == 110),
+                           "bow release follows the profile's held-item descriptor policy");
+            }
+            rig.Slot(0, {}, true);
+            rig.hud.offhand.name = "minecraft:arrow";
+            rig.hud.offhand.count = 1;
+            test.Check(!rig.Ammo("minecraft:bow"), "stale HUD offhand arrows cannot authorize a bow draw");
+            rig.hud.offhand = {};
             rig.Slot(0, Item(10, 101));
             test.Check(!rig.Ammo() && !rig.session.HeldItemIsChargedCrossbow(),
                        "an unloaded survival crossbow without inventory ammo cannot start charging");

@@ -13,6 +13,14 @@ int main() {
     CHECK(HiddenByMetadata(0, 0));
     CHECK(HiddenByMetadata(0, -1));
     CHECK(HiddenByMetadata(0, nan));
+    CHECK(RenderHiddenEquipment(invisible, 1, true, false));
+    CHECK(!RenderHiddenEquipment(invisible, 1, false, false));
+    CHECK(!RenderHiddenEquipment(invisible, 0, true, false));
+    CHECK(!RenderHiddenEquipment(invisible, -1, true, false));
+    CHECK(!RenderHiddenEquipment(invisible, nan, true, false));
+    CHECK(!RenderHiddenEquipment(invisible, 1, true, true));
+    CHECK(!RenderHiddenEquipment(0, 1, true, false));
+    CHECK(!NameAllowedByMetadata(invisible, 1, true));
     // Ordinary players and named NPCs must not require optional flag bits.
     for (bool player : {false, true}) {
         CHECK(NameAllowedByMetadata(0, 1, player));

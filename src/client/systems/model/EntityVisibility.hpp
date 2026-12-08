@@ -9,6 +9,11 @@ namespace perlin::entity {
         constexpr uint64_t invisible = 1ull << 5;
         return (flags & invisible) != 0 || !std::isfinite(scale) || scale <= 0.0f;
     }
+    inline bool RenderHiddenEquipment(uint64_t flags, float scale, bool hasEquipment, bool spectator) {
+        constexpr uint64_t invisible = 1ull << 5;
+        return (flags & invisible) != 0 && std::isfinite(scale) && scale > 0.0f &&
+               hasEquipment && !spectator;
+    }
     // The dedicated always-show byte uses 0xff as an unchanged sentinel.
     inline std::optional<bool> DecodeAlwaysShowName(int64_t value) {
         if (value < -128 || value > 255 || value == -1 || value == 255)

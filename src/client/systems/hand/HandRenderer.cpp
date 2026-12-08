@@ -26,15 +26,6 @@
 
 namespace perlin {
     namespace {
-        // While the hook is out, a held rod draws its second icon frame, the
-        // cast one. The frame index is the icon aux; durability must not mask it.
-        ui::HudItem CastFishingRod(const ui::HudItem& rod) {
-            ui::HudItem cast = rod;
-            cast.aux = 1;
-            cast.maxDamage = 0;
-            return cast;
-        }
-
         glm::mat4 AttachAttach() {
             if (const char* e = PERLIN_ENV("PERLIN_ATTACH_K")) {
                 float v[7] = {0, 0, 0, 0, 0, 0, 1};
@@ -305,14 +296,17 @@ namespace perlin {
         }
         {
             const auto is = [](const ui::HudItem& i, const char* n) { return i.name == n; };
-            useOffhandAnim = in.useOff;
             const ui::HudItem& user = in.useOff ? in.off : in.main;
+            const bool sameUse = useOffhandAnim == in.useOff && usedItemName == user.name && usedItemSlot == in.slot;
+            useOffhandAnim = in.useOff;
+            usedItemName = user.name;
+            usedItemSlot = in.slot;
             const bool drawable = is(user, "minecraft:bow") || is(user, "minecraft:crossbow") ||
                                   is(user, "minecraft:trident");
             const bool shield = is(in.main, "minecraft:shield") || is(in.off, "minecraft:shield");
             useHeld = in.useHeld && drawable;
             swordBlocking = in.useHeld && !in.useOff && in.javaEdition && in.main.name.ends_with("_sword");
-            usedTicks = useHeld ? usedTicks + 1 : 0;
+            usedTicks = useHeld ? (sameUse ? usedTicks + 1 : 1) : 0;
             blocking = OffhandExperiment()
                            ? shield && (in.sneaking || (in.useHeld && is(user, "minecraft:shield")))
                            : shield && (in.sneaking || (in.useHeld && (is(in.main, "minecraft:shield") || !drawable)));
@@ -1352,10 +1346,7 @@ namespace perlin {
         }
         if (RotatesAround(item.name))
             m = m * Ry(180.0f);
-        const bool cast = &item == &mainShown && in.fishingCast && item.name == "minecraft:fishing_rod";
-        if (cast)
-            shown = CastFishingRod(item);
-        const Model& model = ItemModel(shown.name == item.name && !cast ? item : shown);
+        const Model& model = ItemModel(shown.name == item.name ? item : shown);
         if (!model.valid)
             return;
         if (in.javaEdition && LegacySkull(item) && model.special)
@@ -1455,8 +1446,6 @@ namespace perlin {
             pulled = item;
             pulled.name = std::string(isBow ? "minecraft:bow_pulling_" : "minecraft:crossbow_pulling_") +
                           std::to_string(frame);
-        } else if (&item == &mainShown && in.fishingCast && item.name == "minecraft:fishing_rod") {
-            pulled = CastFishingRod(item);
         }
         const Model& model = ItemModel(pulled.name.empty() ? item : pulled, context);
         if (!model.valid)

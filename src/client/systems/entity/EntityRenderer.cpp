@@ -2134,11 +2134,6 @@ namespace perlin::entity {
                 item.count = 1;
                 item.maxDamage = ui::MaxDurability(name);
                 const bool main = left == leftMain;
-                if (main && name == "minecraft:fishing_rod" && FishingCast(e.uniqueId)) {
-                    // The rod's second icon frame is the cast one.
-                    item.aux = 1;
-                    item.maxDamage = 0;
-                }
                 const float bowTicks =
                     main && e.AimingBow() ? static_cast<float>((v.now - v.usingSince) * 20.0) : -1.0f;
                 // Only the hand that holds the raised shield uses shield_blocking; with a shield in
@@ -3097,7 +3092,17 @@ namespace perlin::entity {
             considered++;
         }
         const bool modelHidden = e.HiddenByMetadata();
-        if (modelHidden && (!in.nametags || (in.javaNameTag ? (!e.isPlayer&&(e.type!="minecraft:armor_stand"||!e.alwaysShowNameTag.value_or(false))) : (!e.NameAllowedByMetadata() || e.NameTagText().empty()))))
+        const auto equipped = [](const auto& item) { return !item.empty() && item != "minecraft:air"; };
+        const bool hasEquipment = modelHidden && (equipped(e.mainHand) || equipped(e.offHand) ||
+                                                  std::ranges::any_of(e.armor, equipped));
+        // The layer renderer hides the body but still draws armor and held items.
+        // A zero-scale hologram must never become visible through its equipment.
+        const bool equipmentVisible = !e.isItem && !shadowOnlySelf &&
+            RenderHiddenEquipment(e.flags, e.scale, hasEquipment, e.spectator);
+        const bool namePossible = in.nametags && (in.javaNameTag
+            ? (e.isPlayer || (e.type == "minecraft:armor_stand" && e.alwaysShowNameTag.value_or(false)))
+            : (e.NameAllowedByMetadata() && !e.NameTagText().empty()));
+        if (modelHidden && !equipmentVisible && !namePossible)
             return;
         if (e.type == "minecraft:painting") {
             if (!modelHidden)
@@ -3134,7 +3139,7 @@ namespace perlin::entity {
         }
         QueueBlobShadow(e, v, modelHidden, in);
         QueueNameTag(e, v, style, delta, in);
-        if (modelHidden)
+        if (modelHidden && !equipmentVisible)
             return;
         if ((e.type == "minecraft:falling_block" || e.type == "minecraft:tnt") && itemRenderer)
             DrawBlockEntity(e, v, in);
@@ -3289,12 +3294,7 @@ namespace perlin::entity {
                                      std::cos(yr) * std::cos(pr));
                 const glm::dvec3 rgt(-std::cos(yr), 0.0, -std::sin(yr));
                 const glm::dvec3 upv = glm::cross(rgt, fwd);
-                // The first-person rod tip sits at a fixed spot on screen, a bit
-                // right of and above the centre. Put the line's end where that
-                // spot is in the world, whatever the field of view.
-                constexpr double kTipX = 0.46, kTipY = 0.03, kDepth = 0.65;
-                const double halfH = std::tan(glm::radians(static_cast<double>(in.fovY)) * 0.5) * kDepth;
-                hand = in.camera + fwd * kDepth + rgt * (kTipX * halfH * in.aspect) + upv * (kTipY * halfH);
+                hand = in.camera + fwd * 0.65 + rgt * 0.38 - upv * 0.32;
             } else {
                 const double f = ownerYaw * kDeg, s = std::sin(f), c = std::cos(f);
                 hand = ownerPos + glm::dvec3(-c * 0.35 - s * 0.8,
@@ -3317,10 +3317,6 @@ namespace perlin::entity {
     void EntityRenderer::Render(const std::vector<Entity>& entities, const FrameIn& in) {
         if (!BeginFrame())
             return;
-        fishingCasters.clear();
-        for (const Entity& e : entities)
-            if (e.type == "minecraft:fishing_hook" && e.ownerUid != 0)
-                fishingCasters.insert(e.ownerUid);
         for (const Entity& e : entities)
             RenderEntity(e, in);
         shadowOnlyPass = false;

@@ -40,6 +40,7 @@ namespace {
         std::atomic<int> opened{0};
         std::map<std::string, std::string> tagByPath;
         std::function<void()> duringSignIn;
+        std::function<void()> duringFetch;
         std::atomic<bool> blockUntilCancel{false};
     };
 
@@ -75,6 +76,7 @@ namespace {
         }
         std::shared_ptr<perlin::xbox::Account> Native() const override { return nullptr; }
         bool FetchGamertag(std::string& tag, std::string& error) override {
+            if (script.duringFetch) script.duringFetch();
             if (!script.fetchOk) {
                 error = "no tag";
                 return false;
@@ -154,6 +156,11 @@ namespace {
         CHECK(r.service->SignInProgress().state == AccountService::SignInState::Waiting);
         CHECK(r.queue.size() == 1);
         r.script.gamertag = "Steve";
+        r.script.duringFetch = [&] {
+            const auto progress = r.service->SignInProgress();
+            CHECK(progress.state == AccountService::SignInState::Waiting);
+            CHECK(progress.status == "Finishing account setup...");
+        };
         r.Drain();
         const auto view = r.service->SignInProgress();
         CHECK(view.state == AccountService::SignInState::Done);
@@ -442,6 +449,8 @@ namespace {
         c.submit = [](std::function<void()>) { return false; };
         AccountService svc(std::move(c), {});
         svc.BeginSignIn();
+        CHECK(svc.SignInProgress().state == AccountService::SignInState::Failed);
+        CHECK(svc.SignInProgress().status == "Unable to start sign-in task. Please retry.");
         const auto start = Clock::now();
         svc.Stop();
         CHECK(Clock::now() - start < std::chrono::seconds(2));

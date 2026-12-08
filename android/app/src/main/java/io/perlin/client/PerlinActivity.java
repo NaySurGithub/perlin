@@ -13,6 +13,7 @@ import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.content.Intent;
 import android.content.pm.PackageInstaller;
 import android.graphics.Rect;
@@ -151,6 +152,8 @@ public class PerlinActivity extends SDLActivity {
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                Toast.makeText(PerlinActivity.this,
+                        "After signing in, return to Perlin to finish setup.", Toast.LENGTH_LONG).show();
                 if (!openBrowser(url)) {
                     // Preserve a fallback for devices without a browser app.
                     try {

@@ -128,7 +128,6 @@ namespace perlin::worldview {
             handFrame.viewEffect = handViewEffect;
             handFrame.skins3d = options.skins3d;
             handFrame.hurt = damage.HurtFraction(partial);
-            handFrame.fishingCast = live && entityRenderer.FishingCast(live->SelfUid());
             const LoadedSkin* handSkin = nullptr;
             if (session) {
                 const LoadedSkin& live = session->Skin();

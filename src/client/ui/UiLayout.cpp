@@ -1015,13 +1015,6 @@ namespace perlin::ui {
             }
             const LNode* FindControl(const std::string& name, bool siblingOnly) const {
                 if (siblingOnly) {
-                    // The sibling scope is the parent's subtree, which includes this
-                    // control's own descendants: a form button's icon panel reads the
-                    // texture of its child image this way.
-                    if (activeScope)
-                        if (const auto it = activeScope->names.find(name);
-                            it != activeScope->names.end() && it->second != activeScope->owner)
-                            return it->second;
                     const auto* scope = activeScope ? activeScope->parent : nullptr;
                     if (!scope) return nullptr;
                     if (scope->owner && scope->owner->id == name) return scope->owner;

@@ -31,6 +31,7 @@ namespace perlin::worldview {
             float& previousThunderLevel;
             std::unique_ptr<FrameLoop>& loop;
             std::function<void()> tickHud;
+            std::function<bool()> heldItemActive;
         };
 
         explicit GameTick(Deps deps);
@@ -58,6 +59,7 @@ namespace perlin::worldview {
         float& previousThunderLevel;
         std::unique_ptr<FrameLoop>& loop;
         std::function<void()> tickHud;
+        std::function<bool()> heldItemActive;
 
     };
 }

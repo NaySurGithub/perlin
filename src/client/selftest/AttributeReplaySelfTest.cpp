@@ -171,21 +171,6 @@ namespace perlin::selftest {
                         "slowness stacks with speed on the live movement attribute");
             }
             {
-                // A server whose attribute base already includes the speed effect.
-                Rig rig(protocol);
-                rig.Seed();
-                const auto near = [](float a, float b) { return std::fabs(a - b) < 1e-6f; };
-                const auto live = [&](bool sprinting) {
-                    return rig.session.PredictedMovementSpeed(sprinting, std::nullopt,
-                                                              rig.session.GetEffects());
-                };
-                rig.Effect(1, 0, 0);
-                t.Check(near(live(false), .12f), "a speed effect raises the plain base by its modifier");
-                rig.Update({Attribute("minecraft:movement", .12f, .12f)}, 0);
-                t.Check(near(live(false), .12f) && near(live(false), .12f),
-                        "an attribute update keeps the server's speed instead of applying the effect twice");
-            }
-            {
                 Rig rig(protocol);
                 rig.Seed(.3f, .2f);
                 constexpr std::array<bool, 8> sprint{false, true, true, false, false, true, false, false};

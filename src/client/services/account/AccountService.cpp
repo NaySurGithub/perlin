@@ -31,11 +31,11 @@ namespace perlin::services {
             Log("account tasks did not finish before shutdown");
     }
 
-    void AccountService::Spawn(std::function<void()> work) {
+    bool AccountService::Spawn(std::function<void()> work) {
         {
             std::lock_guard lock(mutex);
             if (stopped || !config.submit)
-                return;
+                return false;
             inFlight++;
         }
         const bool accepted = config.submit([this, work = std::move(work)] {
@@ -54,6 +54,7 @@ namespace perlin::services {
             inFlight--;
             idle.notify_all();
         }
+        return accepted;
     }
 
     bool AccountService::ActiveIsMicrosoft() const {
@@ -127,7 +128,7 @@ namespace perlin::services {
             }
             state = SignInState::Waiting;
         }
-        Spawn([this, flow] {
+        const bool accepted = Spawn([this, flow] {
             std::string error, tag;
             const bool ok = flow->SignIn(
                 [this, flow](const std::string& u, const std::string& c) {
@@ -143,8 +144,18 @@ namespace perlin::services {
                         hooks.showSignInCode(u, c);
                 },
                 error);
-            if (hooks.signInEnded)
-                hooks.signInEnded();
+            {
+                std::lock_guard lock(mutex);
+                if (login != flow || stopped)
+                    return;
+                if (ok) {
+                    status = "Finishing account setup...";
+                    Log("Microsoft sign-in complete; fetching account profile");
+                }
+                // Serialize dismissal with cancellation/start of another login.
+                if (hooks.signInEnded)
+                    hooks.signInEnded();
+            }
             const bool named = ok && flow->FetchGamertag(tag, error);
             std::lock_guard lock(mutex);
             if (login != flow)
@@ -158,6 +169,14 @@ namespace perlin::services {
                 Log(status);
             }
         });
+        if (!accepted) {
+            std::lock_guard lock(mutex);
+            if (login == flow) {
+                status = "Unable to start sign-in task. Please retry.";
+                state = SignInState::Failed;
+                Log(status);
+            }
+        }
     }
 
     void AccountService::CancelSignIn() {

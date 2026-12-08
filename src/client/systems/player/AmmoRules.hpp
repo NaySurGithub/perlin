@@ -20,11 +20,10 @@ namespace perlin::detail {
         if (weapon == "minecraft:crossbow" && live && live->HeldItemIsChargedCrossbow())
             return true;
         const auto ammo = [&](const auto& stack) { return !stack.Empty() && IsAmmoFor(weapon, stack.name); };
-        if (ammo(st.offhand))
-            return true;
         if (!live)
-            return std::ranges::any_of(st.hotbar, ammo);
+            return ammo(st.offhand) || std::ranges::any_of(st.hotbar, ammo);
         const auto inv = live->GetInventory();
-        return std::ranges::any_of(inv.hotbar, ammo) || std::ranges::any_of(inv.main, ammo);
+        return ammo(inv.offhand) || std::ranges::any_of(inv.hotbar, ammo) ||
+               std::ranges::any_of(inv.main, ammo);
     }
 }

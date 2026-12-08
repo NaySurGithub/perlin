@@ -110,7 +110,7 @@ namespace perlin::services {
         void BackfillGamertags(Clock::time_point now);
 
     private:
-        void Spawn(std::function<void()> work);
+        bool Spawn(std::function<void()> work);
         void Log(const std::string& message) const;
 
         Config config;

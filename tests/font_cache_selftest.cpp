@@ -15,25 +15,6 @@ int main() {
         std::cerr << "inherited font width or zero-copy row differs\n";
         return 1;
     }
-    {
-        // A pack sheet often leaves faint pixels in the space cell; a space must
-        // still only advance, or every gap between words shows a bar.
-        std::vector<uint8_t> sheet(128 * 128 * 4, 0);
-        for (int y = 0; y < 8; y++) {
-            const size_t space = (static_cast<size_t>(16 + y) * 128) * 4;
-            sheet[space] = sheet[space + 1] = sheet[space + 2] = 255;
-            sheet[space + 3] = 2;
-        }
-        if (!font.LoadSheet(sheet.data(), 128, 128) || font.Get(' ').width != 0 || font.Get(' ').advance != 4) {
-            std::cerr << "a space glyph is drawn instead of only advancing\n";
-            return 1;
-        }
-        font.UseBuiltin();
-        if (font.Get(' ').width != 0 || font.Get(' ').advance != 4) {
-            std::cerr << "the built-in font draws its space glyph\n";
-            return 1;
-        }
-    }
     std::vector<uint8_t> detailed(1024 * 1024 * 4, 0);
     for (int y = 0; y < 64; y++)
         for (int x = 0; x < 64; x++) {

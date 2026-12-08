@@ -16,6 +16,7 @@
 #include <functional>
 #include <ctime>
 #include <vector>
+#include <thread>
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 #endif
@@ -204,6 +205,16 @@ namespace perlin {
 #endif
         if (!PumpBatch())
             return;
+#ifdef __ANDROID__
+        // Avoid GPU acquire/present and frame-resource waits on a lost Android
+        // surface. The SDL event thread and sign-in tasks remain independent.
+        if (!replayStudio.Exporting() && !args.headless && platform->WindowMinimized()) {
+            loop->previous = Clock::now();
+            loop->paceDeadline = {};
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+            return;
+        }
+#endif
 #ifdef __EMSCRIPTEN__
         // A fence cannot be synchronously waited on from the JS event loop.
         // Yield instead of overwriting an in-flight uniform/upload ring slot.

@@ -70,6 +70,16 @@ int main() {
     Check(!query("has_target"), "invalid target still activates bow controller");
 
     tracker.AddPlayer(8, 10, "uuid", "Giant", {}, 0, 0, 0, 0, "");
+    entity::Entity remoteBow;
+    remoteBow.isPlayer = true;
+    remoteBow.mainHand = "minecraft:bow";
+    remoteBow.flags = entity::flag::UsingItem;
+    Check(remoteBow.AimingBow(), "Bedrock player bow use must not require a mob ranged attack flag");
+    remoteBow.flags = 0;
+    Check(!remoteBow.AimingBow(), "releasing the bow clears the remote player pose");
+    remoteBow.flags = entity::flag::UsingItem;
+    remoteBow.mainHand = "minecraft:diamond_sword";
+    Check(!remoteBow.AimingBow(), "sword use must not activate the bow pose");
     entity::Entity self;
     self.isSelf = self.isPlayer = true;
     context.e = &self;

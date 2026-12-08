@@ -227,7 +227,9 @@ namespace perlin::entity {
         bool Has(uint64_t f) const { return (flags & f) != 0 || (crawling && (f & flag::Swimming) != 0); }
         bool Has(flag::Extended f) const { return (flagsExtended & f.bit) != 0; }
         bool AimingBow() const {
-            return mainHand == "minecraft:bow" && (flagsExtended & flag::FacingTargetToRangeAttack) != 0;
+            return mainHand == "minecraft:bow" &&
+                   ((flagsExtended & flag::FacingTargetToRangeAttack) != 0 ||
+                    (!javaEdition && Has(flag::UsingItem)));
         }
     };
 

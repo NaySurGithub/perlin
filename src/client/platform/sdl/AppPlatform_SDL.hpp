@@ -3,6 +3,7 @@
 #include "client/systems/input/TouchControls.hpp"
 #include "client/platform/AppPlatform.hpp"
 #include "client/platform/sdl/DisplayMetrics.hpp"
+#include "client/platform/sdl/AndroidSurfaceState.hpp"
 
 #include <atomic>
 #include <chrono>
@@ -72,7 +73,7 @@ private:
     bool WindowMinimized() const override;
     void OpenUrl(const std::string& url) override;
     bool PickFile(const std::string& kind) override;
-    bool TakeSurfaceChanged() override { return surfaceChanged.exchange(false); }
+    bool TakeSurfaceChanged() override;
     void SetCursorCaptured(bool captured) override;
     void SetFullscreen(bool fullscreen) override;
     bool IsFullscreen() const override;
@@ -102,8 +103,7 @@ private:
     int keyboardPending = 0;
     bool editMouseDown = false;
     std::atomic<bool> surfaceChanged{false};
-    void* lastNativeWindow = nullptr;
-    std::atomic<bool> surfaceLost{false};
+    perlin::platform::AndroidSurfaceState androidSurface;
     std::atomic<bool> backgrounded{false};
     bool recaptureAfterText = false;
     bool touchMode = false;

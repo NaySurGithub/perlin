@@ -16,7 +16,7 @@ namespace perlin::worldview {
     }
 
     GameTick::GameTick(Deps d)
-        : modHost(d.modHost), input(d.input), inputManager(d.inputManager), hudState(d.hudState), handRenderer(d.handRenderer), sounds(d.sounds), camera(d.camera), player(d.player), blockLight(d.blockLight), tickDebt(d.tickDebt), rainLevel(d.rainLevel), previousRainLevel(d.previousRainLevel), thunderLevel(d.thunderLevel), previousThunderLevel(d.previousThunderLevel), loop(d.loop), tickHud(std::move(d.tickHud)) {}
+        : modHost(d.modHost), input(d.input), inputManager(d.inputManager), hudState(d.hudState), handRenderer(d.handRenderer), sounds(d.sounds), camera(d.camera), player(d.player), blockLight(d.blockLight), tickDebt(d.tickDebt), rainLevel(d.rainLevel), previousRainLevel(d.previousRainLevel), thunderLevel(d.thunderLevel), previousThunderLevel(d.previousThunderLevel), loop(d.loop), tickHud(std::move(d.tickHud)), heldItemActive(std::move(d.heldItemActive)) {}
 
     void GameTick::TickGame(FrameContext& f) {
         auto& dt = f.dt;
@@ -86,9 +86,13 @@ namespace perlin::worldview {
                 handIn.sneaking = player.Sneaking();
                 handIn.useOff = offhand::UseOffhand(handIn.main, handIn.off);
                 const ui::HudItem& userItem = handIn.useOff ? handIn.off : handIn.main;
-                handIn.useHeld = ((input.Captured() && inputManager.IsDown(Action::Use)) ||
-                                  PERLIN_ENV("PERLIN_PREVIEW_USE") != nullptr) &&
-                                 detail::HasAmmo(hudState, live, userItem.name);
+                const bool ranged = userItem.name == "minecraft:bow" || userItem.name == "minecraft:crossbow" ||
+                                    userItem.name == "minecraft:trident";
+                const bool rawUse = input.Captured() && inputManager.IsDown(Action::Use);
+                const bool previewUse = PERLIN_ENV("PERLIN_PREVIEW_USE") != nullptr;
+                handIn.useHeld = live && !handIn.javaEdition && ranged && heldItemActive && !previewUse
+                    ? rawUse && heldItemActive()
+                    : (rawUse || previewUse) && detail::HasAmmo(hudState, live, userItem.name);
                 {
                     const std::string& mn = userItem.name;
                     const bool drink = mn == "minecraft:potion" || mn == "minecraft:milk_bucket" ||

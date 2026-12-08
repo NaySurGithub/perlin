@@ -138,9 +138,7 @@ namespace perlin::ui {
             }
         }
         Build(cells, cellsAcross, cellPx);
-        // Like the game, a space only advances: packs often leave faint pixels
-        // in its cell, which drawing it would turn into a bar between words.
-        glyphs[0x20].width = 0;
+        glyphs[0x20].width = 3;
         glyphs[0x20].advance = 4;
         version++;
     }
@@ -152,9 +150,7 @@ namespace perlin::ui {
         std::vector<uint8_t> copy(rgba, rgba + static_cast<size_t>(width) * height * 4);
         Build(copy, 16, cellPx);
         builtin = false;
-        // Like the game, a space only advances: packs often leave faint pixels
-        // in its cell, which drawing it would turn into a bar between words.
-        glyphs[0x20].width = 0;
+        glyphs[0x20].width = 3;
         glyphs[0x20].advance = 4;
         version++;
         return true;

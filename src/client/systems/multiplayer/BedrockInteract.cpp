@@ -338,8 +338,13 @@ namespace perlin {
             const int selected = std::clamp(inventory.selected, 0, 8);
             r.hotbarSlot = useOffhand ? 0 : selected;
             r.heldItem = useOffhand ? InvRawLocked(kInvOffhand) : inventoryRaw[selected];
+            r.hand = useOffhand ? 1 : 0;
         }
-        r.hand = useOffhand ? 1 : 0;
+        // Match the held-item descriptor policy used by ClickAir in this profile.
+        if (ServerProtocol() == 2193) {
+            r.heldItem.hasStackId = false;
+            r.heldItem.stackId.reset();
+        }
         r.actionType = TransactionTransactionDataCase2ActionType::Release;
         r.headPos = HeadPos(eye);
         p.transaction.transactionData = r;

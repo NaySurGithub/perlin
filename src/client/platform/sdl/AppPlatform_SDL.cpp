@@ -234,7 +234,20 @@ std::unique_ptr<perlin::RenderContext> AppPlatform_SDL::CreateRenderContext() {
 }
 
 perlin::NativeWindowInfo AppPlatform_SDL::GetNativeWindowInfo() {
+#ifdef SDL_PLATFORM_ANDROID
+    return {androidSurface.Window(), native.display, native.wayland};
+#else
     return native;
+#endif
+}
+
+bool AppPlatform_SDL::TakeSurfaceChanged() {
+#ifdef SDL_PLATFORM_ANDROID
+    const bool replaced = androidSurface.TakeChanged();
+    return surfaceChanged.exchange(false) || replaced;
+#else
+    return surfaceChanged.exchange(false);
+#endif
 }
 
 void AppPlatform_SDL::GetFramebufferSize(int& width, int& height) {
@@ -347,6 +360,8 @@ void AppPlatform_SDL::Vibrate(int milliseconds) {
 bool AppPlatform_SDL::WindowFocused() const {
 #ifdef PERLIN_UWP
     return !backgrounded.load() && uwpFocused.load();
+#elif defined(SDL_PLATFORM_ANDROID)
+    return androidSurface.Ready() && window && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
 #else
     return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
 #endif
@@ -355,14 +370,9 @@ bool AppPlatform_SDL::WindowFocused() const {
 bool AppPlatform_SDL::WindowMinimized() const {
 #ifdef PERLIN_UWP
     return backgrounded.load() || uwpMinimized.load();
+#elif defined(SDL_PLATFORM_ANDROID)
+    return !args.headless && !androidSurface.Ready();
 #else
-#ifdef SDL_PLATFORM_ANDROID
-    if (backgrounded.load() || surfaceLost.load())
-        return true;
-    if (window && !SDL_GetPointerProperty(SDL_GetWindowProperties(window), SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER,
-                                          nullptr))
-        return true;
-#endif
     return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
 #endif
 }
@@ -759,6 +769,9 @@ bool AppPlatform_SDL::Initialize() {
 #endif
 #ifdef SDL_PLATFORM_ANDROID
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
+    // Native device-code polling and main-thread callbacks must keep running
+    // when the system browser backgrounds the SDL activity.
+    SDL_SetHint(SDL_HINT_ANDROID_BLOCK_ON_PAUSE, "0");
 #endif
 #ifdef PERLIN_IOS
     SDL_SetHint(SDL_HINT_IOS_HIDE_HOME_INDICATOR, "2");
@@ -899,7 +912,7 @@ bool AppPlatform_SDL::Initialize() {
     native.window = metalView ? SDL_Metal_GetLayer(static_cast<SDL_MetalView>(metalView)) : nullptr;
 #elif defined(SDL_PLATFORM_ANDROID)
     native.window = SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
-    lastNativeWindow = native.window;
+    androidSurface.Initialize(native.window);
 #else
     if (drv == "wayland") {
         native.wayland = true;
@@ -1581,9 +1594,8 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
         break;
 #elif defined(SDL_PLATFORM_ANDROID)
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
-        // Logged so a log that stops here reads as "Android stopped or killed the app in the
-        // background", not as a hang.
-        perlin::Log("app", "entering the background");
+        perlin::Log("app", "Android background: suspending rendering");
+        androidSurface.OnBackground();
         backgrounded = true;
         if (input)
             input->ReleaseAll();
@@ -1592,10 +1604,9 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
             game->OnBackground();
         break;
     case SDL_EVENT_DID_ENTER_FOREGROUND:
-        perlin::Log("app", "back in the foreground");
-        surfaceLost = true;
+        perlin::Log("app", "Android foreground: waiting for a valid surface");
+        androidSurface.OnForeground();
         backgrounded = false;
-        SyncWindowMetrics(true);
         break;
     case SDL_EVENT_LOW_MEMORY:
         perlin::Log("app", "warning: the system is low on memory");
@@ -1772,6 +1783,16 @@ void AppPlatform_SDL::PumpFrame() {
         HandleEvent(e);
 #endif
     if (args.headless) return;
+#ifdef SDL_PLATFORM_ANDROID
+    void* nativeWindow = SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+                                                SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+    if (androidSurface.Publish(nativeWindow, [this] { SyncWindowMetrics(true); }))
+        perlin::Log("sdl", "Android surface ready; rebuilding swapchain");
+    if (!androidSurface.Ready()) {
+        perlin::performance::SetForeground(false);
+        return;
+    }
+#endif
     perlin::performance::SetForeground(!args.hidden && WindowFocused() && !WindowMinimized());
     SyncWindowMetrics();
 #ifdef PERLIN_UWP
@@ -1787,25 +1808,6 @@ void AppPlatform_SDL::PumpFrame() {
 
 #if defined(SDL_PLATFORM_WIN32) && !defined(PERLIN_UWP)
     if (renderSurface) ResizeRenderSurface();
-#endif
-
-#ifdef SDL_PLATFORM_ANDROID
-    {
-        void* nw = SDL_GetPointerProperty(SDL_GetWindowProperties(window),
-                                          SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
-        if (!nw) {
-            surfaceLost = true;
-        } else if (nw != lastNativeWindow || surfaceLost) {
-            const bool resumed = lastNativeWindow != nullptr;
-            lastNativeWindow = nw;
-            if (resumed || surfaceLost) {
-                native.window = nw;
-                surfaceChanged = true;
-                perlin::Log("sdl", "window surface replaced, rebuilding the swap chain");
-            }
-            surfaceLost = false;
-        }
-    }
 #endif
 
     {
@@ -1916,6 +1918,9 @@ void AppPlatform_SDL::Run() {
         // Keep the CoreWindow dispatcher responsive without tying input to
         // the render thread or refresh rate. Do not spin while suspended.
         if (isRunning && SDL_WaitEventTimeout(&e, 1))
+            HandleEvent(e);
+#elif defined(SDL_PLATFORM_ANDROID)
+        if (isRunning && SDL_WaitEventTimeout(&e, WindowMinimized() ? 50 : 2))
             HandleEvent(e);
 #else
         if (isRunning && SDL_WaitEventTimeout(&e, 2))
