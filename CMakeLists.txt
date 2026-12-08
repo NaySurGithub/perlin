@@ -2203,7 +2203,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         src/util/Json.cpp src/util/Paths.cpp
         src/world/level/block/BlockPalette.cpp src/util/Resources.cpp
         src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/resources/ServerBlocks.cpp src/util/JsonValue.cpp)
-    target_include_directories(texture_selftest PRIVATE src "${stb_SOURCE_DIR}")
+    target_include_directories(texture_selftest PRIVATE src "${stb_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_link_libraries(texture_selftest PRIVATE glaze::glaze miniz Threads::Threads SDL3::SDL3)
     target_compile_features(texture_selftest PRIVATE cxx_std_23)
     if(PERLIN_TEXTURE_TEST_ASSETS)
@@ -2217,7 +2217,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         src/util/Json.cpp src/util/Paths.cpp
         src/world/level/block/BlockPalette.cpp src/util/Resources.cpp
         src/client/systems/resources/ServerPackRegistry.cpp src/client/systems/resources/ServerBlocks.cpp src/util/JsonValue.cpp)
-    target_include_directories(block_library_dump PRIVATE src "${stb_SOURCE_DIR}")
+    target_include_directories(block_library_dump PRIVATE src "${stb_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_link_libraries(block_library_dump PRIVATE glaze::glaze miniz Threads::Threads SDL3::SDL3)
     target_compile_features(block_library_dump PRIVATE cxx_std_23)
     if(Python3_FOUND)
