@@ -355,6 +355,10 @@ namespace perlin {
             bool uniformParams = false;
         } skinning;
         bool EnsureSkinning();
+        // Minimal-tier native devices pose and cull entities on the CPU: their
+        // compute drivers can leave every entity invisible while the world draws.
+        // PERLIN_GPU_ENTITIES=1 keeps the GPU paths.
+        bool CpuEntityFallback() const;
         void BeginSkinFrame();
         void RecordSkins(conduit::command_list& list);
         void DestroySkinning();
