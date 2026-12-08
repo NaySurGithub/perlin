@@ -272,6 +272,18 @@ int main() {
     scoped->children.push_back(std::move(nestedConsumer));
     result=EvaluateTree(*scoped,data,svc,320,180);
     CHECK(result->kids[1]->bag.Find("#value") && result->kids[1]->bag.Find("#value")->NumberOr(0)==43);
+    // Sibling scope includes the control's own descendants: a form button's
+    // icon panel reads the texture of the image inside it.
+    auto formButton=Make("form_button","screen","{}");
+    auto iconPanel=Make("panel_name","panel","{}");
+    json::Value ownChild;
+    CHECK(json::Value::Parse(R"({"binding_type":"view","source_control_name":"image","resolve_sibling_scope":true,"source_property_name":"#texture","target_property_name":"#icon"})",ownChild,error));
+    iconPanel->bindings.push_back(ownChild);
+    iconPanel->children.push_back(Make("image","image",R"({"texture":"textures/items/diamond_sword","size":[32,32]})"));
+    formButton->children.push_back(std::move(iconPanel));
+    result=EvaluateTree(*formButton,data,svc,320,180);
+    CHECK(result->kids[0]->bag.Find("#icon") && result->kids[0]->bag.Find("#icon")->IsString() &&
+          result->kids[0]->bag.Find("#icon")->string=="textures/items/diamond_sword");
     // Conditional bindings maintain state per control instance.
     auto conditions=Make("conditions","screen",R"({"enabled":false})");
     auto cond=Make("cond","panel",R"({"visible":"#visible"})");
