@@ -3787,10 +3787,9 @@
           "61": "smithing_table_template",
           "62": "crafter",
           "63": "dynamic",
-          "64": "registry",
-          "65": "recipe_food",
-          "66": "recipe_blocks",
-          "67": "recipe_furnace_items"
+          "64": "recipe_food",
+          "65": "recipe_blocks",
+          "66": "recipe_furnace_items"
         }
       }
     ],
@@ -6255,7 +6254,7 @@
         },
         {
           "name": "color",
-          "type": "lu32"
+          "type": "li32"
         },
         {
           "name": "duration",
@@ -13324,19 +13323,10 @@
           "type": "string"
         },
         {
-          "name": "has_data",
-          "type": "bool"
-        },
-        {
           "name": "data",
           "type": [
-            "switch",
-            {
-              "compareTo": "has_data",
-              "fields": {
-                "true": "DebugMarkerData"
-              }
-            }
+            "option",
+            "DebugMarkerData"
           ]
         }
       ]
@@ -14207,8 +14197,12 @@
           "type": "bool"
         },
         {
-          "name": "payload",
-          "type": "nbt"
+          "name": "raw_variant_name",
+          "type": "string"
+        },
+        {
+          "name": "raw_variant_data",
+          "type": "string"
         }
       ]
     ],
@@ -15419,10 +15413,10 @@
           "type": [
             "mapper",
             {
-              "type": "u8",
+              "type": "varint",
               "mappings": {
-                "0": "stop",
-                "1": "start"
+                "0": "start",
+                "1": "stop"
               }
             }
           ]
@@ -15443,6 +15437,43 @@
                     },
                     {
                       "name": "file_prefix",
+                      "type": "string"
+                    }
+                  ]
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "action_copy",
+          "type": [
+            "mapper",
+            {
+              "type": "varint",
+              "mappings": {
+                "0": "start",
+                "1": "stop"
+              }
+            }
+          ]
+        },
+        {
+          "anon": true,
+          "type": [
+            "switch",
+            {
+              "compareTo": "action_copy",
+              "fields": {
+                "start": [
+                  "container",
+                  [
+                    {
+                      "name": "frame_rate_copy",
+                      "type": "li32"
+                    },
+                    {
+                      "name": "file_prefix_copy",
                       "type": "string"
                     }
                   ]
