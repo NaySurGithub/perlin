@@ -83,7 +83,7 @@ namespace perlin::session {
             break;
         case 35:
         case 8:
-            text += " (version mismatch with Perlin's 1.26.60)";
+            text += std::string(" (version mismatch with Perlin's ") + kBedrockVersion + ")";
             break;
         case 46:
             text += " (the server wants an Xbox login: use --login)";

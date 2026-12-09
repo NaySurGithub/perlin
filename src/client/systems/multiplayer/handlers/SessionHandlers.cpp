@@ -149,10 +149,34 @@ namespace perlin {
         });
         OnPartial<CommandOutputPacket>([this](const CommandOutputPacket& c) {
             for (const auto& e : c.output) {
-                const std::string line = ui::FormatCommandOutput(e.messageId, e.success, e.parameters);
+                // A rawtext payload replaces the message and its parameters.
+                const std::string line = e.rawMessage ? ui::FormatRawText(*e.rawMessage)
+                                                      : ui::FormatCommandOutput(e.messageId, e.success, e.parameters);
                 if (!line.empty())
                     PushChat(line);
             }
+        });
+        // Player chat a server routes through Mojang Managed Chat. Show the
+        // redacted text when the chat service redacted it, with the server's
+        // decoration around the name and message.
+        OnPartial<ChatPacket>([this](const ChatPacket& c) {
+            const auto& signedChat = c.signedChat;
+            const std::string& text = signedChat.redactedText.empty() ? signedChat.scanText : signedChat.redactedText;
+            if (text.empty())
+                return;
+            std::string line;
+            if (c.formatting && (c.formatting->namePrefix || c.formatting->namePostfix || c.formatting->messagePrefix ||
+                                 c.formatting->messagePostfix)) {
+                const auto& f = *c.formatting;
+                line = f.namePrefix.value_or("") + signedChat.authorName + f.namePostfix.value_or("") +
+                       f.messagePrefix.value_or("") + text + f.messagePostfix.value_or("");
+            } else {
+                line = ui::FormatTextPacket(static_cast<int>(TextPacketType::Chat), false, signedChat.authorName, text, {});
+            }
+            if (line.empty())
+                return;
+            Log("chat", "{}", line);
+            PushChat(line);
         });
 
         On<ResourcePackDataInfoPacket>([this](const ResourcePackDataInfoPacket& info) {

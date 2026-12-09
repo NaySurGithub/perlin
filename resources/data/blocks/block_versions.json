@@ -1,6 +1,55 @@
 {
- "current": 2225,
+ "current": 2259,
+ "retired": {
+  "minecraft:disc_press": 2259
+ },
  "versions": [
+  {
+   "before": 2259,
+   "pinned": {
+    "minecraft:powered_repeater": {
+     "locked": false
+    },
+    "minecraft:scaffolding": {
+     "bottom": false
+    },
+    "minecraft:unpowered_repeater": {
+     "locked": false
+    }
+   },
+   "protocol": 2225,
+   "removed": [
+    "minecraft:brittle_ice",
+    "minecraft:calcite_double_slab",
+    "minecraft:calcite_pillar",
+    "minecraft:calcite_slab",
+    "minecraft:calcite_stairs",
+    "minecraft:calcite_wall",
+    "minecraft:chiseled_packed_ice",
+    "minecraft:chiseled_soulshale",
+    "minecraft:packed_ice_brick_double_slab",
+    "minecraft:packed_ice_brick_slab",
+    "minecraft:packed_ice_brick_stairs",
+    "minecraft:packed_ice_brick_wall",
+    "minecraft:packed_ice_bricks",
+    "minecraft:polished_calcite",
+    "minecraft:polished_calcite_brick_double_slab",
+    "minecraft:polished_calcite_brick_slab",
+    "minecraft:polished_calcite_brick_stairs",
+    "minecraft:polished_calcite_brick_wall",
+    "minecraft:polished_calcite_bricks",
+    "minecraft:polished_calcite_double_slab",
+    "minecraft:polished_calcite_slab",
+    "minecraft:polished_calcite_stairs",
+    "minecraft:polished_calcite_wall",
+    "minecraft:snow_brick_double_slab",
+    "minecraft:snow_brick_slab",
+    "minecraft:snow_brick_stairs",
+    "minecraft:snow_brick_wall",
+    "minecraft:snow_bricks"
+   ],
+   "version": "1.26.60.5"
+  },
   {
    "before": 2225,
    "pinned": {

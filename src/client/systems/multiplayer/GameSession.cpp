@@ -443,13 +443,13 @@ namespace perlin {
                         }
                     }
                     std::string authError;
-                    const bool ok = account->LoginMinecraft(publicKey, "1.26.60", onlineCreds, authError);
+                    const bool ok = account->LoginMinecraft(publicKey, kBedrockVersion, onlineCreds, authError);
                     if (ok)
                         StoreLogin(accountKey, identityPtr->Key(), onlineCreds);
                     return std::make_pair(ok, authError);
                 });
             } else if (account && !embedded) {
-                constexpr const char* kServiceGameVersion = "1.26.60";
+                constexpr const char* kServiceGameVersion = kBedrockVersion;
                 ClientIdentity* identityPtr = identity.get();
                 const std::string publicKey = identity->PublicKeyB64();
                 authTask =
@@ -502,7 +502,7 @@ namespace perlin {
         serverAddress = friendLease ? friendLease->hostNetworkId : host + ":" + std::to_string(port);
         gameVersion = net->Info().version;
         if (gameVersion.empty())
-            gameVersion = "1.26.60";
+            gameVersion = kBedrockVersion;
         if (!direct) {
             const auto protocolSelection = session::SelectLoginProtocol(
                 serverProtocol.load(std::memory_order_relaxed), net->Info().advertisedProtocol,
@@ -1158,7 +1158,7 @@ namespace perlin {
                         for (int attempt = 1; attempt <= 3; attempt++) {
                             xbox::Credentials creds;
                             std::string error;
-                            if (account->LoginMinecraft(identity->PublicKeyB64(), "1.26.60", creds, error)) {
+                            if (account->LoginMinecraft(identity->PublicKeyB64(), kBedrockVersion, creds, error)) {
                                 StoreLogin(loginKey, identity->Key(), creds);
                                 Log("auth", "signed in ahead of the join");
                                 return true;

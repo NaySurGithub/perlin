@@ -7,7 +7,7 @@
 #include <cstdio>
 #include <string>
 
-namespace perlin::proto2225 {
+namespace perlin::proto2259 {
     int RoundTripAll(std::string& failures, int& skipped);
 }
 
@@ -266,10 +266,11 @@ int main() {
     }
     {
         RequestNetworkSettingsPacket p;
-        p.clientProtocol = 2225;
-        CHECK((net::Encode(p) == std::vector<uint8_t>{0, 0, 0x08, 0xB1}));
+        p.clientProtocol = 2259;
+        CHECK((net::Encode(p) == std::vector<uint8_t>{0, 0, 0x08, 0xD3}));
         NetworkSettingsPacket ns;
-        CHECK(Decode({1, 0, 0, 0, 0, 0, 0, 0, 0, 0}, ns) && ns.compressionThreshold == 1);
+        CHECK(Decode({1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1}, ns) && ns.compressionThreshold == 1 &&
+              ns.sctpRecoveryProfile == NetworkSettingsPacketSctpRecoveryProfile::Fast);
     }
     {
         net::PacketDispatcher dispatcher;

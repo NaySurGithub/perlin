@@ -1,8 +1,8 @@
 set(PERLIN_PROTOCOL_OUT "${CMAKE_CURRENT_BINARY_DIR}/generated/protocol")
-set(PERLIN_PROTOCOL_VERSION 2225)
+set(PERLIN_PROTOCOL_VERSION 2259)
 set(PERLIN_PROTOCOL_CODEC_COUNT 6)
 set(PERLIN_PROTOCOL_LEGACY_PARTS 2)
-set(PERLIN_PROTOCOL_LEGACY 944=1.26.10 975=1.26.20 1001=1.26.30 2168=1.26.40 2193=1.26.51)
+set(PERLIN_PROTOCOL_LEGACY 944=1.26.10 975=1.26.20 1001=1.26.30 2168=1.26.40 2193=1.26.51 2225=1.26.60)
 set(PERLIN_PROTOCOL_SOURCES)
 foreach(i RANGE 0 5)
     list(APPEND PERLIN_PROTOCOL_SOURCES "${PERLIN_PROTOCOL_OUT}/Codec${i}.cpp")
@@ -31,7 +31,7 @@ set(PERLIN_PROTOCOL_JSON "${PERLIN_PROTOCOL_OUT}/PacketJson.cpp")
 add_custom_command(
     OUTPUT ${PERLIN_PROTOCOL_HEADERS} ${PERLIN_PROTOCOL_SOURCES} ${PERLIN_PROTOCOL_ROUNDTRIP} ${PERLIN_PROTOCOL_JSON}
     COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tools/protogen/protogen.py"
-            --spec "${CMAKE_CURRENT_SOURCE_DIR}/protocol/bedrock-1.26.60.json"
+            --spec "${CMAKE_CURRENT_SOURCE_DIR}/protocol/bedrock-1.26.70.json"
             --overrides "${CMAKE_CURRENT_SOURCE_DIR}/protocol/overrides.json"
             --out "${PERLIN_PROTOCOL_OUT}"
             --parts ${PERLIN_PROTOCOL_CODEC_COUNT}
@@ -40,7 +40,7 @@ add_custom_command(
             --version ${PERLIN_PROTOCOL_VERSION}
             ${PERLIN_PROTOCOL_LEGACY_ARGS}
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tools/protogen/protogen.py"
-            "${CMAKE_CURRENT_SOURCE_DIR}/protocol/bedrock-1.26.60.json"
+            "${CMAKE_CURRENT_SOURCE_DIR}/protocol/bedrock-1.26.70.json"
             "${CMAKE_CURRENT_SOURCE_DIR}/protocol/overrides.json"
             ${PERLIN_PROTOCOL_LEGACY_SPECS}
     COMMENT "Generating protocol codecs"

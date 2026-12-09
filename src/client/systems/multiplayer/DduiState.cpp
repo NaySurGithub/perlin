@@ -44,6 +44,73 @@ namespace perlin::ui {
         bool Scalar(const json::Value& v) {
             return v.IsBool() || v.IsString() || (v.IsNumber() && std::isfinite(v.number));
         }
+        constexpr std::string_view kVariablePrefix = "minecraft.";
+        constexpr std::string_view kObjectMarker = ".__is_object";
+        // "minecraft.custom_form_data_3.layout[0].toggled" -> store and path.
+        bool SplitVariable(std::string_view variable, std::string_view& store, std::string_view& path) {
+            if (!variable.starts_with(kVariablePrefix)) return false;
+            variable.remove_prefix(kVariablePrefix.size());
+            const size_t end = variable.find_first_of(".[");
+            if (end == 0 || end == std::string_view::npos) return false;
+            store = variable.substr(0, end);
+            path = variable.substr(end);
+            if (path.front() == '.') path.remove_prefix(1);
+            return !path.empty();
+        }
+        // The leaf at path, creating objects on the way. A bracket index names a
+        // decimal key, as the game's path parser reads it on an object.
+        json::Value* Ensure(json::Value& root, std::string_view path) {
+            json::Value* node = &root;
+            while (!path.empty()) {
+                if (path.front() == '.') { path.remove_prefix(1); continue; }
+                std::string_view key;
+                size_t end = 0;
+                if (path.front() == '[') {
+                    end = path.find(']');
+                    if (end == std::string_view::npos || end == 1) return nullptr;
+                    key = path.substr(1, end - 1);
+                    ++end;
+                } else {
+                    end = path.find_first_of(".[");
+                    if (end == std::string_view::npos) end = path.size();
+                    key = path.substr(0, end);
+                }
+                if (!node->IsObject()) *node = json::Value::MakeObject();
+                json::Value* next = node->Find(key);
+                if (!next) {
+                    if (node->object.size() >= 16384) return nullptr;
+                    next = &node->Set(key, json::Value{});
+                }
+                node = next;
+                path.remove_prefix(end);
+            }
+            return node;
+        }
+        // The game names list entries with brackets: "layout.0.toggled" is "layout[0].toggled".
+        std::string CanonicalPath(std::string_view path) {
+            std::string out;
+            size_t i = 0;
+            while (i < path.size()) {
+                size_t end = path.find_first_of(".[", i + 1);
+                if (end == std::string_view::npos) end = path.size();
+                const auto segment = path.substr(i, end - i);
+                if (segment.size() > 1 && segment.front() == '.' &&
+                    segment.find_first_not_of("0123456789", 1) == std::string_view::npos) {
+                    out += '[';
+                    out += segment.substr(1);
+                    out += ']';
+                } else out += segment;
+                i = end;
+            }
+            return out;
+        }
+        // A rawtext field arrives as its JSON text; screens read the object.
+        void ApplyRawText(json::Value& leaf) {
+            if (!leaf.IsString()) return;
+            json::Value parsed;
+            std::string error;
+            if (json::Value::Parse(leaf.string, parsed, error) && parsed.IsObject()) leaf = std::move(parsed);
+        }
     }
     std::vector<DduiOption> ReadDduiOptions(const json::Value& items) {
         std::vector<DduiOption> out;
@@ -115,6 +182,71 @@ namespace perlin::ui {
         if (!target || !Scalar(*target)) return std::nullopt;
         auto count = it->second.paths.find(path);
         return Version{it->second.generation, count == it->second.paths.end() ? 1u : count->second + 1u};
+    }
+    bool DduiState::SetVariable(std::string_view variable, uint32_t count, json::Value value) {
+        std::string_view store, path;
+        if (!SplitVariable(variable, store, path) || !Scalar(value)) return false;
+        const Key key{std::string(store), std::string(kVariableProperty)};
+        auto it = properties.find(key);
+        if (it == properties.end()) {
+            if (properties.size() >= 4096) return false;
+            it = properties.emplace(key, Property{json::Value::MakeObject(), 0, {}}).first;
+        }
+        auto& p = it->second;
+        const auto seen = p.paths.find(path);
+        if (seen != p.paths.end() && !Newer(count, seen->second)) return false;
+        if (seen == p.paths.end() && p.paths.size() >= 16384) return false;
+        if (path.ends_with(kObjectMarker)) {
+            const auto field = path.substr(0, path.size() - kObjectMarker.size());
+            const bool object = value.IsBool() && value.boolean;
+            p.rawText[std::string(field)] = object;
+            if (object)
+                if (auto* leaf = Locate(p.value, field)) ApplyRawText(*leaf);
+        } else {
+            auto* leaf = Ensure(p.value, path);
+            if (!leaf) return false;
+            *leaf = std::move(value);
+            if (const auto raw = p.rawText.find(path); raw != p.rawText.end() && raw->second) ApplyRawText(*leaf);
+        }
+        p.paths[std::string(path)] = count;
+        ++revision;
+        return true;
+    }
+    bool DduiState::RemoveVariable(std::string_view variable) {
+        std::string_view store, path;
+        if (!SplitVariable(variable, store, path)) return false;
+        auto it = properties.find({std::string(store), std::string(kVariableProperty)});
+        if (it == properties.end()) return false;
+        auto& p = it->second;
+        p.paths.erase(std::string(path));
+        if (path.ends_with(kObjectMarker)) {
+            p.rawText.erase(std::string(path.substr(0, path.size() - kObjectMarker.size())));
+        } else {
+            const size_t split = path.find_last_of(".[");
+            json::Value* parent = split == std::string_view::npos ? &p.value : Locate(p.value, path.substr(0, split));
+            std::string_view key = split == std::string_view::npos ? path : path.substr(split + 1);
+            if (!key.empty() && key.back() == ']') key.remove_suffix(1);
+            if (!parent || !parent->Erase(key)) return false;
+        }
+        if (p.paths.empty()) properties.erase(it);
+        ++revision;
+        return true;
+    }
+    std::optional<uint32_t> DduiState::NextVariable(std::string_view store, std::string_view path) const {
+        auto it = properties.find({std::string(store), std::string(kVariableProperty)});
+        if (it == properties.end()) return std::nullopt;
+        const auto* target = Locate(it->second.value, path);
+        if (!target || !Scalar(*target)) return std::nullopt;
+        const auto count = it->second.paths.find(CanonicalPath(path));
+        return count == it->second.paths.end() ? 1u : count->second + 1u;
+    }
+    std::string DduiState::VariableName(std::string_view store, std::string_view path) {
+        const std::string canonical = CanonicalPath(path);
+        std::string name(kVariablePrefix);
+        name += store;
+        if (!canonical.empty() && canonical.front() != '[') name += '.';
+        name += canonical;
+        return name;
     }
     const json::Value* DduiState::At(const json::Value& root, std::string_view path) { return Locate(root, path); }
     void DduiState::Clear() { properties.clear(); ++revision; }

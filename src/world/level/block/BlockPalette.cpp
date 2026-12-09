@@ -337,8 +337,12 @@ namespace perlin {
             }
             deltas.push_back(std::move(d));
         }
+        std::unordered_map<std::string, int> retired;
+        for (const auto [block, since] : document->root()["retired"].members())
+            retired.emplace(std::string(block), static_cast<int>(since.integer()));
         std::lock_guard<std::mutex> lk(mutex);
         versionDeltas = std::move(deltas);
+        retiredSince = std::move(retired);
         versionDeltasLoaded = true;
         return true;
     }
@@ -349,6 +353,15 @@ namespace perlin {
             return;
         sequenceProtocol = protocol;
         versionHidden.clear();
+        if (!retiredSince.empty())
+            for (const int32_t h : baseSequence) {
+                const auto name = nameByHash.find(h);
+                if (name == nameByHash.end())
+                    continue;
+                const auto since = retiredSince.find(name->second);
+                if (since != retiredSince.end() && (protocol <= 0 || protocol >= since->second))
+                    versionHidden.insert(h);
+            }
         size_t applied = 0;
         for (const VersionDelta& d : versionDeltas) {
             if (protocol >= d.before)

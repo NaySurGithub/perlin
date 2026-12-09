@@ -116,6 +116,9 @@ namespace perlin {
             std::map<std::string, std::vector<std::pair<std::string, StateValue>>> pinned;
         };
         std::vector<VersionDelta> versionDeltas;
+        // Blocks a newer version removed, with the first protocol without them.
+        // block_states.json keeps their states so older protocols still count them.
+        std::unordered_map<std::string, int> retiredSince;
         bool versionDeltasLoaded = false;
         int sequenceProtocol = 0;
         std::vector<uint64_t> baseKeys, sequenceKeys;

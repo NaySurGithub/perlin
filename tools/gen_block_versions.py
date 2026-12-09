@@ -26,9 +26,7 @@ def delta(old, new):
         missing = [k for k in old_blocks[name] if k not in keys]
         if missing:
             sys.exit(f"{name}: the older version has properties {missing} the current table lacks")
-    if added:
-        sys.exit(f"blocks only the older version has: {added}")
-    return removed, pinned
+    return removed, pinned, added
 
 def main():
     ap = argparse.ArgumentParser(description="block palette deltas for older protocols, from Mojang/bedrock-samples tags")
@@ -41,18 +39,26 @@ def main():
     newer_tag, newer_protocol = args.current, args.current_protocol
     newer = load(args.samples, newer_tag)
     entries = []
+    retired = {}
     for spec in args.older:
         protocol, tag = spec.split("=", 1)
         older = load(args.samples, tag)
-        removed, pinned = delta(older, newer)
+        removed, pinned, added = delta(older, newer)
+        # Blocks a newer version dropped. block_states.json keeps their states
+        # for older protocols; the palette hides them from this protocol on.
+        for name in added:
+            retired.setdefault(name, newer_protocol)
         entries.append({"before": newer_protocol, "protocol": int(protocol), "version": tag.lstrip("v"),
                         "removed": removed, "pinned": pinned})
         newer, newer_protocol = older, int(protocol)
     with open(args.out, "w", encoding="utf-8", newline="\n") as f:
-        json.dump({"current": args.current_protocol, "versions": entries}, f, indent=1, sort_keys=True)
+        json.dump({"current": args.current_protocol, "retired": retired, "versions": entries}, f, indent=1,
+                  sort_keys=True)
         f.write("\n")
     for e in entries:
         print(f"protocol {e['protocol']} ({e['version']}): {len(e['removed'])} blocks removed, {len(e['pinned'])} pinned")
+    for name, protocol in sorted(retired.items()):
+        print(f"{name}: kept for protocols before {protocol}")
 
 if __name__ == "__main__":
     main()

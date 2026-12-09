@@ -1,6 +1,7 @@
 #include "client/ui/HudData.hpp"
 #include "client/ui/BackdropPolicy.hpp"
 #include "client/systems/i18n/Lang.hpp"
+#include "network/Transport.hpp"
 
 #include <algorithm>
 #include <initializer_list>
@@ -125,7 +126,7 @@ namespace perlin::ui {
         for (const char* zero : {"$top_vertical_safezone_size", "$bottom_vertical_safezone_size",
                                  "$left_horizontal_safezone_size", "$right_horizontal_safezone_size"})
             v[zero] = json::Value(0.0);
-        v["$version"] = json::Value(std::string("1.26.60"));
+        v["$version"] = json::Value(std::string(kBedrockVersion));
         v["$store_button_text"] = json::Value(std::string("menu.store"));
         return v;
     }

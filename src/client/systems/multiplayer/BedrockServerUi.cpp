@@ -11,16 +11,10 @@ namespace perlin {
     using namespace proto;
 
     namespace {
-        json::Value StoreValue(const DataStorePropertyValue& v, unsigned depth = 0) {
-            if (depth >= 64) return {};
-            if (auto x = std::get_if<bool>(&v.value)) return json::Value(*x);
-            if (auto x = std::get_if<int64_t>(&v.value)) return json::Value(static_cast<double>(*x));
-            if (auto x = std::get_if<std::string>(&v.value)) return json::Value(*x);
-            if (auto x = std::get_if<std::vector<DataStoreMapEntry>>(&v.value)) {
-                auto result = json::Value::MakeObject();
-                for (const auto& e : *x) result.Set(e.key, StoreValue(e.value, depth + 1));
-                return result;
-            }
+        json::Value StoreValue(const DataStoreValue& v) {
+            if (auto x = std::get_if<bool>(&v.data)) return json::Value(*x);
+            if (auto x = std::get_if<double>(&v.data)) return json::Value(*x);
+            if (auto x = std::get_if<std::string>(&v.data)) return json::Value(*x);
             return {};
         }
     }
@@ -34,7 +28,7 @@ namespace perlin {
     }
     bool GameSession::ReadDduiScreen(const ui::DduiScreen& screen, json::Value& out, uint64_t& revision) const {
         std::lock_guard lock(serverUiMutex);
-        const auto* value = dduiState.Read(screen.StoreName(), "modalForm");
+        const auto* value = dduiState.Read(screen.StoreName(), ui::DduiState::kVariableProperty);
         if (!value || !value->IsObject() || !openDdui.contains(screen.formId)) return false;
         if (revision != dduiState.Revision()) out = *value;
         revision = dduiState.Revision();
@@ -45,28 +39,32 @@ namespace perlin {
         return openDdui.contains(id);
     }
     bool GameSession::SendDduiUpdate(const ui::DduiScreen& screen, const std::string& path, const json::Value& value) {
+        // Older protocols name the store, property and path separately; their
+        // data store packets do not carry over to the variable form.
+        if (ServerProtocol() > 0 && ServerProtocol() < kBedrockProtocol) return false;
+        const std::string store = screen.StoreName();
         ServerboundDataStorePacket p;
-        p.name = screen.StoreName(); p.property = "modalForm"; p.path = path;
-        if (value.IsBool()) { p.dataType = ServerboundDataStorePacketDataType::Bool; p.data = value.boolean; }
-        else if (value.IsNumber() && std::isfinite(value.number)) { p.dataType = ServerboundDataStorePacketDataType::Double; p.data = value.number; }
-        else if (value.IsString()) { p.dataType = ServerboundDataStorePacketDataType::String; p.data = value.string; }
+        p.variableName = ui::DduiState::VariableName(store, path);
+        if (value.IsBool()) { p.value.dataType = DataStoreValueDataType::Bool; p.value.data = value.boolean; }
+        else if (value.IsNumber() && std::isfinite(value.number)) { p.value.dataType = DataStoreValueDataType::Double; p.value.data = value.number; }
+        else if (value.IsString()) { p.value.dataType = DataStoreValueDataType::String; p.value.data = value.string; }
         else return false;
         {
             std::lock_guard lock(serverUiMutex);
             if (!openDdui.contains(screen.formId)) return false;
-            const auto v = dduiState.Next(p.name, p.property, p.path);
-            if (!v) return false;
-            const auto* root = dduiState.Read(p.name, p.property);
+            const auto next = dduiState.NextVariable(store, path);
+            if (!next) return false;
+            const auto* root = dduiState.Read(store, ui::DduiState::kVariableProperty);
             const auto* previous = root ? ui::DduiState::At(*root, path) : nullptr;
             if (!previous || previous->type != value.type) return false;
-            p.updateCount = v->property; p.pathUpdateCount = v->path;
+            p.updateCount = *next;
         }
         if (!Send(p)) return false;
         // Do not hold the state lock during transport callbacks. A newer server
-        // revision received in the meantime wins over the optimistic write.
+        // count received in the meantime wins over the optimistic write.
         std::lock_guard lock(serverUiMutex);
         if (!openDdui.contains(screen.formId)) return false;
-        dduiState.Update(p.name, p.property, p.path, {p.updateCount, p.pathUpdateCount}, value);
+        dduiState.SetVariable(p.variableName, p.updateCount, value);
         return true;
     }
     bool GameSession::CloseDduiScreen(uint32_t id, const std::string& reason) {
@@ -263,20 +261,14 @@ namespace perlin {
             for (const auto& e : p.updates) {
                 switch (e.changeType) {
                 case DataStoreChangeEntryChangeType::Change:
-                    dduiState.Change(e.name, e.property, e.updateCount, StoreValue(e.newValue));
+                    dduiState.SetVariable(e.variableName, e.updateCount, StoreValue(e.newValue));
+                    break;
+                case DataStoreChangeEntryChangeType::Update:
+                    dduiState.SetVariable(e.variableName, e.updateCount, StoreValue(e.value));
                     break;
                 case DataStoreChangeEntryChangeType::Removal:
-                    dduiState.Remove(e.name, e.property);
+                    dduiState.RemoveVariable(e.variableName);
                     break;
-                case DataStoreChangeEntryChangeType::Update: {
-                    json::Value v;
-                    if (auto x = std::get_if<double>(&e.data)) v = json::Value(*x);
-                    else if (auto x = std::get_if<bool>(&e.data)) v = json::Value(*x);
-                    else if (auto x = std::get_if<std::string>(&e.data)) v = json::Value(*x);
-                    else break;
-                    dduiState.Update(e.name, e.property, e.path, {e.updateCount, e.pathUpdateCount}, std::move(v));
-                    break;
-                }
                 }
             }
         });
