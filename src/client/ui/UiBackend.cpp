@@ -188,7 +188,7 @@ namespace perlin::ui {
                 std::string bytes;
                 std::string stem = source.substr(6);
                 bool fromPack = false;
-                if (TexturePack::Instance().Active() && stem.starts_with("ui_")) {
+                if (!fromPack && !stem.starts_with("ui_book") && TexturePack::Instance().Active() && stem.starts_with("ui_")) {
                     std::string name = stem;
                     if (name.size() > 4 && name.compare(name.size() - 4, 4, ".png") == 0)
                         name.resize(name.size() - 4);
@@ -203,9 +203,15 @@ namespace perlin::ui {
                             fromPack = PackSpriteFor(name + ".png", base.width, base.height, t);
                     }
                 }
-                if (!fromPack && stem.starts_with("effect_") && stem.ends_with(".png")) {
-                    const auto effect = stem.substr(7, stem.size()-11);
-                    fromPack = UiAssets::Instance().PackImage("textures/ui/" + effect + "_effect", t);
+                if (!fromPack) {
+                    std::string packPath;
+                    if (stem.starts_with("ui_book")) {
+                        // Preserve the original resolution of custom book art, including server packs.
+                        packPath = "textures/ui/screen_" + stem.substr(3);
+                    } else if (stem.starts_with("effect_") && stem.ends_with(".png")) {
+                        packPath = "textures/ui/" + stem.substr(7, stem.size()-11) + "_effect";
+                    }
+                    if (!packPath.empty()) fromPack = UiAssets::Instance().PackImage(packPath, t);
                 }
                 if (!fromPack && (!resources::Read(source.substr(6), bytes) ||
                                   !LoadTextureMemory(reinterpret_cast<const unsigned char*>(bytes.data()),

@@ -24,6 +24,8 @@ namespace perlin::screen {
             return meta.hasIcon ? "mchead:pack:" + dir + "/" + name : std::string(fallback);
         }
 
+        ui::McFont& PackMenuFont() { return ui::McFont::Instance(); }
+
         void SubmitPackOverlay(ui::Hud& hud, const ui::SceneDoc& doc, const char* label) {
             std::string error;
             if (!hud.Overlay().SetOverlay(doc, error))
@@ -245,6 +247,74 @@ namespace perlin::screen {
         this->leftDown = down;
     }
 
+    void PauseScreen::UpdateLogsPage(PauseFrame& f) {
+        const auto& font = PackMenuFont();
+        const float gx = f.mx / static_cast<float>(f.scale), gy = f.my / static_cast<float>(f.scale);
+        const bool clicked = f.down && !leftDown && f.clickReady;
+        const bool initial = !logUi.initialized;
+        auto layout = diagnostics::LayoutLog(f.guiW, f.guiH, logUi.lines.size());
+        const bool following = initial || logUi.scroll >= layout.maxScroll - 1.0f;
+        bool dirty = initial || logUi.width != f.guiW || logUi.fontVersion != font.Version();
+        if (initial || f.now >= logUi.nextRead) {
+            logUi.nextRead = f.now + std::chrono::seconds(1);
+            auto next = diagnostics::ReadLogSnapshot(std::filesystem::path(paths::DataDir()) / "perlin.log");
+            if (next != logUi.snapshot) {
+                logUi.snapshot = std::move(next);
+                dirty = true;
+            }
+        }
+        if (dirty) {
+            logUi.initialized = true;
+            logUi.width = f.guiW;
+            logUi.lines = diagnostics::WrapLog(logUi.snapshot.text, layout.width - 22.0f,
+                                              [&font](uint32_t cp) { return font.Advance(cp); });
+            logUi.fontVersion = font.Version();
+            layout = diagnostics::LayoutLog(f.guiW, f.guiH, logUi.lines.size());
+            if (following) logUi.scroll = layout.maxScroll;
+            optionsUi.signature.clear();
+        }
+        logUi.scroll = std::clamp(logUi.scroll - host.inputManager.Scroll() * 33.0f, 0.0f, layout.maxScroll);
+        const auto bar = ui::MakeScrollbar(layout.x + layout.width - 8.0f, layout.top, layout.bottom - layout.top,
+            static_cast<float>(logUi.lines.size()) * layout.lineHeight + 8.0f, logUi.scroll, layout.maxScroll);
+        const bool barUsed = logUi.bar.Update(bar, gx, gy, clicked, f.down, logUi.scroll);
+        if (!f.down) logUi.dragging = false;
+        if (!barUsed && clicked && gx >= layout.x && gx < bar.x && gy >= layout.top && gy < layout.bottom) {
+            logUi.dragging = true;
+            logUi.lastY = gy;
+        }
+        if (logUi.dragging && f.down) {
+            logUi.scroll = std::clamp(logUi.scroll + logUi.lastY - gy, 0.0f, layout.maxScroll);
+            logUi.lastY = gy;
+        }
+        const bool canCopy = logUi.snapshot.available && !logUi.snapshot.text.empty();
+        if (clicked && !barUsed && gy >= layout.buttonY && gy < layout.buttonY + 20.0f) {
+            if (gx >= layout.doneX && gx < layout.doneX + layout.buttonW) {
+                logUi = {};
+                optionsUi.page = 4;
+                optionsUi.signature.clear();
+                f.hud.Overlay().ClearOverlay();
+                leftDown = f.down;
+                return;
+            }
+            if (gx >= layout.copyX && gx < layout.copyX + layout.buttonW && canCopy &&
+                ui::TextEdit::CopyToClipboard(logUi.snapshot.text))
+                logUi.copiedUntil = f.now + std::chrono::seconds(2);
+        }
+        const std::string status = !logUi.snapshot.available ? "perlin.log is not available" :
+            logUi.snapshot.truncated ? "perlin.log (latest 256 KiB; earlier lines omitted)" : "perlin.log";
+        const bool copied = f.now < logUi.copiedUntil;
+        const std::string key = "logs:" + std::to_string(f.guiW) + "x" + std::to_string(f.guiH) + ":" +
+            std::to_string(static_cast<int>(logUi.scroll)) + (copied ? ":copied" : "");
+        if (optionsUi.signature != key || !f.hud.Overlay().HasOverlay()) {
+            optionsUi.signature = key;
+            SubmitPackOverlay(f.hud, ui::BuildLogScreen(logUi.lines, status, copied ? "Copy requested" : "Copy", canCopy,
+                                                      logUi.scroll, f.guiW, f.guiH), "logs");
+        }
+        f.hud.Overlay().MouseMove(gx, gy);
+        f.hud.UpdateOverlay(f.fbW, f.fbH, services.options.guiScale);
+        leftDown = f.down;
+    }
+
     void PauseScreen::UpdateLanguagePage(PauseFrame& f, const PackMenuInput& in) {
         auto& [hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down, clickReady] = f;
         [[maybe_unused]] const float gx = in.gx, gy = in.gy, wheel = in.wheel;
@@ -269,7 +339,7 @@ namespace perlin::screen {
         std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "l" +
                                 std::to_string(static_cast<int>(packUi.shaderScroll)) + "|" +
                                 std::to_string(selectedRow) + "|" +
-                                std::to_string(ui::McFont::Instance().Version()) + "|";
+                                std::to_string(PackMenuFont().Version()) + "|";
         for (const auto& r : rows)
             signature += r + ";";
         if (signature != optionsUi.signature || !hud.Overlay().HasOverlay()) {

@@ -54,10 +54,19 @@ namespace perlin::screen {
                 BuildKeyBindsOptions(m, f);
         };
         buildModel(m);
+        if (optionsUi.drag >= 0 &&
+            (optionsUi.drag >= static_cast<int>(m.rows.size()) ||
+             m.rows[static_cast<size_t>(optionsUi.drag)].label != optionsUi.dragLabel ||
+             m.rows[static_cast<size_t>(optionsUi.drag)].fraction < 0.0f ||
+             m.rows[static_cast<size_t>(optionsUi.drag)].locked)) {
+            optionsUi.drag = -1;
+            optionsUi.dragLabel.clear();
+        }
         const int typingKey = this->view * 100 + optionsUi.page;
         if (optionsUi.typingRow >= 0 &&
             (optionsUi.typingKey != typingKey || optionsUi.typingRow >= static_cast<int>(m.rows.size()) ||
-             m.rows[static_cast<size_t>(optionsUi.typingRow)].fraction < 0.0f)) {
+             m.rows[static_cast<size_t>(optionsUi.typingRow)].fraction < 0.0f ||
+             !m.rows[static_cast<size_t>(optionsUi.typingRow)].numericInput)) {
             optionsUi.typingRow = -1;
             optionsUi.typingCommit = false;
         }
@@ -253,7 +262,8 @@ namespace perlin::screen {
             const bool right = host.input.IsMouseDown(Mouse::Right);
             if (right && !optionsUi.rightDown && hoverRow >= 0 &&
                 m.rows[static_cast<size_t>(hoverRow)].fraction >= 0.0f &&
-                !m.rows[static_cast<size_t>(hoverRow)].locked) {
+                !m.rows[static_cast<size_t>(hoverRow)].locked &&
+                m.rows[static_cast<size_t>(hoverRow)].numericInput) {
                 optionsUi.typingRow = hoverRow;
                 optionsUi.typingKey = typingKey;
                 optionsUi.typingText.clear();
@@ -279,8 +289,10 @@ namespace perlin::screen {
                 if (layout.visible[static_cast<size_t>(i)] && !m.rows[static_cast<size_t>(i)].header &&
                     inside(layout.x[i], layout.y[i], layout.rowW[static_cast<size_t>(i)], layout.h)) {
                     const OptRow& row = m.rows[static_cast<size_t>(i)];
+                    if (row.locked) break;
                     if (row.fraction >= 0.0f) {
                         optionsUi.drag = i;
+                        optionsUi.dragLabel = row.label;
                         row.apply(sliderFraction(i), true);
                     } else {
                         row.apply(0.0f, true);
@@ -314,6 +326,7 @@ namespace perlin::screen {
             if (optionsUi.drag >= 0)
                 services.options.Save();
             optionsUi.drag = -1;
+            optionsUi.dragLabel.clear();
             optionsUi.scrollDrag = false;
         }
         this->leftDown = down;
@@ -583,10 +596,13 @@ namespace perlin::screen {
             }
         }
         head(i18n::TrOr("perlin.options.header.app", "App"));
+        m.Nav("Logs...", 14);
+        m.rows.back().wide = true;
         if (services.updateSupported())
             m.Toggle(i18n::TrOr("perlin.options.autoUpdate", "Auto Update"), services.options.autoUpdate);
         m.Toggle("Hot Reload On Save", services.options.hotReload);
         m.rows.back().wide = !services.updateSupported();
+#ifndef __ANDROID__
         m.rows.push_back({i18n::TrOr("perlin.options.dataFolder", "Open Data Folder"), "", -1.0f,
                           [this](float, bool click) {
                               if (!click)
@@ -597,6 +613,7 @@ namespace perlin::screen {
                                   std::filesystem::absolute(paths::DataDir(), ec).generic_string());
                           }});
         m.rows.back().wide = true;
+#endif
     }
 
 }

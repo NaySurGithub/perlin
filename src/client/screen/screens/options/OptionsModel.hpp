@@ -38,6 +38,7 @@ namespace perlin::screen {
         int tab;
         std::string icon;
         bool formatted;
+        bool numericInput = true;
     };
 
     struct OptionsModel {

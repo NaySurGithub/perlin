@@ -1,3 +1,5 @@
+#include "client/systems/config/RenderResolution.hpp"
+#include "client/systems/hand/JumpTilt.hpp"
 #include "client/systems/renderer/WeatherVisuals.hpp"
 #include "client/features/worldview/FrameParamsBuilder.hpp"
 #include "client/ui/GuiScale.hpp"
@@ -44,13 +46,19 @@ namespace perlin::worldview {
         env = SampleEnvironment(envIn);
         const bool playerEffects = !live || live->Camera().PlayerEffectsEnabled();
 
-        glm::mat4 bobMatrix(1.0f);
-        if (live && playerEffects && modHost.ModHand().viewBobbing && camera.mode == PerspectiveMode::FirstPerson &&
-            !modHost.CameraDetachActive())
-            bobMatrix = BobViewMatrix(player.Bob(), player.PartialTick(), modHost.ModHand().bobStrength);
+        glm::mat4 bobMatrix(1.0f), jumpMatrix(1.0f);
+        const bool firstPersonEffects = live && playerEffects && camera.mode == PerspectiveMode::FirstPerson &&
+                                        !modHost.CameraDetachActive();
+        if (firstPersonEffects) {
+            if (modHost.ModHand().viewBobbing)
+                bobMatrix = BobViewMatrix(player.Bob(), player.PartialTick(), modHost.ModHand().bobStrength);
+            const auto& bob = player.Bob();
+            const float pitch = jump_tilt::Angle(options.jumpTilt, bob.oPitch, bob.pitch, player.PartialTick());
+            jumpMatrix = glm::rotate(glm::mat4(1.0f), glm::radians(pitch), glm::vec3(1, 0, 0));
+        }
         const glm::mat4 hurtMatrix =
             sessionReady && playerEffects ? damage.ViewMatrix(partial, options.damageTilt) : glm::mat4(1.0f);
-        camera.viewEffect = hurtMatrix * (modHost.ModHand().bobCamera ? bobMatrix : glm::mat4(1.0f));
+        camera.viewEffect = hurtMatrix * (modHost.ModHand().bobCamera ? bobMatrix : glm::mat4(1.0f)) * jumpMatrix;
         if (sessionReady && session) {
             camera.viewEffect = session->Camera().ShakeMatrix() * camera.viewEffect;
             if (session->Camera().PoseActive()) {
@@ -59,7 +67,7 @@ namespace perlin::worldview {
                                     camera.viewEffect;
             }
         }
-        handViewEffect = hurtMatrix * (modHost.ModHand().bobHand ? bobMatrix : glm::mat4(1.0f));
+        handViewEffect = hurtMatrix * (modHost.ModHand().bobHand ? bobMatrix : glm::mat4(1.0f)) * jumpMatrix;
         {
             camera.farPlane = std::max(static_cast<float>(options.renderDistance * 16) * 1.6f,
                                        static_cast<float>(GraphicsSettings::From(options).cloudRange * 16));
@@ -358,37 +366,34 @@ namespace perlin::worldview {
     void FrameParamsBuilder::FillUpscaleParams(FrameContext& f) {
         auto& dt = f.dt;
         auto& params = f.params;
-        if (!replayStudio.Exporting() && options.upscalerUserSelected && options.upscaler == "taa") {
-            params.renderScale = 1.0f;
-            params.upscaler = 3;
-            params.upscaleSharpness = 0.0f;
-        } else if (!replayStudio.Exporting() && options.upscalerUserSelected && options.upscaler != "off") {
-            float scale = static_cast<float>(options.upscaleCustom) / 100.0f;
-            if (options.upscaleTargetFps > 0) {
-        if (lastChange == std::chrono::steady_clock::time_point{})
-                    lastChange = std::chrono::steady_clock::now();
-                // Dynamic resolution follows the real simulation/render rate, not a requested synthetic multiplier.
-                frameMs += (static_cast<double>(dt) * 1000.0 - frameMs) * 0.05;
-                const double targetMs = 1000.0 / static_cast<double>(options.upscaleTargetFps);
-                const auto nowDyn = std::chrono::steady_clock::now();
-                if (nowDyn - lastChange > std::chrono::milliseconds(1200)) {
-                    if (frameMs > targetMs * 1.06 && dynamic > 0.34f) {
-                        dynamic = std::max(0.33f, dynamic - 0.05f);
-                        lastChange = nowDyn;
-                    } else if (frameMs < targetMs * 0.85 && dynamic < 0.99f) {
-                        dynamic = std::min(1.0f, dynamic + 0.05f);
-                        lastChange = nowDyn;
-                    }
+        const bool exporting = replayStudio.Exporting();
+        float dynamicScale = 1.0f;
+        if (!exporting && options.upscalerUserSelected && options.upscaler != "off" &&
+            options.upscaleTargetFps > 0) {
+            if (lastChange == std::chrono::steady_clock::time_point{})
+                lastChange = std::chrono::steady_clock::now();
+            frameMs += (static_cast<double>(dt) * 1000.0 - frameMs) * 0.05;
+            const double targetMs = 1000.0 / static_cast<double>(options.upscaleTargetFps);
+            const auto nowDyn = std::chrono::steady_clock::now();
+            if (nowDyn - lastChange > std::chrono::milliseconds(1200)) {
+                if (frameMs > targetMs * 1.06 && dynamic > 0.34f) {
+                    dynamic = std::max(0.33f, dynamic - 0.05f);
+                    lastChange = nowDyn;
+                } else if (frameMs < targetMs * 0.85 && dynamic < 0.99f) {
+                    dynamic = std::min(1.0f, dynamic + 0.05f);
+                    lastChange = nowDyn;
                 }
-                scale = std::min(scale, dynamic);
             }
-            params.renderScale = scale;
-            params.upscaler = options.upscaler == "temporal"  ? 3
-                              : options.upscaler == "fsr1"    ? 2
-                              : options.upscaler == "bicubic" ? 1
-                                                              : 4; // bilinear, distinct from off
-            params.upscaleSharpness = static_cast<float>(options.upscaleSharpness) / 100.0f;
+            dynamicScale = dynamic;
+        } else {
+            dynamic = 1.0f;
+            lastChange = {};
         }
+        const auto mode = resolution::Select(options.renderResolution, options.upscalerUserSelected,
+                                             options.upscaler, options.upscaleSharpness, dynamicScale, exporting);
+        params.renderScale = mode.scale;
+        params.upscaler = mode.upscaler;
+        params.upscaleSharpness = mode.sharpness;
         if (replayStudio.Exporting()) {
             // Export resolution is independent of the live window and its performance settings.
             params.renderScale = 1.0f;

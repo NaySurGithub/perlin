@@ -70,6 +70,7 @@ namespace perlin::packs {
             levelRenderer->ReloadResources(true);
         entityRenderer.ClearCaches();
         uiAssets.ClearItemCache();
+        handRenderer.UnloadLevelResources();
         if (hud)
             hud->Reload();
         hotTexStamp.clear();

@@ -6,23 +6,19 @@ import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Environment;
+import android.util.Log;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 final class PerlinStorage {
     static final String PREFS = "perlin_storage";
-    static final String KEY_ASKED = "asked";
     static final String KEY_DIR = "data_dir";
-    static final String MOVED_MARKER = ".perlin-moved-here";
-
-    interface Progress {
-        void update(long done, long total);
-    }
+    static final String KEY_SKIP_SHARED = "skip_shared_migration";
+    static final String KEY_SHARED_MIGRATED = "shared_migrated_to_internal";
+    static final String KEY_EXTERNAL_MIGRATED = "external_migrated_to_internal";
 
     private PerlinStorage() {}
 
@@ -34,92 +30,65 @@ final class PerlinStorage {
         return new File(new File(Environment.getExternalStorageDirectory(), "games"), "Perlin");
     }
 
-    static File privateDir(Context context) {
+    static File chosenDir(Context context) {
+        return new File(context.getFilesDir(), "Perlin");
+    }
+
+    static File externalDir(Context context) {
         File external = context.getExternalFilesDir(null);
-        return new File(external != null ? external : context.getFilesDir(), "Perlin");
+        return external == null ? null : new File(external, "Perlin");
     }
 
     static boolean sharedAccess(Context context) {
-        if (Build.VERSION.SDK_INT >= 30)
-            return Environment.isExternalStorageManager();
+        if (Build.VERSION.SDK_INT >= 30) return Environment.isExternalStorageManager();
         return context.checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
                 == PackageManager.PERMISSION_GRANTED;
     }
 
-    static boolean sharedUsable(Context context) {
-        if (!sharedAccess(context))
-            return false;
-        File dir = sharedDir();
-        return (dir.isDirectory() || dir.mkdirs()) && dir.canWrite();
-    }
-
-    static File chosenDir(Context context) {
-        return sharedDir();
-    }
-
-    static boolean needsMove(Context context) {
-        if (!sharedUsable(context))
-            return false;
-        return !sharedDir().getAbsolutePath().equals(prefs(context).getString(KEY_DIR, null))
-                && hasContent(privateDir(context));
+    static boolean needsSharedPermission(Context context) {
+        SharedPreferences p = prefs(context);
+        return !sharedAccess(context) && !p.getBoolean(KEY_SKIP_SHARED, false) &&
+                !p.getBoolean(KEY_SHARED_MIGRATED, false) &&
+                sharedDir().getAbsolutePath().equals(p.getString(KEY_DIR, ""));
     }
 
     static boolean hasContent(File dir) {
-        String[] names = dir.list();
+        String[] names = dir == null ? null : dir.list();
         return names != null && names.length > 0;
     }
 
-    static long size(File f) {
-        if (f.isFile())
-            return f.length();
-        long total = 0;
-        File[] children = f.listFiles();
-        if (children != null)
-            for (File c : children)
-                total += size(c);
-        return total;
+    static boolean needsMove(Context context) {
+        SharedPreferences p = prefs(context);
+        return (sharedAccess(context) && !p.getBoolean(KEY_SHARED_MIGRATED, false) && hasContent(sharedDir())) ||
+                (!p.getBoolean(KEY_EXTERNAL_MIGRATED, false) && hasContent(externalDir(context)));
     }
 
-    static void move(File from, File to, Progress progress) throws IOException {
-        long total = size(from);
-        long[] done = {0};
-        copyTree(from, to, total, done, progress);
-        new File(to, MOVED_MARKER).createNewFile();
-        deleteTree(from);
-    }
-
-    private static void copyTree(File from, File to, long total, long[] done, Progress progress) throws IOException {
-        if (from.isDirectory()) {
-            if (!to.isDirectory() && !to.mkdirs())
-                throw new IOException("cannot create " + to);
-            File[] children = from.listFiles();
-            if (children != null)
-                for (File c : children)
-                    copyTree(c, new File(to, c.getName()), total, done, progress);
-            return;
+    static synchronized void migrate(Context context, StorageMigration.Progress progress) throws IOException {
+        File target = chosenDir(context);
+        StorageMigration.mkdir(target);
+        new File(target, ".nomedia").createNewFile();
+        SharedPreferences p = prefs(context);
+        List<File> sources = new ArrayList<>();
+        if (sharedAccess(context) && !p.getBoolean(KEY_SHARED_MIGRATED, false) && hasContent(sharedDir()))
+            sources.add(sharedDir());
+        File external = externalDir(context);
+        if (!p.getBoolean(KEY_EXTERNAL_MIGRATED, false) && hasContent(external)) sources.add(external);
+        // The most recent shared installation takes priority on a normal upgrade.
+        // Conflicts from older installations are kept separately, not overwritten.
+        for (File source : sources) {
+            new File(source, ".nomedia").createNewFile();
+            String name = source.equals(sharedDir()) ? "shared" : "external";
+            StorageMigration.copy(source, target, new File(new File(target, "migration-recovery"), name), progress);
         }
-        if (to.exists() && to.length() == from.length() && to.lastModified() >= from.lastModified()) {
-            done[0] += from.length();
-            progress.update(done[0], total);
-            return;
+        // Commit the migration before deleting old copies. If the process dies
+        // during the copy, no source is deleted and the next launch retries.
+        SharedPreferences.Editor edit = p.edit().putString(KEY_DIR, target.getAbsolutePath());
+        for (File source : sources)
+            edit.putBoolean(source.equals(sharedDir()) ? KEY_SHARED_MIGRATED : KEY_EXTERNAL_MIGRATED, true);
+        if (!edit.commit()) throw new IOException("could not record completed migration");
+        for (File source : sources) {
+            if (!StorageMigration.deleteTree(source))
+                Log.w("Perlin", "Old data retained at " + source + " (migration succeeded; .nomedia retained)");
         }
-        byte[] buffer = new byte[1 << 18];
-        try (InputStream in = new FileInputStream(from); OutputStream out = new FileOutputStream(to)) {
-            int n;
-            while ((n = in.read(buffer)) > 0) {
-                out.write(buffer, 0, n);
-                done[0] += n;
-                progress.update(done[0], total);
-            }
-        }
-        to.setLastModified(from.lastModified());
-    }
-
-    static void deleteTree(File f) {
-        File[] children = f.listFiles();
-        if (children != null)
-            for (File c : children)
-                deleteTree(c);
-        f.delete();
     }
 }

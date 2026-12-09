@@ -1000,6 +1000,11 @@ namespace perlin {
     }
 
     bool GameSession::SendRequestChunkRadius() {
+        if (javaMode) {
+            // JavaTickStart sends C15 when the clamped view distance changes.
+            grantedRadius = chunkRadius;
+            return true;
+        }
         proto::RequestChunkRadiusPacket p;
         const int requested = chunkRadius;
         p.chunkRadius = session::RequestedStreamingRadius(requested, net && net->IsLocalLoopback(),
@@ -1105,6 +1110,8 @@ namespace perlin {
         {
             std::lock_guard<std::mutex> lk(serverUiMutex);
             pendingForms.clear();
+            openBook.reset();
+            javaForms.clear();
             signForms.clear();
             pendingDdui.clear();
             openDdui.clear();

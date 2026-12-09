@@ -1,4 +1,5 @@
 #include "client/features/worldview/ViewEnvironment.hpp"
+#include "client/systems/multiplayer/SessionPolicy.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "util/Log.hpp"
 #include "util/Env.hpp"
@@ -272,10 +273,12 @@ namespace perlin::worldview {
         }
         if (live && session) {
             const int dim = live->DimensionId();
-            if (lastDimId != -1 && dim != lastDimId) {
+            const uint64_t world = live->WorldSerial();
+            if (session::WorldTransitionObserved(lastDimId, dim, live->IsJava(), lastWorldSerial, world)) {
                 dimensionChanged();
             }
             lastDimId = dim;
+            lastWorldSerial = world;
         }
         if (!underwater)
             waterSurfaceAbove = 0.0f;

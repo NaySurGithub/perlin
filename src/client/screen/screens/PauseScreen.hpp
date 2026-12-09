@@ -7,6 +7,7 @@
 #include "client/screen/screens/TitleScreen.hpp"
 #include "client/systems/config/Options.hpp"
 #include "client/systems/diagnostics/BenchmarkDriver.hpp"
+#include "client/systems/diagnostics/LogSnapshot.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/mods/ModManager.hpp"
 #include "client/systems/mods/ModUiRequest.hpp"
@@ -192,6 +193,9 @@ namespace perlin::ui {
                                      int guiW, int guiH, const std::string& progressText = {},
                                      float progress = -1.0f);
 
+    SceneDoc BuildLogScreen(const std::vector<std::string>& lines, const std::string& status,
+                            const std::string& copyLabel, bool canCopy, float scroll, int guiW, int guiH);
+
     ui::SceneDoc BuildPauseScreen(const PauseScreenText& text, int guiW,
                                     int guiH);
 
@@ -269,6 +273,7 @@ namespace perlin::screen {
         std::function<std::string()> activeJavaAuth = [] { return std::string(); };
         std::function<void(std::shared_ptr<JavaWardrobe>, std::string, std::string)> loadJavaWardrobe = {};
         std::function<void(std::shared_ptr<JavaWardrobe>, std::string, JavaWardrobeChange)> applyJavaWardrobe = {};
+        std::function<display::FullscreenModes()> fullscreenModes = [] { return display::FullscreenModes{}; };
     };
 
     struct PackMenuInput {
@@ -293,6 +298,7 @@ namespace perlin::screen {
 
     struct OptionsMenu {
         int drag = -1, page = 0, sub = 0;
+        std::string dragLabel;
         int bindCapture = -1, controlsTab = 0, bindDevice = 0;
         bool bindWasCapturing = false;
         bool bindLeftArmed = false;
@@ -357,7 +363,19 @@ namespace perlin::screen {
         std::string status;
     } storageUi;
 
+    struct LogMenu {
+        diagnostics::LogSnapshot snapshot;
+        std::vector<std::string> lines;
+        bool initialized = false, dragging = false;
+        float scroll = 0, lastY = 0;
+        int width = -1;
+        uint32_t fontVersion = 0;
+        TimePoint nextRead{}, copiedUntil{};
+        ui::ScrollbarDrag bar;
+    } logUi;
+
     private:
+        void UpdateLogsPage(PauseFrame& f);
         void UpdateStoragePage(PauseFrame& f, const PackMenuInput& in);
         void BuildChatOptions(OptionsModel& m, PauseFrame& f);
         void BuildControlsOptions(OptionsModel& m, PauseFrame& f);

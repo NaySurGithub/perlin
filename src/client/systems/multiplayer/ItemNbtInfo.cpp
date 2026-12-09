@@ -78,6 +78,7 @@ namespace perlin {
             Reader r;
             ItemNbtInfo info;
             int depth = 0;
+            bool readBook = false;
 
             void SkipPayload(uint8_t type) {
                 if (r.fail || depth > 32)
@@ -241,6 +242,30 @@ namespace perlin {
                 --depth;
             }
 
+            void BookPages() {
+                const uint8_t type = r.U8();
+                const int32_t count = r.I32();
+                if (count < 0 || count > 1024 || (type != 10 && type != 8 && !(type == 0 && count == 0))) {
+                    r.fail = true;
+                    return;
+                }
+                for (int32_t i = 0; i < count && !r.fail; ++i) {
+                    book::Page page;
+                    if (type == 8) page.text = r.Str();
+                    else {
+                        while (!r.fail) {
+                            const auto tag = r.U8();
+                            if (!tag) break;
+                            const auto name = r.Str();
+                            if (tag == 8 && name == "text") page.text = r.Str();
+                            else if (tag == 8 && name == "photoName") page.photo = r.Str();
+                            else SkipPayload(tag);
+                        }
+                    }
+                    info.bookPages.push_back(std::move(page));
+                }
+            }
+
             bool Run() {
                 if (r.U8() != 10)
                     return false;
@@ -266,6 +291,12 @@ namespace perlin {
                         info.hasColor = true;
                     } else if (t == 9 && (name == "ench" || name == "StoredEnchantments"))
                         Enchants(name == "ench");
+                    else if (readBook && t == 9 && name == "pages")
+                        BookPages();
+                    else if (readBook && t == 8 && name == "title")
+                        info.bookTitle = r.Str();
+                    else if (readBook && t == 8 && name == "author")
+                        info.bookAuthor = r.Str();
                     else if (t == 10 && name == "display")
                         Display();
                     else if (t == 10 && name == "chargedItem")
@@ -280,8 +311,8 @@ namespace perlin {
             }
         };
 
-        bool Attempt(const std::vector<uint8_t>& bytes, bool net, ItemNbtInfo& out) {
-            Walk w{Reader{bytes, 0, net, false}, {}, 0};
+        bool Attempt(const std::vector<uint8_t>& bytes, bool net, ItemNbtInfo& out, bool readBook) {
+            Walk w{Reader{bytes, 0, net, false}, {}, 0, readBook};
             if (!w.Run())
                 return false;
             w.info.ok = true;
@@ -290,10 +321,10 @@ namespace perlin {
         }
     }
 
-    ItemNbtInfo ParseItemNbt(const std::vector<uint8_t>& bytes) {
+    ItemNbtInfo ParseItemNbt(const std::vector<uint8_t>& bytes, bool readBook) {
         ItemNbtInfo out;
-        if (!Attempt(bytes, false, out))
-            Attempt(bytes, true, out);
+        if (!Attempt(bytes, false, out, readBook))
+            Attempt(bytes, true, out, readBook);
         return out;
     }
 

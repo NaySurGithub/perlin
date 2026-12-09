@@ -33,7 +33,7 @@ namespace perlin {
     class HandRenderer {
     public:
         HandRenderer();
-        void UnloadLevelResources() { ClearItems(); }
+        void UnloadLevelResources();
         void Initialize(RenderContext& renderer);
         void Shutdown();
 
@@ -221,6 +221,7 @@ namespace perlin {
         int glintWidth = 64;
         uint64_t skinSerialUploaded = ~0ull;
         bool skinFallback = true;
+        bool uploadedSlim = false;
         ArmModel armClassic[2], armSlim[2];
         bool armsBuilt = false;
         std::vector<uint32_t> pendingMeshes;

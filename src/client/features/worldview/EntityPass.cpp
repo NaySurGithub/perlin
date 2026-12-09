@@ -6,6 +6,7 @@
 #include "client/ui/HudFeed.hpp"
 
 #include <array>
+#include <limits>
 #include "util/Clock.hpp"
 #include "util/Log.hpp"
 #include "util/Env.hpp"
@@ -667,6 +668,19 @@ namespace perlin::worldview {
         ein.dataWorld = dataWorld;
         ein.tilePixels = [this](int tile, std::vector<uint8_t>& rgba) {
             return levelRenderer->Blocks().TilePixels(tile, rgba);
+        };
+        ein.worldMap = [live](int64_t id) -> std::optional<entity::EntityRenderer::FrameIn::MapView> {
+            if (id < std::numeric_limits<int32_t>::min() || id > std::numeric_limits<int32_t>::max())
+                return std::nullopt;
+            if (auto map = live->Map(static_cast<int32_t>(id))) {
+                entity::EntityRenderer::FrameIn::MapView out;
+                out.width = map->width;
+                out.height = map->height;
+                out.pixels = map->pixels;
+                out.revision = map->revision;
+                return out;
+            }
+            return std::nullopt;
         };
     }
 

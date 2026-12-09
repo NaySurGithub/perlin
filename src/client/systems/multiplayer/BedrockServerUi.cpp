@@ -193,6 +193,7 @@ namespace perlin {
     void GameSession::ResetServerGui() {
         std::lock_guard lock(serverUiMutex);
         guiData.Clear();
+        openBook.reset();
         pendingDdui.clear();
         openDdui.clear();
         dduiState.Clear();

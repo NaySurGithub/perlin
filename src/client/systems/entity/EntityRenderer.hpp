@@ -148,6 +148,12 @@ namespace perlin::entity {
             bool screenFire = false;
             particle::DataWorld dataWorld;
             std::function<bool(int, std::vector<uint8_t>&)> tilePixels;
+            struct MapView {
+                int width = 0, height = 0;
+                std::vector<uint32_t> pixels;
+                uint64_t revision = 0;
+            };
+            std::function<std::optional<MapView>(int64_t)> worldMap;
             glm::dvec3 playerPos{0.0};
             float pixelScale = 0;
             float lineWidthPx = 2.5f;
@@ -279,6 +285,7 @@ namespace perlin::entity {
         void DrawNametags(const FrameIn& in);
         uint32_t TextureByPath(const std::string& path);
         void DrawPainting(const Entity& e, const FrameIn& in);
+        void DrawItemFrame(const Entity& e, const FrameIn& in);
         void DrawParticles(const FrameIn& in);
         int FlipbookFrames(const std::string& name);
         using ParticleBatchPool = BoundedVectorPool<ParticleQuadInstance, 1024 * 1024>;
@@ -302,6 +309,12 @@ namespace perlin::entity {
         bool assetsReady = false;
         std::unordered_map<uint64_t, std::unique_ptr<View>> views;
         std::unordered_map<std::string, uint32_t> textures;
+        struct DynamicMapTexture {
+            uint32_t texture = 0;
+            uint64_t revision = 0;
+            int width = 0, height = 0;
+        };
+        std::unordered_map<int64_t, DynamicMapTexture> mapTextures;
         std::unordered_map<uint64_t, uint32_t> skinTextures, capeTextures, capeModelTextures;
         std::unordered_map<uint64_t, std::weak_ptr<const SkinData>> skinOwners;
         void PruneSkinCaches();

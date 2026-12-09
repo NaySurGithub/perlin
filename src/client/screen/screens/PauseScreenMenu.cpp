@@ -75,8 +75,10 @@ namespace perlin::screen {
         }
         if (this->view != 5 || !this->IsOpen())
             this->wardrobe.init = false;
-        if (!this->IsOpen())
+        if (!this->IsOpen()) {
+            if (logUi.initialized) logUi = {};
             return;
+        }
         bool resume = host.screens.IsOpen(Id::Death) || host.screens.IsOpen(Id::Inventory) || host.chat.IsOpen();
         if (optionsUi.bindCapture < 0)
             for (const auto& t : host.inputManager.TakeTyped()) {
@@ -111,10 +113,11 @@ namespace perlin::screen {
                         optionsUi.signature.clear();
                         hud.Overlay().ClearOverlay();
                     } else if (this->view == 1 && optionsUi.page != 0) {
+                        if (optionsUi.page == 14) logUi = {};
                         services.commitTexturePacks();
                         services.options.Save();
                         packUi.shaderPendingInit = false;
-                        optionsUi.page = optionsUi.page == 5 ? 3 : optionsUi.page == 10 ? 8 : 0;
+                        optionsUi.page = optionsUi.page == 14 ? 4 : optionsUi.page == 5 ? 3 : optionsUi.page == 10 ? 8 : 0;
                         optionsUi.sub = 0;
                         optionsUi.kbScroll = 0;
                         optionsUi.signature.clear();
@@ -170,6 +173,9 @@ namespace perlin::screen {
         }
         const bool clickReady = now - this->openedAt > std::chrono::milliseconds(150);
         PauseFrame f{hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down, clickReady};
+        if (this->view == 1 && optionsUi.page == 14)
+            return UpdateLogsPage(f);
+        if (logUi.initialized) logUi = {};
         if (this->view == 1 && optionsUi.page == 5)
             return UpdateKeybindPage(f);
         if (this->view == 5)

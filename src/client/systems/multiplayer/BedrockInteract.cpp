@@ -164,6 +164,7 @@ namespace perlin {
 
     bool GameSession::SendUseItemInAir(const float eye[3], bool held) {
         if(javaMode){const float click[3]={0,0,0};return SendJavaPlace(-1,-1,-1,255,click);}
+        if (OpenHeldBook()) return true;
         const net::context::ScopedSettings codecScope(PacketCodecSettings());
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUse;

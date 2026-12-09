@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 
 namespace perlin::clientassets {
     namespace {
-        constexpr const char* kMarker = ".ready12";
+        constexpr const char* kMarker = ".ready13";
         const std::string kBase = "assets/minecraft/textures/";
 
         struct Image {
@@ -279,6 +279,19 @@ namespace perlin::clientassets {
             Paste(progress, gui("sprites/container/furnace/lit_progress.png"), 0, 0);
             Paste(progress, gui("sprites/container/furnace/burn_progress.png"), 0, 14);
             emit("ui_furnace_progress.png", progress);
+        }
+        const Image bookSheet = gui("book.png");
+        if (bookSheet.Valid()) {
+            emit("ui_book.png", Crop(bookSheet, 0, 0, 192, 192));
+            for (const bool forward : {false, true}) {
+                const std::string direction = forward ? "forward" : "backward";
+                const std::string name = forward ? "ui_book_next" : "ui_book_prev";
+                for (const bool hover : {false, true}) {
+                    Image arrow = gui("sprites/widget/page_" + direction + (hover ? "_highlighted.png" : ".png"));
+                    if (!arrow.Valid()) arrow = Crop(bookSheet, hover ? 23 : 0, forward ? 192 : 205, 23, 13);
+                    emit(name + (hover ? "_hi.png" : ".png"), arrow);
+                }
+            }
         }
         emit("ui_recipe_book.png", Crop(gui("recipe_book.png"), 1, 1, 147, 166));
         {

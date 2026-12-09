@@ -1101,7 +1101,7 @@ namespace perlin {
             key = key * 31 + static_cast<size_t>(options.renderDistance);
             key = key * 31 + std::hash<std::string>{}(options.upscaler);
             key = key * 31 + static_cast<size_t>(options.antiAliasing);
-            key = key * 31 + static_cast<size_t>(options.upscaleCustom);
+            key = key * 31 + static_cast<size_t>(options.renderResolution);
             key = key * 31 + std::hash<std::string>{}(options.dynamicLights);
             key = key * 31 + static_cast<size_t>(options.EffectiveFpsCap());
             key = key * 31 + static_cast<size_t>(options.vsync);
@@ -1239,10 +1239,18 @@ namespace perlin {
             }
             const bool windowFullscreen = platform->IsFullscreen();
             const auto fsNow = Clock::now();
-            if (appliedFullscreen < 0 || static_cast<bool>(appliedFullscreen) != options.fullscreen) {
-                if (windowFullscreen != options.fullscreen)
-                    platform->SetFullscreen(options.fullscreen);
+            const auto selectedMode = display::Normalize(options.fullscreenMode);
+            const bool fullscreenChanged = appliedFullscreen < 0 ||
+                                           static_cast<bool>(appliedFullscreen) != options.fullscreen;
+            const bool modeChanged = frameLocals.appliedFullscreenMode != selectedMode;
+            // The options screen updates its preview during a drag. Switch the real display
+            // only after releasing the slider, so intermediate modes cannot resize the UI.
+            const bool dragging = pause.IsOpen() && pause.optionsUi.drag >= 0;
+            if (fullscreenChanged || (modeChanged && !dragging)) {
+                if (windowFullscreen != options.fullscreen || options.fullscreen)
+                    platform->SetFullscreen(options.fullscreen, selectedMode);
                 appliedFullscreen = options.fullscreen;
+                frameLocals.appliedFullscreenMode = selectedMode;
                 fullscreenSettle = fsNow + std::chrono::milliseconds(1500);
             } else if (fsNow >= fullscreenSettle && windowFullscreen != options.fullscreen) {
                 options.fullscreen = windowFullscreen;

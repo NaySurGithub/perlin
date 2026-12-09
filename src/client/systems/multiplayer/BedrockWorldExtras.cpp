@@ -1264,7 +1264,7 @@ namespace perlin {
                    SimulationTypePacket, SpawnExperienceOrbPacket, UpdateBlockPropertiesPacket,
                    UpdateEquipmentPacket, ClientboundTextureShiftPacket,
                    SetMovementAuthorityPacket,
-                   GraphicsOverrideParameterPacket, DebugRendererPacket, ServerScriptDebugDrawerPacket,
+                   GraphicsOverrideParameterPacket, PrimitiveShapesPacket, ServerScriptDebugDrawerPacket,
                    ClientboundAttributeLayerSyncPacket, CameraAimAssistPacket,
                    CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
     }

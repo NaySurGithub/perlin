@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/gfx/RenderSurface.hpp"
+#include "client/systems/config/FullscreenResolution.hpp"
 
 #include <map>
 #include <mutex>
@@ -25,7 +26,11 @@ public:
 
     virtual void SetCursorCaptured(bool captured) { (void)captured; }
 
-    virtual void SetFullscreen(bool fullscreen) { (void)fullscreen; }
+    virtual void SetFullscreen(bool fullscreen, perlin::display::FullscreenMode mode = {}) {
+        (void)fullscreen;
+        (void)mode;
+    }
+    virtual perlin::display::FullscreenModes GetFullscreenModes() const { return {}; }
     virtual bool IsFullscreen() const { return false; }
 
     virtual void PumpFrame() {}

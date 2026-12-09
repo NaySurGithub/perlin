@@ -75,7 +75,7 @@ def main():
                 shutil.copytree(template, data, ignore=shutil.ignore_patterns('benchmark-world','benchmarks','perlin.log'))
                 settings = data / 'options.json'
                 options = json.loads(settings.read_text(encoding='utf-8')) if settings.exists() else {}
-                options.update(renderer=backend, vsync=False, maxFps=0, frameGen='off', upscaler='off', upscalerUserSelected=False)
+                options.update(renderer=backend, vsync=False, maxFps=0, frameGen='off', upscaler='off', upscalerUserSelected=False, renderResolution=100)
                 settings.write_text(json.dumps(options, indent=2), encoding='utf-8')
                 command = [str(binary), '--offline', '--name', 'Bench', '--benchmark', str(args.seconds),
                            '--benchmark-warmup', str(args.warmup), '--benchmark-seed', '8675309',

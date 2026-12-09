@@ -133,8 +133,6 @@ namespace perlin::paths {
 #if defined(__EMSCRIPTEN__)
         return "/perlin";
 #elif defined(__ANDROID__)
-        if (const char* path = SDL_GetAndroidExternalStoragePath(); path && *path)
-            return (fs::path(path) / "Perlin").generic_string();
         if (const char* path = SDL_GetAndroidInternalStoragePath(); path && *path)
             return (fs::path(path) / "Perlin").generic_string();
         return "/data/local/tmp/Perlin";

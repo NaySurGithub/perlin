@@ -69,6 +69,18 @@ namespace perlin::session {
         return true;
     }
 
+    // Protocol 47 finishes the terrain screen at the first accepted S08 position.
+    // Sparse proxy worlds may send fewer than nine columns, or none before S08.
+    constexpr bool JavaWorldReady(bool assetsReady, bool positionAcknowledged, bool poseKnown) {
+        return assetsReady && positionAcknowledged && poseKnown;
+    }
+
+    constexpr bool WorldTransitionObserved(int previousDimension, int dimension, bool java,
+                                           uint64_t previousWorld, uint64_t world) {
+        return previousDimension != -1 &&
+               (previousDimension != dimension || (java && previousWorld != world));
+    }
+
     enum class SpawnTerrain { Wait, Player, Publisher };
 
     // A proxy may hold the actual placement until the initialization ACK.

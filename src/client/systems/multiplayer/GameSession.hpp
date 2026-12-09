@@ -37,6 +37,7 @@
 #include "client/systems/multiplayer/RecipeUnlocks.hpp"
 #include "client/systems/multiplayer/GuiDataState.hpp"
 #include "client/systems/multiplayer/DduiState.hpp"
+#include "client/systems/multiplayer/BookDocument.hpp"
 #include "client/systems/multiplayer/ModChannelQueue.hpp"
 
 using EC_KEY = struct ec_key_st;
@@ -270,6 +271,13 @@ namespace perlin {
             std::string title, message;
         };
         bool TakeServerForm(ServerForm& out);
+        bool OpenHeldBook();
+        bool TakeBook(book::Document& out);
+        bool BookOpen(uint64_t token) const;
+        void CancelBook(uint64_t token);
+        bool FinishBook(const book::Document& document, bool sign);
+        bool RunBookCommand(uint64_t token, size_t page, size_t action);
+
         bool TakeDduiScreen(ui::DduiScreen& out);
         bool ReadDduiScreen(const ui::DduiScreen& screen, json::Value& out, uint64_t& revision) const;
         bool DduiScreenIsOpen(uint32_t id) const;
@@ -1053,7 +1061,6 @@ namespace perlin {
         void JavaCreativeOpened();
         void JavaCreativeClick(int tab,int target,int index,int button,int clickType);
         void JavaCreativeDrag(int tab,const std::vector<int>& slots,int button);
-        void JavaOpenWritableBook();
         void JavaOpenCommandBlock(int x,int y,int z);
         void JavaOpenCommandMinecart(uint64_t eid);
         void JavaSpectatorMenu();
@@ -1264,6 +1271,16 @@ namespace perlin {
         std::atomic<int> controlsScheme{0};
         mutable std::mutex serverUiMutex;
         std::deque<ServerForm> pendingForms;
+        struct OpenBookState {
+            book::Document original;
+            java::BookState javaBook;
+            int slot = 0;
+            uint64_t world = 0, revision = 0, epoch = 0;
+            bool pending = true;
+        };
+        std::optional<OpenBookState> openBook;
+        uint64_t bookSerial = 0;
+
         ui::DduiState dduiState;
         std::deque<ui::DduiScreen> pendingDdui;
         std::set<uint32_t> openDdui;
@@ -1431,9 +1448,7 @@ namespace perlin {
         std::vector<int> javaCreativeDragSlots;
         std::map<uint64_t,std::pair<std::string,std::string>> javaCommandMinecarts;
         struct JavaLocalForm {
-            enum class Kind { Book, Command, SpectatorRoot, SpectatorPlayers, SpectatorTeams, PackPrompt } kind=Kind::Book;
-            java::BookState book; int page=0, pages=0;
-            std::vector<std::pair<std::string,std::string>> clicks;
+            enum class Kind { Command, SpectatorRoot, SpectatorPlayers, SpectatorTeams, PackPrompt } kind=Kind::Command;
             std::vector<std::string> actions;
             java::CommandBlockEdit command;
         };
@@ -1454,7 +1469,6 @@ namespace perlin {
         bool SendJavaCreativeSlotRaw(int slot,const java::Slot& item);
         void JavaCreativeDropLocked(const java::Slot& stack);
         uint32_t PushJavaFormLocked(JavaLocalForm form,const std::string& json);
-        void JavaShowBook(java::BookState book,int page);
         void JavaShowCommandBlock(java::CommandBlockEdit edit);
         void JavaSpectatorPlayers(const std::vector<std::string>& names);
         void JavaSpectatorTeams();
@@ -1482,6 +1496,7 @@ namespace perlin {
         bool javaCloseWanted=false;
         bool javaServerClosed=false;
         bool javaJoined = false, javaSkyLight = true;
+        int javaWireDimension = 0;
         java::WorldBorder javaBorder;
         java::PluginState javaPlugins;
         java::CombatEvent javaCombat;

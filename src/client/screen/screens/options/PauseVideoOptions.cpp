@@ -7,6 +7,7 @@
 #include <cmath>
 
 #include "client/screen/screens/options/OptionsModel.hpp"
+#include "client/systems/config/RenderResolution.hpp"
 
 namespace perlin::screen {
     using namespace options_detail;
@@ -140,6 +141,7 @@ namespace perlin::screen {
         m.Header("Camera");
         m.Toggle(i18n::TrOr("options.viewBobbing", "View Bobbing"), options.hand.viewBobbing);
         m.Toggle(i18n::TrOr("perlin.options.bobCamera", "Camera Bobbing"), options.hand.bobCamera);
+        m.Toggle("Jump Tilt", options.jumpTilt);
         m.Slider(i18n::TrOr("options.motionBlur", "Motion Blur"),
                  options.motionBlur <= 0.001f ? i18n::TrOr("options.off", "OFF")
                                               : Percent(options.motionBlur),
@@ -197,6 +199,9 @@ namespace perlin::screen {
 
         void AddVideoPerformance(OptionsModel& m, Options& options) {
         m.Header("Performance");
+        const int percent = resolution::Clamp(options.renderResolution);
+        m.Slider("Internal Render Scale", std::to_string(percent) + "%", resolution::ToSlider(percent),
+                 [&options](float f) { options.renderResolution = resolution::FromSlider(f); });
         static constexpr int aaLevels[] = {0, 1, 2, 4};
         const int aaIndex = options.antiAliasing >= 4 ? 3 : std::clamp(options.antiAliasing, 0, 2);
         m.Slider("Anti-aliasing", aaIndex == 0 ? "OFF" : std::to_string(aaLevels[aaIndex]),
@@ -215,11 +220,6 @@ namespace perlin::screen {
                      options.upscaler = upscaleIds[static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 4.0f))];
                  });
         if (upscaleIndex != 0) {
-            m.Slider("Render Resolution", std::to_string(options.upscaleCustom) + "%",
-                     static_cast<float>(options.upscaleCustom - 25) / 75.0f, [&options](float f) {
-                         options.upscaleCustom =
-                             25 + static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 75.0f));
-                     });
             m.Slider("Target FPS",
                      options.upscaleTargetFps <= 0 ? i18n::TrOr("options.off", "OFF")
                                                    : std::to_string(options.upscaleTargetFps),
@@ -253,6 +253,18 @@ namespace perlin::screen {
         [[maybe_unused]] auto& [hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down,
                                 clickReady] = f;
         m.title = i18n::TrOr("options.videoTitle", "Video Settings");
+        auto modes = services.fullscreenModes();
+        const auto selected = services.options.fullscreenMode;
+        if (!modes.modes.empty()) {
+            const float fraction = modes.Fraction(selected);
+            const auto label = display::SelectionLabel(modes, selected);
+            m.Slider("Fullscreen Resolution", label, fraction,
+                     [this, modes = std::move(modes)](float f) {
+                         services.options.fullscreenMode = modes.FromSlider(f);
+                     });
+            m.rows.back().wide = true;
+            m.rows.back().numericInput = false;
+        }
         AddVideoDisplay(m, services.options);
         AddVideoWorld(m, services.options, live);
         AddVideoLighting(m, services.options);

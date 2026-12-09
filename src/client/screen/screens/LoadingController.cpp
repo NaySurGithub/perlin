@@ -109,6 +109,10 @@ namespace perlin::screen {
             !levelRenderer->AssetsBusy() &&
             (levelRenderer->ServerBlocksSettled() || now - loading.startAt > std::chrono::seconds(90));
         const bool placed = session->Initialized();
+        if (session->IsJava() && session::JavaWorldReady(assets, placed, session->GetPose().known)) {
+            loading.done = true;
+            return false;
+        }
         if (ports.InSingleplayer() && assets && placed && freshChunks > 0) {
             const auto pose = session->GetPose();
             if (pose.known && perlin::session::TerrainFootprintReady(pose.x, pose.z, 0.5, [&](int x, int z) {
@@ -126,7 +130,7 @@ namespace perlin::screen {
                                 std::min(levelRenderer->MeshedChunks(), levelRenderer->MeshesInFlight())
                           : 0;
 
-        const bool enough = freshChunks >= 9 && assets && placed && meshed >= 9 && levelRenderer &&
+        const bool enough = !session->IsJava() && freshChunks >= 9 && assets && placed && meshed >= 9 && levelRenderer &&
                             levelRenderer->MeshesInFlight() == 0;
         if (enough) {
             if (!loading.readyArmed) {
@@ -138,7 +142,7 @@ namespace perlin::screen {
         }
 
         const auto waited = now - loading.startAt;
-        const bool settled = assets && placed && freshChunks > 0 && levelRenderer &&
+        const bool settled = !session->IsJava() && assets && placed && freshChunks > 0 && levelRenderer &&
                              levelRenderer->PendingMeshes() == 0 &&
                              levelRenderer->MeshesInFlight() == 0 && waited > std::chrono::seconds(8);
         if ((loading.readyArmed && now - loading.readyAt >= std::chrono::milliseconds(600)) || settled) {
@@ -153,7 +157,7 @@ namespace perlin::screen {
                 t.detail = status.detail;
                 t.progress = status.progress;
             }
-        } else if (!placed || freshChunks == 0) {
+        } else if (!placed || (session->IsJava() && !session->GetPose().known) || freshChunks == 0) {
             t.message = tr("perlin.loading.world", "Waiting for the world");
             if (waited > std::chrono::seconds(20))
                 t.detail =

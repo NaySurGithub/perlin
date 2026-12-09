@@ -1257,7 +1257,8 @@ namespace perlin::screen {
     }
 
     Claim FormScreen::Update(Frame& frame) {
-        UpdateForm(frame.hud, frame.live, frame.fbW, frame.fbH);
+        if (!UpdateBook(frame.hud, frame.live, frame.fbW, frame.fbH))
+            UpdateForm(frame.hud, frame.live, frame.fbW, frame.fbH);
         return Claim::None;
     }
 

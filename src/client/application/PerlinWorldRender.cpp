@@ -39,7 +39,7 @@ namespace perlin {
             const bool titleUp = !pause.optionsUi.touchEditing && screens.TookFrame(screen::Id::Title);
             {
                 {
-                    bool keyboard = chat.IsOpen();
+                    bool keyboard = chat.IsOpen() || (form.IsOpen() && form.WantsBookKeyboard());
                     if (titleUp)
                         keyboard = keyboard || title.page == ui::TitlePage::Edit ||
                                    title.page == ui::TitlePage::Direct ||

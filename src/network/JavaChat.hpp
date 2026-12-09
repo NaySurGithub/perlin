@@ -38,7 +38,13 @@ namespace perlin::java {
     inline std::string ClickAction(const json::Value& v,std::string inherited){
         const auto* click=v.Find("clickEvent");if(!click)return inherited;
         const auto* kind=click->Find("action"),*value=click->Find("value");
-        if(!kind||!value||!kind->IsString()||!value->IsString())return inherited;
+        if(!kind||!value||!kind->IsString())return inherited;
+        if(kind->string=="change_page"&&value->IsNumber()){
+            const double n=value->number;
+            if(n>=1&&n<=2147483647&&n==static_cast<int>(n))return "java:page:"+std::to_string(static_cast<int>(n));
+            return {};
+        }
+        if(!value->IsString())return inherited;
         const auto& s=value->string;
         if(s.empty()||s.size()>4096||std::ranges::any_of(s,[](unsigned char c){return c<32||c==127;}))return {};
         if(kind->string=="open_url"&&(s.starts_with("https://")||s.starts_with("http://"))&&!s.contains(' '))return "url:"+s;
@@ -46,6 +52,7 @@ namespace perlin::java {
         // (C01 keeps 100 characters), SUGGEST_COMMAND replaces the chat input.
         if(kind->string=="run_command")return "java:run:"+s;
         if(kind->string=="suggest_command")return "java:suggest:"+s;
+        if(kind->string=="change_page")return "java:page:"+s;
         // Do not execute local file actions or unsupported component events.
         return {};
     }
@@ -128,6 +135,14 @@ namespace perlin::java {
         json::Value value;std::string error;RichChat result;
         if(!json::Value::Parse(raw,value,error)){result.text=LegacyDisplayText(raw);return result;}
         ChatStyle active;AppendChat(value,{},active,result.text,0,&result.actions);return result;
+    }
+    inline RichChat ReadBookPage(std::string_view raw) {
+        json::Value value; std::string error; RichChat result;
+        if (!json::Value::Parse(raw, value, error)) { result.text = LegacyDisplayText(raw); return result; }
+        ChatStyle base; base.color = '0';
+        ChatStyle active = base;
+        AppendChat(value, base, active, result.text, 0, &result.actions);
+        return result;
     }
     inline std::string ChatText(std::string_view raw){
         json::Value value;std::string error;

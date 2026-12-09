@@ -50,9 +50,10 @@ namespace perlin::ui {
              "Draws the world at a lower resolution and rebuilds it at window size for more FPS. The HUD and "
              "menus stay sharp. FSR 1.0 keeps edges cleanest, Bicubic is cheaper, Bilinear is cheapest.",
              3},
-            {"Render Resolution", "", "",
-             "How much of the window size the world is drawn at: 100% is native, lower is faster and softer.",
-             3},
+            {"Fullscreen Resolution", "", "",
+             "Select the monitor's actual fullscreen display mode. Current uses the desktop resolution. Windowed mode is unchanged.", 0},
+            {"Internal Render Scale", "", "",
+             "Render the 3D world at 25-100% of the framebuffer size, independently of the fullscreen display mode. UI stays at framebuffer resolution.", 3},
             {"Target FPS", "", "", "Optional dynamic resolution target. OFF keeps a fixed render resolution.", 3},
             {"Sharpness", "", "",
              "Contrast-adaptive sharpening after the upscale. Brings back some of the detail the lower "
@@ -129,6 +130,7 @@ namespace perlin::ui {
              "Add subtitles for all sounds.", 0},
             {"Show Hand", "options.showHand", "options.hidehand.description",
              "Show your hand and held item in first-person view.", 0},
+            {"Jump Tilt", "", "", "Tilt the first-person camera while jumping, falling or flying vertically, independently of walking bobbing.", 0},
             {"View Bobbing", "options.viewBobbing", "", "The view and hand sway slightly while walking.", 0},
             {"Camera Bobbing", "perlin.options.bobCamera", "", "The camera sways slightly while walking.", 0},
             {"Hand Bobbing", "perlin.options.bobHand", "", "The held item sways while walking.", 0},

@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/UiTexturePolicy.hpp"
 #include "render/UiPrimitives.hpp"
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "util/GraphicsDebugger.hpp"
@@ -2313,58 +2314,64 @@ namespace perlin::gpu {
         std::vector<std::vector<uint8_t>> out(textures.size());
         const uint64_t pitchAlign = std::max<uint64_t>(1, Caps().limits.copy_row_pitch_alignment);
         const uint64_t offsetAlign = std::max<uint64_t>(16, Caps().limits.copy_offset_alignment);
-        std::vector<uint64_t> at(textures.size(), 0);
-        std::vector<uint32_t> pitch(textures.size(), 0);
+        std::vector<std::vector<buffer_texture_copy>> copies(textures.size());
         uint64_t total = 0;
-        for (size_t i = 0; i < textures.size(); i++) {
+        for (size_t i = 0; i < textures.size(); ++i) {
             const texture_desc* td = textures[i] ? device->get_desc(textures[i]) : nullptr;
-            if (!td || td->format != format::rgba8_unorm || !td->width || !td->height)
-                continue;
-            pitch[i] = static_cast<uint32_t>(AlignUp(static_cast<uint64_t>(td->width) * 4, pitchAlign));
-            total = AlignUp(total, offsetAlign);
-            at[i] = total;
-            total += static_cast<uint64_t>(pitch[i]) * td->height;
+            if (!td || td->format != format::rgba8_unorm || td->depth_or_layers != 1 || td->samples != 1 ||
+                !ui_texture::PackedBytes(td->width, td->height, td->mips)) continue;
+            for (uint32_t mip = 0; mip < td->mips; ++mip) {
+                buffer_texture_copy c{};
+                c.mip = mip;
+                c.width = ui_texture::MipExtent(td->width, mip);
+                c.height = ui_texture::MipExtent(td->height, mip);
+                const auto pitch = AlignUp(uint64_t{c.width} * 4, pitchAlign);
+                if (pitch > UINT32_MAX) return out;
+                c.buffer_row_pitch = static_cast<uint32_t>(pitch);
+                total = AlignUp(total, offsetAlign);
+                c.buffer_offset = total;
+                const uint64_t bytes = pitch * c.height;
+                if (bytes > UINT64_MAX - total) return out;
+                total += bytes;
+                copies[i].push_back(c);
+            }
         }
-        if (!total)
-            return out;
+        if (!total) return out;
         buffer_desc bd;
         bd.size = total;
         bd.usage = buffer_usage::copy_dst;
         bd.memory = memory_class::readback;
         bd.name = "texture snapshot";
         const buffer_handle readback = device->create_buffer(bd);
-        if (!readback)
-            return out;
+        if (!readback) return out;
         command_list* list = device->acquire_command_list(queue_type::graphics);
         Flush(*list);
-        for (size_t i = 0; i < textures.size(); i++) {
-            if (!pitch[i])
-                continue;
-            const texture_desc* td = device->get_desc(textures[i]);
+        for (size_t i = 0; i < textures.size(); ++i) {
+            if (copies[i].empty()) continue;
             const state resting = StateOf(textures[i]);
             Transition(*list, textures[i], state::copy_src);
-            buffer_texture_copy c;
-            c.buffer_offset = at[i];
-            c.buffer_row_pitch = pitch[i];
-            c.width = td->width;
-            c.height = td->height;
-            list->copy_texture_to_buffer(readback, textures[i], std::span<const buffer_texture_copy>(&c, 1));
+            list->copy_texture_to_buffer(readback, textures[i], copies[i]);
             Transition(*list, textures[i], resting == state::undefined ? state::shader_read : resting);
         }
         FlushRings();
         device->submit(queue_type::graphics, list);
         device->wait_idle();
         device->invalidate(readback, 0, total);
-        if (const uint8_t* mapped = device->map(readback))
-            for (size_t i = 0; i < textures.size(); i++) {
-                if (!pitch[i])
-                    continue;
-                const texture_desc* td = device->get_desc(textures[i]);
-                const size_t row = static_cast<size_t>(td->width) * 4;
-                out[i].resize(row * td->height);
-                for (uint32_t y = 0; y < td->height; y++)
-                    std::memcpy(out[i].data() + row * y, mapped + at[i] + static_cast<uint64_t>(pitch[i]) * y, row);
+        if (const uint8_t* mapped = device->map(readback)) {
+            for (size_t i = 0; i < textures.size(); ++i) {
+                if (copies[i].empty()) continue;
+                const auto& base = copies[i].front();
+                out[i].resize(ui_texture::PackedBytes(base.width, base.height, static_cast<uint32_t>(copies[i].size())));
+                size_t offset = 0;
+                for (const auto& c : copies[i]) {
+                    const size_t row = static_cast<size_t>(c.width) * 4;
+                    for (uint32_t y = 0; y < c.height; ++y) {
+                        std::memcpy(out[i].data() + offset, mapped + c.buffer_offset + uint64_t{c.buffer_row_pitch} * y, row);
+                        offset += row;
+                    }
+                }
             }
+        }
         device->destroy(readback);
         return out;
     }

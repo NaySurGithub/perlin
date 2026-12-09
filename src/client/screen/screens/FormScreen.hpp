@@ -20,6 +20,7 @@
 #include "client/ui/Scene.hpp"
 #include "client/ui/SceneEmit.hpp"
 #include "client/ui/UiLayout.hpp"
+#include "client/screen/screens/BookScreen.hpp"
 
 namespace perlin::ui {
     struct FormElement {
@@ -125,6 +126,8 @@ namespace perlin::screen {
         Claim Update(Frame& frame) override;
 
         ui::FormModel model;
+        std::optional<ui::BookScreenModel> book;
+        bool WantsBookKeyboard() const { return book && book->WantsKeyboard(); }
         ui::FormUi ui;
         bool engine = false, engineFailed = false;
         uint64_t uiRevision = 0;
@@ -141,6 +144,7 @@ namespace perlin::screen {
 
     private:
         void UpdateForm(ui::Hud& hud, GameSession* live, int fbW, int fbH);
+        bool UpdateBook(ui::Hud& hud, GameSession* live, int fbW, int fbH);
         const Host& host;
     };
 }

@@ -75,9 +75,27 @@ private:
     bool PickFile(const std::string& kind) override;
     bool TakeSurfaceChanged() override;
     void SetCursorCaptured(bool captured) override;
-    void SetFullscreen(bool fullscreen) override;
+    void SetFullscreen(bool fullscreen, perlin::display::FullscreenMode mode = {}) override;
+    perlin::display::FullscreenModes GetFullscreenModes() const override;
+#if !defined(PERLIN_UWP) && !defined(PERLIN_MOBILE) && !defined(__EMSCRIPTEN__)
+    struct FullscreenRequest {
+        bool fullscreen = false;
+        perlin::display::FullscreenMode mode;
+    };
+    mutable std::mutex fullscreenMutex;
+    perlin::display::FullscreenModes fullscreenModes;
+    FullscreenRequest fullscreenRequest;
+    bool fullscreenPending = false;
+    std::atomic<bool> desktopFullscreen{false};
+    uint32_t fullscreenDisplay = 0;
+    bool fullscreenModesDirty = true;
+    void SyncDesktopFullscreen();
+#endif
     bool IsFullscreen() const override;
     bool cursorCaptured = false;
+#ifndef PERLIN_UWP
+    void SyncNativeCursorCapture();
+#endif
     bool textActive = false;
     bool keyboardShown = false;
 #ifdef PERLIN_UWP

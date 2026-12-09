@@ -28,6 +28,7 @@
 #include "client/systems/audio/SoundSystem.hpp"
 #include "client/features/audio/AudioDirector.hpp"
 #include "client/systems/sprites/UiAssets.hpp"
+#include "client/systems/text/McFont.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
 #include "client/systems/hand/HandRenderer.hpp"
 #include "client/systems/input/Input.hpp"
@@ -281,13 +282,16 @@ namespace perlin {
         int previewSlot = 0;
         bool uiClickWasDown = false;
         TexturePack& texturePack = TexturePack::Instance();
+        ui::UiAssets& uiAssets = ui::UiAssets::Instance();
+        ui::McFont& uiFont = ui::McFont::Instance();
+        ServerPacks& serverPacks = ServerPacks::Instance();
         audio::AudioDirector audioDirector{audio::AudioDirector::Deps{
             options, sounds, audioEngine, camera, player, hudState, BlockPalette::Instance(),
             [this](const GameSession::SoundRequest& r) {
                 modHost.NoteModSound(r.name, r.x, r.y, r.z, r.volume, r.pitch);
             },
-            [] { return ui::UiAssets::Instance().VanillaRoot(); },
-            [] { return ServerPacks::Instance().Directories(); },
+            [this] { return uiAssets.VanillaRoot(); },
+            [this] { return serverPacks.Directories(); },
             [] { return std::rand(); },
             [this] {
                 const uint64_t generation = texturePack.Generation();
@@ -310,7 +314,7 @@ namespace perlin {
             [this] { VibrateBlockBroken(); }}};
         ui::ChatLog chat;
         debug::Overlay debugOverlay{debug::Overlay::Deps{
-            options, BlockPalette::Instance(), ui::UiAssets::Instance(), input, inputManager, camera, chat, hudState, entityRenderer, sounds, levelRenderer, renderer, hud,
+            options, BlockPalette::Instance(), uiAssets, input, inputManager, camera, chat, hudState, entityRenderer, sounds, levelRenderer, renderer, hud,
             interaction.aimHit, hudAnim.ticks,
             [this](int& w, int& h) { PlatformFramebufferSize(w, h); },
             [this](const std::string& text) { PlatformSetClipboard(text); },
@@ -323,7 +327,7 @@ namespace perlin {
         std::optional<entity::Entity> dollSelf;
 
         screen::Manager screens;
-        screen::Host screenHost{screens, input, inputManager, options, [this](bool captured) { CaptureCursor(captured); }, [] { return ServerPacks::Instance().Directories(); }, chat, hudState, [this](int slot, bool right, bool shift) { return modHost.DispatchModSlotClick(slot, right, shift); }, debugOverlay.state.advancedTooltips};
+        screen::Host screenHost{screens, input, inputManager, options, [this](bool captured) { CaptureCursor(captured); }, [this] { return serverPacks.Directories(); }, chat, hudState, [this](int slot, bool right, bool shift) { return modHost.DispatchModSlotClick(slot, right, shift); }, debugOverlay.state.advancedTooltips, [this](const std::string& url) { OpenUrl(url); }, &uiAssets, &uiFont, &texturePack, &serverPacks};
         screen::CallbackScreen& replayScreen = screens.Emplace<screen::CallbackScreen>(screen::Id::Replay, screen::Traits{false});
         screen::CallbackScreen& chatScreen = screens.Emplace<screen::CallbackScreen>(screen::Id::Chat, screen::Traits{false});
 
@@ -338,8 +342,8 @@ namespace perlin {
 
         ShaderPackCache shaderPackCache;
         packs::PackManager packManager{packs::PackManager::Deps{
-            options, ui::UiAssets::Instance(), texturePack, ServerPacks::Instance(), ServerBlocks::Instance(),
-            ui::JsonScreens::Instance(), ui::McFont::Instance(), ShaderPack::Instance(), BlockPalette::Instance(),
+            options, uiAssets, texturePack, serverPacks, ServerBlocks::Instance(),
+            ui::JsonScreens::Instance(), uiFont, ShaderPack::Instance(), BlockPalette::Instance(),
             LightRegistry::Instance(), renderer, levelRenderer, hud, entityRenderer, handRenderer, hudState, audioEngine, sounds,
             chat, hudAnim.ticks, shaderPackCache,
             [this] { interaction.StopHeldBuild(); },
@@ -375,7 +379,7 @@ namespace perlin {
 
         screen::TitleScreen& titleScreen = screens.Emplace<screen::TitleScreen>(screen::Id::Title, screen::Traits{true});
         ui::TitleModel title;
-        ui::PanoramaBackdrop panorama{options, renderer, ui::UiAssets::Instance(), texturePack, ServerPacks::Instance()};
+        ui::PanoramaBackdrop panorama{options, renderer, uiAssets, texturePack, serverPacks};
 
         screen::AssetDownloadScreen& asset = screens.Emplace<screen::AssetDownloadScreen>(screen::Id::Asset, screen::Traits{false});
 
@@ -430,7 +434,8 @@ namespace perlin {
             },
             [this](auto wardrobe, auto path, auto change) {
                 ApplyJavaWardrobe(std::move(wardrobe), std::move(path), std::move(change));
-            }};
+            },
+            [this] { return platform->GetFullscreenModes(); }};
         screen::PauseScreen& pause = screens.Emplace<screen::PauseScreen>(screen::Id::Pause, screen::Traits{true}, screenHost, pauseHost);
         std::unique_ptr<GameSession> session;
         std::vector<std::unique_ptr<GameSession>> retiredSessions;
@@ -495,6 +500,7 @@ namespace perlin {
             std::vector<entity::CollisionActor> collisionActors;
             Clock::time_point lastTrim = Clock::now();
             int appliedFullscreen = -1;
+            display::FullscreenMode appliedFullscreenMode;
             Clock::time_point fullscreenSettle{};
             Clock::time_point minimizedSince{};
             bool trimmed = false;
@@ -505,11 +511,11 @@ namespace perlin {
             [this](const std::string& text) { SetStatusHint(text); },
             [this](ui::Hud& h) { LeaveToServerList(h); }}};
         replay::Studio replayStudio{replay::Studio::Deps{
-            options, ui::UiAssets::Instance(), ServerPacks::Instance(), input, inputManager, camera, player, chat, hudAnim.ticks, entityRenderer, sounds, levelRenderer,
+            options, uiAssets, serverPacks, input, inputManager, camera, player, chat, hudAnim.ticks, entityRenderer, sounds, levelRenderer,
             renderer, hud, particleLevel, session, retiredSessions, sessionReady, connectGeneration, replayCtl,
             replayHost}};
         servers::ServerBrowser serverBrowser{servers::ServerBrowser::Deps{
-            options, ui::UiAssets::Instance(), workers, tasks,
+            options, uiAssets, workers, tasks,
             [this] { return Accounts().HasBedrockAccount(); },
             [this] { return Accounts().BedrockAuthPath(); },
             [this](const std::string& text) { SetStatusHint(text); },
@@ -528,7 +534,7 @@ namespace perlin {
             [] { return paths::DataDir() + "/singleplayer/worlds"; },
             [] { return paths::DataDir() + "/backups"; }}};
         TitlePortsImpl titlePorts{TitlePortsImpl::Deps{
-            serverBrowser, appServices, packManager, connectsInFlight, ServerPacks::Instance(),
+            serverBrowser, appServices, packManager, connectsInFlight, serverPacks,
             [this] { ApplyActiveAccount(); },
             [this] { JoinSingleplayer(); },
             [this](ui::Hud& hud, int fbW, int fbH) { return assetController.Update(hud, fbW, fbH); },
@@ -541,7 +547,7 @@ namespace perlin {
             disconnect, screens, input, options, chat, panorama, connectionPorts}};
         screen::TitleController titleController{screen::TitleController::Deps{
             titleScreen, title, options, input, inputManager, panorama, screens, chat, replayLibrary, worldLibrary,
-            ui::UiAssets::Instance(), ui::JsonScreens::Instance(), titlePorts}};
+            uiAssets, ui::JsonScreens::Instance(), titlePorts}};
         ConnectionPortsImpl connectionPorts{ConnectionPortsImpl::Deps{
             session, levelRenderer, sessionReady, statusMutex, statusHint, onlineThisRun, inSingleplayer, replayCtl,
             serverBrowser, versionOverride,
@@ -583,7 +589,7 @@ namespace perlin {
             previousRainLevel, thunderLevel, previousThunderLevel, loop, [this] { hudScreen.TickHud(); },
             [this] { return interaction.usingItem; }}};
         screen::HudScreen hudScreen{screen::HudScreen::Deps{
-            ui::UiAssets::Instance(),
+            uiAssets,
             view.headUnderwater,
             hudAnim,
             options,
@@ -608,8 +614,8 @@ namespace perlin {
             [this](int w, int h, bool under) { modHost.DrawModGfx(w, h, under); }}};
         worldview::EntityPass entityPass{worldview::EntityPass::Deps{
             BlockPalette::Instance(),
-            ui::UiAssets::Instance(),
-            ServerPacks::Instance(),
+            uiAssets,
+            serverPacks,
             debugOverlay,
             interaction,
             lightCache,
@@ -635,7 +641,7 @@ namespace perlin {
             dollSelf,
             replayCtl}};
         worldview::LevelPass levelPass{worldview::LevelPass::Deps{
-            ui::UiAssets::Instance(),
+            uiAssets,
             modHost,
             replayStudio,
             options,
@@ -654,7 +660,7 @@ namespace perlin {
             [this] { return death.IsOpen(); },
             [this] { platform->isRunning = false; }}};
         worldview::FrameParamsBuilder frameParams{worldview::FrameParamsBuilder::Deps{
-            ui::UiAssets::Instance(), ServerPacks::Instance(), debugOverlay, modHost, replayStudio, view, options, renderer,
+            uiAssets, serverPacks, debugOverlay, modHost, replayStudio, view, options, renderer,
             levelRenderer, hud, hudState, fogDefs, fgActive, camera, player, blockLight, tickDebt, rainLevel,
             previousRainLevel, thunderLevel, previousThunderLevel, loop, hudPartial, shaderPackCache, replayCtl, session,
             sessionReady, [this] { return pause.IsOpen(); }}};

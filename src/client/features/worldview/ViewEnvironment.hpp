@@ -1,5 +1,6 @@
 #pragma once
 #include <chrono>
+#include <cstdint>
 #include <functional>
 #include <unordered_map>
 #include "client/systems/renderer/LightBandCache.hpp"
@@ -40,6 +41,7 @@ namespace perlin::worldview {
         void SampleEyeEnvironment(FrameContext& f);
         void ResetForConnect() {
             lastDimId = -1;
+            lastWorldSerial = 0;
             portalTime = 0.0f;
         }
 
@@ -62,6 +64,7 @@ namespace perlin::worldview {
         std::function<void()> dimensionChanged;
 
         int lastDimId = -1;
+        uint64_t lastWorldSerial = 0;
         std::chrono::steady_clock::time_point lastNote{};
         std::chrono::steady_clock::time_point lastPortalAt{};
         bool edited = false;

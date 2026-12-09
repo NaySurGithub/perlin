@@ -2,6 +2,7 @@
 
 #include "util/JsonValue.hpp"
 #include "util/FileIo.hpp"
+#include "util/AndroidDataPath.hpp"
 
 #include <filesystem>
 #include <algorithm>
@@ -40,6 +41,10 @@ namespace perlin::services {
                         }
                         if (const json::Value* v = a.Find("cape"))
                             e.cape = v->StringOr("");
+#ifdef __ANDROID__
+                        e.skin = paths::RelocateAndroidDataPath(e.skin, dataDir);
+                        e.cape = paths::RelocateAndroidDataPath(e.cape, dataDir);
+#endif
                         if (const json::Value* v = a.Find("linked"))
                             e.linkedId = v->StringOr("");
                         if (e.id.empty() || (e.microsoft && e.authFile.empty()) ||

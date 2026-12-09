@@ -22,6 +22,8 @@ namespace perlin::ui {
         static void SetClipboard(std::function<std::string()> get,
                                  std::function<void(const std::string&)> set);
 
+        static bool CopyToClipboard(const std::string& text);
+
         bool Apply(const InputManager::Typed& t, std::string& text, const TextLimits& limits = {});
         bool Apply(const InputManager::Typed& t, std::string& text, size_t& caret,
                    const TextLimits& limits = {});

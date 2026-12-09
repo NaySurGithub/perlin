@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/bindings/KeyMapping.hpp"
+#include "client/systems/config/FullscreenResolution.hpp"
 #include "client/systems/bindings/TouchState.hpp"
 #include "util/Platform.hpp"
 
@@ -80,6 +81,7 @@ namespace perlin {
         int maxFps = 120;
         bool vsync = true;
         bool fullscreen = false;
+        display::FullscreenMode fullscreenMode;
         bool centerCursor = false;
         bool autoUpdate = true;
         bool versionMismatchNoAsk = false;
@@ -151,7 +153,8 @@ namespace perlin {
         int EffectiveFpsCap() const { return maxFps; }
         std::string upscaleQuality = "quality";
         int upscaleSharpness = 50;
-        int upscaleCustom = 70;
+        int renderResolution = 100;
+        bool jumpTilt = false;
         int upscaleTargetFps = 0;
         std::string frameGen = "off";
         bool skins3d = false;

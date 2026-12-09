@@ -1,5 +1,6 @@
 #pragma once
 
+#include "client/systems/multiplayer/BookDocument.hpp"
 #include <cstdint>
 #include <string>
 #include <utility>
@@ -21,9 +22,11 @@ namespace perlin {
         std::vector<std::pair<int, int>> enchants;
         std::vector<std::pair<int, int>> activeEnchants;
         std::vector<std::string> lore;
+        std::vector<book::Page> bookPages;
+        std::string bookTitle, bookAuthor;
     };
 
-    ItemNbtInfo ParseItemNbt(const std::vector<uint8_t>& bytes);
+    ItemNbtInfo ParseItemNbt(const std::vector<uint8_t>& bytes, bool readBook = false);
 
     // Item-stack NBT uses little-endian tags. Keep unrelated tags byte-for-byte
     // when an authoritative armor update replaces the root Damage int tag.

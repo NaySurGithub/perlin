@@ -51,7 +51,7 @@ namespace perlin {
         if(!javaAuthorize&&!java::Loopback(host)){FailConnect("Select a verified Java Account before joining a remote Java server. Offline accounts are for local testing.");return false;}
         javaConnection=std::make_unique<java::Connection>();
         serverAddress=host+":"+std::to_string(port);lastHost=host;lastPort=port;gameVersion="1.8.9";serverProtocol=java::kProtocol;
-        grantedRadius=chunkRadius;javaJoined=false;javaSkyLight=true;ResetJavaPlayExtras(true);
+        grantedRadius=chunkRadius;javaJoined=false;javaSkyLight=true;javaWireDimension=0;ResetJavaPlayExtras(true);
         javaSkinRequests.clear();javaSkinQueue.clear();javaSkinCache.clear();
         {std::lock_guard lock(crackMutex);crackStates.clear();}
         {std::lock_guard lock(tabMutex);tabPlayers.clear();javaTabHeader.clear();javaTabFooter.clear();}
@@ -657,6 +657,12 @@ namespace perlin {
                 if(m.item.id<=197)block=static_cast<uint32_t>(blockPalette.RuntimeId(JavaBlock(static_cast<uint16_t>((m.item.id<<4)|(m.item.damage&15)))));
                 entities.AddItem(eid,eid,e.pos,name,m.item.count,m.item.damage,block,false);
             }
+            if(m.type==5&&e.type=="minecraft:item_frame"&&m.index==8){
+                entities.SetHeld(eid,java::ItemName(m.item.id,m.item.damage),m.item.damage);
+            }
+            if(m.type==0&&e.type=="minecraft:item_frame"&&m.index==9){
+                entities.SetProperty(eid,"item_frame_rotation",static_cast<float>(m.integer&7));
+            }
         }
         if(changed){if(eid==runtimeId){std::lock_guard lock(attrMutex);ownFlagWords[0]=(ownFlagWords[0]&~63ull)|(flags&63);ownFlagWordsKnown[0]=true;}else entities.SetFlags(eid,flags);}
     }
@@ -671,7 +677,7 @@ namespace perlin {
             const auto eid=in.U32();auto mode=in.U8();int dim=static_cast<int8_t>(in.U8());int difficulty=in.U8();in.U8();auto type=in.String(64);in.U8();if(!in.ok)return false;
             // GameType.getByID(mode & ~8): unknown ids are Survival.
             const int baseMode=mode&~8;const int joinType=baseMode==3?6:(baseMode>=0&&baseMode<=2?baseMode:0);
-            runtimeId=eid;uniqueId=eid;hardcore=(mode&8)!=0;isFlying=false;JavaApplyGameType(joinType);javaSkyLight=dim==0;dimensionId=Dimension(dim);flatWorld=type=="flat";ridingUid=0;javaCameraEntity=0;
+            runtimeId=eid;uniqueId=eid;hardcore=(mode&8)!=0;isFlying=false;JavaApplyGameType(joinType);javaSkyLight=dim==0;javaWireDimension=dim;dimensionId=Dimension(dim);flatWorld=type=="flat";ridingUid=0;javaCameraEntity=0;
             {std::lock_guard lock(worldMutex);world.known=true;world.difficulty=difficulty;world.worldGameMode=gameType;}
             playerName=javaConnection->Username();playerUuid=java::CanonicalUuid(javaConnection->UUID());entities.SetSelf(runtimeId,playerUuid);
             {std::lock_guard lock(tabMutex);auto textures=javaOwnTextures.value_or(java::Textures{});if(!javaOwnTextures)textures.slim=java::DefaultSlim(playerUuid);QueueJavaSkin(playerUuid,textures);}worldSerial=NextJavaWorld();javaJoined=true;
@@ -685,14 +691,29 @@ namespace perlin {
         case 0x06:{float health=in.F32();auto hunger=static_cast<int32_t>(in.Var());float saturation=in.F32();if(!in.ok)return false;
             if(!std::isfinite(health))health=0;if(!std::isfinite(saturation))saturation=0;
             {std::lock_guard lock(statusMutex);vitals.health=health;vitals.hunger=float(hunger);vitals.saturation=saturation;vitals.known=true;}if(health<=0){std::lock_guard lock(deathMutex);deathCause="";deathPending=true;}return true;}
-        case 0x07:{{std::lock_guard lock(crackMutex);crackStates.clear();}int dim=static_cast<int32_t>(in.U32());auto difficulty=in.U8();auto mode=in.U8();in.String(16*4);if(!in.ok)return false;DropFormsForWorldChange();ResetJavaPlayExtras(false);if(dimensionId!=Dimension(dim)){netLevel.Clear();blockEntities.Clear();entities.Clear();entities.SetSelf(runtimeId,playerUuid);for(const auto& [uuid,texture]:javaSkinRequests){if(auto cached=javaSkinCache.find(SkinCacheKey(texture));cached!=javaSkinCache.end())entities.SetSkin(uuid,cached->second);}}serverMotions.clear();
+        case 0x07:{ // Respawn, including proxy dimension switches on the same connection.
+            const int dim=static_cast<int32_t>(in.U32());const auto difficulty=in.U8();const auto mode=in.U8();
+            const auto type=in.String(16*4);if(!in.ok||in.Remaining())return false;
+            const bool dimensionChanged=javaWireDimension!=dim;
+            Log("java", "respawn dimension {} -> {} (reload={})", javaWireDimension, dim, dimensionChanged);
+            initializedSent=false;gotSpawn=false;haveStartPos=false;
+            {std::lock_guard lock(crackMutex);crackStates.clear();}
+            DropFormsForWorldChange();ResetJavaPlayExtras(false);
+            // Compare the wire IDs, not the three render dimensions: proxy IDs can map to the same render dimension.
+            // A normal same-dimension death keeps the existing WorldClient, just as vanilla does.
+            if(dimensionChanged){
+                netLevel.Clear();blockEntities.Clear();entities.Clear();entities.SetSelf(runtimeId,playerUuid);
+                haveWorldSpawn=false;
+                for(const auto& [uuid,texture]:javaSkinRequests){if(auto cached=javaSkinCache.find(SkinCacheKey(texture));cached!=javaSkinCache.end())entities.SetSkin(uuid,cached->second);}
+            }
+            serverMotions.clear();
             // Minecraft.setDimensionAndSpawnPlayer creates a new EntityPlayerSP: empty inventory,
             // hotbar slot 0, a new player container, default attributes and no vehicle. The
             // controller (and the hotbar slot it last reported) is kept.
             {std::lock_guard lock(statusMutex);const bool wasOpen=inventoryOpen||javaInventory.window;ResetJavaWindowLocked();javaInventory.ResetPlayer();javaCreativeSnapshot={};inventory.selected=0;javaSlotViewCache={};SyncJavaInventoryLocked();javaServerClosed=wasOpen;activeEffects.clear();vitals.maxHealth=20;}
             {std::lock_guard lock(attrMutex);ownAttributes["minecraft:movement"]=0.1f;javaMovementAttribute={};}javaSprintState=-1;
             ridingUid=0;javaCameraEntity=0;SetJavaSleeping(runtimeId,false);
-            pose={};javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;initializedSent=false;gotSpawn=false;javaSkyLight=dim==0;dimensionId=Dimension(dim);
+            pose={};javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;javaSkyLight=dim==0;javaWireDimension=dim;dimensionId=Dimension(dim);flatWorld=type=="flat";
             isFlying=false;JavaApplyGameType(mode==3?6:(mode<=2?static_cast<int>(mode):0));worldSerial=NextJavaWorld();{std::lock_guard lock(worldMutex);world.difficulty=difficulty;world.worldGameMode=gameType;}{std::lock_guard lock(deathMutex);deathPending=false;}return true;}
         case 0x08:{ // NetHandlerPlayClient.handlePlayerPosLook (relative to the current client pose).
             java::PositionLook next,previous{javaPosition,pose.yaw,pose.pitch,0};
@@ -710,7 +731,9 @@ namespace perlin {
             // onUpdateWalkingPlayer, so the next tick still compares against the old values.
             java::Writer p;p.F64(x);p.F64(y);p.F64(z);p.F32(yaw);p.F32(pitch);p.U8(0);
             if(!SendJava(0x06,p))return false;
-            gotSpawn=true;initializedSent=true;state=State::InGame;return true;
+            gotSpawn=true;initializedSent=true;state=State::InGame;
+            if(initial)Log("java", "initial position acknowledged in dimension {} ({} columns received)",javaWireDimension,chunksReceived.load());
+            return true;
         }
         case 0x09:{const int slot=static_cast<int8_t>(in.U8());if(!in.ok)return false;if(slot>=0&&slot<9){std::lock_guard lock(statusMutex);inventory.selected=slot;}return true;}
         case 0x04:{auto eid=in.Var();int slot=static_cast<int16_t>(in.U16());java::Slot item;if(!java::ReadSlot(in,item))return false;auto name=java::ItemName(item.id,item.damage);if(slot==0)entities.SetHeld(eid,name,item.damage);else if(slot>=1&&slot<=4){auto details=java::DescribeSlot(item);entities.SetArmor(eid,4-slot,name,details.color,!details.enchants.empty());}return true;}
@@ -728,11 +751,12 @@ namespace perlin {
             entities.AddEntity(eid,eid,type,pos,pitch,yaw,yaw,0,1,variant,0,0,true);
             if(kind==1)entities.SetBoundingBox(eid,1.5f,.6f);
             else if(kind==10)entities.SetBoundingBox(eid,.98f,.7f);
+            else if(kind==71){entities.SetBoundingBox(eid,.75f,.75f);entities.SetProperty(eid,"item_frame_direction",static_cast<float>(data));}
             else if(kind==78)entities.SetBoundingBox(eid,.5f,1.975f);
-            if(data>0)entities.SetMotion(eid,velocity);
+            if(data>0&&kind!=71)entities.SetMotion(eid,velocity);
         }return true;}
         case 0x0f:{auto eid=in.Var();auto type=MobType(in.U8());auto pos=EntityPosition(in);float yaw=Angle(in.U8()),pitch=Angle(in.U8()),head=Angle(in.U8());auto velocity=EntityVelocity(in);std::vector<java::Metadata> meta;if(!java::ReadMetadata(in,meta))return false;if(!type.empty()){entities.AddEntity(eid,eid,type,pos,pitch,yaw,head,0,1,0,0,0,true);entities.SetMotion(eid,velocity);ApplyJavaMetadata(eid,meta);}return true;}
-        case 0x10:{auto eid=in.Var();auto motive=in.String(128);int x,y,z;in.Position(x,y,z);auto direction=in.U8();if(in.ok){entities.AddEntity(eid,eid,"minecraft:painting",{x+.5,y+.5,z+.5},0,90.f*direction,90.f*direction,0,1,0,0,0);entities.SetPropertyText(eid,"painting_motive",motive);}return in.ok;}
+        case 0x10:{auto eid=in.Var();auto motive=in.String(128);int x,y,z;in.Position(x,y,z);auto direction=in.U8();if(in.ok){entities.AddEntity(eid,eid,"minecraft:painting",{x+.5,y+.5,z+.5},0,90.f*direction,90.f*direction,0,1,0,0,0);entities.SetPropertyText(eid,"painting_motive",motive);entities.SetProperty(eid,"painting_direction",static_cast<float>(direction));}return in.ok;}
         case 0x11:{auto eid=in.Var();auto pos=EntityPosition(in);auto count=in.U16();if(in.ok)entities.AddEntity(eid,eid,"minecraft:xp_orb",pos,0,0,0,0,1,count,0,0);return in.ok;}
         case 0x12:{auto eid=in.Var();double x=java::WireVelocity(in.U16()),y=java::WireVelocity(in.U16()),z=java::WireVelocity(in.U16());if(!in.ok)return false;if(eid==runtimeId){ServerMotion m;m.hasVelocity=true;m.javaVelocity={x,y,z};QueueServerMotion(m);}else entities.SetMotion(eid,{x,y,z});return true;}
         case 0x13:{auto count=in.Var();if(count>in.Remaining())return false;for(uint32_t i=0;i<count;i++){const auto eid=in.Var();if(!in.ok)return false;if(static_cast<int64_t>(eid)==ridingUid.load())ridingUid=0;entities.RemoveRuntime(eid);}return in.ok;}

@@ -75,6 +75,12 @@ namespace perlin::ui {
         return edit;
     }
 
+    bool TextEdit::CopyToClipboard(const std::string& text) {
+        if (!gSetClipboard) return false;
+        gSetClipboard(text);
+        return true;
+    }
+
     void TextEdit::SetClipboard(std::function<std::string()> get,
                                 std::function<void(const std::string&)> set) {
         gGetClipboard = std::move(get);

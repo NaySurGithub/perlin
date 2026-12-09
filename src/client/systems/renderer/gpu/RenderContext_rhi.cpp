@@ -1,3 +1,4 @@
+#include "client/systems/renderer/gpu/UiTexturePolicy.hpp"
 #include "client/systems/renderer/gpu/DirectDrawOffsets.hpp"
 #include <thread>
 #include "client/systems/renderer/gpu/InstanceCoalescing.hpp"
@@ -2633,10 +2634,16 @@ namespace perlin {
         }
         for (size_t i = 0; i < uiSaved.size() && i < uiTextures.size(); i++) {
             const TexRec& s = uiSaved[i];
-            if (!s.used || s.backup.empty())
+            if (!s.used || s.backup.empty() || s.backup.size() != gpu::ui_texture::PackedBytes(s.w, s.h, s.mips))
                 continue;
-            if (MakeTexture(uiTextures[i], s.w, s.h, 1, 1, s.format, s.sampler, "ui texture"))
-                gpu.WriteTexture(uiTextures[i].handle, 0, 0, 0, s.w, s.h, s.backup.data());
+            if (MakeTexture(uiTextures[i], s.w, s.h, 1, s.mips, s.format, s.sampler, "ui texture")) {
+                size_t offset = 0;
+                for (uint32_t mip = 0; mip < s.mips; ++mip) {
+                    const auto w = gpu::ui_texture::MipExtent(s.w, mip), h = gpu::ui_texture::MipExtent(s.h, mip);
+                    gpu.WriteTexture(uiTextures[i].handle, 0, 0, 0, w, h, s.backup.data() + offset, 0, mip);
+                    offset += static_cast<size_t>(w) * h * 4;
+                }
+            }
         }
         if (!atlasSaved.empty())
             UploadAtlas(atlasSaved.data(), tilePxSaved, atlasTilesSaved);

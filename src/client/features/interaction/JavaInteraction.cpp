@@ -596,7 +596,7 @@ namespace perlin::interaction {
         if (held.id == 346)
             JavaSwing(live); // ItemFishingRod.onItemRightClick swings after casting or reeling.
         if (held.id == 386)
-            live.JavaOpenWritableBook(); // ItemWritableBook: EntityPlayerSP.displayGUIBook
+            live.OpenHeldBook(); // ItemWritableBook: EntityPlayerSP.displayGUIBook
         return true;
     }
 

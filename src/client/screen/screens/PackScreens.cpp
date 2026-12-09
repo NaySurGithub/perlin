@@ -237,6 +237,33 @@ namespace perlin::ui {
         return doc;
     }
 
+    SceneDoc BuildLogScreen(const std::vector<std::string>& lines, const std::string& status,
+                            const std::string& copyLabel, bool canCopy, float scroll, int guiW, int guiH) {
+        const auto l = diagnostics::LayoutLog(guiW, guiH, lines.size());
+        const float h = l.bottom - l.top;
+        SceneDoc doc = MenuDoc("dim140", guiW, guiH);
+        SceneBuilder b(doc.scene.nodes);
+        Text(b, 0, 8, static_cast<float>(guiW), "Logs", "", nullptr, true);
+        Text(b, 0, 19, static_cast<float>(guiW), status, "g", nullptr, true);
+        kit::Box(b, l.x, l.top - 1, l.width, 1, "listline");
+        kit::Box(b, l.x, l.bottom, l.width, 1, "listline");
+        kit::Box(b, l.x, l.top, l.width, h, "listback");
+        kit::Begin(b, l.x, l.top, l.width - 10.0f, h, "listclip");
+        const size_t first = std::min(lines.size(), static_cast<size_t>(std::max(0.0f, scroll - 4.0f) / l.lineHeight));
+        for (size_t i = first; i < lines.size(); ++i) {
+            const float y = 4.0f + static_cast<float>(i) * l.lineHeight - scroll;
+            if (y >= h) break;
+            if (y + l.lineHeight <= 0.0f) continue;
+            kit::Label(b, 4.0f, y, l.width - 18.0f, "t clip", kit::Plain(lines[i]));
+        }
+        b.End();
+        Bar(b, l.x + l.width - 8.0f, l.top, h, static_cast<float>(lines.size()) * l.lineHeight + 8.0f,
+            scroll, l.maxScroll);
+        Btn(b, "logcopy", l.copyX, l.buttonY, l.buttonW, copyLabel, !canCopy);
+        Btn(b, "logdone", l.doneX, l.buttonY, l.buttonW, "Done", false);
+        return doc;
+    }
+
     WardrobeLayout ComputeWardrobeLayout(int skinCards, int capeCards, bool skinOpen, bool capeOpen,
                                          int firstLine, int guiW, int guiH) {
         WardrobeLayout l;

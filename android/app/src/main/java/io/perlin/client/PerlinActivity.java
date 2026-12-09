@@ -38,8 +38,6 @@ import java.io.OutputStream;
 public class PerlinActivity extends SDLActivity {
     static volatile boolean alive = false;
 
-    private boolean redirected = false;
-
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         File data = PerlinStorage.chosenDir(this);
@@ -52,16 +50,10 @@ public class PerlinActivity extends SDLActivity {
         } catch (ErrnoException e) {
             Log.w("Perlin", "could not set the data directory", e);
         }
-        if (!PerlinStorage.sharedUsable(this)) {
-            redirected = true;
-            startActivity(new Intent(this, LauncherActivity.class)
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK));
-            super.onCreate(savedInstanceState);
-            finish();
-            return;
-        }
         alive = true;
         data.mkdirs();
+        try { new File(data, ".nomedia").createNewFile(); }
+        catch (java.io.IOException e) { Log.w("Perlin", "could not create media exclusion marker", e); }
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
@@ -99,8 +91,7 @@ public class PerlinActivity extends SDLActivity {
         super.onResume();
         // Some phones revert to their default display mode after leaving the
         // game for the device-code browser. Reapply the user's high-Hz mode.
-        if (!redirected)
-            preferFastestDisplayMode();
+        preferFastestDisplayMode();
     }
 
     private void installKeyboardResize() {
@@ -322,7 +313,7 @@ public class PerlinActivity extends SDLActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
-        if (isFinishing() && !redirected)
+        if (isFinishing())
             alive = false;
     }
 

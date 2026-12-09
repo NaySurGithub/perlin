@@ -64,17 +64,7 @@ namespace perlin {
             f.Set("buttons", std::move(list));
             return f.Dump();
         }
-        // Collects click events of a book page component (run_command / change_page).
-        void ClickEvents(const json::Value& c, std::vector<std::pair<std::string, std::string>>& out) {
-            if (!c.IsObject()) { if (c.IsArray()) for (const auto& e : c.array) ClickEvents(e, out); return; }
-            if (const auto* ev = c.Find("clickEvent"); ev && ev->IsObject()) {
-                const auto* a = ev->Find("action");
-                const auto* v = ev->Find("value");
-                if (a && a->IsString() && v && (v->IsString() || v->IsNumber()))
-                    out.emplace_back(a->string, v->IsString() ? v->string : std::to_string(static_cast<int>(v->number)));
-            }
-            if (const auto* extra = c.Find("extra")) ClickEvents(*extra, out);
-        }
+
     }
 
     // ------------------------------------------------------------ container windows
@@ -265,8 +255,8 @@ namespace perlin {
             return true;
         }
         if (channel == "MC|BOpen") {
-            const java::Slot held = JavaHeldStack();
-            if (held.id == 387) JavaShowBook(java::ReadBook(held), 0);
+            in.Raw(in.Remaining());
+            if (JavaHeldStack().id == 387) OpenHeldBook();
             return true;
         }
         return true;
@@ -427,68 +417,6 @@ namespace perlin {
         pendingForms.push_back({id, json});
         while (pendingForms.size() > 16) { javaForms.erase(pendingForms.front().id); pendingForms.pop_front(); }
         return id;
-    }
-    // GuiScreenBook. A writable book edits its pages and may be signed; a written book shows
-    // one page with its click events.
-    void GameSession::JavaShowBook(java::BookState book, int page) {
-        JavaLocalForm f;
-        f.kind = JavaLocalForm::Kind::Book;
-        f.page = page;
-        json::Value form = json::Value::MakeObject();
-        if (book.editable) {
-            form.Set("type", json::Value("custom_form"));
-            form.Set("title", json::Value("Book and Quill"));
-            json::Value content = json::Value::MakeArray();
-            const size_t shown = std::min<size_t>(50, book.pages.size() + (book.pages.size() < 50 ? 1 : 0));
-            for (size_t i = 0; i < shown; ++i) {
-                json::Value in = json::Value::MakeObject();
-                in.Set("type", json::Value("input"));
-                in.Set("text", json::Value("Page " + std::to_string(i + 1) + " of " + std::to_string(shown)));
-                in.Set("placeholder", json::Value(""));
-                in.Set("default", json::Value(i < book.pages.size() ? book.pages[i] : std::string()));
-                content.Push(std::move(in));
-            }
-            json::Value title = json::Value::MakeObject();
-            title.Set("type", json::Value("input"));
-            title.Set("text", json::Value("Enter Book Title:"));
-            title.Set("placeholder", json::Value(""));
-            title.Set("default", json::Value(""));
-            content.Push(std::move(title));
-            json::Value sign = json::Value::MakeObject();
-            sign.Set("type", json::Value("toggle"));
-            sign.Set("text", json::Value("Sign and Close"));
-            sign.Set("default", json::Value(false));
-            content.Push(std::move(sign));
-            form.Set("content", std::move(content));
-            f.pages = shown;
-        } else {
-            const int total = std::max<int>(1, static_cast<int>(book.pages.size()));
-            page = std::clamp(page, 0, total - 1);
-            f.page = page;
-            const std::string raw = page < static_cast<int>(book.pages.size()) ? book.pages[static_cast<size_t>(page)] : std::string();
-            std::string text = raw;
-            json::Value parsed; std::string error;
-            if (json::Value::Parse(raw, parsed, error)) { text = java::ChatText(raw); ClickEvents(parsed, f.clicks); }
-            std::vector<std::string> buttons;
-            if (page > 0) { buttons.push_back("< Previous Page"); f.actions.push_back("prev"); }
-            if (page + 1 < total) { buttons.push_back("Next Page >"); f.actions.push_back("next"); }
-            for (const auto& [action, value] : f.clicks)
-                if (action == "run_command" || action == "change_page") { buttons.push_back(value); f.actions.push_back(action + "\n" + value); }
-            const std::string json = FormButtons(book.title.empty() ? "Book" : book.title,
-                                                 "Page " + std::to_string(page + 1) + " of " + std::to_string(total) + "\n\n" + text, buttons);
-            std::lock_guard lk(serverUiMutex);
-            f.book = std::move(book);
-            PushJavaFormLocked(std::move(f), json);
-            return;
-        }
-        std::lock_guard lk(serverUiMutex);
-        f.book = std::move(book);
-        PushJavaFormLocked(std::move(f), form.Dump());
-    }
-    // ItemWritableBook.onItemRightClick: EntityPlayerSP.displayGUIBook on the client.
-    void GameSession::JavaOpenWritableBook() {
-        const java::Slot held = JavaHeldStack();
-        if (held.id == 386) JavaShowBook(java::ReadBook(held), 0);
     }
     void GameSession::JavaShowCommandBlock(java::CommandBlockEdit edit) {
         json::Value form = json::Value::MakeObject();
@@ -735,44 +663,6 @@ namespace perlin {
         json::Value answer; std::string error;
         const bool answered = data && json::Value::Parse(*data, answer, error) && !answer.IsNull();
         switch (f.kind) {
-        case JavaLocalForm::Kind::Book: {
-            if (!answered) return true; // Escape closes the book without sending it.
-            if (f.book.editable) {
-                if (!answer.IsArray()) return true;
-                java::BookState book = f.book;
-                std::vector<std::string> pages;
-                for (int i = 0; i < f.pages && i < static_cast<int>(answer.array.size()); ++i) {
-                    const auto& v = answer.array[static_cast<size_t>(i)];
-                    std::string text = v.IsString() ? v.string : std::string();
-                    std::u16string kept;
-                    for (char16_t c : java::Utf16(text)) if ((java::AllowedChar(c) || c == u'\n') && kept.size() < 256) kept.push_back(c);
-                    pages.push_back(java::Utf8(kept));
-                }
-                if (pages.size() > book.pages.size() && pages.back().empty()) pages.pop_back();
-                if (pages != book.pages) { book.pages = pages; book.modified = true; }
-                const size_t tail = static_cast<size_t>(f.pages);
-                std::string title = tail < answer.array.size() && answer.array[tail].IsString() ? answer.array[tail].string : std::string();
-                title = java::FilterTyped(title, 15); // bookTitle.length() < 16 before each character
-                const bool sign = tail + 1 < answer.array.size() && answer.array[tail + 1].IsBool() && answer.array[tail + 1].boolean;
-                std::string trimmed = title;
-                trimmed.erase(0, trimmed.find_first_not_of(' '));
-                if (sign && !trimmed.empty()) { book.title = title; book.modified = true; }
-                if (const auto payload = java::BookPayload(book, sign && !trimmed.empty(), playerName)) {
-                    java::Writer p; p.String(payload->first); p.Raw(payload->second);
-                    SendJava(0x17, p);
-                }
-                return true;
-            }
-            if (!answer.IsNumber()) return true;
-            const size_t pick = static_cast<size_t>(answer.number);
-            if (pick >= f.actions.size()) return true;
-            const std::string& action = f.actions[pick];
-            if (action == "prev") JavaShowBook(f.book, f.page - 1);
-            else if (action == "next") JavaShowBook(f.book, f.page + 1);
-            else if (action.starts_with("change_page\n")) JavaShowBook(f.book, std::atoi(action.c_str() + 12) - 1);
-            else if (action.starts_with("run_command\n")) SendChat(action.substr(12));
-            return true;
-        }
         case JavaLocalForm::Kind::Command: {
             if (!answered || !answer.IsArray() || answer.array.size() < 3) return true; // Cancel
             const std::string command = answer.array[0].IsString() ? answer.array[0].string : f.command.command;

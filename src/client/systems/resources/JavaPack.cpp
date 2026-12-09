@@ -511,6 +511,14 @@ namespace perlin::javapack {
                                                                      : "tab_inventory";
                     AddSheet(out, ("textures/gui/container/creative_inventory/" + tab + ".png").c_str(), 0, 0, 195,
                              136);
+                } else if (n == "book") {
+                    AddSheet(out, "textures/gui/book.png", 0, 0, 192, 192);
+                } else if (n == "book_prev" || n == "book_next" || n == "book_prev_hi" || n == "book_next_hi") {
+                    const bool forward = n.starts_with("book_next");
+                    const bool hover = n.ends_with("_hi");
+                    Add(out, std::string("textures/gui/sprites/widget/page_") + (forward ? "forward" : "backward") +
+                                 (hover ? "_highlighted.png" : ".png"));
+                    AddSheet(out, "textures/gui/book.png", hover ? 23 : 0, forward ? 192 : 205, 23, 13);
                 } else if (n == "recipe_book")
                     AddSheet(out, "textures/gui/recipe_book.png", 1, 1, 147, 166);
                 else if (n == "menu_field") {

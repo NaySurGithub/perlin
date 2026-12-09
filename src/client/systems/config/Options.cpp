@@ -1,5 +1,7 @@
 #include "client/systems/config/Options.hpp"
+#include "client/systems/config/RenderResolution.hpp"
 #include "util/Paths.hpp"
+#include "util/AndroidDataPath.hpp"
 #include "util/Platform.hpp"
 #include <SDL3/SDL_locale.h>
 
@@ -169,6 +171,9 @@ namespace perlin {
             bool upscalerUserSelected = false;
             int antiAliasing = -1; // absent in older options files
             bool joinOlderServers = true;
+            int renderResolution = -1; // migrate the old upscaler-only scale
+            bool jumpTilt = false;
+            display::FullscreenMode fullscreenMode;
         };
     }
 
@@ -290,7 +295,7 @@ namespace perlin {
                       o.upscaler,
                       o.upscaleQuality,
                       o.upscaleSharpness,
-                      o.upscaleCustom,
+                      o.renderResolution,
                       o.upscaleTargetFps,
                       o.frameGen,
                       o.skinParts,
@@ -324,8 +329,10 @@ namespace perlin {
         o.onlineLogin = stored.onlineLogin;
         // Migrate every legacy transport preference to the only supported transport.
         o.transport = "nethernet";
+#ifndef __ANDROID__
         o.resourcePackDir = stored.resourcePackDir;
         o.bedrockSamplesDir = stored.bedrockSamplesDir;
+#endif
         o.fancyGraphics = stored.graphics != "fast";
         o.cloudRange = std::clamp(stored.cloudRange, 2, 128);
         o.rgss = false; // migrate the old supersampling toggle to independent edge AA
@@ -356,11 +363,13 @@ namespace perlin {
         o.upscaler = o.upscalerUserSelected ? stored.upscaler : "off";
         o.upscaleQuality = stored.upscaleQuality;
         o.upscaleSharpness = std::clamp(stored.upscaleSharpness, 0, 100);
-        o.upscaleCustom = std::clamp(stored.upscaleCustom, 25, 100);
+        o.renderResolution = resolution::FromStored(stored.renderResolution, stored.upscaleCustom,
+                                                   o.upscaler != "off");
+        o.jumpTilt = stored.jumpTilt;
         o.upscaleTargetFps = std::clamp(stored.upscaleTargetFps, 0, 360);
         if (o.upscaler == "taa") {
             o.upscaler = "temporal";
-            o.upscaleCustom = 100;
+            if (stored.renderResolution < 0) o.renderResolution = 100;
             o.upscaleSharpness = 0;
             o.upscaleTargetFps = 0;
         }
@@ -370,6 +379,13 @@ namespace perlin {
                                                                                                  : "off";
         o.skinParts = stored.skinParts;
         o.skinSlim = stored.skinSlim;
+#ifdef __ANDROID__
+        o.skin = paths::RelocateAndroidDataPath(o.skin, dir);
+        o.cape = paths::RelocateAndroidDataPath(o.cape, dir);
+        o.skinSlim.clear();
+        for (const auto& [path, slim] : stored.skinSlim)
+            o.skinSlim[paths::RelocateAndroidDataPath(path, dir)] = slim;
+#endif
         o.shaderSettings = stored.shaderSettings;
         o.shadowQuality = std::clamp(stored.shadowQuality, 0, 4);
         o.shadowEntities = stored.shadowEntities;
@@ -479,6 +495,7 @@ namespace perlin {
         o.touchCircle = stored.touchCircle;
         o.touchLayout = stored.touchLayout;
         o.fullscreen = stored.fullscreen;
+        o.fullscreenMode = display::Normalize(stored.fullscreenMode);
         o.chat = stored.chat;
         for (float* v : {&o.chat.textOpacity, &o.chat.backgroundOpacity, &o.chat.lineSpacing})
             *v = std::isfinite(*v) ? std::clamp(*v, 0.0f, 1.0f) : 0.0f;
@@ -562,7 +579,7 @@ namespace perlin {
                       upscaler,
                       upscaleQuality,
                       upscaleSharpness,
-                      upscaleCustom,
+                      renderResolution,
                       upscaleTargetFps,
                       frameGen,
                       skinParts,
@@ -597,6 +614,7 @@ namespace perlin {
         stored.mobileTune = mobileTune;
         stored.touchLayout = touchLayout;
         stored.fullscreen = fullscreen;
+        stored.fullscreenMode = display::Normalize(fullscreenMode);
         stored.centerCursor = centerCursor;
         stored.chat = chat;
         stored.autoUpdate = autoUpdate;
@@ -618,6 +636,8 @@ namespace perlin {
         stored.mouseWheelHotbar = mouseWheelHotbar;
         stored.antiAliasing = antiAliasing;
         stored.upscalerUserSelected = upscalerUserSelected;
+        stored.renderResolution = renderResolution;
+        stored.jumpTilt = jumpTilt;
 
         std::string out;
         if (glz::write<glz::opts{.prettify = true}>(stored, out))

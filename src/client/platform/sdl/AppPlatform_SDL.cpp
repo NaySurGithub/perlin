@@ -2,6 +2,7 @@
 #include <algorithm>
 #include "client/platform/sdl/AppPlatform_SDL.hpp"
 #include "client/platform/sdl/DesktopEntry.hpp"
+#include "client/platform/sdl/CursorCapturePolicy.hpp"
 #ifdef PERLIN_UWP
 #include "client/platform/sdl/UwpInputPolicy.hpp"
 #endif
@@ -668,10 +669,10 @@ void AppPlatform_SDL::SetTouchMode(bool on) {
     }
 #else
     if (on) {
-        if (cursorCaptured) {
+        if (window && SDL_GetWindowRelativeMouseMode(window))
             SDL_SetWindowRelativeMouseMode(window, false);
-            cursorCaptured = false;
-        }
+        recaptureAfterText = false;
+        SyncNativeCursorCapture();
         if (game)
             game->GetInput().SetCaptured(true);
     } else {
@@ -944,6 +945,9 @@ bool AppPlatform_SDL::Initialize() {
                 static_cast<uint64_t>(SDL_GetWindowFlags(window)), native.window);
 #else
     SyncWindowMetrics(true);
+#if !defined(PERLIN_MOBILE) && !defined(__EMSCRIPTEN__)
+    SyncDesktopFullscreen();
+#endif
 #endif
     game = createApplication(args);
     if (!game->Initialize(this))
@@ -966,28 +970,128 @@ bool AppPlatform_SDL::Initialize() {
     return true;
 }
 
-void AppPlatform_SDL::SetFullscreen(bool fullscreen) {
+void AppPlatform_SDL::SetFullscreen(bool fullscreen, perlin::display::FullscreenMode mode) {
 #if defined(PERLIN_UWP)
+    (void)mode;
     uwpFullscreenRequest.store(fullscreen ? 1 : 0, std::memory_order_release);
     if (SDL_IsMainThread()) SyncUwpFullscreen();
-#elif defined(PERLIN_MOBILE)
+#elif defined(PERLIN_MOBILE) || defined(__EMSCRIPTEN__)
     (void)fullscreen;
+    (void)mode;
 #else
-    if (!window || args.hidden || touchMode)
-        return;
-    SDL_SetWindowFullscreen(window, fullscreen);
+    if (!window || args.hidden || args.headless) return;
+    std::lock_guard lock(fullscreenMutex);
+    fullscreenRequest = {fullscreen, perlin::display::Normalize(mode)};
+    fullscreenPending = true;
 #endif
 }
 
 bool AppPlatform_SDL::IsFullscreen() const {
 #ifdef PERLIN_UWP
     return uwpFullscreen.load(std::memory_order_acquire);
-#elif defined(PERLIN_MOBILE)
+#elif defined(PERLIN_MOBILE) || defined(__EMSCRIPTEN__)
     return false;
 #else
-    return window && !args.hidden && (SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0;
+    return desktopFullscreen.load(std::memory_order_acquire);
 #endif
 }
+
+perlin::display::FullscreenModes AppPlatform_SDL::GetFullscreenModes() const {
+#if !defined(PERLIN_UWP) && !defined(PERLIN_MOBILE) && !defined(__EMSCRIPTEN__)
+    std::lock_guard lock(fullscreenMutex);
+    return fullscreenModes;
+#else
+    return {};
+#endif
+}
+
+#if !defined(PERLIN_UWP) && !defined(PERLIN_MOBILE) && !defined(__EMSCRIPTEN__)
+namespace {
+    perlin::display::FullscreenMode DisplayModeKey(const SDL_DisplayMode& mode) {
+        const double hz = mode.refresh_rate_numerator > 0 && mode.refresh_rate_denominator > 0
+                              ? static_cast<double>(mode.refresh_rate_numerator) / mode.refresh_rate_denominator
+                              : mode.refresh_rate;
+        return perlin::display::FromDisplayMode(mode.w, mode.h, mode.pixel_density, hz);
+    }
+}
+
+void AppPlatform_SDL::SyncDesktopFullscreen() {
+    if (!window || args.hidden || args.headless || !SDL_IsMainThread()) return;
+    desktopFullscreen.store((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0,
+                            std::memory_order_release);
+    const SDL_DisplayID display = SDL_GetDisplayForWindow(window);
+    const char* driver = SDL_GetCurrentVideoDriver();
+    const bool canSelectMode = driver && perlin::display::CanSelectNativeMode(driver);
+    const bool displayChanged = display != fullscreenDisplay;
+    FullscreenRequest request;
+    bool pending;
+    {
+        std::lock_guard lock(fullscreenMutex);
+        pending = fullscreenPending;
+        request = fullscreenRequest;
+        fullscreenPending = false;
+    }
+    if (displayChanged || fullscreenModesDirty) {
+        fullscreenDisplay = display;
+        fullscreenModesDirty = false;
+        perlin::display::FullscreenModes next;
+        if (display) {
+            if (const SDL_DisplayMode* desktop = SDL_GetDesktopDisplayMode(display))
+                next.desktop = DisplayModeKey(*desktop);
+            if (canSelectMode) {
+                int count = 0;
+                SDL_DisplayMode** available = SDL_GetFullscreenDisplayModes(display, &count);
+                for (int i = 0; available && i < count; ++i)
+                    if (available[i]) next.modes.push_back(DisplayModeKey(*available[i]));
+                SDL_free(available);
+            }
+        }
+        next.Canonicalize();
+        std::lock_guard lock(fullscreenMutex);
+        fullscreenModes = std::move(next);
+    }
+    // Re-resolve the saved mode if a fullscreen window moves to another display.
+    if (!pending && !(displayChanged && desktopFullscreen.load() && request.fullscreen)) return;
+    if (!request.fullscreen) {
+        if (desktopFullscreen.load() && !SDL_SetWindowFullscreen(window, false))
+            perlin::Log("sdl", "leave fullscreen failed: {}", SDL_GetError());
+    } else {
+        const SDL_DisplayMode* chosen = nullptr;
+        SDL_DisplayMode** available = nullptr;
+        if (display && canSelectMode && request.mode.Valid()) {
+            int count = 0;
+            available = SDL_GetFullscreenDisplayModes(display, &count);
+            for (int i = 0; available && i < count; ++i) {
+                if (available[i] && DisplayModeKey(*available[i]) == request.mode) {
+                    chosen = available[i];
+                    break;
+                }
+            }
+            if (!chosen)
+                perlin::Log("sdl", "saved fullscreen resolution unavailable; using desktop mode");
+        }
+        const SDL_DisplayMode* current = SDL_GetWindowFullscreenMode(window);
+        const bool changeMode = (chosen == nullptr) != (current == nullptr) ||
+                                (chosen && current && DisplayModeKey(*chosen) != DisplayModeKey(*current));
+        if (changeMode && !SDL_SetWindowFullscreenMode(window, chosen)) {
+            perlin::Log("sdl", "fullscreen mode selection failed: {}; using desktop mode", SDL_GetError());
+            if (!SDL_SetWindowFullscreenMode(window, nullptr)) {
+                perlin::Log("sdl", "desktop fullscreen fallback failed: {}", SDL_GetError());
+                SDL_free(available);
+                return;
+            }
+        }
+        SDL_free(available);
+        if (!desktopFullscreen.load() && !SDL_SetWindowFullscreen(window, true))
+            perlin::Log("sdl", "enter fullscreen failed: {}", SDL_GetError());
+    }
+    // SDL may apply the requested mode asynchronously. Normal resize events update
+    // framebuffer dimensions and let the renderer rebuild the swapchain safely.
+    desktopFullscreen.store((SDL_GetWindowFlags(window) & SDL_WINDOW_FULLSCREEN) != 0,
+                            std::memory_order_release);
+    SyncWindowMetrics(true);
+}
+#endif
 
 void AppPlatform_SDL::SetCursorCaptured(bool captured) {
     if (args.hidden) {
@@ -1004,20 +1108,34 @@ void AppPlatform_SDL::SetCursorCaptured(bool captured) {
     if (SDL_IsMainThread())
         SyncUwpCursor();
 #else
+    if (!captured) recaptureAfterText = false;
     if (touchMode) {
         if (game)
             game->GetInput().SetCaptured(true);
         return;
     }
-    if (!window || captured == cursorCaptured)
+    if (!window)
         return;
-    if (SDL_SetWindowRelativeMouseMode(window, captured)) {
-        cursorCaptured = captured;
-        if (game)
-            game->GetInput().SetCaptured(captured);
-    }
+    if (captured != SDL_GetWindowRelativeMouseMode(window))
+        SDL_SetWindowRelativeMouseMode(window, captured);
+    SyncNativeCursorCapture();
 #endif
 }
+
+#ifndef PERLIN_UWP
+void AppPlatform_SDL::SyncNativeCursorCapture() {
+    if (!window || args.hidden) return;
+    const bool nativeCaptured = SDL_GetWindowRelativeMouseMode(window);
+    if (cursorCaptured != nativeCaptured) {
+        cursorCaptured = nativeCaptured;
+        if (game) {
+            float dx, dy;
+            game->GetInput().TakeMouseDelta(dx, dy);
+        }
+    }
+    if (game) game->GetInput().SetCaptured(touchMode || cursorCaptured);
+}
+#endif
 
 #ifdef PERLIN_UWP
 void AppPlatform_SDL::SyncUwpRefresh() {
@@ -1225,8 +1343,13 @@ void AppPlatform_SDL::OnFocusLost(const SDL_Event& e, perlin::Input* input) {
     pointerShown = false;
     SyncUwpCursor();
 #else
-    if (input && (input->pauseOnLostFocus || e.type != SDL_EVENT_WINDOW_FOCUS_LOST))
-        input->ReleaseAll();
+    if (input) {
+        if (input->pauseOnLostFocus || e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
+            input->ReleaseAll();
+        float dx, dy;
+        input->TakeMouseDelta(dx, dy);
+    }
+    recaptureAfterText = false;
     SetCursorCaptured(false);
 #endif
 }
@@ -1406,7 +1529,7 @@ void AppPlatform_SDL::OnMouseMotion(const SDL_MouseMotionEvent& m, perlin::Input
 #ifdef PERLIN_UWP
     if (!WindowFocused() || (m.timestamp && m.timestamp < uwpRelativeChangeTimestamp)) return;
 #endif
-    if (m.which == SDL_TOUCH_MOUSEID)
+    if (m.which == SDL_TOUCH_MOUSEID || (!args.hidden && !WindowFocused()))
         return;
     if (!touchMode && touch.Editing() && input) {
         if (editMouseDown) {
@@ -1451,9 +1574,7 @@ void AppPlatform_SDL::OnMouseMotion(const SDL_MouseMotionEvent& m, perlin::Input
 void AppPlatform_SDL::OnMouseButtonDown(const SDL_MouseButtonEvent& b, perlin::Input* input) {
     if (b.which == SDL_TOUCH_MOUSEID)
         return;
-#ifdef PERLIN_UWP
-    if (!WindowFocused()) return;
-#endif
+    if (!args.hidden && !WindowFocused()) return;
     if (!touchMode && touch.Editing() && input) {
         const auto pixels = FramebufferExtent();
         touch.SetViewport(pixels.width, pixels.height);
@@ -1468,6 +1589,8 @@ void AppPlatform_SDL::OnMouseButtonDown(const SDL_MouseButtonEvent& b, perlin::I
     pointerShown = false;
 #ifdef PERLIN_UWP
     SyncUwpCursor();
+#else
+    SyncNativeCursorCapture();
 #endif
     if (input && !cursorCaptured)
         SyncPointer(b.x, b.y, *input);
@@ -1538,12 +1661,21 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
         if (e.drop.data)
             PushDropped(e.drop.data);
         break;
+#if !defined(PERLIN_UWP) && !defined(PERLIN_MOBILE) && !defined(__EMSCRIPTEN__)
+    case SDL_EVENT_DISPLAY_ADDED:
+    case SDL_EVENT_DISPLAY_REMOVED:
+    case SDL_EVENT_DISPLAY_DESKTOP_MODE_CHANGED:
+        fullscreenModesDirty = true;
+        break;
+#endif
     case SDL_EVENT_WINDOW_RESTORED:
     case SDL_EVENT_WINDOW_MAXIMIZED:
     case SDL_EVENT_WINDOW_RESIZED:
     case SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED:
     case SDL_EVENT_WINDOW_DISPLAY_CHANGED:
     case SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED:
+    case SDL_EVENT_WINDOW_ENTER_FULLSCREEN:
+    case SDL_EVENT_WINDOW_LEAVE_FULLSCREEN:
     case SDL_EVENT_WINDOW_SHOWN:
 #ifndef __EMSCRIPTEN__
         SyncWindowMetrics(true);
@@ -1773,6 +1905,7 @@ void AppPlatform_SDL::PumpFrame() {
             break;
     }
 #else
+    SyncNativeCursorCapture();
     SDL_Event e;
     while (SDL_PollEvent(&e))
         HandleEvent(e);
@@ -1783,6 +1916,9 @@ void AppPlatform_SDL::PumpFrame() {
         HandleEvent(e);
 #endif
     if (args.headless) return;
+#if !defined(PERLIN_UWP) && !defined(PERLIN_MOBILE) && !defined(__EMSCRIPTEN__)
+    SyncDesktopFullscreen();
+#endif
 #ifdef SDL_PLATFORM_ANDROID
     void* nativeWindow = SDL_GetPointerProperty(SDL_GetWindowProperties(window),
                                                 SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
@@ -1838,14 +1974,16 @@ void AppPlatform_SDL::PumpFrame() {
             SyncUwpCursor();
 #else
             if (text) {
-                recaptureAfterText = cursorCaptured;
+                const bool restore = cursorCaptured;
                 SetCursorCaptured(false);
+                recaptureAfterText = restore;
                 if (!touchMode)
                     SDL_StartTextInput(window);
             } else {
                 if (!touchMode)
                     SDL_StopTextInput(window);
-                if (recaptureAfterText)
+                if (perlin::platform::RestoreAfterText(recaptureAfterText, WindowFocused(), touchMode,
+                                                      in.FreeCursor()))
                     SetCursorCaptured(true);
                 recaptureAfterText = false;
             }
@@ -1905,8 +2043,11 @@ void AppPlatform_SDL::PumpFrame() {
 #ifdef PERLIN_UWP
     SyncUwpCursor();
 #else
-    if (!args.hidden && cursorCaptured && !(SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS))
+    SyncNativeCursorCapture();
+    if (!args.hidden && cursorCaptured && !WindowFocused()) {
+        recaptureAfterText = false;
         SetCursorCaptured(false);
+    }
 #endif
 }
 

@@ -1,3 +1,4 @@
+#include "client/systems/hand/JumpTilt.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/sprites/ItemData.hpp"
@@ -171,9 +172,7 @@ namespace perlin {
         walkDist += static_cast<float>(moved) * 0.6f;
         const float speed = onGround && !swimming ? std::min(0.1f, static_cast<float>(moved) * 0.546f) : 0.0f;
         bob += (speed - bob) * 0.4f;
-        const float tilt =
-            onGround ? 0.0f : std::atan(static_cast<float>(-std::clamp(movedY, -3.92, 3.92)) * 0.2f) * 15.0f;
-        pitch += (tilt - pitch) * 0.8f;
+        pitch = jump_tilt::Tick(pitch, onGround, movedY);
     }
 
     glm::mat4 BobViewMatrix(const WalkBob& b, float partial, float strength) {
@@ -183,8 +182,6 @@ namespace perlin {
         glm::mat4 m = T(s * f2 * 0.5f, -std::fabs(c * f2), 0.0f);
         m = m * Rz(s * f2 * 3.0f);
         m = m * Rx(std::fabs(std::cos(f1 * kPi - 0.2f) * f2) * 5.0f);
-        if (ClassicAnimations())
-            m = m * Rx(Lerp(partial, b.oPitch, b.pitch) * strength);
         return m;
     }
 
@@ -218,6 +215,20 @@ namespace perlin {
                     renderer->UiDestroyTexture(id);
         attachableTextures.clear();
         attachables.Clear();
+    }
+
+    void HandRenderer::UnloadLevelResources() {
+        ClearItems();
+        if (renderer) {
+            if (skinFallback && skinTexture) renderer->UiDestroyTexture(skinTexture);
+            if (glintTexture) renderer->UiDestroyTexture(glintTexture);
+            if (scopeTexture) renderer->UiDestroyTexture(scopeTexture);
+        }
+        if (skinFallback) skinTexture = 0;
+        glintTexture = scopeTexture = 0;
+        sleeve3dSerial = ~0ull;
+        sleeve3dValid = false;
+        itemGeneration = uiAssets.Generation();
     }
 
     void HandRenderer::Shutdown() {
@@ -425,15 +436,18 @@ namespace perlin {
     }
 
     void HandRenderer::EnsureSkin(const FrameIn& in) {
-        if (!renderer || (skinTexture && skinSerialUploaded == in.skinSerial))
+        if (!renderer || (skinTexture && skinSerialUploaded == in.skinSerial && uploadedSlim == in.slimArm))
             return;
         if (skinTexture)
             renderer->UiDestroyTexture(skinTexture);
         skinTexture = 0;
         skinSerialUploaded = in.skinSerial;
+        uploadedSlim = in.slimArm;
 
         const LoadedSkin* skin = in.skin;
-        bool usable = skin && skin->hasSkin() && skin->skinWidth >= 64 && skin->skinHeight >= 64;
+        bool usable = skin && skin->hasSkin() && skin->skinWidth >= 64 && skin->skinHeight >= 64 &&
+            skin->skinWidth <= 128 && skin->skinHeight <= 128 &&
+            skin->skinRgba.size() == static_cast<size_t>(skin->skinWidth) * skin->skinHeight * 4;
         if (usable) {
             size_t opaque = 0;
             for (size_t i = 3; i < skin->skinRgba.size(); i += 4)
@@ -443,8 +457,10 @@ namespace perlin {
         if (usable) {
             skinTexture =
                 renderer->UiCreateTexture(skin->skinWidth, skin->skinHeight, skin->skinRgba.data(), false);
-            skinFallback = false;
-            return;
+            if (skinTexture) {
+                skinFallback = false;
+                return;
+            }
         }
         {
             Texture tex;
@@ -453,7 +469,7 @@ namespace perlin {
                 tex.width >= 64 && tex.height >= 64) {
                 skinTexture = renderer->UiCreateTexture(tex.width, tex.height, tex.pixels.data(), false);
                 skinFallback = true;
-                return;
+                if (skinTexture) return;
             }
         }
         std::vector<uint8_t> px(64 * 64 * 4);
@@ -519,8 +535,7 @@ namespace perlin {
     const HandRenderer::Model& HandRenderer::ItemModel(const ui::HudItem& item, itemdisplay::Context context) {
         auto& assets = ui::UiAssets::Instance();
         if (assets.Generation() != itemGeneration) {
-            itemGeneration = assets.Generation();
-            ClearItems();
+            UnloadLevelResources();
         }
         // Java picks a different model per display context for some items (the trident and spyglass are
         // flat on the ground, the raised shield is shield_blocking), so the context is part of the key.
@@ -880,7 +895,7 @@ namespace perlin {
     void HandRenderer::DrawModel(const std::vector<Quad>& quads, uint32_t texture, const glm::mat4& model,
                                  const glm::vec3& light, float alphaCutoff, bool glint, float redTint,
                                  const Model* cacheable, float whiteFlash) {
-        if (!renderer || quads.empty())
+        if (!renderer || !texture || quads.empty())
             return;
         static const glm::vec3 l0 = glm::normalize(glm::vec3(0.2f, 1.0f, -0.7f));
         static const glm::vec3 l1 = glm::normalize(glm::vec3(-0.2f, 1.0f, 0.7f));
@@ -1031,6 +1046,7 @@ namespace perlin {
     void HandRenderer::BeginWorldItems() {
         if (!renderer)
             return;
+        if (uiAssets.Generation() != itemGeneration) UnloadLevelResources();
         for (uint32_t mesh : worldMeshes)
             renderer->UiDestroyMesh(mesh);
         worldMeshes.clear();
@@ -1476,7 +1492,7 @@ namespace perlin {
         uint32_t id = 0;
         if (uiAssets.Image(path, t) && t.width > 0)
             id = renderer->UiCreateTexture(t.width, t.height, t.pixels.data(), false);
-        attachableTextures[path] = id;
+        if (id) attachableTextures[path] = id;
         return id;
     }
 
@@ -1656,6 +1672,7 @@ namespace perlin {
         for (uint32_t mesh : pendingMeshes)
             renderer->UiDestroyMesh(mesh);
         pendingMeshes.clear();
+        if (uiAssets.Generation() != itemGeneration) UnloadLevelResources();
         if (!s.show || firstTick || scoping)
             return;
 

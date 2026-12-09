@@ -1,4 +1,5 @@
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
+#include "client/systems/renderer/gpu/UiTexturePolicy.hpp"
 #include "client/systems/sprites/Glint.hpp"
 
 #include "client/systems/gfx/MaterialDb.hpp"
@@ -169,13 +170,16 @@ namespace perlin {
                 uiTextureGen[i] = (uiTextureGen[i] + 1) & kGenMask;
                 return static_cast<uint32_t>(i + 1) | (uiTextureGen[i] << kUiTexSlotBits);
             }
+        if (uiTextures.size() >= kUiTexSlotMask) return 0;
         uiTextures.push_back(std::move(rec));
         uiTextureGen.push_back(0);
         return static_cast<uint32_t>(uiTextures.size());
     }
 
     uint32_t RenderContext_rhi::UiCreateTextureMipped(int w, int h, const std::vector<const uint8_t*>& levels) {
-        if (!initialized || w <= 0 || h <= 0 || levels.empty() || !levels[0])
+        if (!initialized || w <= 0 || h <= 0 || levels.empty() ||
+            levels.size() > gpu::ui_texture::MaxMips(static_cast<uint32_t>(w), static_cast<uint32_t>(h)) ||
+            std::any_of(levels.begin(), levels.end(), [](const uint8_t* pixels) { return !pixels; }))
             return 0;
         TexRec rec;
         if (!MakeTexture(rec, static_cast<uint32_t>(w), static_cast<uint32_t>(h), 1,
@@ -206,11 +210,10 @@ namespace perlin {
     bool RenderContext_rhi::UiUpdateTexture(uint32_t id, int x, int y, int w, int h, const uint8_t* rgba,
                                             int rowBytes) {
         TexRec* found = initialized ? LookupUiTexture(id) : nullptr;
-        if (!found || !rgba || w <= 0 || h <= 0 || x < 0 || y < 0)
+        if (!found || !found->handle || !rgba || found->mips != 1 ||
+            !gpu::ui_texture::ValidUpdate(found->w, found->h, x, y, w, h, rowBytes))
             return false;
         TexRec& rec = *found;
-        if (static_cast<uint32_t>(x + w) > rec.w || static_cast<uint32_t>(y + h) > rec.h || rec.mips != 1)
-            return false;
         const size_t pitch = rowBytes > 0 ? static_cast<size_t>(rowBytes) : static_cast<size_t>(w) * 4;
         gpu.WriteTexture(rec.handle, 0, static_cast<uint32_t>(x), static_cast<uint32_t>(y), static_cast<uint32_t>(w),
                          static_cast<uint32_t>(h), rgba, static_cast<uint32_t>(pitch));
@@ -689,6 +692,10 @@ namespace perlin {
 
         const TexRec* texture = draw.texture != 0 ? LookupUiTexture(draw.texture) : nullptr;
         const TexRec* glintRec = draw.glintTexture != 0 ? LookupUiTexture(draw.glintTexture) : nullptr;
+        // An explicit, retired texture is not an intentional untextured draw.
+        // Rendering it with the white fallback creates opaque colored squares.
+        if (!gpu::ui_texture::ValidBinding(draw.texture, texture && texture->handle) ||
+            !gpu::ui_texture::ValidBinding(draw.glintTexture, glintRec && glintRec->handle)) return;
         const bool glint = glintRec != nullptr;
         if (PackRunning() && jpackGathered &&
             RouteToJavaPack(layer, draw, mesh,
