@@ -17,6 +17,7 @@ SAMPLER2D(s_cur, 28, 29);
 SAMPLER2D(s_hist, 30, 31);
 SAMPLER2D(s_bloom, 32, 33);
 #include "edge_aa.slang"
+#include "post_dither.slang"
 
 struct VsIn
 {
@@ -121,7 +122,7 @@ void stageMain()
         color = vec3_splat(1.0) - (vec3_splat(1.0) - color) * (vec3_splat(1.0) - clamp(glow, 0.0, 1.0));
     }
 
-    color += (fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) * (1.5 / 255.0);
+    color += perlinPostDither(gl_FragCoord.xy);
     gl_FragColor = vec4(applyModColor(color,v_texcoord0), 1.0);
 }
 }

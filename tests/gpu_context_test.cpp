@@ -1,10 +1,13 @@
 #include "client/systems/gfx/Frustum.hpp"
+#include "client/systems/blocks/BlockLibrary.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
@@ -144,6 +147,87 @@ namespace {
     }
 }
 
+namespace {
+    int IndexedAtlasRegression(RenderContext_rhi& ctx) {
+        auto& gpu = ctx.Gpu();
+        const bool strict = std::getenv("PERLIN_REQUIRE_INDEXED_ATLAS_TEST") != nullptr;
+        const int referenceProgram = gpu.Program("terrain_solid");
+        const int indexedProgram = gpu.IndexedAtlasProgram(referenceProgram);
+        if (gpu.Caps().limits.max_texture_layers < 2048 ||
+            !gpu::IndexedAtlasSupported(gpu.Api(), gpu.Caps(), gpu.Library().texture_slots().size())) {
+            std::puts("indexed atlas requires native descriptor indexing and sufficient device limits");
+            return strict ? 1 : 77;
+        }
+        if (indexedProgram < 0) {
+            std::puts("FAIL: supported device did not create indexed shader variant/layout");
+            return 1;
+        }
+        // Use four different atlas pages and several nonconstant texels per
+        // page. Exercise both filtering modes, reload the atlas, and compare
+        // the actual rendered bytes rather than a CPU model of the shader.
+        constexpr int tilePx = 4, tileCount = 6145;
+        constexpr uint32_t pageTiles = 2048;
+        constexpr float grid = static_cast<float>(BlockLibrary::kAtlasTiles);
+        BlockLibrary::SetLiveTilePx(tilePx);
+        std::vector<uint8_t> pixels(static_cast<size_t>(tileCount) * tilePx * tilePx * 4, 255);
+        Tessellator tess;
+        tess.Begin(); tess.EnterSection(0);
+        const float colors[4][3] = {{1,1,1},{1,1,1},{1,1,1},{1,1,1}};
+        for (uint32_t page = 0; page < 4; ++page) {
+            const float x = (page & 1u) ? 0.0f : -2.0f;
+            const float z = (page & 2u) ? 0.0f : -2.0f;
+            const float quad[4][3] = {{x,0,z},{x+2,0,z},{x+2,0,z+2},{x,0,z+2}};
+            const uint32_t tile = page * pageTiles;
+            const float u = (float(tile % BlockLibrary::kAtlasTiles) + 0.125f) / grid;
+            const float v = (float(tile / BlockLibrary::kAtlasTiles) + 0.125f) / grid;
+            constexpr float span = 0.75f / grid;
+            const float uv[4][2] = {{u,v},{u+span,v},{u+span,v+span},{u,v+span}};
+            tess.AddQuad(quad, colors, uv, false, 15.0f, 15.0f);
+        }
+        tess.End();
+        ctx.UpdateChunkMesh(0, 0, tess, 1);
+        for (unsigned pass = 0; pass < 2; ++pass) {
+            for (unsigned page = 0; page < 4; ++page)
+                for (unsigned pixel = 0; pixel < tilePx * tilePx; ++pixel) {
+                    auto* rgba = pixels.data() + (page * pageTiles * tilePx * tilePx + pixel) * 4;
+                    rgba[0] = static_cast<uint8_t>(35 + 60 * page + 7 * (pixel % 4));
+                    rgba[1] = static_cast<uint8_t>(210 - 50 * page + 8 * pass);
+                    rgba[2] = static_cast<uint8_t>(35 + 8 * pixel);
+                }
+            ctx.UploadAtlas(pixels.data(), tilePx, tileCount);
+            for (bool minifying : {false, true}) for (bool rgss : {false, true}) {
+                auto f = MakeFrame({0,minifying ? 80.0f : 3.0f,0},{0,0,0},{0,0,-1},128,96);
+                f.rgss = rgss;
+                std::vector<uint8_t> reference, candidate;
+                uint32_t rw = 0, rh = 0, cw = 0, ch = 0;
+                Check(Frame(ctx, f, candidate, cw, ch), "automatic indexed atlas framebuffer readback");
+                Check(ctx.IndexedAtlasPrepared(), "automatic draw selected indexed pipeline and descriptor group");
+                gpu.SetIndexedAtlasEnabled(false);
+                Check(Frame(ctx, f, reference, rw, rh), "legacy atlas framebuffer readback");
+                Check(!ctx.IndexedAtlasPrepared(), "reference draw used legacy bindings");
+                gpu.SetIndexedAtlasEnabled(true);
+                Check(rw == cw && rh == ch && !reference.empty() && reference == candidate,
+                      "four-page atlas framebuffer is byte-identical");
+                if (!minifying && rw >= 64 && rh >= 64 && reference.size() == static_cast<size_t>(rw) * rh * 4) {
+                    std::array<int,4> reds{};
+                    for (unsigned i = 0; i < 4; ++i)
+                        reds[i] = At(reference, rw, (i & 1) ? rw / 2 + 16 : rw / 2 - 16,
+                                     (i & 2) ? rh / 2 + 16 : rh / 2 - 16).r;
+                    std::ranges::sort(reds);
+                    Check(std::adjacent_find(reds.begin(), reds.end()) == reds.end() && reds.front() > 10,
+                          "all four material pages contributed distinct colors");
+                }
+            }
+        }
+        const auto keys = gpu.PipelineKeys();
+        Check(std::ranges::any_of(keys, [&](const auto& k) {
+                  return k.program == indexedProgram && gpu.PipelineReady(k);
+              }), "native indexed terrain pipeline is ready");
+        BlockLibrary::SetLiveTilePx(16);
+        return failures ? 1 : 0;
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) {
         std::fprintf(stderr, "usage: gpu_context_test <pack> [api]\n");
@@ -157,13 +241,16 @@ int main(int argc, char** argv) {
     settings.height = 96;
     settings.offscreen = true;
     settings.validation = true;
+    const bool indexedTest = argc > 3 && std::string_view(argv[3]) == "--indexed-atlas";
+    if (indexedTest) settings.asyncPipelines = false;
 
     RenderContext_rhi ctx;
     std::string error;
     if (!ctx.InitializeOffscreen(settings, pack, &error)) {
         std::printf("no device: %s\n", error.c_str());
-        return 77;
+        return indexedTest && std::getenv("PERLIN_REQUIRE_INDEXED_ATLAS_TEST") ? 1 : 77;
     }
+    if (indexedTest) return IndexedAtlasRegression(ctx);
 
     for (bool diagonal : {false, true}) {
         Tessellator tess;

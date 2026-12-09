@@ -38,6 +38,18 @@ namespace perlin::gpu {
         int h = 0;
     };
 
+    // A spatial filter can be the final screen pass only when the separate
+    // post pass would have done nothing but UNORM conversion and dithering.
+    inline bool FuseSpatialOutput(bool spatial, bool compatibleTarget, bool builtins,
+                                  bool otherEffects, bool disabled) noexcept {
+        return spatial && compatibleTarget && builtins && !otherEffects && !disabled;
+    }
+
+    inline bool FuseFilteredOutput(bool spatial, bool temporal, bool sharpen,
+                                    bool compatibleTarget, bool builtins, bool otherEffects, bool disabled) noexcept {
+        return FuseSpatialOutput(spatial || (temporal && sharpen), compatibleTarget, builtins, otherEffects, disabled);
+    }
+
     struct TemporalJitter {
         float clip[2] = {0, 0};
         float uv[2] = {0, 0};

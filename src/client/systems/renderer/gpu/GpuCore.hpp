@@ -7,6 +7,7 @@
 #include <unordered_set>
 #include "client/systems/renderer/RangeAllocator.hpp"
 #include "client/systems/renderer/gpu/SurfaceResizeState.hpp"
+#include "client/systems/renderer/gpu/IndexedAtlas.hpp"
 
 #include <array>
 #include <cstring>
@@ -22,9 +23,10 @@ namespace perlin::gpu {
         return handler;
     }
 
-    enum class VertexLayout : uint8_t { Terrain, Position, Color, Texture, Ui, UiInstanced, TerrainCompact, TerrainCompactHalfUv, ParticleInstanced, Count };
+    enum class VertexLayout : uint8_t { Terrain, Position, Color, Texture, Ui, UiInstanced, TerrainCompact, TerrainCompactHalfUv, ParticleInstanced, TerrainCompactHalfPosition, Count };
     constexpr uint32_t kCompactVertexBytes = 28;
     constexpr uint32_t kHalfUvVertexBytes = 24;
+    constexpr uint32_t kHalfPositionVertexBytes = 20;
 
     struct VertexLayoutInfo {
         uint32_t stride;
@@ -93,7 +95,8 @@ namespace perlin::gpu {
     struct TextureSet {
         std::array<conduit::texture_handle, kTextureSlots> texture{};
         std::array<SamplerKind, kTextureSlots> sampler{};
-        bool operator==(const TextureSet& o) const { return texture == o.texture && sampler == o.sampler; }
+        bool indexedAtlas = false;
+        bool operator==(const TextureSet& o) const = default;
     };
 
     struct TextureSetHash {
@@ -162,6 +165,7 @@ namespace perlin::gpu {
         bool parallelUploads = true;
         bool parallelSceneRecording = true;
         bool asyncTerrainCompute = true;
+        bool indexedAtlas = true;
     };
 
     class Gpu {
@@ -181,6 +185,12 @@ namespace perlin::gpu {
         uint32_t Frames() const { return settings.framesInFlight; }
 
         int Program(std::string_view name) const;
+        int IndexedAtlasProgram(int base) const {
+            return indexedAtlasEnabled && base >= 0 && static_cast<size_t>(base) < indexedVariants.size() ? indexedVariants[base] : -1;
+        }
+        void SetIndexedAtlasEnabled(bool enabled) {
+            indexedAtlasEnabled = enabled && indexedAtlasTable && !indexedVariants.empty();
+        }
         const conduit::program_info& ProgramInfo(int program) const {
             return library.programs()[static_cast<size_t>(program)];
         }
@@ -365,7 +375,11 @@ namespace perlin::gpu {
         conduit::shader_target target = conduit::shader_target::spirv;
 
         conduit::bind_layout_handle uniformLayout, textureLayout;
-        conduit::pipeline_layout_handle pipelineLayout;
+        conduit::pipeline_layout_handle pipelineLayout, indexedPipelineLayout;
+        conduit::bind_layout_handle indexedTextureLayout;
+        std::vector<int> indexedVariants;
+        std::unique_ptr<IndexedAtlasTable> indexedAtlasTable;
+        bool indexedAtlasEnabled = false;
         std::unordered_map<uint32_t, const char*> pipelineNames;
         std::array<uint64_t, 4> lastPipelineKey{};
         conduit::pipeline_handle lastPipeline;

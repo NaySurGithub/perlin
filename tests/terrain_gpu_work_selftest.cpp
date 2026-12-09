@@ -68,7 +68,8 @@ int main() {
         std::array<uint8_t,28> expected{};
         for(unsigned i=0;i<4;++i) {
             const auto& vertex=tess.Vertices()[order[i]];
-            if(stride==24)PackHalfUv(vertex,expected.data());
+            if(stride==20)PackValidatedHalfPosition(vertex,expected.data());
+            else if(stride==24)PackHalfUv(vertex,expected.data());
             else std::memcpy(expected.data(),&vertex,stride);
             if(std::memcmp(read[0].data()+uint64_t{chunk.vOff+i}*stride,expected.data(),stride))return 13;
         }
@@ -112,6 +113,11 @@ int main() {
     if(!record(false))return 18;
     const auto tally=terrain.RunReference(in,false);
     if(tally.indices!=uint64_t{kLocalQuadCount+21}*6 || tally.commands!=4)return 19;
+    for (bool faces : {false, true}) {
+        const auto full = terrain.RunReference(in, faces);
+        const auto estimate = terrain.RunReference(in, faces, false);
+        if (full.indices != estimate.indices || full.sections != estimate.sections || estimate.commands) return 29;
+    }
     g.EndFrame();
     g.BeginFrame();
     in.occlusion=true;in.depthWidth=1920;in.depthHeight=1080;
@@ -141,6 +147,32 @@ int main() {
     if(terrain.RunReference(in,false).indices!=uint64_t{kLocalQuadCount+541}*6)return 28;
     g.EndFrame();
     std::puts("near-first stream bounds and ordering passed");
-    g.Dev().wait_idle(); terrain.Shutdown();meshes.Shutdown();g.Shutdown();
+    g.Dev().wait_idle(); terrain.Shutdown();
+    g.BeginFrame();
+    meshes.SetHalfUvPacking(true, true);
+    meshes.Update(false,100,100,16,a,1);
+    bool sawHalfPosition = false;
+    for (const auto& [key, chunk] : meshes.ChunkMap()) {
+        (void)key;
+        if (chunk.cx != 100 || chunk.cz != 100) continue;
+        const auto stride = meshes.VertexStride(chunk.page);
+        if (stride != 20) return 30;
+        const uint64_t end = uint64_t{chunk.vOff+4} * stride;
+        const std::array<Gpu::BufferSource,1> sources{{{meshes.Vertices(chunk.page),conduit::state::vertex_buffer,end}}};
+        const auto read = g.ReadBuffers(sources);
+        if (read.size() != 1 || read[0].size() != end) return 31;
+        const auto& idx = a.Indices(RenderLayer::Solid);
+        const unsigned order[4] = {idx[0],idx[1],idx[2],idx[5]};
+        std::array<uint8_t,20> expected{};
+        for (unsigned i = 0; i < 4; ++i) {
+            PackValidatedHalfPosition(a.Vertices()[order[i]], expected.data());
+            if (std::memcmp(read[0].data()+uint64_t{chunk.vOff+i}*stride,expected.data(),stride)) return 32;
+        }
+        sawHalfPosition = true;
+    }
+    if (!sawHalfPosition) return 33;
+    g.EndFrame();
+    std::puts("20-byte vertex layout readback passed");
+    g.Dev().wait_idle(); meshes.Shutdown();g.Shutdown();
     std::puts("mixed vertex layouts, unchanged chunk epochs, stationary reuse, camera/mesh invalidation, local index readback and large-section splits passed");
 }

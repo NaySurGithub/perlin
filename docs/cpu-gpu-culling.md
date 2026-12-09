@@ -7,7 +7,21 @@ sections, and stays there until the count exceeds 384. Larger scenes keep the
 GPU-driven path when supported. Bounded built-in entity draws use conservative
 CPU frustum rejection for up to 512 candidate draws; custom shader draws and
 screen-space elements are not rejected by this path. Rendering itself remains
-on the GPU. These are initial workload heuristics, not hardware benchmarks.
+on the GPU. These are initial workload heuristics, not hardware benchmarks. A runtime
+terrain trial can override the heuristic for a stationary native DX12 or Vulkan
+scene with 64–1024 resident sections and working timestamp queries. It keeps
+12 stable frames before starting an ABBA comparison, allows four warmup frames
+and two sampled frames per block, and compares the larger of CPU terrain prep
+plus frame recording time and the graphics timeline duration. A switch requires
+at least 10% and 0.1 ms improvement, with both paired comparisons agreeing.
+Results are discarded on camera, mesh, viewport or relevant settings changes,
+and are retested after 900 stable frames. The trial is local to the workload,
+not a universal or persisted per-GPU crossover table. It temporarily pauses
+occlusion tuning during the trial. It does not run under forced GPU selection,
+profiling, safe mode, frame generation, temporal effects or custom shader paths.
+Set `PERLIN_NO_CULL_TUNING=1` to retain the fixed heuristic. Completed trials
+log `terrain CPU/GPU trial` with the section count, selected path and the two
+modeled throughput costs (measured timing inputs, not reported FPS).
 
 The existing positive GPU feature overrides (`PERLIN_GPU_CULL=1`,
 `PERLIN_OCCLUSION=1`, `PERLIN_GPU_SHADOW_CULL=1`,

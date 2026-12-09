@@ -1,7 +1,9 @@
 #include "world/level/chunk/ViewDistance.hpp"
 #include "client/systems/renderer/gpu/GpuTerrain.hpp"
+#include "client/systems/renderer/gpu/ActiveTerrainBuckets.hpp"
 #include "client/systems/renderer/gpu/RecordCompaction.hpp"
 #include "client/systems/renderer/gpu/TerrainWorkPolicy.hpp"
+#include "client/systems/renderer/gpu/TerrainRecordSummary.hpp"
 #include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
 #include "client/systems/renderer/gpu/SubmissionPlanning.hpp"
 
@@ -321,6 +323,7 @@ namespace perlin::gpu {
                 size *= 2;
             Drop(*gpu, bucketBuffer);
             Drop(*gpu, counts);
+            bucketUploaded.clear();
             bucketBuffer = MakeBuffer(*gpu, uint64_t{size} * 8,
                                       conduit::buffer_usage::storage | conduit::buffer_usage::copy_dst, 8,
                                       "terrain buckets");
@@ -479,7 +482,7 @@ namespace perlin::gpu {
                 }
                 if (!faced)
                     r.faces[kOtherGroup] = sec.count[slot];
-                r.flags = lod ? kFlagLod : 0u;
+                r.flags = TerrainRecordFlags(lod, r.faces);
                 r.chunkX = g.cx;
                 r.chunkZ = g.cz;
                 r.caveSlot = caveSlot;
@@ -534,6 +537,7 @@ namespace perlin::gpu {
                 mirror[e.start + i] = built[i];
                 const uint32_t b = built[i].bucket;
                 if (b >= bucketNeed.size() && !EnsureBuckets(b + 1)) { ready = false; return; }
+                if (!bucketNeed[b]) layoutDirty = true;
                 bucketNeed[b] += MaxRuns(built[i]);
                 if (bucketNeed[b] > bucketCap[b])
                     layoutDirty = true;
@@ -601,7 +605,7 @@ namespace perlin::gpu {
         caveBuilt = ~0ull;
         chunkTableDirty = layoutDirty = true;
         cacheValid = false;
-        occlusionProbeFrames = 0;
+        occlusionProbe.Reset();
         // As with FullResync, discard temporal visibility history whenever
         // records move; stale history belongs to different sections now.
         if (highWater) {
@@ -699,12 +703,23 @@ namespace perlin::gpu {
                 if (total > commandCapacity) { ready = false; return; }
             }
         }
-        std::vector<uint32_t> table(static_cast<size_t>(bucketCount) * 2);
-        for (uint32_t b = 0; b < bucketCount; b++) {
-            table[b * 2] = bucketBase[b];
-            table[b * 2 + 1] = bucketCap[b];
-        }
-        if (!table.empty()) gpu->WriteBuffer(bucketBuffer, conduit::state::shader_read_other, 0, table.data(), table.size() * 4);
+        bucketTable.resize(bucketCount);
+        for (uint32_t b = 0; b < bucketCount; b++)
+            bucketTable[b] = {bucketBase[b], bucketCap[b]};
+        bool staged = true;
+        submission::DirtySpans(std::span<const std::array<uint32_t, 2>>(bucketTable),
+                               std::span<const std::array<uint32_t, 2>>(bucketUploaded), 8,
+            [&](size_t first, size_t count) {
+                if (!staged) return;
+                const size_t bytes = count * sizeof(bucketTable[0]);
+                void* dest = gpu->StageBuffer(bucketBuffer, conduit::state::shader_read_other,
+                                              first * sizeof(bucketTable[0]), bytes);
+                if (!dest) { staged = false; return; }
+                std::memcpy(dest, bucketTable.data() + first, bytes);
+            });
+        if (!staged) { ready = false; bucketUploaded.clear(); return; }
+        bucketUploaded.assign(bucketTable.begin(), bucketTable.end());
+        BuildActiveTerrainBuckets(bucketNeed, bucketCap, activeBuckets);
         layoutDirty = false;
     }
 
@@ -796,6 +811,8 @@ namespace perlin::gpu {
     }
 
     void GpuTerrain::SkipSelection() {
+        occlusionTuner.Reset();
+        occlusionProbe.Reset();
         // The next GPU frame rebuilds from the authoritative mesh store;
         // do not accumulate an unbounded edit history while CPU selection runs.
         if (!meshes) return;
@@ -870,16 +887,32 @@ namespace perlin::gpu {
         // Estimate visible work, not the entire resident terrain (which may
         // mostly be behind the camera). Amortize the CPU probe across frames.
         if (in.adaptiveOcclusion && in.occlusion) {
-            if (previousCullRadius != in.cullRadius) occlusionProbeFrames = 0;
-            previousCullRadius = in.cullRadius;
-            if (!occlusionProbeFrames) {
-                candidateIndices = RunReference(in, in.faceCull).indices;
-                occlusionProbeFrames = 31;
-            } else --occlusionProbeFrames;
-        } else occlusionProbeFrames = 0;
-        const bool worthwhile = !in.adaptiveOcclusion || TerrainOcclusionWorthwhile(true, occlusionActive,
+            TerrainProbeKey key;
+            std::memcpy(key.planes.data(), in.frustum.planes, sizeof(in.frustum.planes));
+            std::copy_n(in.camera, 3, key.camera.begin());
+            key.meshEpoch = meshes->MeshEpoch(); key.caveEpoch = meshes->CaveEpoch();
+            key.radius = in.cullRadius; key.faces = in.faceCull; key.cave = in.caveCulling;
+            if (occlusionProbe.NeedsProbe(key))
+                candidateIndices = RunReference(in, in.faceCull, false).indices;
+        } else occlusionProbe.Reset();
+        const bool worthwhile = !in.adaptiveOcclusion || TerrainOcclusionWorthwhile(true, heuristicOcclusion,
             candidateIndices, in.depthWidth, in.depthHeight);
-        occluding = in.occlusion && worthwhile && in.depthWidth >= 8 && in.depthHeight >= 8 && EnsureHiz(in.depthWidth, in.depthHeight);
+        heuristicOcclusion = worthwhile;
+        const bool eligible = in.occlusion && in.depthWidth >= 8 && in.depthHeight >= 8;
+        OcclusionScene scene;
+        if (eligible && in.measureOcclusion) {
+            for (int col = 0; col < 4; ++col)
+                for (int row = 0; row < 4; ++row)
+                    scene.clip[col * 4 + row] = in.clipFromWorld[col][row];
+            std::copy_n(in.camera, 3, scene.camera.begin());
+            scene.meshEpoch = meshes->MeshEpoch(); scene.caveEpoch = meshes->CaveEpoch();
+            scene.width = in.depthWidth; scene.height = in.depthHeight;
+            scene.radius = in.cullRadius; scene.faces = in.faceCull; scene.cave = in.caveCulling;
+        }
+        const bool selected = occlusionTuner.Select(scene, eligible && in.measureOcclusion && worthwhile,
+                                                    worthwhile);
+        occluding = eligible && selected && EnsureHiz(in.depthWidth, in.depthHeight);
+        if (eligible && selected && !occluding) occlusionTuner.Reset();
         if (in.adaptiveOcclusion && in.occlusion && (!occlusionReported || occluding != occlusionActive)) {
             Log("render", "adaptive occlusion {} ({} candidate indices, {}x{} depth)",
                 occluding ? "active" : "inactive", candidateIndices, in.depthWidth, in.depthHeight);
@@ -1101,9 +1134,7 @@ namespace perlin::gpu {
         const int li = LayerSlot(layer);
         if (!prepared || !shadowPending || li < 0)
             return;
-        for (uint32_t b = static_cast<uint32_t>(li); b < bucketCount; b += static_cast<uint32_t>(kLayers.size())) {
-            if (!bucketCap[b] || !bucketNeed[b])
-                continue;
+        for (uint32_t b : activeBuckets[static_cast<size_t>(li)]) {
             Draw d;
             d.page = b / static_cast<uint32_t>(kLayers.size());
             d.commandOffset = uint64_t{bucketBase[b]} * kCommandBytes;
@@ -1119,9 +1150,7 @@ namespace perlin::gpu {
         if (!prepared || li < 0 || (late && !occluding))
             return;
         const auto append = [&](bool near) {
-            for (uint32_t b = static_cast<uint32_t>(li); b < bucketCount; b += static_cast<uint32_t>(kLayers.size())) {
-                if (!bucketCap[b] || !bucketNeed[b])
-                    continue;
+            for (uint32_t b : activeBuckets[static_cast<size_t>(li)]) {
                 Draw d;
                 d.page = b / static_cast<uint32_t>(kLayers.size());
                 d.commandOffset = (uint64_t{bucketBase[b]} + (near ? commandCapacity : 0u)) * kCommandBytes;
@@ -1136,7 +1165,7 @@ namespace perlin::gpu {
         append(false);
     }
 
-    GpuTerrain::Reference GpuTerrain::RunReference(const FrameInput& in, bool faces) const {
+    GpuTerrain::Reference GpuTerrain::RunReference(const FrameInput& in, bool faces, bool countCommands) const {
         Reference out;
         std::vector<uint32_t> fallback;
         std::span<const uint32_t> bySlot;
@@ -1170,8 +1199,19 @@ namespace perlin::gpu {
                 continue;
             if (!in.frustum.Visible(r.minX, r.minY, r.minZ, r.maxX, r.maxY, r.maxZ))
                 continue;
-            uint32_t first[4], count[4];
             const uint32_t mask = faces ? VisibleFaces(r, in.camera, kFaceMargin) : 0x7Fu;
+            if (!countCommands) {
+                uint64_t visible = TerrainRecordTotal(r.flags);
+                if (!visible || (TerrainRecordMask(r.flags) & mask) != TerrainRecordMask(r.flags)) {
+                    visible = 0;
+                    for (uint32_t g = 0; g < kFaceGroups; ++g)
+                        if (mask & (1u << g)) visible += r.faces[g];
+                }
+                out.indices += visible;
+                out.sections += visible != 0;
+                continue;
+            }
+            uint32_t first[4], count[4];
             const uint32_t runs = Runs(r, mask, first, count);
             if (!runs)
                 continue;

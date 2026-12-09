@@ -220,7 +220,8 @@ int main() {
         "server disconnect, reason=44 message='x' (ServerIdConflict"));
     CHECK(DescribeDisconnect(35, "") ==
           DescribeDisconnect(8, "").replace(DescribeDisconnect(8, "").find("reason=8"), 8, "reason=35"));
-    CHECK(DescribeDisconnect(8, "").ends_with("(version mismatch with Perlin's 1.26.60)"));
+    CHECK(DescribeDisconnect(8, "").ends_with(
+        std::string("(version mismatch with Perlin's ") + perlin::kBedrockVersion + ")"));
     CHECK(DescribeDisconnect(46, "").ends_with("(the server wants an Xbox login: use --login)"));
     CHECK(DescribeDisconnect(45, "").find('(') == std::string::npos);
 

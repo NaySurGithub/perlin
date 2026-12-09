@@ -6,6 +6,8 @@
 #include <vector>
 
 #include <conduit/device.hpp>
+#include "client/systems/renderer/gpu/OcclusionTuner.hpp"
+#include "client/systems/renderer/gpu/TerrainCrossover.hpp"
 
 namespace perlin::gpu {
 
@@ -37,14 +39,17 @@ namespace perlin::gpu {
         bool On(Feature f) const { return state[f]; }
         Level CurrentLevel() const { return level; }
 
-        void GpuBegin(conduit::device& dev, conduit::command_list& list, uint32_t slot, uint32_t slots);
-        void GpuEnd(conduit::command_list& list);
+        void GpuBegin(conduit::device& dev, conduit::command_list& list, uint32_t slot, uint32_t slots,
+                      OcclusionSample sample = {}, TerrainTimingSample terrainSample = {});
+        void GpuEnd(conduit::command_list& list, double cpuMs = -1);
         void Mark(conduit::command_list& list, const char* label);
         void Release(conduit::device& dev);
         void TimeEveryFrame(bool on, bool details = true) { everyFrame = on; detailed = details; }
         double LastGpuMs() const { return lastGpuMs; }
         double TakeGpuSample() { const double ms = peakSampleMs; peakSampleMs = -1.0; return ms; }
         bool TimingActive() const { return frameTimed; }
+        OcclusionTiming TakeOcclusionTiming() { auto t = occlusionTiming; occlusionTiming = {}; return t; }
+        TerrainTiming TakeTerrainTiming() { auto t = terrainTiming; terrainTiming = {}; return t; }
 
     private:
         void ApplyEnvironment();
@@ -57,6 +62,9 @@ namespace perlin::gpu {
         struct Pending {
             bool valid = false;
             uint32_t used = 2;
+            OcclusionSample sample{};
+            TerrainTimingSample terrainSample{};
+            double cpuMs = -1;
             std::vector<const char*> labels;
         };
         static constexpr uint32_t kQueriesPerSlot = 256;
@@ -68,6 +76,10 @@ namespace perlin::gpu {
         std::vector<Pending> pending;
         uint32_t curSlot = 0;
         bool frameTimed = false;
+        OcclusionSample frameSample{};
+        OcclusionTiming occlusionTiming{};
+        TerrainTimingSample terrainFrameSample{};
+        TerrainTiming terrainTiming{};
         bool everyFrame = false, detailed = false;
         double lastGpuMs = -1.0, peakSampleMs = -1.0;
         double period = 1.0;

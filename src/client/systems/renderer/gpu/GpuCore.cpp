@@ -186,6 +186,12 @@ namespace perlin::gpu {
                    {8, 1, format::rgb32_float, 0}, {9, 1, format::rgb32_float, 12},
                    {10, 1, format::rgb32_float, 24}, {11, 1, format::rgb32_float, 36}}},
              7, sizeof(ParticleInstance)},
+            {kHalfPositionVertexBytes,
+             {{{0, 0, format::rgba16_float, 0},
+               {2, 0, format::rgba8_unorm, 8},
+               {4, 0, format::rg16_float, 12},
+               {5, 0, format::rgba8_unorm, 16}}},
+             4},
         };
     }
 
@@ -219,7 +225,7 @@ namespace perlin::gpu {
     }
 
     size_t TextureSetHash::operator()(const TextureSet& s) const {
-        size_t h = 0;
+        size_t h = s.indexedAtlas ? 1 : 0;
         for (size_t i = 0; i < kTextureSlots; i++) {
             if (!s.texture[i] && s.sampler[i] == SamplerKind{}) continue;
             Mix(h, i);
@@ -275,6 +281,8 @@ namespace perlin::gpu {
             return false;
         };
         settings = s;
+        settings.indexedAtlas = s.indexedAtlas && SafeModeLevel().load() == 0;
+        indexedAtlasEnabled = false;
         ringStorage = !SeparateIndexBuffers();
 #ifdef __EMSCRIPTEN__
         if (SeparateIndexBuffers()) Log("gpu", "WebGL index-buffer contract v2: dedicated transient index ring");
@@ -369,10 +377,12 @@ namespace perlin::gpu {
                     }
         }
 
+        const bool indexedSupported = IndexedAtlasSupported(Api(), Caps(), library.texture_slots().size(), settings.indexedAtlas);
         const auto& programs = library.programs();
         vertexShaders.assign(programs.size(), {});
         fragmentShaders.assign(programs.size(), {});
         for (size_t i = 0; i < programs.size(); i++) {
+            if (programs[i].name.ends_with(kAtlasVariantSuffix) && !indexedSupported) continue;
             uniformRangeBytes =
                 std::max(uniformRangeBytes, static_cast<uint32_t>(AlignUp(programs[i].uniform_bytes, 256)));
             for (shader_stage stage : {shader_stage::vertex, shader_stage::fragment}) {
@@ -389,7 +399,8 @@ namespace perlin::gpu {
                     device->create_shader(sd);
             }
         }
-        if (library.texture_slots().size() > kTextureSlots)
+        if (library.texture_slots().size() > kTextureSlots ||
+            std::ranges::any_of(library.texture_slots(), [](const auto& slot) { return slot.slot >= kTextureSlots; }))
             return fail("shader pack has more texture slots than the renderer binds");
         if (!BuildLayouts())
             return fail("could not create the bind layouts");
@@ -410,6 +421,15 @@ namespace perlin::gpu {
             whiteArray = CreateSampled(td);
             WriteTexture(whiteArray, 0, 0, 0, 1, 1, pixel);
             WriteTexture(whiteArray, 1, 0, 0, 1, 1, pixel);
+            if (indexedPipelineLayout && std::ranges::any_of(indexedVariants, [](int id) { return id >= 0; })) {
+                indexedAtlasTable = std::make_unique<IndexedAtlasTable>();
+                if (!indexedAtlasTable->Init(whiteArray)) {
+                    indexedAtlasTable.reset();
+                    indexedVariants.clear();
+                }
+            }
+            SetIndexedAtlasEnabled(settings.indexedAtlas);
+            Log("gpu", "terrain atlas: {}", indexedAtlasEnabled ? "indexed descriptors (automatic)" : "compatibility bindings");
         }
 
         rings.assign(settings.framesInFlight, {});
@@ -511,6 +531,13 @@ namespace perlin::gpu {
                 device->destroy(*t);
                 *t = {};
             }
+        if (indexedPipelineLayout) device->destroy(indexedPipelineLayout);
+        if (indexedTextureLayout) device->destroy(indexedTextureLayout);
+        indexedPipelineLayout = {};
+        indexedTextureLayout = {};
+        indexedVariants.clear();
+        indexedAtlasTable.reset();
+        indexedAtlasEnabled = false;
         if (pipelineLayout)
             device->destroy(pipelineLayout);
         if (uniformLayout)
@@ -560,7 +587,38 @@ namespace perlin::gpu {
         pld.sets[1] = textureLayout;
         pld.name = "standard";
         pipelineLayout = device->create_pipeline_layout(pld);
-        return uniformLayout && textureLayout && pipelineLayout;
+        if (!uniformLayout || !textureLayout || !pipelineLayout) return false;
+        if (!IndexedAtlasSupported(Api(), Caps(), library.texture_slots().size(), settings.indexedAtlas)) return true;
+        if (!std::ranges::any_of(library.programs(), [&](const auto& program) {
+                const size_t i = &program - library.programs().data();
+                return program.name.ends_with(kAtlasVariantSuffix) && vertexShaders[i] && fragmentShaders[i];
+            })) return true;
+        // A separate layout avoids adding descriptors or changing compatibility
+        // for non-terrain programs and legacy/custom shader packs.
+        for (size_t i = 0; i < kAtlasSlots.size(); ++i) {
+            const auto* slot = library.find_texture(kAtlasNames[i]);
+            if (!slot || slot->slot != kAtlasSlots[i] || !slot->array || slot->unfilterable) return true;
+        }
+        auto indexedEntries = textureEntries;
+        std::erase_if(indexedEntries, [](const auto& e) {
+            return IsAtlasSlot(e.binding / 2) && e.binding != 1;
+        });
+        indexedEntries.push_back({kAtlasTableBinding, binding_type::sampled_texture,
+                                  shader_stage::fragment | shader_stage::vertex, kAtlasTableCount, texture_dim::tex2d_array});
+        indexedTextureLayout = device->create_bind_layout({indexedEntries, "indexed terrain textures"});
+        if (!indexedTextureLayout) return true;
+        pld.sets[1] = indexedTextureLayout;
+        pld.name = "indexed terrain";
+        indexedPipelineLayout = device->create_pipeline_layout(pld);
+        if (!indexedPipelineLayout) return true;
+        indexedVariants.assign(library.programs().size(), -1);
+        for (size_t i = 0; i < library.programs().size(); ++i) {
+            const auto& name = library.programs()[i].name;
+            if (name.ends_with(kAtlasVariantSuffix)) continue;
+            const int variant = Program(name + std::string(kAtlasVariantSuffix));
+            if (variant >= 0 && vertexShaders[variant] && fragmentShaders[variant]) indexedVariants[i] = variant;
+        }
+        return true;
     }
 
     void Gpu::BuildSamplers() {
@@ -596,11 +654,8 @@ namespace perlin::gpu {
     }
 
     int Gpu::Program(std::string_view name) const {
-        const auto& programs = library.programs();
-        for (size_t i = 0; i < programs.size(); i++)
-            if (programs[i].name == name)
-                return static_cast<int>(i);
-        return -1;
+        const auto* program = library.find(name);
+        return program ? static_cast<int>(program - library.programs().data()) : -1;
     }
 
     std::vector<PipelineKey> Gpu::PipelineKeys() const {
@@ -613,7 +668,7 @@ namespace perlin::gpu {
     }
 
     bool Gpu::PipelineReady(const PipelineKey& key) {
-        return Pipeline(key).value != 0;
+        return device->get_pipeline_status(Pipeline(key)) == pipeline_status::ready;
     }
 
     pipeline_handle Gpu::Pipeline(const PipelineKey& key) {
@@ -621,6 +676,7 @@ namespace perlin::gpu {
         if (lastPipelineValid && lastPipelineKey == packed) return lastPipeline;
         lastPipelineKey = packed;
         lastPipelineValid = true;
+        lastPipeline = {};
         if (const auto it = pipelines.find(key); it != pipelines.end())
             return lastPipeline = it->second;
         pipeline_handle handle;
@@ -629,7 +685,8 @@ namespace perlin::gpu {
             graphics_pipeline_desc gd;
             gd.vertex = vertexShaders[program];
             gd.fragment = fragmentShaders[program];
-            gd.layout = pipelineLayout;
+            gd.layout = library.programs()[program].name.ends_with(kAtlasVariantSuffix) ? indexedPipelineLayout : pipelineLayout;
+            if (!gd.layout) return {};
             const VertexLayoutInfo& layout = LayoutInfo(key.layout);
             gd.streams[0] = {layout.stride, vertex_step::vertex};
             gd.stream_count = 1;
@@ -1159,7 +1216,22 @@ namespace perlin::gpu {
         auto& entries = textureEntryScratch;
         entries.clear();
         entries.reserve(library.texture_slots().size() * 2);
+        if (set.indexedAtlas) {
+            if (!indexedTextureLayout || !indexedAtlasTable) return {};
+            std::array<texture_handle, 4> pages{};
+            for (size_t i = 0; i < pages.size(); ++i) pages[i] = set.texture[kAtlasSlots[i]];
+            if (!indexedAtlasTable->Append(*device, pages, entries)) return {};
+        }
         for (const texture_slot& slot : library.texture_slots()) {
+            if (set.indexedAtlas && IsAtlasSlot(slot.slot)) {
+                if (slot.slot == 0) {
+                    bind_group_entry s{};
+                    s.binding = 1;
+                    s.sampler = samplers[static_cast<size_t>(set.sampler[0])];
+                    entries.push_back(s);
+                }
+                continue;
+            }
             texture_handle tex = set.texture[slot.slot];
             if (!tex)
                 tex = slot.array ? whiteArray : white2d;
@@ -1174,7 +1246,7 @@ namespace perlin::gpu {
             entries.push_back(s);
         }
         bind_group_desc gd;
-        gd.layout = textureLayout;
+        gd.layout = set.indexedAtlas ? indexedTextureLayout : textureLayout;
         gd.entries = entries;
         gd.name = "textures";
         const bind_group_handle group = device->create_bind_group(gd);
@@ -1453,11 +1525,21 @@ namespace perlin::gpu {
         static thread_local std::vector<Copy> copies;
         static thread_local std::vector<Group> groups;
         order.clear(); copies.clear(); groups.clear();
-        for (const auto& w : bufferWrites)
-            if (freshBuffers.contains(w.buffer.value)) order.push_back(&w);
-        std::sort(order.begin(), order.end(), [](const auto* a, const auto* b) {
+        // Even before rejecting invalid/overlapping groups, this is an upper
+        // bound on transferable bytes. Below the threshold there is no reason
+        // to sort writes or build a dedicated copy-queue submission.
+        uint64_t candidateBytes = 0;
+        for (const auto& w : bufferWrites) {
+            if (!freshBuffers.contains(w.buffer.value)) continue;
+            order.push_back(&w);
+            candidateBytes += std::min(kMinBytes - candidateBytes, w.bytes);
+        }
+        if (candidateBytes < kMinBytes || limit < kMinBytes) return;
+        const auto less = [](const auto* a, const auto* b) {
             return a->buffer.value < b->buffer.value || (a->buffer == b->buffer && a->offset < b->offset);
-        });
+        };
+        if (!std::is_sorted(order.begin(), order.end(), less))
+            std::sort(order.begin(), order.end(), less);
         const auto& chunks = rings[FrameSlot()];
         uint64_t bytes = 0;
         for (size_t first = 0; first < order.size();) {

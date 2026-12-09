@@ -21,6 +21,7 @@
 #include "world/level/lighting/LightRegistry.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
@@ -774,6 +775,14 @@ namespace perlin {
         }
 
         size_t admitted = 0;
+        // Publish a few jobs at a time: workers can start immediately while
+        // the render thread prepares the next group of snapshots.
+        std::array<ThreadPool::Job, 4> batch{};
+        size_t batchCount = 0;
+        const auto submit = [&] {
+            meshPool->SubmitBatch(std::span(batch).first(batchCount));
+            batchCount = 0;
+        };
         while (freeSlots > 0 && queueHead < queue.size()) {
             if (admitted && RemainingMs() <= 0)
                 break;
@@ -798,7 +807,7 @@ namespace perlin {
             const uint32_t gen = generation.load();
             Level* target = &level;
 
-            meshPool->Submit([this, target, job, gen, remesh, cancelled, lib = blocks, tints = biomeTints] {
+            batch[batchCount++] = {[this, target, job, gen, remesh, cancelled, lib = blocks, tints = biomeTints] {
                 const auto obsolete = [&] { return stopping || generation.load() != gen; };
                 const auto cancel = [&] {
                     if (obsolete()) return true;
@@ -838,8 +847,10 @@ namespace perlin {
                 std::lock_guard lock(doneMutex);
                 if (generation.load() == gen && !stopping)
                     done.push_back({job.pos, job.key, gen, std::move(mesh)});
-            }, job.raw <= 1600.0f);
+            }, job.raw <= 1600.0f};
+            if (batchCount == batch.size()) submit();
         }
+        submit();
     }
 
     void LevelRenderer::PrintLoadProfile() const {

@@ -136,29 +136,43 @@ uint visibleFaces(SectionRecord r)
 void emit(SectionRecord r)
 {
     uint mask = visibleFaces(r);
+    uint total = r.flags >> 8;
+    uint occupied = (r.flags >> 1) & 0x7Fu;
+    uint visible = occupied & mask;
+    if (total != 0u && visible == 0u)
+        return;
     uint runFirst[4] = { 0u, 0u, 0u, 0u };
     uint runCount[4] = { 0u, 0u, 0u, 0u };
     uint runs = 0;
-    uint offset = r.first;
-    bool open = false;
-    for (uint g = 0; g < 7; g++)
+    if (total != 0u && visible == occupied)
     {
-        uint n = r.faces[g];
-        if (n != 0u && (mask & (1u << g)) != 0u)
+        runFirst[0] = r.first;
+        runCount[0] = total;
+        runs = 1u;
+    }
+    else
+    {
+        uint offset = r.first;
+        bool open = false;
+        for (uint g = 0; g < 7; g++)
         {
-            if (open)
-                runCount[runs - 1] += n;
-            else if (runs < 4)
+            uint n = r.faces[g];
+            if (n != 0u && (mask & (1u << g)) != 0u)
             {
-                runFirst[runs] = offset;
-                runCount[runs] = n;
-                runs++;
-                open = true;
+                if (open)
+                    runCount[runs - 1] += n;
+                else if (runs < 4)
+                {
+                    runFirst[runs] = offset;
+                    runCount[runs] = n;
+                    runs++;
+                    open = true;
+                }
             }
+            else if (n != 0u)
+                open = false;
+            offset += n;
         }
-        else if (n != 0u)
-            open = false;
-        offset += n;
     }
     if (runs == 0u)
         return;

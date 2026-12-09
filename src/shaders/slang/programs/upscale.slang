@@ -8,6 +8,7 @@ UNIFORMS_END
 
 SAMPLER2D(s_cur, 28, 29);
 #include "edge_aa.slang"
+#include "post_dither.slang"
 
 struct VsIn
 {
@@ -104,15 +105,19 @@ vec3 easu(vec2 uv)
     vec2 base = floor(ip - 0.5) + 0.5;
     vec2 f = ip - base;
 
+    vec3 f0 = fetchPx(base + vec2(0.0, 0.0));
+    vec3 g = fetchPx(base + vec2(1.0, 0.0));
+    vec3 j = fetchPx(base + vec2(0.0, 1.0));
+    vec3 k = fetchPx(base + vec2(1.0, 1.0));
+    // The original EASU result is clamped to the central four colors.
+    // Equal bounds make the other eight samples and the kernel immaterial.
+    [branch] if (all(f0 == g) && all(f0 == j) && all(f0 == k))
+        return f0;
     vec3 b = fetchPx(base + vec2(0.0, -1.0));
     vec3 c = fetchPx(base + vec2(1.0, -1.0));
     vec3 e = fetchPx(base + vec2(-1.0, 0.0));
-    vec3 f0 = fetchPx(base + vec2(0.0, 0.0));
-    vec3 g = fetchPx(base + vec2(1.0, 0.0));
     vec3 h = fetchPx(base + vec2(2.0, 0.0));
     vec3 i = fetchPx(base + vec2(-1.0, 1.0));
-    vec3 j = fetchPx(base + vec2(0.0, 1.0));
-    vec3 k = fetchPx(base + vec2(1.0, 1.0));
     vec3 l = fetchPx(base + vec2(2.0, 1.0));
     vec3 n = fetchPx(base + vec2(0.0, 2.0));
     vec3 o = fetchPx(base + vec2(1.0, 2.0));
@@ -211,6 +216,10 @@ void stageMain()
     else
         color = texture2DLod(s_cur, v_texcoord0, 0.0).rgb;
     color = perlinEdgeAA(v_texcoord0, 1.0 / max(u_upSize.xy, vec2_splat(1.0)), color, u_up.z);
+    // Preserve the intermediate RGBA8 quantization before applying the
+    // original final-pass dither when no other post effect is active.
+    [branch] if (u_up.w > 0.5)
+        color = round(saturate(color) * 255.0) / 255.0 + perlinPostDither(gl_FragCoord.xy);
     gl_FragColor = vec4(color, 1.0);
 }
 }

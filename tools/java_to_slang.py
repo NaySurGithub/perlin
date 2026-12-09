@@ -1022,6 +1022,7 @@ def emit_program(pack: Path, program: str, world: str, out: Path,
     _known_slots = set(_slot_nums)
     try:
         _vv = (Path(__file__).resolve().parent.parent / "src/shaders/slang/vv_resources.slang").read_text()
+        _vv += (Path(__file__).resolve().parent.parent / "src/shaders/slang/atlas_pages.slang").read_text()
         _vv_declared = set(re.findall(r"SAMPLER2D(ARRAY)?\((\w+)", _vv))
         _vv_declared = {m[1] if isinstance(m, tuple) else m for m in _vv_declared}
     except Exception:

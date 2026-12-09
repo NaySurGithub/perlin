@@ -1,7 +1,9 @@
+#include "client/systems/renderer/gpu/DirectDrawOffsets.hpp"
 #include <thread>
 #include "client/systems/renderer/gpu/InstanceCoalescing.hpp"
 #include <chrono>
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
+#include "client/systems/renderer/gpu/QueueOverlapPolicy.hpp"
 #include "client/systems/renderer/gpu/CullWorkPolicy.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
 #include "client/systems/renderer/gpu/PostEffects.hpp"
@@ -562,8 +564,12 @@ namespace perlin {
         for (Program p : {Program::TerrainSolid, Program::TerrainCutout, Program::TerrainTranslucent})
             programLayouts[static_cast<size_t>(p)] = terrainLayout;
         meshes.SetVertexStride(compact ? gpu::kCompactVertexBytes : static_cast<uint32_t>(sizeof(Vertex)));
-        meshes.SetHalfUvPacking(compact && conduit::has(gpu.Caps().format_support(conduit::format::rg16_float),
-                                                       conduit::format_use::vertex));
+        const bool halfUv = compact && conduit::has(gpu.Caps().format_support(conduit::format::rg16_float),
+                                                     conduit::format_use::vertex);
+        const bool halfPosition = halfUv && !PERLIN_ENV("PERLIN_NO_HALF_TERRAIN_POSITION") &&
+            (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
+            conduit::has(gpu.Caps().format_support(conduit::format::rgba16_float), conduit::format_use::vertex);
+        meshes.SetHalfUvPacking(halfUv, halfPosition);
     }
 
     bool RenderContext_rhi::ReloadShaders() {
@@ -686,6 +692,7 @@ namespace perlin {
         terrain.Shutdown();
         fixedCull.Shutdown();
         auto& dev = gpu.Dev();
+        terrainCrossover.Reset();
         features.Release(dev);
         generatedFeatures.Release(dev);
         dev.destroy(uiCull.pipeline);
@@ -843,14 +850,41 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::Prepare(View view, const DrawState& state, DrawCall& dc) {
-        const int program = ProgramIndex(state.program);
+        int program = ProgramIndex(state.program);
         if (!frameOpen || program < 0)
             return false;
         ViewData& vd = views[static_cast<size_t>(view)];
-        const gpu::PipelineKey key = KeyFor(vd, state);
-        const conduit::pipeline_handle pipeline = gpu.Pipeline(key);
-        if (!pipeline)
-            return false;
+        gpu::PipelineKey key = KeyFor(vd, state);
+        conduit::pipeline_handle pipeline;
+        conduit::bind_group_handle textureGroup;
+        if (const int variant = gpu.IndexedAtlasProgram(program); variant >= 0 && !PackRunning()) {
+            // The indexed shader uses one sampler for all four atlas pages.
+            // Do not change sampling semantics for nonstandard bindings.
+            const bool compatible = std::ranges::all_of(gpu::kAtlasSlots, [&](uint32_t slot) {
+                return bound.sampler[slot] == gpu::SamplerKind::PointMipRepeat;
+            });
+            if (compatible) {
+                auto indexedKey = key;
+                indexedKey.program = static_cast<uint16_t>(variant);
+                const auto candidate = gpu.Pipeline(indexedKey);
+                // A native handle may still be compiling asynchronously. Keep
+                // the legacy draw until the optional pipeline is really ready.
+                if (gpu.Dev().get_pipeline_status(candidate) == conduit::pipeline_status::ready) {
+                    gpu::TextureSet set = bound;
+                    set.indexedAtlas = true;
+                    textureGroup = gpu.TextureGroup(set);
+                    if (textureGroup) {
+                        pipeline = candidate;
+                        program = variant;
+                    }
+                }
+            }
+        }
+        if (!pipeline) {
+            pipeline = gpu.Pipeline(key);
+            textureGroup = {};
+        }
+        if (!pipeline) return false;
 
         if (builtinIds[0] < 0) {
             static constexpr const char* names[kBuiltinCount] = {
@@ -887,6 +921,7 @@ namespace perlin {
         dc = {};
         dc.pipeline = pipeline;
         dc.builtinInstances = builtin && state.layout == gpu::VertexLayout::UiInstanced;
+        dc.builtinUiOffsets = builtin && (state.layout == gpu::VertexLayout::Ui || dc.builtinInstances);
         if (info.uniform_bytes) {
             if (uniformCache.size() <= static_cast<size_t>(program))
                 uniformCache.resize(static_cast<size_t>(program) + 1);
@@ -916,8 +951,9 @@ namespace perlin {
             dc.uniformChunk = emptyUniform.chunk;
             dc.uniformOffset = emptyUniform.offset;
         }
-        dc.textures = gpu.TextureGroup(bound);
-        return true;
+        dc.textures = textureGroup ? textureGroup : gpu.TextureGroup(bound);
+        if (textureGroup) indexedAtlasPrepared = true;
+        return bool(dc.textures);
     }
 
     void RenderContext_rhi::Push(View view, const DrawCall& templ, const Source& vertices,
@@ -1217,6 +1253,16 @@ namespace perlin {
                 }
                 drawCount = range.count;
             }
+            const bool normalize = dc.builtinUiOffsets && dc.indices && !drawCount &&
+                !dc.compactParticles && !PERLIN_ENV("PERLIN_NO_DIRECT_DRAW_OFFSETS") &&
+                (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan);
+            const auto direct = normalize ? gpu::NormalizeDirectDraw(dc.vertexOffset, sizeof(UiVertex),
+                dc.indexOffset, dc.indexType == conduit::index_type::u16 ? 2u : 4u, dc.first, dc.count,
+                dc.instances ? dc.instanceOffset : 0, dc.instances ? sizeof(gpu::UiInstance) : 0, dc.instanceCount)
+                : gpu::DirectDrawOffsets{};
+            const uint64_t vertexOffset = direct.valid ? 0 : dc.vertexOffset;
+            const uint64_t indexOffset = direct.valid ? 0 : dc.indexOffset;
+            const uint64_t instanceOffset = direct.valid ? 0 : dc.instanceOffset;
             bool pipelineChanged = false;
             if (dc.pipeline != pipeline) {
                 static const bool pipeMarks = diagnostics::Profile().views;
@@ -1236,21 +1282,21 @@ namespace perlin {
                 list.set_bind_group(1, dc.textures);
                 textures = dc.textures;
             }
-            if (dc.vertices != vb || dc.vertexOffset != vbo) {
-                list.set_vertex_buffer(0, dc.vertices, dc.vertexOffset);
+            if (dc.vertices != vb || vertexOffset != vbo) {
+                list.set_vertex_buffer(0, dc.vertices, vertexOffset);
                 vb = dc.vertices;
-                vbo = dc.vertexOffset;
+                vbo = vertexOffset;
             }
-            if (dc.instances && (dc.instances != instB || dc.instanceOffset != instO)) {
-                list.set_vertex_buffer(1, dc.instances, dc.instanceOffset);
+            if (dc.instances && (dc.instances != instB || instanceOffset != instO)) {
+                list.set_vertex_buffer(1, dc.instances, instanceOffset);
                 instB = dc.instances;
-                instO = dc.instanceOffset;
+                instO = instanceOffset;
             }
             if (dc.indices) {
-                if (dc.indices != ib || dc.indexOffset != ibo || dc.indexType != it) {
-                    list.set_index_buffer(dc.indices, dc.indexType, dc.indexOffset);
+                if (dc.indices != ib || indexOffset != ibo || dc.indexType != it) {
+                    list.set_index_buffer(dc.indices, dc.indexType, indexOffset);
                     ib = dc.indices;
-                    ibo = dc.indexOffset;
+                    ibo = indexOffset;
                     it = dc.indexType;
                 }
             }
@@ -1279,7 +1325,8 @@ namespace perlin {
                 list.draw_indexed_indirect(dc.indirect, dc.indirectOffset, drawCount,
                                          sizeof(conduit::draw_indexed_indirect_command));
             else if (dc.indices)
-                list.draw_indexed(dc.count, dc.instanceCount, dc.first, 0, 0);
+                list.draw_indexed(dc.count, dc.instanceCount, direct.valid ? direct.firstIndex : dc.first,
+                                  direct.valid ? direct.baseVertex : 0, direct.valid ? direct.firstInstance : 0);
             else
                 list.draw(dc.count, dc.instanceCount, dc.first, 0);
         }
@@ -1463,10 +1510,13 @@ namespace perlin {
     }
 
     void RenderContext_rhi::BeginFrame(const FrameParams& paramsIn) {
+        indexedAtlasPrepared = false;
         editorPreviewRect = {};
         if (!initialized)
             return;
         lateSkyFrame = false;
+        terrainTimingSample = {};
+        terrainPreparationMs = 0;
         if (++pipelineSaveCounter % 7200 == 1800)
             SavePipelineCache();
         if (shaderReloadPending)
@@ -1779,8 +1829,17 @@ namespace perlin {
             PresentClearImage(*list, image);
             return;
         }
-        features.TimeEveryFrame(diagnostics::Profile().enabled || frame.frameGenRequested, diagnostics::Profile().enabled);
-        features.GpuBegin(dev, *list, gpu.FrameSlot(), gpu.Frames());
+        const auto occlusionSample = gpuCullFrame ? terrain.TimingSample() : gpu::OcclusionSample{};
+        features.TimeEveryFrame(diagnostics::Profile().enabled || frame.frameGenRequested || bool(occlusionSample) ||
+                                    bool(terrainTimingSample), diagnostics::Profile().enabled);
+        features.GpuBegin(dev, *list, gpu.FrameSlot(), gpu.Frames(), occlusionSample, terrainTimingSample);
+        if (terrainCrossover.Observe(features.TakeTerrainTiming()))
+            Log("render", "terrain CPU/GPU trial: {} sections, selected {}, baseline {} ms, alternate {} ms",
+                terrainCrossover.Sections(), terrainCrossover.ChoiceCpu() ? "CPU" : "GPU",
+                terrainCrossover.BaselineMs(), terrainCrossover.AlternateMs());
+        const auto recordStart = std::chrono::steady_clock::now();
+        if (const auto timing = features.TakeOcclusionTiming(); timing.sample && gpuCullFrame)
+            terrain.ObserveTiming(timing);
         gpu.SetState(image.texture, conduit::state::undefined);
         if (!modGpu)
             modGpu = std::make_unique<gpu::ModGpu>(gpu);
@@ -1797,6 +1856,10 @@ namespace perlin {
         const bool editorFit = PrepareEditorPreview(image.texture);
         conduit::fence_op copyReady{};
         gpu.FlushAtFrameStart(*list, &copyReady);
+        uint64_t pendingSkinVertices = 0;
+        if (asyncCull && !packActive && !javaActive)
+            for (const auto& job : skinning.jobs)
+                if (!job.recorded) pendingSkinVertices += job.params.count;
         RecordSkins(*list);
         gpu::ModGpu::Screen modScreen;
         modScreen.color = image.texture;
@@ -2014,7 +2077,8 @@ namespace perlin {
                     shadowDraws += std::max(1u, draw.indirectDraws);
             }
         }
-        if (asyncCull && !shadowNeedsCull && shadowDraws >= 64 && !PackRunning()) {
+        if (gpu::OverlapGraphicsPrefix(asyncCull, shadowNeedsCull, PackRunning(), shadowDraws,
+                                       pendingSkinVertices, !packActive && !javaActive)) {
             if (auto* next = dev.acquire_command_list(conduit::queue_type::graphics)) {
                 orderedGraphics.push_back(list);
                 if (gpu.SubmitIndependentGraphics(orderedGraphics, copyReady)) {
@@ -2113,7 +2177,9 @@ namespace perlin {
         // consumers, and disabled for runtime shader packs and safe mode.
         if (!javaActive && !packActive && !PackRunning() && !gpu::SafeModeLevel().load())
             meshes.RecordTrimCopies(*list);
-        features.GpuEnd(*list);
+        const double trialCpuMs = terrainTimingSample ? terrainPreparationMs +
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - recordStart).count() : -1;
+        features.GpuEnd(*list, trialCpuMs);
         gpu.Transition(*list, image.texture, offscreen ? conduit::state::copy_src : conduit::state::present);
         gpu.FlushRings();
         if (orderedGraphics.empty()) gpu.SubmitFrameGraphics(*list, copyReady);
@@ -2121,6 +2187,7 @@ namespace perlin {
             orderedGraphics.push_back(list);
             gpu.SubmitFrameGraphics(orderedGraphics, copyReady);
         }
+        CommitSkinFrame();
         if (gpuCullFrame) terrain.CommitFrame();
         if (fixedCullFrame) fixedCull.CommitFrame();
         lastGpuWork = {meshes.VertexBytes(), meshes.IndexBytes(), meshes.PackedVertexBytes(),

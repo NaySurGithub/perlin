@@ -46,6 +46,12 @@ namespace perlin {
         return end != value && *end == '\0' && n >= static_cast<long>(minimum) && n <= static_cast<long>(maximum)
                    ? static_cast<unsigned>(n) : fallback;
     }
+    // Large parallel loops amortize the shared atomic cursor while retaining
+    // at least sixteen dynamically scheduled ranges per participating worker.
+    constexpr std::size_t ParallelWorkGrain(std::size_t count, std::size_t participants) {
+        return std::clamp(count / std::max<std::size_t>(1, participants) / 16,
+                          std::size_t{1}, std::size_t{16});
+    }
     // Sorting only the useful prefix retains the best ready jobs without
     // spending comparison work ordering the whole view-distance footprint.
     template<class Container, class Compare>

@@ -175,7 +175,8 @@ vec3 vvLit(vec3 texRgb, vec3 tint, vec3 n, vec3 rel, vec2 light, float backlight
     }
     vec3 hdr;
     {
-        vec3 viewDir = normalize(rel);
+        vec3 viewDir = vec3_splat(0.0);
+        bool viewReady = false;
         vec3 world = rel + u_camera.xyz;
         float skyl = light.y;
         vec3 L = lightDirection();
@@ -191,8 +192,14 @@ vec3 vvLit(vec3 texRgb, vec3 tint, vec3 n, vec3 rel, vec2 light, float backlight
             float s = sunShadow(world, n, max(ndl, 0.0), glassTint);
             s = s < 0.0 ? 1.0 : mix(1.0, s, S_SHADOW_STRENGTH);
             s *= sky * vvCloudShadow(world);
-            float VoL = clamp(dot(viewDir, L), 0.0, 1.0);
-            float scatter = vvPow(VoL, 10.0) * backlight * S_FOLIAGE * (1.0 - vvRain());
+            float scatter = 0.0;
+            VV_BRANCH if (backlight != 0.0 && S_FOLIAGE != 0.0)
+            {
+                viewDir = normalize(rel);
+                viewReady = true;
+                float VoL = clamp(dot(viewDir, L), 0.0, 1.0);
+                scatter = vvPow(VoL, 10.0) * backlight * S_FOLIAGE * (1.0 - vvRain());
+            }
             float wrap = mix(max(ndl, 0.0), clamp(abs(ndl) * 0.6 + 0.35, 0.0, 1.0), backlight * clamp(S_FOLIAGE, 0.0, 1.0));
             direct = (wrap + scatter * 1.5) * s * sunUp;
             sunTint = glassTint;
@@ -211,8 +218,9 @@ vec3 vvLit(vec3 texRgb, vec3 tint, vec3 n, vec3 rel, vec2 light, float backlight
 
         float bl = light.x;
         float held = u_heldLight.x / 15.0;
-        if (held > 0.001)
+        VV_BRANCH if (held > 0.001 && bl <= held * 1.00001)
         {
+            if (!viewReady) viewDir = normalize(rel);
             float reach = 3.0 + held * 11.0;
             float att = clamp(1.0 - length(rel) / reach, 0.0, 1.0);
             bl = max(bl, att * att * held * (0.35 + 0.65 * max(dot(n, -viewDir), 0.0)));

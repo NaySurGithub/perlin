@@ -595,27 +595,39 @@ namespace perlin {
                              (params.upscaler != 4 || params.upscaleSharpness > 0.001f) && !noUpscale &&
                              ProgramIndex(Program::Upscale) >= 0;
         const bool sharpen = params.upscaleSharpness > 0.001f && ProgramIndex(Program::Upscale) >= 0;
-        const uint32_t required = (plan.temporal ? 2u : 1u) + unsigned(sharpen);
-        if (!((plan.temporal || spatial) && EnsureUpscaleTargets(required))) {
+        const auto screenFormat = gpu.TargetFormat();
+        const bool native = gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan;
+        const bool compatibleTarget = native && colorFormat == conduit::format::rgba8_unorm &&
+            (screenFormat == conduit::format::rgba8_unorm || screenFormat == conduit::format::bgra8_unorm);
+        const bool builtins = builtinPrograms[static_cast<size_t>(Program::Post)] &&
+                              builtinPrograms[static_cast<size_t>(Program::Upscale)];
+        plan.fusedSpatial = gpu::FuseFilteredOutput(spatial, plan.temporal, sharpen, compatibleTarget, builtins,
+            plan.blur || plan.bloom || plan.sceneCopy || params.antiAliasing > 0 ||
+            params.modPost.enabled || packActive || javaActive || PackRunning(),
+            PERLIN_ENV("PERLIN_NO_POST_FUSION") != nullptr);
+        const uint32_t required = (plan.temporal ? 2u : 1u) + unsigned(sharpen) - unsigned(plan.fusedSpatial);
+        if (!((plan.temporal || spatial) && (!required || EnsureUpscaleTargets(required)))) {
+            plan.fusedSpatial = false;
             plan.temporal = false;
             return;
         }
         const auto addPass = [&](int target, View view) {
             Stage s;
-            s.target.color = post.up[target];
+            s.toScreen = target < 0;
+            if (!s.toScreen) s.target.color = post.up[target];
             s.target.w = static_cast<uint32_t>(width);
             s.target.h = static_cast<uint32_t>(height);
-            s.target.colorFormat = colorFormat;
+            s.target.colorFormat = s.toScreen ? screenFormat : colorFormat;
             s.views = {view};
             s.overwrite = true;
             stages.push_back(s);
             ViewData& vd = views[static_cast<size_t>(view)];
-            vd.colorFormat = colorFormat;
+            vd.colorFormat = s.target.colorFormat;
             vd.depthFormat = conduit::format::unknown;
         };
-        addPass(plan.temporal ? 1 - post.upHistory : 0, View::Up0);
-        if (params.upscaleSharpness > 0.001f && ProgramIndex(Program::Upscale) >= 0)
-            addPass(plan.temporal ? 2 : 1, View::Up1);
+        addPass(plan.fusedSpatial && !sharpen ? -1 : plan.temporal ? 1 - post.upHistory : 0, View::Up0);
+        if (sharpen)
+            addPass(plan.fusedSpatial ? -1 : plan.temporal ? 2 : 1, View::Up1);
     }
 
     void RenderContext_rhi::PlanOutputStage() {
@@ -764,7 +776,7 @@ namespace perlin {
         // Jitter only after we know a resolve pass and its history targets exist.
         if (plan.temporal) ApplyTemporalJitter();
         else post.upHistoryValid = false;
-        PlanOutputStage();
+        if (!plan.fusedSpatial) PlanOutputStage();
         PlanOverlayStages();
     }
 
@@ -1040,20 +1052,21 @@ namespace perlin {
         const auto spatialPass = [&](View view, conduit::texture_handle from, float mode, uint32_t fromW,
                                      uint32_t fromH) {
             uni.Vec4("u_post", 0.0f, kOrigin, 0.0f, 0.0f);
-            uni.Vec4("u_up", mode, sharp, 0.0f, 0.0f);
+            const bool output = plan.fusedSpatial && (view == View::Up1 || !sharpen);
+            uni.Vec4("u_up", mode, sharp, 0.0f, output ? 1.0f : 0.0f);
             uni.Vec4("u_upSize", static_cast<float>(fromW), static_cast<float>(fromH), static_cast<float>(W),
                      static_cast<float>(H));
             BindTexture("s_cur", from, gpu::SamplerKind::LinearClamp);
-            FullscreenPass(view, Program::Upscale, kPostColor, W, H, false);
+            FullscreenPass(view, Program::Upscale, output ? gpu.TargetFormat() : kPostColor, W, H, false);
             ResetBindings();
         };
         if (!plan.temporal) {
             post.upHistoryValid = false;
             spatialPass(View::Up0, source, params.upscaler == 1 ? 0.0f : params.upscaler == 4 ? 3.0f : 1.0f, sourceW, sourceH);
             if (!sharpen)
-                return post.up[0];
+                return plan.fusedSpatial ? conduit::texture_handle{} : post.up[0];
             spatialPass(View::Up1, post.up[0], 2.0f, W, H);
-            return post.up[1];
+            return plan.fusedSpatial ? conduit::texture_handle{} : post.up[1];
         }
 
         const int write = 1 - post.upHistory;
@@ -1088,7 +1101,7 @@ namespace perlin {
         if (!sharpen)
             return post.up[write];
         spatialPass(View::Up1, post.up[write], 2.0f, W, H);
-        return post.up[2];
+        return plan.fusedSpatial ? conduit::texture_handle{} : post.up[2];
     }
 
     void RenderContext_rhi::RecordPost() {
@@ -1159,8 +1172,9 @@ namespace perlin {
         if (filtered)
             shown = RecordUpscale(shown, worldW, worldH);
 
-        fullscreen(View::BlurOut, shown, shown, 0.0f, 1.0f, W, H, gpu.TargetFormat(),
-                   filtered || (worldW == W && worldH == H));
+        if (!plan.fusedSpatial)
+            fullscreen(View::BlurOut, shown, shown, 0.0f, 1.0f, W, H, gpu.TargetFormat(),
+                       filtered || (worldW == W && worldH == H));
         if (plan.blur) {
             post.read = write;
             post.histValid = true;
@@ -1605,6 +1619,24 @@ namespace perlin {
         size_t out = 0;
         for (size_t i = 0; i < passes.size(); ++i) {
             auto& next = passes[i];
+            // A pass which RunStage would skip is not a real attachment or
+            // synchronization boundary. Preserve HUD hooks and depth markers.
+            const auto sameTarget = [](const Stage& a, const Stage& b) {
+                return a.target.w == b.target.w && a.target.h == b.target.h &&
+                    a.target.color == b.target.color && a.target.color1 == b.target.color1 &&
+                    a.target.color2 == b.target.color2 && a.target.depth == b.target.depth &&
+                    a.target.colorFormat == b.target.colorFormat && a.toScreen == b.toScreen &&
+                    a.useScreenDepth == b.useScreenDepth;
+            };
+            if (out && i + 1 < passes.size() && next.kind == Stage::Kind::Pass &&
+                !next.clearColor && !next.clearDepth && !next.reuseDepth && !next.discardDepth &&
+                !next.overwrite && !next.views.empty() && eligible(passes[out - 1]) &&
+                eligible(passes[i + 1]) && sameTarget(passes[out - 1], next) &&
+                sameTarget(next, passes[i + 1]) &&
+                conduit::can_fuse_render_passes(StageDesc(passes[out - 1]), StageDesc(passes[i + 1])) &&
+                std::ranges::all_of(next.views, [&](View v) {
+                    return v != View::Hand && v != View::Gui && views[static_cast<size_t>(v)].draws.empty();
+                })) continue;
             if (out && eligible(passes[out - 1]) && eligible(next)) {
                 auto& first = passes[out - 1];
                 if (first.target.w == next.target.w && first.target.h == next.target.h &&

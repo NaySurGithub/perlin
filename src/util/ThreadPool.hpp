@@ -10,6 +10,7 @@
 #include "util/RenderWorkerBudget.hpp"
 #include "util/Platform.hpp"
 #include <thread>
+#include <span>
 #include <vector>
 
 #if defined(_WIN32)
@@ -151,6 +152,18 @@ namespace perlin {
             cv.notify_one();
         }
 
+        struct Job { std::function<void()> work; bool urgent = false; };
+        void SubmitBatch(std::span<Job> batch) {
+            if (batch.empty()) return;
+            const size_t wake = std::min(batch.size(), workers.size());
+            {
+                std::lock_guard<std::mutex> lock(mutex);
+                for (auto& job : batch)
+                    (job.urgent ? urgentJobs : jobs).push_back(std::move(job.work));
+            }
+            for (size_t i = 0; i < wake; ++i) cv.notify_one();
+        }
+
         size_t Size() const { return workers.size(); }
 
         void ParallelFor(size_t count, const std::function<void(size_t)>& body) {
@@ -165,28 +178,39 @@ namespace perlin {
             }
             struct Shared {
                 std::atomic<size_t> next{0};
-                std::atomic<size_t> finished{0};
+                size_t finished = 0;
                 std::mutex m;
                 std::condition_variable cv;
             };
             auto shared = std::make_shared<Shared>();
             const size_t helpers = std::min(workers.size(), count - 1);
-            const auto drain = [shared, count, &body] {
-                for (size_t i = shared->next.fetch_add(1); i < count; i = shared->next.fetch_add(1))
-                    body(i);
+            const size_t grain = ParallelWorkGrain(count, helpers + 1);
+            // Count ranges, not elements. The final range may be short.
+            const size_t ranges = count / grain + (count % grain != 0);
+            const auto drain = [shared, count, grain, ranges, &body] {
+                for (size_t n = shared->next.fetch_add(1, std::memory_order_relaxed); n < ranges;
+                     n = shared->next.fetch_add(1, std::memory_order_relaxed)) {
+                    const size_t first = n * grain;
+                    const size_t end = first + std::min(grain, count - first);
+                    for (size_t i = first; i < end; ++i) body(i);
+                }
             };
+            std::vector<Job> batch;
+            batch.reserve(helpers);
             for (size_t h = 0; h < helpers; h++)
-                Submit([shared, drain] {
+                batch.push_back({[shared, drain, helpers] {
                     drain();
+                    bool done;
                     {
                         std::lock_guard<std::mutex> lock(shared->m);
-                        shared->finished++;
+                        done = ++shared->finished == helpers;
                     }
-                    shared->cv.notify_all();
-                });
+                    if (done) shared->cv.notify_one();
+                }, false});
+            SubmitBatch(batch);
             drain();
             std::unique_lock<std::mutex> lock(shared->m);
-            shared->cv.wait(lock, [&] { return shared->finished.load() >= helpers; });
+            shared->cv.wait(lock, [&] { return shared->finished == helpers; });
         }
 
         void Stop() {

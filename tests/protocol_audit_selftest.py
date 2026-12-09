@@ -121,19 +121,23 @@ class AuditTests(unittest.TestCase):
         self.assertEqual(AUDIT.receive_status(evidence["RecordedPacket"]["handlers"]), "no_receive_handler_found")
 
     def test_current_schema_is_fully_enumerated_without_claiming_parity(self):
-        data = AUDIT.make_inventory(ROOT, ROOT / "protocol/bedrock-1.26.60.json",
-                                    ROOT / "protocol/overrides.json")
-        spec = json.loads((ROOT / "protocol/bedrock-1.26.60.json").read_text())
-        expected = next(f["type"][1]["mappings"] for f in spec["types"]["mcpe_packet"][1] if f["name"] == "name")
-        self.assertEqual({p["id"] for p in data["packets"]}, {int(i) for i in expected})
-        self.assertEqual(len(data["packets"]), len(expected))
-        self.assertTrue(all(p["behavioral_equivalence"] == "not_established" for p in data["packets"]))
-        self.assertEqual(data["summary"]["behavioral_equivalence_established"], 0)
+        for relative in ("protocol/bedrock-1.26.70.json", "protocol/legacy/bedrock-1.26.60.json"):
+            with self.subTest(schema=relative):
+                path = ROOT / relative
+                data = AUDIT.make_inventory(ROOT, path, ROOT / "protocol/overrides.json")
+                spec = json.loads(path.read_text())
+                expected = next(f["type"][1]["mappings"] for f in spec["types"]["mcpe_packet"][1] if f["name"] == "name")
+                self.assertEqual({p["id"] for p in data["packets"]}, {int(i) for i in expected})
+                self.assertEqual(len(data["packets"]), len(expected))
+                self.assertTrue(all(p["behavioral_equivalence"] == "not_established" for p in data["packets"]))
+                self.assertEqual(data["summary"]["behavioral_equivalence_established"], 0)
 
     def test_protocol_enum_matches_the_reference_build(self):
-        types = json.loads((ROOT / "protocol/bedrock-1.26.60.json").read_text())["types"]
-        self.assertEqual(types["InputData"][1]["mappings"]["65"], "internal_update")
-        self.assertEqual(types["Action"][1]["mappings"]["38"], "internal_update")
+        for relative in ("protocol/bedrock-1.26.70.json", "protocol/legacy/bedrock-1.26.60.json"):
+            with self.subTest(schema=relative):
+                types = json.loads((ROOT / relative).read_text())["types"]
+                self.assertEqual(types["InputData"][1]["mappings"]["65"], "internal_update")
+                self.assertEqual(types["Action"][1]["mappings"]["38"], "internal_update")
 
     def test_reference_handlers_require_the_same_executable_catalog(self):
         packet = {"packet_id": 1, "name": "TestPacket", "get_name_rva": "0x1000",

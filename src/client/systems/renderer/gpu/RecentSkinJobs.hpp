@@ -3,6 +3,9 @@
 #include <cstdint>
 #include <cstddef>
 #include <limits>
+#include <cstring>
+#include <algorithm>
+#include <vector>
 
 namespace perlin::gpu {
     // Bounded per-model MRU of exact matches. No hashing of all bone matrices,
@@ -31,6 +34,74 @@ namespace perlin::gpu {
                 if (job < count && equal(job)) { Touch(job); return job; }
             return missing;
         }
+    };
+
+    // Keep exact input bytes in ordinary CPU memory: reading a mapped DX12
+    // upload heap for comparisons can be particularly expensive.
+    class SkinPoseBytes {
+    public:
+        void Reset() noexcept { bytes.clear(); }
+        size_t Append(const void* data, size_t count) {
+            const size_t offset = bytes.size();
+            const auto* first = static_cast<const uint8_t*>(data);
+            bytes.insert(bytes.end(), first, first + count);
+            return offset;
+        }
+        bool Matches(size_t offset, const void* data, size_t count) const noexcept {
+            return data && count && offset <= bytes.size() && count <= bytes.size() - offset &&
+                   std::memcmp(bytes.data() + offset, data, count) == 0;
+        }
+        void Swap(SkinPoseBytes& other) noexcept { bytes.swap(other.bytes); }
+    private:
+        std::vector<uint8_t> bytes;
+    };
+
+    template<class Slice, size_t Capacity = 8> class RecentBonePalettes {
+        static_assert(Capacity > 0);
+    public:
+        struct Entry { Slice slice{}; size_t offset = 0, bytes = 0; };
+        void Reset() noexcept { entries = {}; }
+        Entry Find(const SkinPoseBytes& poses, const void* bones, size_t bytes) noexcept {
+            for (size_t i = 0; i < entries.size(); ++i) {
+                const Entry entry = entries[i];
+                if (entry.bytes != bytes || !entry.slice.data || !poses.Matches(entry.offset, bones, bytes)) continue;
+                for (; i > 0; --i) entries[i] = entries[i - 1];
+                entries[0] = entry;
+                return entry;
+            }
+            return {};
+        }
+        void Remember(Slice slice, size_t offset, size_t bytes) noexcept {
+            if (!slice.data || !bytes) return;
+            for (size_t i = entries.size() - 1; i > 0; --i) entries[i] = entries[i - 1];
+            entries[0] = {slice, offset, bytes};
+        }
+    private:
+        std::array<Entry, Capacity> entries{};
+    };
+
+    // Previous submitted results are reusable only at their original output
+    // offsets. No cross-frame upload-ring pointers are retained. Every new
+    // output allocation is disjoint, so misses cannot overwrite a hit.
+    template<class Params> class SkinResultHistory {
+    public:
+        struct Entry { uint32_t skin; Params params; size_t offset, bytes; };
+        bool Matches(uint32_t skin, const Params& params, const void* bones, size_t count) const noexcept {
+            const auto it = std::lower_bound(entries.begin(), entries.end(), params.outBase,
+                [](const Entry& e, uint32_t base) { return e.params.outBase < base; });
+            return it != entries.end() && it->skin == skin && it->bytes == count &&
+                   std::memcmp(&it->params, &params, sizeof(Params)) == 0 && poses.Matches(it->offset, bones, count);
+        }
+        void Clear() noexcept { entries.clear(); poses.Reset(); }
+        void Forget(uint32_t skin) { std::erase_if(entries, [skin](const Entry& e) { return e.skin == skin; }); }
+        void BeginCommit() noexcept { entries.clear(); }
+        void Remember(uint32_t skin, const Params& params, size_t offset, size_t count) {
+            entries.push_back({skin, params, offset, count});
+        }
+        void EndCommit(SkinPoseBytes& next) noexcept { poses.Swap(next); }
+    private:
+        std::vector<Entry> entries;
+        SkinPoseBytes poses;
     };
 
     // A long sustained period of low usage is required to resize down, avoiding

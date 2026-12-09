@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/renderer/gpu/RecentSkinJobs.hpp"
+#include "client/systems/renderer/gpu/SkinWorkPolicy.hpp"
 #include "client/systems/renderer/gpu/ShadowMath.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/gfx/SkyGeometry.hpp"
@@ -232,6 +233,8 @@ namespace perlin {
         bool UiUpdateMesh(uint32_t mesh, const UiVertex* vertices, uint32_t vertexCount,
                           const uint32_t* indices, uint32_t indexCount) override;
         void UiDestroyMesh(uint32_t mesh) override;
+        bool UiPreferCpuSkin(uint32_t vertexCount) override;
+        void UiReportCpuSkin(uint32_t vertexCount, uint64_t ns) override;
         uint32_t UiCreateSkin(const SkinVertex* vertices, uint32_t vertexCount) override;
         void UiDestroySkin(uint32_t skin) override;
         bool UiSkinValid(uint32_t skin) const override;
@@ -269,6 +272,9 @@ namespace perlin {
         gpu::Gpu& Gpu() { return gpu; }
         const gpu::GpuTerrain& Terrain() const { return terrain; }
         uint64_t CpuOpaqueIndices();
+        // Diagnostic for native pixel regressions; true only when a prepared
+        // draw used the indexed pipeline and matching descriptor group.
+        bool IndexedAtlasPrepared() const { return indexedAtlasPrepared; }
 
     private:
         struct DrawCall {
@@ -295,6 +301,7 @@ namespace perlin {
             uint32_t instanceCount = 1;
             bool compactParticles = false;
             bool builtinInstances = false;
+            bool builtinUiOffsets = false;
             bool cullable = false;
             float bounds[4] = {};
         };
@@ -326,12 +333,15 @@ namespace perlin {
         };
         static_assert(sizeof(SkinParams) == 112 && offsetof(SkinParams, light) == 48 &&
                       offsetof(SkinParams, tint) == 64 && offsetof(SkinParams, uv) == 80 &&
-                      offsetof(SkinParams, count) == 96 && offsetof(SkinParams, outBase) == 104);
+                      offsetof(SkinParams, count) == 96 && offsetof(SkinParams, outBase) == 104 &&
+                      offsetof(SkinParams, pad) == 108);
         struct SkinJob {
             conduit::buffer_handle skin;
             gpu::RingSlice bones, indices, uniform;
             uint64_t bonesBytes = 0;
-            uint32_t boneCount = 0;
+            uint32_t boneCount = 0, skinToken = 0;
+            size_t poseOffset = 0;
+            bool recorded = false;
             SkinParams params{};
         };
         struct SkinGpu {
@@ -350,6 +360,18 @@ namespace perlin {
             uint64_t capacity = 0, used = 0, wanted = 0;
             uint32_t lowFrames = 0;
             std::vector<SkinJob> jobs;
+            gpu::SkinCpuBudget cpuBudget;
+            gpu::RecentBonePalettes<gpu::RingSlice> palettes;
+            gpu::SkinPoseBytes poseBytes;
+            gpu::SkinResultHistory<SkinParams> history;
+            bool historyCommitted = false, historyEnabled = false;
+            conduit::shader_handle batchShader;
+            conduit::bind_layout_handle batchBindLayout;
+            conduit::pipeline_layout_handle batchLayout;
+            conduit::pipeline_handle batchPipeline;
+            bool batchAttempted = false;
+            std::vector<gpu::SkinBatchInput> batchInputs;
+            std::vector<uint32_t> batchOrder, batchJobs;
             std::vector<SkinGpu> skins;
             std::vector<uint32_t> freeSlots;
             std::vector<uint32_t> quadIndices;
@@ -357,12 +379,14 @@ namespace perlin {
             bool uniformParams = false;
         } skinning;
         bool EnsureSkinning();
+        bool EnsureSkinBatch();
         // Minimal-tier native devices pose and cull entities on the CPU: their
         // compute drivers can leave every entity invisible while the world draws.
         // PERLIN_GPU_ENTITIES=1 keeps the GPU paths.
         bool CpuEntityFallback() const;
         void BeginSkinFrame();
         void RecordSkins(conduit::command_list& list);
+        void CommitSkinFrame();
         void DestroySkinning();
         bool CountedIndirect() const;
         bool PushRuns(View view, const DrawCall& templ, conduit::buffer_handle vertexBuffer, conduit::buffer_handle indexBuffer,
@@ -551,6 +575,7 @@ namespace perlin {
             bool packSharpen = false;
             bool packSpatial = false;
             bool finalAA = false;
+            bool fusedSpatial = false;
         } plan;
         struct PostTargets {
             conduit::texture_handle worldColor, worldDepth;
@@ -757,6 +782,10 @@ namespace perlin {
         gpu::GpuTerrain terrain;
         bool gpuCullFrame = false;
         bool cpuTerrainSelected = false;
+        gpu::TerrainSectionCount terrainSectionCount;
+        gpu::TerrainCrossover terrainCrossover;
+        gpu::TerrainTimingSample terrainTimingSample{};
+        double terrainPreparationMs = 0;
         gpu::GpuChunkCull fixedCull;
         bool fixedCullFrame = false;
         gpu::GpuFeatures features, generatedFeatures;
@@ -807,6 +836,7 @@ namespace perlin {
         bool caveCulling = true;
         int chunkCullRadius = 0;
         bool frameOpen = false;
+        bool indexedAtlasPrepared = false;
         bool frameSurfaceReady = false, frameAcquireEarly = false, frameImageReady = false;
         bool frameTargetsReady = false;
         bool webFrameDrawable = false, webFrameRendered = false;

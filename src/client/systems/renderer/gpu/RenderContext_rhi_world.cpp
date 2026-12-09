@@ -1,6 +1,7 @@
 #include "client/systems/renderer/gpu/SafeMode.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 #include "client/systems/renderer/gpu/CullWorkPolicy.hpp"
+#include "client/systems/diagnostics/ProfileSettings.hpp"
 #include <bit>
 
 #include "client/systems/renderer/CustomSky.hpp"
@@ -659,6 +660,8 @@ namespace perlin {
     }
 
     void RenderContext_rhi::UnloadLevelResources() {
+        terrainCrossover.Reset();
+        terrainTimingSample = {};
         ClearChunkMeshes();
         FreeAtlas();
         for (TexRec* texture : {&sunTex, &moonTex, &endSkyTex, &cloudMapTex, &tileFlagsTex, &crosshair})
@@ -785,13 +788,15 @@ namespace perlin {
             uni.Vec4("u_sceneInfo", 0.0f, 0.0f, 0.0f, 0.0f);
         }
 
-        DrawCall templates[2];
-        bool attempted[2] = {}, valid[2] = {};
+        DrawCall templates[3];
+        bool attempted[3] = {}, valid[3] = {};
         const auto templateFor = [&](uint32_t page) -> DrawCall* {
-            const unsigned packed = meshes.VertexStride(page) == gpu::kHalfUvVertexBytes ? 1u : 0u;
+            const auto stride = meshes.VertexStride(page);
+            const unsigned packed = stride == gpu::kHalfPositionVertexBytes ? 2u : stride == gpu::kHalfUvVertexBytes ? 1u : 0u;
             if (!attempted[packed]) {
                 attempted[packed] = true;
-                state.layout = packed ? gpu::VertexLayout::TerrainCompactHalfUv : terrainLayout;
+                state.layout = packed == 2 ? gpu::VertexLayout::TerrainCompactHalfPosition :
+                               packed == 1 ? gpu::VertexLayout::TerrainCompactHalfUv : terrainLayout;
                 valid[packed] = Prepare(view, state, templates[packed]);
             }
             return valid[packed] ? &templates[packed] : nullptr;
@@ -987,25 +992,55 @@ namespace perlin {
         const bool forceGpu = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_CULL")) ||
                               gpu::ForceGpuCull(PERLIN_ENV("PERLIN_OCCLUSION")) ||
                               gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_SHADOW_CULL"));
+        const auto cpuStart = std::chrono::steady_clock::now();
         const size_t cpuLimit = gpu::CpuTerrainLimit(cpuTerrainSelected);
-        size_t sections = cpuLimit + 1;
-        if (meshes.Chunks() + meshes.LodTiles() <= cpuLimit && !forceGpu &&
+        constexpr size_t trialLimit = gpu::TerrainCrossover::maxSections;
+        size_t sections = trialLimit + 1;
+        if (meshes.Chunks() + meshes.LodTiles() <= trialLimit && !forceGpu &&
             !(shadow.building && shadow.gpuCasters)) {
-            sections = 0;
-            for (const auto* map : {&meshes.ChunkMap(), &meshes.LodMap()}) {
-                for (const auto& entry : *map) {
-                    sections += entry.second.sections.size();
-                    if (sections > cpuLimit) break;
+            sections = terrainSectionCount.Get(meshes.MeshEpoch(), [&] {
+                // Count enough sections to compare both modes near the default
+                // crossover; reuse the count until the mesh generation changes.
+                constexpr size_t limit = gpu::TerrainCrossover::maxSections;
+                size_t count = 0;
+                for (const auto* map : {&meshes.ChunkMap(), &meshes.LodMap()}) {
+                    for (const auto& entry : *map) {
+                        count += entry.second.sections.size();
+                        if (count > limit) return limit + 1;
+                    }
                 }
-                if (sections > cpuLimit) break;
-            }
+                return count;
+            });
         }
-        const bool cpuTerrain = gpu::PreferCpuCull(sections, cpuLimit, forceGpu);
-        cpuTerrainSelected = cpuTerrain;
+        const bool baselineCpu = gpu::PreferCpuCull(sections, cpuLimit, forceGpu);
+        cpuTerrainSelected = baselineCpu;
+        const bool trialEligible = !forceGpu && !pack && !packActive && !javaActive && terrain.Ready() &&
+            UseMultiDraw() && features.On(gpu::GpuFeatures::GpuCull) && gpu.Caps().features.timestamp_queries &&
+            (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
+            gpu::SafeModeLevel().load() == 0 && !diagnostics::Profile().enabled &&
+            !PERLIN_ENV("PERLIN_NO_CULL_TUNING") && !frame.frameGenRequested && !plan.temporal && !plan.blur &&
+            !(shadow.building && shadow.gpuCasters) && sections >= gpu::TerrainCrossover::minSections && sections <= trialLimit;
+        gpu::TerrainTimingKey key;
+        if (trialEligible) {
+            std::copy_n(frame.viewProjection, 16, key.projection.begin());
+            std::copy_n(frame.cameraPosition, 3, key.camera.begin());
+            key.meshEpoch = meshes.MeshEpoch(); key.caveEpoch = meshes.CaveEpoch();
+            key.sections = static_cast<uint32_t>(sections);
+            key.width = post.worldW ? post.worldW : gpu.TargetWidth();
+            key.height = post.worldH ? post.worldH : gpu.TargetHeight();
+            key.radius = chunkCullRadius; key.shadowQuality = frame.shadowQuality; key.shadowDistance = frame.shadowDistance;
+            key.faces = features.On(gpu::GpuFeatures::FaceCull); key.cave = caveCulling;
+            uint32_t dw = 0, dh = 0;
+            key.occlusion = features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
+            key.rgss = frame.rgss;
+        }
+        const bool cpuTerrain = terrainCrossover.Select(key, trialEligible, baselineCpu);
+        terrainTimingSample = terrainCrossover.Sample();
         const bool wantGpu = !cpuTerrain && !pack && terrain.Ready() && UseMultiDraw() && features.On(gpu::GpuFeatures::GpuCull);
         const bool wantFixed = !cpuTerrain && !pack && !javaActive && !packActive && gpu::SafeModeLevel().load() == 0 &&
                                fixedCull.Ready() && UseMultiDraw();
         if (cpuTerrain && terrain.Ready()) terrain.SkipSelection();
+        else if (!wantGpu && terrain.Ready()) terrain.ResetOcclusionTiming();
         meshes.Select(frustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, caveCulling,
                       frame.timeSeconds, wantGpu || wantFixed);
         if (pack) {
@@ -1032,6 +1067,10 @@ namespace perlin {
             in.occlusion = features.On(gpu::GpuFeatures::Occlusion) && OcclusionTarget(dw, dh);
             in.adaptiveOcclusion = (gpu.Caps().features.unified_memory ||
                 gpu.Caps().adapter.type == conduit::adapter_type::integrated) && !PERLIN_ENV("PERLIN_OCCLUSION");
+            in.measureOcclusion = !terrainCrossover.TrialActive() && gpu.Caps().features.timestamp_queries &&
+                (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
+                !PERLIN_ENV("PERLIN_OCCLUSION") && !PERLIN_ENV("PERLIN_NO_OCCLUSION_TUNING") &&
+                !frame.frameGenRequested && !packActive && !javaActive && !plan.temporal;
             in.faceCull = features.On(gpu::GpuFeatures::FaceCull);
             in.depthWidth = dw;
             in.depthHeight = dh;
@@ -1040,6 +1079,10 @@ namespace perlin {
                 in.occlusion = false;
                 gpuCullFrame = terrain.Prepare(in);
             }
+        }
+        if (wantGpu && !gpuCullFrame && trialEligible) {
+            terrainCrossover.Reset();
+            terrainTimingSample = {};
         }
         if (!gpuCullFrame && wantFixed)
             fixedCullFrame = fixedCull.Prepare(meshes, frustum, camX, camZ, chunkCullRadius, caveCulling);
@@ -1073,6 +1116,8 @@ namespace perlin {
         DrawLayer(RenderLayer::Translucent, Program::TerrainTranslucent, View::Late);
         DrawLayer(RenderLayer::TranslucentCull, Program::TerrainTranslucent, View::Late);
         DrawScreenTint();
+        if (terrainTimingSample)
+            terrainPreparationMs = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - cpuStart).count();
     }
 
     namespace {

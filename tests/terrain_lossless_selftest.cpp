@@ -138,6 +138,50 @@ static void TestHalf() {
     std::cout << "All finite half encodings and 1 million float patterns: identical UV eligibility and encoding\n";
 }
 
+static void TestPositionPacking() {
+    std::mt19937 rng(89173);
+    std::vector<Vertex> vertices(4096);
+    std::vector<uint32_t> indices;
+    for (auto& v : vertices) {
+        v = {};
+        v.x = float(int(rng() % 1024) - 512) / 8;
+        v.y = float(int(rng() % 1024) - 512) / 8;
+        v.z = float(int(rng() % 1024) - 512) / 8;
+        v.u = float(rng() % 1024) / 1024;
+        v.v = float(rng() % 1024) / 1024;
+        v.rgba = rng(); v.light = rng();
+        assert(HalfPosition(v) && HalfUv(v));
+    }
+    for (uint32_t q = 0; q < 100000; ++q) {
+        const uint32_t base = (rng() % (vertices.size() / 4)) * 4;
+        if (q % 3 == 0) indices.insert(indices.end(), {base+1,base+2,base+3,base+1,base+3,base});
+        else indices.insert(indices.end(), {base,base+1,base+2,base,base+2,base+3});
+    }
+    std::vector<uint8_t> data(indices.size() / 6 * 4 * 20);
+    GatherTerrainVertices(data.data(), vertices, indices, 20, true, true);
+    size_t off = 0;
+    for (size_t q = 0; q < indices.size(); q += 6) {
+        for (uint32_t v : {indices[q],indices[q+1],indices[q+2],indices[q+5]}) {
+            const auto& x = vertices[v];
+            uint16_t expected[4]{}, uv[2]{};
+            assert(ExactHalf(x.x,expected[0]) && ExactHalf(x.y,expected[1]) && ExactHalf(x.z,expected[2]));
+            expected[3] = 0x3c00;
+            assert(ExactHalf(x.u,uv[0]) && ExactHalf(x.v,uv[1]));
+            assert(std::memcmp(data.data()+off,expected,8)==0);
+            assert(std::memcmp(data.data()+off+8,&x.rgba,4)==0);
+            assert(std::memcmp(data.data()+off+12,uv,4)==0);
+            assert(std::memcmp(data.data()+off+16,&x.light,4)==0);
+            off += 20;
+        }
+    }
+    auto invalid = vertices[0];
+    invalid.x = 4097.0f; assert(!HalfPosition(invalid));
+    invalid.x = 0.000000059604644775390625f; assert(!HalfPosition(invalid));
+    invalid.x = std::numeric_limits<float>::infinity(); assert(!HalfPosition(invalid));
+    invalid.x = std::numeric_limits<float>::quiet_NaN(); assert(!HalfPosition(invalid));
+    std::cout << "100000 exact position-packed quads, 20 bytes/vertex vs 24 (16.7% fewer)\n";
+}
+
 static void TestGather() {
     std::mt19937 rng(6832);
     std::vector<Vertex> v(65536);
@@ -199,4 +243,5 @@ static void TestFrustum() {
     }
     std::cout << "100000 frustum comparisons: identical outside tests\n";
 }
-int main() { TestFrustum();TestHalf();TestGather();TestCave(); }
+int main() { TestFrustum();TestHalf();TestGather();
+    TestPositionPacking();TestCave(); }

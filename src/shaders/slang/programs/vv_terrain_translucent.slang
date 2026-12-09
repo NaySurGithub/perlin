@@ -70,7 +70,7 @@ void stageMain()
 
     v_fog = vec2(length(relative), max(length(relative.xz), abs(relative.y)));
     vec2 light = floor(a_texcoord1.xy * 255.0 + 0.5);
-    if (u_dynParams.x > 0.5)
+    if (u_dynParams.x > 0.5 && light.x < 240.0)
     {
         vec3 cell = floor(a_position) + vec3_splat(0.5) - u_camera.xyz;
         light.x = max(light.x, floor(dynamicLevel(cell)) * 16.0);

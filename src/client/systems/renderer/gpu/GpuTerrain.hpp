@@ -2,6 +2,8 @@
 #include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/renderer/gpu/ChunkMeshStore.hpp"
 #include "client/systems/renderer/gpu/GpuCore.hpp"
+#include "client/systems/renderer/gpu/OcclusionTuner.hpp"
+#include "client/systems/renderer/gpu/TerrainProbeCache.hpp"
 
 #include <glm/glm.hpp>
 
@@ -41,6 +43,7 @@ namespace perlin::gpu {
             bool occlusion = false;
             bool faceCull = true;
             bool adaptiveOcclusion = false;
+            bool measureOcclusion = false;
             uint32_t depthWidth = 0, depthHeight = 0;
         };
 
@@ -60,10 +63,13 @@ namespace perlin::gpu {
         bool Init(Gpu& gpu, ChunkMeshStore& meshes);
         void Shutdown();
         bool Ready() const { return ready; }
-        void RequestTrim() { trimRequested = true; cacheValid = false; occlusionProbeFrames = 0; }
+        void RequestTrim() { trimRequested = true; cacheValid = false; occlusionProbe.Reset(); }
 
         bool Prepare(const FrameInput& in);
         void SkipSelection();
+        void ResetOcclusionTiming() { occlusionTuner.Reset(); }
+        OcclusionSample TimingSample() const { return occlusionTuner.Sample(); }
+        void ObserveTiming(OcclusionTiming t) { occlusionTuner.Observe(t); }
         void RecordEarly(conduit::command_list& list);
         bool TryRecordEarlyAsync();
         void CommitFrame();
@@ -111,7 +117,7 @@ namespace perlin::gpu {
             uint64_t indices = 0;
             uint32_t commands = 0, sections = 0;
         };
-        Reference RunReference(const FrameInput& in, bool faces) const;
+        Reference RunReference(const FrameInput& in, bool faces, bool countCommands = true) const;
 
         static uint32_t VisibleFaces(const Record& r, const float camera[3], float margin);
         static uint32_t Runs(const Record& r, uint32_t mask, uint32_t first[4], uint32_t count[4]);
@@ -193,10 +199,14 @@ namespace perlin::gpu {
 
         uint32_t bucketCount = 0;
         std::vector<uint32_t> bucketNeed, bucketBase, bucketCap;
+        std::vector<std::array<uint32_t, 2>> bucketTable, bucketUploaded;
+        std::array<std::vector<uint32_t>, kLayers.size()> activeBuckets;
         bool layoutDirty = true;
 
         bool prepared = false, occluding = false, localIndices = false, nearFirst = false;
         bool occlusionActive = false, occlusionReported = false;
+        bool heuristicOcclusion = false;
+        OcclusionTuner occlusionTuner;
         struct CullCacheKey {
             std::array<uint8_t, 272> params{};
             uint64_t meshEpoch = 0, caveEpoch = 0;
@@ -207,8 +217,7 @@ namespace perlin::gpu {
         CullCacheKey currentCull{}, cachedCull{};
         bool cacheValid = false, reusedEarly = false, earlyRecorded = false;
         uint64_t candidateIndices = 0;
-        uint32_t occlusionProbeFrames = 0;
-        int previousCullRadius = -1;
+        TerrainProbeCache occlusionProbe;
         uint32_t frameSlot = 0;
         uint32_t depthW = 0, depthH = 0;
         std::vector<ChunkMeshStore::Change> changes;

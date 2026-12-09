@@ -108,10 +108,17 @@ void stageMain()
         color = downsample(v_texcoord0, t);
         float br = max(color.r, max(color.g, color.b));
         float knee = max(u_bloomParams.z, 1.0e-4);
-        float soft = clamp(br - u_bloomParams.y + knee, 0.0, 2.0 * knee);
-        soft = soft * soft / (4.0 * knee);
-        float contrib = max(soft, br - u_bloomParams.y) / max(br, 1.0e-4);
-        color *= contrib;
+        float delta = br - u_bloomParams.y;
+        float soft = delta + knee;
+        [branch] if (soft <= 0.0)
+            color = vec3_splat(0.0);
+        else
+        {
+            soft = clamp(soft, 0.0, 2.0 * knee);
+            soft = soft * soft / (4.0 * knee);
+            float contrib = max(soft, delta) / max(br, 1.0e-4);
+            color *= contrib;
+        }
     }
     else if (u_bloomParams.x < 1.5)
     {

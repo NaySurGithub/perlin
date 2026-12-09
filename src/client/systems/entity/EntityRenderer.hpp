@@ -190,6 +190,12 @@ namespace perlin::entity {
             size_t bones = 0;
             float textureWidth = 0, textureHeight = 0;
             uint32_t gpu = 0;
+            struct CpuPose {
+                std::array<float, 20> values{};
+                std::vector<glm::mat4> bones;
+                std::vector<UiVertex> vertices;
+                bool shade = false, flat = false, valid = false;
+            } cpu;
         };
         std::unordered_map<const attachable::Geometry*, std::shared_ptr<SkinCache>> skinCache[2];
         std::shared_ptr<SkinCache> SkinFor(const attachable::Geometry& geometry, bool mirror);

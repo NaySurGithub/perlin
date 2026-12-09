@@ -1,0 +1,78 @@
+#pragma once
+#include "compat.slang"
+
+#define PERLIN_ATLAS_PAGE_LAYERS 2048.0
+#ifdef PERLIN_INDEXED_ATLAS
+[[vk::binding(96, 1)]] Texture2DArray<float4> perlinAtlasPages[5] : register(t96, space1);
+[[vk::binding(1, 1)]] SamplerState s_atlas_s : register(s1, space1);
+uint perlinAtlasPageIndex(float page) { return uint(clamp(page, 0.0, 3.0)) + 1u; }
+#else
+SAMPLER2DARRAY(s_atlas, 0, 1);
+SAMPLER2DARRAY(s_atlas2, 86, 87);
+SAMPLER2DARRAY(s_atlas3, 88, 89);
+SAMPLER2DARRAY(s_atlas4, 90, 91);
+#endif
+
+float4 perlinAtlasLod(float3 uvl, float lod)
+{
+
+    float tile = floor(uvl.z + 0.5);
+    float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
+    float3 local = float3(uvl.xy, tile - page * PERLIN_ATLAS_PAGE_LAYERS);
+#ifdef PERLIN_INDEXED_ATLAS
+    return perlinAtlasPages[NonUniformResourceIndex(perlinAtlasPageIndex(page))].SampleLevel(s_atlas_s, local, lod);
+#else
+    [branch] if (page < 0.5)
+        return s_atlas.SampleLevel(s_atlas_s, local, lod);
+    [branch] if (page < 1.5)
+        return s_atlas2.SampleLevel(s_atlas2_s, local, lod);
+    [branch] if (page < 2.5)
+        return s_atlas3.SampleLevel(s_atlas3_s, local, lod);
+    return s_atlas4.SampleLevel(s_atlas4_s, local, lod);
+#endif
+}
+
+// Choose the atlas page once for all four rotated-grid taps. The previous
+// four helper calls could each expand to a four-page texture-selection tree.
+#define PERLIN_ROTATED_TAPS(tex, samp) (\
+    tex.SampleLevel(samp, float3(uv + float2(0.125, 0.375) * pixelSize, local), lod) + \
+    tex.SampleLevel(samp, float3(uv + float2(-0.125, -0.375) * pixelSize, local), lod) + \
+    tex.SampleLevel(samp, float3(uv + float2(0.375, -0.125) * pixelSize, local), lod) + \
+    tex.SampleLevel(samp, float3(uv + float2(-0.375, 0.125) * pixelSize, local), lod)) * 0.25
+float4 perlinAtlasRgss(float2 uv, float layer, float pixelSize, float lod)
+{
+    float tile = floor(layer + 0.5);
+    float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
+    float local = tile - page * PERLIN_ATLAS_PAGE_LAYERS;
+#ifdef PERLIN_INDEXED_ATLAS
+    uint index = perlinAtlasPageIndex(page);
+    return PERLIN_ROTATED_TAPS(perlinAtlasPages[NonUniformResourceIndex(index)], s_atlas_s);
+#else
+    [branch] if (page < 0.5) return PERLIN_ROTATED_TAPS(s_atlas, s_atlas_s);
+    [branch] if (page < 1.5) return PERLIN_ROTATED_TAPS(s_atlas2, s_atlas2_s);
+    [branch] if (page < 2.5) return PERLIN_ROTATED_TAPS(s_atlas3, s_atlas3_s);
+    return PERLIN_ROTATED_TAPS(s_atlas4, s_atlas4_s);
+#endif
+}
+#undef PERLIN_ROTATED_TAPS
+
+float4 perlinAtlas(float3 uvl)
+{
+
+    float2 gx = ddx(uvl.xy);
+    float2 gy = ddy(uvl.xy);
+    float tile = floor(uvl.z + 0.5);
+    float page = floor(tile * (1.0 / PERLIN_ATLAS_PAGE_LAYERS));
+    float3 local = float3(uvl.xy, tile - page * PERLIN_ATLAS_PAGE_LAYERS);
+#ifdef PERLIN_INDEXED_ATLAS
+    return perlinAtlasPages[NonUniformResourceIndex(perlinAtlasPageIndex(page))].SampleGrad(s_atlas_s, local, gx, gy);
+#else
+    if (page < 0.5)
+        return s_atlas.SampleGrad(s_atlas_s, local, gx, gy);
+    if (page < 1.5)
+        return s_atlas2.SampleGrad(s_atlas2_s, local, gx, gy);
+    if (page < 2.5)
+        return s_atlas3.SampleGrad(s_atlas3_s, local, gx, gy);
+    return s_atlas4.SampleGrad(s_atlas4_s, local, gx, gy);
+#endif
+}

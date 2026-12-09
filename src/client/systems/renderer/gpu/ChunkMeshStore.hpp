@@ -112,7 +112,7 @@ namespace perlin::gpu {
         void SetVertexStride(uint32_t bytes);
         uint32_t VertexStride() const { return vertexStride; }
         uint32_t VertexStride(uint32_t page) const { return pages[page].vb.ElementBytes(); }
-        void SetHalfUvPacking(bool enabled);
+        void SetHalfUvPacking(bool enabled, bool positions = false);
         uint64_t FormatEpoch() const { return formatEpoch; }
         conduit::buffer_handle Extension(uint32_t page) const { return pages[page].ext.Buffer(); }
 
@@ -225,13 +225,15 @@ namespace perlin::gpu {
 
         uint32_t extBytes = 0;
         uint32_t vertexStride = sizeof(Vertex);
-        bool halfUvPacking = false;
+        bool halfUvPacking = false, halfPositionPacking = false;
         uint64_t formatEpoch = 0;
         void DropPages();
         ExtendFn extConvert;
         Gpu* gpu = nullptr;
         std::vector<Page> pages;
         unsigned trimFrames = 0;
+        unsigned residencyTick = 0, memoryProbeTick = 0;
+        bool memoryPressure = false;
         unsigned trimCopyDelay = 0;
         Arena pattern, localPattern;
         float sortX = 0, sortY = 0, sortZ = 0;

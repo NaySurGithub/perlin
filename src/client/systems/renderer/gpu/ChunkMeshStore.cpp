@@ -5,6 +5,7 @@
 #include "client/systems/renderer/gpu/TerrainGather.hpp"
 #include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
 #include "client/systems/renderer/gpu/ArenaEvacuation.hpp"
+#include "client/systems/renderer/gpu/ArenaMaintenancePolicy.hpp"
 #include "client/systems/gfx/QuadIndices.hpp"
 
 #include <algorithm>
@@ -111,11 +112,16 @@ namespace perlin::gpu {
         vertexStride = bytes;
     }
 
-    void ChunkMeshStore::SetHalfUvPacking(bool enabled) {
-        if (halfUvPacking && !enabled && std::ranges::any_of(pages, [](const Page& page) {
-                return page.live && page.vb.ElementBytes() == kHalfUvVertexBytes;
+    void ChunkMeshStore::SetHalfUvPacking(bool enabled, bool positions) {
+        positions &= enabled;
+        if (std::ranges::any_of(pages, [&](const Page& page) {
+                if (!page.live) return false;
+                const auto stride = page.vb.ElementBytes();
+                return (!enabled && stride == kHalfUvVertexBytes) ||
+                       (!positions && stride == kHalfPositionVertexBytes);
             })) DropPages();
         halfUvPacking = enabled;
+        halfPositionPacking = positions;
     }
 
     void ChunkMeshStore::SetExtension(uint32_t bytesPerVertex, ExtendFn convert) {
@@ -129,7 +135,8 @@ namespace perlin::gpu {
     }
 
     void ChunkMeshStore::DropPages() {
-        trimFrames = trimCopyDelay = 0;
+        trimFrames = trimCopyDelay = residencyTick = memoryProbeTick = 0;
+        memoryPressure = false;
         chunks.clear();
         blended.clear();
         lods.clear();
@@ -353,12 +360,17 @@ namespace perlin::gpu {
         // Only after all terrain consumers in this frame have been recorded.
         // No new page, no CPU readback, no remesh, and at most 8 MiB of copies
         // per attempt. External extension streams and LOD are excluded.
-        if (!trimFrames || !gpu || extBytes || !lods.empty() || pages.size() < 2 ||
+        if (!gpu || extBytes || !lods.empty() || pages.size() < 2 ||
             PERLIN_ENV("PERLIN_NO_TERRAIN_EVACUATION") ||
             (gpu->Api() != conduit::api::vulkan && gpu->Api() != conduit::api::d3d12)) return;
+        // Ordinary streaming can leave sparse pages even without a distance
+        // contraction. Amortize probes and cap routine copies more tightly.
+        const bool explicitTrim = trimFrames != 0;
+        if (!explicitTrim && (++residencyTick % (memoryPressure ? 60u : 120u)) != 0) return;
+        if (!explicitTrim) trimCopyDelay = 0;
         if (trimCopyDelay) { --trimCopyDelay; return; }
-        trimCopyDelay = 7;
-        constexpr uint64_t budget = 8ull << 20;
+        trimCopyDelay = explicitTrim ? 7u : 0u;
+        const uint64_t budget = (explicitTrim ? 8ull : memoryPressure ? 4ull : 2ull) << 20;
         size_t source = pages.size();
         uint64_t smallest = budget + 1;
         std::vector<bool> hasBlend(pages.size(), false);
@@ -451,17 +463,19 @@ namespace perlin::gpu {
         }
         const bool trimming = trimFrames != 0;
         if (trimFrames) --trimFrames;
-        const int idleFrames = trimming ? static_cast<int>(std::max(8u, gpu->Frames() + 2u)) : 600;
+        if ((memoryProbeTick++ % 120u) == 0 &&
+            (gpu->Api() == conduit::api::vulkan || gpu->Api() == conduit::api::d3d12)) {
+            const auto b = gpu->Dev().query_memory_budget();
+            memoryPressure = TerrainMemoryPressure(memoryPressure, b.valid, b.device_budget, b.device_usage);
+        }
+        const int idleFrames = static_cast<int>(TerrainIdleFrames(trimming, memoryPressure, gpu->Frames()));
         size_t liveCount = 0;
         for (const Page& p : pages)
             liveCount += p.live ? 1 : 0;
         for (Page& p : pages) {
             if (!p.live)
                 continue;
-            bool unused = p.vb.Unused();
-            if (liveCount <= 1 && !trimming && !p.retiring)
-                unused = false;
-            if (!unused) {
+            if (!TerrainPageReclaimable(p.vb.Unused(), liveCount, trimming, memoryPressure, p.retiring)) {
                 p.emptyFrames = 0;
                 continue;
             }
@@ -595,15 +609,27 @@ namespace perlin::gpu {
         if (!quads)
             return;
         g.vCount = quads * 4;
-        bool half = halfUvPacking && vertexStride == kCompactVertexBytes && !extBytes &&
-                          std::ranges::all_of(verts, HalfUv);
-        uint32_t stride = half ? kHalfUvVertexBytes : vertexStride;
+        const auto layout = halfUvPacking && vertexStride == kCompactVertexBytes && !extBytes
+            ? CheckHalfTerrainLayout(verts, halfPositionPacking) : HalfTerrainLayout{};
+        bool half = layout.uv;
+        bool halfPosition = layout.position;
+        uint32_t stride = halfPosition ? kHalfPositionVertexBytes : half ? kHalfUvVertexBytes : vertexStride;
         if (!Alloc(g.vCount, g, stride)) {
-            if (!half) return;
-            // An additional vertex-layout pool may not fit the memory budget.
-            half = false;
-            stride = vertexStride;
-            if (!Alloc(g.vCount, g, stride)) return;
+            // Additional layout pools may not fit the memory budget. Fall
+            // back to the next exact layout before abandoning the upload.
+            if (halfPosition) {
+                halfPosition = false;
+                stride = kHalfUvVertexBytes;
+            } else if (half) {
+                half = false;
+                stride = vertexStride;
+            } else return;
+            if (!Alloc(g.vCount, g, stride)) {
+                if (!half) return;
+                half = false;
+                stride = vertexStride;
+                if (!Alloc(g.vCount, g, stride)) return;
+            }
         }
         if (!EnsurePattern((g.vOff + g.vCount) / 4)) {
             Free(g);
@@ -656,7 +682,7 @@ namespace perlin::gpu {
         // vertices are gathered into their persistent sort cache only once;
         // staging copies that cache even when no initial sort is necessary.
         const auto gather = [&](uint8_t* out, size_t layer) {
-            GatherTerrainVertices(out, verts, layerIndices(layer), stride, half);
+            GatherTerrainVertices(out, verts, layerIndices(layer), stride, half, halfPosition);
         };
         static thread_local std::vector<uint8_t> extra;
         extra.clear();
@@ -685,18 +711,20 @@ namespace perlin::gpu {
                 at += n;
             }
             sc.centers.resize(static_cast<size_t>(cacheVerts / 4) * 3);
-            for (uint32_t q = 0; q < cacheVerts / 4; q++) {
-                float c[3] = {0, 0, 0};
-                for (uint32_t k = 0; k < 4; k++) {
-                    float p[3];
-                    std::memcpy(p, sc.vertices.data() + static_cast<size_t>(q * 4 + k) * stride, sizeof(p));
-                    c[0] += p[0];
-                    c[1] += p[1];
-                    c[2] += p[2];
+            // Compute centers from the original positions in the exact
+            // gathered order, independent of the selected vertex layout.
+            size_t center = 0;
+            for (size_t l : kSortLayers) {
+                const auto indices = layerIndices(l);
+                for (size_t i = 0; i + 5 < indices.size(); i += 6) {
+                    float c[3] = {0, 0, 0};
+                    for (uint32_t v : QuadSources(indices.data() + i, vertexLimit)) {
+                        c[0] += verts[v].x;
+                        c[1] += verts[v].y;
+                        c[2] += verts[v].z;
+                    }
+                    for (float x : c) sc.centers[center++] = x * 0.25f;
                 }
-                sc.centers[q * 3 + 0] = c[0] * 0.25f;
-                sc.centers[q * 3 + 1] = c[1] * 0.25f;
-                sc.centers[q * 3 + 2] = c[2] * 0.25f;
             }
             if (sortKnown) SortQuads(sc, sortX, sortY, sortZ);
         }
@@ -905,7 +933,8 @@ namespace perlin::gpu {
     uint64_t ChunkMeshStore::PackedVertexBytes() const {
         uint64_t total = 0;
         for (const Page& p : pages)
-            if (p.live && p.vb.ElementBytes() == kHalfUvVertexBytes) total += p.vb.Bytes();
+            if (p.live && (p.vb.ElementBytes() == kHalfUvVertexBytes ||
+                           p.vb.ElementBytes() == kHalfPositionVertexBytes)) total += p.vb.Bytes();
         return total;
     }
 

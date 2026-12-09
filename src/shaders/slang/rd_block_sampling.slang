@@ -3,7 +3,10 @@
 
 float atlasLod(float du2, float dv2, float pixelSize)
 {
-    return 0.5 * log2(max(max(du2, dv2) / (pixelSize * pixelSize), 1.0));
+    float footprint = max(du2, dv2);
+    float pixel2 = pixelSize * pixelSize;
+    if (footprint <= pixel2 && pixel2 > 0.0) return 0.0;
+    return 0.5 * log2(max(footprint / pixel2, 1.0));
 }
 
 vec4 sampleNearest(vec2 uv, float layer, float pixelSize, vec2 screenSize2, float lod)
@@ -27,7 +30,13 @@ vec4 sampleBlock(vec2 uv, float layer)
     float maxSize2 = max(screenSize2.x, screenSize2.y);
     float pixel2 = pixelSize * pixelSize;
     [branch] if (u_textureInfo.y < 0.5 || maxSize2 <= pixel2)
-        return sampleNearest(uv, layer, pixelSize, screenSize2, atlasLod(du2, dv2, pixelSize));
+    {
+        float lod = atlasLod(du2, dv2, pixelSize);
+        // Only a known complete power-of-two mip chain ends in a 1x1 tile.
+        [branch] if (u_textureInfo.z > 0.0 && lod >= u_textureInfo.z - 1.0)
+            return perlinAtlasLod(vec3(uv, layer), lod);
+        return sampleNearest(uv, layer, pixelSize, screenSize2, lod);
+    }
 
     // sqrt(length(du)*length(dv)) / pixelSize equals the fourth root of
     // the product of squared derivatives in texels. For valid tile sizes
@@ -40,7 +49,7 @@ vec4 sampleBlock(vec2 uv, float layer)
     // Keep a conservative subtexel guard for native sampler precision.
     float maxMip = u_textureInfo.z - 1.0;
     bool sameTexel = false;
-    [branch] if (maxMip >= 0.0 && mipExact >= 2.0)
+    [branch] if (maxMip >= 0.0)
     {
         if (mipExact >= maxMip)
             sameTexel = true; // terminal mip is 1x1

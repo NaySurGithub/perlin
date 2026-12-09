@@ -3,6 +3,7 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
+#include <span>
 
 namespace perlin::gpu {
     // Exact conversion only. Never round a custom model's texture coordinates.
@@ -35,6 +36,18 @@ namespace perlin::gpu {
     inline bool HalfUv(const Vertex& v) noexcept {
         return ExactNormalHalf(v.u) && ExactNormalHalf(v.v);
     }
+    inline bool HalfPosition(const Vertex& v) noexcept {
+        return ExactNormalHalf(v.x) && ExactNormalHalf(v.y) && ExactNormalHalf(v.z);
+    }
+    struct HalfTerrainLayout { bool uv = false, position = false; };
+    inline HalfTerrainLayout CheckHalfTerrainLayout(std::span<const Vertex> vertices, bool checkPosition) noexcept {
+        bool position = checkPosition;
+        for (const Vertex& v : vertices) {
+            if (!HalfUv(v)) return {};
+            if (position && !HalfPosition(v)) position = false;
+        }
+        return {true, position};
+    }
     // Only call after every source UV has passed HalfUv. No second
     // representability check or subnormal conversion in the upload loop.
     inline uint16_t ValidatedNormalHalf(float value) noexcept {
@@ -47,6 +60,17 @@ namespace perlin::gpu {
         std::memcpy(out, &v, 16);
         std::memcpy(out + 16, uv, 4);
         std::memcpy(out + 20, &v.light, 4);
+    }
+    // Native float4 vertex fetch supplies the first three components to
+    // the existing float3 position input. The fourth component is unused.
+    inline void PackValidatedHalfPosition(const Vertex& v, uint8_t* out) noexcept {
+        const uint16_t position[4] = {ValidatedNormalHalf(v.x), ValidatedNormalHalf(v.y),
+                                      ValidatedNormalHalf(v.z), 0x3c00u};
+        const uint16_t uv[2] = {ValidatedNormalHalf(v.u), ValidatedNormalHalf(v.v)};
+        std::memcpy(out, position, 8);
+        std::memcpy(out + 8, &v.rgba, 4);
+        std::memcpy(out + 12, uv, 4);
+        std::memcpy(out + 16, &v.light, 4);
     }
     inline void PackHalfUv(const Vertex& v, uint8_t* out) noexcept {
         uint16_t uv[2]{};

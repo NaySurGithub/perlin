@@ -1,3 +1,4 @@
+option(PERLIN_BUILD_INDEXED_ATLAS "Build native descriptor-indexed terrain variants" ON)
 set(PERLIN_SLANG_VERSION "2026.20" CACHE STRING "Slang release used to compile the shaders")
 set(PERLIN_DXC_RELEASE "v1.8.2502" CACHE STRING "DirectX Shader Compiler release (DXIL output)")
 set(PERLIN_DXC_STAMP "2025_02_20" CACHE STRING "Date stamp in the DXC release file names")
@@ -83,6 +84,13 @@ if(NOT PERLIN_SHADER_TARGETS)
     message(FATAL_ERROR "Perlin: no graphics backend enabled (CONDUIT_VULKAN / D3D12 / D3D11 / METAL / WEBGPU / GLES)")
 endif()
 list(JOIN PERLIN_SHADER_TARGETS "," _targets)
+set(_atlas_variants)
+if(PERLIN_BUILD_INDEXED_ATLAS AND (CONDUIT_VULKAN OR CONDUIT_D3D12))
+    foreach(_program terrain_solid terrain_cutout terrain_translucent vv_terrain_solid vv_terrain_cutout vv_terrain_translucent
+                     vv_shadow vv_shadow_cutout vv_shadow_glass)
+        list(APPEND _atlas_variants --variant "${_program}:_indexed_atlas:PERLIN_INDEXED_ATLAS:spirv,dxil")
+    endforeach()
+endif()
 
 set(PERLIN_SLANG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/slang")
 file(GLOB PERLIN_SLANG_SOURCES CONFIGURE_DEPENDS "${PERLIN_SLANG_ROOT}/*.slang" "${PERLIN_SLANG_ROOT}/programs/*.slang"
@@ -93,7 +101,7 @@ add_custom_command(
     COMMAND ${CMAKE_COMMAND} -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/shaders"
     COMMAND "${Python3_EXECUTABLE}" "${CONDUIT_PACK_SHADERS}"
             --slangc "${PERLIN_SLANGC}" -I "${PERLIN_SLANG_ROOT}" -I "${PERLIN_RD_SHADER_DIR}" ${_dxc_args}
-            --slots "${PERLIN_SLANG_ROOT}/texture_slots.json" --targets "${_targets}"
+            --slots "${PERLIN_SLANG_ROOT}/texture_slots.json" --targets "${_targets}" ${_atlas_variants}
             --cache "${CMAKE_CURRENT_BINARY_DIR}/shaders/cache"
             -o "${PERLIN_SHADER_PACK}" "${PERLIN_SLANG_ROOT}/programs" "${PERLIN_RD_SHADER_DIR}"
     DEPENDS ${PERLIN_SLANG_SOURCES} "${PERLIN_SLANG_ROOT}/texture_slots.json" "${CONDUIT_PACK_SHADERS}"

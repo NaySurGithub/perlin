@@ -293,6 +293,8 @@ namespace perlin {
         }
         virtual bool UiUpdateMesh(uint32_t, const UiVertex*, uint32_t, const uint32_t*, uint32_t) { return false; }
         virtual void UiDestroyMesh(uint32_t mesh) = 0;
+        virtual bool UiPreferCpuSkin(uint32_t) { return false; }
+        virtual void UiReportCpuSkin(uint32_t, uint64_t) {}
         virtual uint32_t UiCreateSkin(const SkinVertex* vertices, uint32_t vertexCount) {
             (void)vertices;
             (void)vertexCount;

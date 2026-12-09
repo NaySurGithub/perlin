@@ -131,9 +131,11 @@ namespace perlin::gpu {
             Log("render", "occlusion culling eligible; adaptive workload threshold on shared-memory GPU");
     }
 
-    void GpuFeatures::GpuBegin(conduit::device& dev, conduit::command_list& list, uint32_t slot, uint32_t slots) {
+    void GpuFeatures::GpuBegin(conduit::device& dev, conduit::command_list& list, uint32_t slot, uint32_t slots, OcclusionSample sample, TerrainTimingSample terrainSample) {
         frameTimed = false;
-        if (!everyFrame || !dev.caps().features.timestamp_queries)
+        frameSample = sample;
+        terrainFrameSample = terrainSample;
+        if ((!everyFrame && !queries) || !dev.caps().features.timestamp_queries)
             return;
         slots = std::max(1u, slots);
         if (!queries) {
@@ -170,6 +172,8 @@ namespace perlin::gpu {
                 if (t[last] > t[0]) {
                     lastGpuMs = static_cast<double>(t[last] - t[0]) * period * 1e-6;
                     peakSampleMs = std::max(peakSampleMs, lastGpuMs);
+                    if (p.sample) occlusionTiming = {p.sample, lastGpuMs};
+                    if (p.terrainSample) terrainTiming = {p.terrainSample, p.cpuMs, lastGpuMs};
                     if (p.used > 2) {
                         AddPass("setup", static_cast<double>(t[1] - t[0]) * period * 1e-6);
                         for (uint32_t i = 1; i < last; i++)
@@ -191,6 +195,7 @@ namespace perlin::gpu {
             }
         }
         p.valid = false;
+        if (!everyFrame) return;
         list.write_timestamp(queries, curSlot * kQueriesPerSlot);
         used = 1;
         frameLabels.clear();
@@ -214,7 +219,7 @@ namespace perlin::gpu {
         frameLabels.push_back(label);
     }
 
-    void GpuFeatures::GpuEnd(conduit::command_list& list) {
+    void GpuFeatures::GpuEnd(conduit::command_list& list, double cpuMs) {
         if (!frameTimed)
             return;
         list.write_timestamp(queries, curSlot * kQueriesPerSlot + used);
@@ -224,6 +229,9 @@ namespace perlin::gpu {
         p.valid = true;
         p.used = used;
         p.labels = frameLabels;
+        p.sample = frameSample;
+        p.terrainSample = terrainFrameSample;
+        p.cpuMs = cpuMs;
         frameTimed = false;
     }
 
@@ -238,6 +246,10 @@ namespace perlin::gpu {
         queries = {};
         frameTimed = false;
         lastGpuMs = peakSampleMs = -1.0;
+        frameSample = {};
+        occlusionTiming = {};
+        terrainFrameSample = {};
+        terrainTiming = {};
     }
 
 }

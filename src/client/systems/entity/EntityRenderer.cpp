@@ -1949,9 +1949,11 @@ namespace perlin::entity {
                 SkinCache& skin = *layer.skin;
                 if (skin.gpu && !renderer->UiSkinValid(skin.gpu))
                     skin.gpu = 0;
-                if (!packLit && !skin.gpu && !skinUnsupported)
+                const bool cpuSkin = !packLit && !skinUnsupported &&
+                    renderer->UiPreferCpuSkin(static_cast<uint32_t>(skin.vertices.size()));
+                if (!packLit && !cpuSkin && !skin.gpu && !skinUnsupported)
                     skin.gpu = renderer->UiCreateSkin(skin.vertices.data(), static_cast<uint32_t>(skin.vertices.size()));
-                if (!packLit && skin.gpu) {
+                if (!packLit && !cpuSkin && skin.gpu) {
                     SkinDraw sd;
                     sd.bones = &layer.bones[0][0][0];
                     sd.boneCount = static_cast<uint32_t>(layer.bones.size());
@@ -1996,26 +1998,63 @@ namespace perlin::entity {
                         std::copy_n(layer.skinBounds.begin(), 4, sd.bounds);
                     }
                     mesh = renderer->UiCreateSkinnedFrameMesh(skin.gpu, sd);
-                } else if (!packLit) {
+                } else if (!packLit && !cpuSkin) {
                     skinUnsupported = true;
                 }
                 if (!mesh) {
-                    const size_t quadCount = skin.vertices.size() / 4;
-                    vertices.reserve(skin.vertices.size());
-                    for (size_t qi = 0; qi < quadCount; qi++) {
-                        const SkinVertex* sv = &skin.vertices[qi * 4];
-                        if (sv->bone >= layer.bones.size())
-                            continue;
-                        const glm::mat4& m = layer.bones[sv->bone];
-                        if (m[3][3] == 0.0f && m[0][0] == 0.0f && m[1][1] == 0.0f && m[2][2] == 0.0f)
-                            continue;
-                        const glm::vec3 posed = glm::mat3(m) * glm::vec3(sv->nx, sv->ny, sv->nz);
-                        const float len = glm::length(posed);
-                        const uint32_t color = colorFor(len > 1e-6f ? posed / len : glm::vec3(0.0f, 1.0f, 0.0f));
-                        for (int k = 0; k < 4; k++) {
-                            const glm::vec3 p = glm::vec3(m * glm::vec4(sv[k].x, sv[k].y, sv[k].z, 1.0f));
-                            vertices.push_back({p.x, p.y, p.z, color, sv[k].u * layer.uvScale[0] + layer.uvOffset[0],
-                                                sv[k].v * layer.uvScale[1] + layer.uvOffset[1]});
+                    auto& cached = skin.cpu;
+                    // Only cache the bounded CPU path. Compare all inputs by
+                    // their representations, including the model-local pose.
+                    std::array<float, 20> poseKey{};
+                    const bool cacheable = cpuSkin && skin.vertices.size() <= 192 && layer.bones.size() <= 64;
+                    const bool flat = fullbright || packLit;
+                    if (cacheable) {
+                        std::copy_n(&rot[0][0], 9, poseKey.begin());
+                        std::copy_n(&layerLight[0], 3, poseKey.begin() + 9);
+                        std::copy_n(layerTint, 4, poseKey.begin() + 12);
+                        std::copy_n(layer.uvScale, 2, poseKey.begin() + 16);
+                        std::copy_n(layer.uvOffset, 2, poseKey.begin() + 18);
+                    }
+                    const bool hit = cacheable && cached.valid && cached.flat == flat &&
+                        cached.shade == layer.material.faceShading && cached.bones.size() == layer.bones.size() &&
+                        std::memcmp(cached.values.data(), poseKey.data(), sizeof(poseKey)) == 0 &&
+                        std::memcmp(cached.bones.data(), layer.bones.data(), layer.bones.size() * sizeof(glm::mat4)) == 0;
+                    if (hit) {
+                        vertices = cached.vertices;
+                    } else {
+                        const auto start = cpuSkin ? std::chrono::steady_clock::now()
+                                                   : std::chrono::steady_clock::time_point{};
+                        const size_t quadCount = skin.vertices.size() / 4;
+                        vertices.reserve(skin.vertices.size());
+                        for (size_t qi = 0; qi < quadCount; qi++) {
+                            const SkinVertex* sv = &skin.vertices[qi * 4];
+                            if (sv->bone >= layer.bones.size())
+                                continue;
+                            const glm::mat4& m = layer.bones[sv->bone];
+                            if (m[3][3] == 0.0f && m[0][0] == 0.0f && m[1][1] == 0.0f && m[2][2] == 0.0f)
+                                continue;
+                            const glm::vec3 posed = glm::mat3(m) * glm::vec3(sv->nx, sv->ny, sv->nz);
+                            const float len = glm::length(posed);
+                            const uint32_t color = colorFor(len > 1e-6f ? posed / len : glm::vec3(0.0f, 1.0f, 0.0f));
+                            for (int k = 0; k < 4; k++) {
+                                const glm::vec3 p = glm::vec3(m * glm::vec4(sv[k].x, sv[k].y, sv[k].z, 1.0f));
+                                vertices.push_back({p.x, p.y, p.z, color, sv[k].u * layer.uvScale[0] + layer.uvOffset[0],
+                                                    sv[k].v * layer.uvScale[1] + layer.uvOffset[1]});
+                            }
+                        }
+                        if (cacheable) {
+                            cached.values = poseKey;
+                            cached.bones = layer.bones;
+                            cached.vertices = vertices;
+                            cached.shade = layer.material.faceShading;
+                            cached.flat = flat;
+                            cached.valid = true;
+                        }
+                        if (cpuSkin) {
+                            const auto ns = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                std::chrono::steady_clock::now() - start).count();
+                            if (ns > 0) renderer->UiReportCpuSkin(static_cast<uint32_t>(skin.vertices.size()),
+                                                                 static_cast<uint64_t>(ns));
                         }
                     }
                 }

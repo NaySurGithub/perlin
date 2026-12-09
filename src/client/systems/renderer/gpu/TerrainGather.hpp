@@ -38,10 +38,16 @@ namespace perlin::gpu {
     }
 
     inline void GatherTerrainVertices(uint8_t* dst, std::span<const Vertex> vertices,
-                                      std::span<const uint32_t> indices, uint32_t stride, bool half) {
+                                      std::span<const uint32_t> indices, uint32_t stride, bool half, bool halfPosition = false) {
         const auto limit = static_cast<uint32_t>(vertices.size());
         if (!limit) return;
-        if (half) {
+        if (halfPosition) {
+            for (size_t i = 0; i + 5 < indices.size(); i += 6)
+                for (uint32_t v : QuadSources(indices.data() + i, limit)) {
+                    PackValidatedHalfPosition(vertices[v], dst);
+                    dst += stride;
+                }
+        } else if (half) {
             for (size_t i = 0; i + 5 < indices.size(); i += 6)
                 for (uint32_t v : QuadSources(indices.data() + i, limit)) {
                     PackValidatedHalfUv(vertices[v], dst);
