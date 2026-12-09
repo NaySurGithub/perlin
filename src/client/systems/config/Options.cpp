@@ -168,6 +168,7 @@ namespace perlin {
             bool mouseWheelHotbar = true;
             bool upscalerUserSelected = false;
             int antiAliasing = -1; // absent in older options files
+            bool joinOlderServers = true;
         };
     }
 
@@ -497,6 +498,7 @@ namespace perlin {
         o.customSkies = stored.customSkies;
         o.clouds = stored.clouds;
         o.perlinBadges = stored.perlinBadges;
+        o.joinOlderServers = stored.joinOlderServers;
         o.backgroundFps = std::clamp(stored.backgroundFps, 0, 240);
         o.paperDollScale = std::clamp(stored.paperDollScale, 0.5f, 2.5f);
         o.glintSpeed = std::clamp(stored.glintSpeed, 0.0f, 1.0f);
@@ -607,6 +609,7 @@ namespace perlin {
         stored.customSkies = customSkies;
         stored.clouds = clouds;
         stored.perlinBadges = perlinBadges;
+        stored.joinOlderServers = joinOlderServers;
         stored.backgroundFps = backgroundFps;
         stored.paperDollScale = paperDollScale;
         stored.glintSpeed = glintSpeed;

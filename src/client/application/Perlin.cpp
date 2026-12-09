@@ -278,6 +278,7 @@ namespace perlin {
         session->SetFriendLease(friendLease);
         session->SetChunkRadius(options.renderDistance);
         session->SetMaxViewDistance(std::max(32, options.renderDistance));
+        session->SetJoinOlderServers(options.joinOlderServers);
 
     }
 

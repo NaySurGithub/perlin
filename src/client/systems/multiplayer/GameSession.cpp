@@ -533,6 +533,22 @@ namespace perlin {
                     serverProtocol.load(), gameVersion, net->Info().advertisedProtocol);
             }
         }
+        // A remote server on an older version: join it with its protocol and say so, or refuse it if
+        // the player turned that off. The singleplayer server is never refused.
+        if (serverProtocol < kBedrockProtocol && !net->IsLocalLoopback()) {
+            if (!joinOlderServers) {
+                lastError = "this server runs an older Minecraft (" + gameVersion +
+                            "); turn on Join Older Servers in the settings to join it";
+                SetOutdated(2);
+                state = State::Failed;
+                return false;
+            }
+            if (!transfer || previousProtocol != serverProtocol) {
+                std::lock_guard<std::mutex> lk(serverUiMutex);
+                toasts.push_back({"Older server", "This server runs Minecraft " + gameVersion + ", older than Perlin's " +
+                                                      kBedrockVersion + ". Some things may not work."});
+            }
+        }
         net::context::SetProtocol(serverProtocol);
         Log("bedrock", "login profile: protocol {} version {}", serverProtocol.load(), gameVersion);
         if (!SendRequestNetworkSettings()) {

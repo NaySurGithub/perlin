@@ -13,6 +13,17 @@
 
 namespace perlin {
     namespace {
+        // The protocol the embedded Perlite speaks, read from its sources at configure time. A Perlite
+        // newer than Perlin is spoken to with Perlin's own protocol.
+#ifdef PERLIN_PERLITE_PROTOCOL
+        constexpr int kPerliteProtocol = PERLIN_PERLITE_PROTOCOL <= kBedrockProtocol ? PERLIN_PERLITE_PROTOCOL
+                                                                                     : kBedrockProtocol;
+        constexpr const char* kPerliteVersion =
+            PERLIN_PERLITE_PROTOCOL <= kBedrockProtocol ? PERLIN_PERLITE_VERSION : kBedrockVersion;
+#else
+        constexpr int kPerliteProtocol = kBedrockProtocol;
+        constexpr const char* kPerliteVersion = kBedrockVersion;
+#endif
 
         struct Handle {
             perlite_server* server;
@@ -80,7 +91,7 @@ namespace perlin {
         public:
             explicit LoopbackTransport(std::shared_ptr<Setup> setup) : setup(std::move(setup)) {
                 info.name = "Singleplayer";
-                info.version = kBedrockVersion;
+                info.version = kPerliteVersion;
             }
             ~LoopbackTransport() override { Disconnect(); }
 
@@ -114,7 +125,7 @@ namespace perlin {
             std::string LastError() const override { return error; }
             // The session reads Info() first, on its connect thread, so that is where the wait happens.
             const NetherNetServerInfo& Info() const override {
-                info.protocol = Open() ? kBedrockProtocol : 0;
+                info.protocol = Open() ? kPerliteProtocol : 0;
                 return info;
             }
 

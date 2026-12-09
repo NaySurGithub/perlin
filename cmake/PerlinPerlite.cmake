@@ -58,3 +58,19 @@ if(PERLIN_UWP AND TARGET perlite_objects)
             COMPILE_OPTIONS "/FI${CMAKE_CURRENT_LIST_DIR}/../packaging/xbox/PerliteAppFileApi.hpp")
     endif()
 endif()
+
+# The singleplayer server speaks its own protocol, which can be older than Perlin's. Read it from
+# Perlite's sources so Perlin logs in with that protocol instead of being turned away as too new.
+set(_perlite_session "${_perlite_source}/src/network/session/SessionInternal.hpp")
+if(EXISTS "${_perlite_session}")
+    file(STRINGS "${_perlite_session}" _perlite_protocol REGEX "kProtocol = [0-9]+")
+    file(STRINGS "${_perlite_session}" _perlite_version REGEX "kGameVersion = \"[0-9.]+\"")
+    string(REGEX MATCH "[0-9]+" _perlite_protocol "${_perlite_protocol}")
+    string(REGEX MATCH "[0-9][0-9.]*" _perlite_version "${_perlite_version}")
+    if(_perlite_protocol AND _perlite_version)
+        message(STATUS "Perlite speaks protocol ${_perlite_protocol} (${_perlite_version})")
+        set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/../src/client/features/singleplayer/EmbeddedServer.cpp"
+            APPEND PROPERTY COMPILE_DEFINITIONS
+            "PERLIN_PERLITE_PROTOCOL=${_perlite_protocol}" "PERLIN_PERLITE_VERSION=\"${_perlite_version}\"")
+    endif()
+endif()

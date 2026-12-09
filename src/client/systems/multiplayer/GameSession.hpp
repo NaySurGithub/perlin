@@ -122,6 +122,8 @@ namespace perlin {
             SetAccount(nullptr, std::move(loginKey));
         }
         static void PrewarmLogin(std::shared_ptr<xbox::Account> account, const std::string& loginKey);
+        // Whether to join a server on an older Minecraft version, with a warning, or refuse it.
+        void SetJoinOlderServers(bool on) { joinOlderServers = on; }
         void SetChunkRadius(int r) {
             chunkRadius = platform::kAndroidArm32 ? std::clamp(r, 2, platform::kAndroidArm32MaxRenderDistance) : r;
         }
@@ -1720,6 +1722,7 @@ namespace perlin {
         std::string serverAddress;
         std::string gameVersion;
         int protocolOverride = 0;
+        std::atomic<bool> joinOlderServers{true};
         std::string versionOverride;
         PlayerPose pose;
         uint64_t runtimeId = 0;

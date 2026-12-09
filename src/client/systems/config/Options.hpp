@@ -118,6 +118,8 @@ namespace perlin {
         int backgroundFps = 30;
         bool customSkies = true;
         bool fovEffects = true;
+        // Join servers on an older Minecraft version with the protocol they speak.
+        bool joinOlderServers = true;
         int damageTilt = 100;
         bool damageTint = true;
         bool shadows = true;

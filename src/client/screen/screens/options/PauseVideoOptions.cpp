@@ -102,6 +102,9 @@ namespace perlin::screen {
                      options.cloudRange =
                          2 + static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 126.0f));
                  });
+        m.Toggle(i18n::TrOr("perlin.options.joinOlderServers", "Join Older Servers"), options.joinOlderServers);
+        if (live)
+            live->SetJoinOlderServers(options.joinOlderServers);
         }
 
         void AddVideoLighting(OptionsModel& m, Options& options) {
