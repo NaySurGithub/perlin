@@ -353,7 +353,7 @@ namespace perlin {
                 u.clickPos = {0.5f, 0.5f, 0.5f};
                 bool loaded = false;
                 const uint16_t id = netLevel.GetBlock(bx, by, bz, loaded);
-                u.blockRuntimeId = loaded ? static_cast<uint32_t>(BlockPalette::Instance().RuntimeId(id)) : 0;
+                u.blockRuntimeId = loaded ? static_cast<uint32_t>(blockPalette.RuntimeId(id)) : 0;
                 u.clientPrediction = proto::TransactionUseItemClientPrediction::Success;
                 t.transaction.transactionData = u;
                 Send(t);

@@ -8,6 +8,7 @@
 #include <chrono>
 #include <iostream>
 #include <random>
+#include <tuple>
 using namespace perlin;
 int main() {
     entity::EntityTracker tracker;
@@ -50,12 +51,22 @@ int main() {
         for(unsigned i=0;i<rng()%64+10;++i) original.push_back({glm::dvec3(int(rng()%15)-7,int(rng()%15)-7,int(rng()%15)-7),float(rng()%15+1)});
         auto changed=original;
         const glm::dvec3 camera(int(rng()%10),64,0); const size_t limit=rng()%40;
-        std::ranges::sort(original,[&](const auto&a,const auto&b){return a.level-glm::distance(a.pos,camera)>b.level-glm::distance(b.pos,camera);});
+        std::ranges::sort(original, [&](const auto& a, const auto& b) {
+            const double sa = a.level - glm::distance(a.pos, camera);
+            const double sb = b.level - glm::distance(b.pos, camera);
+            if (sa != sb) return sa > sb;
+            return std::tie(a.pos.x, a.pos.y, a.pos.z) < std::tie(b.pos.x, b.pos.y, b.pos.z);
+        });
         if(original.size()>limit)original.resize(limit);
         dynlight::Select(changed,camera,limit);
         assert(original.size()==changed.size());
         for(size_t j=0;j<original.size();++j)assert(original[j].pos==changed[j].pos&&original[j].level==changed[j].level);
     }
+    // Equal scores at the selection boundary must not depend on input order.
+    std::vector<dynlight::Light> tied{{{1, 0, 0}, 4}, {{-1, 0, 0}, 4}, {{0, 0, 1}, 4}};
+    dynlight::Select(tied, {0, 0, 0}, 2);
+    assert(tied.size() == 2 && tied[0].pos == glm::dvec3(-1, 0, 0) &&
+           tied[1].pos == glm::dvec3(0, 0, 1));
     assert(dynlight::ItemLevel("minecraft:torch")==14);
     assert(dynlight::ItemLevel("minecraft:yellow_candle")==3);
     assert(dynlight::ItemLevel("torch")==14);

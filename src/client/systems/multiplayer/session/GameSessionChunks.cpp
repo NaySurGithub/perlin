@@ -430,7 +430,6 @@ namespace perlin {
                 std::lock_guard commitLock(chunkCommitMutex);
                 if (!ChunkContextCurrent(context, false))
                     return;
-                BlockPalette& blockPalette = BlockPalette::Instance();
                 if (blockPalette.Sequential() && !parsed.empty()) {
                     const auto top = std::ranges::max_element(
                         parsed, [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -1004,13 +1003,13 @@ namespace perlin {
         }
         std::vector<uint16_t> local(st.palette.size());
         for (size_t i = 0; i < local.size(); i++) {
-            local[i] = st.persistent ? BlockPalette::Instance().Intern(st.palette[i])
-                       : (st.palette[i] == 0 && !BlockPalette::Instance().Sequential())
+            local[i] = st.persistent ? blockPalette.Intern(st.palette[i])
+                       : (st.palette[i] == 0 && !blockPalette.Sequential())
                            ? uint16_t(0)
-                           : BlockPalette::Instance().InternRuntime(st.palette[i]);
+                           : blockPalette.InternRuntime(st.palette[i]);
             static std::atomic<int> unknownLogged{0};
-            if (local[i] != 0 && unknownLogged < 20 && BlockPalette::Instance().NamesLoaded() &&
-                BlockPalette::Instance().Name(local[i]).empty()) {
+            if (local[i] != 0 && unknownLogged < 20 && blockPalette.NamesLoaded() &&
+                blockPalette.Name(local[i]).empty()) {
                 unknownLogged++;
                 Log("chunk", "unknown block state hash {} in sub-chunk ({},{},{})", st.palette[i], cx,
                     absSubY, cz);
@@ -1027,8 +1026,8 @@ namespace perlin {
             if (ChunkCodec::ExpandIndices(ls, lidx)) {
                 std::vector<uint16_t> llocal(ls.palette.size());
                 for (size_t i = 0; i < llocal.size(); i++)
-                    llocal[i] = ls.persistent ? BlockPalette::Instance().Intern(ls.palette[i])
-                                              : BlockPalette::Instance().InternRuntime(ls.palette[i]);
+                    llocal[i] = ls.persistent ? blockPalette.Intern(ls.palette[i])
+                                              : blockPalette.InternRuntime(ls.palette[i]);
                 bool any = false;
                 for (int i = 0; i < ChunkCodec::kCells; i++) {
                     liquid[static_cast<size_t>(i)] = llocal[lidx[static_cast<size_t>(i)]];
@@ -1440,7 +1439,7 @@ namespace perlin {
             statLevelChunks, statRequestsSent, statSubChunkReplies, statSubChunksApplied.load(),
             statSubChunksFailed, statResult[0], statResult[1], statResult[2], statResult[3], statResult[4],
             statResult[5], statResult[6], statResult[7], reqQueue.size(), reqQueueFar.size(),
-            netLevel.lodOnlyCount.load(), inflight.size(), BlockPalette::Instance().Count(),
+            netLevel.lodOnlyCount.load(), inflight.size(), blockPalette.Count(),
             statBlobHit.load(), statBlobMiss.load(), rxWireBytes.load() / 1024);
     }
 

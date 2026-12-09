@@ -1,4 +1,5 @@
 #include "client/systems/blocks/BlockLibrary.hpp"
+#include "client/systems/blocks/AnimationFrame.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
 #include "client/systems/resources/ServerPacks.hpp"
 #include "util/JsonValue.hpp"
@@ -50,6 +51,11 @@ namespace perlin {
 
     }
 
+    BlockLibrary::BlockLibrary() : BlockLibrary(TexturePack::Instance(), ServerPacks::Instance()) {}
+
+    BlockLibrary::BlockLibrary(TexturePack& pack, ServerPacks& serverResources)
+        : texturePack(pack), serverPacks(serverResources) {}
+
     int BlockLibrary::NewTile() {
         const int t = nextTile++;
         atlas.resize(static_cast<size_t>(nextTile) * tilePx * tilePx * 4, 0);
@@ -62,7 +68,7 @@ namespace perlin {
             static const char* const kProbe[] = {"stone",  "dirt",       "cobblestone", "planks_oak",
                                                  "sand",   "grass_side", "log_oak",     "bedrock",
                                                  "gravel", "iron_block", "grass_side_overlay", "grass_top"};
-            TexturePack& pack = TexturePack::Instance();
+            TexturePack& pack = texturePack;
             for (const char* name : kProbe) {
                 Texture t;
                 for (const char* ext : {".png", ".tga"})
@@ -76,7 +82,7 @@ namespace perlin {
         while (size < widest && size < 256)
             size <<= 1;
         tilePx = size;
-        Log("textures", "pack={} tile={}px", (active ? TexturePack::Instance().Description() : "<vanilla>"),
+        Log("textures", "pack={} tile={}px", (active ? texturePack.Description() : "<vanilla>"),
             size);
     }
 
@@ -349,8 +355,8 @@ namespace perlin {
             stem.resize(hash);
         }
         const auto tries = BlockTextureCandidates(stem, fancy);
-        TexturePack& pack = TexturePack::Instance();
-        for (const std::string& dir : ServerPacks::Instance().Directories()) {
+        TexturePack& pack = texturePack;
+        for (const std::string& dir : serverPacks.Directories()) {
             for (auto& t : tries) {
                 source = serverTextureReads.Read(dir + "/" + t, scratch, LoadTexture);
                 if (source) break;
@@ -626,28 +632,16 @@ namespace perlin {
             src.lastSample = sample;
             const auto* current = src.pixels.data() + frameBytes * static_cast<size_t>(src.order[frame]);
             auto* dst = atlas.data() + frameBytes * static_cast<size_t>(tile);
-            if (subframe == 0) {
-                std::memcpy(dst, current, frameBytes);
-            } else {
-                const int nextFrame = src.order[(frame + 1) % src.order.size()];
-                const auto* next = src.pixels.data() + frameBytes * static_cast<size_t>(nextFrame);
-                for (size_t i = 0; i < frameBytes; i += 4) {
-                    // The flipbook blit keeps the visible sample when the other is below 1% alpha.
-                    if (current[i + 3] <= 2 || next[i + 3] <= 2) {
-                        std::memcpy(dst + i, (current[i + 3] <= 2 ? next : current) + i, 4);
-                        continue;
-                    }
-                    for (size_t channel = i; channel < i + 4; ++channel)
-                        dst[channel] = static_cast<uint8_t>(
-                            (current[channel] * (ticks - subframe) + next[channel] * subframe + ticks / 2) / ticks);
-                }
-            }
-            emit(tile, dst);
+            const auto* next = subframe == 0 ? current : src.pixels.data() + frameBytes *
+                static_cast<size_t>(src.order[(frame + 1) % src.order.size()]);
+            if (UpdateAnimationFrame(dst, current, next, frameBytes, ticks, subframe))
+                emit(tile, dst);
         }
     }
 
     void BlockLibrary::Reset() {
         std::lock_guard<std::mutex> lock(lookMutex);
+        InvalidateCacheIdentity();
         ready = false;
         complete = false;
         glassBuilt = false;
@@ -1151,13 +1145,13 @@ namespace perlin {
             stem.remove_suffix(std::string_view("_opaque").size());
         if (!app.side || (stem != "textures/blocks/grass_side" && stem != "textures/blocks/grass_block_side"))
             return false;
-        auto& pack = TexturePack::Instance();
+        auto& pack = texturePack;
         if (!pack.Active())
             return false;
         const auto candidates = BlockTextureCandidates(path, fancy);
         // Bedrock server resources have higher priority than the local pack stack.
         Texture scratch;
-        for (const auto& dir : ServerPacks::Instance().Directories())
+        for (const auto& dir : serverPacks.Directories())
             for (const auto& candidate : candidates)
                 if (serverTextureReads.Read(dir + "/" + candidate, scratch, LoadTexture))
                     return false;
@@ -1490,6 +1484,11 @@ namespace perlin {
         ready = true;
         AverageCarriedColours(textures);
         TintWaterAppearances(vanillaRpRoot);
+        {
+            std::lock_guard lock(lookMutex);
+            std::ranges::fill(localLook, nullptr);
+            InvalidateCacheIdentity();
+        }
         Log("blocks", "appearances: {} names, {} without vanilla textures, {} atlas tiles", allNames.size(),
             noTexture, nextTile);
         WriteBlockLog(allNames, appearances, nextTile, [this](int tile) { return TilePathOf(tile); });
@@ -1735,7 +1734,7 @@ namespace perlin {
         ServerBlocks& serverBlocks = ServerBlocks::Instance();
         std::vector<CustomBlockDef> defs = serverBlocks.Take();
 
-        const std::vector<std::string> serverDirs = ServerPacks::Instance().Directories();
+        const std::vector<std::string> serverDirs = serverPacks.Directories();
         std::string ctxKey = vanillaRpRoot;
         for (const std::string& dir : serverDirs)
             ctxKey += "|" + dir;
@@ -1791,8 +1790,10 @@ namespace perlin {
             ServerBlocks::Instance().MarkBuilt(def.name);
         customBuildTotal.store(0);
         customBuildDone.store(0);
-        if (any)
+        if (any) {
             geometry.CutCustomSheets(vanillaRpRoot, fetchGeometry);
+            InvalidateCacheIdentity();
+        }
         // Final sheet extraction still needs the decoded sources. Release them
         // only after cutting, and retain them across budgeted build slices.
         if (!ServerBlocks::Instance().Pending()) {
@@ -1867,6 +1868,7 @@ namespace perlin {
             return;
         std::lock_guard<std::mutex> lookLock(lookMutex);
         std::ranges::fill(localLook, nullptr);
+        InvalidateCacheIdentity();
     }
 
     const BlockAppearance* BlockLibrary::LookByName(const std::string& name) const {

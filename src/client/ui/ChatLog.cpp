@@ -67,8 +67,12 @@ namespace perlin::ui {
         }
     }
 
-    std::vector<std::string> ChatLog::Wrap(const std::string& text, int width) {
-        return WrapFormattedText(text,width);
+    ChatLog::ChatLog() : ChatLog(McFont::Instance()) {}
+
+    ChatLog::ChatLog(const McFont& font) : font(font) {}
+
+    std::vector<std::string> ChatLog::Wrap(const std::string& text, int width) const {
+        return WrapFormattedText(font, text, width);
     }
 
     namespace {
@@ -160,7 +164,7 @@ namespace perlin::ui {
         const std::vector<std::string> urls = FindUrls(text);
         size_t urlAt = 0, urlPos = 0;
         std::vector<WrappedSourceRange> ranges;
-        const auto pieces=WrapFormattedText(text,WrapWidth(),actions.empty()?nullptr:&ranges);
+        const auto pieces=WrapFormattedText(font, text, WrapWidth(), actions.empty()?nullptr:&ranges);
         for (size_t row=0;row<pieces.size();++row) {
             const auto& piece=pieces[row];
             if (scroll > 0)
@@ -745,7 +749,6 @@ namespace perlin::ui {
             v.text = l.text;
             v.alpha = d;
             v.row = i;
-            const McFont& font = McFont::Instance();
             if (l.fontVersion != (font.Version() ^ (McFont::JavaMetrics() ? 0x40000000u : 0u))) {
                 l.urlClicks.clear();
                 l.coordinateClicks.clear();

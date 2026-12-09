@@ -1,6 +1,3 @@
-#include "client/services/account/JavaLogin.hpp"
-#include <fstream>
-#include <thread>
 #include "client/screen/screens/WardrobeController.hpp"
 
 #include "client/systems/i18n/Lang.hpp"
@@ -72,34 +69,8 @@ namespace perlin::screen {
         }
         state.java = java;
         const std::string dir = paths::DataDir() + "/java-capes";
-        std::thread([java, path, dir] {
-            services::JavaLogin login(path);
-            std::string error;
-            std::vector<perlin::java::OwnedCape> owned;
-            if (!login.SignInSaved(error) || !perlin::java::FetchCapes(login.Profile(), owned, error)) {
-                std::lock_guard lock(java->mutex);
-                java->error = error;
-                return;
-            }
-            std::error_code ec;
-            fsys::create_directories(dir, ec);
-            std::vector<JavaWardrobe::Cape> capes;
-            std::string active;
-            for (const auto& c : owned) {
-                std::string file = dir + "/" + c.id + ".png";
-                if (!fsys::exists(file, ec)) {
-                    std::vector<uint8_t> png;
-                    if (perlin::java::DownloadTexture(c.texture, png)) std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
-                }
-                if (!fsys::exists(file, ec)) continue;
-                capes.push_back({file, c.id, (c.alias.empty() ? std::string("Cape") : c.alias) + " (Java)"});
-                if (c.active) active = c.id;
-            }
-            std::lock_guard lock(java->mutex);
-            java->capes = std::move(capes);
-            java->activeId = active;
-            java->ready = true;
-        }).detach();
+        if (deps.loadJavaWardrobe)
+            deps.loadJavaWardrobe(java, path, dir);
     }
 
     void WardrobeController::RefreshListing() {
@@ -218,25 +189,9 @@ namespace perlin::screen {
             const bool slim = loaded.slimArms;
             const std::string authPath = state.java->authPath;
             auto java = state.java;
-            std::thread([java, authPath, skinPath, slim, capeId, javaCape, hideCape, uploadSkin, capeChanged] {
-                services::JavaLogin login(authPath);
-                std::string error;
-                if (!login.SignInSaved(error)) { Log("wardrobe", "Java profile: {}", error); return; }
-                const auto profile = login.Profile();
-                if (!uploadSkin) {
-                } else if (skinPath.empty()) {
-                    if (!perlin::java::ResetSkin(profile, error)) Log("wardrobe", "{}", error);
-                } else {
-                    std::ifstream file(skinPath, std::ios::binary);
-                    std::vector<uint8_t> png((std::istreambuf_iterator<char>(file)), {});
-                    if (png.empty() || !perlin::java::UploadSkin(profile, png, slim, error)) Log("wardrobe", "{}", error);
-                    else Log("wardrobe", "Java skin uploaded; servers show it from your next join");
-                }
-                if (capeChanged && (javaCape || hideCape)) {
-                    if (!perlin::java::SetActiveCape(profile, capeId, error)) Log("wardrobe", "{}", error);
-                    else { std::lock_guard lock(java->mutex); java->activeId = capeId; }
-                }
-            }).detach();
+            if (deps.applyJavaWardrobe && (uploadSkin || capeChanged))
+                deps.applyJavaWardrobe(java, authPath,
+                    {skinPath, capeId, slim, javaCape, hideCape, uploadSkin, capeChanged});
         }
     }
 

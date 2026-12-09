@@ -11,9 +11,8 @@ namespace perlin::ui {
         return pos;
     }
     struct WrappedSourceRange { size_t begin,end,carry; };
-    inline std::vector<std::string> WrapFormattedText(const std::string& text, int width, std::vector<WrappedSourceRange>* ranges=nullptr) {
+    inline std::vector<std::string> WrapFormattedText(const McFont& font, const std::string& text, int width, std::vector<WrappedSourceRange>* ranges=nullptr) {
         std::vector<std::string> out;
-        const McFont& font = McFont::Instance();
         std::string rest = text;
         std::string carry;
         size_t offset=0;

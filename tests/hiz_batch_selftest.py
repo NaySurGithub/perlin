@@ -33,10 +33,13 @@ def batch(src, count):
             for ly in range(8):
                 for lx in range(8):
                     px, py = gx+lx, gy+ly
+                    if count == 1 and (px >= dw or py >= dh):
+                        continue
                     x, y = min(px,dw-1)*2, min(py,dh-1)*2
                     d = min(src[y][x], src[y][min(x+1,w-1)],
                             src[min(y+1,h-1)][x],src[min(y+1,h-1)][min(x+1,w-1)])
-                    tile[ly*8+lx] = d
+                    if count > 1:
+                        tile[ly*8+lx] = d
                     if px<dw and py<dh:
                         results[0][py][px] = d
             for level in range(1,count):
@@ -46,7 +49,8 @@ def batch(src, count):
                     for lx in range(0,8,2*stride):
                         at = ly*8+lx
                         d = min(tile[at],tile[at+stride],tile[at+8*stride],tile[at+9*stride])
-                        tile[at] = d
+                        if level + 1 < count:
+                            tile[at] = d
                         x, y = (gx+lx)>>level, (gy+ly)>>level
                         if x<lw and y<lh:
                             results[level][y][x] = d

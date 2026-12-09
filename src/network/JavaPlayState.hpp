@@ -1,6 +1,6 @@
 #pragma once
 #include "network/JavaSlot.hpp"
-#include "network/JavaBorderBounds.hpp"
+#include "util/JavaBorderBounds.hpp"
 #include "util/JsonValue.hpp"
 #include <chrono>
 #include <cmath>

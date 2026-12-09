@@ -1,5 +1,5 @@
 #pragma once
-#include "world/movement/Java189BlockRules.hpp"
+#include "util/Java189BlockRules.hpp"
 #include <cmath>
 #include <cstdint>
 #include <optional>

@@ -196,6 +196,14 @@ namespace perlin::selftest {
         net::context::SetShieldItemID(99);
         t.Check(older.Send(oldShield) && sent == oldShieldWire && tapShield == 17,
                 "shield encoding is isolated from another registry's process default");
+        proto::ItemRegistryPacket extension;
+        proto::ItemstatesEntry custom;
+        custom.name = "test:custom_item";
+        custom.runtimeId = 500;
+        extension.itemstates.push_back(custom);
+        older.InjectIncoming(extension.kId, Wire(extension, oldProtocol));
+        t.Check(older.Send(oldShield) && sent == oldShieldWire && tapShield == 17,
+                "a custom-only registry preserves the existing shield codec ID");
         Registry(older, -1);
         t.Check(older.SendRaw(play.kId, oldWire) && tapShield == -1,
                 "a replacement registry without a shield removes the previous session ID");

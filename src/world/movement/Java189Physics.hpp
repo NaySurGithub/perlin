@@ -1,7 +1,7 @@
 #pragma once
 #include <unordered_map>
 #include "world/movement/PlayerPhysics.hpp"
-#include "network/JavaBorderBounds.hpp"
+#include "util/JavaBorderBounds.hpp"
 #include <algorithm>
 #include <array>
 #include <numbers>

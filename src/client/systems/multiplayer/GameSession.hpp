@@ -70,8 +70,10 @@ namespace perlin {
 
     struct SubChunkData;
     class ClientIdentity;
+    class BlockPalette;
 
     class GameSession {
+        BlockPalette& blockPalette;
         friend struct MovementProtocolTestAccess;
         friend struct ChunkPipelineTestAccess;
 
@@ -89,6 +91,7 @@ namespace perlin {
         using PacketHandler = std::function<void(uint32_t id, const std::vector<uint8_t>& body)>;
 
         GameSession();
+        explicit GameSession(BlockPalette& palette);
         ~GameSession();
 
         GameSession(const GameSession&) = delete;

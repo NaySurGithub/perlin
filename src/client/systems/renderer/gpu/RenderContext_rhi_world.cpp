@@ -1,5 +1,6 @@
 #include "client/systems/renderer/gpu/SafeMode.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
+#include "client/systems/renderer/gpu/CullWorkPolicy.hpp"
 #include <bit>
 
 #include "client/systems/renderer/CustomSky.hpp"
@@ -201,6 +202,7 @@ namespace perlin {
             });
         }
         AtlasPage(page) = std::move(grown);
+        uploadedAnimationKeys.clear();
         Log("render", "atlas page {} grown to {} layers", page, layers);
         return true;
     }
@@ -220,6 +222,7 @@ namespace perlin {
     }
 
     void RenderContext_rhi::FreeAtlas() {
+        uploadedAnimationKeys.clear();
         ++atlasShadowRevision;
         for (int page = 0; page < kAtlasMaxPages; page++)
             FreeTexture(AtlasPage(page));
@@ -323,16 +326,37 @@ namespace perlin {
         const auto& mips = animatedTiles.Get(key, [&] { return BuildTileMips(tileSize, rgba, static_cast<size_t>(tileSize) * 4); });
         if (mips.empty() || mips[0].size() != tileBytes)
             return;
+        const size_t offset = static_cast<size_t>(tile) * tileBytes;
+        const bool backed = tile < atlasTiles && offset <= atlasSource.size() &&
+                            tileBytes <= atlasSource.size() - offset;
+        const gpu::TileMips* previous = nullptr;
+        if (backed) {
+            if (const auto it = uploadedAnimationKeys.find(tile); it != uploadedAnimationKeys.end()) {
+                const auto* old = animatedTiles.Find(it->second);
+                if (old && !old->empty() && old->front().size() == tileBytes &&
+                    std::memcmp(old->front().data(), atlasSource.data() + offset, tileBytes) == 0)
+                    previous = old;
+            }
+        }
+        // Cache eviction or a rebuilt page deliberately falls back to all uploads.
+        // Compare bytes, not fingerprints, before eliding any texture writes.
+        if (previous && *previous == mips)
+            return;
         ++atlasShadowRevision;
-        if (tile < atlasTiles)
-            std::memcpy(atlasSource.data() + static_cast<size_t>(tile) * tileSize * tileSize * 4,
-                        mips[0].data(), mips[0].size());
+        if (backed) {
+            std::memcpy(atlasSource.data() + offset, mips[0].data(), tileBytes);
+            uploadedAnimationKeys[tile] = key;
+        }
         if (jpack)
             jpack->UpdateTile(tile, mips[0].data());
         for (size_t l = 0; l < mips.size(); l++) {
             const uint32_t w = static_cast<uint32_t>(std::max(1, tileSize >> static_cast<int>(l)));
-            gpu.WriteTexture(page.handle, static_cast<uint32_t>(tile % atlasPageCap), 0, 0, w, w, mips[l].data(), 0,
-                             static_cast<uint32_t>(l));
+            const gpu::MipRect rect = previous && l < previous->size()
+                ? gpu::ChangedRgbaRect((*previous)[l], mips[l], w, w) : gpu::MipRect{0, 0, w, w};
+            if (!rect) continue;
+            const auto* pixels = mips[l].data() + (size_t{rect.y} * w + rect.x) * 4;
+            gpu.WriteTexture(page.handle, static_cast<uint32_t>(tile % atlasPageCap), rect.x, rect.y,
+                             rect.width, rect.height, pixels, w * 4, static_cast<uint32_t>(l));
         }
     }
 
@@ -714,7 +738,9 @@ namespace perlin {
             terrainDraws.clear();
             if (late)
                 return;
-            runs = meshes.CollectRunsView(layer, ordered, runScratch);
+            const float* faceCamera = !ordered && features.On(gpu::GpuFeatures::FaceCull) &&
+                gpu::GpuTerrain::Handles(layer) ? frame.cameraPosition : nullptr;
+            runs = meshes.CollectRunsView(layer, ordered, runScratch, faceCamera);
         }
         if (javaActive && PERLIN_ENV("PERLIN_JAVA_DBG")) {
             static int m = 0;
@@ -958,9 +984,28 @@ namespace perlin {
         }
         gpu::LastFrameNote().width = static_cast<int>(post.worldW);
         gpu::LastFrameNote().height = static_cast<int>(post.worldH);
-        const bool wantGpu = !pack && terrain.Ready() && UseMultiDraw() && features.On(gpu::GpuFeatures::GpuCull);
-        const bool wantFixed = !pack && !javaActive && !packActive && gpu::SafeModeLevel().load() == 0 &&
+        const bool forceGpu = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_CULL")) ||
+                              gpu::ForceGpuCull(PERLIN_ENV("PERLIN_OCCLUSION")) ||
+                              gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_SHADOW_CULL"));
+        const size_t cpuLimit = gpu::CpuTerrainLimit(cpuTerrainSelected);
+        size_t sections = cpuLimit + 1;
+        if (meshes.Chunks() + meshes.LodTiles() <= cpuLimit && !forceGpu &&
+            !(shadow.building && shadow.gpuCasters)) {
+            sections = 0;
+            for (const auto* map : {&meshes.ChunkMap(), &meshes.LodMap()}) {
+                for (const auto& entry : *map) {
+                    sections += entry.second.sections.size();
+                    if (sections > cpuLimit) break;
+                }
+                if (sections > cpuLimit) break;
+            }
+        }
+        const bool cpuTerrain = gpu::PreferCpuCull(sections, cpuLimit, forceGpu);
+        cpuTerrainSelected = cpuTerrain;
+        const bool wantGpu = !cpuTerrain && !pack && terrain.Ready() && UseMultiDraw() && features.On(gpu::GpuFeatures::GpuCull);
+        const bool wantFixed = !cpuTerrain && !pack && !javaActive && !packActive && gpu::SafeModeLevel().load() == 0 &&
                                fixedCull.Ready() && UseMultiDraw();
+        if (cpuTerrain && terrain.Ready()) terrain.SkipSelection();
         meshes.Select(frustum, camX, frame.cameraPosition[1], camZ, chunkCullRadius, caveCulling,
                       frame.timeSeconds, wantGpu || wantFixed);
         if (pack) {

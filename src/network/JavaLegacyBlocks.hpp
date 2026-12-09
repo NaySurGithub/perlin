@@ -2,7 +2,7 @@
 #include <array>
 #include <algorithm>
 #include <cstdint>
-#include "world/movement/Java189BlockRules.hpp"
+#include "util/Java189BlockRules.hpp"
 #include <string>
 #include <string_view>
 #include <vector>

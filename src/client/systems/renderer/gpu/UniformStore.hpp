@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstdint>
 #include <cstring>
 #include <string>
@@ -35,7 +36,7 @@ namespace perlin::gpu {
             if (std::memcmp(slot.data(), v, sizeof(float) * static_cast<size_t>(count)) == 0)
                 return;
             std::memcpy(slot.data(), v, sizeof(float) * static_cast<size_t>(count));
-            revisions[static_cast<size_t>(id)] = ++version;
+            Changed(id);
         }
 
         void SetI(int id, const int32_t* v, int count) {
@@ -43,7 +44,7 @@ namespace perlin::gpu {
             if (std::memcmp(slot.data(), v, sizeof(int32_t) * static_cast<size_t>(count)) == 0)
                 return;
             std::memcpy(slot.data(), v, sizeof(int32_t) * static_cast<size_t>(count));
-            revisions[static_cast<size_t>(id)] = ++version;
+            Changed(id);
         }
         void SetI(std::string_view name, const int32_t* v, int count) { SetI(Id(name), v, count); }
         void SetI(std::string_view name, int32_t v) { SetI(Id(name), &v, 1); }
@@ -72,6 +73,7 @@ namespace perlin::gpu {
         };
         struct Binder {
             std::vector<Entry> entries;
+            std::vector<int> usedIds;
             uint32_t bytes = 0;
             mutable uint64_t checked = 0, revision = 0;
             mutable uint32_t builtinMask = 0;
@@ -93,11 +95,17 @@ namespace perlin::gpu {
             Binder& b = binders[static_cast<size_t>(index)];
             if (b.bytes == 0 && b.entries.empty() && program.uniform_bytes) {
                 b.bytes = program.uniform_bytes;
+                b.entries.reserve(program.uniforms.size());
+                b.usedIds.reserve(program.uniforms.size());
                 for (const conduit::uniform_member& m : program.uniforms) {
 
                     const uint32_t bytes = std::min<uint32_t>(m.bytes, kMaxFloats * 4);
-                    b.entries.push_back({Id(m.name), m.offset, bytes});
+                    const int id = Id(m.name);
+                    b.entries.push_back({id, m.offset, bytes});
+                    b.usedIds.push_back(id);
                 }
+                std::ranges::sort(b.usedIds);
+                b.usedIds.erase(std::unique(b.usedIds.begin(), b.usedIds.end()), b.usedIds.end());
             }
             return b;
         }
@@ -106,10 +114,25 @@ namespace perlin::gpu {
         // when none of the uniforms read by this particular program changed.
         uint64_t Revision(const Binder& b) const {
             if (b.checked != version) {
-                uint64_t r = 0;
-                for (const Entry& e : b.entries)
-                    r = std::max(r, revisions[static_cast<size_t>(e.id)]);
-                b.revision = r;
+                const uint64_t changes = version - b.checked;
+                // Most draws change only a few uniforms. Scan recent writes
+                // newest first, rather than revisiting a large reflection list.
+                // Fall back to the original revision reduction after a long gap.
+                if (b.checked != 0 && !b.usedIds.empty() && changes <= recent.size() &&
+                    changes * std::bit_width(b.usedIds.size()) < b.entries.size()) {
+                    for (uint64_t n = 0; n < changes; ++n) {
+                        const uint64_t v = version - n;
+                        if (std::binary_search(b.usedIds.begin(), b.usedIds.end(), recent[v % recent.size()])) {
+                            b.revision = v;
+                            break;
+                        }
+                    }
+                } else {
+                    uint64_t r = 0;
+                    for (const Entry& e : b.entries)
+                        r = std::max(r, revisions[static_cast<size_t>(e.id)]);
+                    b.revision = r;
+                }
                 b.checked = version;
             }
             return b.revision;
@@ -124,6 +147,10 @@ namespace perlin::gpu {
         void ForgetBinders() { binders.clear(); }
 
     private:
+        void Changed(int id) {
+            revisions[static_cast<size_t>(id)] = ++version;
+            recent[version % recent.size()] = id;
+        }
         struct NameHash {
             using is_transparent = void;
             size_t operator()(std::string_view v) const { return std::hash<std::string_view>{}(v); }
@@ -133,5 +160,6 @@ namespace perlin::gpu {
         std::vector<Binder> binders;
         std::vector<uint64_t> revisions;
         uint64_t version = 1;
+        std::array<int, 16> recent{};
     };
 }

@@ -93,7 +93,9 @@ namespace perlin {
 
     using namespace batchcodec;
 
-    GameSession::GameSession() {
+    GameSession::GameSession() : GameSession(BlockPalette::Instance()) {}
+
+    GameSession::GameSession(BlockPalette& palette) : blockPalette(palette) {
         RegisterPacketHandlers();
         StartChunkWorker();
     }

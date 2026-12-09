@@ -13,8 +13,12 @@
 #include <vector>
 
 namespace perlin::ui {
+    class McFont;
     class ChatLog {
+        const McFont& font;
     public:
+        ChatLog();
+        explicit ChatLog(const McFont& font);
         static constexpr int kWidth = 320;
         static constexpr int kMaxLines = 100;
         static constexpr int kMaxHistory = 100;
@@ -78,7 +82,7 @@ namespace perlin::ui {
 
         void Fill(HudState& s, uint64_t tick, uint64_t nowMs, bool preview = false) const;
 
-        static std::vector<std::string> Wrap(const std::string& text, int width);
+        std::vector<std::string> Wrap(const std::string& text, int width) const;
 
     private:
         struct UrlSpan {

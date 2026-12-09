@@ -72,7 +72,10 @@ void stageMain()
     float wsum = 0.0;
     vec3 m1 = vec3_splat(0.0);
     vec3 m2 = vec3_splat(0.0);
-    float nearest = fetchDepth(base);
+    // Preserve center-sample priority for equal depths, but do not read
+    // depth or accumulate history moments when history is unavailable.
+    bool history = u_taa.y > 0.5;
+    float nearest = history ? fetchDepth(base) : 0.0;
     vec2 depthTexel = base;
     for (int y = -1; y <= 1; y++)
     {
@@ -84,20 +87,24 @@ void stageMain()
             float w = exp(-1.6 * dot(d, d));
             sum += c * w;
             wsum += w;
-            m1 += c;
-            m2 += c * c;
-            float depth = fetchDepth(texel);
-            if (depth > nearest) { nearest = depth; depthTexel = texel; }
+            if (history)
+            {
+                m1 += c;
+                m2 += c * c;
+                if (x != 0 || y != 0)
+                {
+                    float depth = fetchDepth(texel);
+                    if (depth > nearest) { nearest = depth; depthTexel = texel; }
+                }
+            }
         }
     }
     vec3 resolved = sum / max(wsum, 1.0e-4);
 
-    if (u_taa.y < 0.5 || nearest <= 0.0000001) {
+    if (!history || nearest <= 0.0000001) {
         gl_FragColor = vec4(resolved, 1.0);
         return;
     }
-    vec3 mean = m1 / 9.0;
-    vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3_splat(0.0)));
 
     float ySign = u_taa.z;
     // Reconstruct from the actual foreground depth sample, undoing projection jitter.
@@ -111,12 +118,14 @@ void stageMain()
     vec2 pn = prev.xy / prev.w;
     vec2 puv = uv + vec2(pn.x * 0.5 + 0.5, 0.5 + ySign * pn.y * 0.5) - depthUv;
 
-    bool ok = u_taa.y > 0.5 && prev.w > 0.0 && puv.x > 0.0 && puv.x < 1.0 && puv.y > 0.0 && puv.y < 1.0;
+    bool ok = prev.w > 0.0 && puv.x > 0.0 && puv.x < 1.0 && puv.y > 0.0 && puv.y < 1.0;
     if (!ok)
     {
         gl_FragColor = vec4(resolved, 1.0);
         return;
     }
+    vec3 mean = m1 / 9.0;
+    vec3 sigma = sqrt(max(m2 / 9.0 - mean * mean, vec3_splat(0.0)));
     vec3 hist = texture2DLod(s_hist, puv, 0.0).rgb;
     vec3 lo = mean - 1.3 * sigma - vec3_splat(0.004);
     vec3 hi = mean + 1.3 * sigma + vec3_splat(0.004);

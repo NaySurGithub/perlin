@@ -29,7 +29,11 @@ float source(uint x, uint y)
 [numthreads(8, 8, 1)]
 void csMain(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID)
 {
-    // All lanes participate in the barriers, including the partial edge tiles.
+    // Single-level dispatches never share data or synchronize. Edge lanes
+    // can skip redundant depth loads when no later mip needs them.
+    if (push.outputLevels <= 1u && (id.x >= push.dstWidth || id.y >= push.dstHeight))
+        return;
+    // All lanes participate in multi-level barriers, including partial edge tiles.
     // Clamp their source coordinates to replicate the edge exactly as the old
     // separate per-level dispatches did, including odd and one-pixel dimensions.
     uint x = min(id.x, push.dstWidth - 1u) * 2u;
@@ -51,13 +55,16 @@ void csMain(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID)
         if ((local.x & mask) == 0u && (local.y & mask) == 0u)
         {
             d = min(min(tile[at], tile[at + stride]), min(tile[at + 8u * stride], tile[at + 9u * stride]));
-            tile[at] = d;
+            if (level + 1u < push.outputLevels)
+                tile[at] = d;
             uint2 pos = id.xy >> level;
             uint w = ((push.dstWidth - 1u) >> level) + 1u;
             uint h = ((push.dstHeight - 1u) >> level) + 1u;
             if (pos.x < w && pos.y < h)
                 hiz[push.dstOffsets[level] + pos.y * w + pos.x] = d;
         }
-        GroupMemoryBarrierWithGroupSync();
+        // No subsequent shared-memory reader after the final output.
+        if (level + 1u < push.outputLevels)
+            GroupMemoryBarrierWithGroupSync();
     }
 }

@@ -55,7 +55,7 @@ namespace perlin {
         javaSkinRequests.clear();javaSkinQueue.clear();javaSkinCache.clear();
         {std::lock_guard lock(crackMutex);crackStates.clear();}
         {std::lock_guard lock(tabMutex);tabPlayers.clear();javaTabHeader.clear();javaTabFooter.clear();}
-        {std::lock_guard lock(attrMutex);javaMovementAttribute={};}javaSprintState=-1;javaBlocksKnown.fill(false);javaCreativeSnapshot={};javaCommandMinecarts.clear();javaAppearanceCache.clear();javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;javaSentHeldSlot=0;javaSentViewDistance=-1;javaInvulnerable=false;ridingUid=0;{std::lock_guard lock(worldExtraMutex);javaLookBlock.reset();}javaScoreIds.clear();javaTeamWarningAt={};{std::lock_guard lock(serverUiMutex);javaTeams.Clear();javaDisplayObjectives={};objectives.clear();scoreValues.clear();sidebarObjective.clear();scoreboardCache.Invalidate();}{std::lock_guard lock(statusMutex);javaInventory={};javaSlotViewCache={};ResetJavaWindowLocked();javaServerClosed=false;}BlockPalette::Instance().SetSequential(false);
+        {std::lock_guard lock(attrMutex);javaMovementAttribute={};}javaSprintState=-1;javaBlocksKnown.fill(false);javaCreativeSnapshot={};javaCommandMinecarts.clear();javaAppearanceCache.clear();javaMovement={};javaPosition={};javaSentSprint=javaSentSneak=false;javaSentHeldSlot=0;javaSentViewDistance=-1;javaInvulnerable=false;ridingUid=0;{std::lock_guard lock(worldExtraMutex);javaLookBlock.reset();}javaScoreIds.clear();javaTeamWarningAt={};{std::lock_guard lock(serverUiMutex);javaTeams.Clear();javaDisplayObjectives={};objectives.clear();scoreValues.clear();sidebarObjective.clear();scoreboardCache.Invalidate();}{std::lock_guard lock(statusMutex);javaInventory={};javaSlotViewCache={};ResetJavaWindowLocked();javaServerClosed=false;}blockPalette.SetSequential(false);
         state=State::Connecting;
         Log("java", "connecting to {} (protocol 47)",serverAddress);
         if(!javaConnection->Open(host,port,playerName,javaAuthorize)){
@@ -158,7 +158,7 @@ namespace perlin {
         if(value==0)return 0;
         if(value>=javaBlocks.size())return JavaBlock(16);
         if(javaBlocksKnown[value])return javaBlocks[value];
-        auto& palette=BlockPalette::Instance();const auto name=java::LegacyBlock(value);
+        auto& palette=blockPalette;const auto name=java::LegacyBlock(value);
         int32_t hash=palette.FindHashMatching(name,java::LegacyProperties(value));
         if(!hash&&(value>>4)==30)hash=palette.FindHash("minecraft:cobweb","","");
         if(!hash&&(value>>4)==165)hash=palette.FindHash("minecraft:slime_block","","");
@@ -177,7 +177,7 @@ namespace perlin {
         if(found!=javaAppearanceCache.end())mapped=found->second;
         else{
             const auto appearance=java::LegacyAppearance(key);
-            auto& palette=BlockPalette::Instance();auto hash=palette.FindHashMatching(appearance.first,appearance.second);
+            auto& palette=blockPalette;auto hash=palette.FindHashMatching(appearance.first,appearance.second);
             mapped=hash?palette.Intern(hash):JavaBlock(*raw);
             if(javaAppearanceCache.size()<16384)javaAppearanceCache.emplace(key,mapped);
         }
@@ -450,7 +450,7 @@ namespace perlin {
         if(java::Empty(item))return view;
         view.name=java::ItemName(item.id,item.damage);view.count=item.count;view.aux=item.damage;view.damage=item.damage;view.networkId=item.id;
         if(item.id==355)view.aux=14; // Java 1.8 beds are red; preserve wire slot metadata separately.
-        if(item.id>0&&item.id<=197)view.blockRuntimeId=static_cast<uint32_t>(BlockPalette::Instance().RuntimeId(JavaBlock(static_cast<uint16_t>((item.id<<4)|(item.damage&15)))));
+        if(item.id>0&&item.id<=197)view.blockRuntimeId=static_cast<uint32_t>(blockPalette.RuntimeId(JavaBlock(static_cast<uint16_t>((item.id<<4)|(item.damage&15)))));
         auto details=java::DescribeSlot(item);
         view.customName=java::LegacyDisplayText(details.name);view.lore=std::move(details.lore);for(auto& line:view.lore)line=java::LegacyDisplayText(line);view.enchants=std::move(details.enchants);view.canDestroy=std::move(details.canDestroy);
         view.enchanted=!view.enchants.empty();view.hasColor=details.color>=0;view.color=details.color;
@@ -654,7 +654,7 @@ namespace perlin {
             if(m.index==16&&m.type==0&&(e.type=="minecraft:slime"||e.type=="minecraft:magma_cube"))entities.SetScale(eid,static_cast<float>(std::clamp(m.integer,1,127)));
             if(m.index==10&&m.type==5&&e.type=="minecraft:item"&&m.item.id>=0){
                 const auto name=java::ItemName(m.item.id,m.item.damage);uint32_t block=0;
-                if(m.item.id<=197)block=static_cast<uint32_t>(BlockPalette::Instance().RuntimeId(JavaBlock(static_cast<uint16_t>((m.item.id<<4)|(m.item.damage&15)))));
+                if(m.item.id<=197)block=static_cast<uint32_t>(blockPalette.RuntimeId(JavaBlock(static_cast<uint16_t>((m.item.id<<4)|(m.item.damage&15)))));
                 entities.AddItem(eid,eid,e.pos,name,m.item.count,m.item.damage,block,false);
             }
         }
@@ -724,7 +724,7 @@ namespace perlin {
         case 0x0d:{auto item=in.Var(),collector=in.Var();if(in.ok)entities.Pickup(item,collector);return in.ok;}
         case 0x0e:{auto eid=in.Var();auto kind=in.U8();auto pos=EntityPosition(in);float pitch=Angle(in.U8()),yaw=Angle(in.U8());int32_t data=static_cast<int32_t>(in.U32());glm::dvec3 velocity{0};if(data>0)velocity=EntityVelocity(in);if(!in.ok)return false;auto type=ObjectType(kind);if(!type.empty()){
             int variant=kind==10?data:0;
-            if(kind==70){const uint32_t packed=static_cast<uint32_t>(data);const auto raw=static_cast<uint16_t>(((packed&0xfff)<<4)|((packed>>12)&15));variant=BlockPalette::Instance().RuntimeId(JavaBlock(raw));}
+            if(kind==70){const uint32_t packed=static_cast<uint32_t>(data);const auto raw=static_cast<uint16_t>(((packed&0xfff)<<4)|((packed>>12)&15));variant=blockPalette.RuntimeId(JavaBlock(raw));}
             entities.AddEntity(eid,eid,type,pos,pitch,yaw,yaw,0,1,variant,0,0,true);
             if(kind==1)entities.SetBoundingBox(eid,1.5f,.6f);
             else if(kind==10)entities.SetBoundingBox(eid,.98f,.7f);
@@ -866,7 +866,7 @@ namespace perlin {
                 case 1014:sound("mob.wither.shoot");break;case 1015:sound("mob.bat.takeoff");break;
                 case 1020:sound("random.anvil_break");break;case 1021:sound("random.anvil_use");break;case 1022:sound("random.anvil_land");break;
                 case 2000:particle(11,10,.2f);break;
-                case 2001:{auto runtime=BlockPalette::Instance().RuntimeId(JavaBlock(effect.BreakState()));ParticleEvent e;e.event=2001;e.x=effect.x;e.y=effect.y;e.z=effect.z;e.data=runtime;PushParticle(std::move(e));
+                case 2001:{auto runtime=blockPalette.RuntimeId(JavaBlock(effect.BreakState()));ParticleEvent e;e.event=2001;e.x=effect.x;e.y=effect.y;e.z=effect.z;e.data=runtime;PushParticle(std::move(e));
                     SoundRequest r;r.kind=SoundRequest::Kind::Level;r.name="break";r.x=effect.x+.5f;r.y=effect.y+.5f;r.z=effect.z+.5f;r.extra=runtime;PushSound(std::move(r));break;}
                 case 2002:sound("random.glass");particle(15,32,.3f);break;
                 case 2003:particle(24,40,.5f);break;case 2004:particle(11,20,.4f);particle(26,20,.4f);break;
@@ -917,7 +917,7 @@ namespace perlin {
                 static constexpr const char* names[]={"minecraft:skeleton_skull","minecraft:wither_skeleton_skull","minecraft:zombie_head","minecraft:player_head","minecraft:creeper_head"};
                 const auto* kind=nbt.Find("SkullType");const int type=kind?static_cast<int>(kind->NumberOr(0)):0;
                 if(auto raw=netLevel.GetJavaBlock(x,y,z);raw&&(*raw>>4)==144&&type>=0&&type<5){
-                    auto& palette=BlockPalette::Instance();const int face=std::clamp(int(*raw&7),1,5);
+                    auto& palette=blockPalette;const int face=std::clamp(int(*raw&7),1,5);
                     if(auto hash=palette.FindHashMatching(names[type],{{"facing_direction",std::to_string(face)}}))netLevel.SetJavaAppearance(x,y,z,palette.Intern(hash));
                 }
             }

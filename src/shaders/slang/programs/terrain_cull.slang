@@ -325,17 +325,16 @@ void csMain(uint3 id : SV_DispatchThreadID)
     }
     if (i >= params.recordCount)
         return;
+    // The early occlusion pass only emits previously visible sections.
+    // Read the compact history first, before fetching an 80-byte record
+    // or testing its radius, cave visibility and frustum.
+    if (push.mode == 1u && visibility[i] == 0u)
+        return;
     SectionRecord r = records[i];
     bool alive = survivesCoarse(r);
-    if (push.mode == 0u)
+    if (push.mode == 0u || push.mode == 1u)
     {
         if (alive)
-            emit(r, false);
-        return;
-    }
-    if (push.mode == 1u)
-    {
-        if (alive && visibility[i] != 0u)
             emit(r, false);
         return;
     }

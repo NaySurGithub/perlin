@@ -26,4 +26,12 @@ namespace perlin::gpu {
                (!a.scissor || (a.rect.x == b.rect.x && a.rect.y == b.rect.y &&
                                a.rect.width == b.rect.width && a.rect.height == b.rect.height));
     }
+    // Runtime shader packs can observe per-draw/instance IDs. Only merge known
+    // builtin instance streams, and preserve order, all bindings and cull bounds.
+    template<class Draw>
+    bool CanCoalesceBuiltinInstances(const Draw& a, const Draw& b, uint64_t stride, bool preserveCull) {
+        return a.builtinInstances && b.builtinInstances && !a.compactParticles && !b.compactParticles &&
+               (!preserveCull || SameInstanceCull(a, b)) && CanCoalesceInstances(a, b, stride);
+    }
+
 }

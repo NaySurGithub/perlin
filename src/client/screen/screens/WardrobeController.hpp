@@ -29,6 +29,8 @@ namespace perlin::screen {
         std::string& overlaySignature;
         // The auth file of the active Java account, or empty.
         std::function<std::string()> javaAuthPath = {};
+        std::function<void(std::shared_ptr<JavaWardrobe>, std::string, std::string)> loadJavaWardrobe;
+        std::function<void(std::shared_ptr<JavaWardrobe>, std::string, JavaWardrobeChange)> applyJavaWardrobe;
     };
 
     struct WardrobeFrame {

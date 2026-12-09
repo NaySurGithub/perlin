@@ -134,6 +134,7 @@ namespace perlin {
         int liquidDepth = -1;
         int growth = -1;
         bool stair = false;
+        bool stoneStairs = false;
         int stairDir = 0;
         bool stairTop = false;
         int stairCorner = 0;
@@ -175,6 +176,7 @@ namespace perlin {
             auto& pal = BlockPalette::Instance();
             {
                 const std::string nm = pal.Name(id);
+                g.stoneStairs = nm == "minecraft:stone_stairs";
                 g.fire = nm == "minecraft:fire" || nm == "minecraft:soul_fire";
                 g.endPortal = nm == "minecraft:end_portal";
                 if (g.fire && pal.HasState(id, "minecraft:connection_north")) {
@@ -431,11 +433,16 @@ namespace perlin {
         std::vector<uint32_t> stamp = std::vector<uint32_t>(65536, 0);
         uint32_t epoch = 1;
         uint32_t seenGlobal = 0;
+        uint64_t seenLibrary = 0;
 
-        void Reset(uint32_t global) {
-            if (seenGlobal != global) {
+        void Reset(uint32_t global, uint64_t library) {
+            if (seenGlobal != global || seenLibrary != library) {
                 seenGlobal = global;
-                epoch++;
+                seenLibrary = library;
+                if (++epoch == 0) {
+                    std::ranges::fill(stamp, 0);
+                    epoch = 1;
+                }
             }
         }
         void Touch(uint16_t id) {
@@ -594,7 +601,17 @@ namespace perlin {
         if (!m.modelKnown[id]) {
             m.modelKnown[id] = 1;
             const ModelEntry* geo = library->Geometry().Empty() ? nullptr : library->Geometry().Find(id);
-            if (!geo && !GeomFor(id).kelp && library->Models().Loaded()) {
+            const auto& geometry = GeomFor(id);
+            // The bundled model refers to the original single side texture. A layered
+            // grass appearance must use the resolved base and overlay, including Better Grass.
+            // Explicit server geometry remains authoritative.
+            bool layeredGrass = false;
+            if (!geo && geometry.grass && !geometry.grassPlant) {
+                const auto* app = LookupApp(library, id);
+                layeredGrass = app->shape == BlockAppearance::Shape::Cube && app->top && app->side &&
+                               app->bottom && app->overlayTile && app->overlayFrac > 0;
+            }
+            if (!geo && !layeredGrass && !geometry.kelp && library->Models().Loaded()) {
                 const BlockPalette& pal = BlockPalette::Instance();
                 geo = library->Models().Find(pal.NetworkId(id));
                 if (!geo)
@@ -1961,7 +1978,7 @@ namespace perlin {
                 tex.tile = q.tile ? q.tile : models.tiles[q.tex];
                 if (!tex.tile)
                     return false;
-                if (m.cache.legacyJava && BlockPalette::Instance().Name(blk.id) == "minecraft:stone_stairs") {
+                if (m.cache.legacyJava && blk.gi->stoneStairs) {
                     if (const auto* cobble = m.library->LookByName("minecraft:cobblestone"); cobble && cobble->side)
                         tex.tile = cobble->side;
                 }
@@ -3160,7 +3177,7 @@ namespace perlin {
                 if (c < n)
                     c = map[c];
         }
-        Memo().Reset(gMemoGlobal.load());
+        Memo().Reset(gMemoGlobal.load(), library ? library->CacheIdentity() : 0);
         if (library)
             cache.Classify(library);
         else
@@ -3204,9 +3221,11 @@ namespace perlin {
         if (reuse) {
             reuseKey = reuse->generation * 0x9E3779B97F4A7C15ull;
             for (const uint64_t v :
-                 {static_cast<uint64_t>(reinterpret_cast<uintptr_t>(library)),
+                 {library ? library->CacheIdentity() : uint64_t{0},
                   static_cast<uint64_t>(reinterpret_cast<uintptr_t>(tints)),
                   static_cast<uint64_t>(gMemoGlobal.load()), MesherBlockRemapEpoch(),
+                  static_cast<uint64_t>(library ? library->BetterGrass() : 0),
+                  static_cast<uint64_t>(library ? library->GlassMode() : 0),
                   static_cast<uint64_t>(textured) | (static_cast<uint64_t>(haveTints) << 1) |
                       (static_cast<uint64_t>(blendGrass) << 2)})
                 reuseKey = (reuseKey ^ v) * 1099511628211ull;

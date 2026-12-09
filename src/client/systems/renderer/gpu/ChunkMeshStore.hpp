@@ -5,6 +5,7 @@
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "client/systems/renderer/gpu/CaveTraversal.hpp"
+#include "client/systems/renderer/gpu/TranslucentSort.hpp"
 
 #include <functional>
 #include <span>
@@ -190,7 +191,7 @@ namespace perlin::gpu {
         }
         int CreatePage(uint32_t minVerts, uint32_t stride);
         bool EnsurePattern(uint32_t quads);
-        uint8_t SortQuads(SortCache& sc, float x, float y, float z) const;
+        std::array<QuadSpan, 2> SortQuads(SortCache& sc, float x, float y, float z) const;
         static bool BuildPage(conduit::device& dev, uint32_t vCap, uint32_t extBytes,
                               uint32_t vertexStride, Page& out);
         static void DestroyPage(conduit::device& dev, Page& p);

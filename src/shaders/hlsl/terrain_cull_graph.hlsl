@@ -251,6 +251,8 @@ void sections(DispatchNodeInputRecord<SectionBatch> input, uint tid : SV_Dispatc
     if (tid >= batch.count)
         return;
     uint i = batch.first + tid;
+    if (push.mode == 1u && visibility[i] == 0u)
+        return;
     SectionRecord r = records[i];
     if (r.bucket == 0xFFFFFFFFu)
         return;
@@ -258,8 +260,6 @@ void sections(DispatchNodeInputRecord<SectionBatch> input, uint tid : SV_Dispatc
         (caveBits[r.caveSlot] & (1u << r.caveBit)) == 0u)
         return;
     if (!boxInFrustum(float3(r.minX, r.minY, r.minZ), float3(r.maxX, r.maxY, r.maxZ)))
-        return;
-    if (push.mode == 1u && visibility[i] == 0u)
         return;
     emit(r);
 }

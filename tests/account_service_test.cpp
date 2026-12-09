@@ -38,6 +38,7 @@ namespace {
         std::string url = "https://login", code = "ABCD";
         std::atomic<int> cancels{0};
         std::atomic<int> opened{0};
+        std::atomic<int> cancelledSignIns{0};
         std::map<std::string, std::string> tagByPath;
         std::function<void()> duringSignIn;
         std::function<void()> duringFetch;
@@ -59,6 +60,7 @@ namespace {
             while (script.blockUntilCancel && !cancelled)
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             if (cancelled) {
+                script.cancelledSignIns++;
                 error = "cancelled";
                 return false;
             }
@@ -430,13 +432,15 @@ namespace {
                 std::this_thread::sleep_for(std::chrono::milliseconds(1));
             svc.Stop();
             CHECK(r.script.cancels >= 1);
-            CHECK(finished.load() == 1);
+            // Stop owns the submitted job, not the caller's thread epilogue.
+            CHECK(r.script.cancelledSignIns.load() == 1);
             svc.BeginSignIn();
             CHECK(threads.size() == 1);
             CHECK(!svc.Poll());
         }
         for (auto& t : threads)
             t.join();
+        CHECK(finished.load() == 1);
     }
 
     void RejectedSubmitDoesNotWedgeStop() {

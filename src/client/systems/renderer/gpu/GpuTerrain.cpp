@@ -795,6 +795,15 @@ namespace perlin::gpu {
         chunkTableDirty = false;
     }
 
+    void GpuTerrain::SkipSelection() {
+        // The next GPU frame rebuilds from the authoritative mesh store;
+        // do not accumulate an unbounded edit history while CPU selection runs.
+        if (!meshes) return;
+        meshes->TrackChanges(true);
+        resync = true;
+        cacheValid = false;
+    }
+
     bool GpuTerrain::Prepare(const FrameInput& in) {
         prepared = false;
         occluding = false;

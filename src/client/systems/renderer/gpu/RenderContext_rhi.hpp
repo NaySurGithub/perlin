@@ -12,6 +12,7 @@
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "client/systems/renderer/gpu/ModGpu.hpp"
 #include "client/systems/renderer/gpu/UniformStore.hpp"
+#include "client/systems/renderer/gpu/ViewProjectionCache.hpp"
 #include "client/systems/renderer/gpu/AtlasMipCache.hpp"
 #include <utility>
 #include <conduit/render_profile.hpp>
@@ -293,6 +294,7 @@ namespace perlin {
             uint64_t instanceOffset = 0;
             uint32_t instanceCount = 1;
             bool compactParticles = false;
+            bool builtinInstances = false;
             bool cullable = false;
             float bounds[4] = {};
         };
@@ -393,6 +395,7 @@ namespace perlin {
         struct ViewData {
             glm::mat4 view{1.0f};
             glm::mat4 proj{1.0f};
+            gpu::ViewProjectionCache<glm::mat4> viewProjection;
             bool reversedZ = true;
             uint32_t x = 0, y = 0, w = 0, h = 0;
             conduit::format colorFormat = conduit::format::bgra8_unorm;
@@ -753,6 +756,7 @@ namespace perlin {
         std::vector<gpu::ChunkMeshStore::Run> runScratch;
         gpu::GpuTerrain terrain;
         bool gpuCullFrame = false;
+        bool cpuTerrainSelected = false;
         gpu::GpuChunkCull fixedCull;
         bool fixedCullFrame = false;
         gpu::GpuFeatures features, generatedFeatures;
@@ -853,6 +857,7 @@ namespace perlin {
         bool AttachJavaPack();
         bool ResolvePrograms();
         std::array<int, static_cast<size_t>(Program::Count)> programIds{};
+        std::array<bool, static_cast<size_t>(Program::Count)> builtinPrograms{};
         std::array<gpu::VertexLayout, static_cast<size_t>(Program::Count)> programLayouts{};
         gpu::VertexLayout terrainLayout = gpu::VertexLayout::Terrain;
         void UpdateTerrainFormat();
@@ -878,6 +883,7 @@ namespace perlin {
         int atlasPageCap = kAtlasPageLayers;
         int tileSize = 16;
         gpu::AnimatedMipCache animatedTiles;
+        std::unordered_map<int, uint64_t> uploadedAnimationKeys;
         uint8_t lastLightmap[kLightmapBytes] = {};
         bool lightmapValid = false;
         int crosshairPx = 0;

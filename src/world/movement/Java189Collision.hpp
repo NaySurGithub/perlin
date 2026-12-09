@@ -1,6 +1,6 @@
 #pragma once
 #include "world/movement/PlayerPhysics.hpp"
-#include "world/movement/Java189BlockRules.hpp"
+#include "util/Java189BlockRules.hpp"
 #include <array>
 #include <algorithm>
 #include <cstdint>

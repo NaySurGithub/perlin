@@ -63,6 +63,7 @@ namespace perlin::gpu {
         void RequestTrim() { trimRequested = true; cacheValid = false; occlusionProbeFrames = 0; }
 
         bool Prepare(const FrameInput& in);
+        void SkipSelection();
         void RecordEarly(conduit::command_list& list);
         bool TryRecordEarlyAsync();
         void CommitFrame();

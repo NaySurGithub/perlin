@@ -135,6 +135,9 @@ namespace perlin {
         void LoadConfiguration();
         void StartMods();
         void LoadAccounts();
+        void LoadJavaWardrobe(std::shared_ptr<screen::JavaWardrobe> wardrobe, std::string path, std::string dir);
+        void ApplyJavaWardrobe(std::shared_ptr<screen::JavaWardrobe> wardrobe, std::string path,
+                               screen::JavaWardrobeChange change);
         bool StartControl();
         void StartInitialScreen();
         void StopRenderThread();
@@ -421,6 +424,12 @@ namespace perlin {
             [this] {
                 const auto* a = Accounts().Active();
                 return a && a->IsJava() ? paths::DataDir() + "/" + a->authFile : std::string();
+            },
+            [this](auto wardrobe, auto path, auto dir) {
+                LoadJavaWardrobe(std::move(wardrobe), std::move(path), std::move(dir));
+            },
+            [this](auto wardrobe, auto path, auto change) {
+                ApplyJavaWardrobe(std::move(wardrobe), std::move(path), std::move(change));
             }};
         screen::PauseScreen& pause = screens.Emplace<screen::PauseScreen>(screen::Id::Pause, screen::Traits{true}, screenHost, pauseHost);
         std::unique_ptr<GameSession> session;

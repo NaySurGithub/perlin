@@ -2,6 +2,7 @@
 #include "client/systems/renderer/gpu/InstanceCoalescing.hpp"
 #include <chrono>
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
+#include "client/systems/renderer/gpu/CullWorkPolicy.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
 #include "client/systems/renderer/gpu/PostEffects.hpp"
 #include "util/GraphicsDebugger.hpp"
@@ -542,6 +543,7 @@ namespace perlin {
 
             const char* name = javaActive && n.java ? n.java : (packActive && n.pack ? n.pack : n.builtin);
             programIds[i] = name ? gpu.Program(name) : -1;
+            builtinPrograms[i] = name && name == n.builtin;
             programLayouts[i] = n.layout;
         }
         for (Program required : {Program::TerrainSolid, Program::Ui, Program::Sky}) {
@@ -858,9 +860,10 @@ namespace perlin {
         }
         const conduit::program_info& info = gpu.ProgramInfo(program);
         const auto& binder = uni.For(info, program);
-        const uint32_t mask = (javaActive || packActive || PackRunning()) ? 127u : binder.BuiltinMask(builtinIds);
+        const bool builtin = builtinPrograms[static_cast<size_t>(state.program)];
+        const uint32_t mask = builtin ? binder.BuiltinMask(builtinIds) : 127u;
         if (mask & 3u) {
-            const glm::mat4 viewProj = vd.proj * vd.view;
+            const glm::mat4& viewProj = vd.viewProjection.Get(vd.proj, vd.view);
             if (mask & 1u) {
                 const glm::mat4 mvp = modelIdentity ? viewProj : viewProj * model;
                 uni.Mat4(builtinIds[0], glm::value_ptr(mvp));
@@ -883,6 +886,7 @@ namespace perlin {
 
         dc = {};
         dc.pipeline = pipeline;
+        dc.builtinInstances = builtin && state.layout == gpu::VertexLayout::UiInstanced;
         if (info.uniform_bytes) {
             if (uniformCache.size() <= static_cast<size_t>(program))
                 uniformCache.resize(static_cast<size_t>(program) + 1);
@@ -1032,9 +1036,7 @@ namespace perlin {
             const DrawCall& next = draws[i];
             if (written) {
                 DrawCall& a = draws[written - 1];
-                if (!a.compactParticles && !next.compactParticles &&
-                    (!preserveCull || gpu::SameInstanceCull(a, next)) &&
-                    gpu::CanCoalesceInstances(a, next, sizeof(gpu::UiInstance))) {
+                if (gpu::CanCoalesceBuiltinInstances(a, next, sizeof(gpu::UiInstance), preserveCull)) {
                     a.instanceCount += next.instanceCount;
                     // Preserve the original sphere test only for byte-identical
                     // bounds. Otherwise coalescing is used without GPU culling.
@@ -1810,9 +1812,27 @@ namespace perlin {
         }
         {
             const bool noBatch = !features.On(gpu::GpuFeatures::GpuUi);
-            const bool noCull = !features.On(gpu::GpuFeatures::EntityCull) || CpuEntityFallback();
+            const bool cullEnabled = features.On(gpu::GpuFeatures::EntityCull);
+            const size_t candidates = views[static_cast<size_t>(View::Entity)].draws.size() +
+                                      views[static_cast<size_t>(View::Late)].draws.size();
+            const bool forceGpu = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_ENTITY_CULL")) ||
+                                  gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_ENTITIES"));
             const bool indirectUi = UseMultiDraw() && gpu.Caps().features.draw_indirect_first_instance;
-            if (!noBatch && !javaActive && !packActive && !PackRunning() && !PERLIN_ENV("PERLIN_NO_INSTANCE_COALESCE")) {
+            const bool cpuCull = cullEnabled && (CpuEntityFallback() || !indirectUi || noBatch ||
+                gpu::PreferCpuCull(candidates, gpu::kCpuEntityDraws, forceGpu));
+            const bool noCull = !cullEnabled || cpuCull;
+            if (cpuCull) {
+                const Frustum f = Frustum::FromViewProjection(glm::make_mat4(frame.viewProjection));
+                for (View v : {View::Entity, View::Late}) {
+                    auto& draws = views[static_cast<size_t>(v)].draws;
+                    // Custom shaders may displace geometry. Only reject bounded
+                    // built-in draws, and preserve the order of everything else.
+                    std::erase_if(draws, [&](const DrawCall& d) {
+                        return d.builtinInstances && d.cullable && gpu::SphereOutside(f.planes, d.bounds);
+                    });
+                }
+            }
+            if (!noBatch && !PERLIN_ENV("PERLIN_NO_INSTANCE_COALESCE")) {
                 CoalesceUiInstances(View::Entity, indirectUi && !noCull);
                 CoalesceUiInstances(View::Late, indirectUi && !noCull);
                 for (View v : {View::Hand, View::Gui, View::HudDoll, View::Debug, View::Doll, View::Top, View::ExportUi})

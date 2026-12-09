@@ -785,50 +785,31 @@ namespace perlin::gpu {
             LodAdd(stored);
     }
 
-    uint8_t ChunkMeshStore::SortQuads(SortCache& sc, float x, float y, float z) const {
-        const size_t stride = sc.stride;
-        const size_t quadBytes = stride * 4;
+    std::array<QuadSpan, 2> ChunkMeshStore::SortQuads(SortCache& sc, float x, float y, float z) const {
+        const size_t quadBytes = size_t{sc.stride} * 4;
         const size_t extQuad = sc.ext.empty() ? 0 : static_cast<size_t>(extBytes) * 4;
-        static thread_local std::vector<std::pair<float, uint32_t>> keys;
+        static thread_local std::vector<QuadSortKey> keys;
         static thread_local std::vector<uint8_t> scratch;
         static thread_local std::vector<uint8_t> extScratch;
         static thread_local std::vector<float> centreScratch;
-        uint8_t changed = 0;
+        std::array<QuadSpan, 2> changed{};
         for (const SortCache::Range& r : sc.ranges) {
-            if (r.quads < 2)
-                continue;
+            if (r.quads < 2) continue;
             keys.resize(r.quads);
             for (uint32_t i = 0; i < r.quads; i++) {
                 const float* c = &sc.centers[static_cast<size_t>(r.quad + i) * 3];
                 const float dx = c[0] - x, dy = c[1] - y, dz = c[2] - z;
                 keys[i] = {dx * dx + dy * dy + dz * dz, i};
             }
-            bool sorted = true;
-            for (uint32_t i = 1; i < r.quads && sorted; i++)
-                sorted = keys[i - 1].first >= keys[i].first;
-            if (sorted)
-                continue;
-            std::sort(keys.begin(), keys.end(), [](const auto& a, const auto& b) {
-                return a.first > b.first || (a.first == b.first && a.second < b.second);
-            });
-            changed |= r.quad < sc.layerQuads[0] ? 1u : 2u;
-            uint8_t* base = sc.vertices.data() + static_cast<size_t>(r.quad) * quadBytes;
-            scratch.assign(base, base + static_cast<size_t>(r.quads) * quadBytes);
-            float* centres = &sc.centers[static_cast<size_t>(r.quad) * 3];
-            centreScratch.assign(centres, centres + static_cast<size_t>(r.quads) * 3);
-            uint8_t* extBase = extQuad ? sc.ext.data() + static_cast<size_t>(r.quad) * extQuad : nullptr;
-            if (extBase)
-                extScratch.assign(extBase, extBase + static_cast<size_t>(r.quads) * extQuad);
-            for (uint32_t i = 0; i < r.quads; i++) {
-                const uint32_t from = keys[i].second;
-                std::memcpy(base + static_cast<size_t>(i) * quadBytes, scratch.data() + static_cast<size_t>(from) * quadBytes,
-                            quadBytes);
-                std::memcpy(centres + static_cast<size_t>(i) * 3, centreScratch.data() + static_cast<size_t>(from) * 3,
-                            sizeof(float) * 3);
-                if (extBase)
-                    std::memcpy(extBase + static_cast<size_t>(i) * extQuad,
-                                extScratch.data() + static_cast<size_t>(from) * extQuad, extQuad);
-            }
+            const QuadSpan span = SortQuadKeys(keys);
+            if (!span) continue;
+            const size_t layer = r.quad < sc.layerQuads[0] ? 0 : 1;
+            const uint32_t layerQuad = r.quad - (layer ? sc.layerQuads[0] : 0);
+            changed[layer].Include({layerQuad + span.first, layerQuad + span.end});
+            PermuteQuadSpan(sc.vertices.data() + size_t{r.quad} * quadBytes, quadBytes, keys, span, scratch);
+            PermuteQuadSpan(sc.centers.data() + size_t{r.quad} * 3, 3, keys, span, centreScratch);
+            if (extQuad)
+                PermuteQuadSpan(sc.ext.data() + size_t{r.quad} * extQuad, extQuad, keys, span, extScratch);
         }
         sc.x = x;
         sc.y = y;
@@ -881,8 +862,8 @@ namespace perlin::gpu {
                 break;
             }
             SortCache& sc = *c->sort;
-            const uint8_t changed = SortQuads(sc, x, y, z);
-            if (!changed)
+            const auto changed = SortQuads(sc, x, y, z);
+            if (!changed[0] && !changed[1])
                 continue;
             ++translucentRevision;
             Page& pg = pages[static_cast<size_t>(c->page)];
@@ -894,15 +875,18 @@ namespace perlin::gpu {
                 if (!n)
                     continue;
                 const size_t bytes = static_cast<size_t>(n) * sc.stride;
-                if (changed & (1u << s))
-                    gpu->WriteBuffer(pg.vb, static_cast<uint64_t>(sc.firstVertex[s]) * sc.stride,
-                                     sc.vertices.data() + static_cast<size_t>(at) * sc.stride, bytes);
+                const QuadSpan span = changed[s];
+                const size_t first = size_t{span.first} * 4;
+                const size_t count = size_t{span.Count()} * 4;
+                if (span)
+                    gpu->WriteBuffer(pg.vb, (uint64_t{sc.firstVertex[s]} + first) * sc.stride,
+                                     sc.vertices.data() + (at + first) * sc.stride, count * sc.stride);
                 spent += bytes;
                 if (!sc.ext.empty() && pg.ext.Buffer()) {
                     const size_t extSize = static_cast<size_t>(n) * extBytes;
-                    if (changed & (1u << s))
-                        gpu->WriteBuffer(pg.ext, static_cast<uint64_t>(sc.firstVertex[s]) * extBytes,
-                                         sc.ext.data() + static_cast<size_t>(at) * extBytes, extSize);
+                    if (span)
+                        gpu->WriteBuffer(pg.ext, (uint64_t{sc.firstVertex[s]} + first) * extBytes,
+                                         sc.ext.data() + (at + first) * extBytes, count * extBytes);
                     spent += extSize;
                 }
                 at += n;

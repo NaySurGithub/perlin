@@ -20,6 +20,11 @@ namespace perlin::screen {
         std::vector<Cape> capes;
         std::string activeId, uploadedSkin, baseCape;
     };
+    struct JavaWardrobeChange {
+        std::string skinPath, capeId;
+        bool slim = false, javaCape = false, hideCape = false;
+        bool uploadSkin = false, capeChanged = false;
+    };
     struct WardrobeState {
         std::shared_ptr<JavaWardrobe> java;
         int line = 0;

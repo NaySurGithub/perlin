@@ -854,7 +854,8 @@ namespace perlin {
         inst.material[1] = draw.glintOffset[0];
         inst.material[2] = draw.glintOffset[1];
         float worldBounds[4] = {0, 0, 0, -1};
-        if (mesh.bounds[3] >= 0.0f) {
+        // GUI, hand, doll and clipped draws never enter the world culler.
+        if (world && !draw.scissor && mesh.bounds[3] >= 0.0f) {
             const glm::vec4 c = modelMatrix * glm::vec4(mesh.bounds[0], mesh.bounds[1], mesh.bounds[2], 1.0f);
             const float scale = std::sqrt(std::max({glm::dot(glm::vec3(modelMatrix[0]), glm::vec3(modelMatrix[0])),
                                                     glm::dot(glm::vec3(modelMatrix[1]), glm::vec3(modelMatrix[1])),

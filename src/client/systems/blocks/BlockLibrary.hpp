@@ -44,6 +44,8 @@ namespace perlin {
 
     class AppearanceBuilder;
     class TextureResolver;
+    class TexturePack;
+    class ServerPacks;
 
     class BlockLibrary {
         friend struct MesherTestAccess;
@@ -51,6 +53,9 @@ namespace perlin {
         friend class TextureResolver;
 
     public:
+        BlockLibrary();
+        BlockLibrary(TexturePack& pack, ServerPacks& serverPacks);
+        uint64_t CacheIdentity() const { return cacheIdentity.load(std::memory_order_relaxed); }
         static int TilePx() { return tilePxValue; }
         static void SetLiveTilePx(int px) { tilePxValue = px; }
         int OwnTilePx() const { return tilePx; }
@@ -109,6 +114,14 @@ namespace perlin {
         void PollAnimation(uint64_t tick, const std::function<void(int tile, const uint8_t* rgba)>& emit);
 
     private:
+        TexturePack& texturePack;
+        ServerPacks& serverPacks;
+        inline static std::atomic<uint64_t> nextCacheIdentity{1};
+        mutable std::atomic<uint64_t> cacheIdentity{nextCacheIdentity.fetch_add(1, std::memory_order_relaxed)};
+        void InvalidateCacheIdentity() const {
+            cacheIdentity.store(nextCacheIdentity.fetch_add(1, std::memory_order_relaxed),
+                                std::memory_order_relaxed);
+        }
         static inline std::atomic<int> customBuildDone{0};
         static inline std::atomic<int> customBuildTotal{0};
     public:

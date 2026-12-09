@@ -46,8 +46,14 @@ namespace perlin {
             std::map<std::string, itemcooldown::Definition, std::less<>> cooldowns;
             Log("items", "server defines {} custom items ({} items listed)",
                 RegisterCustomItems(p.itemstates, cooldowns), p.itemstates.size());
+            // Vanilla registries replace the shield codec ID; custom-only extensions do not.
+            const bool hasVanilla = std::ranges::any_of(p.itemstates, [](const ItemstatesEntry& item) {
+                return item.name.starts_with("minecraft:");
+            });
             {
                 std::lock_guard lock(statusMutex);
+                if (hasVanilla)
+                    std::erase_if(itemNames, [](const auto& entry) { return entry.second == "minecraft:shield"; });
                 for (auto& [name, cooldown] : cooldowns)
                     itemCooldownDefinitions.insert_or_assign(name, std::move(cooldown));
                 for (const ItemstatesEntry& item : p.itemstates)
@@ -70,13 +76,17 @@ namespace perlin {
                 rename(v.output);
                 rename(v.cursor);
             }
-            for (const ItemstatesEntry& item : p.itemstates)
-                if (item.name == "minecraft:shield") {
-                    shieldItemId.store(item.runtimeId, std::memory_order_relaxed);
-                    net::context::UpdateBoundShieldItemID(item.runtimeId);
-                    net::context::SetShieldItemID(item.runtimeId);
-                    break;
-                }
+            if (hasVanilla) {
+                int32_t shield = -1;
+                for (const ItemstatesEntry& item : p.itemstates)
+                    if (item.name == "minecraft:shield") {
+                        shield = item.runtimeId;
+                        break;
+                    }
+                shieldItemId.store(shield, std::memory_order_relaxed);
+                net::context::UpdateBoundShieldItemID(shield);
+                net::context::SetShieldItemID(shield);
+            }
         });
 
         On<SetTimePacket>([this](const SetTimePacket& p) {

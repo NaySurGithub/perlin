@@ -267,6 +267,8 @@ namespace perlin::screen {
         // in a singleplayer world, where leaving saves it ("Save and Quit to Title")
         std::function<bool()> inSingleplayer = [] { return false; };
         std::function<std::string()> activeJavaAuth = [] { return std::string(); };
+        std::function<void(std::shared_ptr<JavaWardrobe>, std::string, std::string)> loadJavaWardrobe = {};
+        std::function<void(std::shared_ptr<JavaWardrobe>, std::string, JavaWardrobeChange)> applyJavaWardrobe = {};
     };
 
     struct PackMenuInput {

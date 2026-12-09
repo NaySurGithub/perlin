@@ -253,7 +253,7 @@ namespace perlin {
 
         OnPartial<StartGamePacket>([this](const StartGamePacket& p) {
             DropFormsForWorldChange();
-            BlockPalette::Instance().UseProtocol(serverProtocol);
+            blockPalette.UseProtocol(serverProtocol);
             {
                 std::lock_guard lock(worldNameMutex);
                 worldName = p.worldName;
@@ -263,7 +263,7 @@ namespace perlin {
                 const size_t n = RegisterCustomBlocks(p.blockProperties);
                 Log("blocks", "server defines {} custom blocks ({} states)", p.blockProperties.size(), n);
             } else {
-                BlockPalette::Instance().TruncateSequence();
+                blockPalette.TruncateSequence();
             }
             const float x = p.playerPosition.x, y = p.playerPosition.y, z = p.playerPosition.z;
             runtimeId = p.runtimeEntityId;
@@ -307,7 +307,7 @@ namespace perlin {
             Log("bedrock", "serverAuthoritativeInventory={}",
                 (p.serverAuthoritativeInventory ? "true" : "false"));
             legacyInventory = !p.serverAuthoritativeInventory;
-            BlockPalette::Instance().SetSequential(!p.blockNetworkIdsAreHashes);
+            blockPalette.SetSequential(!p.blockNetworkIdsAreHashes);
             Log("bedrock", "blockNetworkIdsAreHashes={}", (p.blockNetworkIdsAreHashes ? "true" : "false"));
             Log("bedrock", "StartGame gameVersion={} engine={} paletteChecksum={} blockProperties={}",
                 p.gameVersion, p.engine, p.blockPalletteChecksum, p.blockProperties.size());

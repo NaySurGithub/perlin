@@ -320,6 +320,7 @@ namespace perlin::ui {
 
     namespace {
         void Debug(const HudState& s, const LNode& n, SceneWriter& w) {
+            const McFont& font = McFont::Instance();
             if (!s.debug) {
                 if (!s.moveStatus.empty()) {
                     TextStyle ms;
@@ -332,7 +333,7 @@ namespace perlin::ui {
                         const std::string line = s.moveStatus.substr(
                             from, nl == std::string::npos ? std::string::npos : nl - from);
                         if (!line.empty())
-                            w.Text(2.0f, y, McFont::Instance().Width(line) + 2.0f, 9, n.layer + 1, {line},
+                            w.Text(2.0f, y, font.Width(line) + 2.0f, 9, n.layer + 1, {line},
                                    ms);
                         y += 10.0f;
                         if (nl == std::string::npos)
@@ -342,7 +343,6 @@ namespace perlin::ui {
                 }
                 return;
             }
-            const McFont& font = McFont::Instance();
             TextStyle st;
             st.r = st.g = st.b = 224.0f / 255.0f;
             // Java F3 uses a translucent gray rectangle per non-empty line, without a text shadow.
@@ -446,7 +446,7 @@ namespace perlin::ui {
                 const int wrapWidth=std::max(16,int(s.guiW-50.0f));
                 for(size_t start=0;start<=text.size()&&lines.size()<12;){
                     const auto end=text.find('\n',start);
-                    auto wrapped=WrapFormattedText(text.substr(start,std::min<size_t>(end==std::string::npos?text.size()-start:end-start,2048)),wrapWidth);
+                    auto wrapped=WrapFormattedText(font, text.substr(start,std::min<size_t>(end==std::string::npos?text.size()-start:end-start,2048)),wrapWidth);
                     for(auto& line:wrapped){if(lines.size()==12)break;lines.push_back(std::move(line));}
                     if(end==std::string::npos)break;start=end+1;
                 }

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <cstring>
 #include <list>
+#include <span>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -45,6 +46,10 @@ namespace perlin::gpu {
             used_ += bytes;
             return it->second.mips;
         }
+        const TileMips* Find(uint64_t key) const {
+            const auto it = entries_.find(key);
+            return it == entries_.end() ? nullptr : &it->second.mips;
+        }
         void clear() {
             entries_.clear(); order_.clear(); TileMips{}.swap(scratch_); used_ = 0;
         }
@@ -76,6 +81,46 @@ namespace perlin::gpu {
         }
         for (; i < bytes; ++i) key = (key ^ rgba[i]) * 1099511628211ull;
         return key;
+    }
+
+    struct MipRect {
+        uint32_t x, y, width, height;
+        explicit operator bool() const { return width && height; }
+    };
+
+    // A single rectangular upload is sufficient to reproduce the new mip.
+    // Keep one copy per changed mip; a fully changed image exits as soon as
+    // both horizontal edges are known instead of inspecting every pixel.
+    inline MipRect ChangedRgbaRect(std::span<const uint8_t> before, std::span<const uint8_t> after,
+                                   uint32_t width, uint32_t height) {
+        const size_t pitch = size_t{width} * 4;
+        if (!width || !height || before.size() != after.size() || after.size() != pitch * height)
+            return {0, 0, width, height};
+        if (std::memcmp(before.data(), after.data(), after.size()) == 0) return {};
+        const auto sameRow = [&](uint32_t y) {
+            return std::memcmp(before.data() + size_t{y} * pitch, after.data() + size_t{y} * pitch, pitch) == 0;
+        };
+        uint32_t top = 0, bottom = height;
+        while (top < bottom && sameRow(top)) ++top;
+        while (bottom > top && sameRow(bottom - 1)) --bottom;
+        uint32_t left = width, right = 0;
+        for (uint32_t y = top; y < bottom && (left || right < width); ++y) {
+            const auto* a = before.data() + size_t{y} * pitch;
+            const auto* b = after.data() + size_t{y} * pitch;
+            for (uint32_t x = 0; x < left; ++x) {
+                if (std::memcmp(a + size_t{x} * 4, b + size_t{x} * 4, 4) != 0) {
+                    left = x;
+                    break;
+                }
+            }
+            for (uint32_t x = width; x > right; --x) {
+                if (std::memcmp(a + size_t{x - 1} * 4, b + size_t{x - 1} * 4, 4) != 0) {
+                    right = x;
+                    break;
+                }
+            }
+        }
+        return {left, top, right - left, bottom - top};
     }
 
     // Bound temporary mip chains (not the GPU atlas or upload staging).
