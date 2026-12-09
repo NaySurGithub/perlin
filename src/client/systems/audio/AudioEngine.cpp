@@ -71,7 +71,8 @@ namespace perlin::audio {
 
     bool AudioEngine::Open(int sampleRate) {
         Close();
-        if (sampleRate < 8000 || sampleRate > 192000) return false;
+        if (sampleRate < 8000 || sampleRate > 192000)
+            return false;
         rate = sampleRate;
 #ifdef PERLIN_UWP
         // Do not initialize SDL's WinRT WASAPI backend on the rendering thread.
@@ -112,13 +113,16 @@ namespace perlin::audio {
 
 #ifdef PERLIN_UWP
     void AudioEngine::RunNativePlayback() {
-        if (nativeStopRequested.load()) return;
+        if (nativeStopRequested.load())
+            return;
         const HRESULT apartment = RoInitialize(RO_INIT_MULTITHREADED);
         if (FAILED(apartment)) {
             Log("audio", "UWP audio apartment failed (HRESULT {})", static_cast<uint32_t>(apartment));
             return;
         }
-        struct Apartment { ~Apartment() { RoUninitialize(); } } apartmentScope;
+        struct Apartment {
+            ~Apartment() { RoUninitialize(); }
+        } apartmentScope;
         // XAudio2 retains the PCM data until consumed. Keep three fixed buffers
         // alive until after DestroyVoice; the worker is their sole producer.
         constexpr size_t kBuffers = 3;
@@ -130,18 +134,24 @@ namespace perlin::audio {
             IXAudio2MasteringVoice* master = nullptr;
             IXAudio2SourceVoice* source = nullptr;
             ~NativeVoices() {
-                if (source) source->DestroyVoice();
-                if (master) master->DestroyVoice();
-                if (engine) engine->Release();
+                if (source)
+                    source->DestroyVoice();
+                if (master)
+                    master->DestroyVoice();
+                if (engine)
+                    engine->Release();
             }
         } voices;
         const auto failed = [](HRESULT hr, const char* operation) {
-            if (FAILED(hr)) Log("audio", "UWP {} failed (HRESULT {})", operation, static_cast<uint32_t>(hr));
+            if (FAILED(hr))
+                Log("audio", "UWP {} failed (HRESULT {})", operation, static_cast<uint32_t>(hr));
             return FAILED(hr);
         };
-        if (failed(XAudio2Create(&voices.engine, 0, XAUDIO2_DEFAULT_PROCESSOR), "XAudio2Create") || nativeStopRequested.load())
+        if (failed(XAudio2Create(&voices.engine, 0, XAUDIO2_DEFAULT_PROCESSOR), "XAudio2Create") ||
+            nativeStopRequested.load())
             return;
-        if (failed(voices.engine->CreateMasteringVoice(&voices.master), "CreateMasteringVoice") || nativeStopRequested.load())
+        if (failed(voices.engine->CreateMasteringVoice(&voices.master), "CreateMasteringVoice") ||
+            nativeStopRequested.load())
             return;
         WAVEFORMATEX fmt{};
         fmt.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
@@ -156,8 +166,9 @@ namespace perlin::audio {
         const auto fill = [&]() {
             XAUDIO2_VOICE_STATE state{};
             voices.source->GetState(&state, XAUDIO2_VOICE_NOSAMPLESPLAYED);
-            for (size_t written = 0; written < kBuffers && !nativeStopRequested.load() &&
-                 ring.CanWrite(state.BuffersQueued); ++written) {
+            for (size_t written = 0;
+                 written < kBuffers && !nativeStopRequested.load() && ring.CanWrite(state.BuffersQueued);
+                 ++written) {
                 auto& pcm = buffers[ring.Next()];
                 pcm.fill(0.0f);
                 Mix(pcm.data(), static_cast<int>(kFrames));
@@ -176,7 +187,8 @@ namespace perlin::audio {
         nativePlaying = true;
         Log("audio", "playing at {} Hz (UWP XAudio2)", rate);
         while (!nativeStopRequested.load()) {
-            if (!fill()) break;
+            if (!fill())
+                break;
             std::this_thread::sleep_for(std::chrono::milliseconds(3));
         }
         nativePlaying = false;
@@ -230,22 +242,37 @@ namespace perlin::audio {
         listenerYaw = yawDegrees;
     }
 
-    void AudioEngine::SetModVolumes(const Volumes& v) { std::lock_guard lock(mutex); modVolumes=v; }
+    void AudioEngine::SetModVolumes(const Volumes& v) {
+        std::lock_guard lock(mutex);
+        modVolumes = v;
+    }
     Volumes AudioEngine::EffectiveVolumes() const {
-        std::lock_guard lock(mutex); Volumes out;
-        for(size_t i=0;i<out.v.size();++i) out.v[i]=volumes.v[i]*modVolumes.v[i];
+        std::lock_guard lock(mutex);
+        Volumes out;
+        for (size_t i = 0; i < out.v.size(); ++i)
+            out.v[i] = volumes.v[i] * modVolumes.v[i];
         return out;
     }
-    bool AudioEngine::UpdateVoice(uint64_t id, float volume, float pitch, bool paused, bool positional, const glm::dvec3& pos, float range) {
+    bool AudioEngine::UpdateVoice(uint64_t id, float volume, float pitch, bool paused, bool positional,
+                                  const glm::dvec3& pos, float range) {
         std::lock_guard lock(mutex);
-        for(auto& v:voices) if(v.id==id && !v.stopping) {
-            v.volume=volume; v.pitch=pitch; v.scriptPaused=paused; v.positional=positional; v.position=pos; v.range=range; v.volumeFadeFrames=0; return true;
-        }
+        for (auto& v : voices)
+            if (v.id == id && !v.stopping) {
+                v.volume = volume;
+                v.pitch = pitch;
+                v.scriptPaused = paused;
+                v.positional = positional;
+                v.position = pos;
+                v.range = range;
+                v.volumeFadeFrames = 0;
+                return true;
+            }
         return false;
     }
     uint64_t AudioEngine::Start(Voice voice) {
         if (!voice.pcm || voice.pcm->Frames() == 0 || !std::isfinite(voice.volume) ||
-            !std::isfinite(voice.pitch) || voice.pitch < 0.0f || !std::isfinite(voice.cursor) || voice.cursor < 0.0)
+            !std::isfinite(voice.pitch) || voice.pitch < 0.0f || !std::isfinite(voice.cursor) ||
+            voice.cursor < 0.0)
             return 0;
         std::lock_guard lock(mutex);
         if (voice.positional && !voice.bypassRangeCheck &&
@@ -445,9 +472,11 @@ namespace perlin::audio {
                 }
                 if (v.volumeFadeFrames > 0.0) {
                     v.volumeFadeFrames -= 1.0;
-                    const double fraction = std::clamp(1.0 - v.volumeFadeFrames / v.volumeFadeTotal, 0.0, 1.0);
+                    const double fraction =
+                        std::clamp(1.0 - v.volumeFadeFrames / v.volumeFadeTotal, 0.0, 1.0);
                     v.volume = static_cast<float>(v.volumeFadeStart +
-                                                   (static_cast<double>(v.volumeTarget) - v.volumeFadeStart) * fraction);
+                                                  (static_cast<double>(v.volumeTarget) - v.volumeFadeStart) *
+                                                      fraction);
                     gain = std::clamp(v.volume * categoryGain, 0.0f, 1.0f) * attenuation;
                 }
                 const float g = gain * v.fade;
@@ -457,8 +486,7 @@ namespace perlin::audio {
             }
         }
         voices.erase(
-            std::remove_if(voices.begin(), voices.end(),
-                           [](const Voice& v) { return v.fade <= 0.0f; }),
+            std::remove_if(voices.begin(), voices.end(), [](const Voice& v) { return v.fade <= 0.0f; }),
             voices.end());
         for (Stream& st : streams) {
             const int ch = st.params.channels;
@@ -565,7 +593,8 @@ namespace perlin::audio {
         return false;
     }
 
-    bool AudioEngine::StreamUpdate(uint32_t id, float volume, bool positional, const glm::dvec3& position, float range) {
+    bool AudioEngine::StreamUpdate(uint32_t id, float volume, bool positional, const glm::dvec3& position,
+                                   float range) {
         std::lock_guard lock(mutex);
         for (Stream& st : streams)
             if (st.id == id) {

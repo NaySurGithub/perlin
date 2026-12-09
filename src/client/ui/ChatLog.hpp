@@ -16,6 +16,7 @@ namespace perlin::ui {
     class McFont;
     class ChatLog {
         const McFont& font;
+
     public:
         ChatLog();
         explicit ChatLog(const McFont& font);
@@ -37,7 +38,7 @@ namespace perlin::ui {
         void SetVisibilityExpressions(const std::vector<std::string>& expressions);
 
         void AddMessage(const std::string& text, uint64_t tick);
-        void AddRichMessage(java::RichChat message,uint64_t tick);
+        void AddRichMessage(java::RichChat message, uint64_t tick);
         void Clear() {
             lines.clear();
             messages.clear();
@@ -55,7 +56,12 @@ namespace perlin::ui {
             Recompute();
         }
         void SetPlayers(std::vector<std::string> names);
-        void SetLocalPlayer(std::string_view name) { if (localPlayer != name) { localPlayer = name; colorsDirty = true; } }
+        void SetLocalPlayer(std::string_view name) {
+            if (localPlayer != name) {
+                localPlayer = name;
+                colorsDirty = true;
+            }
+        }
         bool ChooseVisibleSuggestion(size_t row);
         struct Coordinate {
             size_t begin = 0, end = 0;
@@ -67,8 +73,13 @@ namespace perlin::ui {
         void Open(const std::string& prefill, uint64_t nowMs);
         void Close();
         bool IsOpen() const { return open; }
-        void UseServerCompletion(bool enabled) {if(serverCompletion!=enabled){serverCompletion=enabled;Recompute();}}
-        void ApplyServerCompletion(const std::string& requested,std::vector<std::string> values);
+        void UseServerCompletion(bool enabled) {
+            if (serverCompletion != enabled) {
+                serverCompletion = enabled;
+                Recompute();
+            }
+        }
+        void ApplyServerCompletion(const std::string& requested, std::vector<std::string> values);
 
         struct Result {
             bool close = false;
@@ -100,7 +111,8 @@ namespace perlin::ui {
         };
         int WrapWidth() const { return std::max(1, static_cast<int>(layout.width / layout.scale)); }
         int PageLines() const { return std::max(1, layout.focusedLines); }
-        void AppendWrapped(const std::string& text, uint64_t tick,const std::vector<java::ChatAction>& actions={});
+        void AppendWrapped(const std::string& text, uint64_t tick,
+                           const std::vector<java::ChatAction>& actions = {});
         void Rewrap();
         void Insert(uint32_t codepoint);
         void Erase(bool forward, bool word);

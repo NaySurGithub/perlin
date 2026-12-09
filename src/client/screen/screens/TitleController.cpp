@@ -19,7 +19,8 @@ namespace perlin::screen {
     TitleController::TitleController(Deps d)
         : titleScreen(d.titleScreen), title(d.title), options(d.options), input(d.input),
           inputManager(d.inputManager), panorama(d.panorama), screens(d.screens), chat(d.chat),
-          replayLibrary(d.replayLibrary), worldLibrary(d.worldLibrary), uiAssets(d.uiAssets), jsonScreens(d.jsonScreens), ports(d.ports) {}
+          replayLibrary(d.replayLibrary), worldLibrary(d.worldLibrary), uiAssets(d.uiAssets),
+          jsonScreens(d.jsonScreens), ports(d.ports) {}
 
     bool TitleController::Update(ui::Hud& hud, int fbW, int fbH) {
         const auto now = Clock::now();
@@ -42,11 +43,14 @@ namespace perlin::screen {
         const int previousWorld = title.worldSelected, previousReplay = title.replaySelected;
         HandleTitleTyping();
         if (title.page == ui::TitlePage::Worlds && previousWorld != title.worldSelected)
-            title::ScrollList(title.worldScroll, title.worldSelected, static_cast<int>(title.worlds.size()), ui::TitleWorldRows(guiH), 0);
+            title::ScrollList(title.worldScroll, title.worldSelected, static_cast<int>(title.worlds.size()),
+                              ui::TitleWorldRows(guiH), 0);
         if (title.page == ui::TitlePage::Replays && previousReplay != title.replaySelected)
-            title::ScrollList(title.replayScroll, title.replaySelected, static_cast<int>(title.replays.size()), ui::TitleVisibleRows(guiH), 0);
+            title::ScrollList(title.replayScroll, title.replaySelected,
+                              static_cast<int>(title.replays.size()), ui::TitleVisibleRows(guiH), 0);
         if (title.page == ui::TitlePage::Servers && previousSelected != title.selected)
-            title::ScrollList(title.scroll, title.selected, static_cast<int>(title.Shown().size()), ui::TitleVisibleRows(guiH), 0);
+            title::ScrollList(title.scroll, title.selected, static_cast<int>(title.Shown().size()),
+                              ui::TitleVisibleRows(guiH), 0);
         if (!titleScreen.active)
             return false;
         ScrollTitleLists(guiH);
@@ -54,32 +58,49 @@ namespace perlin::screen {
 
         ports.ReleaseIdleServerPacks();
         panorama.Draw(fbW, fbH,
-                          !(title.page == ui::TitlePage::Main || title.page == ui::TitlePage::Accounts ||
-                            title.page == ui::TitlePage::AccountName ||
-                            title.page == ui::TitlePage::AccountSignIn));
+                      !(title.page == ui::TitlePage::Main || title.page == ui::TitlePage::Accounts ||
+                        title.page == ui::TitlePage::AccountName ||
+                        title.page == ui::TitlePage::AccountSignIn));
 
         SyncTitleAccounts();
         SyncTitleServers();
         LoadTitleLogo(now);
         const glm::vec2 pointer = screen::PointerOrPreview(input);
         const bool down = input.IsMouseDown(0);
-        if (dragPage != title.page) { listDrag.Reset(); dragPage = title.page; }
+        if (dragPage != title.page) {
+            listDrag.Reset();
+            dragPage = title.page;
+        }
         const auto bar = ui::TitleListScrollbar(title, guiW, guiH);
         int* scroll = nullptr;
         switch (title.page) {
-        case ui::TitlePage::Servers: scroll = &title.scroll; break;
-        case ui::TitlePage::Worlds: scroll = &title.worldScroll; break;
-        case ui::TitlePage::Replays: scroll = &title.replayScroll; break;
-        case ui::TitlePage::Accounts: scroll = &title.accountScroll; break;
-        default: listDrag.Reset(); break;
+        case ui::TitlePage::Servers:
+            scroll = &title.scroll;
+            break;
+        case ui::TitlePage::Worlds:
+            scroll = &title.worldScroll;
+            break;
+        case ui::TitlePage::Replays:
+            scroll = &title.replayScroll;
+            break;
+        case ui::TitlePage::Accounts:
+            scroll = &title.accountScroll;
+            break;
+        default:
+            listDrag.Reset();
+            break;
         }
-        const bool consumed = scroll && listDrag.Update(bar, pointer.x / scale, pointer.y / scale,
-            down && !titleScreen.leftDown && now - titleScreen.openedAt > std::chrono::milliseconds(150), down, *scroll);
+        const bool consumed =
+            scroll && listDrag.Update(bar, pointer.x / scale, pointer.y / scale,
+                                      down && !titleScreen.leftDown &&
+                                          now - titleScreen.openedAt > std::chrono::milliseconds(150),
+                                      down, *scroll);
         RefreshTitleOverlay(hud, guiW, guiH);
         hud.Overlay().MouseMove(pointer.x / static_cast<float>(scale), pointer.y / static_cast<float>(scale));
         hud.UpdateOverlay(fbW, fbH, options.guiScale);
 
-        if (!consumed && !down && titleScreen.leftDown && now - titleScreen.openedAt > std::chrono::milliseconds(150))
+        if (!consumed && !down && titleScreen.leftDown &&
+            now - titleScreen.openedAt > std::chrono::milliseconds(150))
             HandleTitleClick(hud.Overlay().OverlayHover(), now);
         titleScreen.leftDown = down;
         return titleScreen.active || titleScreen.IsOpen();
@@ -173,18 +194,20 @@ namespace perlin::screen {
     }
 
     void TitleController::TitleCommit() {
-        if (title.protocolOpen && ui::ProtocolPickerPage(title.page)) return;
+        if (title.protocolOpen && ui::ProtocolPickerPage(title.page))
+            return;
         if (title.address.empty())
             return;
         if (title.page == ui::TitlePage::Direct) {
-            ports.JoinServer(java::Target(title.address,title.javaProtocol));
+            ports.JoinServer(java::Target(title.address, title.javaProtocol));
             return;
         }
         if (title.page == ui::TitlePage::AddRealm) {
             ports.AddRealm(title.address);
             return;
         }
-        const ui::ServerEntry entry{.name = title.name.empty() ? "Minecraft Server" : title.name, .address = java::Target(title.address,title.javaProtocol)};
+        const ui::ServerEntry entry{.name = title.name.empty() ? "Minecraft Server" : title.name,
+                                    .address = java::Target(title.address, title.javaProtocol)};
         if (title.adding || title.SavedIndex() < 0) {
             title.servers.push_back(entry);
             title.selected = static_cast<int>(title.servers.size()) - 1 + title.savedOffset;
@@ -225,7 +248,10 @@ namespace perlin::screen {
     }
 
     void TitleController::TitleBack() {
-        if (title.protocolOpen && ui::ProtocolPickerPage(title.page)) { title.protocolOpen=false; return; }
+        if (title.protocolOpen && ui::ProtocolPickerPage(title.page)) {
+            title.protocolOpen = false;
+            return;
+        }
         if (title.page == ui::TitlePage::AccountSignIn)
             ports.CancelSignIn();
         title.page = title::ParentPage(title.page);
@@ -265,11 +291,18 @@ namespace perlin::screen {
                 break;
             const bool special = !t.character;
             if (title.protocolOpen && ui::ProtocolPickerPage(title.page)) {
-                if (special && t.key == Key::Escape) title.protocolOpen=false;
-                else if (special && t.key == Key::Up) title.protocolHighlight=false;
-                else if (special && t.key == Key::Down) title.protocolHighlight=true;
-                else if (special && (t.key == Key::Enter || t.key == Key::Space)) ui::SelectProtocol(title,title.protocolHighlight);
-                else if (special && t.key == Key::Tab) { title.protocolOpen=false; title.focus=title.page==ui::TitlePage::Edit?0:1; }
+                if (special && t.key == Key::Escape)
+                    title.protocolOpen = false;
+                else if (special && t.key == Key::Up)
+                    title.protocolHighlight = false;
+                else if (special && t.key == Key::Down)
+                    title.protocolHighlight = true;
+                else if (special && (t.key == Key::Enter || t.key == Key::Space))
+                    ui::SelectProtocol(title, title.protocolHighlight);
+                else if (special && t.key == Key::Tab) {
+                    title.protocolOpen = false;
+                    title.focus = title.page == ui::TitlePage::Edit ? 0 : 1;
+                }
                 continue;
             }
             if (special && t.key == Key::Escape) {
@@ -288,11 +321,14 @@ namespace perlin::screen {
             } else if (title::IsServerFieldPage(title.page)) {
                 const bool editingAddress = title.page != ui::TitlePage::Edit || title.focus == 1;
                 std::string& field = editingAddress ? title.address : title.name;
-                const bool picker=ui::ProtocolPickerPage(title.page);
+                const bool picker = ui::ProtocolPickerPage(title.page);
                 if (special && t.key == Key::Tab && picker)
-                    title.focus=title.page==ui::TitlePage::Edit?(title.focus+1)%3:(title.focus==2?1:2);
-                else if (picker && title.focus==2) {
-                    if(special&&(t.key==Key::Enter||t.key==Key::Space||t.key==Key::Down||t.key==Key::Up))ui::OpenProtocolPicker(title);
+                    title.focus = title.page == ui::TitlePage::Edit ? (title.focus + 1) % 3
+                                                                    : (title.focus == 2 ? 1 : 2);
+                else if (picker && title.focus == 2) {
+                    if (special && (t.key == Key::Enter || t.key == Key::Space || t.key == Key::Down ||
+                                    t.key == Key::Up))
+                        ui::OpenProtocolPicker(title);
                 } else if (special && t.key == Key::Tab && title.page == ui::TitlePage::Edit)
                     title.focus ^= 1;
                 else if (special && t.key == Key::Enter)
@@ -315,11 +351,11 @@ namespace perlin::screen {
         switch (title.page) {
         case ui::TitlePage::Servers:
             title::ScrollList(title.scroll, -1, static_cast<int>(title.Shown().size()),
-                       ui::TitleVisibleRows(guiH), inputManager.Scroll());
+                              ui::TitleVisibleRows(guiH), inputManager.Scroll());
             break;
         case ui::TitlePage::Replays:
             title::ScrollList(title.replayScroll, -1, static_cast<int>(title.replays.size()),
-                       ui::TitleVisibleRows(guiH), inputManager.Scroll());
+                              ui::TitleVisibleRows(guiH), inputManager.Scroll());
             break;
         case ui::TitlePage::Worlds:
             title::ScrollList(title.worldScroll, -1, static_cast<int>(title.worlds.size()),
@@ -327,7 +363,7 @@ namespace perlin::screen {
             break;
         case ui::TitlePage::Accounts:
             title::ScrollList(title.accountScroll, -1, static_cast<int>(title.accounts.size()),
-                       ui::TitleAccountRows(guiH), inputManager.Scroll());
+                              ui::TitleAccountRows(guiH), inputManager.Scroll());
             break;
         default:
             break;
@@ -348,16 +384,22 @@ namespace perlin::screen {
         const TitlePorts::AccountSnapshot snapshot = ports.Accounts();
         for (const TitlePorts::AccountInfo& e : snapshot.entries) {
             const auto partner = std::ranges::find_if(snapshot.entries, [&](const auto& other) {
-                return !e.linkedId.empty() && other.id == e.linkedId && other.linkedId == e.id && other.java != e.java;
+                return !e.linkedId.empty() && other.id == e.linkedId && other.linkedId == e.id &&
+                       other.java != e.java;
             });
             const bool linked = partner != snapshot.entries.end();
-            if (linked && e.java) continue;
+            if (linked && e.java)
+                continue;
             const bool active = e.active || (linked && partner->active);
-            const std::string& skin = linked && partner->active && partner->skinKnown ? partner->skin : e.skin;
-            const std::string head = title::SkinHeadKey(uiAssets, !skin.empty() ? skin : (active ? options.skin : std::string()));
+            const std::string& skin =
+                linked && partner->active && partner->skinKnown ? partner->skin : e.skin;
+            const std::string head =
+                title::SkinHeadKey(uiAssets, !skin.empty() ? skin : (active ? options.skin : std::string()));
             const std::string name = linked && !partner->name.empty() && partner->name != e.name
-                ? (e.name.empty() ? partner->name : e.name + " / " + partner->name) : e.name;
-            title.accounts.push_back({e.id, name, e.microsoft, active, head, e.java, linked ? e.linkedId : std::string{}});
+                                         ? (e.name.empty() ? partner->name : e.name + " / " + partner->name)
+                                         : e.name;
+            title.accounts.push_back(
+                {e.id, name, e.microsoft, active, head, e.java, linked ? e.linkedId : std::string{}});
         }
         title.accountHead = title::SkinHeadKey(uiAssets, options.skin);
         if (snapshot.hasActive)
@@ -365,8 +407,7 @@ namespace perlin::screen {
         if (snapshot.hasActive && title.accountUser.empty()) {
             const auto it = std::ranges::find_if(snapshot.entries, [](const auto& a) { return a.active; });
             title.accountUser = it != snapshot.entries.end() && it->java ? "Java Account" : "Bedrock Account";
-        }
-        else if (!snapshot.hasActive)
+        } else if (!snapshot.hasActive)
             title.accountUser = options.playerName;
         title.accountLabel = "Logged in as " + title.accountUser;
         title.playerName = title.accountUser;
@@ -443,7 +484,8 @@ namespace perlin::screen {
     }
 
     std::string TitleController::TitleSignature(int guiW, int guiH) {
-        const int64_t ms = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
+        const int64_t ms =
+            std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
         title.caret = (ms / 500) % 2 == 0;
         title.spinner = static_cast<int>(ms / 250);
         const char* caret = title.caret ? "c" : "n";
@@ -462,16 +504,21 @@ namespace perlin::screen {
         signature += "|" + std::to_string(title.accountScroll);
         if (title.page == ui::TitlePage::Accounts)
             for (const ui::AccountRow& a : title.accounts)
-                signature += "|" + a.id + a.name + (a.active ? "*" : "") + (a.java ? "j" : a.microsoft ? "b" : "o") + a.headKey + "|" + a.linkedId;
+                signature += "|" + a.id + a.name + (a.active ? "*" : "") +
+                             (a.java        ? "j"
+                              : a.microsoft ? "b"
+                                            : "o") +
+                             a.headKey + "|" + a.linkedId;
         else if (title.page == ui::TitlePage::AccountName)
             signature += "|" + title.accountName + caret;
         else if (title.page == ui::TitlePage::AccountSignIn)
-            signature += "|" + title.signInUrl + "|" + title.signInCode + "|" + title.signInStatus + (title.javaSignIn ? "j" : "b");
+            signature += "|" + title.signInUrl + "|" + title.signInCode + "|" + title.signInStatus +
+                         (title.javaSignIn ? "j" : "b");
         if (title::IsReplayPage(title.page)) {
-            signature += "|r" + std::to_string(title.replaySelected) + "|" + std::to_string(title.replayScroll) +
-                         "|" + std::to_string(title.replaySort) + (title.replaySortDesc ? "d" : "a") + "|" +
-                         title.replayMessage + "|" + title.replayName + caret + "|" +
-                         std::to_string(title.replays.size());
+            signature += "|r" + std::to_string(title.replaySelected) + "|" +
+                         std::to_string(title.replayScroll) + "|" + std::to_string(title.replaySort) +
+                         (title.replaySortDesc ? "d" : "a") + "|" + title.replayMessage + "|" +
+                         title.replayName + caret + "|" + std::to_string(title.replays.size());
             for (const ui::ReplayEntry& r : title.replays)
                 signature += "|" + r.file + r.name + r.line1;
         }
@@ -479,7 +526,8 @@ namespace perlin::screen {
             signature += worldLibrary.Signature() + caret;
         if (title::IsServerFieldPage(title.page)) {
             signature += "|" + title.joinMessage + "|" + title.name + "|" + title.address + "|" + caret +
-                         (title.adding ? "a" : "e") + (title.javaProtocol ? "j" : "b") + (title.protocolOpen ? (title.protocolHighlight ? "oj" : "ob") : "c");
+                         (title.adding ? "a" : "e") + (title.javaProtocol ? "j" : "b") +
+                         (title.protocolOpen ? (title.protocolHighlight ? "oj" : "ob") : "c");
         } else if (title.page == ui::TitlePage::Servers) {
             signature += "|t" + std::to_string(static_cast<int>(title.tab)) + "|" + title.tabMessage + "|" +
                          title.joinMessage;
@@ -487,8 +535,9 @@ namespace perlin::screen {
                          (title.friendsOpen[1] ? "O" : "o") + (title.friendsOpen[2] ? "F" : "f") +
                          (title.friendsOpen[3] ? "S" : "s");
             for (const ui::ServerEntry& s : title.Shown())
-                signature += "|" + s.name + "|" + s.address + "|" + std::to_string(static_cast<int>(s.status)) +
-                             s.motd + "|" + std::to_string(s.players) + "/" + std::to_string(s.maxPlayers) + "|" +
+                signature += "|" + s.name + "|" + s.address + "|" +
+                             std::to_string(static_cast<int>(s.status)) + s.motd + "|" +
+                             std::to_string(s.players) + "/" + std::to_string(s.maxPlayers) + "|" +
                              std::to_string(s.pingMs) + s.right + s.note + (s.offline ? "o" : "") +
                              (s.status == ui::ServerEntry::Status::Pinging ? std::to_string(title.spinner & 3)
                                                                            : std::string());
@@ -503,14 +552,16 @@ namespace perlin::screen {
         const char* forcedScreen = PERLIN_ENV("PERLIN_SHOW_SCREEN");
         ui::ScreenData forcedData;
         if (forcedScreen) {
-            
+
             jsonScreens.Warm(ports.ServerPackDirectories());
             jsonScreens.WaitReady(5000);
             forcedData = title::ForcedScreenData(forcedScreen, options.playerName);
             float testYaw = 0.0f, testPitch = 0.0f;
             if (const char* head = PERLIN_ENV("PERLIN_DOLL_HEAD"))
                 std::sscanf(head, "%f,%f", &testYaw, &testPitch);
-            jsonScreens.SetPaperDoll(title::SkinDollKey(uiAssets, options.skin, options.cape, options.skinParts.cape, testYaw, testPitch, dollKeyLast));
+            jsonScreens.SetPaperDoll(title::SkinDollKey(uiAssets, options.skin, options.cape,
+                                                        options.skinParts.cape, testYaw, testPitch,
+                                                        dollKeyLast));
             signature = "forced:" + std::string(forcedScreen) + std::to_string(jsonScreens.Generation()) +
                         forcedData.Signature();
         }
@@ -579,11 +630,15 @@ namespace perlin::screen {
             const std::string p = prefix;
             return hover.starts_with(p) ? std::atoi(hover.c_str() + p.size()) : -1;
         };
-        const auto showPage = [&](ui::TitlePage page) { title.protocolOpen=false; title.page = page; };
+        const auto showPage = [&](ui::TitlePage page) {
+            title.protocolOpen = false;
+            title.page = page;
+        };
         if (title.protocolOpen && ui::ProtocolPickerPage(title.page)) {
-            if (hover==ui::kProtocolBedrock || hover==ui::kProtocolJava189)
-                ui::SelectProtocol(title,hover==ui::kProtocolJava189);
-            else title.protocolOpen=false;
+            if (hover == ui::kProtocolBedrock || hover == ui::kProtocolJava189)
+                ui::SelectProtocol(title, hover == ui::kProtocolJava189);
+            else
+                title.protocolOpen = false;
             return;
         }
         if (worldLibrary.Click(hover)) {
@@ -608,9 +663,11 @@ namespace perlin::screen {
         } else if (hover == ui::kAccountCancel || hover == ui::kServerCancel || hover == ui::kEditCancel) {
             TitleBack();
         } else if (const int link = rowOf(ui::kAccountLinkPrefix); link >= 0) {
-            if (link < static_cast<int>(title.accounts.size())) ports.LinkAccount(title.accounts[static_cast<size_t>(link)].id);
+            if (link < static_cast<int>(title.accounts.size()))
+                ports.LinkAccount(title.accounts[static_cast<size_t>(link)].id);
         } else if (const int unlink = rowOf(ui::kAccountUnlinkPrefix); unlink >= 0) {
-            if (unlink < static_cast<int>(title.accounts.size())) ports.UnlinkAccount(title.accounts[static_cast<size_t>(unlink)].id);
+            if (unlink < static_cast<int>(title.accounts.size()))
+                ports.UnlinkAccount(title.accounts[static_cast<size_t>(unlink)].id);
         } else if (const int rm = rowOf(ui::kAccountRemovePrefix); rm >= 0) {
             if (rm < static_cast<int>(title.accounts.size())) {
                 ports.RemoveAccount(title.accounts[static_cast<size_t>(rm)].id);
@@ -645,7 +702,7 @@ namespace perlin::screen {
             title.javaProtocol = java::IsTarget(options.server);
             title.protocolOpen = false;
         } else if (hover == ui::kProtocolDropdown) {
-            title.focus=2;
+            title.focus = 2;
             ui::OpenProtocolPicker(title);
         } else if (hover == ui::kServerAddRealm) {
             showPage(ui::TitlePage::AddRealm);

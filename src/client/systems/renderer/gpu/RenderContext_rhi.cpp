@@ -44,11 +44,11 @@
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 EM_JS(void, perlin_web_gpu_ready, (int ready), {
-    if (Module.perlinGpuFrameReady) Module.perlinGpuFrameReady(!!ready);
+    if (Module.perlinGpuFrameReady)
+        Module.perlinGpuFrameReady(!!ready);
 });
-EM_JS(int, perlin_web_gpu_slot_ready, (int depth), {
-    return Module['perlinWebGpuFrameReady'] ? Module['perlinWebGpuFrameReady'](depth) : -1;
-});
+EM_JS(int, perlin_web_gpu_slot_ready, (int depth),
+      { return Module['perlinWebGpuFrameReady'] ? Module['perlinWebGpuFrameReady'](depth) : -1; });
 EM_JS(int, perlin_web_java_pack_status, (int active), {
     var failed = !!Module.perlinJavaPackValidationFailed && !!Module.perlinJavaPackActive;
     Module.perlinJavaPackValidationFailed = false;
@@ -58,12 +58,15 @@ EM_JS(int, perlin_web_java_pack_status, (int active), {
 EM_JS(void, perlin_web_saved_screenshot, (const char* path), {
     try {
         var name = UTF8ToString(path);
-        if (Module.perlinOfferDownload && name.indexOf('/screenshots/') !== -1)
-            Module.perlinOfferDownload(name.substring(name.lastIndexOf('/')+1), Module.FS.readFile(name));
-    } catch (e) { console.warn('[screenshot] ' + e); }
+        if (Module.perlinOfferDownload && name.indexOf('/screenshots/') != = -1)
+            Module.perlinOfferDownload(name.substring(name.lastIndexOf('/') + 1), Module.FS.readFile(name));
+    } catch (e) {
+        console.warn('[screenshot] ' + e);
+    }
 });
 EM_JS(int, perlin_web_renderer_override, (), {
-    return Module['perlinRendererOverride'] === 'webgpu' ? 1 : Module['perlinRendererOverride'] === 'gles' ? 2 : 0;
+    return Module['perlinRendererOverride'] ==
+           = 'webgpu' ? 1 : Module['perlinRendererOverride'] == = 'gles' ? 2 : 0;
 });
 #endif
 
@@ -198,12 +201,15 @@ namespace perlin {
         std::string forced = PERLIN_ENV("PERLIN_RENDERER") ? PERLIN_ENV("PERLIN_RENDERER") : options.renderer;
 #ifdef __EMSCRIPTEN__
         const int webOverride = perlin_web_renderer_override();
-        if (webOverride != 0) forced = webOverride == 1 ? "webgpu" : "gles";
+        if (webOverride != 0)
+            forced = webOverride == 1 ? "webgpu" : "gles";
         else if ((forced.empty() || forced == "auto") && !options.shaderPack.empty() &&
                  !IsBundledName(options.shaderPack) && !jshader::WebGpuTranslatorAvailable()) {
-            const auto selected = std::filesystem::path(paths::DataDir()) / "shaderpacks" / options.shaderPack;
+            const auto selected =
+                std::filesystem::path(paths::DataDir()) / "shaderpacks" / options.shaderPack;
             std::error_code ec;
-            if (std::filesystem::exists(selected, ec) || std::filesystem::exists(selected.string() + ".zip", ec)) {
+            if (std::filesystem::exists(selected, ec) ||
+                std::filesystem::exists(selected.string() + ".zip", ec)) {
                 forced = "gles";
                 Log("gpu", "keeping WebGL for the installed shader pack (WGSL translation unavailable)");
             }
@@ -225,7 +231,8 @@ namespace perlin {
         features.Init(gpu.Caps().adapter, gpu.Caps().features, paths::DataDir());
         features.TimeEveryFrame(diagnostics::Profile().enabled);
         if (diagnostics::Profile().enabled)
-            Log("profile", "GPU timestamps measure graphics timeline, including queue waits; asynchronous work may overlap; fused and parallel passes are grouped");
+            Log("profile",
+                "GPU timestamps measure graphics timeline, including queue waits; asynchronous work may overlap; fused and parallel passes are grouped");
         meshes.Init(gpu);
         if (!CreateStaticResources())
             return false;
@@ -233,7 +240,8 @@ namespace perlin {
         // Submit an actual CoreWindow back buffer before starting any of the
         // optional first-frame services. The OS splash is not our game UI.
         if (!offscreen) {
-            Log("uwp", "startup presentation: extent={}x{} minimized={}", width, height, surface->WindowMinimized());
+            Log("uwp", "startup presentation: extent={}x{} minimized={}", width, height,
+                surface->WindowMinimized());
             gpu.BeginFrame();
             conduit::swapchain::image image{};
             if (!surface->WindowMinimized() && gpu.AcquireImage(image)) {
@@ -276,7 +284,8 @@ namespace perlin {
         conduit::system_info system = conduit::query_system();
         if constexpr (platform::kAndroidArm32) {
             const auto tuningBytes = AddressSpaceTuningBytes(system.memory_bytes, true);
-            Log("gpu", "ARM32 address-space tuning: host {} MiB, tuning budget {} MiB", system.memory_bytes >> 20, tuningBytes >> 20);
+            Log("gpu", "ARM32 address-space tuning: host {} MiB, tuning budget {} MiB",
+                system.memory_bytes >> 20, tuningBytes >> 20);
             system.memory_bytes = tuningBytes;
         }
 #if defined(_WIN32)
@@ -289,15 +298,18 @@ namespace perlin {
         const char* debugger = gfxdebug::Attached();
         // Read the same persisted safety state before creating native queues;
         // GpuFeatures::Init runs after device creation.
-        if (const char* reset = PERLIN_ENV("PERLIN_GPU_RESET"); !reset || !*reset || std::strcmp(reset, "0") == 0) {
+        if (const char* reset = PERLIN_ENV("PERLIN_GPU_RESET");
+            !reset || !*reset || std::strcmp(reset, "0") == 0) {
             int hangs = 0;
             std::ifstream(paths::DataDir() + "/gpu-hang.txt") >> hangs;
-            if (hangs > 0) gpu::SafeModeLevel().store(hangs);
+            if (hangs > 0)
+                gpu::SafeModeLevel().store(hangs);
         }
         const bool chosenByUser = user.api != conduit::api::none;
         if (debugger && kWindows && !chosenByUser && !strict) {
             user.api = conduit::api::d3d12;
-            Log("gpu", "{} attached: starting on Direct3D 12, which it captures without a Vulkan layer", debugger);
+            Log("gpu", "{} attached: starting on Direct3D 12, which it captures without a Vulkan layer",
+                debugger);
         }
         conduit::probe_options probeOptions;
         probeOptions.read_caps = !debugger;
@@ -306,7 +318,8 @@ namespace perlin {
         else if (debugger && kWindows)
             probeOptions.apis = {conduit::api::d3d12, conduit::api::d3d11};
         const conduit::probe probe = conduit::probe_system(probeOptions);
-        std::vector<conduit::known_failure> failures = debugger ? std::vector<conduit::known_failure>{} : ReadFailures();
+        std::vector<conduit::known_failure> failures =
+            debugger ? std::vector<conduit::known_failure>{} : ReadFailures();
         if (debugger)
             Log("gpu", "{} attached: probing without throwaway devices", debugger);
         if (!debugger) {
@@ -323,8 +336,8 @@ namespace perlin {
                         conduit::record_failure(failures, crashed);
                         conduit::record_failure(failures, crashed);
                         WriteFailures(failures);
-                        Log("gpu", "the last {} launches crashed early on {}: trying another renderer", crashes,
-                            conduit::api_name(crashed.api));
+                        Log("gpu", "the last {} launches crashed early on {}: trying another renderer",
+                            crashes, conduit::api_name(crashed.api));
                     }
                 }
                 std::filesystem::remove(early, ec);
@@ -363,8 +376,9 @@ namespace perlin {
             for (const auto& c : probe.candidates)
                 if (c.adapter.api == api && c.adapter.index == adapter)
                     candidateProbe.candidates.push_back(c);
-            const auto selected = candidateProbe.candidates.empty() ? profile :
-                conduit::choose_profile(candidateProbe, user, failures, system);
+            const auto selected = candidateProbe.candidates.empty()
+                                      ? profile
+                                      : conduit::choose_profile(candidateProbe, user, failures, system);
             gpu::GpuSettings s;
             s.api = api;
             s.adapterIndex = adapter;
@@ -375,7 +389,8 @@ namespace perlin {
             s.width = static_cast<uint32_t>(std::max(1, width));
             s.height = static_cast<uint32_t>(std::max(1, height));
             s.present = vsync ? conduit::present_mode::fifo
-                              : (selected.tearing ? conduit::present_mode::immediate : conduit::present_mode::mailbox);
+                              : (selected.tearing ? conduit::present_mode::immediate
+                                                  : conduit::present_mode::mailbox);
 #ifdef __EMSCRIPTEN__
             s.present = conduit::present_mode::fifo;
 #endif
@@ -394,12 +409,12 @@ namespace perlin {
             // Native capabilities and workload size are checked by Gpu and the schedulers.
             // Keep safe-mode/debugger behavior conservative, but no user opt-in is required.
             const bool advancedQueues = !debugger && !s.validation && gpu::SafeModeLevel().load() == 0 &&
-                (api == conduit::api::vulkan || api == conduit::api::d3d12);
+                                        (api == conduit::api::vulkan || api == conduit::api::d3d12);
             s.allowAsyncCompute = advancedQueues && selected.async_compute;
-            s.ringChunkBytes = std::clamp<uint64_t>(selected.upload_ring_bytes / s.framesInFlight,
-                                                   1ull << 20, 8ull << 20);
+            s.ringChunkBytes =
+                std::clamp<uint64_t>(selected.upload_ring_bytes / s.framesInFlight, 1ull << 20, 8ull << 20);
             s.terrainPageBytes = TerrainPageBytes(system.memory_bytes, system.logical_cores,
-                                                   system.mobile() || system.browser());
+                                                  system.mobile() || system.browser());
             if constexpr (platform::kAndroidArm32) {
                 s.framesInFlight = std::min(s.framesInFlight, 2u);
                 s.ringChunkBytes = std::min<uint64_t>(s.ringChunkBytes, 4ull << 20);
@@ -407,13 +422,14 @@ namespace perlin {
             }
             std::string error;
             if (!debugger && !PERLIN_ENV("PERLIN_NO_PIPELINE_CACHE"))
-                s.pipelineCachePath = paths::DataDir() + "/cache/pipelines_v2_" + std::string(conduit::api_id(api)) + "_" +
-                                      std::to_string(adapter) + ".bin";
+                s.pipelineCachePath = paths::DataDir() + "/cache/pipelines_v2_" +
+                                      std::string(conduit::api_id(api)) + "_" + std::to_string(adapter) +
+                                      ".bin";
             s.asyncFreshUploads = advancedQueues;
             s.asyncLiveUploads = advancedQueues;
             s.parallelUploads = advancedQueues && system.logical_cores >= 6;
-            s.parallelSceneRecording = s.parallelUploads && !diagnostics::Profile().views &&
-                                       !PERLIN_ENV("PERLIN_NO_PARALLEL_SCENE");
+            s.parallelSceneRecording =
+                s.parallelUploads && !diagnostics::Profile().views && !PERLIN_ENV("PERLIN_NO_PARALLEL_SCENE");
             s.asyncTerrainCompute = s.allowAsyncCompute && !diagnostics::Profile().views;
             settings = s;
             if (gpu.Init(s, pack, &error)) {
@@ -421,21 +437,24 @@ namespace perlin {
                 {
                     const conduit::adapter_info& used = gpu.Caps().adapter;
                     std::ofstream session(paths::DataDir() + "/gpu-session.txt", std::ios::trunc);
-                    session << conduit::api_id(used.api) << ' ' << used.vendor_id << ' ' << used.device_id << ' '
-                            << used.driver_version << '\n';
+                    session << conduit::api_id(used.api) << ' ' << used.vendor_id << ' ' << used.device_id
+                            << ' ' << used.driver_version << '\n';
                 }
                 deviceTier = selected.tier;
 #ifdef PERLIN_UWP
                 Log("uwp", "SDR output: requested {}x{}, frames in flight {} (bounded GPU overlap)",
                     settings.width, settings.height, settings.framesInFlight);
 #endif
-                Log("gpu", "host {} cores ({} performance), frames in flight {}, ring chunk {} MiB, async pipelines {}",
+                Log("gpu",
+                    "host {} cores ({} performance), frames in flight {}, ring chunk {} MiB, async pipelines {}",
                     system.logical_cores, system.performance_cores, s.framesInFlight, s.ringChunkBytes >> 20,
                     s.asyncPipelines);
                 Log("gpu", "upload scheduling: fresh async {}, live async {}, parallel upload recording {}",
                     settings.asyncFreshUploads, settings.asyncLiveUploads, settings.parallelUploads);
-                Log("gpu", "asynchronous terrain compute eligible {}; independent copy and compute queues {}; parallel scene recording eligible {}",
-                    settings.asyncTerrainCompute, gpu.Caps().features.independent_copy_compute, settings.parallelSceneRecording);
+                Log("gpu",
+                    "asynchronous terrain compute eligible {}; independent copy and compute queues {}; parallel scene recording eligible {}",
+                    settings.asyncTerrainCompute, gpu.Caps().features.independent_copy_compute,
+                    settings.parallelSceneRecording);
                 break;
             }
             Log("render", "{} could not start: {}", conduit::api_name(api), error);
@@ -560,16 +579,18 @@ namespace perlin {
     }
 
     void RenderContext_rhi::UpdateTerrainFormat() {
-        const bool compact = !packActive && !javaActive && !jpack && !PERLIN_ENV("PERLIN_FULL_TERRAIN_VERTICES");
+        const bool compact =
+            !packActive && !javaActive && !jpack && !PERLIN_ENV("PERLIN_FULL_TERRAIN_VERTICES");
         terrainLayout = compact ? gpu::VertexLayout::TerrainCompact : gpu::VertexLayout::Terrain;
         for (Program p : {Program::TerrainSolid, Program::TerrainCutout, Program::TerrainTranslucent})
             programLayouts[static_cast<size_t>(p)] = terrainLayout;
         meshes.SetVertexStride(compact ? gpu::kCompactVertexBytes : static_cast<uint32_t>(sizeof(Vertex)));
         const bool halfUv = compact && conduit::has(gpu.Caps().format_support(conduit::format::rg16_float),
-                                                     conduit::format_use::vertex);
+                                                    conduit::format_use::vertex);
         const bool halfPosition = halfUv && !PERLIN_ENV("PERLIN_NO_HALF_TERRAIN_POSITION") &&
-            (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
-            conduit::has(gpu.Caps().format_support(conduit::format::rgba16_float), conduit::format_use::vertex);
+                                  (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan) &&
+                                  conduit::has(gpu.Caps().format_support(conduit::format::rgba16_float),
+                                               conduit::format_use::vertex);
         meshes.SetHalfUvPacking(halfUv, halfPosition);
     }
 
@@ -602,15 +623,18 @@ namespace perlin {
                 Log("render", "terrain is gpu-driven (compute culling, indirect count draws)");
             } else {
                 terrain.Shutdown();
-                Log("render", "terrain culls on the cpu: the device lacks multi draw indirect with a gpu count");
+                Log("render",
+                    "terrain culls on the cpu: the device lacks multi draw indirect with a gpu count");
             }
         }
         // Prefer compact-count terrain. Only allocate the fixed-slot fallback when
         // counted terrain is unavailable; do not pay for both buffers on every GPU.
         if (!terrain.Ready() && !PERLIN_ENV("PERLIN_NO_GPU_CULL") && !fixedCull.Ready() &&
             gpu::SafeModeLevel().load() == 0 && gpu.Caps().adapter.type != conduit::adapter_type::cpu) {
-            if (!fixedCull.Init(gpu)) fixedCull.Shutdown();
-            else Log("render", "fixed-slot GPU terrain culling available");
+            if (!fixedCull.Init(gpu))
+                fixedCull.Shutdown();
+            else
+                Log("render", "fixed-slot GPU terrain culling available");
         }
         if (!ResolvePrograms())
             return false;
@@ -708,9 +732,9 @@ namespace perlin {
         fgenBlocked = false;
         post.failed = false;
         DestroyShadows();
-        for (conduit::buffer_handle* b :
-             {&topSky, &bottomSky, &skyBox, &skyBoxIdx, &screenTri, &starVerts, &starIdx, &sunriseVerts,
-              &sunriseIdx, &sunVerts, &moonVerts, &quadIdx, &fanIdx, &customSkyBox, &customSkyCube, &endSkyBox}) {
+        for (conduit::buffer_handle* b : {&topSky, &bottomSky, &skyBox, &skyBoxIdx, &screenTri, &starVerts,
+                                          &starIdx, &sunriseVerts, &sunriseIdx, &sunVerts, &moonVerts,
+                                          &quadIdx, &fanIdx, &customSkyBox, &customSkyCube, &endSkyBox}) {
             if (*b) {
                 gpu.ForgetBuffer(*b);
                 dev.destroy(*b);
@@ -747,7 +771,8 @@ namespace perlin {
         td.format = conduit::format::d32_float;
         td.width = w;
         td.height = h;
-        td.usage = conduit::texture_usage::depth_target | conduit::texture_usage::sampled | conduit::texture_usage::copy_src;
+        td.usage = conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
+                   conduit::texture_usage::copy_src;
         td.name = "screen depth";
         screenDepth = gpu.Dev().create_texture(td);
         screenDepthW = w;
@@ -770,21 +795,23 @@ namespace perlin {
     void RenderContext_rhi::ApplyPresentMode() {
 #ifdef __EMSCRIPTEN__
         // Browser compositor owns presentation timing and the canvas context.
-        if (gpu.Api() == conduit::api::webgpu || gpu.Api() == conduit::api::gles) return;
+        if (gpu.Api() == conduit::api::webgpu || gpu.Api() == conduit::api::gles)
+            return;
 #endif
         if (!initialized || offscreen)
             return;
-        const conduit::present_mode want = vsync ? conduit::present_mode::fifo
-                                      : !gpu.Caps().features.tearing ? conduit::present_mode::mailbox
-                                                                                   : conduit::present_mode::immediate;
+        const conduit::present_mode want = vsync                          ? conduit::present_mode::fifo
+                                           : !gpu.Caps().features.tearing ? conduit::present_mode::mailbox
+                                                                          : conduit::present_mode::immediate;
         if (presentApplied == static_cast<int>(want))
             return;
         presentApplied = static_cast<int>(want);
         gpu.SetPresentMode(want);
 #ifdef PERLIN_UWP
-        Log("uwp", "presentation policy: vsync={} mode={} tearing_supported={} frames_in_flight={}",
-            vsync, want == conduit::present_mode::fifo ? "fifo" :
-                want == conduit::present_mode::immediate ? "immediate" : "mailbox",
+        Log("uwp", "presentation policy: vsync={} mode={} tearing_supported={} frames_in_flight={}", vsync,
+            want == conduit::present_mode::fifo        ? "fifo"
+            : want == conduit::present_mode::immediate ? "immediate"
+                                                       : "mailbox",
             gpu.Caps().features.tearing, gpu.Frames());
 #endif
     }
@@ -885,7 +912,8 @@ namespace perlin {
             pipeline = gpu.Pipeline(key);
             textureGroup = {};
         }
-        if (!pipeline) return false;
+        if (!pipeline)
+            return false;
 
         if (builtinIds[0] < 0) {
             static constexpr const char* names[kBuiltinCount] = {
@@ -903,11 +931,15 @@ namespace perlin {
                 const glm::mat4 mvp = modelIdentity ? viewProj : viewProj * model;
                 uni.Mat4(builtinIds[0], glm::value_ptr(mvp));
             }
-            if (mask & 2u) uni.Mat4(builtinIds[1], glm::value_ptr(viewProj));
+            if (mask & 2u)
+                uni.Mat4(builtinIds[1], glm::value_ptr(viewProj));
         }
-        if (mask & 4u) uni.Mat4(builtinIds[2], glm::value_ptr(vd.view));
-        if (mask & 8u) uni.Mat4(builtinIds[3], glm::value_ptr(vd.proj));
-        if (mask & 16u) uni.Mat4(builtinIds[4], glm::value_ptr(model));
+        if (mask & 4u)
+            uni.Mat4(builtinIds[2], glm::value_ptr(vd.view));
+        if (mask & 8u)
+            uni.Mat4(builtinIds[3], glm::value_ptr(vd.proj));
+        if (mask & 16u)
+            uni.Mat4(builtinIds[4], glm::value_ptr(model));
         if (mask & 32u) {
             const float rect[4] = {static_cast<float>(vd.x), static_cast<float>(vd.y),
                                    static_cast<float>(vd.w), static_cast<float>(vd.h)};
@@ -945,7 +977,8 @@ namespace perlin {
             const uint64_t frameId = gpu.FrameNumber();
             if (!emptyUniform.valid || emptyUniform.frame != frameId) {
                 const gpu::RingSlice slice = gpu.Ring(256, 256);
-                if (!slice.data) return false;
+                if (!slice.data)
+                    return false;
                 std::memset(slice.data, 0, 256);
                 emptyUniform = {0, slice.chunk, static_cast<uint32_t>(slice.offset), frameId, true};
             }
@@ -953,7 +986,8 @@ namespace perlin {
             dc.uniformOffset = emptyUniform.offset;
         }
         dc.textures = textureGroup ? textureGroup : gpu.TextureGroup(bound);
-        if (textureGroup) indexedAtlasPrepared = true;
+        if (textureGroup)
+            indexedAtlasPrepared = true;
         return bool(dc.textures);
     }
 
@@ -978,7 +1012,8 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::CountedIndirect() const {
-        static const int forced = PERLIN_ENV("PERLIN_COUNTED_INDIRECT") ? std::atoi(PERLIN_ENV("PERLIN_COUNTED_INDIRECT")) : -1;
+        static const int forced =
+            PERLIN_ENV("PERLIN_COUNTED_INDIRECT") ? std::atoi(PERLIN_ENV("PERLIN_COUNTED_INDIRECT")) : -1;
         if (forced >= 0)
             return forced > 0;
         const auto& caps = const_cast<gpu::Gpu&>(gpu).Caps();
@@ -994,8 +1029,9 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::PushRuns(View view, const DrawCall& templ, conduit::buffer_handle vertexBuffer,
-                                     conduit::buffer_handle indexBuffer, std::span<const gpu::ChunkMeshStore::Run> list,
-                                     size_t begin, size_t end) {
+                                     conduit::buffer_handle indexBuffer,
+                                     std::span<const gpu::ChunkMeshStore::Run> list, size_t begin,
+                                     size_t end) {
         const size_t n = end - begin;
         if (n < 2)
             return false;
@@ -1060,8 +1096,9 @@ namespace perlin {
         cp.compute = uiCull.shader;
         cp.layout = uiCull.layout;
         cp.name = "ui_cull";
-        uiCull.pipeline = uiCull.shader && uiCull.bindLayout && uiCull.layout ? dev.create_compute_pipeline(cp)
-                                                                                : conduit::pipeline_handle{};
+        uiCull.pipeline = uiCull.shader && uiCull.bindLayout && uiCull.layout
+                              ? dev.create_compute_pipeline(cp)
+                              : conduit::pipeline_handle{};
         uiCull.failed = !uiCull.pipeline;
         return !uiCull.failed;
     }
@@ -1077,11 +1114,13 @@ namespace perlin {
                     a.instanceCount += next.instanceCount;
                     // Preserve the original sphere test only for byte-identical
                     // bounds. Otherwise coalescing is used without GPU culling.
-                    if (!preserveCull) a.cullable = false;
+                    if (!preserveCull)
+                        a.cullable = false;
                     continue;
                 }
             }
-            if (written != i) draws[written] = std::move(draws[i]);
+            if (written != i)
+                draws[written] = std::move(draws[i]);
             ++written;
         }
         draws.resize(written);
@@ -1089,25 +1128,30 @@ namespace perlin {
 
     void RenderContext_rhi::BatchUiDraws(View view, bool cull) {
         std::vector<DrawCall>& draws = views[static_cast<size_t>(view)].draws;
-        if (draws.empty() || (draws.size() == 1 && !(cull && draws[0].cullable && draws[0].instanceCount > 1)))
+        if (draws.empty() ||
+            (draws.size() == 1 && !(cull && draws[0].cullable && draws[0].instanceCount > 1)))
             return;
         constexpr uint64_t kInst = sizeof(gpu::UiInstance);
         const auto batchable = [](const DrawCall& d) {
-            return !d.compactParticles && d.instances && d.indices && !d.indirectDraws && d.instanceCount != 0 && d.indexType == conduit::index_type::u32 &&
-                   d.vertexOffset % sizeof(UiVertex) == 0 && d.indexOffset % 4 == 0 && d.instanceOffset % kInst == 0;
+            return !d.compactParticles && d.instances && d.indices && !d.indirectDraws &&
+                   d.instanceCount != 0 && d.indexType == conduit::index_type::u32 &&
+                   d.vertexOffset % sizeof(UiVertex) == 0 && d.indexOffset % 4 == 0 &&
+                   d.instanceOffset % kInst == 0;
         };
         const auto same = [](const DrawCall& a, const DrawCall& b) {
-            return a.pipeline == b.pipeline && a.uniformChunk == b.uniformChunk && a.uniformOffset == b.uniformOffset &&
-                   a.textures == b.textures && a.vertices == b.vertices && a.indices == b.indices &&
-                   a.instances == b.instances && a.scissor == b.scissor &&
-                   (!a.scissor || (a.rect.x == b.rect.x && a.rect.y == b.rect.y && a.rect.width == b.rect.width &&
-                                   a.rect.height == b.rect.height));
+            return a.pipeline == b.pipeline && a.uniformChunk == b.uniformChunk &&
+                   a.uniformOffset == b.uniformOffset && a.textures == b.textures &&
+                   a.vertices == b.vertices && a.indices == b.indices && a.instances == b.instances &&
+                   a.scissor == b.scissor &&
+                   (!a.scissor || (a.rect.x == b.rect.x && a.rect.y == b.rect.y &&
+                                   a.rect.width == b.rect.width && a.rect.height == b.rect.height));
         };
         // Read runs from left to right; output never overtakes the unread
         // input. Keep the view's allocation for subsequent frames.
         size_t written = 0;
         const auto retain = [&](size_t index) {
-            if (written != index) draws[written] = std::move(draws[index]);
+            if (written != index)
+                draws[written] = std::move(draws[index]);
             ++written;
         };
         for (size_t i = 0; i < draws.size();) {
@@ -1139,7 +1183,8 @@ namespace perlin {
             };
             if (cullRun && uiCull.entries.size() + n <= uiCull.capacity) {
                 merged.indirect = uiCull.output;
-                merged.indirectOffset = uiCull.entries.size() * sizeof(conduit::draw_indexed_indirect_command);
+                merged.indirectOffset =
+                    uiCull.entries.size() * sizeof(conduit::draw_indexed_indirect_command);
                 for (size_t k = i; k < j; k++) {
                     UiCullEntry e{};
                     command(draws[k], e.command);
@@ -1149,7 +1194,8 @@ namespace perlin {
             } else {
                 const gpu::RingSlice slice = gpu.Ring(n * sizeof(conduit::draw_indexed_indirect_command), 16);
                 if (!slice.data) {
-                    for (size_t k = i; k < j; ++k) retain(k);
+                    for (size_t k = i; k < j; ++k)
+                        retain(k);
                     i = j;
                     continue;
                 }
@@ -1245,22 +1291,29 @@ namespace perlin {
                 while (i + 1 < draws.size()) {
                     const auto& n = draws[i + 1];
                     if (n.countBuffer || n.pipeline != dc.pipeline || n.uniformChunk != dc.uniformChunk ||
-                        n.uniformOffset != dc.uniformOffset || n.textures != dc.textures || n.vertices != dc.vertices ||
-                        n.vertexOffset != dc.vertexOffset || n.indices != dc.indices || n.indexOffset != dc.indexOffset ||
-                        n.indexType != dc.indexType || n.instances != dc.instances || n.instanceOffset != dc.instanceOffset ||
-                        n.scissor != dc.scissor || (n.scissor && !sameRect(n.rect, dc.rect)) ||
-                        !conduit::merge_indexed_draw_ranges(range, {n.indirect, n.indirectOffset, n.indirectDraws}, indirectLimit)) break;
+                        n.uniformOffset != dc.uniformOffset || n.textures != dc.textures ||
+                        n.vertices != dc.vertices || n.vertexOffset != dc.vertexOffset ||
+                        n.indices != dc.indices || n.indexOffset != dc.indexOffset ||
+                        n.indexType != dc.indexType || n.instances != dc.instances ||
+                        n.instanceOffset != dc.instanceOffset || n.scissor != dc.scissor ||
+                        (n.scissor && !sameRect(n.rect, dc.rect)) ||
+                        !conduit::merge_indexed_draw_ranges(
+                            range, {n.indirect, n.indirectOffset, n.indirectDraws}, indirectLimit))
+                        break;
                     ++i;
                 }
                 drawCount = range.count;
             }
-            const bool normalize = dc.builtinUiOffsets && dc.indices && !drawCount &&
-                !dc.compactParticles && !PERLIN_ENV("PERLIN_NO_DIRECT_DRAW_OFFSETS") &&
-                (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan);
-            const auto direct = normalize ? gpu::NormalizeDirectDraw(dc.vertexOffset, sizeof(UiVertex),
-                dc.indexOffset, dc.indexType == conduit::index_type::u16 ? 2u : 4u, dc.first, dc.count,
-                dc.instances ? dc.instanceOffset : 0, dc.instances ? sizeof(gpu::UiInstance) : 0, dc.instanceCount)
-                : gpu::DirectDrawOffsets{};
+            const bool normalize = dc.builtinUiOffsets && dc.indices && !drawCount && !dc.compactParticles &&
+                                   !PERLIN_ENV("PERLIN_NO_DIRECT_DRAW_OFFSETS") &&
+                                   (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan);
+            const auto direct =
+                normalize
+                    ? gpu::NormalizeDirectDraw(dc.vertexOffset, sizeof(UiVertex), dc.indexOffset,
+                                               dc.indexType == conduit::index_type::u16 ? 2u : 4u, dc.first,
+                                               dc.count, dc.instances ? dc.instanceOffset : 0,
+                                               dc.instances ? sizeof(gpu::UiInstance) : 0, dc.instanceCount)
+                    : gpu::DirectDrawOffsets{};
             const uint64_t vertexOffset = direct.valid ? 0 : dc.vertexOffset;
             const uint64_t indexOffset = direct.valid ? 0 : dc.indexOffset;
             const uint64_t instanceOffset = direct.valid ? 0 : dc.instanceOffset;
@@ -1275,7 +1328,8 @@ namespace perlin {
             }
             if (pipelineChanged || dc.uniformChunk != chunk || dc.uniformOffset != boundOffset) {
                 const uint32_t offset = dc.uniformOffset;
-                list.set_bind_group(0, gpu.UniformGroup(dc.uniformChunk), std::span<const uint32_t>(&offset, 1));
+                list.set_bind_group(0, gpu.UniformGroup(dc.uniformChunk),
+                                    std::span<const uint32_t>(&offset, 1));
                 chunk = dc.uniformChunk;
                 boundOffset = offset;
             }
@@ -1302,7 +1356,8 @@ namespace perlin {
                 }
             }
             if (dc.scissor) {
-                if (!scissored || !sameRect(lastScissor, dc.rect)) list.set_scissor(dc.rect);
+                if (!scissored || !sameRect(lastScissor, dc.rect))
+                    list.set_scissor(dc.rect);
                 lastScissor = dc.rect;
                 scissored = true;
             } else if (scissored) {
@@ -1310,24 +1365,27 @@ namespace perlin {
                 scissored = false;
             }
             if (drawCount && dc.countBuffer)
-                list.draw_indexed_indirect_count(dc.indirect, dc.indirectOffset, dc.countBuffer, dc.countOffset,
-                                                 drawCount, sizeof(conduit::draw_indexed_indirect_command));
+                list.draw_indexed_indirect_count(dc.indirect, dc.indirectOffset, dc.countBuffer,
+                                                 dc.countOffset, drawCount,
+                                                 sizeof(conduit::draw_indexed_indirect_command));
             else if (drawCount > 1 && counted && drawCount <= indirectLimit) {
                 const gpu::RingSlice slice = gpu.Ring(sizeof(uint32_t), 4);
                 if (slice.data) {
                     std::memcpy(slice.data, &drawCount, sizeof(uint32_t));
-                    list.draw_indexed_indirect_count(dc.indirect, dc.indirectOffset, slice.buffer, slice.offset,
-                                                     drawCount, sizeof(conduit::draw_indexed_indirect_command));
+                    list.draw_indexed_indirect_count(dc.indirect, dc.indirectOffset, slice.buffer,
+                                                     slice.offset, drawCount,
+                                                     sizeof(conduit::draw_indexed_indirect_command));
                 } else {
                     list.draw_indexed_indirect(dc.indirect, dc.indirectOffset, drawCount,
-                                             sizeof(conduit::draw_indexed_indirect_command));
+                                               sizeof(conduit::draw_indexed_indirect_command));
                 }
             } else if (drawCount)
                 list.draw_indexed_indirect(dc.indirect, dc.indirectOffset, drawCount,
-                                         sizeof(conduit::draw_indexed_indirect_command));
+                                           sizeof(conduit::draw_indexed_indirect_command));
             else if (dc.indices)
                 list.draw_indexed(dc.count, dc.instanceCount, direct.valid ? direct.firstIndex : dc.first,
-                                  direct.valid ? direct.baseVertex : 0, direct.valid ? direct.firstInstance : 0);
+                                  direct.valid ? direct.baseVertex : 0,
+                                  direct.valid ? direct.firstInstance : 0);
             else
                 list.draw(dc.count, dc.instanceCount, dc.first, 0);
         }
@@ -1403,14 +1461,15 @@ namespace perlin {
             const float span = end - start;
             return span >= 0.00001f && std::isfinite(span) ? 1.0f / span : 0.0f;
         };
-        const float fogSky[4] = {params.skyFogEnd, params.cloudFogEnd,
-                                 invFog(env[0], env[1]), invFog(env[2], env[3])};
+        const float fogSky[4] = {params.skyFogEnd, params.cloudFogEnd, invFog(env[0], env[1]),
+                                 invFog(env[2], env[3])};
         uni.Set("u_fogSky", fogSky, 4);
         const auto tile = static_cast<unsigned>(std::max(1, tileSize));
         // Only power-of-two mip grids are nested. Zero is the conservative
         // fallback for NPOT tiles or older render/shader combinations.
         const float texInfo[4] = {1.0f / static_cast<float>(tile), params.rgss ? 1.0f : 0.0f,
-                                  std::has_single_bit(tile) ? static_cast<float>(std::bit_width(tile)) : 0.0f, 0.0f};
+                                  std::has_single_bit(tile) ? static_cast<float>(std::bit_width(tile)) : 0.0f,
+                                  0.0f};
         uni.Set("u_textureInfo", texInfo, 4);
         const float sunY = std::cos(params.sky.sunAngle);
         const float sun[4] = {-std::sin(params.sky.sunAngle), sunY, 0.0f,
@@ -1492,7 +1551,8 @@ namespace perlin {
             // has already completed every submission using the ring slot.
             bool nativeReady = true;
 #ifdef CONDUIT_FRAME_SLOT_READINESS_ABI
-            if (auto ready = gpu.Dev().next_frame_ready()) nativeReady = *ready;
+            if (auto ready = gpu.Dev().next_frame_ready())
+                nativeReady = *ready;
 #endif
             const int browserReady = perlin_web_gpu_slot_ready(static_cast<int>(gpu.Frames()));
             const bool ready = browserReady < 0 ? nativeReady : browserReady != 0;
@@ -1538,8 +1598,10 @@ namespace perlin {
             static uint32_t waitFrames = 0;
             const int left = jpack->WarmUp();
             if (left == 0 && !jpack->TerrainUsable()) {
-                jpackError = !jpack->Error().empty() ? jpack->Error() :
-                    "the shader pack's terrain program failed to compile (see [jshader] lines above)";
+                jpackError =
+                    !jpack->Error().empty()
+                        ? jpack->Error()
+                        : "the shader pack's terrain program failed to compile (see [jshader] lines above)";
                 Log("javapack", "{}", jpackError);
             } else if (left == 0) {
                 jpackReady = true;
@@ -1555,7 +1617,8 @@ namespace perlin {
         if (PackRunning()) {
             packParams = paramsIn;
 
-            jpackScale = paramsIn.upscaler != 0 && !PERLIN_ENV("PERLIN_NO_UPSCALE") ? paramsIn.renderScale : 1.0f;
+            jpackScale =
+                paramsIn.upscaler != 0 && !PERLIN_ENV("PERLIN_NO_UPSCALE") ? paramsIn.renderScale : 1.0f;
             jpackUpscaler = paramsIn.upscaler;
             packParams.renderScale = 1.0f;
             packParams.upscaler = 0;
@@ -1613,12 +1676,14 @@ namespace perlin {
         webFrameDrawable = drawable && !offscreen && gpu.Api() == conduit::api::webgpu;
         webFrameRendered = false;
 #endif
-        frameSurfaceReady = gpu.PrepareSurface(static_cast<uint32_t>(std::max(0, w)),
-                                               static_cast<uint32_t>(std::max(0, h)), drawable, nativeChanged);
+        frameSurfaceReady =
+            gpu.PrepareSurface(static_cast<uint32_t>(std::max(0, w)), static_cast<uint32_t>(std::max(0, h)),
+                               drawable, nativeChanged);
         gpu.BeginFrame();
         // Vulkan can recreate a chain during acquire(). Acquire before sizing attachments and
         // planning passes; never combine an old depth target with a new swapchain image.
-        frameAcquireEarly = !offscreen && (gpu.Api() == conduit::api::vulkan || gpu.Api() == conduit::api::webgpu);
+        frameAcquireEarly =
+            !offscreen && (gpu.Api() == conduit::api::vulkan || gpu.Api() == conduit::api::webgpu);
         frameImage = {};
         frameImageReady = frameSurfaceReady && (!frameAcquireEarly || gpu.AcquireImage(frameImage));
         width = static_cast<int>(gpu.TargetWidth());
@@ -1739,10 +1804,14 @@ namespace perlin {
                 Log("webgpu", "normal frame submission resumed after {} missed frames", webMissedFrames);
             webMissedFrames = 0;
         } else {
-            if (webMissedFrames != UINT32_MAX) ++webMissedFrames;
-            if (webMissedFrames == 1 || webMissedFrames == 8 || webMissedFrames == 120 || webMissedFrames % 600 == 0)
-                Log("webgpu", "missed normal frame {}: surface={} image={} targets={} extent={}x{} depth={}x{}",
-                    webMissedFrames, frameSurfaceReady, frameImageReady, frameTargetsReady, width, height, screenDepthW, screenDepthH);
+            if (webMissedFrames != UINT32_MAX)
+                ++webMissedFrames;
+            if (webMissedFrames == 1 || webMissedFrames == 8 || webMissedFrames == 120 ||
+                webMissedFrames % 600 == 0)
+                Log("webgpu",
+                    "missed normal frame {}: surface={} image={} targets={} extent={}x{} depth={}x{}",
+                    webMissedFrames, frameSurfaceReady, frameImageReady, frameTargetsReady, width, height,
+                    screenDepthW, screenDepthH);
             if (webMissedFrames == 8 || webMissedFrames == 120 || webMissedFrames % 600 == 0) {
                 gpu.InvalidateSurface();
                 InvalidatePresentedHistory();
@@ -1759,7 +1828,41 @@ namespace perlin {
     }
 
     const char* ViewName(View v) {
-        static constexpr const char* kViewNames[] = {"shadow", "shadow_glass", "shadow_entity", "world", "world_late", "entities", "late", "hand", "gui", "doll", "top", "export_ui", "blur", "post_out", "bloom0", "bloom1", "bloom2", "bloom3", "bloom4", "bloom5", "bloom6", "upscale", "sharpen", "java_deferred", "java_composite", "java_composite1", "java_composite3", "java_composite4", "java_composite5", "java_composite6", "java_composite7", "java_final", "hud_doll", "debug", "replay_preview"};
+        static constexpr const char* kViewNames[] = {"shadow",
+                                                     "shadow_glass",
+                                                     "shadow_entity",
+                                                     "world",
+                                                     "world_late",
+                                                     "entities",
+                                                     "late",
+                                                     "hand",
+                                                     "gui",
+                                                     "doll",
+                                                     "top",
+                                                     "export_ui",
+                                                     "blur",
+                                                     "post_out",
+                                                     "bloom0",
+                                                     "bloom1",
+                                                     "bloom2",
+                                                     "bloom3",
+                                                     "bloom4",
+                                                     "bloom5",
+                                                     "bloom6",
+                                                     "upscale",
+                                                     "sharpen",
+                                                     "java_deferred",
+                                                     "java_composite",
+                                                     "java_composite1",
+                                                     "java_composite3",
+                                                     "java_composite4",
+                                                     "java_composite5",
+                                                     "java_composite6",
+                                                     "java_composite7",
+                                                     "java_final",
+                                                     "hud_doll",
+                                                     "debug",
+                                                     "replay_preview"};
         static_assert(std::size(kViewNames) == static_cast<size_t>(View::Count));
         return kViewNames[static_cast<size_t>(v)];
     }
@@ -1772,7 +1875,8 @@ namespace perlin {
         gpuCullFrame = fixedCullFrame = false;
     }
 
-    void RenderContext_rhi::PresentClearImage(conduit::command_list& list, const conduit::swapchain::image& image) {
+    void RenderContext_rhi::PresentClearImage(conduit::command_list& list,
+                                              const conduit::swapchain::image& image) {
         // An acquired image must be consumed/presented even if its size changed after pass planning.
         // A clear-only pass uses no old depth attachments, pipelines, viewports or post targets.
         gpu.SetState(image.texture, conduit::state::undefined);
@@ -1831,8 +1935,9 @@ namespace perlin {
             return;
         }
         const auto occlusionSample = gpuCullFrame ? terrain.TimingSample() : gpu::OcclusionSample{};
-        features.TimeEveryFrame(diagnostics::Profile().enabled || frame.frameGenRequested || bool(occlusionSample) ||
-                                    bool(terrainTimingSample), diagnostics::Profile().enabled);
+        features.TimeEveryFrame(diagnostics::Profile().enabled || frame.frameGenRequested ||
+                                    bool(occlusionSample) || bool(terrainTimingSample),
+                                diagnostics::Profile().enabled);
         features.GpuBegin(dev, *list, gpu.FrameSlot(), gpu.Frames(), occlusionSample, terrainTimingSample);
         if (terrainCrossover.Observe(features.TakeTerrainTiming()))
             Log("render", "terrain CPU/GPU trial: {} sections, selected {}, baseline {} ms, alternate {} ms",
@@ -1852,7 +1957,8 @@ namespace perlin {
         // and CPU command recording can then overlap it. Graphics timestamps
         // describe the graphics timeline, including its waits, not the sum of
         // time spent on independent compute/copy queues.
-        const bool asyncCull = !diagnostics::Profile().views &&
+        const bool asyncCull =
+            !diagnostics::Profile().views &&
             (gpuCullFrame ? terrain.TryRecordEarlyAsync() : fixedCullFrame && fixedCull.TryRecordAsync());
         const bool editorFit = PrepareEditorPreview(image.texture);
         conduit::fence_op copyReady{};
@@ -1860,7 +1966,8 @@ namespace perlin {
         uint64_t pendingSkinVertices = 0;
         if (asyncCull && !packActive && !javaActive)
             for (const auto& job : skinning.jobs)
-                if (!job.recorded) pendingSkinVertices += job.params.count;
+                if (!job.recorded)
+                    pendingSkinVertices += job.params.count;
         RecordSkins(*list);
         gpu::ModGpu::Screen modScreen;
         modScreen.color = image.texture;
@@ -1882,8 +1989,9 @@ namespace perlin {
             const bool forceGpu = gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_ENTITY_CULL")) ||
                                   gpu::ForceGpuCull(PERLIN_ENV("PERLIN_GPU_ENTITIES"));
             const bool indirectUi = UseMultiDraw() && gpu.Caps().features.draw_indirect_first_instance;
-            const bool cpuCull = cullEnabled && (CpuEntityFallback() || !indirectUi || noBatch ||
-                gpu::PreferCpuCull(candidates, gpu::kCpuEntityDraws, forceGpu));
+            const bool cpuCull =
+                cullEnabled && (CpuEntityFallback() || !indirectUi || noBatch ||
+                                gpu::PreferCpuCull(candidates, gpu::kCpuEntityDraws, forceGpu));
             const bool noCull = !cullEnabled || cpuCull;
             if (cpuCull) {
                 const Frustum f = Frustum::FromViewProjection(glm::make_mat4(frame.viewProjection));
@@ -1899,20 +2007,24 @@ namespace perlin {
             if (!noBatch && !PERLIN_ENV("PERLIN_NO_INSTANCE_COALESCE")) {
                 CoalesceUiInstances(View::Entity, indirectUi && !noCull);
                 CoalesceUiInstances(View::Late, indirectUi && !noCull);
-                for (View v : {View::Hand, View::Gui, View::HudDoll, View::Debug, View::Doll, View::Top, View::ExportUi})
+                for (View v : {View::Hand, View::Gui, View::HudDoll, View::Debug, View::Doll, View::Top,
+                               View::ExportUi})
                     CoalesceUiInstances(v);
             }
             if (!noBatch && indirectUi) {
                 size_t worldDraws = views[static_cast<size_t>(View::Entity)].draws.size() +
                                     views[static_cast<size_t>(View::Late)].draws.size();
                 const bool cull = !noCull && worldDraws && gpu.RingStorage() && EnsureUiCull();
-                const bool shrinkCull = gpu::BufferShrinkDue(uiCull.capacity, worldDraws, 0, 4096u, uiCull.lowFrames);
+                const bool shrinkCull =
+                    gpu::BufferShrinkDue(uiCull.capacity, worldDraws, 0, 4096u, uiCull.lowFrames);
                 if ((cull && worldDraws > uiCull.capacity) || (shrinkCull && uiCull.output)) {
                     uint64_t size = shrinkCull ? 4096u : std::max(uiCull.capacity, 4096u);
                     const uint64_t need = shrinkCull ? std::max<uint64_t>(4096u, worldDraws * 2) : worldDraws;
-                    const uint64_t max = std::min<uint64_t>(UINT32_MAX, gpu.Caps().limits.max_buffer_size /
-                        sizeof(conduit::draw_indexed_indirect_command));
-                    while (size < need && size <= max / 2) size *= 2;
+                    const uint64_t max =
+                        std::min<uint64_t>(UINT32_MAX, gpu.Caps().limits.max_buffer_size /
+                                                           sizeof(conduit::draw_indexed_indirect_command));
+                    while (size < need && size <= max / 2)
+                        size *= 2;
                     if (size >= need && size <= max && size != uiCull.capacity) {
                         conduit::buffer_desc bd;
                         bd.size = size * sizeof(conduit::draw_indexed_indirect_command);
@@ -1922,7 +2034,8 @@ namespace perlin {
                         bd.name = "ui culled draws";
                         const auto next = gpu.Dev().create_buffer(bd);
                         if (next) {
-                            if (uiCull.output) gpu.Dev().destroy(uiCull.output);
+                            if (uiCull.output)
+                                gpu.Dev().destroy(uiCull.output);
                             uiCull.output = next;
                             uiCull.capacity = static_cast<uint32_t>(size);
                         }
@@ -1931,7 +2044,8 @@ namespace perlin {
                 uiCull.entries.clear();
                 for (View v : {View::Entity, View::Late})
                     BatchUiDraws(v, cull && uiCull.output);
-                for (View v : {View::Hand, View::Gui, View::HudDoll, View::Debug, View::Doll, View::Top, View::ExportUi})
+                for (View v : {View::Hand, View::Gui, View::HudDoll, View::Debug, View::Doll, View::Top,
+                               View::ExportUi})
                     BatchUiDraws(v, false);
                 RecordUiCull(*list);
             }
@@ -1951,10 +2065,12 @@ namespace perlin {
                 if (!stage.useScreenDepth)
                     stage.target.depth = {};
             }
-        if (editorFit) InsertEditorPreview(screen);
+        if (editorFit)
+            InsertEditorPreview(screen);
         bool generate = !editorFit && FrameGenWanted(image.texture) &&
                         EnsureFrameGenTargets(screen.w, screen.h, screen.colorFormat);
-        if (PackRunning() && !jpackGathered) generate = false;
+        if (PackRunning() && !jpackGathered)
+            generate = false;
         if (PackRunning() && jpackGathered) {
             gpu::JavaPack::Output po;
             po.color = image.texture;
@@ -1978,11 +2094,13 @@ namespace perlin {
             }
 
             FrameParams packFrame = frame;
-            if (plan.temporal) gpu::ApplyJitter(packFrame.projection, plan.jitter[0], plan.jitter[1]);
+            if (plan.temporal)
+                gpu::ApplyJitter(packFrame.projection, plan.jitter[0], plan.jitter[1]);
             const bool recorded = jpack->Record(*list, packFrame, po);
             if (recorded && plan.packUpscale && post.packLow) {
                 if (plan.temporal) {
-                    if (jpack->EngineDepthReady()) gpu.Transition(*list, post.packDepth, conduit::state::shader_read);
+                    if (jpack->EngineDepthReady())
+                        gpu.Transition(*list, post.packDepth, conduit::state::shader_read);
                     else {
                         views[static_cast<size_t>(View::Up0)].draws.clear();
                         views[static_cast<size_t>(View::Up1)].draws.clear();
@@ -1998,9 +2116,11 @@ namespace perlin {
                 views[static_cast<size_t>(View::Up0)].draws.clear();
                 views[static_cast<size_t>(View::Up1)].draws.clear();
                 views[static_cast<size_t>(View::BlurOut)].draws.clear();
-                if (plan.temporal) post.upHistoryValid = false;
+                if (plan.temporal)
+                    post.upHistoryValid = false;
             }
-            if (!recorded || (!plan.packUpscale && !jpack->EngineDepthReady())) generate = false;
+            if (!recorded || (!plan.packUpscale && !jpack->EngineDepthReady()))
+                generate = false;
             jpack->DropQueued();
             if (std::getenv("JSHADER_TRACE"))
                 std::fprintf(stderr, "[jshader] pack frame recorded: %d (stages %zu, first views %zu)\n",
@@ -2062,7 +2182,8 @@ namespace perlin {
         if (!RecordParallelStages(shadowStages, list, orderedGraphics)) {
             for (const Stage& stage : shadowStages) {
                 features.Mark(*list, stageLabel(stage));
-                if (!RecordParallelDraws(stage, list, orderedGraphics)) RunStage(*list, stage);
+                if (!RecordParallelDraws(stage, list, orderedGraphics))
+                    RunStage(*list, stage);
             }
         }
         // The first graphics consumer of terrain commands is either a GPU
@@ -2086,11 +2207,13 @@ namespace perlin {
                     orderedGraphics.clear();
                     copyReady = {};
                     list = next;
-                } else orderedGraphics.pop_back();
+                } else
+                    orderedGraphics.pop_back();
             }
         }
         fgen.valid = false;
-        if (!generate) fgen.captureTime = 0.0;
+        if (!generate)
+            fgen.captureTime = 0.0;
         bool hudlessTaken = false;
         bool underHudDone = false;
         conduit::texture_handle passDepth;
@@ -2100,18 +2223,23 @@ namespace perlin {
         // Avoid an additional native submit for short tails, shader packs,
         // generated frames. Use the conservative Vulkan path.
         size_t releaseAt = stages.size();
-        if (asyncCull && gpu.Settings().api == conduit::api::vulkan && !generate &&
-            !PackRunning() && !javaActive && !packActive && (plan.bloom || plan.temporal || plan.blur)) {
+        if (asyncCull && gpu.Settings().api == conduit::api::vulkan && !generate && !PackRunning() &&
+            !javaActive && !packActive && (plan.bloom || plan.temporal || plan.blur)) {
             size_t lastScene = 0;
             bool haveScene = false;
             for (size_t i = 0; i < stages.size(); ++i) {
                 const auto& pass = stages[i];
                 if (pass.kind == Stage::Kind::Occlusion || std::ranges::any_of(pass.views, [](View v) {
-                    return v == View::World || v == View::WorldLate || v == View::Entity || v == View::Late ||
-                           v == View::ShadowBuild || v == View::ShadowGlass || v == View::ShadowEntity;
-                })) { lastScene = i; haveScene = true; }
+                        return v == View::World || v == View::WorldLate || v == View::Entity ||
+                               v == View::Late || v == View::ShadowBuild || v == View::ShadowGlass ||
+                               v == View::ShadowEntity;
+                    })) {
+                    lastScene = i;
+                    haveScene = true;
+                }
             }
-            if (haveScene && stages.size() - lastScene >= 4) releaseAt = lastScene + 1;
+            if (haveScene && stages.size() - lastScene >= 4)
+                releaseAt = lastScene + 1;
         }
         for (size_t stageIndex = 0; stageIndex < stages.size(); ++stageIndex) {
             if (stageIndex == releaseAt) {
@@ -2121,23 +2249,28 @@ namespace perlin {
                         orderedGraphics.clear();
                         copyReady = {};
                         list = next;
-                    } else orderedGraphics.pop_back();
+                    } else
+                        orderedGraphics.pop_back();
                 }
             }
             const Stage& stage = stages[stageIndex];
             // Parallelize contiguous ordinary passes only. Stop at every
             // resource-copy/occlusion/HUD hook boundary; GPU order stays exact.
-            if (gpu.Api() == conduit::api::vulkan && gpu.Settings().parallelSceneRecording && stage.kind == Stage::Kind::Pass) {
+            if (gpu.Api() == conduit::api::vulkan && gpu.Settings().parallelSceneRecording &&
+                stage.kind == Stage::Kind::Pass) {
                 size_t end = stageIndex;
                 while (end < stages.size() && end - stageIndex < 16 &&
                        (stageIndex >= releaseAt || end < releaseAt)) {
                     const auto& candidate = stages[end];
-                    if (candidate.kind != Stage::Kind::Pass || std::ranges::any_of(candidate.views,
-                        [](View v) { return v == View::Hand || v == View::Gui; })) break;
+                    if (candidate.kind != Stage::Kind::Pass ||
+                        std::ranges::any_of(candidate.views,
+                                            [](View v) { return v == View::Hand || v == View::Gui; }))
+                        break;
                     ++end;
                 }
-                if (end > stageIndex + 1 && RecordParallelStages(std::span<const Stage>(stages).subspan(stageIndex, end - stageIndex),
-                                                                list, orderedGraphics)) {
+                if (end > stageIndex + 1 &&
+                    RecordParallelStages(std::span<const Stage>(stages).subspan(stageIndex, end - stageIndex),
+                                         list, orderedGraphics)) {
                     passDepth = stages[end - 1].target.depth;
                     stageIndex = end - 1;
                     continue;
@@ -2161,7 +2294,8 @@ namespace perlin {
                 underHudDone = true;
             }
             features.Mark(*list, stageLabel(stage));
-            if (!RecordParallelDraws(stage, list, orderedGraphics)) RunStage(*list, stage);
+            if (!RecordParallelDraws(stage, list, orderedGraphics))
+                RunStage(*list, stage);
         }
         features.Mark(*list, "mods_overlay");
         if (!underHudDone)
@@ -2178,30 +2312,45 @@ namespace perlin {
         // consumers, and disabled for runtime shader packs and safe mode.
         if (!javaActive && !packActive && !PackRunning() && !gpu::SafeModeLevel().load())
             meshes.RecordTrimCopies(*list);
-        const double trialCpuMs = terrainTimingSample ? terrainPreparationMs +
-            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - recordStart).count() : -1;
+        const double trialCpuMs =
+            terrainTimingSample ? terrainPreparationMs + std::chrono::duration<double, std::milli>(
+                                                             std::chrono::steady_clock::now() - recordStart)
+                                                             .count()
+                                : -1;
         features.GpuEnd(*list, trialCpuMs);
         gpu.Transition(*list, image.texture, offscreen ? conduit::state::copy_src : conduit::state::present);
         gpu.FlushRings();
-        if (orderedGraphics.empty()) gpu.SubmitFrameGraphics(*list, copyReady);
+        if (orderedGraphics.empty())
+            gpu.SubmitFrameGraphics(*list, copyReady);
         else {
             orderedGraphics.push_back(list);
             gpu.SubmitFrameGraphics(orderedGraphics, copyReady);
         }
         CommitSkinFrame();
-        if (gpuCullFrame) terrain.CommitFrame();
-        if (fixedCullFrame) fixedCull.CommitFrame();
-        lastGpuWork = {meshes.VertexBytes(), meshes.IndexBytes(), meshes.PackedVertexBytes(),
-                       gpuCullFrame, gpuCullFrame && terrain.Occluding(),
-                       gpuCullFrame && terrain.ReusedEarly(), asyncCull,
+        if (gpuCullFrame)
+            terrain.CommitFrame();
+        if (fixedCullFrame)
+            fixedCull.CommitFrame();
+        lastGpuWork = {meshes.VertexBytes(),
+                       meshes.IndexBytes(),
+                       meshes.PackedVertexBytes(),
+                       gpuCullFrame,
+                       gpuCullFrame && terrain.Occluding(),
+                       gpuCullFrame && terrain.ReusedEarly(),
+                       asyncCull,
                        gpu::SafeModeLevel().load() != 0,
-                       gpuCullFrame && terrain.LocalIndices(), lateSkyFrame, plan.bloomMasked,
+                       gpuCullFrame && terrain.LocalIndices(),
+                       lateSkyFrame,
+                       plan.bloomMasked,
                        gpuCullFrame ? terrain.GetStats().hizDispatches : 0u,
-                       gpuCullFrame && terrain.NearFirst(), parallelDrawPasses, parallelDrawCommands};
+                       gpuCullFrame && terrain.NearFirst(),
+                       parallelDrawPasses,
+                       parallelDrawCommands};
         gpuCullFrame = fixedCullFrame = false;
 #ifdef PERLIN_UWP
         static bool firstGamePresent = true;
-        if (firstGamePresent) Log("uwp", "first game swapchain Present entered");
+        if (firstGamePresent)
+            Log("uwp", "first game swapchain Present entered");
 #endif
         gpu.PresentImage();
 #ifdef __EMSCRIPTEN__
@@ -2260,7 +2409,8 @@ namespace perlin {
         bd.memory = conduit::memory_class::readback;
         bd.name = "capture";
         conduit::buffer_handle buffer{};
-        const auto reusable = std::ranges::find_if(capturePool, [&](const CaptureBuffer& b) { return b.bytes == bd.size; });
+        const auto reusable =
+            std::ranges::find_if(capturePool, [&](const CaptureBuffer& b) { return b.bytes == bd.size; });
         if (reusable != capturePool.end()) {
             buffer = reusable->handle;
             capturePool.erase(reusable);
@@ -2274,14 +2424,15 @@ namespace perlin {
         c.buffer_row_pitch = pitch;
         c.width = w;
         c.height = h;
-        list.copy_texture_to_buffer(buffer, target.color, std::span<const conduit::buffer_texture_copy>(&c, 1));
+        list.copy_texture_to_buffer(buffer, target.color,
+                                    std::span<const conduit::buffer_texture_copy>(&c, 1));
         Readback r;
         r.buffer = buffer;
         r.w = w;
         r.h = h;
         r.pitch = pitch;
-        r.bgra =
-            target.colorFormat == conduit::format::bgra8_unorm || target.colorFormat == conduit::format::bgra8_srgb;
+        r.bgra = target.colorFormat == conduit::format::bgra8_unorm ||
+                 target.colorFormat == conduit::format::bgra8_srgb;
         r.frame = gpu.FrameNumber();
         r.sinks = std::move(sinks);
         r.paths = std::move(shots);
@@ -2300,9 +2451,13 @@ namespace perlin {
 #ifdef __EMSCRIPTEN__
             // WebGPU buffer mapping is asynchronous. The queue fence becoming ready
             // does not guarantee that the browser has delivered the map callback yet.
-            if (!data && gpu.Api() == conduit::api::webgpu && gpu.FrameNumber()-r.frame < 120) { ++i; continue; }
+            if (!data && gpu.Api() == conduit::api::webgpu && gpu.FrameNumber() - r.frame < 120) {
+                ++i;
+                continue;
+            }
 #endif
-            if (!data) Log("capture", "readback did not become available for frame {}", r.frame);
+            if (!data)
+                Log("capture", "readback did not become available for frame {}", r.frame);
             if (data) {
                 const uint8_t* bgra = data;
                 if (!r.bgra) {
@@ -2322,8 +2477,10 @@ namespace perlin {
             gpu.ForgetBuffer(r.buffer);
             const uint64_t bytes = static_cast<uint64_t>(r.pitch) * r.h;
             uint64_t pooled = 0;
-            for (const auto& b : capturePool) pooled += b.bytes;
-            if (gpu.Api() != conduit::api::webgpu && capturePool.size() < gpu.Frames() + 1 && pooled + bytes <= (128ull << 20))
+            for (const auto& b : capturePool)
+                pooled += b.bytes;
+            if (gpu.Api() != conduit::api::webgpu && capturePool.size() < gpu.Frames() + 1 &&
+                pooled + bytes <= (128ull << 20))
                 capturePool.push_back({r.buffer, bytes});
             else
                 gpu.Dev().destroy(r.buffer);
@@ -2379,8 +2536,11 @@ namespace perlin {
             }
             fwrite(row.data(), 1, rowBytes, f);
         }
-        const bool saved=ferror(f)==0;
-        if(fclose(f)!=0||!saved) { Log("capture", "screenshot write failed: {}",path);return; }
+        const bool saved = ferror(f) == 0;
+        if (fclose(f) != 0 || !saved) {
+            Log("capture", "screenshot write failed: {}", path);
+            return;
+        }
 #ifdef __EMSCRIPTEN__
         perlin_web_saved_screenshot(path.c_str());
 #endif
@@ -2467,7 +2627,8 @@ namespace perlin {
         user.output_height = static_cast<uint32_t>(std::max(1, height));
         return conduit::choose_profile(probe, user,
                                        debugger ? std::vector<conduit::known_failure>{} : ReadFailures(),
-                                       conduit::query_system()).api;
+                                       conduit::query_system())
+            .api;
     }
 
     void RenderContext_rhi::ApplySwitchTo(const std::string& id) {
@@ -2566,7 +2727,6 @@ namespace perlin {
         atlasTiles = 0;
 
         const auto bringUp = [&](const std::string& api) {
-
             if (!offscreen && surface) {
                 surface->RenewRenderSurface();
                 const NativeWindowInfo native = surface->GetNativeWindowInfo();
@@ -2606,7 +2766,8 @@ namespace perlin {
         };
         bool ok = bringUp(id);
         if (!ok) {
-            Log("render", "{} failed; returning to {}", conduit::api_name(target), conduit::api_name(previous));
+            Log("render", "{} failed; returning to {}", conduit::api_name(target),
+                conduit::api_name(previous));
             ok = bringUp(conduit::api_id(previous));
         }
         if (!ok) {
@@ -2634,12 +2795,14 @@ namespace perlin {
         }
         for (size_t i = 0; i < uiSaved.size() && i < uiTextures.size(); i++) {
             const TexRec& s = uiSaved[i];
-            if (!s.used || s.backup.empty() || s.backup.size() != gpu::ui_texture::PackedBytes(s.w, s.h, s.mips))
+            if (!s.used || s.backup.empty() ||
+                s.backup.size() != gpu::ui_texture::PackedBytes(s.w, s.h, s.mips))
                 continue;
             if (MakeTexture(uiTextures[i], s.w, s.h, 1, s.mips, s.format, s.sampler, "ui texture")) {
                 size_t offset = 0;
                 for (uint32_t mip = 0; mip < s.mips; ++mip) {
-                    const auto w = gpu::ui_texture::MipExtent(s.w, mip), h = gpu::ui_texture::MipExtent(s.h, mip);
+                    const auto w = gpu::ui_texture::MipExtent(s.w, mip),
+                               h = gpu::ui_texture::MipExtent(s.h, mip);
                     gpu.WriteTexture(uiTextures[i].handle, 0, 0, 0, w, h, s.backup.data() + offset, 0, mip);
                     offset += static_cast<size_t>(w) * h * 4;
                 }

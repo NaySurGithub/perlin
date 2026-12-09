@@ -269,7 +269,8 @@ namespace perlin {
     }
 
     bool GameSession::HeldItemUseOnCooldown() const {
-        if(javaMode)return false;
+        if (javaMode)
+            return false;
         std::lock_guard lock(statusMutex);
         const int selected = std::clamp(inventory.selected, 0, 8);
         const ItemV4& item = useOffhand ? extraRaw[kInvOffhand - kInvArmor0] : inventoryRaw[selected];
@@ -278,8 +279,8 @@ namespace perlin {
 
     bool GameSession::HeldItemIsChargedCrossbow() const {
         std::lock_guard lock(statusMutex);
-        const auto& item = useOffhand ? inventory.offhand
-                                     : inventory.hotbar[std::clamp(inventory.selected, 0, 8)];
+        const auto& item =
+            useOffhand ? inventory.offhand : inventory.hotbar[std::clamp(inventory.selected, 0, 8)];
         return IsChargedCrossbow(item, itemNames);
     }
 
@@ -302,9 +303,8 @@ namespace perlin {
             return true;
         // TridentItem::use reads the low signed short of the root IntTag.
         // The matched builtin is registered with maximum damage 250.
-        const int16_t damage = parsed.damageTagType == 3
-                                   ? std::bit_cast<int16_t>(static_cast<uint16_t>(parsed.damage))
-                                   : 0;
+        const int16_t damage =
+            parsed.damageTagType == 3 ? std::bit_cast<int16_t>(static_cast<uint16_t>(parsed.damage)) : 0;
         if (damage >= 250)
             return false;
         // EnchantUtils::getEnchantLevel uses the active "ench" list, not
@@ -318,7 +318,12 @@ namespace perlin {
     int GameSession::HeldItemEnchantLevel(int id) const {
         std::lock_guard lock(statusMutex);
         const int selected = std::clamp(inventory.selected, 0, 8);
-        if(javaMode){for(const auto& [enchant,level]:inventory.hotbar[selected].enchants)if(enchant==id)return level;return 0;}
+        if (javaMode) {
+            for (const auto& [enchant, level] : inventory.hotbar[selected].enchants)
+                if (enchant == id)
+                    return level;
+            return 0;
+        }
         const ItemV4& raw = useOffhand ? extraRaw[kInvOffhand - kInvArmor0] : inventoryRaw[selected];
         if (raw.networkId == 0 || raw.count == 0)
             return 0;
@@ -334,7 +339,7 @@ namespace perlin {
     }
 
     bool GameSession::ItemOnCooldownLocked(const ItemV4& item,
-                                            std::optional<itemcooldown::Type> action) const {
+                                           std::optional<itemcooldown::Type> action) const {
         if (item.networkId == 0 || item.count == 0)
             return false;
         const auto name = itemNames.find(item.networkId);
@@ -430,14 +435,14 @@ namespace perlin {
     }
 
     float GameSession::PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength,
-                                                 std::span<const EffectState> effects) {
+                                              std::span<const EffectState> effects) {
         std::lock_guard lock(attrMutex);
         return PredictedMovementSpeed(movementState, sprinting, freezeStrength, effects);
     }
 
     float GameSession::PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength,
-                                                 MovementAttributeState& snapshot,
-                                                 std::span<const EffectState> effects) {
+                                              MovementAttributeState& snapshot,
+                                              std::span<const EffectState> effects) {
         std::lock_guard lock(attrMutex);
         const float result = PredictedMovementSpeed(movementState, sprinting, freezeStrength, effects);
         snapshot = movementState;
@@ -445,22 +450,22 @@ namespace perlin {
     }
 
     void GameSession::ApplyMovementAttribute(MovementAttributeState& state,
-                                                const PlayerAttributesEntry& entry) {
+                                             const PlayerAttributesEntry& entry) {
         state.known = true;
         state.modifiers = entry.modifiers;
         state.effectModifiers = {};
         const float baseMin = std::fmin(entry.defaultMax, entry.defaultMin);
         state.base = {baseMin, entry.defaultMax,
-                        entry.defaultMax < entry.default_ ? entry.defaultMax
-                                                          : std::fmax(entry.default_, baseMin)};
+                      entry.defaultMax < entry.default_ ? entry.defaultMax
+                                                        : std::fmax(entry.default_, baseMin)};
         state.limits = {std::fmin(entry.max, entry.min), entry.max};
         state.value = physics::ClampAttribute(entry.current, state.limits[0], state.limits[1],
-                                                ModifierValues(state.modifiers));
+                                              ModifierValues(state.modifiers));
     }
 
     float GameSession::PredictedMovementSpeed(MovementAttributeState& state, bool sprinting,
-                                                 std::optional<float> freezeStrength,
-                                                 std::span<const EffectState> effects) {
+                                              std::optional<float> freezeStrength,
+                                              std::span<const EffectState> effects) {
 
         std::optional<float> freeze;
         if (freezeStrength && std::fabs(*freezeStrength) > 0.00000011920929f)
@@ -519,8 +524,8 @@ namespace perlin {
         } else if (!sprinting) {
             std::erase_if(state.modifiers, IsSprintModifier);
         }
-        state.value = physics::RecalculateAttribute(state.base, ModifierValues(state.modifiers),
-                                                      state.value, state.limits);
+        state.value = physics::RecalculateAttribute(state.base, ModifierValues(state.modifiers), state.value,
+                                                    state.limits);
         return withFreeze(state.value);
     }
 
@@ -532,10 +537,12 @@ namespace perlin {
     bool GameSession::SelectHotbarSlot(int slot) {
         if (slot < 0 || slot > 8)
             return false;
-        if(javaMode) {
+        if (javaMode) {
             // InventoryPlayer.currentItem only; C09 is sent by syncCurrentPlayItem at the start
             // of the next tick or before the next interaction.
-            std::lock_guard lock(statusMutex);inventory.selected=slot;return true;
+            std::lock_guard lock(statusMutex);
+            inventory.selected = slot;
+            return true;
         }
         MobEquipmentPacket p;
         {
@@ -551,7 +558,8 @@ namespace perlin {
     }
 
     bool GameSession::SendSwingArm(const char* source) {
-        if(javaMode)return SendJava(0x0a,java::Writer{});
+        if (javaMode)
+            return SendJava(0x0a, java::Writer{});
         const auto now = std::chrono::steady_clock::now();
         if (now - lastSwingAt < std::chrono::milliseconds(150))
             return false;
@@ -681,9 +689,10 @@ namespace perlin {
     }
 
     void GameSession::StoreInventoryItems(WindowIDVarint window,
-                                             const std::optional<FullContainerName>& container, int firstSlot,
-                                             const std::vector<ItemV4>& items, bool whole) {
-        if (firstSlot < 0 || firstSlot > 255 || items.size() > 256) return;
+                                          const std::optional<FullContainerName>& container, int firstSlot,
+                                          const std::vector<ItemV4>& items, bool whole) {
+        if (firstSlot < 0 || firstSlot > 255 || items.size() > 256)
+            return;
         std::lock_guard lock(statusMutex);
         const ContainerSlotType type =
             container ? container->containerId : ContainerSlotType::HotbarAndInventory;
@@ -691,8 +700,9 @@ namespace perlin {
         const bool armor = window == WindowIDVarint::Armor || type == ContainerSlotType::Armor;
         const bool playerInventory =
             window == WindowIDVarint::Inventory || window == WindowIDVarint::Hotbar ||
-            window == WindowIDVarint::FixedInventory || (container && (type == ContainerSlotType::Hotbar ||
-            type == ContainerSlotType::Inventory || type == ContainerSlotType::HotbarAndInventory));
+            window == WindowIDVarint::FixedInventory ||
+            (container && (type == ContainerSlotType::Hotbar || type == ContainerSlotType::Inventory ||
+                           type == ContainerSlotType::HotbarAndInventory));
         static const bool debug = PERLIN_ENV("PERLIN_INV_DEBUG") != nullptr;
         if (debug)
             Log("inv", "window {} container {} first {} n {}{}", static_cast<uint32_t>(window),
@@ -708,8 +718,8 @@ namespace perlin {
                               static_cast<int>(window) == chestWindow;
         // A container window (1..99) that is not open yet: keep its items for the coming open.
         const int windowNumber = static_cast<int>(window);
-        if (!chestWin && !horseWin && !uiWindow && !offhand && !armor && !playerInventory && windowNumber > 0 &&
-            windowNumber < 100) {
+        if (!chestWin && !horseWin && !uiWindow && !offhand && !armor && !playerInventory &&
+            windowNumber > 0 && windowNumber < 100) {
             PendingWindow& pending = pendingWindows[windowNumber];
             const auto now = std::chrono::steady_clock::now();
             if (whole || now - pending.at > std::chrono::seconds(5)) {
@@ -890,7 +900,8 @@ namespace perlin {
                     const InvSnapshot* before = snapshot == invSnapshots.end() ? nullptr : &snapshot->second;
                     // Retired requests must not write into a newly opened window.
                     // Preserve authoritative unsolicited corrections when idle.
-                    const bool retired = r.requestId <= kFirstStackRequestId && r.requestId > nextStackRequestId;
+                    const bool retired =
+                        r.requestId <= kFirstStackRequestId && r.requestId > nextStackRequestId;
                     if (!before && (retired || !invInFlight.empty()))
                         continue;
                     if (r.status != ItemStackResponsesEntryStatus::Ok) {
@@ -898,16 +909,20 @@ namespace perlin {
                             RollbackInventoryLocked(*before);
                             invQueue.clear();
                         }
-                        Log("inventory", "request {} rejected, status {}", r.requestId, static_cast<int>(r.status));
+                        Log("inventory", "request {} rejected, status {}", r.requestId,
+                            static_cast<int>(r.status));
                     } else if (r.containers) {
                         for (const auto& c : *r.containers) {
                             for (const auto& s : c.slots) {
-                                const int slot = perlin::inventory::ResponseAddress(c.slotType.containerId, s.slot,
+                                const int slot = perlin::inventory::ResponseAddress(
+                                    c.slotType.containerId, s.slot,
                                     {inventory.chestOpen, inventory.horseOpen, inventory.furnaceKind});
-                                if (slot < 0) continue;
+                                if (slot < 0)
+                                    continue;
                                 if (before && (before->stateRevision != itemStateRevision ||
-                                    (slot >= kInvCraft0 && before->containerGeneration != invContainerGeneration) ||
-                                    before->journal.revision[slot] != itemSlotRevisions[slot]))
+                                               (slot >= kInvCraft0 &&
+                                                before->containerGeneration != invContainerGeneration) ||
+                                               before->journal.revision[slot] != itemSlotRevisions[slot]))
                                     continue;
                                 auto& info = InvInfoLocked(slot);
                                 auto& raw = InvRawLocked(slot);
@@ -924,7 +939,8 @@ namespace perlin {
                                             info = before->Info(slot);
                                         }
                                     }
-                                    if (raw.networkId == 0) continue;
+                                    if (raw.networkId == 0)
+                                        continue;
                                     info.count = s.count;
                                     raw.count = s.count;
                                     if (s.itemStackId) {
@@ -1022,8 +1038,9 @@ namespace perlin {
                 RecipeInfo ri;
                 ri.shaped = true;
                 ri.id = r.recipeId;
-                ri.alwaysUnlocked = !r.unlockingRequirement ||
-                                    r.unlockingRequirement->context == RecipeUnlockingRequirementContext::AlwaysUnlocked;
+                ri.alwaysUnlocked =
+                    !r.unlockingRequirement ||
+                    r.unlockingRequirement->context == RecipeUnlockingRequirementContext::AlwaysUnlocked;
                 ri.w = r.width;
                 ri.h = r.height;
                 for (const auto& in : r.input)
@@ -1038,8 +1055,9 @@ namespace perlin {
                     continue;
                 RecipeInfo ri;
                 ri.id = r.recipeId;
-                ri.alwaysUnlocked = !r.unlockingRequirement ||
-                                    r.unlockingRequirement->context == RecipeUnlockingRequirementContext::AlwaysUnlocked;
+                ri.alwaysUnlocked =
+                    !r.unlockingRequirement ||
+                    r.unlockingRequirement->context == RecipeUnlockingRequirementContext::AlwaysUnlocked;
                 for (const auto& in : r.input)
                     ri.in.push_back(ingredient(in));
                 ri.out = outRaw(r.output[0]);
@@ -1060,9 +1078,11 @@ namespace perlin {
             if (runtimeId == 0)
                 return;
             std::lock_guard lock(statusMutex);
-            recipeUnlocks.Apply(static_cast<uint32_t>(p.unlockType), p.recipes, [this](const std::string& id) {
-                return std::ranges::any_of(recipes, [&](const RecipeInfo& recipe) { return recipe.id == id; });
-            });
+            recipeUnlocks.Apply(static_cast<uint32_t>(p.unlockType), p.recipes,
+                                [this](const std::string& id) {
+                                    return std::ranges::any_of(
+                                        recipes, [&](const RecipeInfo& recipe) { return recipe.id == id; });
+                                });
         });
     }
 
@@ -1077,7 +1097,8 @@ namespace perlin {
             ++invContainerGeneration;
             invQueue.clear();
             invCloseWanted = false;
-            for (int a = kInvCraft0; a < kInvTotal; ++a) ++itemSlotRevisions[a];
+            for (int a = kInvCraft0; a < kInvTotal; ++a)
+                ++itemSlotRevisions[a];
             inventoryWindow = static_cast<int>(p.windowId);
             inventoryWindowType = p.windowType;
             serverClosedInventory = false;
@@ -1220,7 +1241,8 @@ namespace perlin {
             warning.violationType = static_cast<PacketViolationWarningPacketViolationType>(-1);
             warning.severity = PacketViolationWarningPacketSeverity::Warning;
             warning.packetId = PacketViolationWarningPacket::kId;
-            warning.reason = "Server sent a ContainerClosePacket response packet when it should have sent the server initiated packet";
+            warning.reason =
+                "Server sent a ContainerClosePacket response packet when it should have sent the server initiated packet";
             Send(warning);
         });
     }
@@ -1318,8 +1340,7 @@ namespace perlin {
         On<MobEffectPacket>([this](const MobEffectPacket& p) {
             if (runtimeId == 0 || p.runtimeEntityId != runtimeId)
                 return;
-            if (p.eventId != MobEffectPacketEventId::Add &&
-                p.eventId != MobEffectPacketEventId::Update &&
+            if (p.eventId != MobEffectPacketEventId::Add && p.eventId != MobEffectPacketEventId::Update &&
                 p.eventId != MobEffectPacketEventId::Remove)
                 return;
             if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
@@ -1339,12 +1360,12 @@ namespace perlin {
 
             const uint64_t now = LastAuthTick();
             const uint64_t stamp = p.tick != 0 ? p.tick : now;
-            physics::bds::StatusEffectValue value{
-                p.amplifier, physics::bds::StatusEffectTicksAt(p.duration, stamp, now),
-                p.ambient, p.particles};
+            physics::bds::StatusEffectValue value{p.amplifier,
+                                                  physics::bds::StatusEffectTicksAt(p.duration, stamp, now),
+                                                  p.ambient, p.particles};
             if (existing != activeEffects.end()) {
-                const int32_t remaining = physics::bds::StatusEffectTicksAt(
-                    existing->duration, existing->appliedTick, now);
+                const int32_t remaining =
+                    physics::bds::StatusEffectTicksAt(existing->duration, existing->appliedTick, now);
                 if (remaining != 0)
                     value = physics::bds::MergeStatusEffect(
                         {existing->amplifier, remaining, existing->ambient, existing->particles}, value);
@@ -1436,16 +1457,35 @@ namespace perlin {
             std::lock_guard lock(statusMutex);
             const auto now = std::chrono::steady_clock::now();
             switch (p.type) {
-            case SetTitlePacketType::Clear: titleText.Clear(now); break;
-            case SetTitlePacketType::Reset: titleText.Reset(now); break;
-            case SetTitlePacketType::SetTitle: titleText.SetTitle(p.text, now); break;
-            case SetTitlePacketType::SetTitleJson: titleText.SetTitle(ui::FormatRawText(p.text), now); break;
-            case SetTitlePacketType::SetSubtitle: titleText.SetSubtitle(p.text, now); break;
-            case SetTitlePacketType::SetSubtitleJson: titleText.SetSubtitle(ui::FormatRawText(p.text), now); break;
-            case SetTitlePacketType::ActionBarMessage: titleText.SetAction(p.text, now); break;
-            case SetTitlePacketType::ActionBarMessageJson: titleText.SetAction(ui::FormatRawText(p.text), now); break;
-            case SetTitlePacketType::SetDurations: titleText.Durations(p.fadeInTime, p.stayTime, p.fadeOutTime, now); break;
-            default: break;
+            case SetTitlePacketType::Clear:
+                titleText.Clear(now);
+                break;
+            case SetTitlePacketType::Reset:
+                titleText.Reset(now);
+                break;
+            case SetTitlePacketType::SetTitle:
+                titleText.SetTitle(p.text, now);
+                break;
+            case SetTitlePacketType::SetTitleJson:
+                titleText.SetTitle(ui::FormatRawText(p.text), now);
+                break;
+            case SetTitlePacketType::SetSubtitle:
+                titleText.SetSubtitle(p.text, now);
+                break;
+            case SetTitlePacketType::SetSubtitleJson:
+                titleText.SetSubtitle(ui::FormatRawText(p.text), now);
+                break;
+            case SetTitlePacketType::ActionBarMessage:
+                titleText.SetAction(p.text, now);
+                break;
+            case SetTitlePacketType::ActionBarMessageJson:
+                titleText.SetAction(ui::FormatRawText(p.text), now);
+                break;
+            case SetTitlePacketType::SetDurations:
+                titleText.Durations(p.fadeInTime, p.stayTime, p.fadeOutTime, now);
+                break;
+            default:
+                break;
             }
         });
 
@@ -1487,7 +1527,7 @@ namespace perlin {
                 continue;
             }
             if (it->javaBreaker) {
-                out.push_back({it->x,it->y,it->z,it->javaStage});
+                out.push_back({it->x, it->y, it->z, it->javaStage});
                 ++it;
                 continue;
             }

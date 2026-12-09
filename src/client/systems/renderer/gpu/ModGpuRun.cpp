@@ -13,7 +13,8 @@ namespace perlin::gpu {
         constexpr uint32_t kUniformMax = 4096;
         constexpr uint32_t kUsageSampled = 1u << 0, kUsageStorage = 1u << 1, kUsageColor = 1u << 2,
                            kUsageDepth = 1u << 3;
-        constexpr uint32_t kBufVertex = 1u << 0, kBufIndex = 1u << 1, kBufStorage = 1u << 2, kBufIndirect = 1u << 3;
+        constexpr uint32_t kBufVertex = 1u << 0, kBufIndex = 1u << 1, kBufStorage = 1u << 2,
+                           kBufIndirect = 1u << 3;
         constexpr uint32_t kMaxLayerErrors = 6;
 
         bool Finite(float v) {
@@ -73,7 +74,8 @@ namespace perlin::gpu {
         bool inPass = false, skip = false;
         PassInfo pass;
 
-        Run(ModGpu& gpuIn, PluginResources& resIn, const ModLayer& layer, conduit::command_list* l, const Screen* s)
+        Run(ModGpu& gpuIn, PluginResources& resIn, const ModLayer& layer, conduit::command_list* l,
+            const Screen* s)
             : g(gpuIn), res(resIn), plugin(layer.plugin), layerName(layer.name), list(l), screen(s) {}
 
         Run(ModGpu& gpuIn, PluginResources& resIn, const std::string& pluginIn, const std::string& layerIn)
@@ -162,8 +164,8 @@ namespace perlin::gpu {
 
         bool PassCompatible() {
             if (pipeline->colorCount != pass.colorCount) {
-                Err("the pipeline writes " + std::to_string(pipeline->colorCount) + " colour targets but the pass has " +
-                    std::to_string(pass.colorCount));
+                Err("the pipeline writes " + std::to_string(pipeline->colorCount) +
+                    " colour targets but the pass has " + std::to_string(pass.colorCount));
                 return false;
             }
             for (uint32_t i = 0; i < pass.colorCount; i++)
@@ -231,7 +233,8 @@ namespace perlin::gpu {
                 conduit::bind_group_entry t;
                 t.binding = s.slot * 2;
                 t.texture.texture = handle;
-                t.texture.view_dim = s.array ? conduit::texture_dim::tex2d_array : conduit::texture_dim::tex2d;
+                t.texture.view_dim =
+                    s.array ? conduit::texture_dim::tex2d_array : conduit::texture_dim::tex2d;
                 if (singleLayer) {
                     t.texture.range.base_layer = layer;
                     t.texture.range.layer_count = 1;
@@ -245,7 +248,8 @@ namespace perlin::gpu {
             conduit::bind_group_handle textures;
             if (const auto it = g.textureGroups.find(key); it != g.textureGroups.end()) {
                 textures = it->second;
-            } else if (const auto it = g.transientTextureGroups.find(key); it != g.transientTextureGroups.end()) {
+            } else if (const auto it = g.transientTextureGroups.find(key);
+                       it != g.transientTextureGroups.end()) {
                 textures = it->second;
             } else {
                 conduit::bind_group_desc gd;
@@ -287,7 +291,8 @@ namespace perlin::gpu {
                     if (s.kind == 2) {
                         Texture* t = Tex(resource);
                         if (!t || !(t->desc.usage & kUsageStorage)) {
-                            Err("storage binding " + std::to_string(s.binding) + " needs a texture with the Storage usage");
+                            Err("storage binding " + std::to_string(s.binding) +
+                                " needs a texture with the Storage usage");
                             return {};
                         }
                         e.texture.texture = t->handle;
@@ -296,7 +301,8 @@ namespace perlin::gpu {
                     } else {
                         Buffer* b = Buf(resource);
                         if (!b || !(b->usage & kBufStorage)) {
-                            Err("storage binding " + std::to_string(s.binding) + " needs a buffer with the Storage usage");
+                            Err("storage binding " + std::to_string(s.binding) +
+                                " needs a buffer with the Storage usage");
                             return {};
                         }
                         e.buffer = {b->handle, 0, 0};
@@ -332,7 +338,8 @@ namespace perlin::gpu {
             }
 
             if (uniformDirty || !uniformSlice.data || uploadedUniformBytes != pipeline->uniformBytes) {
-                const uint64_t ringBytes = std::max<uint64_t>(256, (pipeline->uniformBytes + 255) / 256 * 256);
+                const uint64_t ringBytes =
+                    std::max<uint64_t>(256, (pipeline->uniformBytes + 255) / 256 * 256);
                 uniformSlice = g.gpu.Ring(ringBytes, 256);
                 if (!uniformSlice.data) {
                     Err("out of uniform memory");
@@ -349,12 +356,14 @@ namespace perlin::gpu {
 
             if (texturesDirty) {
                 resolvedTextures = ResolveTextures(packIt->second);
-                if (!resolvedTextures) return false;
+                if (!resolvedTextures)
+                    return false;
                 texturesDirty = false;
             }
             if (storageDirty) {
                 resolvedStorage = ResolveStorage();
-                if (!pipeline->desc.storage.empty() && !resolvedStorage) return false;
+                if (!pipeline->desc.storage.empty() && !resolvedStorage)
+                    return false;
                 storageDirty = false;
             }
             if (compute || bound.Pipeline(pipeline->handle.value))
@@ -375,8 +384,8 @@ namespace perlin::gpu {
         }
 
         void Draw(bool indexed, uint32_t count, uint32_t instances, uint32_t first, int32_t vertexOffset,
-                  uint32_t firstInstance, uint32_t indirectBuffer, uint64_t indirectOffset, uint32_t indirectDraws,
-                  uint32_t indirectStride) {
+                  uint32_t firstInstance, uint32_t indirectBuffer, uint64_t indirectOffset,
+                  uint32_t indirectDraws, uint32_t indirectStride) {
             if (collect) {
                 if (gatherDirty || (indexed && !gatheredIndex)) {
                     Gather(*collect, indexed, indirectBuffer);
@@ -424,12 +433,15 @@ namespace perlin::gpu {
                 indirect = Buf(indirectBuffer);
                 if (!indirect || !(indirect->usage & kBufIndirect) || indirectDraws == 0 ||
                     indirectStride < sizeof(conduit::draw_indexed_indirect_command) ||
-                    (indirectOffset > indirect->size || static_cast<uint64_t>(indirectDraws) * indirectStride > indirect->size - indirectOffset)) {
+                    (indirectOffset > indirect->size ||
+                     static_cast<uint64_t>(indirectDraws) * indirectStride >
+                         indirect->size - indirectOffset)) {
                     Err("indirect draw needs a buffer with the Indirect usage and a range that fits");
                     return;
                 }
                 if (indirectDraws > 4096 || indirectOffset % 4 || indirectStride % 4) {
-                    Err("indirect draw count or alignment is out of range"); return;
+                    Err("indirect draw count or alignment is out of range");
+                    return;
                 }
             }
             if (!BindCommon(false))
@@ -438,14 +450,25 @@ namespace perlin::gpu {
                 if (bound.Vertex(i, vertexBuffers[i]->handle.value, vbs[i].offset))
                     list->set_vertex_buffer(i, vertexBuffers[i]->handle, vbs[i].offset);
             if (indexed && bound.Index(indexBuffer->handle.value, ib.offset, ibWide))
-                list->set_index_buffer(indexBuffer->handle, ibWide ? conduit::index_type::u32 : conduit::index_type::u16,
+                list->set_index_buffer(indexBuffer->handle,
+                                       ibWide ? conduit::index_type::u32 : conduit::index_type::u16,
                                        ib.offset);
-            if (profile.epoch) { ++profile.drawCommands; if(indirect) profile.indirectDraws+=indirectDraws; else profile.instances+=instances; }
+            if (profile.epoch) {
+                ++profile.drawCommands;
+                if (indirect)
+                    profile.indirectDraws += indirectDraws;
+                else
+                    profile.instances += instances;
+            }
             if (indirect) {
-                if (g.gpu.Caps().features.multi_draw_indirect || indirectDraws==1)
-                    list->draw_indexed_indirect(indirect->handle, indirectOffset, indirectDraws, indirectStride);
-                else for(uint32_t i=0;i<indirectDraws;++i)
-                    list->draw_indexed_indirect(indirect->handle, indirectOffset+uint64_t(i)*indirectStride, 1, indirectStride);
+                if (g.gpu.Caps().features.multi_draw_indirect || indirectDraws == 1)
+                    list->draw_indexed_indirect(indirect->handle, indirectOffset, indirectDraws,
+                                                indirectStride);
+                else
+                    for (uint32_t i = 0; i < indirectDraws; ++i)
+                        list->draw_indexed_indirect(indirect->handle,
+                                                    indirectOffset + uint64_t(i) * indirectStride, 1,
+                                                    indirectStride);
             } else if (indexed)
                 list->draw_indexed(count, instances, first, vertexOffset, firstInstance);
             else
@@ -473,7 +496,8 @@ namespace perlin::gpu {
             if (!BindCommon(true))
                 return;
             list->dispatch(d.x, d.y, d.z);
-            if(profile.epoch) ++profile.dispatches;
+            if (profile.epoch)
+                ++profile.dispatches;
         }
 
         void BeginPass(const stream::Command& c, const std::vector<stream::Command>& cmds, size_t index) {
@@ -515,7 +539,9 @@ namespace perlin::gpu {
                 return true;
             };
             const auto load = [](uint32_t v) {
-                return v == 1 ? conduit::load_op::clear : v == 2 ? conduit::load_op::dont_care : conduit::load_op::load;
+                return v == 1   ? conduit::load_op::clear
+                       : v == 2 ? conduit::load_op::dont_care
+                                : conduit::load_op::load;
             };
             const auto store = [](uint32_t v) {
                 return v == 1 ? conduit::store_op::dont_care : conduit::store_op::store;
@@ -547,7 +573,8 @@ namespace perlin::gpu {
                         Err("colour target mip or layer is out of range");
                         return;
                     }
-                    if (!sized(std::max(1u, t->width >> col.mip), std::max(1u, t->height >> col.mip), t->desc.samples))
+                    if (!sized(std::max(1u, t->width >> col.mip), std::max(1u, t->height >> col.mip),
+                               t->desc.samples))
                         return;
                     a.texture = t->handle;
                     a.mip = col.mip;
@@ -561,8 +588,8 @@ namespace perlin::gpu {
                 a.clear = {col.clear[0], col.clear[1], col.clear[2], col.clear[3]};
                 if (col.resolve) {
                     Texture* r = Tex(col.resolve);
-                    if (!r || !(r->desc.usage & kUsageColor) || r->desc.samples != 1 || r->format != info.colors[i] ||
-                        info.samples <= 1) {
+                    if (!r || !(r->desc.usage & kUsageColor) || r->desc.samples != 1 ||
+                        r->format != info.colors[i] || info.samples <= 1) {
                         Err("a resolve target must be a single-sample colour texture of the same format");
                         return;
                     }
@@ -611,12 +638,18 @@ namespace perlin::gpu {
                 for (size_t k = index + 1; k < cmds.size() && cmds[k].op != Cmd::EndPass; k++) {
                     // Only resource binding changes and draw commands affect barriers.
                     switch (cmds[k].op) {
-                    case Cmd::SetPipeline: case Cmd::SetVertexBuffer: case Cmd::SetIndexBuffer:
-                    case Cmd::BindTexture: case Cmd::BindStorage:
-                    case Cmd::Draw: case Cmd::DrawIndexed: case Cmd::DrawIndexedIndirect:
+                    case Cmd::SetPipeline:
+                    case Cmd::SetVertexBuffer:
+                    case Cmd::SetIndexBuffer:
+                    case Cmd::BindTexture:
+                    case Cmd::BindStorage:
+                    case Cmd::Draw:
+                    case Cmd::DrawIndexed:
+                    case Cmd::DrawIndexedIndirect:
                         scan.Exec(cmds[k]);
                         break;
-                    default: break;
+                    default:
+                        break;
                     }
                 }
             }
@@ -629,7 +662,8 @@ namespace perlin::gpu {
                 g.gpu.Transition(*list, depthHandle,
                                  depthReadOnly ? conduit::state::depth_read : conduit::state::depth_write);
             list->begin_rendering(rd);
-            list->set_viewport({0, 0, static_cast<float>(info.width), static_cast<float>(info.height), 0.0f, 1.0f});
+            list->set_viewport(
+                {0, 0, static_cast<float>(info.width), static_cast<float>(info.height), 0.0f, 1.0f});
             list->set_scissor({0, 0, info.width, info.height});
             skip = false;
         }
@@ -656,9 +690,11 @@ namespace perlin::gpu {
             }
             Buffer* dst = Buf(c.dst);
             Buffer* src = Buf(c.src);
-            const uint64_t dOff = stream::join(c.dstOffsetLo, c.dstOffsetHi), sOff = stream::join(c.srcOffsetLo, c.srcOffsetHi),
+            const uint64_t dOff = stream::join(c.dstOffsetLo, c.dstOffsetHi),
+                           sOff = stream::join(c.srcOffsetLo, c.srcOffsetHi),
                            size = stream::join(c.sizeLo, c.sizeHi);
-            if (!dst || !src || size == 0 || dOff > dst->size || size > dst->size - dOff || sOff > src->size || size > src->size - sOff) {
+            if (!dst || !src || size == 0 || dOff > dst->size || size > dst->size - dOff ||
+                sOff > src->size || size > src->size - sOff) {
                 Err("CopyBuffer: bad buffer or range");
                 return;
             }
@@ -679,7 +715,8 @@ namespace perlin::gpu {
                 return;
             }
             Buffer* dst = Buf(f.dst);
-            const uint64_t off = stream::join(f.offsetLo, f.offsetHi), size = stream::join(f.sizeLo, f.sizeHi);
+            const uint64_t off = stream::join(f.offsetLo, f.offsetHi),
+                           size = stream::join(f.sizeLo, f.sizeHi);
             if (!dst || size == 0 || off % 4 || size % 4 || off > dst->size || size > dst->size - off) {
                 Err("FillBuffer: bad buffer, range or alignment (multiples of 4)");
                 return;
@@ -703,8 +740,7 @@ namespace perlin::gpu {
                 return;
             }
             if (c.srcMip >= src->desc.mips || c.dstMip >= dst->desc.mips || c.srcLayer >= src->desc.layers ||
-                c.dstLayer >= dst->desc.layers ||
-                c.srcX + c.width > std::max(1u, src->width >> c.srcMip) ||
+                c.dstLayer >= dst->desc.layers || c.srcX + c.width > std::max(1u, src->width >> c.srcMip) ||
                 c.srcY + c.height > std::max(1u, src->height >> c.srcMip) ||
                 c.dstX + c.width > std::max(1u, dst->width >> c.dstMip) ||
                 c.dstY + c.height > std::max(1u, dst->height >> c.dstMip)) {
@@ -739,8 +775,8 @@ namespace perlin::gpu {
                 return;
             }
             Texture* dst = Tex(c.dst);
-            if (!dst || dst->format != screen->format || dst->width != screen->width || dst->height != screen->height ||
-                dst->desc.samples != 1 || dst->desc.layers != 1) {
+            if (!dst || dst->format != screen->format || dst->width != screen->width ||
+                dst->height != screen->height || dst->desc.samples != 1 || dst->desc.layers != 1) {
                 Err("CopyScreen: the destination must be a screen-sized texture (scale 1) in the Screen format");
                 return;
             }
@@ -762,7 +798,8 @@ namespace perlin::gpu {
                 }
                 const auto it = res.pipelines.find(p.pipeline);
                 if (it == res.pipelines.end() || !it->second.handle) {
-                    Err("SetPipeline: pipeline " + std::to_string(p.pipeline) + " does not exist or failed to build");
+                    Err("SetPipeline: pipeline " + std::to_string(p.pipeline) +
+                        " does not exist or failed to build");
                     pipeline = nullptr;
                     pipelineId = 0;
                     gatherDirty = texturesDirty = storageDirty = true;
@@ -820,7 +857,8 @@ namespace perlin::gpu {
                     return;
                 }
                 const Vb next{v.buffer, stream::join(v.offsetLo, v.offsetHi)};
-                if (vbs[v.slot] != next) gatherDirty = true;
+                if (vbs[v.slot] != next)
+                    gatherDirty = true;
                 vbs[v.slot] = next;
                 return;
             }
@@ -831,7 +869,8 @@ namespace perlin::gpu {
                     return;
                 }
                 const Vb next{v.buffer, stream::join(v.offsetLo, v.offsetHi)};
-                if (ib != next) gatherDirty = true;
+                if (ib != next)
+                    gatherDirty = true;
                 ib = next;
                 ibWide = v.wide != 0;
                 return;
@@ -860,7 +899,8 @@ namespace perlin::gpu {
                     return;
                 }
                 const Slot next{b.texture, b.sampler, b.layer};
-                if (slots[b.slot] != next) gatherDirty = texturesDirty = true;
+                if (slots[b.slot] != next)
+                    gatherDirty = texturesDirty = true;
                 slots[b.slot] = next;
                 return;
             }
@@ -870,7 +910,8 @@ namespace perlin::gpu {
                     Err("bad BindStorage");
                     return;
                 }
-                if (storage[b.binding] != b.resource) gatherDirty = storageDirty = true;
+                if (storage[b.binding] != b.resource)
+                    gatherDirty = storageDirty = true;
                 storage[b.binding] = b.resource;
                 return;
             }
@@ -889,7 +930,8 @@ namespace perlin::gpu {
                     Err("malformed DrawIndexed");
                     return;
                 }
-                Draw(true, d.indexCount, d.instanceCount, d.firstIndex, d.vertexOffset, d.firstInstance, 0, 0, 0, 0);
+                Draw(true, d.indexCount, d.instanceCount, d.firstIndex, d.vertexOffset, d.firstInstance, 0, 0,
+                     0, 0);
                 return;
             }
             case Cmd::DrawIndexedIndirect: {
@@ -898,7 +940,8 @@ namespace perlin::gpu {
                     Err("malformed DrawIndexedIndirect");
                     return;
                 }
-                Draw(true, 0, 0, 0, 0, 0, d.buffer, stream::join(d.offsetLo, d.offsetHi), d.maxDraws, d.stride);
+                Draw(true, 0, 0, 0, 0, 0, d.buffer, stream::join(d.offsetLo, d.offsetHi), d.maxDraws,
+                     d.stride);
                 return;
             }
             case Cmd::Dispatch: {
@@ -1005,9 +1048,11 @@ namespace perlin::gpu {
             if (p == plugins.end())
                 continue;
             const auto it = p->second.buffers.find(id);
-            if (it == p->second.buffers.end()) continue;
+            if (it == p->second.buffers.end())
+                continue;
             it->second.touched = false;
-            if (it->second.current == it->second.resting) continue;
+            if (it->second.current == it->second.resting)
+                continue;
             conduit::buffer_barrier bb;
             bb.buffer = it->second.handle;
             bb.before = it->second.current;
@@ -1056,34 +1101,62 @@ namespace perlin::gpu {
     }
 
     void ModGpu::BeginProfile() {
-        auto& dev=gpu.Dev();
-        profileActive=hub.Profiling(); profileSlot=nullptr;
+        auto& dev = gpu.Dev();
+        profileActive = hub.Profiling();
+        profileSlot = nullptr;
         // The current frame slot has already been waited on by the renderer.
-        if(profileSlots.empty() && profileActive && dev.caps().features.timestamp_queries) profileSlots.resize(gpu.Frames());
-        if(profileSlots.empty() || gpu.FrameSlot()>=profileSlots.size()) return;
-        auto& slot=profileSlots[gpu.FrameSlot()];
-        if(slot.pending && slot.readback) {
-            const auto bytes=slot.marks.size()*2*sizeof(uint64_t);
-            dev.invalidate(slot.readback,0,bytes);
-            if(auto* data=dev.map(slot.readback)) for(size_t i=0;i<slot.marks.size();++i) {
-                uint64_t t[2]; std::memcpy(t,data+i*sizeof(t),sizeof(t));
-                if(t[1]>=t[0]) {
-                    ModProfile sample; sample.epoch=slot.marks[i].epoch; sample.gpuSamples=1;
-                    const double ns=double(t[1]-t[0])*dev.timestamp_period_ns();
-                    if(std::isfinite(ns)&&ns>=0&&ns<1e15) {sample.gpuNanos=static_cast<uint64_t>(ns);hub.RecordProfile(slot.marks[i].plugin,sample);}
+        if (profileSlots.empty() && profileActive && dev.caps().features.timestamp_queries)
+            profileSlots.resize(gpu.Frames());
+        if (profileSlots.empty() || gpu.FrameSlot() >= profileSlots.size())
+            return;
+        auto& slot = profileSlots[gpu.FrameSlot()];
+        if (slot.pending && slot.readback) {
+            const auto bytes = slot.marks.size() * 2 * sizeof(uint64_t);
+            dev.invalidate(slot.readback, 0, bytes);
+            if (auto* data = dev.map(slot.readback))
+                for (size_t i = 0; i < slot.marks.size(); ++i) {
+                    uint64_t t[2];
+                    std::memcpy(t, data + i * sizeof(t), sizeof(t));
+                    if (t[1] >= t[0]) {
+                        ModProfile sample;
+                        sample.epoch = slot.marks[i].epoch;
+                        sample.gpuSamples = 1;
+                        const double ns = double(t[1] - t[0]) * dev.timestamp_period_ns();
+                        if (std::isfinite(ns) && ns >= 0 && ns < 1e15) {
+                            sample.gpuNanos = static_cast<uint64_t>(ns);
+                            hub.RecordProfile(slot.marks[i].plugin, sample);
+                        }
+                    }
                 }
-            }
         }
-        slot.pending=false;slot.marks.clear();
-        if(!profileActive || !dev.caps().features.timestamp_queries) return;
-        if(!slot.queries) {conduit::query_set_desc q; q.count=kProfileLayers*2;q.name="plugin layer timestamps";slot.queries=dev.create_query_set(q);}
-        if(!slot.readback) {conduit::buffer_desc b;b.size=kProfileLayers*2*sizeof(uint64_t);b.usage=conduit::buffer_usage::copy_dst;b.memory=conduit::memory_class::readback;b.name="plugin layer timestamps";slot.readback=dev.create_buffer(b);}
-        if(slot.queries&&slot.readback) profileSlot=&slot;
+        slot.pending = false;
+        slot.marks.clear();
+        if (!profileActive || !dev.caps().features.timestamp_queries)
+            return;
+        if (!slot.queries) {
+            conduit::query_set_desc q;
+            q.count = kProfileLayers * 2;
+            q.name = "plugin layer timestamps";
+            slot.queries = dev.create_query_set(q);
+        }
+        if (!slot.readback) {
+            conduit::buffer_desc b;
+            b.size = kProfileLayers * 2 * sizeof(uint64_t);
+            b.usage = conduit::buffer_usage::copy_dst;
+            b.memory = conduit::memory_class::readback;
+            b.name = "plugin layer timestamps";
+            slot.readback = dev.create_buffer(b);
+        }
+        if (slot.queries && slot.readback)
+            profileSlot = &slot;
     }
     void ModGpu::ResolveProfile(conduit::command_list& list) {
-        if(!profileSlot||profileSlot->marks.empty()) return;
-        list.resolve_queries(profileSlot->queries,0,static_cast<uint32_t>(profileSlot->marks.size()*2),profileSlot->readback,0);
-        profileSlot->pending=true;profileSlot=nullptr;
+        if (!profileSlot || profileSlot->marks.empty())
+            return;
+        list.resolve_queries(profileSlot->queries, 0, static_cast<uint32_t>(profileSlot->marks.size() * 2),
+                             profileSlot->readback, 0);
+        profileSlot->pending = true;
+        profileSlot = nullptr;
     }
 
     void ModGpu::RunLayer(conduit::command_list& list, const ModLayer& layer, const Screen* screen) {
@@ -1092,11 +1165,13 @@ namespace perlin::gpu {
         PluginResources& res = plugins[layer.plugin];
         const auto& cmds = layer.stream->commands;
         Run run(*this, res, layer, &list, screen);
-        if(profileActive) run.profile.epoch=hub.Profile(layer.plugin).epoch;
-        using Clock=std::chrono::steady_clock;
-        const auto begin=run.profile.epoch?Clock::now():Clock::time_point{};
-        const bool timed=run.profile.epoch && profileSlot && profileSlot->marks.size()<kProfileLayers;
-        if(timed) list.write_timestamp(profileSlot->queries,static_cast<uint32_t>(profileSlot->marks.size()*2));
+        if (profileActive)
+            run.profile.epoch = hub.Profile(layer.plugin).epoch;
+        using Clock = std::chrono::steady_clock;
+        const auto begin = run.profile.epoch ? Clock::now() : Clock::time_point{};
+        const bool timed = run.profile.epoch && profileSlot && profileSlot->marks.size() < kProfileLayers;
+        if (timed)
+            list.write_timestamp(profileSlot->queries, static_cast<uint32_t>(profileSlot->marks.size() * 2));
         for (size_t i = 0; i < cmds.size(); i++) {
             if (cmds[i].op == Cmd::BeginPass)
                 run.BeginPass(cmds[i], cmds, i);
@@ -1113,14 +1188,16 @@ namespace perlin::gpu {
         }
         for (; run.labels; run.labels--)
             list.end_debug_label();
-        if(timed) {
-            list.write_timestamp(profileSlot->queries,static_cast<uint32_t>(profileSlot->marks.size()*2+1));
-            profileSlot->marks.push_back({layer.plugin,run.profile.epoch});
+        if (timed) {
+            list.write_timestamp(profileSlot->queries,
+                                 static_cast<uint32_t>(profileSlot->marks.size() * 2 + 1));
+            profileSlot->marks.push_back({layer.plugin, run.profile.epoch});
         }
-        if(run.profile.epoch) {
-            run.profile.recordedLayers=1;
-            run.profile.cpuRecordNanos=std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now()-begin).count();
-            hub.RecordProfile(layer.plugin,run.profile);
+        if (run.profile.epoch) {
+            run.profile.recordedLayers = 1;
+            run.profile.cpuRecordNanos =
+                std::chrono::duration_cast<std::chrono::nanoseconds>(Clock::now() - begin).count();
+            hub.RecordProfile(layer.plugin, run.profile);
         }
     }
 

@@ -175,7 +175,7 @@ namespace perlin::ui {
                         json::Value right = Product();
                         if (left.IsString() || right.IsString())
                             left = json::Value((left.IsString() ? left.string : left.Dump()) +
-                                        (right.IsString() ? right.string : right.Dump()));
+                                               (right.IsString() ? right.string : right.Dump()));
                         else
                             left = json::Value(AsNumber(left) + AsNumber(right));
                     } else if (lex.pos < lex.s.size() && lex.s[lex.pos] == '-') {
@@ -320,9 +320,17 @@ namespace perlin::ui {
     bool UsesBindings(std::string_view text) {
         char quote = 0;
         for (const char c : text) {
-            if (quote) { if (c == quote) quote = 0; continue; }
-            if (c == '\'' || c == '"') { quote = c; continue; }
-            if (c == '#' || c == '$') return true;
+            if (quote) {
+                if (c == quote)
+                    quote = 0;
+                continue;
+            }
+            if (c == '\'' || c == '"') {
+                quote = c;
+                continue;
+            }
+            if (c == '#' || c == '$')
+                return true;
         }
         return false;
     }
@@ -353,9 +361,14 @@ namespace perlin::ui {
             int depth = 0;
             bool quoted = false;
             for (const char c : source) {
-                if (c == '\'') quoted = !quoted;
-                else if (!quoted && c == '(') depth++;
-                else if (!quoted && c == ')' && depth-- == 0) { depth = 0; continue; }
+                if (c == '\'')
+                    quoted = !quoted;
+                else if (!quoted && c == '(')
+                    depth++;
+                else if (!quoted && c == ')' && depth-- == 0) {
+                    depth = 0;
+                    continue;
+                }
                 balanced += c;
             }
             return balanced;
@@ -370,7 +383,8 @@ namespace perlin::ui {
         std::string key(text);
         auto found = syntax.find(key);
         if (found == syntax.end()) {
-            if (syntax.size() >= 4096) syntax.clear();
+            if (syntax.size() >= 4096)
+                syntax.clear();
             found = syntax.emplace(std::move(key), normalize(text)).first;
         }
         // Evaluation may call a user-supplied lookup. Preserve source ownership
@@ -385,27 +399,47 @@ namespace perlin::ui {
         for (const auto& b : bindings) {
             const auto* target = b.Find("target_property_name");
             const auto* expr = b.Find("source_property_name");
-            if (!target || !target->IsString() || !expr || !expr->IsString() || b.Find("source_control_name")) continue;
+            if (!target || !target->IsString() || !expr || !expr->IsString() || b.Find("source_control_name"))
+                continue;
             std::string expanded;
             char quote = 0;
-            for (size_t i=0; i<expr->string.size();) {
+            for (size_t i = 0; i < expr->string.size();) {
                 const char c = expr->string[i];
-                if (quote) { expanded += c; if (c == quote) quote = 0; ++i; continue; }
-                if (c == '\'' || c == '"') { quote = c; expanded += c; ++i; continue; }
-                if (c == '#') {
-                    size_t end=i+1;
-                    while (end<expr->string.size() && (std::isalnum(static_cast<unsigned char>(expr->string[end])) || expr->string[end]=='_')) ++end;
-                    const std::string key=expr->string.substr(i,end-i);
-                    const auto it=locals.find(key);
-                    expanded += it == locals.end() ? key : "(" + it->second + ")";
-                    i=end; continue;
+                if (quote) {
+                    expanded += c;
+                    if (c == quote)
+                        quote = 0;
+                    ++i;
+                    continue;
                 }
-                expanded += c; ++i;
+                if (c == '\'' || c == '"') {
+                    quote = c;
+                    expanded += c;
+                    ++i;
+                    continue;
+                }
+                if (c == '#') {
+                    size_t end = i + 1;
+                    while (end < expr->string.size() &&
+                           (std::isalnum(static_cast<unsigned char>(expr->string[end])) ||
+                            expr->string[end] == '_'))
+                        ++end;
+                    const std::string key = expr->string.substr(i, end - i);
+                    const auto it = locals.find(key);
+                    expanded += it == locals.end() ? key : "(" + it->second + ")";
+                    i = end;
+                    continue;
+                }
+                expanded += c;
+                ++i;
             }
-            if (expanded.size()>8192) continue;
+            if (expanded.size() > 8192)
+                continue;
             if (target->string == "#visible") {
-                if (expanded.contains("#text") || expanded.contains("#chat_text")) rules.push_back(std::move(expanded));
-            } else locals.insert_or_assign(target->string,std::move(expanded));
+                if (expanded.contains("#text") || expanded.contains("#chat_text"))
+                    rules.push_back(std::move(expanded));
+            } else
+                locals.insert_or_assign(target->string, std::move(expanded));
         }
         return rules;
     }
@@ -415,12 +449,20 @@ namespace perlin::ui {
             bool unknown = false;
             ExprEnv env;
             env.binding = [&](const std::string& name, json::Value& out) {
-                if (name == "#text" || name == "#chat_text") { out = json::Value(message); return true; }
-                if (name == "#chat_visible" || name == "#visible") { out = json::Value(true); return true; }
-                unknown = true; return false;
+                if (name == "#text" || name == "#chat_text") {
+                    out = json::Value(message);
+                    return true;
+                }
+                if (name == "#chat_visible" || name == "#visible") {
+                    out = json::Value(true);
+                    return true;
+                }
+                unknown = true;
+                return false;
             };
             json::Value out;
-            if (EvalExpression(expression, env, out) && !unknown && !Truthy(out)) return false;
+            if (EvalExpression(expression, env, out) && !unknown && !Truthy(out))
+                return false;
         }
         return true;
     }

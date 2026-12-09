@@ -76,7 +76,8 @@ namespace perlin::ui {
     }
 
     bool TextEdit::CopyToClipboard(const std::string& text) {
-        if (!gSetClipboard) return false;
+        if (!gSetClipboard)
+            return false;
         gSetClipboard(text);
         return true;
     }
@@ -245,10 +246,13 @@ namespace perlin::ui {
         return handled;
     }
 
-    void TextEdit::ReplaceRange(std::string& text, size_t& externalCaret, size_t begin, size_t end, const std::string& value) {
+    void TextEdit::ReplaceRange(std::string& text, size_t& externalCaret, size_t begin, size_t end,
+                                const std::string& value) {
         Attach(text);
-        if (begin > end || end > text.size()) return;
-        if (caret != std::min(externalCaret, text.size())) caret = anchor = std::min(externalCaret, text.size());
+        if (begin > end || end > text.size())
+            return;
+        if (caret != std::min(externalCaret, text.size()))
+            caret = anchor = std::min(externalCaret, text.size());
         Push(text, false);
         text.replace(begin, end - begin, value);
         externalCaret = caret = anchor = begin + value.size();

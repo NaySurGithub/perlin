@@ -16,3 +16,5 @@ BinPackParameters: true
 Cpp11BracedListStyle: true
 FixNamespaceComments: false
 ReflowComments: false
+BreakStringLiterals: false
+SortUsingDeclarations: Never

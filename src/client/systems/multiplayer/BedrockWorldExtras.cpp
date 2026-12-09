@@ -86,7 +86,7 @@ namespace perlin {
         return true;
     }
 
-    void GameSession::QueueSignEditor(int x,int y,int z,bool front) {
+    void GameSession::QueueSignEditor(int x, int y, int z, bool front) {
         BlockEntity existing;
         std::string text;
         if (blockEntities.Get(x, y, z, existing))
@@ -124,9 +124,9 @@ namespace perlin {
     }
 
     bool GameSession::SendSignText(int x, int y, int z, bool front, const std::string& text) {
-        if(IsJava()) {
-            auto packet=java::SignEditPacket(x,y,z,text);
-            return front&&packet&&SendJava(0x12,*packet);
+        if (IsJava()) {
+            auto packet = java::SignEditPacket(x, y, z, text);
+            return front && packet && SendJava(0x12, *packet);
         }
         const BlockEntity* old = nullptr;
         BlockEntity copy;
@@ -201,7 +201,7 @@ namespace perlin {
     }
 
     void GameSession::ApplyEntityProperties(uint64_t rid, const std::string& type,
-                                               const EntityProperties& props) {
+                                            const EntityProperties& props) {
         if (props.ints.empty() && props.floats.empty())
             return;
         std::lock_guard<std::mutex> lk(propertyMutex);
@@ -224,8 +224,8 @@ namespace perlin {
 
     namespace {
         template <class Points, class Progress, class Rotation>
-        CameraSpline SplineFrom(const std::string& name, float total, const std::string& type, const Points& curve,
-                                const Progress& progress, const Rotation& rotation) {
+        CameraSpline SplineFrom(const std::string& name, float total, const std::string& type,
+                                const Points& curve, const Progress& progress, const Rotation& rotation) {
             CameraSpline sp;
             sp.name = name;
             sp.type = type;
@@ -292,7 +292,7 @@ namespace perlin {
         });
 
         On<OpenSignPacket>([this](const OpenSignPacket& p) {
-            QueueSignEditor(p.position.x,p.position.y,p.position.z,p.isFront);
+            QueueSignEditor(p.position.x, p.position.y, p.position.z, p.isFront);
         });
 
         On<TickSyncPacket>([this](const TickSyncPacket& p) {
@@ -430,8 +430,8 @@ namespace perlin {
                 }
             }
             if (PERLIN_ENV("PERLIN_TRACE_CAMERA"))
-                Log("camera", "received {} camera presets ({} built-in fallback entries)",
-                    p.presets.size(), p.presets.empty() ? list.size() : 0);
+                Log("camera", "received {} camera presets ({} built-in fallback entries)", p.presets.size(),
+                    p.presets.empty() ? list.size() : 0);
             cameraEffects.SetPresets(std::move(list));
         });
 
@@ -446,9 +446,8 @@ namespace perlin {
         On<CameraInstructionPacket>([this](const CameraInstructionPacket& p) {
             if (PERLIN_ENV("PERLIN_TRACE_CAMERA"))
                 Log("camera", "instruction: set={} clear={} fade={} fov={} target={} spline={}",
-                    static_cast<bool>(p.instructionSet), p.clear.value_or(false),
-                    static_cast<bool>(p.fade), static_cast<bool>(p.fov),
-                    static_cast<bool>(p.target), static_cast<bool>(p.spline));
+                    static_cast<bool>(p.instructionSet), p.clear.value_or(false), static_cast<bool>(p.fade),
+                    static_cast<bool>(p.fov), static_cast<bool>(p.target), static_cast<bool>(p.spline));
             if (p.clear && *p.clear)
                 cameraEffects.Clear();
             if (p.fade) {
@@ -464,7 +463,8 @@ namespace perlin {
             }
             if (p.fov)
                 cameraEffects.SetFov(p.fov->fieldOfView, p.fov->easeTime,
-                                     CameraEaseIndex(p.fov->easeType, net::context::Protocol()), p.fov->clear);
+                                     CameraEaseIndex(p.fov->easeType, net::context::Protocol()),
+                                     p.fov->clear);
             if (p.target) {
                 std::optional<glm::vec3> off;
                 if (p.target->offset)
@@ -508,13 +508,14 @@ namespace perlin {
                 if (d.loadFromJson.value_or(false)) {
                     // Named playback uses the complete registered definition, including its
                     // duration. A missing definition leaves the active camera unchanged.
-                    if (auto registered = cameraEffects.FindSpline(d.splineIdentifier.value_or(std::string())))
+                    if (auto registered =
+                            cameraEffects.FindSpline(d.splineIdentifier.value_or(std::string())))
                         StartPacketSpline(cameraEffects, std::move(*registered));
                 } else {
                     StartPacketSpline(cameraEffects,
-                        SplineFrom(d.splineIdentifier.value_or(std::string()), d.totalTime,
-                                   d.splineType.value_or("catmullrom"), d.curve, d.progressKeyFrames,
-                                   d.rotationOptions));
+                                      SplineFrom(d.splineIdentifier.value_or(std::string()), d.totalTime,
+                                                 d.splineType.value_or("catmullrom"), d.curve,
+                                                 d.progressKeyFrames, d.rotationOptions));
                 }
             }
         });
@@ -1253,19 +1254,18 @@ namespace perlin {
         // Kept for the mod host (the Perlin mod channel); only "perlin:" messages, and a bounded
         // number, so a server flooding them costs nothing.
         On<ScriptMessagePacket>([this](const ScriptMessagePacket& p) {
-            if (!p.messageId.starts_with("perlin:")) return;
+            if (!p.messageId.starts_with("perlin:"))
+                return;
             std::lock_guard<std::mutex> lk(scriptMutex);
             scriptMessages.Push(p.messageId, p.data);
         });
         auto accept = [this]<class... T>() { (On<T>([](const T&) {}), ...); };
         accept.template
-        operator()<EmotePacket, HurtArmorPacket,
-                   LevelEventGenericPacket, ServerPostMovePacket, SetLastHurtByPacket,
-                   SimulationTypePacket, SpawnExperienceOrbPacket, UpdateBlockPropertiesPacket,
-                   UpdateEquipmentPacket, ClientboundTextureShiftPacket,
-                   SetMovementAuthorityPacket,
-                   GraphicsOverrideParameterPacket, PrimitiveShapesPacket, ServerScriptDebugDrawerPacket,
-                   ClientboundAttributeLayerSyncPacket, CameraAimAssistPacket,
+        operator()<EmotePacket, HurtArmorPacket, LevelEventGenericPacket, ServerPostMovePacket,
+                   SetLastHurtByPacket, SimulationTypePacket, SpawnExperienceOrbPacket,
+                   UpdateBlockPropertiesPacket, UpdateEquipmentPacket, ClientboundTextureShiftPacket,
+                   SetMovementAuthorityPacket, GraphicsOverrideParameterPacket, PrimitiveShapesPacket,
+                   ServerScriptDebugDrawerPacket, ClientboundAttributeLayerSyncPacket, CameraAimAssistPacket,
                    CameraAimAssistPresetsPacket, CameraAimAssistActorPriorityPacket>();
     }
 }

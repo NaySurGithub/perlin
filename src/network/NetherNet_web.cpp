@@ -83,14 +83,15 @@ namespace perlin {
     }
 
     bool NetherNet::ProbeAt(const std::string& host, SignalingRoute route, NetherNetServerInfo& info,
-                          std::string& error, int timeoutSecs) {
+                            std::string& error, int timeoutSecs) {
         http::Response r =
             http::RequestWebSignaling(host, route.port, route.https, "GET", "/v1/join", "", "", timeoutSecs);
         if (r.status == 0) {
             error =
                 "could not reach the NetherNet signaling endpoint (server down, relay unavailable, or blocked by CORS). "
                 "For servers without CORS support, run serve.py locally or ask the server operator to enable CORS.";
-            if (!r.error.empty()) error += " (" + r.error + ")";
+            if (!r.error.empty())
+                error += " (" + r.error + ")";
             return false;
         }
         if (r.status < 200 || r.status >= 300) {
@@ -112,9 +113,12 @@ namespace perlin {
         return true;
     }
 
-    void NetherNet::OnReliableMessage(const uint8_t* data, size_t size) { receive->Reliable(data, size); }
-    void NetherNet::OnUnreliableMessage(const uint8_t* data, size_t size) { receive->Unreliable(data, size); }
-
+    void NetherNet::OnReliableMessage(const uint8_t* data, size_t size) {
+        receive->Reliable(data, size);
+    }
+    void NetherNet::OnUnreliableMessage(const uint8_t* data, size_t size) {
+        receive->Unreliable(data, size);
+    }
 
     void NetherNet::OnWebMessage(bool reliable, const uint8_t* data, size_t size) {
         if (reliable)
@@ -153,15 +157,17 @@ namespace perlin {
             lastError = "No supported version for the requested Bedrock protocol";
             return false;
         }
-        Log("nethernet", "join profile: protocol {} version {} (advertised {} {})",
-            serverInfo.protocol, serverInfo.version, serverInfo.advertisedProtocol, serverInfo.advertisedVersion);
+        Log("nethernet", "join profile: protocol {} version {} (advertised {} {})", serverInfo.protocol,
+            serverInfo.version, serverInfo.advertisedProtocol, serverInfo.advertisedVersion);
         impl = std::make_unique<Impl>();
         uint32_t generation = g_nextGeneration.fetch_add(1);
-        if (!generation) generation = g_nextGeneration.fetch_add(1);
+        if (!generation)
+            generation = g_nextGeneration.fetch_add(1);
         impl->generation = generation;
         {
             std::lock_guard lock(g_activeMutex);
-            if (g_active) g_active->OnWebClosed();
+            if (g_active)
+                g_active->OnWebClosed();
             g_active = this;
             g_activeGeneration = generation;
         }
@@ -195,12 +201,19 @@ namespace perlin {
             offerClean.push_back(offer[i]);
         }
         offer.swap(offerClean);
-        if (offer.find("a=candidate:")==std::string::npos) {
-            lastError="WebRTC did not gather usable ICE candidates; check browser WebRTC policy";Disconnect();return false;
+        if (offer.find("a=candidate:") == std::string::npos) {
+            lastError = "WebRTC did not gather usable ICE candidates; check browser WebRTC policy";
+            Disconnect();
+            return false;
         }
-        if (!offer.ends_with("\r\n")) { if(!offer.ends_with("\n")) offer += "\r\n"; }
-        if(offer.find("a=end-of-candidates")==std::string::npos) offer+="a=end-of-candidates\r\n";
-        Log("nethernet", "completed browser ICE offer: {} bytes, host candidates {}",offer.size(),offer.find(" typ host")!=std::string::npos);
+        if (!offer.ends_with("\r\n")) {
+            if (!offer.ends_with("\n"))
+                offer += "\r\n";
+        }
+        if (offer.find("a=end-of-candidates") == std::string::npos)
+            offer += "a=end-of-candidates\r\n";
+        Log("nethernet", "completed browser ICE offer: {} bytes, host candidates {}", offer.size(),
+            offer.find(" typ host") != std::string::npos);
 
         if (!identity.Valid() || identity.MultiplayerToken().empty()) {
             lastError = "no client identity for offer";
@@ -213,16 +226,20 @@ namespace perlin {
         http::Response answer;
         const auto postOffer = [&](uint64_t id, const std::string& raw) {
             const std::string identified = identity.AssertOffer(raw);
-            if (identified.empty()) return false;
+            if (identified.empty())
+                return false;
             netIdStr = std::to_string(id);
-            const auto registration = http::RequestWebSignaling(host, route.port, route.https, "GET",
-                nethernet::JoinRegistrationPath(serverInfo, id), "", "", 5);
+            const auto registration =
+                http::RequestWebSignaling(host, route.port, route.https, "GET",
+                                          nethernet::JoinRegistrationPath(serverInfo, id), "", "", 5);
             Log("nethernet", "join registration HTTP {}", registration.status);
             if (registration.status < 200 || registration.status >= 300)
-                Log("nethernet", "join registration not confirmed; trying the SDP offer (use the matching serve.py)");
-            Log("nethernet", "offer ready ({} bytes), POSTing to /v1/join/{}...", identified.size(), netIdStr);
-            answer = http::RequestWebSignaling(host, route.port, route.https, "POST",
-                "/v1/join/" + netIdStr, identified, "application/sdp", 15);
+                Log("nethernet",
+                    "join registration not confirmed; trying the SDP offer (use the matching serve.py)");
+            Log("nethernet", "offer ready ({} bytes), POSTing to /v1/join/{}...", identified.size(),
+                netIdStr);
+            answer = http::RequestWebSignaling(host, route.port, route.https, "POST", "/v1/join/" + netIdStr,
+                                               identified, "application/sdp", 15);
             Log("nethernet", "POST status {}, answer {} bytes", answer.status, answer.body.size());
             return true;
         };
@@ -235,7 +252,9 @@ namespace perlin {
             auto compatible = nethernet::CompatibleWebOffer(offer);
             if (compatible != offer && perlin_nn_js_state(generation) == kOfferReady) {
                 uint64_t retryId;
-                do { retryId = rng(); } while (retryId == 0 || retryId == netId);
+                do {
+                    retryId = rng();
+                } while (retryId == 0 || retryId == netId);
                 Log("nethernet", "HTTP 400; retrying once with a normalized data-channel SDP");
                 if (!postOffer(retryId, compatible)) {
                     lastError = "failed to sign normalized WebRTC offer";
@@ -253,7 +272,8 @@ namespace perlin {
             lastError = "POST /v1/join/" + netIdStr + " -> HTTP " + std::to_string(answer.status) + " " +
                         answer.body.substr(0, 300);
             if (answer.status == 400)
-                lastError += " (server rejected the browser WebRTC offer; check server/browser SDP compatibility)";
+                lastError +=
+                    " (server rejected the browser WebRTC offer; check server/browser SDP compatibility)";
             Disconnect();
             return false;
         }
@@ -309,9 +329,11 @@ namespace perlin {
 
     static bool SendFramed(uint32_t generation, size_t fragmentSize, bool reliable,
                            const std::vector<uint8_t>& data) {
-        if (data.empty()) return true;
+        if (data.empty())
+            return true;
         const size_t fragments = (data.size() - 1) / fragmentSize + 1;
-        if (fragments > 256 || (!reliable && fragments != 1)) return false;
+        if (fragments > 256 || (!reliable && fragments != 1))
+            return false;
         std::vector<uint8_t> message;
         message.reserve(std::min(data.size(), fragmentSize) + 1);
         for (size_t i = 0; i < fragments; ++i) {
@@ -321,7 +343,8 @@ namespace perlin {
             message[0] = static_cast<uint8_t>(fragments - 1 - i);
             std::memcpy(message.data() + 1, data.data() + offset, len);
             // The synchronous JS proxy consumes the buffer before it returns.
-            if (!perlin_nn_js_send(generation, message.data(), static_cast<int>(message.size()), reliable ? 1 : 0))
+            if (!perlin_nn_js_send(generation, message.data(), static_cast<int>(message.size()),
+                                   reliable ? 1 : 0))
                 return false;
         }
         return true;
@@ -335,16 +358,20 @@ namespace perlin {
         return connected && impl && SendFramed(impl->generation, impl->fragmentSize, false, data);
     }
 
-    bool NetherNet::IsConnected() const { return connected; }
+    bool NetherNet::IsConnected() const {
+        return connected;
+    }
 
     std::string NetherNet::LastError() const {
-        if (!lastError.empty() || !impl || connected) return lastError;
+        if (!lastError.empty() || !impl || connected)
+            return lastError;
         return JsError(impl->generation);
     }
 
     TransportStats NetherNet::Stats() const {
         TransportStats out;
-        if (!impl || !connected) return out;
+        if (!impl || !connected)
+            return out;
         double stats[3] = {-1, 0, 0};
         perlin_nn_js_stats(impl->generation, stats);
         out.rttMs = stats[0];
@@ -360,7 +387,8 @@ namespace perlin {
 }
 
 extern "C" {
-EMSCRIPTEN_KEEPALIVE void perlin_nn_on_message(uint32_t generation, const uint8_t* data, int size, int reliable) {
+EMSCRIPTEN_KEEPALIVE void perlin_nn_on_message(uint32_t generation, const uint8_t* data, int size,
+                                               int reliable) {
     std::lock_guard lock(perlin::g_activeMutex);
     if (size > 0 && perlin::g_active && perlin::g_activeGeneration == generation)
         perlin::g_active->OnWebMessage(reliable != 0, data, static_cast<size_t>(size));

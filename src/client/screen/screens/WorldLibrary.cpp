@@ -19,7 +19,7 @@ namespace perlin::screen {
     using Clock = std::chrono::steady_clock;
 
     namespace {
-        constexpr size_t kNameBytes = 32;  // as long as the game lets a world name be
+        constexpr size_t kNameBytes = 32; // as long as the game lets a world name be
         constexpr size_t kSeedBytes = 32;
         constexpr const char* kIcon = "world_icon.jpeg"; // Bedrock's preview file, beside level.dat
 
@@ -56,7 +56,8 @@ namespace perlin::screen {
             // The file clock's epoch differs by platform and libc++ has no clock_cast, so convert
             // through the present moment on both clocks.
             const auto sys = std::chrono::system_clock::now() +
-                             std::chrono::duration_cast<std::chrono::system_clock::duration>(t - fs::file_time_type::clock::now());
+                             std::chrono::duration_cast<std::chrono::system_clock::duration>(
+                                 t - fs::file_time_type::clock::now());
             return std::chrono::duration_cast<std::chrono::seconds>(sys.time_since_epoch()).count();
         }
 
@@ -66,8 +67,8 @@ namespace perlin::screen {
                 return false;
             bool ok = true;
             std::error_code ec;
-            for (auto it = fs::recursive_directory_iterator(folder, ec); ok && it != fs::recursive_directory_iterator();
-                 it.increment(ec)) {
+            for (auto it = fs::recursive_directory_iterator(folder, ec);
+                 ok && it != fs::recursive_directory_iterator(); it.increment(ec)) {
                 if (ec || !it->is_regular_file(ec))
                     continue;
                 const std::string inside = top + "/" + fs::relative(it->path(), folder, ec).generic_string();
@@ -95,8 +96,8 @@ namespace perlin::screen {
 #endif
         const int hour = tmv.tm_hour % 12 == 0 ? 12 : tmv.tm_hour % 12;
         char buf[64];
-        std::snprintf(buf, sizeof buf, "%d/%d/%02d, %d:%02d %s", tmv.tm_mon + 1, tmv.tm_mday, tmv.tm_year % 100, hour,
-                      tmv.tm_min, tmv.tm_hour < 12 ? "AM" : "PM");
+        std::snprintf(buf, sizeof buf, "%d/%d/%02d, %d:%02d %s", tmv.tm_mon + 1, tmv.tm_mday,
+                      tmv.tm_year % 100, hour, tmv.tm_min, tmv.tm_hour < 12 ? "AM" : "PM");
         return buf;
     }
 
@@ -114,9 +115,9 @@ namespace perlin::screen {
             base.erase(base.begin());
         if (base.empty())
             base = "World";
-        static const char* const kReserved[] = {"con", "prn", "aux", "nul", "com1", "com2", "com3", "com4",
-                                                "com5", "com6", "com7", "com8", "com9", "lpt1", "lpt2", "lpt3",
-                                                "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"};
+        static const char* const kReserved[] = {
+            "con",  "prn",  "aux",  "nul",  "com1", "com2", "com3", "com4", "com5", "com6", "com7",
+            "com8", "com9", "lpt1", "lpt2", "lpt3", "lpt4", "lpt5", "lpt6", "lpt7", "lpt8", "lpt9"};
         for (const char* r : kReserved)
             if (Lower(base) == r)
                 base = "_" + base + "_";
@@ -188,9 +189,11 @@ namespace perlin::screen {
             if (w.lastPlayed <= 0)
                 w.lastPlayed = FileSeconds(levelDat);
             w.line2 = w.folder + " (" + DateText(w.lastPlayed) + ")";
-            w.line3 = (w.hardcore ? std::string("Hardcore Mode") : ModeName(w.gameType)) + (w.cheats ? ", Cheats" : "") +
+            w.line3 = (w.hardcore ? std::string("Hardcore Mode") : ModeName(w.gameType)) +
+                      (w.cheats ? ", Cheats" : "") +
                       ", Version: " + (version.empty() ? std::string("unknown") : version);
-            if (w.legacyExternalSave) w.line3 = "External-server save (preserved)";
+            if (w.legacyExternalSave)
+                w.line3 = "External-server save (preserved)";
             const fs::path icon = dir.path() / kIcon;
             if (fs::exists(icon, ec))
                 w.icon = "mcfile:" + icon.string() + "#square" + std::to_string(FileSeconds(icon)) + "_" +
@@ -242,7 +245,8 @@ namespace perlin::screen {
         size_t start = 0;
         while (start <= text.size()) {
             const size_t comma = text.find(',', start);
-            std::string item = text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
+            std::string item =
+                text.substr(start, comma == std::string::npos ? std::string::npos : comma - start);
             while (!item.empty() && std::isspace(static_cast<unsigned char>(item.front())))
                 item.erase(item.begin());
             while (!item.empty() && std::isspace(static_cast<unsigned char>(item.back())))
@@ -251,7 +255,9 @@ namespace perlin::screen {
                 FlatLayerRow row;
                 if (const size_t star = item.find('*'); star != std::string::npos) {
                     const std::string n = item.substr(0, star);
-                    if (n.empty() || !std::all_of(n.begin(), n.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
+                    if (n.empty() || !std::all_of(n.begin(), n.end(), [](char c) {
+                            return std::isdigit(static_cast<unsigned char>(c));
+                        }))
                         return {};
                     row.count = std::atoi(n.c_str());
                     row.block = item.substr(star + 1);
@@ -288,7 +294,9 @@ namespace perlin::screen {
         t.createFocus = 0;
         t.createName = from ? from->name : "New World";
         t.createSeed = from ? std::to_string(from->seed) : std::string();
-        t.createMode = from && from->hardcore ? 3 : from && (from->gameType == 1 || from->gameType == 2) ? from->gameType : 0;
+        t.createMode = from && from->hardcore                                 ? 3
+                       : from && (from->gameType == 1 || from->gameType == 2) ? from->gameType
+                                                                              : 0;
         t.createDifficulty = from ? std::clamp(from->difficulty, 0, 3) : 2;
         t.createCheats = from ? from->cheats : false;
         t.createType = from && from->generator == 2 ? 1 : 0;
@@ -361,7 +369,8 @@ namespace perlin::screen {
     }
 
     void WorldLibrary::SaveEdit(const ui::WorldEntry& e) {
-        if (e.legacyExternalSave || IsLegacyExternalWorld(fs::path(deps.worldsDir()) / e.folder)) return;
+        if (e.legacyExternalSave || IsLegacyExternalWorld(fs::path(deps.worldsDir()) / e.folder))
+            return;
         std::string name = deps.title.editWorldName;
         while (!name.empty() && name.back() == ' ')
             name.pop_back();
@@ -407,7 +416,8 @@ namespace perlin::screen {
                 m.createFocus = m.createTab == 1 ? 1 : 0;
             } else if (m.createTab == 0 && m.createFocus == 0) {
                 ui::TextEdit::Focused().Apply(t, m.createName, ui::TextLimits{.maxBytes = kNameBytes});
-                m.createFolder = FolderFor(deps.worldsDir(), m.createName.empty() ? "New World" : m.createName);
+                m.createFolder =
+                    FolderFor(deps.worldsDir(), m.createName.empty() ? "New World" : m.createName);
             } else if (m.createTab == 1 && m.createFocus == 1) {
                 ui::TextEdit::Focused().Apply(t, m.createSeed, ui::TextLimits{.maxBytes = kSeedBytes});
             }
@@ -455,7 +465,8 @@ namespace perlin::screen {
                 m.worldSelected = play;
                 Play(play);
             } else if (const int row = rowOf(ui::kWorldRowPrefix); row >= 0) {
-                if (row == clickRow && row == m.worldSelected && now - clickAt < std::chrono::milliseconds(400))
+                if (row == clickRow && row == m.worldSelected &&
+                    now - clickAt < std::chrono::milliseconds(400))
                     Play(row);
                 m.worldSelected = row;
                 clickRow = row;
@@ -586,12 +597,13 @@ namespace perlin::screen {
     std::string WorldLibrary::Signature() const {
         const ui::TitleModel& m = deps.title;
         std::ostringstream s;
-        s << "|w" << m.worldSelected << '|' << m.worldScroll << '|' << m.worldSearch << (m.worldSearchFocus ? 'f' : 'n')
-          << '|' << m.worldMessage << '|' << m.worlds.size();
+        s << "|w" << m.worldSelected << '|' << m.worldScroll << '|' << m.worldSearch
+          << (m.worldSearchFocus ? 'f' : 'n') << '|' << m.worldMessage << '|' << m.worlds.size();
         for (const ui::WorldEntry& w : m.worlds)
             s << '|' << w.folder << w.name << w.line2 << w.line3 << w.icon;
-        s << "|c" << m.createTab << m.createFocus << m.createName << '|' << m.createSeed << '|' << m.createFolder << '|'
-          << m.createMode << m.createDifficulty << m.createCheats << m.createType << m.createStructures << m.createBonus;
+        s << "|c" << m.createTab << m.createFocus << m.createName << '|' << m.createSeed << '|'
+          << m.createFolder << '|' << m.createMode << m.createDifficulty << m.createCheats << m.createType
+          << m.createStructures << m.createBonus;
         s << "|e" << m.editWorldName << '|' << m.editWorldMessage;
         return s.str();
     }

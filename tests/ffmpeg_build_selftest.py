@@ -175,7 +175,9 @@ class RecipeTests(unittest.TestCase):
         self.assertNotIn('install_ffmpeg_windows.ps1 -Triplet', workflow)
         self.assertNotIn('-name ffmpeg.exe', workflow)
         query = (ROOT / 'src/client/systems/replay/Ffmpeg.cpp').read_text().split('Catalog QueryPreferred() {', 1)[1].split('}', 1)[0]
-        self.assertLess(query.index('if (embedded.available) return embedded;'), query.index('FindExecutable()'))
+        embedded_return = re.search(r'if\s*\(embedded\.available\)\s*return\s+embedded;', query)
+        self.assertIsNotNone(embedded_return)
+        self.assertLess(embedded_return.start(), query.index('FindExecutable()'))
         export = (ROOT / 'src/client/features/replay/StudioExport.cpp').read_text()
         self.assertIn('if (!activeMedia.empty()) {\n                if (catalog.builtin || !catalog.available)', export)
 

@@ -18,7 +18,8 @@ namespace perlin::screen {
           options(d.options), chat(d.chat), panorama(d.panorama), ports(d.ports) {}
 
     namespace {
-        std::string LoadingTr(const char* key, const char* fallback, const std::vector<std::string>& args = {}) {
+        std::string LoadingTr(const char* key, const char* fallback,
+                              const std::vector<std::string>& args = {}) {
             std::string s = args.empty() ? i18n::Tr(key) : i18n::Tr(key, args);
             if (s == key || s.empty()) {
                 s = fallback;
@@ -45,8 +46,8 @@ namespace perlin::screen {
         return false;
     }
 
-    void LoadingController::ComposePackProgressText(ui::LoadingScreenText& t, const PackDownloader::Progress& progress,
-                                         TimePoint now) {
+    void LoadingController::ComposePackProgressText(ui::LoadingScreenText& t,
+                                                    const PackDownloader::Progress& progress, TimePoint now) {
         const auto tr = [](const char* key, const char* fallback, const std::vector<std::string>& args = {}) {
             return LoadingTr(key, fallback, args);
         };
@@ -55,13 +56,11 @@ namespace perlin::screen {
                                 ? static_cast<int>(100.0 * static_cast<double>(progress.bytes) /
                                                    static_cast<double>(progress.bytesTotal))
                                 : 0;
-            t.message =
-                tr("progressScreen.title.downloading", "Downloading packs %1",
-                   {std::to_string(progress.done + 1) + "/" + std::to_string(progress.total)});
-            t.progress =
-                progress.bytesTotal > 0
-                    ? static_cast<float>(progress.bytes) / static_cast<float>(progress.bytesTotal)
-                    : static_cast<float>(progress.done) / static_cast<float>(progress.total);
+            t.message = tr("progressScreen.title.downloading", "Downloading packs %1",
+                           {std::to_string(progress.done + 1) + "/" + std::to_string(progress.total)});
+            t.progress = progress.bytesTotal > 0
+                             ? static_cast<float>(progress.bytes) / static_cast<float>(progress.bytesTotal)
+                             : static_cast<float>(progress.done) / static_cast<float>(progress.total);
             if (!rateInit) {
                 rateInit = true;
                 sampleAt = now;
@@ -81,8 +80,8 @@ namespace perlin::screen {
                 std::snprintf(s, sizeof(s), "%.1f", static_cast<double>(b) / (1024.0 * 1024.0));
                 return std::string(s);
             };
-            t.detail = std::to_string(pct) + "%  -  " + mb(progress.bytes) + " / " +
-                       mb(progress.bytesTotal) + " MB";
+            t.detail =
+                std::to_string(pct) + "%  -  " + mb(progress.bytes) + " / " + mb(progress.bytesTotal) + " MB";
             if (rate > 0.0)
                 t.detail += "  -  " + std::to_string(static_cast<int>(rate / 1024.0)) + " KB/s";
         } else {
@@ -125,13 +124,13 @@ namespace perlin::screen {
                 return false;
             }
         }
-        const size_t meshed =
-            levelRenderer ? levelRenderer->MeshedChunks() -
-                                std::min(levelRenderer->MeshedChunks(), levelRenderer->MeshesInFlight())
-                          : 0;
+        const size_t meshed = levelRenderer
+                                  ? levelRenderer->MeshedChunks() - std::min(levelRenderer->MeshedChunks(),
+                                                                             levelRenderer->MeshesInFlight())
+                                  : 0;
 
-        const bool enough = !session->IsJava() && freshChunks >= 9 && assets && placed && meshed >= 9 && levelRenderer &&
-                            levelRenderer->MeshesInFlight() == 0;
+        const bool enough = !session->IsJava() && freshChunks >= 9 && assets && placed && meshed >= 9 &&
+                            levelRenderer && levelRenderer->MeshesInFlight() == 0;
         if (enough) {
             if (!loading.readyArmed) {
                 loading.readyArmed = true;
@@ -143,8 +142,8 @@ namespace perlin::screen {
 
         const auto waited = now - loading.startAt;
         const bool settled = !session->IsJava() && assets && placed && freshChunks > 0 && levelRenderer &&
-                             levelRenderer->PendingMeshes() == 0 &&
-                             levelRenderer->MeshesInFlight() == 0 && waited > std::chrono::seconds(8);
+                             levelRenderer->PendingMeshes() == 0 && levelRenderer->MeshesInFlight() == 0 &&
+                             waited > std::chrono::seconds(8);
         if ((loading.readyArmed && now - loading.readyAt >= std::chrono::milliseconds(600)) || settled) {
             loading.done = true;
             show = false;
@@ -160,14 +159,12 @@ namespace perlin::screen {
         } else if (!placed || (session->IsJava() && !session->GetPose().known) || freshChunks == 0) {
             t.message = tr("perlin.loading.world", "Waiting for the world");
             if (waited > std::chrono::seconds(20))
-                t.detail =
-                    tr("perlin.loading.worldSlow", "The server has not sent any terrain yet (%1 s)",
-                       {std::to_string(static_cast<int>(
-                           std::chrono::duration_cast<std::chrono::seconds>(waited).count()))});
+                t.detail = tr("perlin.loading.worldSlow", "The server has not sent any terrain yet (%1 s)",
+                              {std::to_string(static_cast<int>(
+                                  std::chrono::duration_cast<std::chrono::seconds>(waited).count()))});
         } else {
             t.message = tr("progressScreen.message.building", "Building terrain");
-            const float fraction =
-                std::min(1.0f, static_cast<float>(std::min<size_t>(meshed, 49)) / 49.0f);
+            const float fraction = std::min(1.0f, static_cast<float>(std::min<size_t>(meshed, 49)) / 49.0f);
             t.progress = std::min(0.98f, fraction);
         }
         return show;
@@ -192,7 +189,7 @@ namespace perlin::screen {
     }
 
     bool LoadingController::Present(ui::Hud& hud, int fbW, int fbH, ui::LoadingScreenText& t, TimePoint now,
-                                      bool preview) {
+                                    bool preview) {
         const auto tr = [](const char* key, const char* fallback, const std::vector<std::string>& args = {}) {
             return LoadingTr(key, fallback, args);
         };
@@ -276,8 +273,7 @@ namespace perlin::screen {
             show = true;
             if (transferring)
                 loading.done = false;
-            const GameSession::State st =
-                session ? session->GetState() : GameSession::State::Disconnected;
+            const GameSession::State st = session ? session->GetState() : GameSession::State::Disconnected;
             const auto progress = session ? session->PackProgress() : PackDownloader::Progress{};
             const std::string hint = ports.StatusHint();
             const screen::ConnectionPorts::SingleplayerSetup setup =
@@ -287,9 +283,9 @@ namespace perlin::screen {
                 t.detail = setup.text;
                 t.progress = setup.progress;
             } else if (!hint.empty()) {
-                t.message = singleplayer ? tr("perlin.loading.joining", "Joining the world")
-                                         : ports.OnlineThisRun() ? tr("connect.authorizing", "Logging in...")
-                                                                 : tr("connect.connecting", "Connecting to the server...");
+                t.message = singleplayer            ? tr("perlin.loading.joining", "Joining the world")
+                            : ports.OnlineThisRun() ? tr("connect.authorizing", "Logging in...")
+                                                    : tr("connect.connecting", "Connecting to the server...");
                 t.detail = hint;
             } else if (!session || st == GameSession::State::Disconnected) {
                 t.message = tr("progressScreen.message.resourceLoading", "Loading Resources");
@@ -297,7 +293,7 @@ namespace perlin::screen {
                 t.message = tr("perlin.loading.joining", "Joining the world");
             } else if (st == GameSession::State::Connecting) {
                 t.message = ports.OnlineThisRun() ? tr("connect.authorizing", "Logging in...")
-                                          : tr("progressScreen.message.locating", "Locating server");
+                                                  : tr("progressScreen.message.locating", "Locating server");
             } else if (st == GameSession::State::ResourcePacks) {
                 ComposePackProgressText(t, progress, now);
             } else {

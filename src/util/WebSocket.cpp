@@ -73,8 +73,10 @@ namespace perlin::util::ws {
         for (size_t chunk = 0; chunk < msg.size(); chunk += 64) {
             uint32_t w[80];
             for (int i = 0; i < 16; i++)
-                w[i] = static_cast<uint32_t>(msg[chunk + i * 4]) << 24 | static_cast<uint32_t>(msg[chunk + i * 4 + 1]) << 16 |
-                       static_cast<uint32_t>(msg[chunk + i * 4 + 2]) << 8 | static_cast<uint32_t>(msg[chunk + i * 4 + 3]);
+                w[i] = static_cast<uint32_t>(msg[chunk + i * 4]) << 24 |
+                       static_cast<uint32_t>(msg[chunk + i * 4 + 1]) << 16 |
+                       static_cast<uint32_t>(msg[chunk + i * 4 + 2]) << 8 |
+                       static_cast<uint32_t>(msg[chunk + i * 4 + 3]);
             for (int i = 16; i < 80; i++)
                 w[i] = rol(w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16], 1);
             uint32_t a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
@@ -114,10 +116,12 @@ namespace perlin::util::ws {
     }
 
     std::string Base64(const uint8_t* p, size_t n) {
-        static constexpr char kAlphabet[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        static constexpr char kAlphabet[] =
+            "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
         std::string out;
         for (size_t i = 0; i < n; i += 3) {
-            const uint32_t v = static_cast<uint32_t>(p[i]) << 16 | (i + 1 < n ? static_cast<uint32_t>(p[i + 1]) << 8 : 0u) |
+            const uint32_t v = static_cast<uint32_t>(p[i]) << 16 |
+                               (i + 1 < n ? static_cast<uint32_t>(p[i + 1]) << 8 : 0u) |
                                (i + 2 < n ? static_cast<uint32_t>(p[i + 2]) : 0u);
             out.push_back(kAlphabet[(v >> 18) & 63]);
             out.push_back(kAlphabet[(v >> 12) & 63]);
@@ -162,15 +166,19 @@ namespace perlin::util::ws {
     std::string BuildHandshakeRequest(const Url& url, const std::string& key, const std::string& protocols,
                                       const std::vector<std::pair<std::string, std::string>>& headers) {
         std::string req = "GET " + url.path + " HTTP/1.1\r\nHost: " + url.host;
-        const bool defaultPort = (url.scheme == "ws" && url.port == 80) || (url.scheme == "wss" && url.port == 443);
+        const bool defaultPort =
+            (url.scheme == "ws" && url.port == 80) || (url.scheme == "wss" && url.port == 443);
         if (!defaultPort)
             req += ":" + std::to_string(url.port);
-        req += "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " + key + "\r\n";
+        req +=
+            "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: " +
+            key + "\r\n";
         if (!protocols.empty())
             req += "Sec-WebSocket-Protocol: " + protocols + "\r\n";
         for (const auto& [k, v] : headers) {
             const std::string name = str::Lower(k);
-            if (name == "host" || name == "upgrade" || name == "connection" || name.starts_with("sec-websocket-"))
+            if (name == "host" || name == "upgrade" || name == "connection" ||
+                name.starts_with("sec-websocket-"))
                 continue;
             req += k + ": " + v + "\r\n";
         }
@@ -212,7 +220,9 @@ namespace perlin::util::ws {
         return result;
     }
 
-    void FrameDecoder::Feed(const uint8_t* bytes, size_t count) { buffer.insert(buffer.end(), bytes, bytes + count); }
+    void FrameDecoder::Feed(const uint8_t* bytes, size_t count) {
+        buffer.insert(buffer.end(), bytes, bytes + count);
+    }
 
     FrameDecoder::Event FrameDecoder::Next() {
         const auto make = [](Event::Kind kind) {

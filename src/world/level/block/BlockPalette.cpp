@@ -386,8 +386,8 @@ namespace perlin {
                         std::ranges::find_if(st->second, [&](const auto& kv) { return kv.first == key; });
                     if (have == st->second.end())
                         continue;
-                    const bool same = want.kind == StateValue::String ? have->second.s == want.s
-                                                                      : have->second.i == want.i;
+                    const bool same =
+                        want.kind == StateValue::String ? have->second.s == want.s : have->second.i == want.i;
                     if (!same) {
                         versionHidden.insert(h);
                         break;
@@ -397,7 +397,8 @@ namespace perlin {
         }
         layoutVerified = false;
         BuildLayoutLocked(layoutAppended);
-        Log("blocks", "block ids for protocol {}: {} older-version deltas, {} states hidden, {} in the sequence",
+        Log("blocks",
+            "block ids for protocol {}: {} older-version deltas, {} states hidden, {} in the sequence",
             protocol, applied, versionHidden.size(), sequence.size());
     }
 
@@ -566,22 +567,36 @@ namespace perlin {
         return best;
     }
 
-    int32_t BlockPalette::FindHashMatching(const std::string& fullName,const std::vector<std::pair<std::string,std::string>>& properties) const {
+    int32_t
+    BlockPalette::FindHashMatching(const std::string& fullName,
+                                   const std::vector<std::pair<std::string, std::string>>& properties) const {
         std::lock_guard lock(mutex);
-        bool have=false;int32_t best=0;int bestScore=0;
-        for(const auto& [hash,name]:nameByHash){
-            if(name!=fullName)continue;
-            int score=0;
-            const auto st=statesByHash.find(hash);
-            if(st!=statesByHash.end())for(const auto& [key,wanted]:properties){
-                for(const auto& [raw,value]:st->second){
-                    std::string_view k=raw;if(k.starts_with("minecraft:"))k.remove_prefix(10);
-                    if(k!=key)continue;
-                    auto actual=value.kind==StateValue::String?value.s:std::to_string(value.i);
-                    score+=actual==wanted?1:-16;break;
+        bool have = false;
+        int32_t best = 0;
+        int bestScore = 0;
+        for (const auto& [hash, name] : nameByHash) {
+            if (name != fullName)
+                continue;
+            int score = 0;
+            const auto st = statesByHash.find(hash);
+            if (st != statesByHash.end())
+                for (const auto& [key, wanted] : properties) {
+                    for (const auto& [raw, value] : st->second) {
+                        std::string_view k = raw;
+                        if (k.starts_with("minecraft:"))
+                            k.remove_prefix(10);
+                        if (k != key)
+                            continue;
+                        auto actual = value.kind == StateValue::String ? value.s : std::to_string(value.i);
+                        score += actual == wanted ? 1 : -16;
+                        break;
+                    }
                 }
+            if (!have || score > bestScore || (score == bestScore && hash < best)) {
+                have = true;
+                best = hash;
+                bestScore = score;
             }
-            if(!have||score>bestScore||(score==bestScore&&hash<best)){have=true;best=hash;bestScore=score;}
         }
         return best;
     }
@@ -624,15 +639,19 @@ namespace perlin {
     std::string BlockPalette::RuntimeName(int32_t runtimeId) const {
         int32_t hash = runtimeId;
         if (sequential.load(std::memory_order_acquire)) {
-            if (runtimeId == sequentialAir.load(std::memory_order_acquire)) return "minecraft:air";
+            if (runtimeId == sequentialAir.load(std::memory_order_acquire))
+                return "minecraft:air";
             std::lock_guard lock(mutex);
-            if (runtimeId < 0 || static_cast<size_t>(runtimeId) >= sequence.size()) return {};
+            if (runtimeId < 0 || static_cast<size_t>(runtimeId) >= sequence.size())
+                return {};
             hash = sequence[static_cast<size_t>(runtimeId)];
         }
-        if (reservedHashes.contains(hash)) return "minecraft:air";
+        if (reservedHashes.contains(hash))
+            return "minecraft:air";
         if (namesLoaded) {
             const auto it = nameByHash.find(hash);
-            if (it != nameByHash.end()) return it->second;
+            if (it != nameByHash.end())
+                return it->second;
         }
         std::lock_guard lock(learnedMutex);
         const auto it = learned.find(hash);

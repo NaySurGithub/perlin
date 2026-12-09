@@ -48,15 +48,16 @@ namespace perlin::ui {
             // usual containers, as the game does.
             if (s.hardcore) {
                 if (s.wither)
-                    return {"hardcore/wither_heart", "hardcore/wither_heart_half", "hardcore/wither_heart_flash",
-                            "hardcore/wither_heart_flash_half"};
+                    return {"hardcore/wither_heart", "hardcore/wither_heart_half",
+                            "hardcore/wither_heart_flash", "hardcore/wither_heart_flash_half"};
                 if (s.poison)
-                    return {"hardcore/poison_heart", "hardcore/poison_heart_half", "hardcore/poison_heart_flash",
-                            "hardcore/poison_heart_flash_half"};
+                    return {"hardcore/poison_heart", "hardcore/poison_heart_half",
+                            "hardcore/poison_heart_flash", "hardcore/poison_heart_flash_half"};
                 if (s.freezing)
-                    return {"hardcore/freeze_heart", "hardcore/freeze_heart_half", "hardcore/freeze_heart_flash",
-                            "hardcore/freeze_heart_flash_half"};
-                return {"hardcore/heart", "hardcore/heart_half", "hardcore/heart_flash", "hardcore/heart_flash_half"};
+                    return {"hardcore/freeze_heart", "hardcore/freeze_heart_half",
+                            "hardcore/freeze_heart_flash", "hardcore/freeze_heart_flash_half"};
+                return {"hardcore/heart", "hardcore/heart_half", "hardcore/heart_flash",
+                        "hardcore/heart_flash_half"};
             }
             if (s.wither)
                 return {"wither_heart", "wither_heart_half", "wither_heart_flash", "wither_heart_flash_half"};
@@ -103,17 +104,16 @@ namespace perlin::ui {
                     y += random.NextInt(2);
                 if (i < normalHearts && i == regen)
                     y -= 2;
-                Tex(w, n, x, y, 9,
-                    blinking ? "heart_blink" : "heart_background",
-                    0);
+                Tex(w, n, x, y, 9, blinking ? "heart_blink" : "heart_background", 0);
                 const int twice = i * 2;
                 if (i >= normalHearts) {
                     const int index = twice - maxHealth;
                     if (index < absorption) {
                         const bool half = index + 1 == absorption;
                         Tex(w, n, x, y, 9,
-                            s.hardcore ? (half ? "hardcore/absorption_heart_half" : "hardcore/absorption_heart")
-                                       : (half ? "absorption_heart_half" : "absorption_heart"),
+                            s.hardcore
+                                ? (half ? "hardcore/absorption_heart_half" : "hardcore/absorption_heart")
+                                : (half ? "absorption_heart_half" : "absorption_heart"),
                             1);
                         (void)absorptionLeft;
                     }
@@ -172,8 +172,8 @@ namespace perlin::ui {
                 Tex(w, n, right - i * 8 - 9, n.ay, 9, i < full ? "bubble" : "bubble_pop");
         }
 
-        void Offhand(const HudState& s, float slotX, float slotY, float slotW, float slotH, int layer, float alpha,
-                     SceneWriter& w) {
+        void Offhand(const HudState& s, float slotX, float slotY, float slotW, float slotH, int layer,
+                     float alpha, SceneWriter& w) {
             const float unit = slotW / 20.0f;
             const float x = s.offhandRight ? slotX + slotW + unit + 7.0f * unit : slotX - unit - 29.0f * unit;
             const float y = slotY;
@@ -192,8 +192,8 @@ namespace perlin::ui {
                 ts.shadow = true;
                 ts.scale = unit;
                 const float tw = McFont::Instance().Width(text) * unit;
-                w.Text(itemX + 17.0f * unit - tw, itemY + 9.0f * unit, tw + unit, 9.0f * unit, layer + 2, {text},
-                       ts);
+                w.Text(itemX + 17.0f * unit - tw, itemY + 9.0f * unit, tw + unit, 9.0f * unit, layer + 2,
+                       {text}, ts);
             }
         }
 
@@ -216,19 +216,22 @@ namespace perlin::ui {
                 w.Image(n.ax + static_cast<float>(i) * slotW, n.ay, slotW, n.h, n.layer,
                         "textures/ui/hotbar_" + std::to_string(i), st);
             if (!s.offhand.Empty())
-                Offhand(s, n.ax + static_cast<float>(s.offhandRight ? 8 : 0) * slotW, n.ay, slotW, n.h, n.layer, n.alpha,
-                        w);
+                Offhand(s, n.ax + static_cast<float>(s.offhandRight ? 8 : 0) * slotW, n.ay, slotW, n.h,
+                        n.layer, n.alpha, w);
         }
 
         void SlotOverlays(const HudState& s, const LNode& n, SceneWriter& w, bool background) {
             for (const HudSlotOverlay& o : s.slotOverlays) {
                 if (o.slot != n.index)
                     continue;
-                const auto channel = [](uint32_t argb, int shift) { return static_cast<float>((argb >> shift) & 0xFF) / 255.0f; };
+                const auto channel = [](uint32_t argb, int shift) {
+                    return static_cast<float>((argb >> shift) & 0xFF) / 255.0f;
+                };
                 if (background) {
                     if (o.background >> 24)
-                        w.Rect(n.ax, n.ay, n.w, n.h, n.layer, channel(o.background, 16), channel(o.background, 8),
-                               channel(o.background, 0), channel(o.background, 24) * n.alpha);
+                        w.Rect(n.ax, n.ay, n.w, n.h, n.layer, channel(o.background, 16),
+                               channel(o.background, 8), channel(o.background, 0),
+                               channel(o.background, 24) * n.alpha);
                     continue;
                 }
                 if (o.bar >= 0.0f) {
@@ -333,8 +336,7 @@ namespace perlin::ui {
                         const std::string line = s.moveStatus.substr(
                             from, nl == std::string::npos ? std::string::npos : nl - from);
                         if (!line.empty())
-                            w.Text(2.0f, y, font.Width(line) + 2.0f, 9, n.layer + 1, {line},
-                                   ms);
+                            w.Text(2.0f, y, font.Width(line) + 2.0f, 9, n.layer + 1, {line}, ms);
                         y += 10.0f;
                         if (nl == std::string::npos)
                             break;
@@ -393,30 +395,40 @@ namespace perlin::ui {
             }
         }
 
-        void JavaSidebar(const HudState& s,const LNode& n,SceneWriter& w) {
-            if(!s.visible||!s.javaSidebar||!s.sidebarVisible||s.sidebar.empty())return;
-            const McFont& font=McFont::Instance();float width=font.Width(s.sidebarTitle);
-            for(const auto& row:s.sidebar)
-                width=std::max(width,font.Width(row.name+": \xc2\xa7" "c"+std::to_string(row.score)));
+        void JavaSidebar(const HudState& s, const LNode& n, SceneWriter& w) {
+            if (!s.visible || !s.javaSidebar || !s.sidebarVisible || s.sidebar.empty())
+                return;
+            const McFont& font = McFont::Instance();
+            float width = font.Width(s.sidebarTitle);
+            for (const auto& row : s.sidebar)
+                width = std::max(width, font.Width(row.name +
+                                                   ": \xc2\xa7"
+                                                   "c" +
+                                                   std::to_string(row.score)));
             // Protocol-47 GuiIngame: right edge is one logical pixel from the window,
             // rows are nine pixels high and the title has a separate one-pixel rule.
-            const float right=std::floor(s.guiW)-1.f;
-            const float left=right-width-2.f;
-            const float base=std::floor(s.guiH*.5f)+float(s.sidebar.size())*3.f;
+            const float right = std::floor(s.guiW) - 1.f;
+            const float left = right - width - 2.f;
+            const float base = std::floor(s.guiH * .5f) + float(s.sidebar.size()) * 3.f;
             TextStyle text;
-            for(size_t i=0;i<s.sidebar.size();++i){
-                const auto& row=s.sidebar[i];const float y=base-9.f*float(s.sidebar.size()-i);
-                w.Rect(left-2,y,right-left+2,9,n.layer,0,0,0,80.f/255.f);
-                const auto score=std::to_string(row.score);const float sw=font.Width(score);
-                w.Text(left,y,std::max(1.f,font.Width(row.name)+1.f),9,n.layer+1,{row.name},text);
-                TextStyle red=text;red.r=1;red.g=red.b=1.f/3.f;
-                w.Text(right-sw,y,sw+1,9,n.layer+1,{score},red);
+            for (size_t i = 0; i < s.sidebar.size(); ++i) {
+                const auto& row = s.sidebar[i];
+                const float y = base - 9.f * float(s.sidebar.size() - i);
+                w.Rect(left - 2, y, right - left + 2, 9, n.layer, 0, 0, 0, 80.f / 255.f);
+                const auto score = std::to_string(row.score);
+                const float sw = font.Width(score);
+                w.Text(left, y, std::max(1.f, font.Width(row.name) + 1.f), 9, n.layer + 1, {row.name}, text);
+                TextStyle red = text;
+                red.r = 1;
+                red.g = red.b = 1.f / 3.f;
+                w.Text(right - sw, y, sw + 1, 9, n.layer + 1, {score}, red);
             }
-            const float header=base-9.f*float(s.sidebar.size()+1);
-            w.Rect(left-2,header-1,right-left+2,9,n.layer,0,0,0,96.f/255.f);
-            w.Rect(left-2,header+8,right-left+2,1,n.layer,0,0,0,80.f/255.f);
-            const float titleWidth=font.Width(s.sidebarTitle);
-            w.Text(left+std::floor((width-titleWidth)*.5f),header,titleWidth+1,9,n.layer+1,{s.sidebarTitle},text);
+            const float header = base - 9.f * float(s.sidebar.size() + 1);
+            w.Rect(left - 2, header - 1, right - left + 2, 9, n.layer, 0, 0, 0, 96.f / 255.f);
+            w.Rect(left - 2, header + 8, right - left + 2, 1, n.layer, 0, 0, 0, 80.f / 255.f);
+            const float titleWidth = font.Width(s.sidebarTitle);
+            w.Text(left + std::floor((width - titleWidth) * .5f), header, titleWidth + 1, 9, n.layer + 1,
+                   {s.sidebarTitle}, text);
         }
 
         void TabList(const HudState& s, const LNode& n, SceneWriter& w) {
@@ -435,29 +447,50 @@ namespace perlin::ui {
                 widest = std::max(widest, font.Width(e.name) + (e.badgeKey.empty() ? 0.0f : 9.0f));
             }
             const float maxColumn = (s.guiW - 50.0f) / static_cast<float>(columns);
-            const float cell = std::min(9.0f + widest + 4.0f + (s.javaTab?11.0f:0.0f), maxColumn);
+            const float cell = std::min(9.0f + widest + 4.0f + (s.javaTab ? 11.0f : 0.0f), maxColumn);
             const float total = cell * static_cast<float>(columns) + static_cast<float>(columns - 1) * 1.0f;
             const float x0 = std::floor((s.guiW - total) * 0.5f);
             float y0 = 10.0f;
             const int z = n.layer + 6;
-            auto decoration=[&](const std::string& text,float y){
-                if(text.empty())return y;
+            auto decoration = [&](const std::string& text, float y) {
+                if (text.empty())
+                    return y;
                 std::vector<std::string> lines;
-                const int wrapWidth=std::max(16,int(s.guiW-50.0f));
-                for(size_t start=0;start<=text.size()&&lines.size()<12;){
-                    const auto end=text.find('\n',start);
-                    auto wrapped=WrapFormattedText(font, text.substr(start,std::min<size_t>(end==std::string::npos?text.size()-start:end-start,2048)),wrapWidth);
-                    for(auto& line:wrapped){if(lines.size()==12)break;lines.push_back(std::move(line));}
-                    if(end==std::string::npos)break;start=end+1;
+                const int wrapWidth = std::max(16, int(s.guiW - 50.0f));
+                for (size_t start = 0; start <= text.size() && lines.size() < 12;) {
+                    const auto end = text.find('\n', start);
+                    auto wrapped = WrapFormattedText(
+                        font,
+                        text.substr(start,
+                                    std::min<size_t>(
+                                        end == std::string::npos ? text.size() - start : end - start, 2048)),
+                        wrapWidth);
+                    for (auto& line : wrapped) {
+                        if (lines.size() == 12)
+                            break;
+                        lines.push_back(std::move(line));
+                    }
+                    if (end == std::string::npos)
+                        break;
+                    start = end + 1;
                 }
-                float width=total;for(const auto& line:lines)width=std::max(width,font.Width(line)+4.0f);
-                width=std::min(width,s.guiW-4.0f);
-                w.Rect((s.guiW-width)*.5f-1,y-1,width+2,static_cast<float>(lines.size())*9+1,z,0,0,0,.5f);
-                TextStyle style;style.shadow=true;
-                for(const auto& line:lines){const float tw=font.Width(line);w.Text((s.guiW-tw)*.5f,y,tw+2,9,z+2,{line},style);y+=9;}
-                return y+2;
+                float width = total;
+                for (const auto& line : lines)
+                    width = std::max(width, font.Width(line) + 4.0f);
+                width = std::min(width, s.guiW - 4.0f);
+                w.Rect((s.guiW - width) * .5f - 1, y - 1, width + 2, static_cast<float>(lines.size()) * 9 + 1,
+                       z, 0, 0, 0, .5f);
+                TextStyle style;
+                style.shadow = true;
+                for (const auto& line : lines) {
+                    const float tw = font.Width(line);
+                    w.Text((s.guiW - tw) * .5f, y, tw + 2, 9, z + 2, {line}, style);
+                    y += 9;
+                }
+                return y + 2;
             };
-            if(s.javaTab)y0=decoration(s.tabHeader,y0);
+            if (s.javaTab)
+                y0 = decoration(s.tabHeader, y0);
             w.Rect(x0 - 1, y0 - 1, total + 2, static_cast<float>(rows) * 9.0f + 1.0f, z, 0, 0, 0, 0.5f);
             for (int i = 0; i < count; i++) {
                 const int col = i / rows, row = i % rows;
@@ -475,16 +508,32 @@ namespace perlin::ui {
                 TextStyle ts;
                 ts.shadow = true;
                 ts.r = ts.g = ts.b = 1.0f;
-                if(e.spectator)ts.r=ts.g=ts.b=.65f;
-                w.Text(textX,y,std::max(0.0f,cell-(textX-x)-1.0f-(s.javaTab?11.0f:0.0f)),9,z+2,
-                    {e.spectator?std::string("\xc2\xa7" "o")+e.name:e.name},ts);
-                if(s.javaTab){
-                    const int bars=e.latency<0?0:e.latency<150?5:e.latency<300?4:e.latency<600?3:e.latency<1000?2:1;
-                    for(int j=0;j<5;++j){const float height=2.f+j;const float shade=j<bars?.85f:.25f;
-                        w.Rect(x+cell-11+j*2,y+8-height,1,height,z+2,shade,shade,shade,1);}
+                if (e.spectator)
+                    ts.r = ts.g = ts.b = .65f;
+                w.Text(textX, y, std::max(0.0f, cell - (textX - x) - 1.0f - (s.javaTab ? 11.0f : 0.0f)), 9,
+                       z + 2,
+                       {e.spectator ? std::string("\xc2\xa7"
+                                                  "o") +
+                                          e.name
+                                    : e.name},
+                       ts);
+                if (s.javaTab) {
+                    const int bars = e.latency < 0      ? 0
+                                     : e.latency < 150  ? 5
+                                     : e.latency < 300  ? 4
+                                     : e.latency < 600  ? 3
+                                     : e.latency < 1000 ? 2
+                                                        : 1;
+                    for (int j = 0; j < 5; ++j) {
+                        const float height = 2.f + j;
+                        const float shade = j < bars ? .85f : .25f;
+                        w.Rect(x + cell - 11 + j * 2, y + 8 - height, 1, height, z + 2, shade, shade, shade,
+                               1);
+                    }
                 }
             }
-            if(s.javaTab)decoration(s.tabFooter,y0+rows*9.0f+2);
+            if (s.javaTab)
+                decoration(s.tabFooter, y0 + rows * 9.0f + 2);
         }
 
         void Chat(const HudState& s, const LNode& n, SceneWriter& w) {
@@ -528,7 +577,8 @@ namespace perlin::ui {
             w.EndSection("chat_lines");
             w.BeginSection();
             if (s.chatOpen && s.chatTotalLines > s.chatPageLines) {
-                const auto bar = ChatHistoryScrollbar(s.chatTotalLines, std::max(1, s.chatPageLines), s.chatScroll, lineH, sc, kBottom);
+                const auto bar = ChatHistoryScrollbar(s.chatTotalLines, std::max(1, s.chatPageLines),
+                                                      s.chatScroll, lineH, sc, kBottom);
                 w.Rect(bar.x, bar.top, bar.w, bar.h, 1, 0.15f, 0.15f, 0.15f, 0.7f);
                 w.Rect(bar.x, bar.thumbY, bar.w, bar.thumbH, 2, 0.8f, 0.8f, 0.8f, 0.9f);
             }
@@ -759,21 +809,26 @@ namespace perlin::ui {
     }
 
     void AppendScreenAnimation(const HudState& s, SceneDoc& doc) {
-        if (s.screenAnimation < 0) return;
+        if (s.screenAnimation < 0)
+            return;
         const auto pose = SampleScreenAnimation(s.screenAnimationT, s.guiW, s.guiH);
-        if (pose.alpha <= 0.0f) return;
+        if (pose.alpha <= 0.0f)
+            return;
         SceneWriter w;
         constexpr int layer = 100;
         if (s.screenAnimation == 1000) {
             w.Item(pose.x, pose.y, pose.w, pose.h, layer, "minecraft:totem_of_undying;0", pose.alpha);
         } else {
             EffectInfo info;
-            if (!GetEffectInfo(s.screenAnimation, info)) return;
+            if (!GetEffectInfo(s.screenAnimation, info))
+                return;
             ImageStyle style;
             style.alpha = pose.alpha;
-            w.Image(pose.x, pose.y, pose.w, pose.h, layer, std::string("mcres:effect_") + info.texture + ".png", style);
+            w.Image(pose.x, pose.y, pose.w, pose.h, layer,
+                    std::string("mcres:effect_") + info.texture + ".png", style);
         }
-        for (auto& node : w.Nodes()) doc.scene.nodes.push_back(std::move(node));
+        for (auto& node : w.Nodes())
+            doc.scene.nodes.push_back(std::move(node));
     }
 
     void RegisterHudRenderers(SceneEmitter& emitter, const HudState& state, const UiServices&) {
@@ -810,7 +865,7 @@ namespace perlin::ui {
         Reg("inventory_item_renderer", [s](const LNode& n, SceneWriter& w) { InventoryItem(*s, n, w); });
         Reg("debug_renderer", [s](const LNode& n, SceneWriter& w) { Debug(*s, n, w); });
         Reg("chat_renderer", [s](const LNode& n, SceneWriter& w) { Chat(*s, n, w); });
-        Reg("java_sidebar_renderer", [s](const LNode& n, SceneWriter& w) { JavaSidebar(*s,n,w); });
+        Reg("java_sidebar_renderer", [s](const LNode& n, SceneWriter& w) { JavaSidebar(*s, n, w); });
         Reg("subtitle_renderer", [s](const LNode& n, SceneWriter& w) { Subtitles(*s, n, w); });
         emitter.Register("fire_renderer", [](const LNode&, SceneWriter&) {});
         Reg("progress_bar_renderer", [s](const LNode& n, SceneWriter& w) { ProgressBar(*s, n, w); });
@@ -821,8 +876,8 @@ namespace perlin::ui {
         });
         for (const char* name :
              {"horse_jump_renderer", "dash_renderer", "vignette_renderer", "camera_renderer",
-              "horse_heart_renderer", "cooldown_renderer", "editor_gizmo_renderer",
-              "editor_compass_renderer", "editor_volume_highlight_renderer", "progress_indicator_renderer"})
+              "horse_heart_renderer", "cooldown_renderer", "editor_gizmo_renderer", "editor_compass_renderer",
+              "editor_volume_highlight_renderer", "progress_indicator_renderer"})
             emitter.Register(name, [](const LNode&, SceneWriter&) {});
     }
 

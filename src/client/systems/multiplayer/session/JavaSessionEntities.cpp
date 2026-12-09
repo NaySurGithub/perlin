@@ -1,0 +1,162 @@
+#include "client/systems/multiplayer/GameSession.hpp"
+#include "network/JavaLegacyText.hpp"
+#include "network/JavaEntityMetadata.hpp"
+#include "network/JavaLegacyBlocks.hpp"
+#include "world/level/block/BlockPalette.hpp"
+
+namespace perlin {
+    std::optional<std::string> GameSession::JavaNameTag(const entity::Entity& e, bool pointed, bool near,
+                                                        bool ridden) const {
+        if (e.spectator || e.isItem || e.dying || e.scale <= 0)
+            return std::nullopt;
+        if (!e.isPlayer) {
+            // Render.canRenderName (not living): only always-shown custom names.
+            // RenderArmorStand.canRenderName: getAlwaysRenderNameTag, invisible or not.
+            // RenderLiving.canRenderName: visible, not ridden, and always shown or pointed at.
+            if (e.nameTag.empty())
+                return std::nullopt;
+            const bool always = e.alwaysShowNameTag.value_or(false);
+            static constexpr std::string_view kNotLiving[] = {"minecraft:minecart",
+                                                              "minecraft:boat",
+                                                              "minecraft:item_frame",
+                                                              "minecraft:painting",
+                                                              "minecraft:falling_block",
+                                                              "minecraft:tnt",
+                                                              "minecraft:xp_orb",
+                                                              "minecraft:arrow",
+                                                              "minecraft:ender_crystal",
+                                                              "minecraft:leash_knot",
+                                                              "minecraft:snowball",
+                                                              "minecraft:egg",
+                                                              "minecraft:fireball",
+                                                              "minecraft:small_fireball",
+                                                              "minecraft:ender_pearl",
+                                                              "minecraft:wither_skull",
+                                                              "minecraft:potion",
+                                                              "minecraft:splash_potion",
+                                                              "minecraft:xp_bottle",
+                                                              "minecraft:fireworks_rocket",
+                                                              "minecraft:eye_of_ender_signal",
+                                                              "minecraft:fishing_hook"};
+            const bool living = std::ranges::find(kNotLiving, e.type) == std::end(kNotLiving);
+            if (e.type == "minecraft:armor_stand" || !living)
+                return always ? std::optional<std::string>(java::LegacyDisplayText(e.nameTag)) : std::nullopt;
+            if (e.HiddenByMetadata() || ridden || !(always || pointed))
+                return std::nullopt;
+            return java::LegacyDisplayText(e.nameTag);
+        }
+        if (e.name.empty())
+            return std::nullopt;
+        std::lock_guard lock(serverUiMutex);
+        // RendererLivingEntity.canRenderName for another player: a team decides alone;
+        // without a team the player must be visible and carry no passenger.
+        const auto* team = javaTeams.Find(e.name);
+        if (team) {
+            if (!javaTeams.NameVisible(e.name, playerName, false))
+                return std::nullopt;
+        } else if (ridden || (e.HiddenByMetadata() && GameType() != 6))
+            return std::nullopt;
+        std::string label = javaTeams.Format(e.name);
+        if (near && !javaDisplayObjectives[2].empty()) {
+            auto id = javaScoreIds.find(e.name);
+            auto obj = objectives.find(javaDisplayObjectives[2]);
+            if (id != javaScoreIds.end() && obj != objectives.end()) {
+                auto score = scoreValues.find({obj->first, id->second});
+                if (score != scoreValues.end())
+                    label += "\n§r" + std::to_string(score->second.score) + " " + obj->second.display;
+            }
+        }
+        return java::LegacyDisplayText(label);
+    }
+    void GameSession::ApplyJavaMetadata(uint64_t eid, const std::vector<java::Metadata>& metadata) {
+        entity::Entity e;
+        const bool known = entities.Find(eid, e);
+        uint64_t flags = known ? e.flags : 0;
+        bool changed = false;
+        for (const auto& m : metadata) {
+            if (m.index == 0 && m.type == 0) {
+                flags = (flags & ~63ull) | (static_cast<uint8_t>(m.integer) & 63);
+                changed = true;
+                if (eid == runtimeId)
+                    javaSprintState = (m.integer & 8) ? 1 : 0;
+            } // EntityPlayerSP.isSprinting reads this flag.
+            if (m.index == 1 && m.type == 1 && eid == runtimeId) {
+                std::lock_guard lock(statusMutex);
+                vitals.air = std::max(0, m.integer);
+            }
+            if (m.index == 2 && m.type == 4 && (!e.isPlayer || !m.text.empty()))
+                entities.SetNameTag(eid, m.text);
+            if (m.index == 3 && m.type == 0)
+                entities.SetAlwaysShowNameTag(eid, m.integer != 0);
+            if ((m.index == 23 || m.index == 24) && m.type == 4 && e.type == "minecraft:minecart") {
+                std::lock_guard lock(worldExtraMutex);
+                auto& c = javaCommandMinecarts[eid];
+                (m.index == 23 ? c.first : c.second) = m.text;
+            }
+            // Protocol 47 armor stands have independent small and marker bits.
+            // Marker stands are point-sized, including for label placement and targeting.
+            if (m.index == 10 && m.type == 0 && e.type == "minecraft:armor_stand") {
+                const bool marker = (m.integer & 0x10) != 0, small = (m.integer & 1) != 0;
+                entities.SetBoundingBox(eid,
+                                        marker  ? 0.f
+                                        : small ? .25f
+                                                : .5f,
+                                        marker  ? 0.f
+                                        : small ? .9875f
+                                                : 1.975f);
+            }
+            if (m.index == 10 && m.type == 0 && e.isPlayer)
+                entities.SetJavaSkinParts(eid, static_cast<uint8_t>(m.integer));
+            if (m.index == 6 && m.type == 3 && std::isfinite(m.real)) {
+                if (eid == runtimeId) {
+                    std::lock_guard lock(statusMutex);
+                    vitals.health = std::max(0.f, m.real);
+                } else
+                    entities.SetHealth(eid, m.real);
+            }
+            if (m.index == 12 && m.type == 0 &&
+                (e.type == "minecraft:zombie" || e.type == "minecraft:zombie_pigman" ||
+                 e.type == "minecraft:pig" || e.type == "minecraft:sheep" || e.type == "minecraft:cow" ||
+                 e.type == "minecraft:chicken" || e.type == "minecraft:villager" ||
+                 e.type == "minecraft:horse" || e.type == "minecraft:rabbit" ||
+                 e.type == "minecraft:mooshroom" || e.type == "minecraft:ocelot" ||
+                 e.type == "minecraft:wolf")) {
+                const bool baby = (e.type == "minecraft:zombie" || e.type == "minecraft:zombie_pigman")
+                                      ? m.integer != 0
+                                      : m.integer < 0;
+                flags = (flags & ~entity::flag::Baby) | (baby ? entity::flag::Baby : 0);
+                changed = true;
+            }
+            if (m.index == 16 && m.type == 0 && e.type == "minecraft:sheep") {
+                entities.SetVariant(eid, std::nullopt, std::nullopt, m.integer & 15);
+                flags = (flags & ~entity::flag::Sheared) | ((m.integer & 16) ? entity::flag::Sheared : 0);
+                changed = true;
+            }
+            if (m.index == 16 && m.type == 0 &&
+                (e.type == "minecraft:slime" || e.type == "minecraft:magma_cube"))
+                entities.SetScale(eid, static_cast<float>(std::clamp(m.integer, 1, 127)));
+            if (m.index == 10 && m.type == 5 && e.type == "minecraft:item" && m.item.id >= 0) {
+                const auto name = java::ItemName(m.item.id, m.item.damage);
+                uint32_t block = 0;
+                if (m.item.id <= 197)
+                    block = static_cast<uint32_t>(blockPalette.RuntimeId(
+                        JavaBlock(static_cast<uint16_t>((m.item.id << 4) | (m.item.damage & 15)))));
+                entities.AddItem(eid, eid, e.pos, name, m.item.count, m.item.damage, block, false);
+            }
+            if (m.type == 5 && e.type == "minecraft:item_frame" && m.index == 8) {
+                entities.SetHeld(eid, java::ItemName(m.item.id, m.item.damage), m.item.damage);
+            }
+            if (m.type == 0 && e.type == "minecraft:item_frame" && m.index == 9) {
+                entities.SetProperty(eid, "item_frame_rotation", static_cast<float>(m.integer & 7));
+            }
+        }
+        if (changed) {
+            if (eid == runtimeId) {
+                std::lock_guard lock(attrMutex);
+                ownFlagWords[0] = (ownFlagWords[0] & ~63ull) | (flags & 63);
+                ownFlagWordsKnown[0] = true;
+            } else
+                entities.SetFlags(eid, flags);
+        }
+    }
+}

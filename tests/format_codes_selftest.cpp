@@ -47,17 +47,15 @@ namespace {
 int main() {
 
     Expect(Spans("\xC2\xA7l\xC2\xA7"
-                            "cA\xC2\xA7"
-                            "aB\xC2\xA7rC"),
-           "[#FF5555 bold]A[/][#55FF55 bold]B[/]C",
-           "colour keeps bold");
+                 "cA\xC2\xA7"
+                 "aB\xC2\xA7rC"),
+           "[#FF5555 bold]A[/][#55FF55 bold]B[/]C", "colour keeps bold");
 
     Expect(Spans("ab\xC2\xA7"
-                            "ecd"),
+                 "ecd"),
            "ab[#FFFF55]cd[/]", "mid-word");
 
-    Expect(Spans("\xC2\xA7mx\xC2\xA7nY"),
-           "[#EE222C]x[/][#C87363]Y[/]", "m and n");
+    Expect(Spans("\xC2\xA7mx\xC2\xA7nY"), "[#EE222C]x[/][#C87363]Y[/]", "m and n");
 
     SetFormatColorOverrides({{'i', 0xD461FF}});
     Expect(Spans("\xC2\xA7ix"), "[#D461FF]x[/]", "pack override");
@@ -82,17 +80,37 @@ int main() {
     Expect(!st.Apply('z'), "unknown code ignored");
     st.Apply('r');
     Expect(!st.bold && !st.hasColor && st.Codes().empty(), "reset");
-    const auto javaRuns=ParseFormatCodes(perlin::java::LegacyDisplayText("\xc2\xa7" "9\xc2\xa7" "nA\xc2\xa7" "mB\xc2\xa7" "cC"), false);
-    Expect(javaRuns.size()==3,"Java format spans");
-    if(javaRuns.size()==3){
-        Expect(javaRuns[0].rgb==0x5555FF&&javaRuns[0].underline&&!javaRuns[0].strike,"Java blue underline");
-        Expect(javaRuns[1].underline&&javaRuns[1].strike,"Java strike and underline");
-        Expect(javaRuns[2].rgb==0xFF5555&&!javaRuns[2].underline&&!javaRuns[2].strike,"Java color clears styles");
+    const auto javaRuns = ParseFormatCodes(perlin::java::LegacyDisplayText("\xc2\xa7"
+                                                                           "9\xc2\xa7"
+                                                                           "nA\xc2\xa7"
+                                                                           "mB\xc2\xa7"
+                                                                           "cC"),
+                                           false);
+    Expect(javaRuns.size() == 3, "Java format spans");
+    if (javaRuns.size() == 3) {
+        Expect(javaRuns[0].rgb == 0x5555FF && javaRuns[0].underline && !javaRuns[0].strike,
+               "Java blue underline");
+        Expect(javaRuns[1].underline && javaRuns[1].strike, "Java strike and underline");
+        Expect(javaRuns[2].rgb == 0xFF5555 && !javaRuns[2].underline && !javaRuns[2].strike,
+               "Java color clears styles");
     }
-    const auto sceneRuns=ParseFormatRuns(perlin::java::LegacyDisplayText("\xc2\xa7" "mA\xc2\xa7" "nB"), "#ffffff");
-    Expect(sceneRuns.size()==2 && sceneRuns[0].strike && !sceneRuns[0].underline && sceneRuns[1].strike && sceneRuns[1].underline,"Java decorations reach scene runs");
-    Expect(Spans("\xc2\xa7" "9x"),"[#447FFF]x[/]","Bedrock blue remains unchanged");
-    st.Apply('~');st.Apply('{');st.Apply('}');
-    Expect(st.Codes()=="\xc2\xa7" "~\xc2\xa7" "{\xc2\xa7" "}","decorations survive wrap");
+    const auto sceneRuns = ParseFormatRuns(perlin::java::LegacyDisplayText("\xc2\xa7"
+                                                                           "mA\xc2\xa7"
+                                                                           "nB"),
+                                           "#ffffff");
+    Expect(sceneRuns.size() == 2 && sceneRuns[0].strike && !sceneRuns[0].underline && sceneRuns[1].strike &&
+               sceneRuns[1].underline,
+           "Java decorations reach scene runs");
+    Expect(Spans("\xc2\xa7"
+                 "9x"),
+           "[#447FFF]x[/]", "Bedrock blue remains unchanged");
+    st.Apply('~');
+    st.Apply('{');
+    st.Apply('}');
+    Expect(st.Codes() == "\xc2\xa7"
+                         "~\xc2\xa7"
+                         "{\xc2\xa7"
+                         "}",
+           "decorations survive wrap");
     return failures ? EXIT_FAILURE : EXIT_SUCCESS;
 }

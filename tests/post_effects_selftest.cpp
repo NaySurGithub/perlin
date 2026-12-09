@@ -42,8 +42,8 @@ namespace {
         plan.blur = (in.motionBlur > 0.001f || in.menuBlur > 0.01f) && !in.disableBlur && in.hasPostProgram;
         plan.sceneCopy = in.packSceneCopyWanted && !in.disableSsr && !in.packRunning;
         plan.active = !in.postFailed &&
-                      (plan.blur || plan.sceneCopy || plan.bloom || plan.scaled || plan.temporal || in.modEffect ||
-                       (in.antiAliasing > 0 && !in.packRunning)) &&
+                      (plan.blur || plan.sceneCopy || plan.bloom || plan.scaled || plan.temporal ||
+                       in.modEffect || (in.antiAliasing > 0 && !in.packRunning)) &&
                       in.hasPostProgram;
         if (in.javaActive && !in.postFailed && in.hasPostProgram)
             plan.active = true;
@@ -94,27 +94,36 @@ int main() {
     }
 
     {
-        PostEffectInputs in; in.width=1280;in.height=720;in.hasPostProgram=true;
+        PostEffectInputs in;
+        in.width = 1280;
+        in.height = 720;
+        in.hasPostProgram = true;
         Check(!ChoosePostEffects(in).active, "no offscreen pass for inactive plugin effect");
-        in.modEffect=true;
+        in.modEffect = true;
         Check(ChoosePostEffects(in).active, "plugin effect enables offscreen pass");
-        in.postFailed=true;
+        in.postFailed = true;
         Check(!ChoosePostEffects(in).active, "failed post chain is not used");
-        in.postFailed=false;in.hasPostProgram=false;
+        in.postFailed = false;
+        in.hasPostProgram = false;
         Check(!ChoosePostEffects(in).active, "missing shader does not activate post chain");
     }
     {
         PostEffectInputs in;
-        in.width=1280; in.height=720; in.hasPostProgram=true;
+        in.width = 1280;
+        in.height = 720;
+        in.hasPostProgram = true;
         for (int quality : {1, 2, 4}) {
-            in.antiAliasing=quality;
+            in.antiAliasing = quality;
             Check(ChoosePostEffects(in).active && !ChoosePostEffects(in).scaled,
                   "AA works at native resolution without an upscaler");
         }
-        in.antiAliasing=0; in.upscaler=4; in.renderScale=0.5f;
+        in.antiAliasing = 0;
+        in.upscaler = 4;
+        in.renderScale = 0.5f;
         Check(ChoosePostEffects(in).active && ChoosePostEffects(in).scaled,
               "bilinear upscaler works without AA");
-        in.antiAliasing=4; in.disableUpscale=true;
+        in.antiAliasing = 4;
+        in.disableUpscale = true;
         Check(ChoosePostEffects(in).active && !ChoosePostEffects(in).scaled,
               "disabling upscale does not disable AA");
     }

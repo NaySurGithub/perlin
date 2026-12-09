@@ -11,6 +11,18 @@ Perlin shares its application, screens, input, world rendering and resource syst
 - `session/GameSessionMovement.cpp`: movement packets, corrections, actions and respawn.
 - `session/GameSessionEvents.cpp`: chat, sound, particles, local actors, skin updates and world clock.
 
+The Java session follows the same division of responsibilities:
+
+- `JavaSession.cpp`: connection lifecycle, world transitions, and clientbound packet dispatch.
+- `session/JavaSessionWorld.cpp`: Java chunk decoding, block mapping and contextual block appearance.
+- `session/JavaSessionMovement.cpp`: movement, client settings, interaction and digging packets.
+- `session/JavaSessionInventory.cpp`: player inventory, window transactions, item views and creative picking.
+- `session/JavaSessionEntities.cpp`: entity metadata and nametag rules.
+- `session/JavaSessionSkins.cpp`: skin request scheduling, caching and publication. HTTP texture downloads remain in `JavaSkins.cpp`.
+- `session/JavaSessionInternal.hpp`: small private helpers shared by those translation units.
+
+Keep packet dispatch in one place so `tools/ci/audit_java189_client.py` can audit the complete protocol-47 registration set. All Java session translation units use the same strict floating-point compiler settings.
+
 Edition-specific network behavior belongs in the protocol/session implementation, not in a second screen stack.
 
 ## Shader renderer

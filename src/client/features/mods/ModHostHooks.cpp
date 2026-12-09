@@ -252,8 +252,8 @@ namespace perlin {
             d.armScale = std::clamp(d.armScale, 0.05f, 8.0f);
             d.itemScale = std::clamp(d.itemScale, 0.05f, 8.0f);
             d.bobStrength = std::clamp(d.bobStrength, 0.0f, 10.0f);
-            for (float* v : {&d.armX, &d.armY, &d.armZ, &d.armRotX, &d.armRotY, &d.armRotZ, &d.itemX, &d.itemY,
-                             &d.itemZ, &d.itemRotX, &d.itemRotY, &d.itemRotZ})
+            for (float* v : {&d.armX, &d.armY, &d.armZ, &d.armRotX, &d.armRotY, &d.armRotZ, &d.itemX,
+                             &d.itemY, &d.itemZ, &d.itemRotX, &d.itemRotY, &d.itemRotZ})
                 *v = std::clamp(*v, -360.0f, 360.0f);
             std::lock_guard lock(modHooks.mutex);
             modHooks.viewModel = {After(d.ticks), d};
@@ -270,7 +270,8 @@ namespace perlin {
                     return Status::BadArguments;
             const std::string key = ctx.plugin + "/" + m.id;
             std::lock_guard lock(modHooks.mutex);
-            if (!modHooks.attachedMeshes.contains(key) && modHooks.attachedMeshes.size() >= kMaxAttachedMeshes)
+            if (!modHooks.attachedMeshes.contains(key) &&
+                modHooks.attachedMeshes.size() >= kMaxAttachedMeshes)
                 return Status::Failed;
             modHooks.attachedMeshes[key] = {After(m.ticks), std::move(m)};
             return Status::Ok;
@@ -320,28 +321,46 @@ namespace perlin {
 
 #if PERLIN_API_REVISION >= 8
         scope.Handle<Op::CustomScreenGet>([this](CallContext& ctx) {
-            std::lock_guard lock(modHooks.mutex);abi::CustomScreenState out;
-            out.open=modHooks.customOpen;out.owned=out.open&&modHooks.customOwner==ctx.plugin;
-            if(out.owned) out.title=modHooks.customTitle;
-            out.guiWidth=modGuiW;out.guiHeight=modGuiH;return out;
-        });
-        scope.Handle<Op::CustomScreenButtonsReplace>([this](CallContext& ctx,const abi::CustomScreenButtonsReplaceRequest& req) {
-            if(req.buttons.size()>32) return Status::BadArguments;
-            std::set<std::string> ids;
-            for(const auto& d:req.buttons) {
-                if(d.screen!=abi::Screen::Custom || d.id.empty() || d.id.size()>64 || d.label.size()>128 ||
-                   d.x < -32768 || d.x>32768 || d.y < -32768 || d.y>32768 || d.width<=0||d.width>32768||d.height<=0||d.height>32768||
-                   !ids.insert(d.id).second) return Status::BadArguments;
-            }
             std::lock_guard lock(modHooks.mutex);
-            if(!modHooks.customOpen || modHooks.customOwner!=ctx.plugin) return Status::Unavailable;
-            const auto other=std::count_if(modHooks.buttons.begin(),modHooks.buttons.end(),[&](const auto& b){return b.plugin==ctx.plugin&&b.def.screen!=abi::Screen::Custom;});
-            if(other+req.buttons.size()>32) return Status::Failed;
-            auto next=modHooks.buttons;
-            std::erase_if(next,[&](const auto& b){return b.plugin==ctx.plugin&&b.def.screen==abi::Screen::Custom;});
-            for(const auto& d:req.buttons) next.push_back({ctx.plugin,d});
-            modHooks.buttons.swap(next);return Status::Ok;
+            abi::CustomScreenState out;
+            out.open = modHooks.customOpen;
+            out.owned = out.open && modHooks.customOwner == ctx.plugin;
+            if (out.owned)
+                out.title = modHooks.customTitle;
+            out.guiWidth = modGuiW;
+            out.guiHeight = modGuiH;
+            return out;
         });
+        scope.Handle<Op::CustomScreenButtonsReplace>(
+            [this](CallContext& ctx, const abi::CustomScreenButtonsReplaceRequest& req) {
+                if (req.buttons.size() > 32)
+                    return Status::BadArguments;
+                std::set<std::string> ids;
+                for (const auto& d : req.buttons) {
+                    if (d.screen != abi::Screen::Custom || d.id.empty() || d.id.size() > 64 ||
+                        d.label.size() > 128 || d.x < -32768 || d.x > 32768 || d.y < -32768 || d.y > 32768 ||
+                        d.width <= 0 || d.width > 32768 || d.height <= 0 || d.height > 32768 ||
+                        !ids.insert(d.id).second)
+                        return Status::BadArguments;
+                }
+                std::lock_guard lock(modHooks.mutex);
+                if (!modHooks.customOpen || modHooks.customOwner != ctx.plugin)
+                    return Status::Unavailable;
+                const auto other =
+                    std::count_if(modHooks.buttons.begin(), modHooks.buttons.end(), [&](const auto& b) {
+                        return b.plugin == ctx.plugin && b.def.screen != abi::Screen::Custom;
+                    });
+                if (other + req.buttons.size() > 32)
+                    return Status::Failed;
+                auto next = modHooks.buttons;
+                std::erase_if(next, [&](const auto& b) {
+                    return b.plugin == ctx.plugin && b.def.screen == abi::Screen::Custom;
+                });
+                for (const auto& d : req.buttons)
+                    next.push_back({ctx.plugin, d});
+                modHooks.buttons.swap(next);
+                return Status::Ok;
+            });
 #endif
         scope.Register(Op::ScreenButtonAdd, [this](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             abi::ScreenButtonDef def = r.read<abi::ScreenButtonDef>();
@@ -376,8 +395,14 @@ namespace perlin {
             if (!r.Ok() || title.size() > 128)
                 return Status::BadArguments;
             std::lock_guard lock(modHooks.mutex);
-            if (modHooks.customOpen && modHooks.customOwner != ctx.plugin) return Status::Unavailable;
-            if(!modHooks.customOpen) {modHooks.customFocus.clear();modHooks.customTabDown=deps.input.IsKeyDown(Key::Tab);modHooks.customActivateDown=deps.input.IsKeyDown(Key::Enter)||deps.input.IsKeyDown(Key::Space);}
+            if (modHooks.customOpen && modHooks.customOwner != ctx.plugin)
+                return Status::Unavailable;
+            if (!modHooks.customOpen) {
+                modHooks.customFocus.clear();
+                modHooks.customTabDown = deps.input.IsKeyDown(Key::Tab);
+                modHooks.customActivateDown =
+                    deps.input.IsKeyDown(Key::Enter) || deps.input.IsKeyDown(Key::Space);
+            }
             modHooks.customOpen = true;
             modHooks.customOwner = ctx.plugin;
             modHooks.customTitle = title;
@@ -461,7 +486,8 @@ namespace perlin {
                 std::string error;
                 NetherNetServerInfo info;
                 const bool https = q.host != "localhost" && q.host != "127.0.0.1" && q.host != "::1";
-                SignalingRoute route{q.port, static_cast<uint16_t>(https && q.port == 19132 ? 443 : 0), https};
+                SignalingRoute route{q.port, static_cast<uint16_t>(https && q.port == 19132 ? 443 : 0),
+                                     https};
                 abi::EventServerPing e;
                 e.id = id;
                 e.ok = NetherNet::Probe(q.host, route, info, error, 3);
@@ -544,7 +570,8 @@ namespace perlin {
             modHooks.debug.erase(plugin);
             modHooks.entities.erase(plugin);
             std::erase_if(modHooks.meshes, [&](const auto& m) { return m.first.starts_with(plugin + "/"); });
-            std::erase_if(modHooks.attachedMeshes, [&](const auto& m) { return m.first.starts_with(plugin + "/"); });
+            std::erase_if(modHooks.attachedMeshes,
+                          [&](const auto& m) { return m.first.starts_with(plugin + "/"); });
             modHooks.frame.erase(plugin);
             std::erase_if(modHooks.buttons, [&](const ModHooks::Button& b) { return b.plugin == plugin; });
             if (modHooks.customOwner == plugin)
@@ -615,7 +642,8 @@ namespace perlin {
         return fps > 0 ? std::min(fps, limit) : limit;
     }
 
-    bool ModHost::DispatchModInteract(abi::InteractKind kind, int x, int y, int z, int face, uint64_t entity) {
+    bool ModHost::DispatchModInteract(abi::InteractKind kind, int x, int y, int z, int face,
+                                      uint64_t entity) {
         auto& mm = deps.manager;
         if (!mm.Wants(abi::Event::Interact))
             return false;
@@ -768,8 +796,8 @@ namespace perlin {
             }
             out.vertices.reserve(m.triangles.size());
             for (const abi::MeshVertex& v : m.triangles)
-                out.vertices.push_back({static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z),
-                                        ArgbToAbgr(v.color), v.u, v.v});
+                out.vertices.push_back({static_cast<float>(v.x), static_cast<float>(v.y),
+                                        static_cast<float>(v.z), ArgbToAbgr(v.color), v.u, v.v});
             modFrameAttached.push_back(std::move(out));
         }
         if (!modFrameAttached.empty())
@@ -872,8 +900,8 @@ namespace perlin {
             quad(0, 0, w, eh, dark, dark, clear, clear);
             quad(0, h - eh, w, h, clear, clear, dark, dark);
         }
-        const uint32_t mesh = deps.renderer->UiCreateFrameMesh(v.data(), static_cast<uint32_t>(v.size()), idx.data(),
-                                                     static_cast<uint32_t>(idx.size()));
+        const uint32_t mesh = deps.renderer->UiCreateFrameMesh(v.data(), static_cast<uint32_t>(v.size()),
+                                                               idx.data(), static_cast<uint32_t>(idx.size()));
         if (!mesh)
             return;
         UiDraw draw;
@@ -976,10 +1004,11 @@ namespace perlin {
         for (const abi::ParticleRequest& p : particleQueue)
             for (int i = 0; i < p.count; i++)
                 deps.particles.SpawnNamed(p.name, glm::dvec3(p.x + jitter(p.spread), p.y + jitter(p.spread),
-                                                        p.z + jitter(p.spread)));
+                                                             p.z + jitter(p.spread)));
         for (const abi::AmbientSoundData& a : ambient)
             if (!deps.audioEngine.Playing(a.sound))
-                deps.sounds.PlayNamed(a.sound, glm::dvec3(deps.camera.x, deps.camera.y, deps.camera.z), a.volume, a.pitch, false);
+                deps.sounds.PlayNamed(a.sound, glm::dvec3(deps.camera.x, deps.camera.y, deps.camera.z),
+                                      a.volume, a.pitch, false);
 
         bool customOpen = false;
         std::string owner;
@@ -995,7 +1024,8 @@ namespace perlin {
                 modHooks.customOpen = false;
                 customOpen = false;
             }
-            if (!customOpen && !deps.chat.IsOpen() && !deps.screenFlags().pause && !deps.screenFlags().inventory)
+            if (!customOpen && !deps.chat.IsOpen() && !deps.screenFlags().pause &&
+                !deps.screenFlags().inventory)
                 deps.input.SetTextMode(false);
         }
 
@@ -1024,30 +1054,47 @@ namespace perlin {
         const bool clicked = down && !wasDown;
         wasDown = down;
         modScreenButtons.clear();
-        std::string focused;bool activate=false;
-        if(screen==abi::Screen::Custom) {
+        std::string focused;
+        bool activate = false;
+        if (screen == abi::Screen::Custom) {
             std::lock_guard lock(modHooks.mutex);
-            if(modHooks.customOpen&&modHooks.customOwner==owner) {
-                const bool tab=deps.input.IsKeyDown(Key::Tab), action=deps.input.IsKeyDown(Key::Enter)||deps.input.IsKeyDown(Key::Space);
-                auto it=std::find_if(buttons.begin(),buttons.end(),[&](const auto& b){return b.def.id==modHooks.customFocus;});
-                if(tab&&!modHooks.customTabDown&&!buttons.empty()) {
-                    if(deps.input.IsKeyDown(Key::Shift))it=it==buttons.begin()||it==buttons.end()?std::prev(buttons.end()):std::prev(it);
-                    else if(it==buttons.end()||++it==buttons.end())it=buttons.begin();
-                    modHooks.customFocus=it->def.id;
+            if (modHooks.customOpen && modHooks.customOwner == owner) {
+                const bool tab = deps.input.IsKeyDown(Key::Tab),
+                           action = deps.input.IsKeyDown(Key::Enter) || deps.input.IsKeyDown(Key::Space);
+                auto it = std::find_if(buttons.begin(), buttons.end(),
+                                       [&](const auto& b) { return b.def.id == modHooks.customFocus; });
+                if (tab && !modHooks.customTabDown && !buttons.empty()) {
+                    if (deps.input.IsKeyDown(Key::Shift))
+                        it = it == buttons.begin() || it == buttons.end() ? std::prev(buttons.end())
+                                                                          : std::prev(it);
+                    else if (it == buttons.end() || ++it == buttons.end())
+                        it = buttons.begin();
+                    modHooks.customFocus = it->def.id;
                 }
-                if(clicked)for(const auto& b:buttons)if(mx>=b.def.x&&mx<float(b.def.x)+b.def.width&&my>=b.def.y&&my<float(b.def.y)+b.def.height){modHooks.customFocus=b.def.id;break;}
-                focused=modHooks.customFocus;activate=action&&!modHooks.customActivateDown&&!clicked;
-                modHooks.customTabDown=tab;modHooks.customActivateDown=action;
+                if (clicked)
+                    for (const auto& b : buttons)
+                        if (mx >= b.def.x && mx < float(b.def.x) + b.def.width && my >= b.def.y &&
+                            my < float(b.def.y) + b.def.height) {
+                            modHooks.customFocus = b.def.id;
+                            break;
+                        }
+                focused = modHooks.customFocus;
+                activate = action && !modHooks.customActivateDown && !clicked;
+                modHooks.customTabDown = tab;
+                modHooks.customActivateDown = action;
             }
         }
-        bool fired=false;
+        bool fired = false;
         for (const ModHooks::Button& b : buttons) {
-            const bool hover = mx >= b.def.x && mx < float(b.def.x) + b.def.width && my >= b.def.y && my < float(b.def.y) + b.def.height;
-            const bool hasFocus=screen==abi::Screen::Custom&&focused==b.def.id;
-            modScreenButtons.push_back({b.def, hover||hasFocus});
-            if ((hover && clicked || hasFocus && activate) && (!fired||screen!=abi::Screen::Custom)) {
-                fired=true;
-                abi::Writer w; w.write(abi::EventScreenButton{b.def.id}); mm.DispatchTo(b.plugin, abi::Event::ScreenButton, w);
+            const bool hover = mx >= b.def.x && mx < float(b.def.x) + b.def.width && my >= b.def.y &&
+                               my < float(b.def.y) + b.def.height;
+            const bool hasFocus = screen == abi::Screen::Custom && focused == b.def.id;
+            modScreenButtons.push_back({b.def, hover || hasFocus});
+            if ((hover && clicked || hasFocus && activate) && (!fired || screen != abi::Screen::Custom)) {
+                fired = true;
+                abi::Writer w;
+                w.write(abi::EventScreenButton{b.def.id});
+                mm.DispatchTo(b.plugin, abi::Event::ScreenButton, w);
             }
         }
     }

@@ -17,7 +17,7 @@ namespace perlin {
     }
 
     BlockColours::Rgb BlockColours::ColourOf(uint16_t id, int biome, bool top, const BlockLibrary& blocks,
-                                     const BiomeTints& tints) {
+                                             const BiomeTints& tints) {
         const uint32_t key =
             (static_cast<uint32_t>(id) << 9) | static_cast<uint32_t>(biome & 0xff) << 1 | (top ? 1u : 0u);
         const auto cached = colours.find(key);
@@ -64,8 +64,9 @@ namespace perlin {
             c[0] = c[1] = c[2] = 1.0f;
         } else if (const auto kind = JavaFoliageKind(name); kind != FoliageTintKind::Other) {
             tint = tints.Ready() ? tints.FoliageFor(kind, biomeName) : JavaFoliageFallback(kind, "plains");
-        } else if (tints.Ready() && (Has(name, "leaves") || (Has(name, "vine") && !Has(name, "cave_vines") &&
-                                                               !Has(name, "twisting") && !Has(name, "weeping")))) {
+        } else if (tints.Ready() &&
+                   (Has(name, "leaves") || (Has(name, "vine") && !Has(name, "cave_vines") &&
+                                            !Has(name, "twisting") && !Has(name, "weeping")))) {
             if (tile > 0 && blocks.SaturationOf(tile) <= 0.25f)
                 tint = tints.Foliage(biomeName);
         } else if (JavaGrassBlock(name) || JavaGrassPlant(name)) {

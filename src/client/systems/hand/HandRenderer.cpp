@@ -95,33 +95,6 @@ namespace perlin {
             return a + (b - a) * t;
         }
 
-        float AttackSpeed(const std::string& fullName) {
-            std::string n = fullName.starts_with("minecraft:") ? fullName.substr(10) : fullName;
-            auto ends = [&](const char* suffix) {
-                const size_t l = std::char_traits<char>::length(suffix);
-                return n.size() >= l && n.compare(n.size() - l, l, suffix) == 0;
-            };
-            auto starts = [&](const char* prefix) { return n.starts_with(prefix); };
-            if (ends("_sword"))
-                return 1.6f;
-            if (ends("_pickaxe"))
-                return 1.2f;
-            if (ends("_shovel"))
-                return 1.0f;
-            if (ends("_axe"))
-                return starts("wooden") || starts("stone") ? 0.8f : starts("iron") ? 0.9f : 1.0f;
-            if (ends("_hoe"))
-                return starts("wooden") || starts("golden") ? 1.0f
-                       : starts("stone")                    ? 2.0f
-                       : starts("iron")                     ? 3.0f
-                                                            : 4.0f;
-            if (n == "trident")
-                return 1.1f;
-            if (n == "mace")
-                return 0.6f;
-            return 4.0f;
-        }
-
         bool ClassicAnimations() {
             return anim::ClassicFirstPerson();
         }

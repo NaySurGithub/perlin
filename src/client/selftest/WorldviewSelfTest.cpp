@@ -65,7 +65,7 @@ namespace {
             [] { return LocalBreakState{}; }, {}, {}}};
         worldview::GameTick tick{worldview::GameTick::Deps{
             modHost, input, inputManager, hudState, handRenderer, sounds, camera, player, blockLight, tickDebt,
-            rainLevel, previousRain, thunderLevel, previousThunder, loop, [this] { hudTicks++; }}};
+            rainLevel, previousRain, thunderLevel, previousThunder, loop, [this] { hudTicks++; }, {}}};
 
         FrameContext Frame(float dt, bool live) {
             FrameContext f;

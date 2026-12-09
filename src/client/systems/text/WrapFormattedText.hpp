@@ -5,23 +5,30 @@
 #include <vector>
 
 namespace perlin::ui {
-    inline size_t NextWrapChar(const std::string& s,size_t pos) {
-        if(pos>=s.size())return s.size();
-        do{++pos;}while(pos<s.size()&&(static_cast<unsigned char>(s[pos])&0xc0)==0x80);
+    inline size_t NextWrapChar(const std::string& s, size_t pos) {
+        if (pos >= s.size())
+            return s.size();
+        do {
+            ++pos;
+        } while (pos < s.size() && (static_cast<unsigned char>(s[pos]) & 0xc0) == 0x80);
         return pos;
     }
-    struct WrappedSourceRange { size_t begin,end,carry; };
-    inline std::vector<std::string> WrapFormattedText(const McFont& font, const std::string& text, int width, std::vector<WrappedSourceRange>* ranges=nullptr) {
+    struct WrappedSourceRange {
+        size_t begin, end, carry;
+    };
+    inline std::vector<std::string> WrapFormattedText(const McFont& font, const std::string& text, int width,
+                                                      std::vector<WrappedSourceRange>* ranges = nullptr) {
         std::vector<std::string> out;
         std::string rest = text;
         std::string carry;
-        size_t offset=0;
+        size_t offset = 0;
         const bool java = McFont::JavaMetrics();
         while (true) {
             const std::string full = carry + rest;
             if (font.Width(full) <= static_cast<float>(width) || rest.empty()) {
                 out.push_back(full);
-                if(ranges)ranges->push_back({offset,offset+rest.size(),carry.size()});
+                if (ranges)
+                    ranges->push_back({offset, offset + rest.size(), carry.size()});
                 break;
             }
             size_t fit = 0, lastSpace = std::string::npos;
@@ -34,7 +41,16 @@ namespace perlin::ui {
                 size_t k = 0;
                 uint32_t cp;
                 while (McFont::Next(carry, k, cp)) {
-                    if (cp == 0xA7) { uint32_t code; if (McFont::Next(carry, k, code)) { if (code == 'l' || code == 'L') bold = true; else if (code == 'r' || code == 'R') bold = false; } continue; }
+                    if (cp == 0xA7) {
+                        uint32_t code;
+                        if (McFont::Next(carry, k, code)) {
+                            if (code == 'l' || code == 'L')
+                                bold = true;
+                            else if (code == 'r' || code == 'R')
+                                bold = false;
+                        }
+                        continue;
+                    }
                     const float adv = font.Advance(cp);
                     run += adv + (bold && adv > 0 ? 1.0f : 0.0f);
                 }
@@ -45,12 +61,20 @@ namespace perlin::ui {
                     next = NextWrapChar(rest, i + 2);
                     size_t k = i + 2;
                     uint32_t code = 0;
-                    if (McFont::Next(rest, k, code)) { if (code == 'l' || code == 'L') bold = true; else if (code == 'r' || code == 'R') bold = false; }
+                    if (McFont::Next(rest, k, code)) {
+                        if (code == 'l' || code == 'L')
+                            bold = true;
+                        else if (code == 'r' || code == 'R')
+                            bold = false;
+                    }
                 } else {
                     next = NextWrapChar(rest, i);
                     size_t k = i;
                     uint32_t cp = 0;
-                    if (McFont::Next(rest, k, cp) && cp != 0xA7) { const float adv = font.Advance(cp); run += adv + (bold && adv > 0 ? 1.0f : 0.0f); }
+                    if (McFont::Next(rest, k, cp) && cp != 0xA7) {
+                        const float adv = font.Advance(cp);
+                        run += adv + (bold && adv > 0 ? 1.0f : 0.0f);
+                    }
                 }
                 if (run > static_cast<float>(width))
                     break;
@@ -73,8 +97,9 @@ namespace perlin::ui {
                 cut = lastSpace;
             const std::string head = rest.substr(0, cut);
             out.push_back(carry + head);
-            if(ranges)ranges->push_back({offset,offset+cut,carry.size()});
-            offset+=cut;
+            if (ranges)
+                ranges->push_back({offset, offset + cut, carry.size()});
+            offset += cut;
 
             FormatState state;
             const std::string line = carry + head;

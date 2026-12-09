@@ -21,7 +21,8 @@ namespace perlin {
         size_t operator()(const ChunkPos& p) const noexcept {
             // Power-of-two bucket tables must see both coordinates in their low bits.
             // Use unsigned packing (negative X previously shifted a signed value).
-            uint64_t v = (static_cast<uint64_t>(static_cast<uint32_t>(p.x)) << 32) | static_cast<uint32_t>(p.z);
+            uint64_t v =
+                (static_cast<uint64_t>(static_cast<uint32_t>(p.x)) << 32) | static_cast<uint32_t>(p.z);
             v = (v ^ (v >> 30)) * 0xbf58476d1ce4e5b9ull;
             v = (v ^ (v >> 27)) * 0x94d049bb133111ebull;
             return static_cast<size_t>(v ^ (v >> 31));
@@ -53,18 +54,19 @@ namespace perlin {
 
     // Java 1.8 supplies authoritative packed block/sky light for each transmitted section.
     struct JavaChunkStates {
-        using Section = std::array<uint16_t,4096>;
-        std::array<std::shared_ptr<const Section>,16> sections{};
-        uint16_t Get(int x,int y,int z) const {
-            if(y<0||y>=256)return 0;
-            const auto& section=sections[y>>4];
-            return section?(*section)[((y&15)*16+(z&15))*16+(x&15)]:0;
+        using Section = std::array<uint16_t, 4096>;
+        std::array<std::shared_ptr<const Section>, 16> sections{};
+        uint16_t Get(int x, int y, int z) const {
+            if (y < 0 || y >= 256)
+                return 0;
+            const auto& section = sections[y >> 4];
+            return section ? (*section)[((y & 15) * 16 + (z & 15)) * 16 + (x & 15)] : 0;
         }
     };
 
     struct JavaChunkLight {
         bool sky = true;
-        std::array<std::shared_ptr<const std::array<uint8_t,4096>>,16> sections{};
+        std::array<std::shared_ptr<const std::array<uint8_t, 4096>>, 16> sections{};
     };
 
     class Chunk {
@@ -202,22 +204,27 @@ namespace perlin {
         void MarkAllDirty();
         static uint64_t NowMs();
 
-        struct SnapshotCell { uint16_t primary=0, secondary=0; uint8_t biome=0; bool loaded=false; };
-        std::vector<SnapshotCell> SnapshotRegion(int x,int y,int z,uint32_t w,uint32_t h,uint32_t d) const;
+        struct SnapshotCell {
+            uint16_t primary = 0, secondary = 0;
+            uint8_t biome = 0;
+            bool loaded = false;
+        };
+        std::vector<SnapshotCell> SnapshotRegion(int x, int y, int z, uint32_t w, uint32_t h,
+                                                 uint32_t d) const;
         uint16_t GetBlock(int x, int y, int z) const;
         uint16_t GetBlock(int x, int y, int z, bool& loaded) const;
         uint16_t GetLiquid(int x, int y, int z) const;
         void SetLiquid(int x, int y, int z, uint16_t id);
         uint8_t GetBiome(int x, int y, int z) const;
         void SetBlock(int x, int y, int z, uint16_t id);
-        void SetJavaBlock(int x,int y,int z,uint16_t id,uint16_t raw);
-        void SetJavaAppearance(int x,int y,int z,uint16_t id);
-        std::shared_ptr<const JavaChunkStates> JavaStatesSnapshot(int cx,int cz) const;
-        std::optional<uint16_t> GetJavaBlock(int x,int y,int z) const;
+        void SetJavaBlock(int x, int y, int z, uint16_t id, uint16_t raw);
+        void SetJavaAppearance(int x, int y, int z, uint16_t id);
+        std::shared_ptr<const JavaChunkStates> JavaStatesSnapshot(int cx, int cz) const;
+        std::optional<uint16_t> GetJavaBlock(int x, int y, int z) const;
         // Chunk.getLightSubtracted(pos, 0): the larger of the block and sky light.
-        std::optional<int> GetJavaLight(int x,int y,int z) const;
-        bool HasJavaStates() const {return javaStateEnabled.load(std::memory_order_acquire); }
-        void SetJavaStates(int cx,int cz,JavaChunkStates states,uint16_t mask,bool full);
+        std::optional<int> GetJavaLight(int x, int y, int z) const;
+        bool HasJavaStates() const { return javaStateEnabled.load(std::memory_order_acquire); }
+        void SetJavaStates(int cx, int cz, JavaChunkStates states, uint16_t mask, bool full);
         bool EnsureChunk(int cx, int cz, bool streaming = false, bool lodOnly = false);
         bool PromoteLodOnly(int cx, int cz);
         bool RemoveLodOnly(int cx, int cz);
@@ -238,7 +245,7 @@ namespace perlin {
         // Unlike the renderer's clearCounter, this also invalidates work that was
         // prepared before a rewind or a world transfer.
         uint64_t IngestGeneration() const { return ingestGeneration.load(std::memory_order_acquire); }
-        void SetJavaLighting(int cx,int cz,JavaChunkLight light,bool full);
+        void SetJavaLighting(int cx, int cz, JavaChunkLight light, bool full);
         void SetBiomeSubChunk(int cx, int cz, int absSubY, const uint8_t* cells);
         void Clear();
 
@@ -275,7 +282,7 @@ namespace perlin {
             }
         }
         void TouchNeighbors(int cx, int cz);
-        void SetBlockLocked(int x,int y,int z,uint16_t id,std::optional<uint16_t> raw);
+        void SetBlockLocked(int x, int y, int z, uint16_t id, std::optional<uint16_t> raw);
 
     public:
         int FindBlockBelow(int x, int z, int fromY, const std::function<bool(uint16_t)>& accept) const;
@@ -305,20 +312,29 @@ namespace perlin {
     class JavaBlockSnapshotReader {
     public:
         explicit JavaBlockSnapshotReader(const Level& level) : level(level) {}
-        std::optional<uint16_t> Get(int x,int y,int z) {
-            const int cx=x>>4,cz=z>>4;
+        std::optional<uint16_t> Get(int x, int y, int z) {
+            const int cx = x >> 4, cz = z >> 4;
             // A 3x3 neighborhood fits without aliasing in a 4x4 tile.
-            auto& e=columns[(static_cast<unsigned>(cz)&3u)*4+(static_cast<unsigned>(cx)&3u)];
-            if(!e.valid||e.x!=cx||e.z!=cz){
-                e.states=level.JavaStatesSnapshot(cx,cz);e.x=cx;e.z=cz;e.valid=true;
+            auto& e = columns[(static_cast<unsigned>(cz) & 3u) * 4 + (static_cast<unsigned>(cx) & 3u)];
+            if (!e.valid || e.x != cx || e.z != cz) {
+                e.states = level.JavaStatesSnapshot(cx, cz);
+                e.x = cx;
+                e.z = cz;
+                e.valid = true;
             }
-            if(!e.states)return std::nullopt;
-            return e.states->Get(x,y,z);
+            if (!e.states)
+                return std::nullopt;
+            return e.states->Get(x, y, z);
         }
+
     private:
-        struct Entry { int x=0,z=0;bool valid=false;std::shared_ptr<const JavaChunkStates> states; };
+        struct Entry {
+            int x = 0, z = 0;
+            bool valid = false;
+            std::shared_ptr<const JavaChunkStates> states;
+        };
         const Level& level;
-        std::array<Entry,16> columns{};
+        std::array<Entry, 16> columns{};
     };
 
 }

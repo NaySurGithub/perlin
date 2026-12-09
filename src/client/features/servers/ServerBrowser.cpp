@@ -36,12 +36,15 @@
 
 namespace perlin::servers {
     ServerBrowser::ServerBrowser(Deps d)
-        : options(d.options), uiAssets(d.uiAssets), workers(d.workers), tasks(d.tasks), activeIsMicrosoft(std::move(d.activeIsMicrosoft)),
-          activeAuthPath(std::move(d.activeAuthPath)), setStatusHint(std::move(d.setStatusHint)),
-          hideTitle(std::move(d.hideTitle)), connect(std::move(d.connect)), accountEditionError(std::move(d.accountEditionError)) {}
+        : options(d.options), uiAssets(d.uiAssets), workers(d.workers), tasks(d.tasks),
+          activeIsMicrosoft(std::move(d.activeIsMicrosoft)), activeAuthPath(std::move(d.activeAuthPath)),
+          setStatusHint(std::move(d.setStatusHint)), hideTitle(std::move(d.hideTitle)),
+          connect(std::move(d.connect)), accountEditionError(std::move(d.accountEditionError)) {}
 
     namespace {
-        std::filesystem::path FeaturedDir() { return std::filesystem::path(paths::DataDir()) / "featured"; }
+        std::filesystem::path FeaturedDir() {
+            return std::filesystem::path(paths::DataDir()) / "featured";
+        }
 
         std::filesystem::path FeaturedLogoPath(const std::string& url) {
             uint64_t h = 1469598103934665603ull;
@@ -121,7 +124,8 @@ namespace perlin::servers {
             const http::Response pic = http::GetUrl(f.logoUrl, {}, 8);
             Texture t;
             if (pic.status != 200 ||
-                !LoadTextureMemory(reinterpret_cast<const unsigned char*>(pic.body.data()), pic.body.size(), t))
+                !LoadTextureMemory(reinterpret_cast<const unsigned char*>(pic.body.data()), pic.body.size(),
+                                   t))
                 return false;
             const std::filesystem::path path = FeaturedLogoPath(f.logoUrl);
             std::error_code ec;
@@ -131,7 +135,8 @@ namespace perlin::servers {
             return true;
         }
 
-        std::vector<ui::ServerEntry> FeaturedRows(ui::UiAssets& uiAssets, const std::vector<featured::Server>& list) {
+        std::vector<ui::ServerEntry> FeaturedRows(ui::UiAssets& uiAssets,
+                                                  const std::vector<featured::Server>& list) {
             std::vector<ui::ServerEntry> rows;
             for (const featured::Server& f : list) {
                 ui::ServerEntry e;
@@ -173,7 +178,6 @@ namespace perlin::servers {
         }
     }
 
-
     void ServerBrowser::Ping(const std::vector<std::string>& addresses) {
         for (const std::string& address : addresses) {
             {
@@ -188,30 +192,58 @@ namespace perlin::servers {
                 std::string error;
                 const auto start = Clock::now();
                 if (java::IsTarget(address)) {
-                    std::string host;uint16_t port=0;java::Connection connection;
-                    bool got=false;
-                    if(java::ParseTarget(address,host,port)&&connection.Open(host,port,{}, {},true)) {
-                        const auto deadline=Clock::now()+std::chrono::seconds(5);
-                        while(!got&&connection.GetState()!=java::Connection::State::Failed&&Clock::now()<deadline){
-                            connection.Poll([&](uint32_t id,java::Reader& in){
-                                if(id!=0)return false;
-                                json::Value data;std::string why;auto raw=in.String();
-                                if(!in.ok||!json::Value::Parse(raw,data,why))return false;
-                                if(auto v=data.Find("version")){if(auto n=v->Find("name"))r.version=n->StringOr("");}
-                                if(auto v=data.Find("players")){if(auto n=v->Find("online"))r.players=static_cast<int>(std::clamp(n->NumberOr(0),0.0,10000000.0));if(auto n=v->Find("max"))r.maxPlayers=static_cast<int>(std::clamp(n->NumberOr(0),0.0,10000000.0));}
-                                if(auto v=data.Find("description")){if(v->IsString())r.motd=v->string;else if(auto n=v->Find("text"))r.motd=n->StringOr("");}
-                                got=true;return true;
+                    std::string host;
+                    uint16_t port = 0;
+                    java::Connection connection;
+                    bool got = false;
+                    if (java::ParseTarget(address, host, port) && connection.Open(host, port, {}, {}, true)) {
+                        const auto deadline = Clock::now() + std::chrono::seconds(5);
+                        while (!got && connection.GetState() != java::Connection::State::Failed &&
+                               Clock::now() < deadline) {
+                            connection.Poll([&](uint32_t id, java::Reader& in) {
+                                if (id != 0)
+                                    return false;
+                                json::Value data;
+                                std::string why;
+                                auto raw = in.String();
+                                if (!in.ok || !json::Value::Parse(raw, data, why))
+                                    return false;
+                                if (auto v = data.Find("version")) {
+                                    if (auto n = v->Find("name"))
+                                        r.version = n->StringOr("");
+                                }
+                                if (auto v = data.Find("players")) {
+                                    if (auto n = v->Find("online"))
+                                        r.players =
+                                            static_cast<int>(std::clamp(n->NumberOr(0), 0.0, 10000000.0));
+                                    if (auto n = v->Find("max"))
+                                        r.maxPlayers =
+                                            static_cast<int>(std::clamp(n->NumberOr(0), 0.0, 10000000.0));
+                                }
+                                if (auto v = data.Find("description")) {
+                                    if (v->IsString())
+                                        r.motd = v->string;
+                                    else if (auto n = v->Find("text"))
+                                        r.motd = n->StringOr("");
+                                }
+                                got = true;
+                                return true;
                             });
-                            if(!got)std::this_thread::sleep_for(std::chrono::milliseconds(10));
+                            if (!got)
+                                std::this_thread::sleep_for(std::chrono::milliseconds(10));
                         }
                     }
-                    r.status=got?ui::ServerEntry::Status::Online:ui::ServerEntry::Status::Offline;
-                    r.pingMs=static_cast<int>(std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now()-start).count());
-                    std::lock_guard lock(pingMutex);pingResults[address]=std::move(r);return;
+                    r.status = got ? ui::ServerEntry::Status::Online : ui::ServerEntry::Status::Offline;
+                    r.pingMs = static_cast<int>(
+                        std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
+                    std::lock_guard lock(pingMutex);
+                    pingResults[address] = std::move(r);
+                    return;
                 }
                 auto target = ParseServerTarget(address);
                 NetherNetServerInfo info;
-                const bool nether = target && NetherNet::Probe(target->host, target->signaling, info, error, 3);
+                const bool nether =
+                    target && NetherNet::Probe(target->host, target->signaling, info, error, 3);
                 r.pingMs = static_cast<int>(
                     std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now() - start).count());
                 r.status = nether ? ui::ServerEntry::Status::Online : ui::ServerEntry::Status::Offline;
@@ -232,7 +264,10 @@ namespace perlin::servers {
             return;
         if (accountEditionError) {
             auto error = accountEditionError(java::IsTarget(address));
-            if (!error.empty()) { SetJoinMessage(error); return; }
+            if (!error.empty()) {
+                SetJoinMessage(error);
+                return;
+            }
         }
         SetJoinMessage({});
         ReleaseFriendLease();
@@ -323,14 +358,18 @@ namespace perlin::servers {
                     auto discovery = http::DiscoverWebLan();
                     json::Value found;
                     std::string parseError;
-                    if (discovery.status == 200 && json::Value::Parse(discovery.body, found, parseError) && found.IsArray()) {
+                    if (discovery.status == 200 && json::Value::Parse(discovery.body, found, parseError) &&
+                        found.IsArray()) {
                         for (const auto& value : found.array) {
                             auto host = value.StringOr("");
-                            if (!host.empty() && host.size() <= 15 && host.find_first_not_of("0123456789.") == std::string::npos && hosts.size() < 512)
+                            if (!host.empty() && host.size() <= 15 &&
+                                host.find_first_not_of("0123456789.") == std::string::npos &&
+                                hosts.size() < 512)
                                 hosts.push_back(std::move(host));
                         }
                     } else {
-                        lanError = discovery.error.empty() ? "Run serve.py locally with --lan-subnet" : discovery.error;
+                        lanError = discovery.error.empty() ? "Run serve.py locally with --lan-subnet"
+                                                           : discovery.error;
                     }
 #else
                     std::vector<std::string> hosts{"127.0.0.1"};
@@ -566,7 +605,9 @@ namespace perlin::servers {
 
             std::vector<std::future<bool>> downloads;
             for (const featured::Server* f : missing)
-                downloads.push_back(std::async(std::launch::async, [&assets = uiAssets, f] { return DownloadFeaturedLogo(assets, *f); }));
+                downloads.push_back(std::async(std::launch::async, [&assets = uiAssets, f] {
+                    return DownloadFeaturedLogo(assets, *f);
+                }));
             bool fetched = false;
             for (std::future<bool>& d : downloads)
                 fetched = d.get() || fetched;
@@ -584,7 +625,13 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::AddRealm(const std::string& code) {
-        if (accountEditionError) { auto error = accountEditionError(false); if (!error.empty()) { SetJoinMessage(error); return; } }
+        if (accountEditionError) {
+            auto error = accountEditionError(false);
+            if (!error.empty()) {
+                SetJoinMessage(error);
+                return;
+            }
+        }
         if (!activeIsMicrosoft()) {
             SetJoinMessage("Sign in with a Microsoft account to add a Realm");
             return;
@@ -609,7 +656,13 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinRealm(long long id) {
-        if (accountEditionError) { auto error = accountEditionError(false); if (!error.empty()) { SetJoinMessage(error); return; } }
+        if (accountEditionError) {
+            auto error = accountEditionError(false);
+            if (!error.empty()) {
+                SetJoinMessage(error);
+                return;
+            }
+        }
         if (!activeIsMicrosoft()) {
             SetJoinMessage("Sign in with a Microsoft account to join a Realm");
             return;
@@ -646,7 +699,13 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinFriend(const ui::ServerEntry& entry) {
-        if (accountEditionError) { auto error = accountEditionError(false); if (!error.empty()) { SetJoinMessage(error); return; } }
+        if (accountEditionError) {
+            auto error = accountEditionError(false);
+            if (!error.empty()) {
+                SetJoinMessage(error);
+                return;
+            }
+        }
         if (!entry.hosting) {
             SetJoinMessage(entry.name +
                            (entry.offline ? " is offline" : " isn't hosting a world you can join"));
@@ -681,7 +740,13 @@ namespace perlin::servers {
     }
 
     void ServerBrowser::JoinLanGame(const ui::ServerEntry& entry) {
-        if (accountEditionError) { auto error = accountEditionError(false); if (!error.empty()) { SetJoinMessage(error); return; } }
+        if (accountEditionError) {
+            auto error = accountEditionError(false);
+            if (!error.empty()) {
+                SetJoinMessage(error);
+                return;
+            }
+        }
         if (!activeIsMicrosoft()) {
             SetJoinMessage("Sign in with a Microsoft account to join a LAN game");
             return;

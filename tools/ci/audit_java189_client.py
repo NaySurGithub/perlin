@@ -64,7 +64,10 @@ def source_coverage(entries):
     aux, outbound = wire.split("inline bool ValidateServerboundPlay", 1)
     connection = (ROOT / "src/network/JavaConnection.cpp").read_text()
     direct = cases(session)
-    special = {0x46} if "id==0x46)good=SetCompression(in)" in connection else set()
+    compression = re.search(
+        r"id\s*==\s*0x46\s*\)\s*good\s*=\s*SetCompression\(in\)", connection
+    )
+    special = {0x46} if compression else set()
     auxiliary = cases(aux) - direct - special
     assert direct | special | auxiliary == play["clientbound"], "Clientbound play registration coverage mismatch"
     assert cases(outbound) == play["serverbound"], "Serverbound play validation coverage mismatch"

@@ -107,7 +107,10 @@ namespace perlin {
             playerName = name.empty() ? std::string("Perlin") : name;
         }
         void SetNetherNetSignaling(SignalingRoute route) { signalingRoute = route; }
-        void FailConnect(std::string error) { lastError = std::move(error); state = State::Failed; }
+        void FailConnect(std::string error) {
+            lastError = std::move(error);
+            state = State::Failed;
+        }
         void SetInjectedTransport(std::unique_ptr<Transport> transport) {
             injectedTransport = std::move(transport);
         }
@@ -119,14 +122,13 @@ namespace perlin {
             account = std::move(a);
             accountKey = std::move(loginKey);
         }
-        void SetEmbeddedAccountCacheKey(std::string loginKey) {
-            SetAccount(nullptr, std::move(loginKey));
-        }
+        void SetEmbeddedAccountCacheKey(std::string loginKey) { SetAccount(nullptr, std::move(loginKey)); }
         static void PrewarmLogin(std::shared_ptr<xbox::Account> account, const std::string& loginKey);
         // Whether to join a server on an older Minecraft version, with a warning, or refuse it.
         void SetJoinOlderServers(bool on) { joinOlderServers = on; }
         void SetChunkRadius(int r) {
-            chunkRadius = platform::kAndroidArm32 ? std::clamp(r, 2, platform::kAndroidArm32MaxRenderDistance) : r;
+            chunkRadius =
+                platform::kAndroidArm32 ? std::clamp(r, 2, platform::kAndroidArm32MaxRenderDistance) : r;
         }
         int RequestedRadius() const { return chunkRadius; }
         void SetProtocolOverride(int protocol, std::string version) {
@@ -142,44 +144,60 @@ namespace perlin {
         bool Connect(const std::string& host, uint16_t port);
         void SelectJava189() { javaMode = true; }
         bool IsJava() const { return javaMode; }
-        void SetJavaAuthorization(java::Connection::Authorize authorize) { javaAuthorize = std::move(authorize); }
-        void SetJavaProfileTextures(java::Textures textures) { javaOwnTextures=std::move(textures); }
-        bool SendJava(uint32_t id, const java::Writer& packet) { return javaConnection && javaConnection->Send(id, packet.bytes); }
-        std::array<double,3> JavaPosition() const { return javaPosition; }
+        void SetJavaAuthorization(java::Connection::Authorize authorize) {
+            javaAuthorize = std::move(authorize);
+        }
+        void SetJavaProfileTextures(java::Textures textures) { javaOwnTextures = std::move(textures); }
+        bool SendJava(uint32_t id, const java::Writer& packet) {
+            return javaConnection && javaConnection->Send(id, packet.bytes);
+        }
+        std::array<double, 3> JavaPosition() const { return javaPosition; }
         bool SendJavaMove(const movement::MoveInput& input);
         bool SendJavaDig(uint32_t action, int x, int y, int z, int face);
-        bool SendJavaPlace(int x,int y,int z,int face,const float click[3]);
-        void PredictJavaBreak(int x,int y,int z){SetJavaWorldBlock(x,y,z,0);}
-        void PredictJavaPlace(int x,int y,int z,uint16_t state){SetJavaWorldBlock(x,y,z,state);}
+        bool SendJavaPlace(int x, int y, int z, int face, const float click[3]);
+        void PredictJavaBreak(int x, int y, int z) { SetJavaWorldBlock(x, y, z, 0); }
+        void PredictJavaPlace(int x, int y, int z, uint16_t state) { SetJavaWorldBlock(x, y, z, state); }
         // ItemStack.stackSize changes made by the client before the server's slot update.
         void JavaAdjustHeld(int delta);
-        void SetJavaLocalAppearance(bool enabled){javaLocalAppearance=enabled;}
+        void SetJavaLocalAppearance(bool enabled) { javaLocalAppearance = enabled; }
         // Java 1.8.9 PlayerControllerMP packet operations. Each interaction first calls
         // JavaSyncHeldItem (syncCurrentPlayItem), as the reference controller does.
         void JavaTickStart();
         void JavaSyncHeldItem();
-        bool SendJavaDigging(int action,int x,int y,int z,int face);
+        bool SendJavaDigging(int action, int x, int y, int z, int face);
         bool SendJavaAttack(uint64_t target);
-        bool SendJavaInteractAt(uint64_t target,float x,float y,float z);
+        bool SendJavaInteractAt(uint64_t target, float x, float y, float z);
         bool SendJavaInteract(uint64_t target);
-        bool SendJavaBlockPlacement(int x,int y,int z,int face,float hitX,float hitY,float hitZ);
+        bool SendJavaBlockPlacement(int x, int y, int z, int face, float hitX, float hitY, float hitZ);
         bool SendJavaUseItem();
         bool SendJavaReleaseItem();
         bool SendJavaHorseJump(int power);
-        bool SendJavaCreativeSlot(int slot,const java::Slot& item);
+        bool SendJavaCreativeSlot(int slot, const java::Slot& item);
         java::Slot JavaHeldStack() const;
-        bool JavaPickBlock(int x,int y,int z);
+        bool JavaPickBlock(int x, int y, int z);
         bool JavaPickEntity(uint64_t target);
-        bool JavaPickItem(int item,int damage);
+        bool JavaPickItem(int item, int damage);
         java::Slot JavaInventoryStack(int playerSlot) const;
         bool JavaInvulnerable() const { return javaInvulnerable; }
-        void JavaAdjustFlySpeed(float delta) { flySpeed = std::clamp(flySpeed + delta, 0.0f, 0.2f); ++abilitiesSeq; }
+        void JavaAdjustFlySpeed(float delta) {
+            flySpeed = std::clamp(flySpeed + delta, 0.0f, 0.2f);
+            ++abilitiesSeq;
+        }
         // The local entity data watcher can independently change its sprint bit.
         int TakeJavaSprintState() { return javaSprintState.exchange(-1); }
-        float JavaMovementSpeed() const {std::lock_guard lock(attrMutex);return javaMovementAttribute.Speed();}
-        void SetJavaSprintingAttribute(bool sprint) {std::lock_guard lock(attrMutex);javaMovementAttribute.SetSprinting(sprint);}
+        float JavaMovementSpeed() const {
+            std::lock_guard lock(attrMutex);
+            return javaMovementAttribute.Speed();
+        }
+        void SetJavaSprintingAttribute(bool sprint) {
+            std::lock_guard lock(attrMutex);
+            javaMovementAttribute.SetSprinting(sprint);
+        }
         bool JavaRidingHorse() const;
-        void SetJavaLookBlock(std::optional<std::array<int,3>> block){std::lock_guard lock(worldExtraMutex);javaLookBlock=block;}
+        void SetJavaLookBlock(std::optional<std::array<int, 3>> block) {
+            std::lock_guard lock(worldExtraMutex);
+            javaLookBlock = block;
+        }
         // Last C03 rotation sent, unwrapped as EntityPlayerSP.rotationYaw.
         float JavaReportedYaw() const { return javaMovement.last.yaw; }
         void Disconnect();
@@ -352,7 +370,7 @@ namespace perlin {
             bool stampedVelocity = false;
             uint8_t javaRelativeAxes = 0;
             bool javaAddVelocity = false;
-            std::array<double,3> javaVelocity{};
+            std::array<double, 3> javaVelocity{};
             uint64_t tick = 0;
             bool onGround = false;
             double pos[3] = {0, 0, 0};
@@ -575,24 +593,32 @@ namespace perlin {
             std::lock_guard<std::mutex> lk(tabMutex);
             return tabPlayers;
         }
-        std::pair<std::string,std::string> JavaTabDecoration() const {
-            std::lock_guard lock(tabMutex);return {javaTabHeader,javaTabFooter};
+        std::pair<std::string, std::string> JavaTabDecoration() const {
+            std::lock_guard lock(tabMutex);
+            return {javaTabHeader, javaTabFooter};
         }
         // RendererLivingEntity / RenderLiving / RenderArmorStand / Render.canRenderName of 1.8.9.
-        std::optional<std::string> JavaNameTag(const entity::Entity& e,bool pointed,bool near,bool ridden) const;
+        std::optional<std::string> JavaNameTag(const entity::Entity& e, bool pointed, bool near,
+                                               bool ridden) const;
         std::vector<TabPlayer> JavaTabPlayers() const {
-            auto players=PlayerList();
+            auto players = PlayerList();
             std::lock_guard lock(serverUiMutex);
-            auto key=[&](const TabPlayer& p){auto* team=javaTeams.Find(p.name);return std::tuple(p.javaGameMode==3,team?team->id:std::string{},p.name);};
-            std::ranges::stable_sort(players,[&](const auto& a,const auto& b){return key(a)<key(b);});
-            for(auto& p:players)if(!p.javaDisplayName)p.javaDisplayName=javaTeams.Format(p.name);
+            auto key = [&](const TabPlayer& p) {
+                auto* team = javaTeams.Find(p.name);
+                return std::tuple(p.javaGameMode == 3, team ? team->id : std::string{}, p.name);
+            };
+            std::ranges::stable_sort(players, [&](const auto& a, const auto& b) { return key(a) < key(b); });
+            for (auto& p : players)
+                if (!p.javaDisplayName)
+                    p.javaDisplayName = javaTeams.Format(p.name);
             return players;
         }
         std::vector<std::string> PlayerNames() const {
             std::lock_guard<std::mutex> lk(tabMutex);
             std::vector<std::string> out;
             out.reserve(tabPlayers.size());
-            for (const auto& p : tabPlayers) out.push_back(p.name);
+            for (const auto& p : tabPlayers)
+                out.push_back(p.name);
             return out;
         }
         void ReloadChunks();
@@ -735,7 +761,7 @@ namespace perlin {
             ResetPlayerAttributes();
             chargedItemUseReset = false;
             serverUsingItem = false;
-                serverStoppedUsingItem = false;
+            serverStoppedUsingItem = false;
             {
                 std::lock_guard lock(statusMutex);
                 ++itemStateRevision;
@@ -894,11 +920,15 @@ namespace perlin {
         // UI, inventory, player physics and mod consumers of the local mode.
         int GameType() const {
             const int mode = gameType.load();
-            if (mode != 5) return mode;
+            if (mode != 5)
+                return mode;
             std::lock_guard<std::mutex> lk(worldMutex);
             return world.worldGameMode == 5 ? 0 : world.worldGameMode;
         }
-        bool Spectator() const { const int mode = GameType(); return mode == 6 || mode == 3 || mode == 4 || noClip; }
+        bool Spectator() const {
+            const int mode = GameType();
+            return mode == 6 || mode == 3 || mode == 4 || noClip;
+        }
         bool NoClip() const { return noClip || GameType() == 6; }
         float FlySpeed() const { return flySpeed; }
         float VFlySpeed() const { return vFlySpeed; }
@@ -1039,14 +1069,24 @@ namespace perlin {
         }
         InventoryView GetInventory() const;
         // Java 1.8.9 screens the client drives itself (JavaScreens.cpp).
-        struct JavaTradeView { ItemStackInfo buy, second, sell; bool hasSecond=false, disabled=false; };
+        struct JavaTradeView {
+            ItemStackInfo buy, second, sell;
+            bool hasSecond = false, disabled = false;
+        };
         struct JavaScreenView {
-            int kind=0; std::array<int,10> property{}; int xpLevel=0; bool creative=false;
-            std::array<bool,3> enchantOk{};
-            std::string anvilText; bool anvilEnabled=false, anvilFocused=false, anvilCanTake=false, anvilHasOutput=false; int anvilCost=0;
-            std::vector<java::BeaconButton> beacon; bool beaconConfirm=false;
-            std::vector<JavaTradeView> trades; int tradeIndex=0;
-            bool horseArmor=false, horseChest=false;
+            int kind = 0;
+            std::array<int, 10> property{};
+            int xpLevel = 0;
+            bool creative = false;
+            std::array<bool, 3> enchantOk{};
+            std::string anvilText;
+            bool anvilEnabled = false, anvilFocused = false, anvilCanTake = false, anvilHasOutput = false;
+            int anvilCost = 0;
+            std::vector<java::BeaconButton> beacon;
+            bool beaconConfirm = false;
+            std::vector<JavaTradeView> trades;
+            int tradeIndex = 0;
+            bool horseArmor = false, horseChest = false;
         };
         JavaScreenView GetJavaScreen() const;
         void JavaEnchant(int option);
@@ -1059,9 +1099,9 @@ namespace perlin {
         std::vector<ItemStackInfo> JavaCreativeItems(int tab);
         ItemStackInfo JavaCreativeIcon(int tab);
         void JavaCreativeOpened();
-        void JavaCreativeClick(int tab,int target,int index,int button,int clickType);
-        void JavaCreativeDrag(int tab,const std::vector<int>& slots,int button);
-        void JavaOpenCommandBlock(int x,int y,int z);
+        void JavaCreativeClick(int tab, int target, int index, int button, int clickType);
+        void JavaCreativeDrag(int tab, const std::vector<int>& slots, int button);
+        void JavaOpenCommandBlock(int x, int y, int z);
         void JavaOpenCommandMinecart(uint64_t eid);
         void JavaSpectatorMenu();
         bool TakeJavaPackApply(std::string& path);
@@ -1091,7 +1131,8 @@ namespace perlin {
 
         bool PredictPlace(int x, int y, int z, int32_t heldRuntimeId);
         bool PredictBridgePlace(int x, int y, int z, int32_t heldRuntimeId, int face, const float click[3]);
-        bool SendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3], const float eye[3], int use, const int dest[3], bool repeat = false);
+        bool SendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3], const float eye[3],
+                                int use, const int dest[3], bool repeat = false);
         bool SendUseItemInAir(const float eye[3], bool held);
         void TickItemCooldowns();
         int32_t ItemCooldownTicks(std::string_view itemName) const;
@@ -1202,17 +1243,20 @@ namespace perlin {
         bool TakeTrade(TradeView& out);
         std::optional<MapView> Map(int64_t id) const;
         java::BorderBounds JavaBorder() const {
-            std::lock_guard lock(worldExtraMutex);return javaBorder.Bounds(java::WorldBorder::Clock::now());
+            std::lock_guard lock(worldExtraMutex);
+            return javaBorder.Bounds(java::WorldBorder::Clock::now());
         }
-        std::map<std::string,int32_t> JavaStatistics() const {
-            std::lock_guard lock(worldExtraMutex);return javaStatistics;
+        std::map<std::string, int32_t> JavaStatistics() const {
+            std::lock_guard lock(worldExtraMutex);
+            return javaStatistics;
         }
         std::string JavaServerBrand() const {
-            std::lock_guard lock(worldExtraMutex);return javaPlugins.brand;
+            std::lock_guard lock(worldExtraMutex);
+            return javaPlugins.brand;
         }
-        uint64_t JavaCameraEntity() const {return javaCameraEntity.load();}
+        uint64_t JavaCameraEntity() const { return javaCameraEntity.load(); }
         bool RequestJavaCompletion(const std::string& text);
-        std::optional<std::pair<std::string,std::vector<std::string>>> TakeJavaCompletion();
+        std::optional<std::pair<std::string, std::vector<std::string>>> TakeJavaCompletion();
         bool RequestJavaStatistics();
         Level& NetLevel() { return netLevel; }
         BlockEntityStore& BlockEntities() { return blockEntities; }
@@ -1241,7 +1285,7 @@ namespace perlin {
         void RegisterEntityStateHandlers();
         void RegisterPlayerRuleHandlers();
         void ParseBlockEntities(const uint8_t* data, size_t size, bool scan,
-                                 const ChunkLoadContext* context = nullptr);
+                                const ChunkLoadContext* context = nullptr);
         BlockEntityStore blockEntities;
         void RegisterServerUiHandlers();
         void RegisterWorldExtraHandlers();
@@ -1346,7 +1390,7 @@ namespace perlin {
             std::shared_ptr<DeferredChunkChanges> changes;
         };
         void HandleLevelChunk(const proto::LevelChunkPacket& packet,
-                               std::optional<ChunkLoadContext> resumed = std::nullopt);
+                              std::optional<ChunkLoadContext> resumed = std::nullopt);
         void HandleSubChunk(const proto::SubchunkPacket& packet);
         void QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool far = false);
         void UpdateColumnLod();
@@ -1381,7 +1425,7 @@ namespace perlin {
         ChunkBarrierResult WaitForEarlierChunkWork(uint64_t generation);
         void CancelQueuedChunkWork();
         void QueueChunkPacket(uint32_t id, const std::vector<uint8_t>& body,
-                               const net::context::Settings& codec);
+                              const net::context::Settings& codec);
         std::thread chunkThread;
         std::unique_ptr<ThreadPool> decodePool;
         std::mutex chunkMutex;
@@ -1432,33 +1476,42 @@ namespace perlin {
 
         std::unique_ptr<Transport> net;
         bool javaMode = false;
-        bool javaLocalAppearance=false;
+        bool javaLocalAppearance = false;
         java::Connection::Authorize javaAuthorize;
         std::unique_ptr<java::Connection> javaConnection;
-        std::array<uint16_t,4096> javaBlocks{};
-        std::array<bool,4096> javaBlocksKnown{};
+        std::array<uint16_t, 4096> javaBlocks{};
+        std::array<bool, 4096> javaBlocksKnown{};
         java::Inventory javaInventory;
         java::AnvilName javaAnvil;
         std::vector<java::Trade> javaTrades;
-        int javaTradeIndex=0, javaTradeUsed=-1;
-        std::array<java::Slot,2> javaWindowSeen{};
-        bool javaBeaconBuilt=false;
-        std::array<java::Slot,45> javaCreativeSnapshot{};
-        std::pair<int,int> javaCreativeDrag{0,0};
+        int javaTradeIndex = 0, javaTradeUsed = -1;
+        std::array<java::Slot, 2> javaWindowSeen{};
+        bool javaBeaconBuilt = false;
+        std::array<java::Slot, 45> javaCreativeSnapshot{};
+        std::pair<int, int> javaCreativeDrag{0, 0};
         std::vector<int> javaCreativeDragSlots;
-        std::map<uint64_t,std::pair<std::string,std::string>> javaCommandMinecarts;
+        std::map<uint64_t, std::pair<std::string, std::string>> javaCommandMinecarts;
         struct JavaLocalForm {
-            enum class Kind { Command, SpectatorRoot, SpectatorPlayers, SpectatorTeams, PackPrompt } kind=Kind::Command;
+            enum class Kind {
+                Command,
+                SpectatorRoot,
+                SpectatorPlayers,
+                SpectatorTeams,
+                PackPrompt
+            } kind = Kind::Command;
             std::vector<std::string> actions;
             java::CommandBlockEdit command;
         };
-        std::map<uint32_t,JavaLocalForm> javaForms;
-        uint32_t javaFormSerial=0;
-        struct JavaPackJob { std::string path, hash; std::atomic<bool> done{false}, taken{false}, cancel{false}; };
+        std::map<uint32_t, JavaLocalForm> javaForms;
+        uint32_t javaFormSerial = 0;
+        struct JavaPackJob {
+            std::string path, hash;
+            std::atomic<bool> done{false}, taken{false}, cancel{false};
+        };
         std::mutex javaPackMutex;
         std::shared_ptr<JavaPackJob> javaPackJob;
         void JavaWindowOpenedLocked();
-        void JavaWindowChangedLocked(bool serverResult=false);
+        void JavaWindowChangedLocked(bool serverResult = false);
         void SendJavaAnvilNameLocked();
         std::string JavaDisplayName(const java::Slot& s) const;
         std::string JavaItemViewName(const java::Slot& s) const;
@@ -1466,48 +1519,50 @@ namespace perlin {
         const std::vector<java::Slot>& JavaCreativeStacks(int tab);
         java::Slot JavaCatalogSlot(int index);
         void JavaCreativeSyncLocked();
-        bool SendJavaCreativeSlotRaw(int slot,const java::Slot& item);
+        bool SendJavaCreativeSlotRaw(int slot, const java::Slot& item);
         void JavaCreativeDropLocked(const java::Slot& stack);
-        uint32_t PushJavaFormLocked(JavaLocalForm form,const std::string& json);
+        uint32_t PushJavaFormLocked(JavaLocalForm form, const std::string& json);
         void JavaShowCommandBlock(java::CommandBlockEdit edit);
         void JavaSpectatorPlayers(const std::vector<std::string>& names);
         void JavaSpectatorTeams();
-        void JavaResourcePack(const std::string& url,const std::string& hash);
-        void JavaDownloadPack(const std::string& url,const std::string& hash);
-        bool JavaLocalFormResponse(uint32_t id,const std::string* data);
-        std::array<std::optional<java::Slot>,109> javaSlotViewCache;
+        void JavaResourcePack(const std::string& url, const std::string& hash);
+        void JavaDownloadPack(const std::string& url, const std::string& hash);
+        bool JavaLocalFormResponse(uint32_t id, const std::string* data);
+        std::array<std::optional<java::Slot>, 109> javaSlotViewCache;
         ItemStackInfo JavaItemView(const java::Slot& item);
         void SyncJavaInventoryLocked();
-        bool JavaClick(int addr,int button,int mode);
-        bool JavaClickLocked(int slot,int button,int mode);
+        bool JavaClick(int addr, int button, int mode);
+        bool JavaClickLocked(int slot, int button, int mode);
         int JavaWireSlotLocked(int addr) const;
         void ResetJavaWindowLocked();
         bool OpenJavaInventory();
         bool CloseJavaInventory();
         void JavaInventoryPump();
-        bool JavaWindowPacket(uint32_t id,java::Reader& in);
-        struct JavaClickRequest {int slot,button,mode;};
+        bool JavaWindowPacket(uint32_t id, java::Reader& in);
+        struct JavaClickRequest {
+            int slot, button, mode;
+        };
         std::deque<JavaClickRequest> javaClicks;
         std::deque<uint16_t> javaPendingClicks;
         std::chrono::steady_clock::time_point javaClickAt{};
         int javaLastClickAddr = -1;
         std::chrono::steady_clock::time_point javaLastClickAt{};
-        bool javaAwaitWindowSync=false, javaAwaitCursorSync=false;
-        bool javaCloseWanted=false;
-        bool javaServerClosed=false;
+        bool javaAwaitWindowSync = false, javaAwaitCursorSync = false;
+        bool javaCloseWanted = false;
+        bool javaServerClosed = false;
         bool javaJoined = false, javaSkyLight = true;
         int javaWireDimension = 0;
         java::WorldBorder javaBorder;
         java::PluginState javaPlugins;
         java::CombatEvent javaCombat;
-        std::map<std::string,int32_t> javaStatistics;
+        std::map<std::string, int32_t> javaStatistics;
         std::atomic<uint64_t> javaCameraEntity{0};
-        std::map<uint64_t,std::chrono::steady_clock::time_point> javaLightning;
+        std::map<uint64_t, std::chrono::steady_clock::time_point> javaLightning;
         std::optional<std::string> javaCompletionPending;
-        std::optional<std::pair<std::string,std::vector<std::string>>> javaCompletion;
+        std::optional<std::pair<std::string, std::vector<std::string>>> javaCompletion;
         void ResetJavaPlayExtras(bool newConnection);
-        void SetJavaSleeping(uint64_t id,bool asleep);
-        std::array<double,3> javaPosition{};
+        void SetJavaSleeping(uint64_t id, bool asleep);
+        std::array<double, 3> javaPosition{};
         java::MovementEncoder javaMovement;
         bool javaSentSprint = false, javaSentSneak = false;
         int javaSentHeldSlot = 0;
@@ -1515,35 +1570,41 @@ namespace perlin {
         bool javaInvulnerable = false;
         std::atomic<int> javaSprintState{-1};
         java::MovementAttribute javaMovementAttribute;
-        std::optional<std::array<int,3>> javaLookBlock;
+        std::optional<std::array<int, 3>> javaLookBlock;
         void JavaSendClientSettings();
         void JavaApplyGameType(int type);
         bool ConnectJava(const std::string& host, uint16_t port);
         void UpdateJava();
-        void ApplyJavaMetadata(uint64_t eid,const std::vector<java::Metadata>& metadata);
+        void ApplyJavaMetadata(uint64_t eid, const std::vector<java::Metadata>& metadata);
         std::optional<java::Textures> javaOwnTextures;
-        struct JavaSkinRequest {std::string uuid;java::Textures textures;};
-        struct JavaSkinJob {JavaSkinRequest request;std::future<std::shared_ptr<const entity::SkinData>> result;};
+        struct JavaSkinRequest {
+            std::string uuid;
+            java::Textures textures;
+        };
+        struct JavaSkinJob {
+            JavaSkinRequest request;
+            std::future<std::shared_ptr<const entity::SkinData>> result;
+        };
         std::deque<JavaSkinRequest> javaSkinQueue;
         std::vector<JavaSkinJob> javaSkinJobs;
-        std::map<std::string,java::Textures> javaSkinRequests;
-        std::map<std::string,std::shared_ptr<const entity::SkinData>> javaSkinCache;
-        void QueueJavaSkin(const std::string& uuid,const java::Textures& textures);
-        void PublishJavaSkin(const std::string& uuid,const std::shared_ptr<const entity::SkinData>& skin);
+        std::map<std::string, java::Textures> javaSkinRequests;
+        std::map<std::string, std::shared_ptr<const entity::SkinData>> javaSkinCache;
+        void QueueJavaSkin(const std::string& uuid, const java::Textures& textures);
+        void PublishJavaSkin(const std::string& uuid, const std::shared_ptr<const entity::SkinData>& skin);
         void PumpJavaSkins();
-        std::map<std::string,int64_t> javaScoreIds;
+        std::map<std::string, int64_t> javaScoreIds;
         java::TeamBook javaTeams;
         std::chrono::steady_clock::time_point javaTeamWarningAt{};
-        std::array<std::string,19> javaDisplayObjectives{};
+        std::array<std::string, 19> javaDisplayObjectives{};
         bool HandleJavaPacket(uint32_t id, java::Reader& packet);
         bool DecodeJavaPacket(uint32_t id, java::Reader& packet);
         bool JavaColumn(java::Reader& in, int x, int z, uint16_t mask, bool sky, bool full);
         uint16_t JavaBlock(uint16_t state);
-        std::map<std::array<uint16_t,7>,uint16_t> javaAppearanceCache;
-        void RefreshJavaAppearance(int x,int y,int z,JavaBlockSnapshotReader& reader);
-        void RefreshJavaColumnBorder(int x,int z);
-        void SetJavaWorldBlock(int x,int y,int z,uint16_t state);
-        void QueueSignEditor(int x,int y,int z,bool front);
+        std::map<std::array<uint16_t, 7>, uint16_t> javaAppearanceCache;
+        void RefreshJavaAppearance(int x, int y, int z, JavaBlockSnapshotReader& reader);
+        void RefreshJavaColumnBorder(int x, int z);
+        void SetJavaWorldBlock(int x, int y, int z, uint16_t state);
+        void QueueSignEditor(int x, int y, int z, bool front);
         std::unique_ptr<PacketCipher> cipher;
         BatchPipeline batchPipeline;
         bool batchPipelineAttempted = false;
@@ -1597,7 +1658,7 @@ namespace perlin {
         std::string deathCause;
         bool deathPending = false;
         std::vector<TabPlayer> tabPlayers;
-        std::string javaTabHeader,javaTabFooter;
+        std::string javaTabHeader, javaTabFooter;
         std::map<int64_t, int> permByUid;
         mutable std::mutex worldMutex;
         WorldSettings world;
@@ -1644,7 +1705,7 @@ namespace perlin {
             size_t size() const { return set.size(); }
             Key front() const { return *set.begin(); }
             void pop() { set.erase(set.begin()); }
-            template<class Pred> void EraseIf(Pred&& pred) { std::erase_if(set, pred); }
+            template <class Pred> void EraseIf(Pred&& pred) { std::erase_if(set, pred); }
 
         private:
             struct Less {
@@ -1677,7 +1738,8 @@ namespace perlin {
         std::map<std::tuple<int, int, int, int>, std::chrono::steady_clock::time_point> inflight;
         std::map<std::tuple<int, int, int, int>, int> retries;
         static constexpr int kMaxSubChunkRetries = 3;
-        void ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard, bool forgetLoadOrder = true);
+        void ForgetColumnRequestsIf(const std::function<bool(const ChunkPos&)>& discard,
+                                    bool forgetLoadOrder = true);
         void CompleteRequest(const std::tuple<int, int, int, int>& key, bool retry);
         void DropSlot(const std::tuple<int, int, int, int>& key, std::vector<std::pair<int, int>>& completed);
         void FinishColumns(const std::vector<std::pair<int, int>>& columns);
@@ -1725,7 +1787,10 @@ namespace perlin {
         LoadedSkin skin;
         entity::EntityTracker entities;
         mutable std::mutex localActorMutex;
-        struct OwnedLocalActor { std::string owner; entity::LocalActor actor; };
+        struct OwnedLocalActor {
+            std::string owner;
+            entity::LocalActor actor;
+        };
         std::map<uint64_t, OwnedLocalActor> localActors;
         void RecordLocalActor(uint64_t id, bool removed, const entity::LocalActor& actor = {});
         std::shared_ptr<xbox::Account> account;

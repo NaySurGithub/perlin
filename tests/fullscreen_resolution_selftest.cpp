@@ -46,6 +46,18 @@ int main() {
     CHECK(modes.FromSlider(2) == modes.At(3));
     CHECK(modes.FromSlider(static_cast<float>(nan)) == FullscreenMode{});
     CHECK(modes.Index({3840,2160,120000}) == 0);
+    CHECK(modes.Index({1920,1080,60000}) == 2);
+    CHECK(modes.Index({1920,1080,144000}) == 3);
+    CHECK(modes.Index({1920,1080,120000}) == 0);
+    CHECK(modes.Index({1920,1200,60000}) == 0);
+    CHECK(modes.Index({2560,1080,60000}) == 0);
+    CHECK(modes.Index({1920,1080,-1}) == 0);
+    CHECK(modes.Index({}) == 0);
+    CHECK(unsupported.Index({1920,1080,60000}) == 0);
+    // Lookup is exact and does not depend on sorting or unique entries.
+    FullscreenModes unordered{{}, {{1920,1080,144000}, {800,600,60000}, {1920,1080,144000}}};
+    CHECK(unordered.Index({1920,1080,144000}) == 1);
+    CHECK(unordered.Index({800,600,60000}) == 2);
     CHECK(SelectionLabel(modes, {}) == "Current (1920x1080 @ 144 Hz)");
     CHECK(SelectionLabel(modes, {3840,2160,120000}) == SelectionLabel(modes, {}));
     // Reordered enumeration and duplicate formats must preserve the saved mode.

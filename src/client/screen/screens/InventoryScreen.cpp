@@ -45,42 +45,87 @@ namespace perlin::ui {
         thread_local int gJavaKind = -1;
         // Container slot positions of the Java 1.8.9 screens (slot display position - 1).
         bool JavaSlotPos(int kind, int addr, int& x, int& y) {
-            if (kind < 0) return false;
+            if (kind < 0)
+                return false;
             if (addr < 36) {
-                if (kind == kJavaHopper) { x = 7 + (addr % 9) * 18; y = addr < 9 ? 108 : 50 + ((addr - 9) / 9) * 18; return true; }
-                if (kind == kJavaBeacon) { x = 35 + (addr % 9) * 18; y = addr < 9 ? 194 : 136 + ((addr - 9) / 9) * 18; return true; }
-                x = 7 + (addr % 9) * 18; y = addr < 9 ? 141 : 83 + ((addr - 9) / 9) * 18;
+                if (kind == kJavaHopper) {
+                    x = 7 + (addr % 9) * 18;
+                    y = addr < 9 ? 108 : 50 + ((addr - 9) / 9) * 18;
+                    return true;
+                }
+                if (kind == kJavaBeacon) {
+                    x = 35 + (addr % 9) * 18;
+                    y = addr < 9 ? 194 : 136 + ((addr - 9) / 9) * 18;
+                    return true;
+                }
+                x = 7 + (addr % 9) * 18;
+                y = addr < 9 ? 141 : 83 + ((addr - 9) / 9) * 18;
                 return true;
             }
-            if (addr < kInvAddrChest) return false;
+            if (addr < kInvAddrChest)
+                return false;
             const int c = addr - kInvAddrChest;
             switch (kind) {
-            case kJavaHopper: x = 43 + c * 18; y = 19; return true;
-            case kJavaDispenser: x = 61 + (c % 3) * 18; y = 16 + (c / 3) * 18; return true;
-            case kJavaBrewing: { static const int p[4][2] = {{55, 50}, {78, 57}, {101, 50}, {78, 16}}; x = p[std::min(c, 3)][0]; y = p[std::min(c, 3)][1]; return true; }
-            case kJavaEnchanting: x = c == 0 ? 14 : 34; y = 46; return true;
-            case kJavaAnvil: x = c == 0 ? 26 : c == 1 ? 75 : 133; y = 46; return true;
-            case kJavaBeacon: x = 135; y = 109; return true;
-            case kJavaVillager: x = c == 0 ? 35 : c == 1 ? 61 : 119; y = 36; return true;
-            case kJavaHorse:
-                if (c < 2) { x = 7; y = c == 0 ? 17 : 35; }
-                else { x = 79 + ((c - 2) % 5) * 18; y = 17 + ((c - 2) / 5) * 18; }
+            case kJavaHopper:
+                x = 43 + c * 18;
+                y = 19;
                 return true;
-            default: return false;
+            case kJavaDispenser:
+                x = 61 + (c % 3) * 18;
+                y = 16 + (c / 3) * 18;
+                return true;
+            case kJavaBrewing: {
+                static const int p[4][2] = {{55, 50}, {78, 57}, {101, 50}, {78, 16}};
+                x = p[std::min(c, 3)][0];
+                y = p[std::min(c, 3)][1];
+                return true;
+            }
+            case kJavaEnchanting:
+                x = c == 0 ? 14 : 34;
+                y = 46;
+                return true;
+            case kJavaAnvil:
+                x = c == 0 ? 26 : c == 1 ? 75 : 133;
+                y = 46;
+                return true;
+            case kJavaBeacon:
+                x = 135;
+                y = 109;
+                return true;
+            case kJavaVillager:
+                x = c == 0 ? 35 : c == 1 ? 61 : 119;
+                y = 36;
+                return true;
+            case kJavaHorse:
+                if (c < 2) {
+                    x = 7;
+                    y = c == 0 ? 17 : 35;
+                } else {
+                    x = 79 + ((c - 2) % 5) * 18;
+                    y = 17 + ((c - 2) / 5) * 18;
+                }
+                return true;
+            default:
+                return false;
             }
         }
     }
 
-    int InventoryPanelW(const InventoryView& v) { return v.javaKind == kJavaBeacon ? 230 : kInvPanelW; }
+    int InventoryPanelW(const InventoryView& v) {
+        return v.javaKind == kJavaBeacon ? 230 : kInvPanelW;
+    }
 
     int InventoryPanelX(const InventoryView& v, int guiW) {
         return (guiW - InventoryPanelW(v)) / 2 + (CraftingBookOpen(v) ? 77 : 0);
     }
 
     int InventoryPanelH(const InventoryView& v) {
-        if (v.javaKind == kJavaHopper) return 133;
-        if (v.javaKind == kJavaBeacon) return 219;
-        if (v.javaKind >= 0) return kInvPanelH;
+        if (v.javaKind == kJavaHopper)
+            return 133;
+        if (v.javaKind == kJavaBeacon)
+            return 219;
+        if (v.javaKind >= 0)
+            return kInvPanelH;
         return v.chestRows > 0 ? 114 + v.chestRows * 18 : kInvPanelH;
     }
 
@@ -151,9 +196,13 @@ namespace perlin::ui {
     }
 
     namespace {
-        void Chrome(SceneBuilder& b, bool workbench, bool horse = false, int chestRows = 0, int furnace = -1) {
+        void Chrome(SceneBuilder& b, bool workbench, bool horse = false, int chestRows = 0,
+                    int furnace = -1) {
             if (furnace >= 0) {
-                AddSprite(b, furnace == 1 ? "ui_blast_furnace.png" : furnace == 2 ? "ui_smoker.png" : "ui_furnace.png",
+                AddSprite(b,
+                          furnace == 1   ? "ui_blast_furnace.png"
+                          : furnace == 2 ? "ui_smoker.png"
+                                         : "ui_furnace.png",
                           0, 0, 176, 166, 0, 0);
                 return;
             }
@@ -230,11 +279,13 @@ namespace perlin::ui {
                 continue;
             const int ey = y + i * gap;
             const int w = wide ? 120 : 32;
-            kit::Begin(b, static_cast<float>(x), static_cast<float>(ey), static_cast<float>(w), 32, "fx", {}, "2");
-            SceneNode& back = kit::Image(b, 0, 0, static_cast<float>(w), 32,
-                                         std::string("mcres:") + (e.ambient ? "ui_inv_effect_background_ambient.png"
-                                                                            : "ui_inv_effect_background.png"),
-                                         "1");
+            kit::Begin(b, static_cast<float>(x), static_cast<float>(ey), static_cast<float>(w), 32, "fx", {},
+                       "2");
+            SceneNode& back =
+                kit::Image(b, 0, 0, static_cast<float>(w), 32,
+                           std::string("mcres:") + (e.ambient ? "ui_inv_effect_background_ambient.png"
+                                                              : "ui_inv_effect_background.png"),
+                           "1");
             back.nine = "4 4 4 4";
             kit::Image(b, 7, 7, 18, 18, "mcres:effect_" + std::string(info.texture) + ".png", "3");
             if (wide) {
@@ -248,36 +299,55 @@ namespace perlin::ui {
     namespace {
         const char* JavaChrome(int kind) {
             switch (kind) {
-            case kJavaHopper: return "ui_hopper.png";
-            case kJavaDispenser: return "ui_dispenser.png";
-            case kJavaBrewing: return "ui_brewing.png";
-            case kJavaEnchanting: return "ui_enchanting.png";
-            case kJavaAnvil: return "ui_anvil.png";
-            case kJavaBeacon: return "ui_beacon.png";
-            case kJavaVillager: return "ui_villager189.png";
-            default: return "ui_horse.png";
+            case kJavaHopper:
+                return "ui_hopper.png";
+            case kJavaDispenser:
+                return "ui_dispenser.png";
+            case kJavaBrewing:
+                return "ui_brewing.png";
+            case kJavaEnchanting:
+                return "ui_enchanting.png";
+            case kJavaAnvil:
+                return "ui_anvil.png";
+            case kJavaBeacon:
+                return "ui_beacon.png";
+            case kJavaVillager:
+                return "ui_villager189.png";
+            default:
+                return "ui_horse.png";
             }
         }
-        void Text(SceneBuilder& b, int x, int y, const std::string& formatted, const std::string& z = "3", const std::string& id = {}) {
-            SceneNode& n = kit::Label(b, static_cast<float>(x), static_cast<float>(y), 0, "label", kit::Formatted(formatted), z);
-            if (!id.empty()) n.id = id;
+        void Text(SceneBuilder& b, int x, int y, const std::string& formatted, const std::string& z = "3",
+                  const std::string& id = {}) {
+            SceneNode& n = kit::Label(b, static_cast<float>(x), static_cast<float>(y), 0, "label",
+                                      kit::Formatted(formatted), z);
+            if (!id.empty())
+                n.id = id;
         }
         void JavaContainer(SceneBuilder& b, const InventoryView& v, int px, int py) {
             const auto& j = v.java;
-            const int slots = v.javaKind == kJavaHopper ? 5 : v.javaKind == kJavaDispenser ? 9 : v.javaKind == kJavaBrewing ? 4
-                            : v.javaKind == kJavaEnchanting ? 2 : v.javaKind == kJavaBeacon ? 1
-                            : v.javaKind == kJavaHorse ? std::min(17, 2 + (j.horseChest ? 15 : 0)) : 3;
+            const int slots = v.javaKind == kJavaHopper       ? 5
+                              : v.javaKind == kJavaDispenser  ? 9
+                              : v.javaKind == kJavaBrewing    ? 4
+                              : v.javaKind == kJavaEnchanting ? 2
+                              : v.javaKind == kJavaBeacon     ? 1
+                              : v.javaKind == kJavaHorse      ? std::min(17, 2 + (j.horseChest ? 15 : 0))
+                                                              : 3;
             for (int i = 0; i < slots; i++) {
-                if (v.javaKind == kJavaHorse && i == 1 && !j.horseArmor) continue;
-                Cell(b, "k" + std::to_string(i), px, py, kInvAddrChest + i, v.chestItems[static_cast<size_t>(i)], false, 1);
+                if (v.javaKind == kJavaHorse && i == 1 && !j.horseArmor)
+                    continue;
+                Cell(b, "k" + std::to_string(i), px, py, kInvAddrChest + i,
+                     v.chestItems[static_cast<size_t>(i)], false, 1);
             }
             const std::string title = v.title;
             switch (v.javaKind) {
             case kJavaBrewing: {
                 const int brew = j.property[0];
-                const int h = brew > 0 ? static_cast<int>(28.0f * (1.0f - static_cast<float>(brew) / 400.0f)) : 0;
+                const int h =
+                    brew > 0 ? static_cast<int>(28.0f * (1.0f - static_cast<float>(brew) / 400.0f)) : 0;
                 if (h > 0) {
-                    kit::Begin(b, static_cast<float>(px + 97), static_cast<float>(py + 16), 9, static_cast<float>(h), {}, {}, "3");
+                    kit::Begin(b, static_cast<float>(px + 97), static_cast<float>(py + 16), 9,
+                               static_cast<float>(h), {}, {}, "3");
                     AddSprite(b, "ui_brew_progress.png", 0, 0, 9, h, 0, 0);
                     b.End();
                 }
@@ -289,12 +359,20 @@ namespace perlin::ui {
                 for (int k = 0; k < 3; k++) {
                     const int level = j.property[k];
                     const int sy = level <= 0 ? 19 : j.enchantOk[static_cast<size_t>(k)] ? 0 : 19;
-                    kit::Begin(b, static_cast<float>(px + 60), static_cast<float>(py + 14 + 19 * k), 108, 19, "eb", "en" + std::to_string(k), "3");
+                    kit::Begin(b, static_cast<float>(px + 60), static_cast<float>(py + 14 + 19 * k), 108, 19,
+                               "eb", "en" + std::to_string(k), "3");
                     AddSprite(b, "ui_ench_slots.png", 0, sy, 108, 19, 0, 0);
                     if (level > 0) {
-                        AddSprite(b, "ui_ench_levels.png", (j.enchantOk[static_cast<size_t>(k)] ? 0 : 48) + 16 * k, 0, 16, 16, 1, 1);
+                        AddSprite(b, "ui_ench_levels.png",
+                                  (j.enchantOk[static_cast<size_t>(k)] ? 0 : 48) + 16 * k, 0, 16, 16, 1, 1);
                         const std::string n = std::to_string(level);
-                        Text(b, 106 - static_cast<int>(n.size()) * 6, 9, std::string(j.enchantOk[static_cast<size_t>(k)] ? "\xC2\xA7" "a" : "\xC2\xA7" "2") + n, "4");
+                        Text(b, 106 - static_cast<int>(n.size()) * 6, 9,
+                             std::string(j.enchantOk[static_cast<size_t>(k)] ? "\xC2\xA7"
+                                                                               "a"
+                                                                             : "\xC2\xA7"
+                                                                               "2") +
+                                 n,
+                             "4");
                     }
                     b.End();
                 }
@@ -302,44 +380,74 @@ namespace perlin::ui {
             }
             case kJavaAnvil: {
                 Text(b, px + 60, py + 6, title);
-                kit::Begin(b, static_cast<float>(px + 59), static_cast<float>(py + 20), 110, 16, "af", "af", "3");
+                kit::Begin(b, static_cast<float>(px + 59), static_cast<float>(py + 20), 110, 16, "af", "af",
+                           "3");
                 AddSprite(b, "ui_anvil_field.png", 0, j.anvilEnabled ? 0 : 16, 110, 16, 0, 0);
                 b.End();
                 kit::Label(b, static_cast<float>(px + 62), static_cast<float>(py + 24), 0, "label",
                            TextFieldRuns(j.anvilText, j.anvilFocused), "4");
                 if (j.anvilCost > 0) {
-                    std::string text = "\xC2\xA7" "a" + i18n::TrOr("container.repair.cost", "Enchantment Cost: %1$s");
-                    if (const size_t at = text.find("%1$s"); at != std::string::npos) text.replace(at, 4, std::to_string(j.anvilCost));
-                    else if (const size_t at2 = text.find("%s"); at2 != std::string::npos) text.replace(at2, 2, std::to_string(j.anvilCost));
+                    std::string text = "\xC2\xA7"
+                                       "a" +
+                                       i18n::TrOr("container.repair.cost", "Enchantment Cost: %1$s");
+                    if (const size_t at = text.find("%1$s"); at != std::string::npos)
+                        text.replace(at, 4, std::to_string(j.anvilCost));
+                    else if (const size_t at2 = text.find("%s"); at2 != std::string::npos)
+                        text.replace(at2, 2, std::to_string(j.anvilCost));
                     bool show = true;
-                    if (j.anvilCost >= 40 && !j.creative) text = "\xC2\xA7" "c" + i18n::TrOr("container.repair.expensive", "Too Expensive!");
-                    else if (!j.anvilHasOutput) show = false;
-                    else if (!j.anvilCanTake) text = "\xC2\xA7" "c" + text.substr(3);
-                    if (show) Text(b, px + 168 - static_cast<int>(text.size() - 3) * 6, py + 69, text, "4");
+                    if (j.anvilCost >= 40 && !j.creative)
+                        text = "\xC2\xA7"
+                               "c" +
+                               i18n::TrOr("container.repair.expensive", "Too Expensive!");
+                    else if (!j.anvilHasOutput)
+                        show = false;
+                    else if (!j.anvilCanTake)
+                        text = "\xC2\xA7"
+                               "c" +
+                               text.substr(3);
+                    if (show)
+                        Text(b, px + 168 - static_cast<int>(text.size() - 3) * 6, py + 69, text, "4");
                 }
                 if ((!v.chestItems[0].Empty() || !v.chestItems[1].Empty()) && !j.anvilHasOutput) {
-                    kit::Begin(b, static_cast<float>(px + 99), static_cast<float>(py + 45), 28, 21, {}, {}, "3");
+                    kit::Begin(b, static_cast<float>(px + 99), static_cast<float>(py + 45), 28, 21, {}, {},
+                               "3");
                     AddSprite(b, "ui_anvil_error.png", 0, 0, 28, 21, 0, 0);
                     b.End();
                 }
                 break;
             }
             case kJavaBeacon: {
-                Text(b, px + 62 - 30, py + 10, "\xC2\xA7" "7" + i18n::TrOr("block.minecraft.beacon.primary", "Primary Power"), "3");
-                Text(b, px + 169 - 36, py + 10, "\xC2\xA7" "7" + i18n::TrOr("block.minecraft.beacon.secondary", "Secondary Power"), "3");
+                Text(b, px + 62 - 30, py + 10,
+                     "\xC2\xA7"
+                     "7" +
+                         i18n::TrOr("block.minecraft.beacon.primary", "Primary Power"),
+                     "3");
+                Text(b, px + 169 - 36, py + 10,
+                     "\xC2\xA7"
+                     "7" +
+                         i18n::TrOr("block.minecraft.beacon.secondary", "Secondary Power"),
+                     "3");
                 for (const auto& btn : j.beacon) {
-                    kit::Begin(b, static_cast<float>(px + btn.x), static_cast<float>(py + btn.y), 22, 22, "bb", "bb" + std::to_string(btn.id), "3");
-                    AddSprite(b, "ui_beacon_buttons.png", !btn.enabled ? 22 : btn.selected ? 66 : 0, 0, 22, 22, 0, 0);
+                    kit::Begin(b, static_cast<float>(px + btn.x), static_cast<float>(py + btn.y), 22, 22,
+                               "bb", "bb" + std::to_string(btn.id), "3");
+                    AddSprite(b, "ui_beacon_buttons.png",
+                              !btn.enabled   ? 22
+                              : btn.selected ? 66
+                                             : 0,
+                              0, 22, 22, 0, 0);
                     EffectInfo info;
                     if (GetEffectInfo(btn.effect, info))
-                        kit::Image(b, 2, 2, 18, 18, "mcres:effect_" + std::string(info.texture) + ".png", "4");
+                        kit::Image(b, 2, 2, 18, 18, "mcres:effect_" + std::string(info.texture) + ".png",
+                                   "4");
                     b.End();
                 }
-                kit::Begin(b, static_cast<float>(px + 164), static_cast<float>(py + 107), 22, 22, "bb", "bc", "3");
+                kit::Begin(b, static_cast<float>(px + 164), static_cast<float>(py + 107), 22, 22, "bb", "bc",
+                           "3");
                 AddSprite(b, "ui_beacon_buttons.png", j.beaconConfirm ? 0 : 22, 0, 22, 22, 0, 0);
                 AddSprite(b, "ui_beacon_marks.png", 0, 0, 18, 18, 2, 2);
                 b.End();
-                kit::Begin(b, static_cast<float>(px + 190), static_cast<float>(py + 107), 22, 22, "bb", "bx", "3");
+                kit::Begin(b, static_cast<float>(px + 190), static_cast<float>(py + 107), 22, 22, "bb", "bx",
+                           "3");
                 AddSprite(b, "ui_beacon_buttons.png", 0, 0, 22, 22, 0, 0);
                 AddSprite(b, "ui_beacon_marks.png", 18, 0, 18, 18, 2, 2);
                 b.End();
@@ -351,23 +459,29 @@ namespace perlin::ui {
                     const auto& t = j.trades[static_cast<size_t>(j.tradeIndex)];
                     const auto ghost = [&](const GameSession::ItemStackInfo& info, int x, const char* id) {
                         HudItem item = perlin::ToHudItem(info);
-                        if (item.Empty()) return;
-                        kit::Begin(b, static_cast<float>(px + x), static_cast<float>(py + 17), 18, 18, "slot", id, "3");
+                        if (item.Empty())
+                            return;
+                        kit::Begin(b, static_cast<float>(px + x), static_cast<float>(py + 17), 18, 18, "slot",
+                                   id, "3");
                         AddSlotItem(b, item, -1, 10);
                         b.End();
                     };
                     ghost(t.buy, 35, "tb");
-                    if (t.hasSecond) ghost(t.second, 61, "ts");
+                    if (t.hasSecond)
+                        ghost(t.second, 61, "ts");
                     ghost(t.sell, 119, "tr");
                     if (t.disabled) {
-                        kit::Begin(b, static_cast<float>(px + 83), static_cast<float>(py + 35), 28, 21, {}, "tx", "4");
+                        kit::Begin(b, static_cast<float>(px + 83), static_cast<float>(py + 35), 28, 21, {},
+                                   "tx", "4");
                         AddSprite(b, "ui_villager_x.png", 0, 0, 28, 21, 0, 0);
                         b.End();
                     }
                 }
                 const auto arrow = [&](const char* id, int x, int rest, int hover, bool enabled) {
-                    if (!enabled) return;
-                    kit::Begin(b, static_cast<float>(px + x), static_cast<float>(py + 17), 12, 17, "pg", id, "6");
+                    if (!enabled)
+                        return;
+                    kit::Begin(b, static_cast<float>(px + x), static_cast<float>(py + 17), 12, 17, "pg", id,
+                               "6");
                     AddSprite(b, "ui_recipe_pages.png", rest, 0, 12, 17, 0, 0);
                     kit::Begin(b, 0, 0, 0, 0, "ph");
                     AddSprite(b, "ui_recipe_pages.png", hover, 0, 12, 17, 0, 0);
@@ -388,26 +502,31 @@ namespace perlin::ui {
 
     SceneDoc BuildInventoryScreen(const InventoryView& v, int guiW, int guiH) {
         gJavaKind = v.javaKind;
-        struct Restore { ~Restore() { gJavaKind = -1; } } restore;
+        struct Restore {
+            ~Restore() { gJavaKind = -1; }
+        } restore;
         const int px = InventoryPanelX(v, guiW), py = (guiH - InventoryPanelH(v)) / 2;
         const bool wb = v.workbench;
         const int rows = v.chestRows;
         SceneDoc doc;
         SceneBuilder slots(doc.scene.lists["slots"]);
-        const int labelX = px + (v.furnace >= 0 ? 88 - static_cast<int>(v.title.size()) * 3
-                                 : v.horse || rows > 0 ? 8 : wb ? 28 : 97);
+        const int labelX = px + (v.furnace >= 0        ? 88 - static_cast<int>(v.title.size()) * 3
+                                 : v.horse || rows > 0 ? 8
+                                 : wb                  ? 28
+                                                       : 97);
         const int labelY = py + (v.furnace >= 0 || v.horse || rows > 0 ? 6 : wb ? 6 : 8);
         if (v.javaKind < 0)
             kit::Label(slots, static_cast<float>(labelX), static_cast<float>(labelY), 0, "label",
-                       kit::Formatted(v.title.empty() ? i18n::Tr(v.horse ? "entity.minecraft.horse" : "container.crafting")
+                       kit::Formatted(v.title.empty() ? i18n::Tr(v.horse ? "entity.minecraft.horse"
+                                                                         : "container.crafting")
                                                       : v.title),
                        "3");
         if (v.javaKind >= 0) {
             JavaContainer(slots, v, px, py);
         } else if (v.furnace >= 0) {
             for (int i = 0; i < 3; i++)
-                Cell(slots, "k" + std::to_string(i), px, py, kInvAddrChest + i, v.chestItems[static_cast<size_t>(i)],
-                     false, -1);
+                Cell(slots, "k" + std::to_string(i), px, py, kInvAddrChest + i,
+                     v.chestItems[static_cast<size_t>(i)], false, -1);
             const int flame = static_cast<int>(std::ceil(v.burn * 13.0f));
             if (flame > 0) {
                 kit::Begin(slots, static_cast<float>(px + 56), static_cast<float>(py + 36 + 14 - flame), 14,
@@ -417,22 +536,23 @@ namespace perlin::ui {
             }
             const int arrow = static_cast<int>(std::floor(v.cook * 24.0f));
             if (arrow > 0) {
-                kit::Begin(slots, static_cast<float>(px + 79), static_cast<float>(py + 34), static_cast<float>(arrow), 16,
-                           {}, {}, "3");
+                kit::Begin(slots, static_cast<float>(px + 79), static_cast<float>(py + 34),
+                           static_cast<float>(arrow), 16, {}, {}, "3");
                 AddSprite(slots, "ui_furnace_progress.png", 0, 14, arrow, 16, 0, 0);
                 slots.End();
             }
             Label(slots, px + 8, py + 72, i18n::Tr("container.inventory"), "3");
         } else if (rows > 0) {
             for (int i = 0; i < rows * 9; i++)
-                Cell(slots, "k" + std::to_string(i), px, py, kInvAddrChest + i, v.chestItems[static_cast<size_t>(i)],
-                     false, rows);
+                Cell(slots, "k" + std::to_string(i), px, py, kInvAddrChest + i,
+                     v.chestItems[static_cast<size_t>(i)], false, rows);
             Label(slots, px + 8, py + rows * 18 + 20, i18n::Tr("container.inventory"), "3");
         } else if (v.horse) {
             Cell(slots, "h0", px, py, kInvAddrHorse, v.horseItems[0], false);
             Cell(slots, "h1", px, py, kInvAddrHorse + 1, v.horseItems[1], false);
             if (v.horseChest > 0) {
-                kit::Begin(slots, static_cast<float>(px + 79), static_cast<float>(py + 17), 90, 54, {}, {}, "1");
+                kit::Begin(slots, static_cast<float>(px + 79), static_cast<float>(py + 17), 90, 54, {}, {},
+                           "1");
                 AddSprite(slots, "ui_horse_chest.png", 0, 0, 90, 54, 0, 0);
                 slots.End();
                 for (int i = 0; i < std::min(v.horseChest, 15); i++)
@@ -442,13 +562,16 @@ namespace perlin::ui {
             Label(slots, px + 8, py + 72, i18n::Tr("container.inventory"), "3");
         } else if (!wb) {
             for (int i = 0; i < 4; i++)
-                Cell(slots, "a" + std::to_string(i), px, py, kInvAddrArmor + i, v.armor[static_cast<size_t>(i)], wb);
+                Cell(slots, "a" + std::to_string(i), px, py, kInvAddrArmor + i,
+                     v.armor[static_cast<size_t>(i)], wb);
             Cell(slots, "off", px, py, kInvAddrOffhand, v.offhand, wb);
             for (int i = 0; i < 4; i++)
-                Cell(slots, "c" + std::to_string(i), px, py, kInvAddrCraft + i, v.craft[static_cast<size_t>(i)], wb);
+                Cell(slots, "c" + std::to_string(i), px, py, kInvAddrCraft + i,
+                     v.craft[static_cast<size_t>(i)], wb);
         } else {
             for (int i = 0; i < 9; i++)
-                Cell(slots, "w" + std::to_string(i), px, py, kInvAddrWork + i, v.work[static_cast<size_t>(i)], wb);
+                Cell(slots, "w" + std::to_string(i), px, py, kInvAddrWork + i, v.work[static_cast<size_t>(i)],
+                     wb);
         }
         if (!v.horse && rows == 0 && v.furnace < 0 && v.javaKind < 0)
             Cell(slots, "co", px, py, kInvAddrOutput, v.output, wb);
@@ -471,8 +594,8 @@ namespace perlin::ui {
                 const RecipeCard& c = v.recipes[n];
                 const int cx = bx + 11 + static_cast<int>(n % kBookCols) * 25,
                           cy = py + 31 + static_cast<int>(n / kBookCols) * 25;
-                kit::Begin(book, static_cast<float>(cx), static_cast<float>(cy), 25, 25, "rc", "r" + std::to_string(n),
-                           "3");
+                kit::Begin(book, static_cast<float>(cx), static_cast<float>(cy), 25, 25, "rc",
+                           "r" + std::to_string(n), "3");
                 AddSprite(book, "ui_recipe_slots.png", c.craftable ? 0 : 25, 0, 25, 25, 0, 0);
                 kit::Item(book, 4, 4, 16, 16, c.out.Key(), "4");
                 if (c.out.count > 1)
@@ -497,7 +620,8 @@ namespace perlin::ui {
         const int btnX = wb ? px + 5 : px + 104, btnY = wb ? py + 34 : py + 61;
         SceneBuilder bookButton(doc.scene.lists["bookbutton"]);
         if (SupportsCraftingBook(v)) {
-            kit::Begin(bookButton, static_cast<float>(btnX), static_cast<float>(btnY), 20, 18, "rbtn", "rb", "6");
+            kit::Begin(bookButton, static_cast<float>(btnX), static_cast<float>(btnY), 20, 18, "rbtn", "rb",
+                       "6");
             kit::Begin(bookButton, 0, 0, 0, 0, "rn");
             AddSprite(bookButton, "ui_recipe_button.png", 0, 0, 20, 18, 0, 0);
             bookButton.End();
@@ -521,11 +645,13 @@ namespace perlin::ui {
         kit::ContainerBackdrop(backdrop, static_cast<float>(guiW), static_cast<float>(guiH));
         kit::Append(out, L["book"]);
         kit::Append(out, L["effects"]);
-        kit::Container(out, "panel", static_cast<float>(px), static_cast<float>(py), static_cast<float>(InventoryPanelW(v)), static_cast<float>(InventoryPanelH(v)), "auto",
+        kit::Container(out, "panel", static_cast<float>(px), static_cast<float>(py),
+                       static_cast<float>(InventoryPanelW(v)), static_cast<float>(InventoryPanelH(v)), "auto",
                        std::move(L["chrome"]));
         kit::Append(out, L["bookbutton"]);
         kit::Append(out, L["slots"]);
-        kit::TopLayer(out, static_cast<float>(guiW), static_cast<float>(guiH), "50", L["cursor"], L["tooltip"]);
+        kit::TopLayer(out, static_cast<float>(guiW), static_cast<float>(guiH), "50", L["cursor"],
+                      L["tooltip"]);
         L.clear();
         return doc;
     }
@@ -533,8 +659,8 @@ namespace perlin::ui {
     void AddInventoryCursor(SceneBuilder& b, const InventoryView& v) {
         if (v.cursor.Empty())
             return;
-        kit::Begin(b, static_cast<float>(static_cast<int>(v.mouseX) - 8), static_cast<float>(static_cast<int>(v.mouseY) - 8),
-                   16, 16, {}, "cursor", "30");
+        kit::Begin(b, static_cast<float>(static_cast<int>(v.mouseX) - 8),
+                   static_cast<float>(static_cast<int>(v.mouseY) - 8), 16, 16, {}, "cursor", "30");
         SceneNode& item = kit::Item(b, 0, 0, 16, 16, v.cursor.Key());
         if (v.cursor.enchanted)
             item.glint = "1";
@@ -553,31 +679,45 @@ namespace perlin::ui {
                 const int level = k >= 0 && k < 3 ? j.property[k] : 0;
                 const int clue = k >= 0 && k < 3 ? j.property[4 + k] : -1;
                 if (level > 0 && clue >= 0) {
-                    lines.push_back({"\xC2\xA7o" + JavaEnchantmentName(clue & 255, (clue & 0xFF00) >> 8) + " . . . ?", 0xFFFFFF, true});
+                    lines.push_back(
+                        {"\xC2\xA7o" + JavaEnchantmentName(clue & 255, (clue & 0xFF00) >> 8) + " . . . ?",
+                         0xFFFFFF, true});
                     if (!j.creative) {
                         lines.push_back({"", 0xFFFFFF, false});
                         const int need = k + 1;
-                        if (j.xpLevel < level) lines.push_back({"Level Requirement: " + std::to_string(level), 0xFF5555, false});
+                        if (j.xpLevel < level)
+                            lines.push_back({"Level Requirement: " + std::to_string(level), 0xFF5555, false});
                         else {
                             const int lapis = v.chestItems[1].Empty() ? 0 : v.chestItems[1].count;
-                            lines.push_back({need == 1 ? std::string("1 Lapis Lazuli") : std::to_string(need) + " Lapis Lazuli", lapis >= need ? 0xAAAAAAu : 0xFF5555u, false});
-                            lines.push_back({need == 1 ? std::string("1 Enchantment Level") : std::to_string(need) + " Enchantment Levels", 0xAAAAAA, false});
+                            lines.push_back({need == 1 ? std::string("1 Lapis Lazuli")
+                                                       : std::to_string(need) + " Lapis Lazuli",
+                                             lapis >= need ? 0xAAAAAAu : 0xFF5555u, false});
+                            lines.push_back({need == 1 ? std::string("1 Enchantment Level")
+                                                       : std::to_string(need) + " Enchantment Levels",
+                                             0xAAAAAA, false});
                         }
                     }
                 }
-            } else if (id.starts_with("bb") && id.size() > 2 && std::isdigit(static_cast<unsigned char>(id[2]))) {
+            } else if (id.starts_with("bb") && id.size() > 2 &&
+                       std::isdigit(static_cast<unsigned char>(id[2]))) {
                 const int bid = std::atoi(id.c_str() + 2), effect = bid & 255, tier = bid >> 8;
-                static const std::pair<int, const char*> names[] = {{1, "Speed"}, {3, "Haste"}, {11, "Resistance"}, {8, "Jump Boost"}, {5, "Strength"}, {10, "Regeneration"}};
+                static const std::pair<int, const char*> names[] = {{1, "Speed"},       {3, "Haste"},
+                                                                    {11, "Resistance"}, {8, "Jump Boost"},
+                                                                    {5, "Strength"},    {10, "Regeneration"}};
                 for (const auto& [eid, name] : names)
-                    if (eid == effect) lines.push_back({std::string(name) + (tier >= 3 && effect != 10 ? " II" : ""), 0xFFFFFF, false});
+                    if (eid == effect)
+                        lines.push_back(
+                            {std::string(name) + (tier >= 3 && effect != 10 ? " II" : ""), 0xFFFFFF, false});
             } else if (id == "bc") {
                 lines.push_back({"Done", 0xFFFFFF, false});
             } else if (id == "bx") {
                 lines.push_back({"Cancel", 0xFFFFFF, false});
-            } else if ((id == "tb" || id == "ts" || id == "tr") && j.tradeIndex >= 0 && j.tradeIndex < static_cast<int>(j.trades.size())) {
+            } else if ((id == "tb" || id == "ts" || id == "tr") && j.tradeIndex >= 0 &&
+                       j.tradeIndex < static_cast<int>(j.trades.size())) {
                 const auto& t = j.trades[static_cast<size_t>(j.tradeIndex)];
                 const HudItem item = perlin::ToHudItem(id == "tb" ? t.buy : id == "ts" ? t.second : t.sell);
-                if (!item.Empty()) lines = BuildItemTooltip(item, v.advancedTooltips, {}, true);
+                if (!item.Empty())
+                    lines = BuildItemTooltip(item, v.advancedTooltips, {}, true);
             }
             if (!lines.empty()) {
                 AddTooltip(b, lines, static_cast<int>(v.mouseX), static_cast<int>(v.mouseY), guiW, guiH);
@@ -610,8 +750,8 @@ namespace perlin::ui {
                     it = &v.recipes[n].out;
             }
             if (it && !it->Empty())
-                AddTooltip(b, BuildItemTooltip(*it, v.advancedTooltips, {}, v.javaEdition), static_cast<int>(v.mouseX),
-                           static_cast<int>(v.mouseY), guiW, guiH);
+                AddTooltip(b, BuildItemTooltip(*it, v.advancedTooltips, {}, v.javaEdition),
+                           static_cast<int>(v.mouseX), static_cast<int>(v.mouseY), guiW, guiH);
         }
     }
 }

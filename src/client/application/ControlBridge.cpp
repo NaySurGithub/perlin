@@ -26,21 +26,28 @@ namespace perlin {
         ClientControl::ReplayHooks hooks;
         hooks.submit = [&studio](const std::string& body) -> ClientControl::ReplayReply {
             abi::ReplayActionData request;
-            if (!replay::http::ReadAction(body, request)) return {400, R"({"error":"invalid replay action"})"};
+            if (!replay::http::ReadAction(body, request))
+                return {400, R"({"error":"invalid replay action"})"};
             const auto ticket = studio.SubmitAutomation(request);
-            if (!ticket) return {429, R"({"error":"replay queue full or request too large"})"};
+            if (!ticket)
+                return {429, R"({"error":"replay queue full or request too large"})"};
             return {202, "{\"ticket\":" + std::to_string(ticket) + "}"};
         };
         hooks.result = [&studio](const std::string& text) -> ClientControl::ReplayReply {
             uint64_t ticket = 0;
-            auto [ptr, err] = std::from_chars(text.data(), text.data()+text.size(), ticket);
-            if (err != std::errc{} || ptr != text.data()+text.size() || !ticket) return {400, R"({"error":"invalid ticket"})"};
+            auto [ptr, err] = std::from_chars(text.data(), text.data() + text.size(), ticket);
+            if (err != std::errc{} || ptr != text.data() + text.size() || !ticket)
+                return {400, R"({"error":"invalid ticket"})"};
             auto result = studio.AutomationResult(ticket);
-            return result ? ClientControl::ReplayReply{200, replay::http::WriteResult(*result)} :
-                ClientControl::ReplayReply{404, R"({"error":"ticket not found"})"};
+            return result ? ClientControl::ReplayReply{200, replay::http::WriteResult(*result)}
+                          : ClientControl::ReplayReply{404, R"({"error":"ticket not found"})"};
         };
-        hooks.status = [&studio] { return ClientControl::ReplayReply{200, replay::http::WriteState(studio.AutomationState())}; };
-        hooks.timeline = [&studio] { return ClientControl::ReplayReply{200, replay::http::WriteTimeline(studio.AutomationTimeline())}; };
+        hooks.status = [&studio] {
+            return ClientControl::ReplayReply{200, replay::http::WriteState(studio.AutomationState())};
+        };
+        hooks.timeline = [&studio] {
+            return ClientControl::ReplayReply{200, replay::http::WriteTimeline(studio.AutomationTimeline())};
+        };
         return control->Start(port, std::move(hooks));
     }
 
@@ -49,7 +56,9 @@ namespace perlin {
             control->Stop();
     }
 
-    const std::string& ControlBridge::Token() const { return control->Token(); }
+    const std::string& ControlBridge::Token() const {
+        return control->Token();
+    }
 
     void ControlBridge::Poll(const Context& ctx) {
         if (!control)
@@ -103,9 +112,8 @@ namespace perlin {
                     state.commandError = "Send failed";
             } else if (c.op == "probe") {
                 state.hasProbe = true;
-                state.probePosition = {static_cast<int>(std::floor(c.x)),
-                                              static_cast<int>(std::floor(c.y)),
-                                              static_cast<int>(std::floor(c.z))};
+                state.probePosition = {static_cast<int>(std::floor(c.x)), static_cast<int>(std::floor(c.y)),
+                                       static_cast<int>(std::floor(c.z))};
             } else if (c.op == "shutdown") {
                 ctx.platform->isRunning = false;
             }

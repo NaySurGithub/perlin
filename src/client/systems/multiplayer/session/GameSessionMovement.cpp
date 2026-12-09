@@ -58,8 +58,8 @@ namespace perlin {
         {
             std::lock_guard lock(hurtMutex);
             lastHurtAt = now;
-            const bool recentKnock = knockAt.time_since_epoch().count() != 0 &&
-                                     now - knockAt < std::chrono::milliseconds(150);
+            const bool recentKnock =
+                knockAt.time_since_epoch().count() != 0 && now - knockAt < std::chrono::milliseconds(150);
             hurtSource.known = recentKnock;
             hurtSource.dx = recentKnock ? -knockX : 0.0f;
             hurtSource.dz = recentKnock ? -knockZ : 0.0f;
@@ -112,8 +112,8 @@ namespace perlin {
     }
 
     bool GameSession::SendPlayerAuthInputWithFlags(const std::vector<uint32_t>& flags, float pitchOverride,
-                                                      float yawOverride, uint32_t action, int bx, int by,
-                                                      int bz, int face) {
+                                                   float yawOverride, uint32_t action, int bx, int by, int bz,
+                                                   int face) {
         if (!pose.known)
             return false;
         MoveInput in;
@@ -140,7 +140,8 @@ namespace perlin {
     }
 
     bool GameSession::SendMoveInput(const MoveInput& input) {
-        if (javaMode) return SendJavaMove(input);
+        if (javaMode)
+            return SendJavaMove(input);
         const net::context::ScopedSettings codecScope(PacketCodecSettings());
         if (!Initialized() || !movement::ValidMoveInput(input))
             return false;
@@ -262,8 +263,7 @@ namespace perlin {
             std::lock_guard lock(pendingInputMutex);
             if (inputEpoch != movementInputEpoch)
                 return false;
-            pendingInputFlags.erase(pendingInputFlags.begin(),
-                                    pendingInputFlags.begin() + pendingFlagCount);
+            pendingInputFlags.erase(pendingInputFlags.begin(), pendingInputFlags.begin() + pendingFlagCount);
             for (size_t i = 0; i < pendingActionCount; ++i)
                 pendingBlockActions.pop_front();
             if (acknowledgeTeleport && teleportSerial == pendingTeleportSerial)
@@ -322,7 +322,8 @@ namespace perlin {
     }
 
     bool GameSession::SendPlayerAuthInputBlockAction(uint32_t action, int bx, int by, int bz, int face) {
-        if(javaMode)return SendJavaDig(action,bx,by,bz,face);
+        if (javaMode)
+            return SendJavaDig(action, bx, by, bz, face);
         if (!serverAuthBreaking.load()) {
             if (action == 26 || action == 27)
                 return true;
@@ -412,7 +413,12 @@ namespace perlin {
     }
 
     void GameSession::RequestRespawn() {
-        if(javaMode){java::Writer p;p.Var(0);SendJava(0x16,p);return;}
+        if (javaMode) {
+            java::Writer p;
+            p.Var(0);
+            SendJava(0x16, p);
+            return;
+        }
         proto::RespawnPacket r;
         r.position = {0, 0, 0};
         r.state = 2;
@@ -422,7 +428,8 @@ namespace perlin {
     }
 
     bool GameSession::SendPlayerAction(uint32_t action, int bx, int by, int bz, int face) {
-        if(javaMode)return SendJavaDig(action,bx,by,bz,face);
+        if (javaMode)
+            return SendJavaDig(action, bx, by, bz, face);
         proto::PlayerActionPacket p;
         p.runtimeEntityId = runtimeId;
         p.action = static_cast<proto::Action>(action);

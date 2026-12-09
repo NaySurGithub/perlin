@@ -9,11 +9,11 @@ namespace perlin::gpu {
         using conduit::format;
 
         constexpr format kFormats[21] = {
-            format::unknown,   format::unknown,         format::r8_unorm,        format::rg8_unorm,
-            format::rgba8_unorm, format::rgba8_srgb,    format::bgra8_unorm,     format::r16_float,
-            format::rg16_float,  format::rgba16_float,  format::r32_float,       format::rg32_float,
-            format::rgb32_float, format::rgba32_float,  format::r32_uint,        format::rgb10a2_unorm,
-            format::r11g11b10_float, format::d16_unorm, format::d32_float,       format::d24_unorm_s8_uint,
+            format::unknown,          format::unknown,      format::r8_unorm,    format::rg8_unorm,
+            format::rgba8_unorm,      format::rgba8_srgb,   format::bgra8_unorm, format::r16_float,
+            format::rg16_float,       format::rgba16_float, format::r32_float,   format::rg32_float,
+            format::rgb32_float,      format::rgba32_float, format::r32_uint,    format::rgb10a2_unorm,
+            format::r11g11b10_float,  format::d16_unorm,    format::d32_float,   format::d24_unorm_s8_uint,
             format::d32_float_s8_uint};
 
         uint8_t SchemaFormat(format f) {
@@ -89,12 +89,14 @@ namespace perlin::gpu {
         }
 
         std::array<float, 4> UnpackArgb(uint32_t c) {
-            return {((c >> 16) & 255) / 255.0f, ((c >> 8) & 255) / 255.0f, (c & 255) / 255.0f, ((c >> 24) & 255) / 255.0f};
+            return {((c >> 16) & 255) / 255.0f, ((c >> 8) & 255) / 255.0f, (c & 255) / 255.0f,
+                    ((c >> 24) & 255) / 255.0f};
         }
 
         constexpr uint32_t kUsageSampled = 1u << 0, kUsageStorage = 1u << 1, kUsageColor = 1u << 2,
                            kUsageDepth = 1u << 3;
-        constexpr uint32_t kBufVertex = 1u << 0, kBufIndex = 1u << 1, kBufStorage = 1u << 2, kBufIndirect = 1u << 3;
+        constexpr uint32_t kBufVertex = 1u << 0, kBufIndex = 1u << 1, kBufStorage = 1u << 2,
+                           kBufIndirect = 1u << 3;
     }
 
     size_t ModGpu::GroupKeyHash::operator()(const GroupKey& k) const {
@@ -160,7 +162,12 @@ namespace perlin::gpu {
         started = false;
         conduit::device& dev = gpu.Dev();
         dev.wait_idle();
-        for(auto& slot:profileSlots) { if(slot.queries) dev.destroy(slot.queries); if(slot.readback) dev.destroy(slot.readback); }
+        for (auto& slot : profileSlots) {
+            if (slot.queries)
+                dev.destroy(slot.queries);
+            if (slot.readback)
+                dev.destroy(slot.readback);
+        }
         profileSlots.clear();
         for (auto& [name, res] : plugins)
             DropAll(res);
@@ -408,7 +415,8 @@ namespace perlin::gpu {
             const ModTextureWrite& w = op.textureWrite;
             const conduit::texture_desc* td = dev.get_desc(t.handle);
             if (!td || conduit::is_depth_format(td->format) || td->samples > 1) {
-                Report(op.plugin, "GpuTextureWrite: depth and multisampled textures cannot be written from the CPU");
+                Report(op.plugin,
+                       "GpuTextureWrite: depth and multisampled textures cannot be written from the CPU");
                 break;
             }
             const uint32_t bpp = conduit::get_format_info(td->format).bytes_per_block;
@@ -448,8 +456,9 @@ namespace perlin::gpu {
                                                      return w.plugin == op.plugin && w.id == op.id;
                                                  }),
                                   pending.end());
-                    touched.erase(std::remove(touched.begin(), touched.end(), std::make_pair(op.plugin, op.id)),
-                                  touched.end());
+                    touched.erase(
+                        std::remove(touched.begin(), touched.end(), std::make_pair(op.plugin, op.id)),
+                        touched.end());
                 }
                 break;
             case ModResource::Texture:
@@ -503,7 +512,8 @@ namespace perlin::gpu {
             Program prog;
             prog.name = p.name;
             for (conduit::shader_stage stage :
-                 {conduit::shader_stage::vertex, conduit::shader_stage::fragment, conduit::shader_stage::compute}) {
+                 {conduit::shader_stage::vertex, conduit::shader_stage::fragment,
+                  conduit::shader_stage::compute}) {
                 const auto code = pack.library.code(p, stage, target);
                 if (code.empty())
                     continue;
@@ -523,11 +533,13 @@ namespace perlin::gpu {
         std::vector<conduit::bind_layout_entry> entries;
         for (const conduit::texture_slot& s : pack.library.texture_slots()) {
             entries.push_back({s.slot * 2, conduit::binding_type::sampled_texture,
-                               conduit::shader_stage::fragment | conduit::shader_stage::vertex | conduit::shader_stage::compute,
+                               conduit::shader_stage::fragment | conduit::shader_stage::vertex |
+                                   conduit::shader_stage::compute,
                                1, s.array ? conduit::texture_dim::tex2d_array : conduit::texture_dim::tex2d,
                                !s.unfilterable});
             entries.push_back({s.slot * 2 + 1, conduit::binding_type::sampler,
-                               conduit::shader_stage::fragment | conduit::shader_stage::vertex | conduit::shader_stage::compute,
+                               conduit::shader_stage::fragment | conduit::shader_stage::vertex |
+                                   conduit::shader_stage::compute,
                                1, conduit::texture_dim::tex2d, !s.unfilterable});
         }
         conduit::bind_layout_desc ld;
@@ -569,7 +581,8 @@ namespace perlin::gpu {
                                std::make_shared<const std::vector<uint8_t>>(std::move(op.buffer.data))});
     }
 
-    bool ModGpu::BuildTexture(Texture& t, uint32_t width, uint32_t height, const std::string& plugin, uint32_t id) {
+    bool ModGpu::BuildTexture(Texture& t, uint32_t width, uint32_t height, const std::string& plugin,
+                              uint32_t id) {
         conduit::device& dev = gpu.Dev();
         const ModTextureDesc& d = t.desc;
         const conduit::format fmt = ToFormat(d.format);
@@ -627,7 +640,8 @@ namespace perlin::gpu {
         return true;
     }
 
-    void ModGpu::CreateTexture(PluginResources& res, uint32_t id, ModTextureDesc desc, const std::string& plugin) {
+    void ModGpu::CreateTexture(PluginResources& res, uint32_t id, ModTextureDesc desc,
+                               const std::string& plugin) {
         Texture t;
         // Move the upload bytes out before retaining the descriptor. A cleared
         // copied vector still held the entire initial texture allocation.
@@ -769,7 +783,8 @@ namespace perlin::gpu {
                     DestroyPipeline(p);
                     return false;
                 }
-                gd.attributes[i] = {d.attributes[i].location, d.attributes[i].stream, af, d.attributes[i].offset};
+                gd.attributes[i] = {d.attributes[i].location, d.attributes[i].stream, af,
+                                    d.attributes[i].offset};
             }
             gd.attribute_count = static_cast<uint32_t>(d.attributes.size());
             gd.topology = static_cast<conduit::topology>(d.topology);

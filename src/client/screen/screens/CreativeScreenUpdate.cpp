@@ -155,10 +155,9 @@ namespace perlin::screen {
                 } else {
                     const auto& item = creativeCatalog.items[cell.index];
                     v.grid[static_cast<size_t>(i)] = ToHudItem(item.info);
-                    v.gridNames[static_cast<size_t>(i)] =
-                        item.info.customName.empty()
-                            ? assets.ItemName(item.info.name, item.info.aux)
-                            : item.info.customName;
+                    v.gridNames[static_cast<size_t>(i)] = item.info.customName.empty()
+                                                              ? assets.ItemName(item.info.name, item.info.aux)
+                                                              : item.info.customName;
                     entry[static_cast<size_t>(i)] = item.entryId;
                 }
                 v.grid[static_cast<size_t>(i)].count = 1;
@@ -227,9 +226,9 @@ namespace perlin::screen {
                     creative.scroll = 0.0f;
                     creative.signature.clear();
                 }
-            } else if (leftEdge && scrollable &&
-                       gx >= static_cast<float>(px + 174) && gx < static_cast<float>(px + 190) &&
-                       gy >= static_cast<float>(py + 18) && gy < static_cast<float>(py + 130)) {
+            } else if (leftEdge && scrollable && gx >= static_cast<float>(px + 174) &&
+                       gx < static_cast<float>(px + 190) && gy >= static_cast<float>(py + 18) &&
+                       gy < static_cast<float>(py + 130)) {
                 // Hit-test the entire track, not just an overlay hover ID. The
                 // moving thumb can otherwise prevent subsequent drag events.
                 creative.dragging = true;
@@ -239,8 +238,8 @@ namespace perlin::screen {
                 const bool onThumb = gy >= thumbTop && gy < thumbTop + 15.0f;
                 creative.dragOffset = onThumb ? gy - thumbTop : 7.5f;
                 if (!onThumb)
-                    creative.scroll = creative_scroll::Track(gy, static_cast<float>(py + 18) +
-                                                                 creative.dragOffset, 97.0f);
+                    creative.scroll =
+                        creative_scroll::Track(gy, static_cast<float>(py + 18) + creative.dragOffset, 97.0f);
             } else if (!hoverId.empty() && hoverId[0] == 'g') {
                 const int n = std::atoi(hoverId.c_str() + 1);
                 if (n >= 0 && n < 45) {
@@ -289,8 +288,7 @@ namespace perlin::screen {
                     this->dragSlots.assign(1, this->hoverAddr);
                 }
             } else if (middle && slotTarget && !v.cursor.Empty() &&
-                       std::ranges::find(this->dragSlots, this->hoverAddr) ==
-                           this->dragSlots.end()) {
+                       std::ranges::find(this->dragSlots, this->hoverAddr) == this->dragSlots.end()) {
                 this->dragSlots.push_back(this->hoverAddr);
                 live->InvCreativePlace(this->hoverAddr);
             }
@@ -299,8 +297,8 @@ namespace perlin::screen {
             if (this->dragButton != 0) {
                 const bool held = this->dragButton == 1 ? left : right;
                 if (held) {
-                    if (slotTarget && std::ranges::find(this->dragSlots, this->hoverAddr) ==
-                                          this->dragSlots.end())
+                    if (slotTarget &&
+                        std::ranges::find(this->dragSlots, this->hoverAddr) == this->dragSlots.end())
                         this->dragSlots.push_back(this->hoverAddr);
                 } else {
                     if (this->dragSlots.size() >= 2)
@@ -318,7 +316,8 @@ namespace perlin::screen {
         if (!left)
             creative.dragging = false;
         if (creative.dragging && scrollable) {
-            creative.scroll = creative_scroll::Track(gy, static_cast<float>(py + 18) + creative.dragOffset, 97.0f);
+            creative.scroll =
+                creative_scroll::Track(gy, static_cast<float>(py + 18) + creative.dragOffset, 97.0f);
         }
         this->leftDown = left;
         this->rightDown = right;

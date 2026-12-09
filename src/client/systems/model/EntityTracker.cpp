@@ -17,9 +17,7 @@ namespace perlin::entity {
             return std::clamp(math::WrapDegrees(degrees), -90.0f, 90.0f);
         }
         double NowMs() {
-            return std::chrono::duration<double, std::milli>(
-                       SimClock::Now().time_since_epoch())
-                .count();
+            return std::chrono::duration<double, std::milli>(SimClock::Now().time_since_epoch()).count();
         }
         constexpr double kPickupMs = 160.0;
         constexpr double kDeathMs = 1100.0;
@@ -92,7 +90,8 @@ namespace perlin::entity {
         pickups.erase(rid);
     }
 
-    Entity& EntityTracker::PrepareSpawnLocked(uint64_t rid, int64_t uid, const std::string& type, const std::string& uuid) {
+    Entity& EntityTracker::PrepareSpawnLocked(uint64_t rid, int64_t uid, const std::string& type,
+                                              const std::string& uuid) {
         if (const auto previous = byUnique.find(uid); previous != byUnique.end() && previous->second != rid)
             EraseActorLocked(previous->second);
         // A retained corpse has already been unindexed by Remove(). A new spawn
@@ -102,11 +101,12 @@ namespace perlin::entity {
             if (actor != entities.end() && actor->second.uniqueId == uid) {
                 const uint64_t old = *it++;
                 EraseActorLocked(old);
-            } else ++it;
+            } else
+                ++it;
         }
-        if (const auto existing = entities.find(rid); existing != entities.end() &&
-            existing->second.uniqueId == uid && existing->second.type == type && existing->second.uuid == uuid &&
-            !existing->second.dying && !existing->second.localOnly)
+        if (const auto existing = entities.find(rid);
+            existing != entities.end() && existing->second.uniqueId == uid && existing->second.type == type &&
+            existing->second.uuid == uuid && !existing->second.dying && !existing->second.localOnly)
             return existing->second;
         EraseActorLocked(rid);
         Entity& e = entities[rid];
@@ -138,7 +138,8 @@ namespace perlin::entity {
         e.lerp.steps = 0;
         e.hasQueued = false;
         e.haveNet = false;
-        if (!e.flagsKnown || flags != 0) e.flags = flags;
+        if (!e.flagsKnown || flags != 0)
+            e.flags = flags;
         e.mainHand = mainHand;
         e.mainHandAux = 0;
         e.isSelf = rid == selfRuntime && rid != 0;
@@ -157,7 +158,8 @@ namespace perlin::entity {
         e.uniqueId = uid;
         e.type = type;
         e.javaEdition = javaEdition;
-        if (type == "minecraft:tnt" && e.fuseTicks < 0) e.fuseTicks = 80;
+        if (type == "minecraft:tnt" && e.fuseTicks < 0)
+            e.fuseTicks = 80;
         if (type == "minecraft:tnt" || type == "minecraft:falling_block") {
             e.fallHaveServer = true;
             e.fallLastServer = feetPos;
@@ -179,8 +181,11 @@ namespace perlin::entity {
         e.hasQueued = false;
         e.haveNet = true;
         e.netPos = e.pos;
-        e.netPitch = e.pitch; e.netYaw = e.yaw; e.netHeadYaw = e.headYaw;
-        if (!e.flagsKnown || flags != 0) e.flags = flags;
+        e.netPitch = e.pitch;
+        e.netYaw = e.yaw;
+        e.netHeadYaw = e.headYaw;
+        if (!e.flagsKnown || flags != 0)
+            e.flags = flags;
         e.scale = scale;
         e.variant = variant;
         e.markVariant = markVariant;
@@ -212,25 +217,45 @@ namespace perlin::entity {
 
     bool EntityTracker::UpsertLocalActor(uint64_t rid, const LocalActor& actor) {
         std::lock_guard lock(mutex);
-        if (!IsLocalActorId(rid) || !ValidLocalActor(actor)) return false;
+        if (!IsLocalActorId(rid) || !ValidLocalActor(actor))
+            return false;
         const auto uid = static_cast<int64_t>(rid);
         auto it = entities.find(rid);
         if ((it != entities.end() && !it->second.localOnly) ||
-            (byUnique.contains(uid) && byUnique.at(uid) != rid)) return false;
+            (byUnique.contains(uid) && byUnique.at(uid) != rid))
+            return false;
         const bool fresh = it == entities.end() || it->second.type != actor.type;
         Entity& e = entities[rid];
-        if (fresh) { e = Entity{}; e.spawnSerial = NextSpawnSerial(); }
-        e.runtimeId = rid; e.uniqueId = uid; e.type = actor.type; e.localOnly = true;
+        if (fresh) {
+            e = Entity{};
+            e.spawnSerial = NextSpawnSerial();
+        }
+        e.runtimeId = rid;
+        e.uniqueId = uid;
+        e.type = actor.type;
+        e.localOnly = true;
         e.prevPos = fresh ? glm::dvec3(actor.x, actor.y, actor.z) : e.pos;
-        e.prevPitch = fresh ? actor.pitch : e.pitch; e.prevYaw = fresh ? actor.yaw : e.yaw;
+        e.prevPitch = fresh ? actor.pitch : e.pitch;
+        e.prevYaw = fresh ? actor.yaw : e.yaw;
         e.prevHeadYaw = fresh ? actor.headYaw : e.headYaw;
-        e.pos = {actor.x, actor.y, actor.z}; e.yaw = actor.yaw; e.pitch = actor.pitch; e.headYaw = actor.headYaw;
-        e.variant = actor.variant; e.markVariant = actor.markVariant; e.color = actor.color;
-        e.scale = actor.scale; e.nameTag = actor.nameTag; e.onGround = actor.onGround;
+        e.pos = {actor.x, actor.y, actor.z};
+        e.yaw = actor.yaw;
+        e.pitch = actor.pitch;
+        e.headYaw = actor.headYaw;
+        e.variant = actor.variant;
+        e.markVariant = actor.markVariant;
+        e.color = actor.color;
+        e.scale = actor.scale;
+        e.nameTag = actor.nameTag;
+        e.onGround = actor.onGround;
         e.molangVariables = actor.variables;
-        e.moveSerial++; e.lerp.steps = 0; e.hasQueued = false; e.haveNet = false;
+        e.moveSerial++;
+        e.lerp.steps = 0;
+        e.hasQueued = false;
+        e.haveNet = false;
         // Local actors are visual only: they cannot be raycast, attacked or ridden on the server.
-        e.boxSent = true; e.boxWidth = e.boxHeight = 0;
+        e.boxSent = true;
+        e.boxWidth = e.boxHeight = 0;
         byUnique[uid] = rid;
         return true;
     }
@@ -238,7 +263,8 @@ namespace perlin::entity {
     bool EntityTracker::RemoveLocalActor(uint64_t rid) {
         std::lock_guard lock(mutex);
         auto it = entities.find(rid);
-        if (it == entities.end() || !it->second.localOnly) return false;
+        if (it == entities.end() || !it->second.localOnly)
+            return false;
         EraseActorLocked(rid);
         return true;
     }
@@ -341,23 +367,28 @@ namespace perlin::entity {
         }
 
         double BallisticHeight(const Entity& e) {
-            return e.boxSent && e.boxHeight > 0 ? std::clamp(static_cast<double>(e.boxHeight), 0.01, 4.0) : 0.98;
+            return e.boxSent && e.boxHeight > 0 ? std::clamp(static_cast<double>(e.boxHeight), 0.01, 4.0)
+                                                : 0.98;
         }
 
         // A contact packet can arrive between two client ticks. Resolve its
         // penetration before the renderer can interpolate a sunken TNT frame.
         bool RepairTntContact(Entity& e, const EntityTracker::ItemCollider& hit) {
-            if (!hit || BallisticKind(e) != kPrimedTnt) return true;
+            if (!hit || BallisticKind(e) != kPrimedTnt)
+                return true;
             const double half = BallisticHalfWidth(e), height = BallisticHeight(e);
             const auto blocked = [&](const glm::dvec3& p) {
-                return hit(p.x-half, p.y, p.z-half, p.x+half, p.y+height, p.z+half);
+                return hit(p.x - half, p.y, p.z - half, p.x + half, p.y + height, p.z + half);
             };
             glm::dvec3 pos = e.pos;
-            if (!blocked(pos)) return true;
-            if (!motion::ResolveSupportOverlap(pos, blocked)) return false;
+            if (!blocked(pos))
+                return true;
+            if (!motion::ResolveSupportOverlap(pos, blocked))
+                return false;
             e.pos = e.prevPos = pos;
             e.vel.y = 0.0;
-            if (e.fallCorrection.y < 0.0) e.fallCorrection.y = 0.0;
+            if (e.fallCorrection.y < 0.0)
+                e.fallCorrection.y = 0.0;
             return true;
         }
 
@@ -424,12 +455,17 @@ namespace perlin::entity {
             e.netPitch = pitch;
             e.netYaw = yaw;
             e.netHeadYaw = headYaw;
-            const Entity::Lerp to{next, pitch, yaw, headYaw, ticks >= 4 ? static_cast<int>(std::min<uint64_t>(ticks, 1000)) : 3,
+            const Entity::Lerp to{next,
+                                  pitch,
+                                  yaw,
+                                  headYaw,
+                                  ticks >= 4 ? static_cast<int>(std::min<uint64_t>(ticks, 1000)) : 3,
                                   forceCompletion};
             const glm::dvec3 jump = next - e.pos;
             const bool farTeleport =
                 kind == EntityTracker::MoveKind::Teleport && glm::dot(jump, jump) >= 0.25;
-            if (kind != EntityTracker::MoveKind::Place && !farTeleport && ReceiveBallistic(e, next, onGround)) {
+            if (kind != EntityTracker::MoveKind::Place && !farTeleport &&
+                ReceiveBallistic(e, next, onGround)) {
                 e.pitch = pitch;
                 e.yaw = yaw;
                 e.headYaw = headYaw;
@@ -441,27 +477,33 @@ namespace perlin::entity {
                 const double dist2 = glm::dot(delta, delta);
                 if (e.projHaveServer && e.projTicksSince > 0 && !e.projMotionFresh && !onGround &&
                     dist2 > 1e-10 && e.projTicksSince <= motion::kMaxPredictionTicks) {
-                    const auto velocity = motion::EndVelocity(delta, e.projTicksSince, profile, e.projInLiquid);
+                    const auto velocity =
+                        motion::EndVelocity(delta, e.projTicksSince, profile, e.projInLiquid);
                     if (glm::dot(velocity, velocity) < 4096.0) {
                         e.vel = velocity;
-                        if (e.arrowShakeTicks == 0) e.arrowStopped = false;
+                        if (e.arrowShakeTicks == 0)
+                            e.arrowStopped = false;
                     }
                 }
-                const bool stoppedSample = e.projHaveServer && e.projTicksSince > 0 && !e.projMotionFresh &&
-                    dist2 <= 1e-10 && (e.type == "minecraft:arrow" || e.type == "minecraft:thrown_trident");
-                if (stoppedSample && e.type == "minecraft:arrow") e.arrowStopped = true;
+                const bool stoppedSample =
+                    e.projHaveServer && e.projTicksSince > 0 && !e.projMotionFresh && dist2 <= 1e-10 &&
+                    (e.type == "minecraft:arrow" || e.type == "minecraft:thrown_trident");
+                if (stoppedSample && e.type == "minecraft:arrow")
+                    e.arrowStopped = true;
                 e.projMotionFresh = false;
                 e.projHaveServer = true;
                 e.projLastServer = next;
                 e.projTicksSince = 0;
                 e.projBlocked = false;
                 e.projGrounded = onGround || stoppedSample;
-                if (e.projGrounded) e.vel = glm::dvec3(0.0);
+                if (e.projGrounded)
+                    e.vel = glm::dvec3(0.0);
                 // Large corrections/impacts are authoritative; small discrepancies
                 // are removed while the projectile continues flying, not by skipping a tick.
                 if (e.projGrounded || e.arrowStopped || glm::dot(jump, jump) > 4.0) {
                     e.pos = next;
-                    if (glm::dot(jump, jump) > 144.0) e.prevPos = next;
+                    if (glm::dot(jump, jump) > 144.0)
+                        e.prevPos = next;
                     e.projCorrection = glm::dvec3(0.0);
                 } else {
                     e.projCorrection = jump;
@@ -484,7 +526,8 @@ namespace perlin::entity {
                 if (IsProjectile(e) && (kind == EntityTracker::MoveKind::Place || farTeleport)) {
                     e.arrowStopped = onGround;
                     e.arrowShakeTicks = 0;
-                    if (onGround) e.vel = glm::dvec3(0.0);
+                    if (onGround)
+                        e.vel = glm::dvec3(0.0);
                 }
                 e.projMotionFresh = false;
                 e.fallHaveServer = BallisticKind(e) != kNotBallistic;
@@ -492,17 +535,17 @@ namespace perlin::entity {
                 e.fallTicksSince = 0;
                 e.fallServerGrounded = onGround && e.fallHaveServer;
                 e.fallMotionFresh = false;
-                if (e.fallServerGrounded) e.vel.y = 0.0;
+                if (e.fallServerGrounded)
+                    e.vel.y = 0.0;
                 e.fallCorrection = glm::dvec3(0.0);
                 PlaceNow(e, to);
-            }
-            else
+            } else
                 LerpTo(e, to);
         }
     }
 
-    void EntityTracker::Move(uint64_t rid, glm::dvec3 pos, float pitch, float yaw, float headYaw, bool onGround,
-                             MoveKind kind, uint64_t ticks, bool forceCompletion) {
+    void EntityTracker::Move(uint64_t rid, glm::dvec3 pos, float pitch, float yaw, float headYaw,
+                             bool onGround, MoveKind kind, uint64_t ticks, bool forceCompletion) {
         std::lock_guard lock(mutex);
         const auto it = entities.find(rid);
         if (it == entities.end())
@@ -517,45 +560,74 @@ namespace perlin::entity {
             e.dying = false;
         Receive(e, next, SignedPitch(pitch), yaw, headYaw, kind, ticks, forceCompletion, onGround);
         e.onGround = onGround;
-        if (onGround) RepairTntContact(e, itemCollider);
+        if (onGround)
+            RepairTntContact(e, itemCollider);
         e.moveSerial++;
     }
 
-    void EntityTracker::MoveJava(uint64_t rid,glm::dvec3 position,bool relative,bool hasPosition,
-                                std::optional<float> yaw,std::optional<float> pitch,bool onGround) {
+    void EntityTracker::MoveJava(uint64_t rid, glm::dvec3 position, bool relative, bool hasPosition,
+                                 std::optional<float> yaw, std::optional<float> pitch, bool onGround) {
         std::lock_guard lock(mutex);
-        const auto it=entities.find(rid);if(it==entities.end())return;
-        auto& e=it->second;
-        const auto base=e.haveNet?e.netPos:e.pos;
-        const auto next=hasPosition?(relative?base+position:position):base;
-        const float nextYaw=yaw.value_or(e.haveNet?e.netYaw:e.yaw);
-        const float nextPitch=SignedPitch(pitch.value_or(e.haveNet?e.netPitch:e.pitch));
-        const float head=e.haveNet?e.netHeadYaw:e.headYaw;
-        if(e.isItem&&e.simulated){e.haveNet=true;e.netPos=next;ItemServerUpdate(e,next,onGround);return;}
-        // A rotation-only packet is not a position correction for a moving projectile.
-        if (!hasPosition && (IsProjectile(e) || BallisticKind(e) != kNotBallistic)) {
-            e.yaw=e.netYaw=nextYaw; e.pitch=e.netPitch=nextPitch;
-            e.onGround=onGround;
-            if (onGround && IsProjectile(e)) { e.projGrounded=true; e.vel=glm::dvec3(0.0); }
+        const auto it = entities.find(rid);
+        if (it == entities.end())
+            return;
+        auto& e = it->second;
+        const auto base = e.haveNet ? e.netPos : e.pos;
+        const auto next = hasPosition ? (relative ? base + position : position) : base;
+        const float nextYaw = yaw.value_or(e.haveNet ? e.netYaw : e.yaw);
+        const float nextPitch = SignedPitch(pitch.value_or(e.haveNet ? e.netPitch : e.pitch));
+        const float head = e.haveNet ? e.netHeadYaw : e.headYaw;
+        if (e.isItem && e.simulated) {
+            e.haveNet = true;
+            e.netPos = next;
+            ItemServerUpdate(e, next, onGround);
             return;
         }
-        Receive(e,next,nextPitch,nextYaw,head,MoveKind::Lerp,3,false,onGround);
-        e.onGround=onGround;++e.moveSerial;
+        // A rotation-only packet is not a position correction for a moving projectile.
+        if (!hasPosition && (IsProjectile(e) || BallisticKind(e) != kNotBallistic)) {
+            e.yaw = e.netYaw = nextYaw;
+            e.pitch = e.netPitch = nextPitch;
+            e.onGround = onGround;
+            if (onGround && IsProjectile(e)) {
+                e.projGrounded = true;
+                e.vel = glm::dvec3(0.0);
+            }
+            return;
+        }
+        Receive(e, next, nextPitch, nextYaw, head, MoveKind::Lerp, 3, false, onGround);
+        e.onGround = onGround;
+        ++e.moveSerial;
     }
 
-    void EntityTracker::RotateJavaHead(uint64_t rid,float head){
-        std::lock_guard lock(mutex);const auto it=entities.find(rid);if(it==entities.end())return;
-        auto& e=it->second;e.headYaw=e.netHeadYaw=head;if(e.lerp.steps)e.lerp.headYaw=head;
-        if(e.hasQueued)e.queued.headYaw=head;
-    }
-
-    void EntityTracker::SetJavaPlayerInfo(const std::string& uuid,const std::string& name,int mode){
+    void EntityTracker::RotateJavaHead(uint64_t rid, float head) {
         std::lock_guard lock(mutex);
-        for(auto& [rid,e]:entities)if(e.isPlayer&&e.uuid==uuid){e.javaEdition=true;if(!name.empty())e.name=name;if(mode>=0)e.spectator=mode==3;}
+        const auto it = entities.find(rid);
+        if (it == entities.end())
+            return;
+        auto& e = it->second;
+        e.headYaw = e.netHeadYaw = head;
+        if (e.lerp.steps)
+            e.lerp.headYaw = head;
+        if (e.hasQueued)
+            e.queued.headYaw = head;
     }
 
-    void EntityTracker::SetJavaSkinParts(uint64_t rid,uint8_t parts){
-        std::lock_guard lock(mutex);if(auto it=entities.find(rid);it!=entities.end())it->second.javaSkinParts=parts&0x7f;
+    void EntityTracker::SetJavaPlayerInfo(const std::string& uuid, const std::string& name, int mode) {
+        std::lock_guard lock(mutex);
+        for (auto& [rid, e] : entities)
+            if (e.isPlayer && e.uuid == uuid) {
+                e.javaEdition = true;
+                if (!name.empty())
+                    e.name = name;
+                if (mode >= 0)
+                    e.spectator = mode == 3;
+            }
+    }
+
+    void EntityTracker::SetJavaSkinParts(uint64_t rid, uint8_t parts) {
+        std::lock_guard lock(mutex);
+        if (auto it = entities.find(rid); it != entities.end())
+            it->second.javaSkinParts = parts & 0x7f;
     }
 
     void EntityTracker::MoveDelta(uint64_t rid, const double* x, const double* y, const double* z,
@@ -579,10 +651,16 @@ namespace perlin::entity {
         // Rotation-only deltas must not reset prediction or pull a projectile
         // back to its previous positional sample.
         if (!x && !y && !z && (IsProjectile(e) || BallisticKind(e) != kNotBallistic)) {
-            if (pitch) e.pitch = e.netPitch = SignedPitch(*pitch);
-            if (yaw) e.yaw = e.netYaw = *yaw;
-            if (headYaw) e.headYaw = e.netHeadYaw = *headYaw;
-            if (onGround && IsProjectile(e)) { e.projGrounded = true; e.vel = glm::dvec3(0.0); }
+            if (pitch)
+                e.pitch = e.netPitch = SignedPitch(*pitch);
+            if (yaw)
+                e.yaw = e.netYaw = *yaw;
+            if (headYaw)
+                e.headYaw = e.netHeadYaw = *headYaw;
+            if (onGround && IsProjectile(e)) {
+                e.projGrounded = true;
+                e.vel = glm::dvec3(0.0);
+            }
             if (BallisticKind(e) != kNotBallistic) {
                 e.fallServerGrounded = onGround;
                 if (onGround) {
@@ -591,7 +669,8 @@ namespace perlin::entity {
                 }
             }
             e.onGround = onGround;
-            if (onGround) RepairTntContact(e, itemCollider);
+            if (onGround)
+                RepairTntContact(e, itemCollider);
             return;
         }
         const glm::dvec3 next(x ? *x : e.netPos.x, y ? (e.isPlayer ? *y - kPlayerEye : *y) : e.netPos.y,
@@ -600,7 +679,8 @@ namespace perlin::entity {
                 headYaw ? *headYaw : e.netHeadYaw, teleport ? MoveKind::Teleport : MoveKind::Lerp, ticks,
                 forceCompletion, onGround);
         e.onGround = onGround;
-        if (onGround) RepairTntContact(e, itemCollider);
+        if (onGround)
+            RepairTntContact(e, itemCollider);
         e.moveSerial++;
     }
 
@@ -626,8 +706,10 @@ namespace perlin::entity {
             e.prevYaw = e.yaw;
             e.prevHeadYaw = e.headYaw;
             e.ticked = true;
-            if (e.fuseTicks > 0) --e.fuseTicks;
-            if (e.arrowShakeTicks > 0) --e.arrowShakeTicks;
+            if (e.fuseTicks > 0)
+                --e.fuseTicks;
+            if (e.arrowShakeTicks > 0)
+                --e.arrowShakeTicks;
             if (e.isItem && e.simulated && !pickups.contains(rid)) {
                 StepItemLocked(e);
                 continue;
@@ -710,7 +792,8 @@ namespace perlin::entity {
     PERLIN_ENTITY_SET(SetBoundingBox(uint64_t rid, float width, float height),
                       if (width >= 0.0f) e.boxWidth = width;
                       if (height >= 0.0f) e.boxHeight = height; e.boxSent = true)
-    PERLIN_ENTITY_SET(SetNameTag(uint64_t rid, const std::string& nameTag), e.nameTag = nameTag; e.nameTagKnown = true)
+    PERLIN_ENTITY_SET(SetNameTag(uint64_t rid, const std::string& nameTag), e.nameTag = nameTag;
+                      e.nameTagKnown = true)
     PERLIN_ENTITY_SET(SetAlwaysShowNameTag(uint64_t rid, bool alwaysShow), e.alwaysShowNameTag = alwaysShow)
     PERLIN_ENTITY_SET(SetScoreTag(uint64_t rid, const std::string& scoreTag), e.scoreTag = scoreTag)
     PERLIN_ENTITY_SET(SetVariant(uint64_t rid, std::optional<int> variant, std::optional<int> markVariant,
@@ -726,14 +809,17 @@ namespace perlin::entity {
     PERLIN_ENTITY_SET(SetTarget(uint64_t rid, int64_t targetUid), e.targetUid = targetUid)
     PERLIN_ENTITY_SET(SetOwner(uint64_t rid, int64_t ownerUid), e.ownerUid = ownerUid)
     PERLIN_ENTITY_SET(Die(uint64_t rid), MarkDyingLocked(e))
-    PERLIN_ENTITY_SET(SetHeld(uint64_t rid, const std::string& item, int aux), e.mainHand = item; e.mainHandAux = aux)
-    PERLIN_ENTITY_SET(SetOffHand(uint64_t rid, const std::string& item, int aux), e.offHand = item; e.offHandAux = aux)
-    PERLIN_ENTITY_SET(SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color, bool enchanted),
-                      if (slot >= 0 && slot < 4) {
-                          e.armor[slot] = item;
-                          e.armorColor[slot] = color;
-                          e.armorEnchanted[slot] = !item.empty() && enchanted;
-                      })
+    PERLIN_ENTITY_SET(SetHeld(uint64_t rid, const std::string& item, int aux), e.mainHand = item;
+                      e.mainHandAux = aux)
+    PERLIN_ENTITY_SET(SetOffHand(uint64_t rid, const std::string& item, int aux), e.offHand = item;
+                      e.offHandAux = aux)
+    PERLIN_ENTITY_SET(
+        SetArmor(uint64_t rid, int slot, const std::string& item, int64_t color, bool enchanted),
+        if (slot >= 0 && slot < 4) {
+            e.armor[slot] = item;
+            e.armorColor[slot] = color;
+            e.armorEnchanted[slot] = !item.empty() && enchanted;
+        })
     PERLIN_ENTITY_SET(Hurt(uint64_t rid), e.hurtSerial++)
     PERLIN_ENTITY_SET(Swing(uint64_t rid), e.swingSerial++)
     PERLIN_ENTITY_SET(SetProperty(uint64_t rid, const std::string& key, float value), e.props[key] = value)
@@ -779,7 +865,8 @@ namespace perlin::entity {
     void EntityTracker::SetSelf(uint64_t rid, const std::string& uuid) {
         std::lock_guard lock(mutex);
         if (selfRuntime != rid) {
-            if (const auto old = entities.find(selfRuntime); old != entities.end()) old->second.isSelf = false;
+            if (const auto old = entities.find(selfRuntime); old != entities.end())
+                old->second.isSelf = false;
         }
         selfRuntime = rid;
         selfUuid = uuid;
@@ -861,8 +948,10 @@ namespace perlin::entity {
         StepCorpsesLocked();
         size_t i = 0;
         for (const auto& [rid, e] : entities) {
-            if (i == out.size()) out.emplace_back();
-            if (CopyCollisionActor(e, out[i])) ++i;
+            if (i == out.size())
+                out.emplace_back();
+            if (CopyCollisionActor(e, out[i]))
+                ++i;
         }
         out.resize(i);
     }
@@ -872,7 +961,8 @@ namespace perlin::entity {
         out.clear();
         for (const auto& [rid, e] : entities) {
             if (!e.javaEdition || e.dying || e.localOnly || rid == selfRuntime ||
-                (ridingUid != 0 && e.uniqueId == ridingUid)) continue;
+                (ridingUid != 0 && e.uniqueId == ridingUid))
+                continue;
             if (auto box = physics::java189::SolidEntityBox(e.type, e.pos.x, e.pos.y, e.pos.z))
                 out.push_back(*box);
         }
@@ -899,17 +989,22 @@ namespace perlin::entity {
 
         auto& e = it->second;
         if (!std::isfinite(velocity.x) || !std::isfinite(velocity.y) || !std::isfinite(velocity.z) ||
-            glm::dot(velocity, velocity) > 4096.0) return;
+            glm::dot(velocity, velocity) > 4096.0)
+            return;
         e.vel = velocity;
         if (BallisticKind(e) != kNotBallistic) {
             e.fallMotionFresh = true;
-            if (onGround) e.fallServerGrounded = *onGround;
-            else if (velocity.y > 1e-6) e.fallServerGrounded = false;
-            if (e.fallServerGrounded) e.vel.y = 0.0;
+            if (onGround)
+                e.fallServerGrounded = *onGround;
+            else if (velocity.y > 1e-6)
+                e.fallServerGrounded = false;
+            if (e.fallServerGrounded)
+                e.vel.y = 0.0;
         }
         if (onGround) {
             e.onGround = *onGround;
-            if (*onGround && BallisticKind(e) != kNotBallistic && e.vel.y < 0.0) e.vel.y = 0.0;
+            if (*onGround && BallisticKind(e) != kNotBallistic && e.vel.y < 0.0)
+                e.vel.y = 0.0;
         }
         if (IsProjectile(e)) {
             e.projMotionFresh = true;
@@ -921,10 +1016,12 @@ namespace perlin::entity {
             }
             const bool moving = glm::dot(velocity, velocity) >= 1e-8;
             e.projGrounded = onGround.value_or(!moving);
-            if (moving) e.projBlocked = false;
+            if (moving)
+                e.projBlocked = false;
             if (e.type == "minecraft:arrow") {
                 e.arrowStopped = !moving || e.projGrounded;
-                if (!e.arrowStopped) e.arrowShakeTicks = 0;
+                if (!e.arrowStopped)
+                    e.arrowShakeTicks = 0;
             }
         }
         if (it->second.isItem)
@@ -941,7 +1038,8 @@ namespace perlin::entity {
     void EntityTracker::ArrowShake(uint64_t rid) {
         std::lock_guard lock(mutex);
         const auto it = entities.find(rid);
-        if (it == entities.end() || it->second.type != "minecraft:arrow") return;
+        if (it == entities.end() || it->second.type != "minecraft:arrow")
+            return;
         auto& e = it->second;
         e.arrowShakeTicks = 7;
         e.arrowStopped = true;
@@ -966,14 +1064,17 @@ namespace perlin::entity {
         const auto p = *motion::Profile(e.type, e.javaEdition);
         const auto blocked = [&](const glm::dvec3& at) {
             constexpr double r = 0.001;
-            return itemCollider && itemCollider(at.x-r, at.y-r, at.z-r, at.x+r, at.y+r, at.z+r);
+            return itemCollider && itemCollider(at.x - r, at.y - r, at.z - r, at.x + r, at.y + r, at.z + r);
         };
         const auto sweep = [&](const glm::dvec3& from, const glm::dvec3& delta) {
-            if (!itemCollider) return 1.0;
+            if (!itemCollider)
+                return 1.0;
             constexpr double r = 0.001;
             const auto to = from + delta;
-            if (!itemCollider(std::min(from.x, to.x)-r, std::min(from.y, to.y)-r, std::min(from.z, to.z)-r,
-                              std::max(from.x, to.x)+r, std::max(from.y, to.y)+r, std::max(from.z, to.z)+r)) return 1.0;
+            if (!itemCollider(std::min(from.x, to.x) - r, std::min(from.y, to.y) - r,
+                              std::min(from.z, to.z) - r, std::max(from.x, to.x) + r,
+                              std::max(from.y, to.y) + r, std::max(from.z, to.z) + r))
+                return 1.0;
             return motion::SweepFraction(from, delta, blocked);
         };
         // Small corrections cannot tunnel through geometry either. When a
@@ -983,10 +1084,12 @@ namespace perlin::entity {
             const double fraction = sweep(e.pos, correction);
             e.pos += correction * fraction;
             e.projCorrection -= correction;
-        } else e.projCorrection = glm::dvec3(0.0);
+        } else
+            e.projCorrection = glm::dvec3(0.0);
         if (e.arrowStopped || e.projGrounded || e.projBlocked ||
             std::min(e.projTicksSince, e.projMotionAge) > motion::kMaxPredictionTicks ||
-            glm::dot(e.vel, e.vel) < 1e-10) return;
+            glm::dot(e.vel, e.vel) < 1e-10)
+            return;
         e.projInLiquid = projectileLiquid && projectileLiquid(e.pos.x, e.pos.y, e.pos.z);
         const double fraction = sweep(e.pos, e.vel);
         e.pos += e.vel * fraction;
@@ -1005,24 +1108,30 @@ namespace perlin::entity {
         if (!itemCollider) {
             // Before collision is available, only show received positions.
             // Free-falling here creates permanent penetration on late chunk loads.
-            if (e.fallHaveServer) e.pos = e.fallLastServer;
+            if (e.fallHaveServer)
+                e.pos = e.fallLastServer;
             e.fallCorrection = glm::dvec3(0.0);
             return;
         }
         const double half = BallisticHalfWidth(e), height = BallisticHeight(e);
         const auto blocked = [&](const glm::dvec3& p) {
-            return itemCollider && itemCollider(p.x-half, p.y, p.z-half, p.x+half, p.y+height, p.z+half);
+            return itemCollider &&
+                   itemCollider(p.x - half, p.y, p.z - half, p.x + half, p.y + height, p.z + half);
         };
         const auto sweep = [&](const glm::dvec3& from, const glm::dvec3& delta) {
-            if (!itemCollider) return 1.0;
+            if (!itemCollider)
+                return 1.0;
             const auto to = from + delta;
-            if (!itemCollider(std::min(from.x, to.x)-half, std::min(from.y, to.y), std::min(from.z, to.z)-half,
-                              std::max(from.x, to.x)+half, std::max(from.y, to.y)+height, std::max(from.z, to.z)+half)) return 1.0;
+            if (!itemCollider(std::min(from.x, to.x) - half, std::min(from.y, to.y),
+                              std::min(from.z, to.z) - half, std::max(from.x, to.x) + half,
+                              std::max(from.y, to.y) + height, std::max(from.z, to.z) + half))
+                return 1.0;
             return motion::SweepFraction(from, delta, blocked);
         };
         // Repair shallow support overlap before stepping; if the world is not
         // loaded or the actor is fully obstructed, wait for the next sample.
-        if (tnt && e.vel.y <= 0.0 && !RepairTntContact(e, itemCollider)) return;
+        if (tnt && e.vel.y <= 0.0 && !RepairTntContact(e, itemCollider))
+            return;
         glm::dvec3 p = e.pos;
         const glm::dvec3 pull = e.fallCorrection * 0.5;
         if (glm::dot(pull, pull) > 1e-10) {
@@ -1031,19 +1140,27 @@ namespace perlin::entity {
             for (int axis : {1, 0, 2}) {
                 glm::dvec3 delta(0.0);
                 delta[axis] = pull[axis];
-                if (std::abs(delta[axis]) < 1e-12) continue;
+                if (std::abs(delta[axis]) < 1e-12)
+                    continue;
                 const double f = sweep(p, delta);
                 p += delta * f;
-                if (f < 1.0) e.fallCorrection[axis] = 0.0;
-                else e.fallCorrection[axis] -= delta[axis];
+                if (f < 1.0)
+                    e.fallCorrection[axis] = 0.0;
+                else
+                    e.fallCorrection[axis] -= delta[axis];
             }
-        } else e.fallCorrection = glm::dvec3(0.0);
-        if (e.fallServerGrounded) e.vel.y = 0.0;
-        else if (tnt) e.vel.y -= 0.04;
-        else e.vel.y = (e.vel.y - 0.04) * 0.98;
+        } else
+            e.fallCorrection = glm::dvec3(0.0);
+        if (e.fallServerGrounded)
+            e.vel.y = 0.0;
+        else if (tnt)
+            e.vel.y -= 0.04;
+        else
+            e.vel.y = (e.vel.y - 0.04) * 0.98;
         bool grounded = e.fallServerGrounded;
         const auto moveAxis = [&](int axis) {
-            if (std::abs(e.vel[axis]) < 1e-12) return;
+            if (std::abs(e.vel[axis]) < 1e-12)
+                return;
             glm::dvec3 delta(0.0);
             delta[axis] = e.vel[axis];
             const double f = sweep(p, delta);
@@ -1051,17 +1168,26 @@ namespace perlin::entity {
             if (f < 1.0) {
                 if (axis == 1 && e.vel.y < 0) {
                     grounded = true;
-                    if (e.fallCorrection.y < 0.0) e.fallCorrection.y = 0.0;
+                    if (e.fallCorrection.y < 0.0)
+                        e.fallCorrection.y = 0.0;
                 }
                 e.vel[axis] = 0.0;
             }
         };
-        moveAxis(1); moveAxis(0); moveAxis(2);
+        moveAxis(1);
+        moveAxis(0);
+        moveAxis(2);
         if (tnt) {
             e.vel *= 0.98;
-            if (grounded) { e.vel.x *= 0.7; e.vel.z *= 0.7; }
+            if (grounded) {
+                e.vel.x *= 0.7;
+                e.vel.z *= 0.7;
+            }
         }
-        if (glm::dot(p - e.pos, p - e.pos) > 1e-12) { e.pos = p; e.moveSerial++; }
+        if (glm::dot(p - e.pos, p - e.pos) > 1e-12) {
+            e.pos = p;
+            e.moveSerial++;
+        }
         e.onGround = grounded;
     }
 
@@ -1079,8 +1205,7 @@ namespace perlin::entity {
             return itemCollider(x - kHalf, y, z - kHalf, x + kHalf, y + kHeight, z + kHalf);
         };
         {
-            if (e.haveServerPos &&
-                SimClock::Now() - e.lastServerAt < std::chrono::milliseconds(70))
+            if (e.haveServerPos && SimClock::Now() - e.lastServerAt < std::chrono::milliseconds(70))
                 return;
             e.vel.y -= 0.04;
             glm::dvec3 p = e.pos;

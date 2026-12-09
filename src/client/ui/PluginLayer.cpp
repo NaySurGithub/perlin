@@ -50,9 +50,11 @@ namespace perlin::ui {
                         const uint32_t tint = r.get<uint32_t>();
                         const std::string path = r.str();
                         if (r.Ok() && Valid(x) && Valid(y) && Valid(w) && Valid(h) && (tint & 255) &&
-                            !path.empty() && path.size() < 256 && !path.contains("..") && !path.contains("://")) {
+                            !path.empty() && path.size() < 256 && !path.contains("..") &&
+                            !path.contains("://")) {
                             auto& image = kit::Image(out, x, y, w, h, path);
-                            if (tint != 0xffffffffu) image.tint = Color(tint);
+                            if (tint != 0xffffffffu)
+                                image.tint = Color(tint);
                         }
                     }
                 } else if (kind == abi::Draw::Line) {

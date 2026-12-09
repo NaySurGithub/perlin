@@ -24,8 +24,7 @@ namespace perlin::screen {
             optionsSerialSeen = 0;
             recipeFilter = false;
         }
-        if (options.serial == 0 ||
-            (options.serial == optionsSerialSeen && workbench == optionsWorkbench))
+        if (options.serial == 0 || (options.serial == optionsSerialSeen && workbench == optionsWorkbench))
             return;
         optionsSerialSeen = options.serial;
         optionsWorkbench = workbench;
@@ -55,7 +54,8 @@ namespace perlin::screen {
         const auto now = Clock::now();
         if (live)
             live->InvPump();
-        const bool canOpen = (live || preview) && !host.screens.IsOpen(Id::Death) && !host.screens.IsOpen(Id::Form) && !host.screens.IsOpen(Id::Pause) &&
+        const bool canOpen = (live || preview) && !host.screens.IsOpen(Id::Death) &&
+                             !host.screens.IsOpen(Id::Form) && !host.screens.IsOpen(Id::Pause) &&
                              !host.chat.IsOpen() && host.hudState.mode != ui::GameMode::Spectator;
         const bool workbenchOpened = live && live->TakeWorkbenchOpened();
         const bool horseOpened = live && live->TakeHorseOpened();
@@ -66,7 +66,8 @@ namespace perlin::screen {
                 this->chestUi.Warm(host.serverPackDirectories());
             }
         }
-        if (!this->IsOpen() && (workbenchOpened || horseOpened || chestOpened) && !host.screens.IsOpen(Id::Death)) {
+        if (!this->IsOpen() && (workbenchOpened || horseOpened || chestOpened) &&
+            !host.screens.IsOpen(Id::Death)) {
             if (chestOpened && live && !live->IsJava())
                 this->chestUi.Warm(host.serverPackDirectories());
             Open(now);
@@ -107,7 +108,8 @@ namespace perlin::screen {
         }
         const bool creativeMode = (live || preview) && host.hudState.mode == ui::GameMode::Creative &&
                                   !this->workbench && !this->horse && !this->chest;
-        const bool searching = creativeMode && (live && live->IsJava() ? javaTab == 5 : creative.tab == ui::kCreativeSearchTab);
+        const bool searching =
+            creativeMode && (live && live->IsJava() ? javaTab == 5 : creative.tab == ui::kCreativeSearchTab);
         if (host.screens.IsOpen(Id::Death) || (live && live->TakeServerClosedInventory()))
             close = true;
         if (this->closeClicked) {
@@ -130,18 +132,18 @@ namespace perlin::screen {
             if (!t.character && t.key == Key::Escape)
                 close = true;
             else if (creativeMode && live && live->IsJava() && JavaCreativeKey(*live, t)) {
-            }
-            else if (anvilTyping) {
+            } else if (anvilTyping) {
                 // GuiRepair.keyTyped: every key the focused GuiTextField handles renames.
                 std::string text = javaScreen->anvilText;
-                ui::TextLimits limits{.maxBytes = 120, .maxChars = 30, .accept = [](uint32_t c) { return java::AllowedChar(c); }};
+                ui::TextLimits limits{.maxBytes = 120, .maxChars = 30, .accept = [](uint32_t c) {
+                                          return java::AllowedChar(c);
+                                      }};
                 if (ui::TextEdit::Focused().Apply(t, text, limits))
                     live->JavaAnvilEdited(text);
                 else if (typedIs(t, Action::Inventory))
                     close = true;
-            }
-            else if (searching &&
-                     ui::TextEdit::Focused().Apply(t, creative.search, ui::TextLimits{.maxBytes = 50})) {
+            } else if (searching &&
+                       ui::TextEdit::Focused().Apply(t, creative.search, ui::TextLimits{.maxBytes = 50})) {
             } else if (typedIs(t, Action::Inventory) && !searching)
                 close = true;
             else if (typedIs(t, Action::Drop) && live && this->hoverAddr >= 0)
@@ -211,9 +213,9 @@ namespace perlin::screen {
                                    : inv.furnaceKind == 2 ? "container.smoker"
                                                           : "container.furnace");
             } else if (inv.chestOpen) {
-                v.chestRows = inv.chestFitRows ? std::clamp((inv.chestSlots + 8) / 9, 1, 6)
-                                               : inv.chestSlots > 27 ? 6
-                                                                     : 3;
+                v.chestRows = inv.chestFitRows      ? std::clamp((inv.chestSlots + 8) / 9, 1, 6)
+                              : inv.chestSlots > 27 ? 6
+                                                    : 3;
                 for (int i = 0; i < 54; i++)
                     v.chestItems[static_cast<size_t>(i)] = ToHudItem(inv.chest[i]);
                 v.title =
@@ -254,8 +256,9 @@ namespace perlin::screen {
 
         if (javaScreen) {
             const int k = javaScreen->kind;
-            if (k == ui::kJavaHopper || k == ui::kJavaDispenser || k == ui::kJavaBrewing || k == ui::kJavaEnchanting ||
-                k == ui::kJavaAnvil || k == ui::kJavaBeacon || k == ui::kJavaVillager || k == ui::kJavaHorse) {
+            if (k == ui::kJavaHopper || k == ui::kJavaDispenser || k == ui::kJavaBrewing ||
+                k == ui::kJavaEnchanting || k == ui::kJavaAnvil || k == ui::kJavaBeacon ||
+                k == ui::kJavaVillager || k == ui::kJavaHorse) {
                 v.javaKind = k;
                 v.java = *javaScreen;
             }
@@ -368,25 +371,32 @@ namespace perlin::screen {
         v.mouseY = gy;
 
         std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) + "|" +
-                                std::to_string(this->hoverAddr) + this->hoverId +
-                                (v.bookOpen ? "B" : "b") + std::to_string(this->bookPage) +
-                                (this->workbench ? "W" : "w") + (v.javaEdition ? "J" : "j") + std::to_string(v.recipes.size());
+                                std::to_string(this->hoverAddr) + this->hoverId + (v.bookOpen ? "B" : "b") +
+                                std::to_string(this->bookPage) + (this->workbench ? "W" : "w") +
+                                (v.javaEdition ? "J" : "j") + std::to_string(v.recipes.size());
         for (const auto& e : v.effects)
             signature += std::to_string(e.id) + ":" + std::to_string(e.amplifier) + ":" +
                          std::to_string(e.ticks / 20) + ";";
         if (v.javaKind >= 0) {
-            signature += "JK" + std::to_string(v.javaKind) + "L" + std::to_string(v.java.xpLevel) + v.java.anvilText +
-                         (v.java.anvilFocused ? "F" : "f") + (v.java.anvilEnabled ? "E" : "e") + (v.java.beaconConfirm ? "C" : "c") +
-                         "T" + std::to_string(v.java.tradeIndex) + "/" + std::to_string(v.java.trades.size()) +
-                         (v.java.tradeIndex >= 0 && v.java.tradeIndex < static_cast<int>(v.java.trades.size()) && v.java.trades[static_cast<size_t>(v.java.tradeIndex)].disabled ? "D" : "d");
-            for (int p : v.java.property) signature += "," + std::to_string(p);
-            for (bool ok : v.java.enchantOk) signature += ok ? "1" : "0";
+            signature +=
+                "JK" + std::to_string(v.javaKind) + "L" + std::to_string(v.java.xpLevel) + v.java.anvilText +
+                (v.java.anvilFocused ? "F" : "f") + (v.java.anvilEnabled ? "E" : "e") +
+                (v.java.beaconConfirm ? "C" : "c") + "T" + std::to_string(v.java.tradeIndex) + "/" +
+                std::to_string(v.java.trades.size()) +
+                (v.java.tradeIndex >= 0 && v.java.tradeIndex < static_cast<int>(v.java.trades.size()) &&
+                         v.java.trades[static_cast<size_t>(v.java.tradeIndex)].disabled
+                     ? "D"
+                     : "d");
+            for (int p : v.java.property)
+                signature += "," + std::to_string(p);
+            for (bool ok : v.java.enchantOk)
+                signature += ok ? "1" : "0";
         }
         const auto sig = [&](const ui::HudItem& it) {
             signature += it.name + ":" + std::to_string(it.count) + ":" + std::to_string(it.aux) +
                          (it.enchanted ? "g" : "") + std::to_string(it.enchants.size()) +
-                         (it.hasColor ? std::to_string(it.color) : "") + "d" + std::to_string(ui::DialFrame(it.name)) +
-                         ";";
+                         (it.hasColor ? std::to_string(it.color) : "") + "d" +
+                         std::to_string(ui::DialFrame(it.name)) + ";";
         };
         for (const auto& it : v.slots)
             sig(it);
@@ -399,13 +409,14 @@ namespace perlin::screen {
         if (v.chestRows > 0) {
             if (!v.javaEdition)
                 this->chestUi.Warm(host.serverPackDirectories());
-            signature +=
-                "K" + std::to_string(v.chestRows) + v.title + (!v.javaEdition && this->chestUi.HasCustomLayout() ? "J" : "j");
+            signature += "K" + std::to_string(v.chestRows) + v.title +
+                         (!v.javaEdition && this->chestUi.HasCustomLayout() ? "J" : "j");
             for (const auto& it : v.chestItems)
                 sig(it);
         }
         if (v.furnace >= 0)
-            signature += "F" + std::to_string(v.furnace) + ":" + std::to_string(static_cast<int>(v.cook * 24)) + ":" +
+            signature += "F" + std::to_string(v.furnace) + ":" +
+                         std::to_string(static_cast<int>(v.cook * 24)) + ":" +
                          std::to_string(static_cast<int>(v.burn * 13));
         if (v.horse) {
             signature += "H" + std::to_string(v.horseChest);
@@ -424,10 +435,9 @@ namespace perlin::screen {
             std::string error;
             ui::SceneDoc chestDoc;
             const bool useCustomLayout = !v.javaEdition && v.chestRows > 0 && this->chestUi.HasCustomLayout();
-            this->jsonPanel = useCustomLayout && this->chestUi.Build(v, this->chestScreen, guiW,
-                                                                             guiH, chestDoc, this->panel);
-            if (useCustomLayout && !this->jsonPanel &&
-                this->chestUi.Problem() != this->chestProblem) {
+            this->jsonPanel = useCustomLayout &&
+                              this->chestUi.Build(v, this->chestScreen, guiW, guiH, chestDoc, this->panel);
+            if (useCustomLayout && !this->jsonPanel && this->chestUi.Problem() != this->chestProblem) {
                 this->chestProblem = this->chestUi.Problem();
                 if (!this->chestProblem.empty())
                     Log("chest", "json ui: {}, using the built-in layout", this->chestProblem);
@@ -464,30 +474,36 @@ namespace perlin::screen {
             } else if (leftEdge || rightEdge) {
                 const int px = ui::InventoryPanelX(v, guiW), panelH = ui::InventoryPanelH(v),
                           py = (guiH - panelH) / 2;
-                const bool outside = this->jsonPanel
-                                         ? gx < this->panel[0] || gy < this->panel[1] ||
-                                               gx > this->panel[0] + this->panel[2] ||
-                                               gy > this->panel[1] + this->panel[3]
-                                         : gx < px || gy < py || gx > px + ui::InventoryPanelW(v) || gy > py + panelH;
+                const bool outside =
+                    this->jsonPanel
+                        ? gx < this->panel[0] || gy < this->panel[1] ||
+                              gx > this->panel[0] + this->panel[2] || gy > this->panel[1] + this->panel[3]
+                        : gx < px || gy < py || gx > px + ui::InventoryPanelW(v) || gy > py + panelH;
                 const bool isRight = !leftEdge;
-                const bool overBook =
-                    v.bookOpen && gx >= (guiW - 147) / 2 - 86 && gx < (guiW - 147) / 2 + 61;
+                const bool overBook = v.bookOpen && gx >= (guiW - 147) / 2 - 86 && gx < (guiW - 147) / 2 + 61;
                 if (v.javaKind == ui::kJavaAnvil)
                     live->JavaAnvilFocus(this->hoverId == "af"); // GuiTextField.mouseClicked
                 const bool leftButton = leftEdge;
                 if (this->hoverId == "close") {
                     this->closeClicked = true;
-                } else if (v.javaKind == ui::kJavaEnchanting && this->hoverId.size() == 3 && this->hoverId.starts_with("en")) {
+                } else if (v.javaKind == ui::kJavaEnchanting && this->hoverId.size() == 3 &&
+                           this->hoverId.starts_with("en")) {
                     live->JavaEnchant(this->hoverId[2] - '0');
                 } else if (v.javaKind == ui::kJavaBeacon && leftButton && this->hoverId == "bc") {
                     live->JavaBeaconConfirm();
                 } else if (v.javaKind == ui::kJavaBeacon && leftButton && this->hoverId == "bx") {
                     live->JavaBeaconCancel();
-                } else if (v.javaKind == ui::kJavaBeacon && leftButton && this->hoverId.size() > 2 && this->hoverId.starts_with("bb")) {
+                } else if (v.javaKind == ui::kJavaBeacon && leftButton && this->hoverId.size() > 2 &&
+                           this->hoverId.starts_with("bb")) {
                     live->JavaBeaconButton(std::atoi(this->hoverId.c_str() + 2));
-                } else if (v.javaKind == ui::kJavaVillager && leftButton && (this->hoverId == "tn" || this->hoverId == "tp")) {
+                } else if (v.javaKind == ui::kJavaVillager && leftButton &&
+                           (this->hoverId == "tn" || this->hoverId == "tp")) {
                     live->JavaTradeStep(this->hoverId == "tn" ? 1 : -1);
-                } else if (v.javaKind >= 0 && (this->hoverId == "af" || this->hoverId == "tb" || this->hoverId == "ts" || this->hoverId == "tr" || this->hoverId == "tx" || this->hoverId.starts_with("en") || this->hoverId.starts_with("bb") || this->hoverId == "bc" || this->hoverId == "bx")) {
+                } else if (v.javaKind >= 0 &&
+                           (this->hoverId == "af" || this->hoverId == "tb" || this->hoverId == "ts" ||
+                            this->hoverId == "tr" || this->hoverId == "tx" ||
+                            this->hoverId.starts_with("en") || this->hoverId.starts_with("bb") ||
+                            this->hoverId == "bc" || this->hoverId == "bx")) {
                 } else if (bookAllowed && this->hoverId == "rb") {
                     this->book = !this->book;
                     this->recipeAt = {};
@@ -514,8 +530,8 @@ namespace perlin::screen {
             if (this->dragButton != 0) {
                 const bool held = this->dragButton == 1 ? left : right;
                 if (held) {
-                    if (slotTarget && std::ranges::find(this->dragSlots, this->hoverAddr) ==
-                                          this->dragSlots.end()) {
+                    if (slotTarget &&
+                        std::ranges::find(this->dragSlots, this->hoverAddr) == this->dragSlots.end()) {
                         this->dragSlots.push_back(this->hoverAddr);
                         this->signature.clear();
                     }

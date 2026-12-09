@@ -11,11 +11,9 @@
 #include <type_traits>
 
 namespace perlin::log_detail {
-    template <class>
-    inline constexpr bool kUnsupported = false;
+    template <class> inline constexpr bool kUnsupported = false;
 
-    template <class T>
-    void Append(std::string& out, const T& v) {
+    template <class T> void Append(std::string& out, const T& v) {
         if constexpr (std::is_same_v<T, bool>) {
             out += v ? "true" : "false";
         } else if constexpr (std::is_same_v<T, char>) {
@@ -34,7 +32,8 @@ namespace perlin::log_detail {
             out += "0x0";
         } else if constexpr (std::is_pointer_v<T>) {
             char buf[2 + 16] = {'0', 'x'};
-            out.append(buf, std::to_chars(buf + 2, buf + sizeof buf, reinterpret_cast<std::uintptr_t>(v), 16).ptr);
+            out.append(buf,
+                       std::to_chars(buf + 2, buf + sizeof buf, reinterpret_cast<std::uintptr_t>(v), 16).ptr);
         } else {
             static_assert(kUnsupported<T>, "perlin::Log: unsupported argument type");
         }
@@ -45,8 +44,7 @@ namespace perlin::log_detail {
         void (*append)(std::string&, const void*);
     };
 
-    template <class T>
-    void AppendErased(std::string& out, const void* value) {
+    template <class T> void AppendErased(std::string& out, const void* value) {
         Append(out, *static_cast<const T*>(value));
     }
 
@@ -89,8 +87,7 @@ namespace perlin::log_detail {
         }
     }
 
-    template <class... Args>
-    struct FormatString {
+    template <class... Args> struct FormatString {
         std::string_view str;
 
         template <class S>
@@ -129,7 +126,8 @@ namespace perlin::log_detail {
 namespace perlin {
 
     template <class... Args>
-    void Log(std::string_view tag, log_detail::FormatString<std::type_identity_t<Args>...> fmt, Args&&... args) {
+    void Log(std::string_view tag, log_detail::FormatString<std::type_identity_t<Args>...> fmt,
+             Args&&... args) {
         const std::array<log_detail::ArgRef, sizeof...(Args)> refs{
             log_detail::ArgRef{&args, &log_detail::AppendErased<std::remove_cvref_t<Args>>}...};
         std::string line;

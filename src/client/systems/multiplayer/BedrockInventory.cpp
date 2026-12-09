@@ -126,8 +126,8 @@ namespace perlin {
                 slot = 0;
             } else if (a >= GameSession::kInvChest0 && a < GameSession::kInvChest0 + 3 && gFurnaceKind >= 0) {
                 const int f = a - GameSession::kInvChest0;
-                type = f == 1   ? C::FurnaceFuel
-                       : f == 2 ? C::FurnaceOutput
+                type = f == 1              ? C::FurnaceFuel
+                       : f == 2            ? C::FurnaceOutput
                        : gFurnaceKind == 1 ? C::BlastFurnaceIngredient
                        : gFurnaceKind == 2 ? C::SmokerIngredient
                                            : C::FurnaceIngredient;
@@ -301,21 +301,32 @@ namespace perlin {
     }
 
     const ItemV4& GameSession::InvSnapshot::Raw(int a) const {
-        if (a >= kInvChest0) return chest[a - kInvChest0];
-        if (a >= kInvHorse0) return horse[a - kInvHorse0];
+        if (a >= kInvChest0)
+            return chest[a - kInvChest0];
+        if (a >= kInvHorse0)
+            return horse[a - kInvHorse0];
         return a < 36 ? raw[a] : extra[a - 36];
     }
 
     const GameSession::ItemStackInfo& GameSession::InvSnapshot::Info(int a) const {
-        if (a < 9) return view.hotbar[a];
-        if (a < 36) return view.main[a - 9];
-        if (a < kInvOffhand) return view.armor[a - kInvArmor0];
-        if (a == kInvOffhand) return view.offhand;
-        if (a < kInvOutput) return view.craft[a - kInvCraft0];
-        if (a == kInvOutput) return view.output;
-        if (a == kInvCursor) return view.cursor;
-        if (a < kInvSlots) return view.work[a - kInvWork0];
-        if (a < kInvChest0) return view.horse[a - kInvHorse0];
+        if (a < 9)
+            return view.hotbar[a];
+        if (a < 36)
+            return view.main[a - 9];
+        if (a < kInvOffhand)
+            return view.armor[a - kInvArmor0];
+        if (a == kInvOffhand)
+            return view.offhand;
+        if (a < kInvOutput)
+            return view.craft[a - kInvCraft0];
+        if (a == kInvOutput)
+            return view.output;
+        if (a == kInvCursor)
+            return view.cursor;
+        if (a < kInvSlots)
+            return view.work[a - kInvWork0];
+        if (a < kInvChest0)
+            return view.horse[a - kInvHorse0];
         return view.chest[a - kInvChest0];
     }
 
@@ -340,7 +351,8 @@ namespace perlin {
     }
 
     void GameSession::RollbackInventoryLocked(const InvSnapshot& snapshot) {
-        if (snapshot.stateRevision != itemStateRevision) return;
+        if (snapshot.stateRevision != itemStateRevision)
+            return;
         bool craftChanged = false;
         for (int a = 0; a < kInvTotal; ++a) {
             if (a >= kInvCraft0 && snapshot.containerGeneration != invContainerGeneration)
@@ -352,7 +364,8 @@ namespace perlin {
             ++itemSlotRevisions[a];
             craftChanged |= IsCraftAddr(a) || a == kInvOutput;
         }
-        if (craftChanged) InvRecomputeOutputLocked();
+        if (craftChanged)
+            InvRecomputeOutputLocked();
     }
 
     void GameSession::ForgetInventoryRequestsLocked(bool rollback) {
@@ -368,7 +381,11 @@ namespace perlin {
     }
 
     bool GameSession::InvBusy() const {
-        if(javaMode){std::lock_guard lock(statusMutex);return !javaPendingClicks.empty()||!javaClicks.empty()||javaAwaitWindowSync||javaAwaitCursorSync;}
+        if (javaMode) {
+            std::lock_guard lock(statusMutex);
+            return !javaPendingClicks.empty() || !javaClicks.empty() || javaAwaitWindowSync ||
+                   javaAwaitCursorSync;
+        }
         std::lock_guard lock(statusMutex);
         return !invInFlight.empty() || !invQueue.empty();
     }
@@ -386,10 +403,14 @@ namespace perlin {
     }
 
     void GameSession::InvPump() {
-        if(javaMode){JavaInventoryPump();return;}
+        if (javaMode) {
+            JavaInventoryPump();
+            return;
+        }
         // The outer pump processes synchronous acknowledgements after Send
         // returns. Reentrant or concurrent dispatch must not send recursively.
-        if (invPumping.test_and_set(std::memory_order_acquire)) return;
+        if (invPumping.test_and_set(std::memory_order_acquire))
+            return;
         struct PumpGuard {
             std::atomic_flag& active;
             ~PumpGuard() { active.clear(std::memory_order_release); }
@@ -402,7 +423,8 @@ namespace perlin {
             int32_t requestId = 0;
             {
                 std::lock_guard lock(statusMutex);
-                if (invInFlight.empty() && invQueue.empty() && !invCloseWanted) return;
+                if (invInFlight.empty() && invQueue.empty() && !invCloseWanted)
+                    return;
                 const auto now = std::chrono::steady_clock::now();
                 if (!invInFlight.empty()) {
                     if (now - invInFlight.begin()->second < std::chrono::milliseconds(1500))
@@ -410,7 +432,8 @@ namespace perlin {
                     // The server may have applied an unacknowledged request.
                     // Revert only still-owned predictions and abandon dependent
                     // clicks instead of replaying them against unknown IDs.
-                    Log("inventory", "request {} timed out; discarding dependent inventory actions", invInFlight.begin()->first);
+                    Log("inventory", "request {} timed out; discarding dependent inventory actions",
+                        invInFlight.begin()->first);
                     ForgetInventoryRequestsLocked(true);
                 }
                 if (invQueue.empty()) {
@@ -488,22 +511,24 @@ namespace perlin {
             std::function<ItemV4&(int)> raw;
 
             bool Move(int src, int dst, int n) {
-                if (src == dst) return false;
+                if (src == dst)
+                    return false;
                 auto& si = info(src);
                 auto& di = info(dst);
                 auto& sr = raw(src);
                 auto& dr = raw(dst);
                 if (si.Empty() || sr.networkId == 0 || sr.count != si.count || dr.count != di.count ||
-                    (di.Empty() != (dr.networkId == 0)) || LockedInSlot(sr) ||
-                    LockedInSlot(dr) || (!di.Empty() && !SameStack(sr, dr)))
+                    (di.Empty() != (dr.networkId == 0)) || LockedInSlot(sr) || LockedInSlot(dr) ||
+                    (!di.Empty() && !SameStack(sr, dr)))
                     return false;
                 n = inventory::TransferCount(n, si.count, di.count,
-                                              inventory::SlotCapacity(dst, MaxStack(si.name)));
-                if (n == 0) return false;
+                                             inventory::SlotCapacity(dst, MaxStack(si.name)));
+                if (n == 0)
+                    return false;
                 ItemStackRequestActionsEntry a;
                 const ItemStackRequestActionsEntryTypeId type =
                     dst == GameSession::kInvCursor ? ItemStackRequestActionsEntryTypeId::Take
-                                                      : ItemStackRequestActionsEntryTypeId::Place;
+                                                   : ItemStackRequestActionsEntryTypeId::Place;
                 a.typeId = type;
                 a.legacyTypeId = LegacyActionId(type);
                 a.count = static_cast<uint8_t>(n);
@@ -621,26 +646,37 @@ namespace perlin {
     }
 
     void GameSession::InvClick(int addr, bool right) {
-        if(javaMode){
+        if (javaMode) {
             // GuiContainer: a second left click on the same slot within 250 ms while holding
             // a stack is sent as PICKUP_ALL (mode 6) instead of a normal click.
-            const auto now=std::chrono::steady_clock::now();
-            bool collect=false;
-            {std::lock_guard lock(statusMutex);
-                const int wire=JavaWireSlotLocked(addr);
-                collect=!right&&addr==javaLastClickAddr&&now-javaLastClickAt<std::chrono::milliseconds(250)&&
-                        !java::Empty(javaInventory.cursor)&&wire>=0&&!javaInventory.CraftResult(wire);}
-            if(collect){javaLastClickAddr=-1;JavaClick(addr,0,6);return;}
-            javaLastClickAddr=right?-1:addr;javaLastClickAt=now;
-            JavaClick(addr,right?1:0,0);return;
+            const auto now = std::chrono::steady_clock::now();
+            bool collect = false;
+            {
+                std::lock_guard lock(statusMutex);
+                const int wire = JavaWireSlotLocked(addr);
+                collect = !right && addr == javaLastClickAddr &&
+                          now - javaLastClickAt < std::chrono::milliseconds(250) &&
+                          !java::Empty(javaInventory.cursor) && wire >= 0 && !javaInventory.CraftResult(wire);
+            }
+            if (collect) {
+                javaLastClickAddr = -1;
+                JavaClick(addr, 0, 6);
+                return;
+            }
+            javaLastClickAddr = right ? -1 : addr;
+            javaLastClickAt = now;
+            JavaClick(addr, right ? 1 : 0, 0);
+            return;
         }
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
         InvEnqueue([this, addr, right](ItemStackRequest& r) {
             if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
-                                      addr - kInvChest0 >= inventory.chestSlots)) return false;
-            if (addr >= kInvHorse0 && addr < kInvChest0 && (!inventory.horseOpen ||
-                addr - kInvHorse0 >= 2 + inventory.horseChestSlots)) return false;
+                                       addr - kInvChest0 >= inventory.chestSlots))
+                return false;
+            if (addr >= kInvHorse0 && addr < kInvChest0 &&
+                (!inventory.horseOpen || addr - kInvHorse0 >= 2 + inventory.horseChestSlots))
+                return false;
             Mover m{*this, r, [this](int a) -> ItemStackInfo& { return InvInfoLocked(a); },
                     [this](int a) -> ItemV4& { return InvRawLocked(a); }};
             auto& S = InvInfoLocked(addr);
@@ -654,7 +690,8 @@ namespace perlin {
                     return false;
                 const ItemStackInfo outInfo = S;
                 const ItemV4 outRaw = sRaw;
-                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId, workbenchOpen);
+                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
+                             workbenchOpen);
                 inventory.output = outInfo;
                 extraRaw[kInvOutput - 36] = outRaw;
                 extraRaw[kInvOutput - 36].stackId = r.requestId;
@@ -715,14 +752,19 @@ namespace perlin {
     }
 
     void GameSession::InvShiftClick(int addr) {
-        if(javaMode){JavaClick(addr,0,1);return;}
+        if (javaMode) {
+            JavaClick(addr, 0, 1);
+            return;
+        }
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor)
             return;
         InvEnqueue([this, addr](ItemStackRequest& r) {
             if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
-                                      addr - kInvChest0 >= inventory.chestSlots)) return false;
-            if (addr >= kInvHorse0 && addr < kInvChest0 && (!inventory.horseOpen ||
-                addr - kInvHorse0 >= 2 + inventory.horseChestSlots)) return false;
+                                       addr - kInvChest0 >= inventory.chestSlots))
+                return false;
+            if (addr >= kInvHorse0 && addr < kInvChest0 &&
+                (!inventory.horseOpen || addr - kInvHorse0 >= 2 + inventory.horseChestSlots))
+                return false;
             Mover m{*this, r, [this](int a) -> ItemStackInfo& { return InvInfoLocked(a); },
                     [this](int a) -> ItemV4& { return InvRawLocked(a); }};
             auto& S = InvInfoLocked(addr);
@@ -739,8 +781,8 @@ namespace perlin {
                 for (int d = 0; d < 36; ++d) {
                     const auto& dst = m.info(d);
                     const auto& raw = m.raw(d);
-                    if (raw.count == dst.count && dst.Empty() == (raw.networkId == 0) &&
-                        !LockedInSlot(raw) && (dst.Empty() || SameStack(raw, outRaw)))
+                    if (raw.count == dst.count && dst.Empty() == (raw.networkId == 0) && !LockedInSlot(raw) &&
+                        (dst.Empty() || SameStack(raw, outRaw)))
                         room += std::max(0, MaxStack(outInfo.name) - dst.count);
                 }
                 // Perlite accepts up to 64 recipe executions in one request. A
@@ -758,8 +800,8 @@ namespace perlin {
                 }
                 if (crafts == 0)
                     return false;
-                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId, workbenchOpen,
-                             static_cast<uint8_t>(crafts));
+                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
+                             workbenchOpen, static_cast<uint8_t>(crafts));
                 outInfo.count *= crafts;
                 outRaw.count = static_cast<uint16_t>(outInfo.count);
                 inventory.output = outInfo;
@@ -777,8 +819,8 @@ namespace perlin {
             } else if (addr < 36 && inventory.furnaceKind >= 0) {
                 const std::string n = S.name.starts_with("minecraft:") ? S.name.substr(10) : S.name;
                 const bool fuel = n == "coal" || n == "charcoal" || n == "coal_block" || n == "lava_bucket" ||
-                                  n == "blaze_rod" || n == "stick" || n.ends_with("_planks") || n.contains("_log") ||
-                                  n == "dried_kelp_block" || n == "bamboo";
+                                  n == "blaze_rod" || n == "stick" || n.ends_with("_planks") ||
+                                  n.contains("_log") || n == "dried_kelp_block" || n == "bamboo";
                 const int target = fuel ? kInvChest0 + 1 : kInvChest0;
                 ok = QuickMove(m, addr, {{target, target}});
             } else if (addr < 36 && inventory.chestOpen && inventory.chestSlots > 0) {
@@ -811,14 +853,20 @@ namespace perlin {
     }
 
     void GameSession::InvHotbarKey(int addr, int hotbar) {
-        if(javaMode){if(hotbar>=0&&hotbar<=8)JavaClick(addr,hotbar,2);return;}
+        if (javaMode) {
+            if (hotbar >= 0 && hotbar <= 8)
+                JavaClick(addr, hotbar, 2);
+            return;
+        }
         if (addr < 0 || addr >= kInvTotal || addr == kInvCursor || hotbar < 0 || hotbar > 8 || addr == hotbar)
             return;
         InvEnqueue([this, addr, hotbar](ItemStackRequest& r) {
             if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
-                                      addr - kInvChest0 >= inventory.chestSlots)) return false;
-            if (addr >= kInvHorse0 && addr < kInvChest0 && (!inventory.horseOpen ||
-                addr - kInvHorse0 >= 2 + inventory.horseChestSlots)) return false;
+                                       addr - kInvChest0 >= inventory.chestSlots))
+                return false;
+            if (addr >= kInvHorse0 && addr < kInvChest0 &&
+                (!inventory.horseOpen || addr - kInvHorse0 >= 2 + inventory.horseChestSlots))
+                return false;
             Mover m{*this, r, [this](int a) -> ItemStackInfo& { return InvInfoLocked(a); },
                     [this](int a) -> ItemV4& { return InvRawLocked(a); }};
             const ItemStackInfo A = InvInfoLocked(addr), H = InvInfoLocked(hotbar);
@@ -833,7 +881,8 @@ namespace perlin {
                     return false;
                 const ItemStackInfo outInfo = A;
                 ItemV4 outRaw = InvRawLocked(addr);
-                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId, workbenchOpen);
+                CraftPrelude(m, outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
+                             workbenchOpen);
                 inventory.output = outInfo;
                 extraRaw[kInvOutput - 36] = outRaw;
                 extraRaw[kInvOutput - 36].stackId = r.requestId;
@@ -874,14 +923,17 @@ namespace perlin {
     }
 
     void GameSession::InvSwapOffhand(int addr) {
-        if(javaMode)return;
+        if (javaMode)
+            return;
         if (addr < 0 || addr >= kInvTotal || addr == kInvOffhand || addr == kInvCursor || addr == kInvOutput)
             return;
         InvEnqueue([this, addr](ItemStackRequest& r) {
             if (addr >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
-                                      addr - kInvChest0 >= inventory.chestSlots)) return false;
-            if (addr >= kInvHorse0 && addr < kInvChest0 && (!inventory.horseOpen ||
-                addr - kInvHorse0 >= 2 + inventory.horseChestSlots)) return false;
+                                       addr - kInvChest0 >= inventory.chestSlots))
+                return false;
+            if (addr >= kInvHorse0 && addr < kInvChest0 &&
+                (!inventory.horseOpen || addr - kInvHorse0 >= 2 + inventory.horseChestSlots))
+                return false;
             Mover m{*this, r, [this](int a) -> ItemStackInfo& { return InvInfoLocked(a); },
                     [this](int a) -> ItemV4& { return InvRawLocked(a); }};
             const auto& S = InvInfoLocked(addr);
@@ -890,7 +942,8 @@ namespace perlin {
                 return false;
             if (!S.Empty() && !OffhandAllowed(S.name))
                 return false;
-            if (!O.Empty() && addr >= kInvArmor0 && addr < kInvOffhand && ArmorSlotOf(O.name) != addr - kInvArmor0)
+            if (!O.Empty() && addr >= kInvArmor0 && addr < kInvOffhand &&
+                ArmorSlotOf(O.name) != addr - kInvArmor0)
                 return false;
             m.Swap(addr, kInvOffhand);
             if (IsCraftAddr(addr))
@@ -900,7 +953,8 @@ namespace perlin {
     }
 
     void GameSession::SwapOffhand() {
-        if(javaMode)return;
+        if (javaMode)
+            return;
         int slot = 0;
         {
             std::lock_guard lock(statusMutex);
@@ -920,19 +974,28 @@ namespace perlin {
     }
 
     void GameSession::InvSpread(const std::vector<int>& slots, int mode) {
-        if(javaMode){
+        if (javaMode) {
             {
                 std::lock_guard lock(statusMutex);
-                if(!inventoryOpen||javaCloseWanted||javaAwaitWindowSync||javaAwaitCursorSync||java::Empty(javaInventory.cursor))return;
+                if (!inventoryOpen || javaCloseWanted || javaAwaitWindowSync || javaAwaitCursorSync ||
+                    java::Empty(javaInventory.cursor))
+                    return;
                 std::vector<int> wire;
-                for(int addr:slots){const int at=JavaWireSlotLocked(addr);if(at>=0&&javaInventory.At(at)&&std::ranges::find(wire,at)==wire.end())wire.push_back(at);}
-                if(wire.empty()||javaClicks.size()+wire.size()+2>128)return;
-                const int button=mode==1?4:0;
-                javaClicks.push_back({-999,button,5});
-                for(int at:wire)javaClicks.push_back({at,button+1,5});
-                javaClicks.push_back({-999,button+2,5});
+                for (int addr : slots) {
+                    const int at = JavaWireSlotLocked(addr);
+                    if (at >= 0 && javaInventory.At(at) && std::ranges::find(wire, at) == wire.end())
+                        wire.push_back(at);
+                }
+                if (wire.empty() || javaClicks.size() + wire.size() + 2 > 128)
+                    return;
+                const int button = mode == 1 ? 4 : 0;
+                javaClicks.push_back({-999, button, 5});
+                for (int at : wire)
+                    javaClicks.push_back({at, button + 1, 5});
+                javaClicks.push_back({-999, button + 2, 5});
             }
-            JavaInventoryPump();return;
+            JavaInventoryPump();
+            return;
         }
         if (slots.empty())
             return;
@@ -957,7 +1020,8 @@ namespace perlin {
                 if (!S.Empty() && !SameStack(InvRawLocked(a), cRaw))
                     continue;
                 if (a >= kInvChest0 && (!(inventory.chestOpen || inventory.furnaceKind >= 0) ||
-                    a - kInvChest0 >= inventory.chestSlots || (inventory.furnaceKind >= 0 && a == kInvChest0 + 2)))
+                                        a - kInvChest0 >= inventory.chestSlots ||
+                                        (inventory.furnaceKind >= 0 && a == kInvChest0 + 2)))
                     continue;
                 if (std::ranges::find(valid, a) == valid.end())
                     valid.push_back(a);
@@ -997,7 +1061,11 @@ namespace perlin {
     }
 
     void GameSession::InvCreativeClone(int addr) {
-        if(javaMode){if(gameType==1)JavaClick(addr,2,3);return;}
+        if (javaMode) {
+            if (gameType == 1)
+                JavaClick(addr, 2, 3);
+            return;
+        }
         ItemStackInfo info;
         {
             std::lock_guard lock(statusMutex);
@@ -1012,7 +1080,10 @@ namespace perlin {
     }
 
     void GameSession::InvCreativePlace(int addr) {
-        if(javaMode){JavaClick(addr,0,0);return;}
+        if (javaMode) {
+            JavaClick(addr, 0, 0);
+            return;
+        }
         ItemStackInfo info;
         {
             std::lock_guard lock(statusMutex);
@@ -1057,7 +1128,8 @@ namespace perlin {
     }
 
     void GameSession::InvCreativeTake(uint32_t entryId, int mode) {
-        if(javaMode)return;
+        if (javaMode)
+            return;
         InvEnqueue([this, entryId, mode](ItemStackRequest& r) {
             const auto found = std::ranges::find_if(
                 creative.items, [&](const CreativeItem& c) { return c.entryId == entryId; });
@@ -1097,7 +1169,10 @@ namespace perlin {
     }
 
     void GameSession::InvDestroyCursor() {
-        if(javaMode){JavaClick(-999,0,0);return;}
+        if (javaMode) {
+            JavaClick(-999, 0, 0);
+            return;
+        }
         InvEnqueue([this](ItemStackRequest& r) {
             auto& C = InvInfoLocked(kInvCursor);
             auto& raw = InvRawLocked(kInvCursor);
@@ -1116,7 +1191,10 @@ namespace perlin {
     }
 
     void GameSession::InvDropCursor(bool whole) {
-        if(javaMode){JavaClick(-999,whole?0:1,0);return;}
+        if (javaMode) {
+            JavaClick(-999, whole ? 0 : 1, 0);
+            return;
+        }
         InvEnqueue([this, whole](ItemStackRequest& r) {
             auto& C = InvInfoLocked(kInvCursor);
             auto& raw = InvRawLocked(kInvCursor);
@@ -1144,16 +1222,20 @@ namespace perlin {
     }
 
     bool GameSession::SendDropRequest(int slot, int count) {
-        if(javaMode)return JavaClick(slot,count<=0?1:0,4);
-        if (slot < 0 || slot >= 36) return false;
+        if (javaMode)
+            return JavaClick(slot, count <= 0 ? 1 : 0, 4);
+        if (slot < 0 || slot >= 36)
+            return false;
         {
             std::lock_guard lock(statusMutex);
-            if (InvInfoLocked(slot).Empty() || LockedInSlot(InvRawLocked(slot))) return false;
+            if (InvInfoLocked(slot).Empty() || LockedInSlot(InvRawLocked(slot)))
+                return false;
         }
         InvEnqueue([this, slot, count](ItemStackRequest& r) {
             auto& shown = InvInfoLocked(slot);
             auto& raw = InvRawLocked(slot);
-            if (shown.Empty() || raw.count != shown.count || LockedInSlot(raw)) return false;
+            if (shown.Empty() || raw.count != shown.count || LockedInSlot(raw))
+                return false;
             ItemStackRequestActionsEntry action;
             action.typeId = ItemStackRequestActionsEntryTypeId::Drop;
             action.legacyTypeId = LegacyActionId(action.typeId);
@@ -1168,38 +1250,54 @@ namespace perlin {
             }
             shown.count -= action.count;
             raw.count = static_cast<uint16_t>(raw.count - action.count);
-            if (shown.count == 0) { shown = {}; raw = {}; }
+            if (shown.count == 0) {
+                shown = {};
+                raw = {};
+            }
             return true;
         });
         return true;
     }
 
     bool GameSession::SwapInventorySlots(int a, int b) {
-        if(javaMode){if(b>=0&&b<9)return JavaClick(a,b,2);if(a>=0&&a<9)return JavaClick(b,a,2);return false;}
-        if (a < 0 || a >= 36 || b < 0 || b >= 36 || a == b) return false;
+        if (javaMode) {
+            if (b >= 0 && b < 9)
+                return JavaClick(a, b, 2);
+            if (a >= 0 && a < 9)
+                return JavaClick(b, a, 2);
+            return false;
+        }
+        if (a < 0 || a >= 36 || b < 0 || b >= 36 || a == b)
+            return false;
         {
             std::lock_guard lock(statusMutex);
-            if ((InvInfoLocked(a).Empty() && InvInfoLocked(b).Empty()) ||
-                LockedInSlot(InvRawLocked(a)) || LockedInSlot(InvRawLocked(b))) return false;
+            if ((InvInfoLocked(a).Empty() && InvInfoLocked(b).Empty()) || LockedInSlot(InvRawLocked(a)) ||
+                LockedInSlot(InvRawLocked(b)))
+                return false;
         }
         InvEnqueue([this, a, b](ItemStackRequest& r) {
             Mover m{*this, r, [this](int slot) -> ItemStackInfo& { return InvInfoLocked(slot); },
                     [this](int slot) -> ItemV4& { return InvRawLocked(slot); }};
-            if (m.info(a).Empty() && m.info(b).Empty()) return false;
+            if (m.info(a).Empty() && m.info(b).Empty())
+                return false;
             return m.Swap(a, b);
         });
         return true;
     }
 
     void GameSession::InvDropSlot(int addr, bool whole) {
-        if(javaMode){JavaClick(addr,whole?1:0,4);return;}
+        if (javaMode) {
+            JavaClick(addr, whole ? 1 : 0, 4);
+            return;
+        }
         if (addr < 0 || addr >= 36)
             return;
         DropInventorySlot(addr, whole);
     }
 
     void GameSession::InvReturnCursor() {
-        if(javaMode)return;
+        if (javaMode)
+            return;
         for (int src : {kInvCursor, kInvCraft0, kInvCraft0 + 1, kInvCraft0 + 2, kInvCraft0 + 3, kInvWork0,
                         kInvWork0 + 1, kInvWork0 + 2, kInvWork0 + 3, kInvWork0 + 4, kInvWork0 + 5,
                         kInvWork0 + 6, kInvWork0 + 7, kInvWork0 + 8}) {
@@ -1324,7 +1422,16 @@ namespace perlin {
     }
 
     GameSession::FurnaceProgress GameSession::Furnace() const {
-        if(javaMode){std::lock_guard lock(statusMutex);FurnaceProgress out;if(javaInventory.kind!=java::WindowKind::Furnace)return out;const auto& p=javaInventory.property;out.burn=p[1]>0?std::clamp(float(p[0])/p[1],0.f,1.f):0;out.cook=p[3]>0?std::clamp(float(p[2])/p[3],0.f,1.f):0;return out;}
+        if (javaMode) {
+            std::lock_guard lock(statusMutex);
+            FurnaceProgress out;
+            if (javaInventory.kind != java::WindowKind::Furnace)
+                return out;
+            const auto& p = javaInventory.property;
+            out.burn = p[1] > 0 ? std::clamp(float(p[0]) / p[1], 0.f, 1.f) : 0;
+            out.cook = p[3] > 0 ? std::clamp(float(p[2]) / p[3], 0.f, 1.f) : 0;
+            return out;
+        }
         FurnaceProgress out;
         int window = -1, kind = -1;
         {
@@ -1345,7 +1452,8 @@ namespace perlin {
         const float total = kind == 0 ? 200.0f : 100.0f;
         out.cook = std::clamp(static_cast<float>(get(0)) / total, 0.0f, 1.0f);
         const int max = get(2);
-        out.burn = max > 0 ? std::clamp(static_cast<float>(get(1)) / static_cast<float>(max), 0.0f, 1.0f) : 0.0f;
+        out.burn =
+            max > 0 ? std::clamp(static_cast<float>(get(1)) / static_cast<float>(max), 0.0f, 1.0f) : 0.0f;
         return out;
     }
 
@@ -1373,7 +1481,8 @@ namespace perlin {
 
     bool GameSession::RecipeOutputUnlockedLocked(const RecipeInfo& recipe) const {
         return std::ranges::any_of(recipes, [&](const RecipeInfo& candidate) {
-            return candidate.outInfo.name == recipe.outInfo.name && candidate.outInfo.aux == recipe.outInfo.aux &&
+            return candidate.outInfo.name == recipe.outInfo.name &&
+                   candidate.outInfo.aux == recipe.outInfo.aux &&
                    candidate.outInfo.blockRuntimeId == recipe.outInfo.blockRuntimeId &&
                    candidate.outInfo.count == recipe.outInfo.count &&
                    recipeUnlocks.Allows(candidate.id, candidate.alwaysUnlocked);
@@ -1415,7 +1524,8 @@ namespace perlin {
                                     std::to_string(r.outInfo.blockRuntimeId) + ";" +
                                     std::to_string(r.outInfo.count);
             if (const auto seen = byKey.find(key); seen != byKey.end()) {
-                unlocked[seen->second] = unlocked[seen->second] || recipeUnlocks.Allows(r.id, r.alwaysUnlocked);
+                unlocked[seen->second] =
+                    unlocked[seen->second] || recipeUnlocks.Allows(r.id, r.alwaysUnlocked);
                 RecipeEntry& prev = out[seen->second];
                 if (craftable && !prev.craftable) {
                     prev.craftable = true;
@@ -1442,7 +1552,8 @@ namespace perlin {
     }
 
     void GameSession::InvFillRecipe(int index) {
-        if(javaMode)return;
+        if (javaMode)
+            return;
         const bool filterLocked = RecipeBookUsesUnlocks();
         bool big;
         RecipeInfo recipe;

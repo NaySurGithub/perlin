@@ -146,22 +146,25 @@ int main() {
     perlin::particle::DataParticles fast, reference;
     fast.Configure({root.string()});
     reference.Configure({root.string()});
-    for (int frame=0;frame<120;++frame) {
+    for (int frame = 0; frame < 120; ++frame) {
         if (frame % 3 == 0) {
-            const glm::dvec3 at(frame,64,10);
-            Check(fast.Spawn("test:constant",at), "constant spawn");
-            Check(reference.Spawn("test:dynamic",at), "dynamic spawn");
+            const glm::dvec3 at(frame, 64, 10);
+            Check(fast.Spawn("test:constant", at), "constant spawn");
+            Check(reference.Spawn("test:dynamic", at), "dynamic spawn");
         }
-        fast.Update(0.025f,world); reference.Update(0.025f,world);
-        Check(fast.Count()==reference.Count(), "constant particle count");
-        std::vector<perlin::particle::CustomQuad> a,b;
-        fast.Collect(view,world,a); reference.Collect(view,world,b);
-        Check(a.size()==b.size(), "constant quad count");
-        for(size_t j=0;j<std::min(a.size(),b.size());++j) {
-            Check(a[j].centre==b[j].centre && a[j].right==b[j].right && a[j].up==b[j].up &&
-                  a[j].abgr==b[j].abgr && a[j].u0==b[j].u0 && a[j].v0==b[j].v0 &&
-                  a[j].u1==b[j].u1 && a[j].v1==b[j].v1 && a[j].texture==b[j].texture &&
-                  a[j].blend==b[j].blend && a[j].blockLight==b[j].blockLight && a[j].skyLight==b[j].skyLight,
+        fast.Update(0.025f, world);
+        reference.Update(0.025f, world);
+        Check(fast.Count() == reference.Count(), "constant particle count");
+        std::vector<perlin::particle::CustomQuad> a, b;
+        fast.Collect(view, world, a);
+        reference.Collect(view, world, b);
+        Check(a.size() == b.size(), "constant quad count");
+        for (size_t j = 0; j < std::min(a.size(), b.size()); ++j) {
+            Check(a[j].centre == b[j].centre && a[j].right == b[j].right && a[j].up == b[j].up &&
+                      a[j].abgr == b[j].abgr && a[j].u0 == b[j].u0 && a[j].v0 == b[j].v0 &&
+                      a[j].u1 == b[j].u1 && a[j].v1 == b[j].v1 && a[j].texture == b[j].texture &&
+                      a[j].blend == b[j].blend && a[j].blockLight == b[j].blockLight &&
+                      a[j].skyLight == b[j].skyLight,
                   "constant particle geometry and color equivalence");
         }
     }

@@ -37,9 +37,12 @@ namespace perlin {
         }
     }
 
-    bool GameSession::SendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3], const float eye[3], int use, const int dest[3], bool repeat) {
-        if(javaMode)return SendJavaPlace(bx,by,bz,face,click);
-        if (face < 0 || face > 5) return false;
+    bool GameSession::SendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
+                                         const float eye[3], int use, const int dest[3], bool repeat) {
+        if (javaMode)
+            return SendJavaPlace(bx, by, bz, face, click);
+        if (face < 0 || face > 5)
+            return false;
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUse;
         TransactionUseItem u;
@@ -73,12 +76,15 @@ namespace perlin {
                 return false;
         }
         u.actionType = TransactionUseItemActionType::ClickBlock;
-        u.triggerType = repeat ? TransactionUseItemTriggerType::SimulationTick : TransactionUseItemTriggerType::PlayerInput;
+        u.triggerType = repeat ? TransactionUseItemTriggerType::SimulationTick
+                               : TransactionUseItemTriggerType::PlayerInput;
         u.blockPosition = {bx, by, bz};
         u.face = static_cast<uint8_t>(face);
         u.hotbarSlot = selected;
         u.hand = offhand ? TransactionUseItemHand::OffHand : TransactionUseItemHand::MainHand;
-        u.playerPos = haveLastAuthPos ? Vec3F{lastAuthPos[0], lastAuthPos[1] + kPlayerEyeHeight, lastAuthPos[2]} : V(eye);
+        u.playerPos = haveLastAuthPos
+                          ? Vec3F{lastAuthPos[0], lastAuthPos[1] + kPlayerEyeHeight, lastAuthPos[2]}
+                          : V(eye);
         u.clickPos = V(click);
         {
             bool loaded = false;
@@ -93,8 +99,8 @@ namespace perlin {
         if (PERLIN_ENV("PERLIN_BLOCK_DEBUG") || useLogCount.load(std::memory_order_relaxed) < 24) {
             useLogCount.fetch_add(1, std::memory_order_relaxed);
             Log("place",
-                "use item on ({},{},{}) face {} clicked id {} held {} x{} block {} use {} dest ({},{},{}) trigger={} afterAuthTick={}", bx,
-                by, bz, face, u.blockRuntimeId, u.heldItem.networkId, static_cast<int>(u.heldItem.count),
+                "use item on ({},{},{}) face {} clicked id {} held {} x{} block {} use {} dest ({},{},{}) trigger={} afterAuthTick={}",
+                bx, by, bz, face, u.blockRuntimeId, u.heldItem.networkId, static_cast<int>(u.heldItem.count),
                 u.heldItem.blockRuntimeId,
                 (use == 2   ? "place"
                  : use == 1 ? "interact"
@@ -122,8 +128,10 @@ namespace perlin {
         p.transaction.transactionData = u;
         if (use == 2 && !onCooldown) {
             std::lock_guard lock(placeMutex);
-            pendingPlace = {dest[0], dest[1], dest[2], std::chrono::steady_clock::now(),
-                            true, static_cast<int32_t>(u.heldItem.blockRuntimeId), false, generation};
+            pendingPlace = {dest[0], dest[1],
+                            dest[2], std::chrono::steady_clock::now(),
+                            true,    static_cast<int32_t>(u.heldItem.blockRuntimeId),
+                            false,   generation};
         }
         if (!Send(p)) {
             if (use == 2 && !onCooldown) {
@@ -163,8 +171,12 @@ namespace perlin {
     }
 
     bool GameSession::SendUseItemInAir(const float eye[3], bool held) {
-        if(javaMode){const float click[3]={0,0,0};return SendJavaPlace(-1,-1,-1,255,click);}
-        if (OpenHeldBook()) return true;
+        if (javaMode) {
+            const float click[3] = {0, 0, 0};
+            return SendJavaPlace(-1, -1, -1, 255, click);
+        }
+        if (OpenHeldBook())
+            return true;
         const net::context::ScopedSettings codecScope(PacketCodecSettings());
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUse;
@@ -198,8 +210,8 @@ namespace perlin {
                         name != itemNames.end() &&
                         (name->second == "minecraft:ender_pearl" || name->second == "minecraft:wind_charge");
 
-            const auto recordChange = [&](int addr, WindowID window, ContainerSlotType container,
-                                          int slot, ItemV4 after, bool tagLegacy) {
+            const auto recordChange = [&](int addr, WindowID window, ContainerSlotType container, int slot,
+                                          ItemV4 after, bool tagLegacy) {
                 const auto& before = InvRawLocked(addr);
                 std::vector<uint8_t> beforeBytes;
                 if (!net::EncodeChecked(before, beforeBytes))
@@ -307,7 +319,8 @@ namespace perlin {
                 const bool unchanged = std::ranges::all_of(changes, [&](const SlotChange& change) {
                     std::vector<uint8_t> bytes;
                     return change.revision == itemSlotRevisions[change.address] &&
-                           net::EncodeChecked(InvRawLocked(change.address), bytes) && bytes == change.beforeBytes;
+                           net::EncodeChecked(InvRawLocked(change.address), bytes) &&
+                           bytes == change.beforeBytes;
                 });
                 if (unchanged) {
                     for (auto& change : changes) {
@@ -317,7 +330,8 @@ namespace perlin {
                     }
                 }
                 const auto revision = itemCooldownRevisions.find(cooldownKey);
-                const uint64_t currentRevision = revision == itemCooldownRevisions.end() ? 0 : revision->second;
+                const uint64_t currentRevision =
+                    revision == itemCooldownRevisions.end() ? 0 : revision->second;
                 if (cooldown && cooldownRevision == currentRevision) {
                     itemCooldowns.Start(cooldown->category, cooldown->durationTicks);
                     ++itemCooldownRevisions[cooldownKey];
@@ -330,7 +344,8 @@ namespace perlin {
     }
 
     bool GameSession::SendReleaseItem(const float eye[3]) {
-        if(javaMode)return SendJavaReleaseItem();
+        if (javaMode)
+            return SendJavaReleaseItem();
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemRelease;
         TransactionTransactionDataCase2 r;
@@ -352,9 +367,9 @@ namespace perlin {
         return Send(p);
     }
 
-    bool GameSession::SendAttackEntity(uint64_t targetRuntimeId, const float eye[3],
-                                          const float click[3]) {
-        if(javaMode)return SendJavaAttack(targetRuntimeId);
+    bool GameSession::SendAttackEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]) {
+        if (javaMode)
+            return SendJavaAttack(targetRuntimeId);
         InventoryTransactionPacket p;
         p.transaction.transactionType = TransactionTransactionType::ItemUseOnEntity;
         TransactionTransactionDataCase1 a;
@@ -372,14 +387,19 @@ namespace perlin {
         return Send(p);
     }
 
-    bool GameSession::SendInteractEntity(uint64_t targetRuntimeId, const float eye[3],
-                                            const float click[3]) {
-        if(javaMode){
+    bool GameSession::SendInteractEntity(uint64_t targetRuntimeId, const float eye[3], const float click[3]) {
+        if (javaMode) {
             // Minecraft.rightClickMouse: INTERACT_AT with the hit offset; a non-marker armor
             // stand accepts it on the client, any other entity is then sent INTERACT.
-            entity::Entity target;if(!entities.Find(targetRuntimeId,target))return false;
-            if(!SendJavaInteractAt(targetRuntimeId,static_cast<float>(click[0]-target.pos.x),static_cast<float>(click[1]-target.pos.y),static_cast<float>(click[2]-target.pos.z)))return false;
-            if(target.type=="minecraft:armor_stand"&&target.boxWidth!=0.f)return true;
+            entity::Entity target;
+            if (!entities.Find(targetRuntimeId, target))
+                return false;
+            if (!SendJavaInteractAt(targetRuntimeId, static_cast<float>(click[0] - target.pos.x),
+                                    static_cast<float>(click[1] - target.pos.y),
+                                    static_cast<float>(click[2] - target.pos.z)))
+                return false;
+            if (target.type == "minecraft:armor_stand" && target.boxWidth != 0.f)
+                return true;
             return SendJavaInteract(targetRuntimeId);
         }
         InventoryTransactionPacket p;
@@ -401,7 +421,8 @@ namespace perlin {
     }
 
     bool GameSession::SendLeaveVehicle() {
-        if(javaMode)return false; // Java riders dismount with the sneak flag of C0C.
+        if (javaMode)
+            return false; // Java riders dismount with the sneak flag of C0C.
         const int64_t uid = ridingUid.load();
         if (uid == 0)
             return false;
@@ -417,7 +438,8 @@ namespace perlin {
     }
 
     bool GameSession::SendPickBlock(int bx, int by, int bz) {
-        if(javaMode)return JavaPickBlock(bx,by,bz);
+        if (javaMode)
+            return JavaPickBlock(bx, by, bz);
         BlockPickRequestPacket p;
         p.x = bx;
         p.y = by;
@@ -431,7 +453,11 @@ namespace perlin {
     }
 
     bool GameSession::SendCreditsFinished() {
-        if(javaMode){java::Writer p;p.Var(0);return SendJava(0x16,p);} // GuiWinGame: PERFORM_RESPAWN
+        if (javaMode) {
+            java::Writer p;
+            p.Var(0);
+            return SendJava(0x16, p);
+        } // GuiWinGame: PERFORM_RESPAWN
         ShowCreditsPacket p;
         p.runtimeEntityId = runtimeId;
         p.status = 1;
@@ -439,7 +465,8 @@ namespace perlin {
     }
 
     bool GameSession::SendPickEntity(uint64_t runtimeId) {
-        if(javaMode)return JavaPickEntity(runtimeId);
+        if (javaMode)
+            return JavaPickEntity(runtimeId);
         EntityPickRequestPacket p;
         p.runtimeEntityId = runtimeId;
         p.withData = false;
@@ -451,7 +478,15 @@ namespace perlin {
     }
 
     bool GameSession::SendDropSelected(int count) {
-        if(javaMode){if(count<0)return false;java::Writer p;p.U8(count==0||count>1?3:4);p.Position(0,0,0);p.U8(0);return SendJava(0x07,p);}
+        if (javaMode) {
+            if (count < 0)
+                return false;
+            java::Writer p;
+            p.U8(count == 0 || count > 1 ? 3 : 4);
+            p.Position(0, 0, 0);
+            p.U8(0);
+            return SendJava(0x07, p);
+        }
         int slot;
         {
             std::lock_guard lock(statusMutex);
@@ -467,7 +502,7 @@ namespace perlin {
     }
 
     bool GameSession::PredictBridgePlace(int x, int y, int z, int32_t heldRuntimeId, int face,
-                                            const float click[3]) {
+                                         const float click[3]) {
         auto& palette = BlockPalette::Instance();
         const uint16_t held = palette.InternRuntime(heldRuntimeId);
         const std::string name = palette.Name(held);
@@ -479,10 +514,13 @@ namespace perlin {
             return palette.InternRuntime(runtime) == placed && PredictPlaceState(x, y, z, runtime, true);
         }
         auto states = palette.States(held);
-        const auto bareKey = [](const std::string& key) { return key.starts_with("minecraft:") ? key.substr(10) : key; };
+        const auto bareKey = [](const std::string& key) {
+            return key.starts_with("minecraft:") ? key.substr(10) : key;
+        };
         const bool slab = name.ends_with("_slab") && !name.contains("double");
         const bool stairs = name.ends_with("_stairs");
-        const bool pillar = !slab && !stairs && states.size() == 1 && bareKey(states[0].first) == "pillar_axis";
+        const bool pillar =
+            !slab && !stairs && states.size() == 1 && bareKey(states[0].first) == "pillar_axis";
         if (!name.starts_with("minecraft:") || !(slab || stairs || pillar))
             return PredictPlace(x, y, z, heldRuntimeId);
         if (face < 0 || face > 5 || !std::isfinite(click[1]))
@@ -510,7 +548,8 @@ namespace perlin {
                 resolved++;
             }
         }
-        if (resolved == 0 || resolved != static_cast<int>(states.size())) return false;
+        if (resolved == 0 || resolved != static_cast<int>(states.size()))
+            return false;
         std::ranges::sort(states, [](const auto& a, const auto& b) { return a.first < b.first; });
         const uint16_t placed = palette.Intern(BlockPalette::HashState(name, states));
         const int32_t runtime = palette.RuntimeId(placed);
@@ -527,16 +566,79 @@ namespace perlin {
         const std::string name = pal.Name(local);
         if (local == 0 || name.empty() || name == "minecraft:air")
             return false;
-        static const char* const kSkipNames[] = {"slab", "door", "bed", "chest", "sign", "banner", "skull", "head", "piston", "observer", "hopper",
-                                                 "dropper", "dispenser", "water", "lava", "fire", "portal", "frame", "lectern", "cauldron",
-                                                 "campfire", "candle", "lantern", "stairs", "trapdoor", "button", "lever", "rail", "torch",
-                                                 "ladder", "vine", "anvil", "grindstone", "barrel", "furnace", "smoker", "blast_furnace",
-                                                 "shulker", "command_block", "structure", "jigsaw", "end_rod", "lightning_rod", "bell",
-                                                 "glazed_terracotta", "log", "wood", "stem", "hyphae", "pillar", "sapling", "flower", "tallgrass",
-                                                 "double_plant", "leaves", "cake", "comparator", "repeater", "tripwire", "pressure_plate", "sea_pickle",
-                                                 "turtle_egg", "snow_layer", "pointed_dripstone", "amethyst_cluster", "bud", "coral", "kelp", "seagrass"};
-        static const char* const kSkipStates[] = {"facing_direction", "direction", "cardinal_direction", "vertical_half", "upside_down_bit",
-                                                  "top_slot_bit", "pillar_axis", "attached_bit", "hanging", "open_bit", "powered_bit"};
+        static const char* const kSkipNames[] = {"slab",
+                                                 "door",
+                                                 "bed",
+                                                 "chest",
+                                                 "sign",
+                                                 "banner",
+                                                 "skull",
+                                                 "head",
+                                                 "piston",
+                                                 "observer",
+                                                 "hopper",
+                                                 "dropper",
+                                                 "dispenser",
+                                                 "water",
+                                                 "lava",
+                                                 "fire",
+                                                 "portal",
+                                                 "frame",
+                                                 "lectern",
+                                                 "cauldron",
+                                                 "campfire",
+                                                 "candle",
+                                                 "lantern",
+                                                 "stairs",
+                                                 "trapdoor",
+                                                 "button",
+                                                 "lever",
+                                                 "rail",
+                                                 "torch",
+                                                 "ladder",
+                                                 "vine",
+                                                 "anvil",
+                                                 "grindstone",
+                                                 "barrel",
+                                                 "furnace",
+                                                 "smoker",
+                                                 "blast_furnace",
+                                                 "shulker",
+                                                 "command_block",
+                                                 "structure",
+                                                 "jigsaw",
+                                                 "end_rod",
+                                                 "lightning_rod",
+                                                 "bell",
+                                                 "glazed_terracotta",
+                                                 "log",
+                                                 "wood",
+                                                 "stem",
+                                                 "hyphae",
+                                                 "pillar",
+                                                 "sapling",
+                                                 "flower",
+                                                 "tallgrass",
+                                                 "double_plant",
+                                                 "leaves",
+                                                 "cake",
+                                                 "comparator",
+                                                 "repeater",
+                                                 "tripwire",
+                                                 "pressure_plate",
+                                                 "sea_pickle",
+                                                 "turtle_egg",
+                                                 "snow_layer",
+                                                 "pointed_dripstone",
+                                                 "amethyst_cluster",
+                                                 "bud",
+                                                 "coral",
+                                                 "kelp",
+                                                 "seagrass"};
+        static const char* const kSkipStates[] = {"facing_direction", "direction",       "cardinal_direction",
+                                                  "vertical_half",    "upside_down_bit", "top_slot_bit",
+                                                  "pillar_axis",      "attached_bit",    "hanging",
+                                                  "open_bit",         "powered_bit"};
         if (!resolved) {
             for (const char* skip : kSkipNames)
                 if (name.contains(skip))
@@ -552,14 +654,16 @@ namespace perlin {
         const auto generation = netLevel.IngestGeneration();
         {
             std::lock_guard lock(placeMutex);
-            if (pendingPlace.at.time_since_epoch().count() != 0 &&
-                pendingPlace.x == x && pendingPlace.y == y && pendingPlace.z == z &&
+            if (pendingPlace.at.time_since_epoch().count() != 0 && pendingPlace.x == x &&
+                pendingPlace.y == y && pendingPlace.z == z &&
                 (pendingPlace.generation != generation || pendingPlace.answered))
                 return false;
         }
         std::lock_guard lock(predictMutex);
-        std::erase_if(predictedPlaces, [generation](const PredictedPlace& p) { return p.generation != generation; });
-        if (predictedPlaces.size() >= 64) return false;
+        std::erase_if(predictedPlaces,
+                      [generation](const PredictedPlace& p) { return p.generation != generation; });
+        if (predictedPlaces.size() >= 64)
+            return false;
         bool loaded = false;
         const uint16_t previous = netLevel.GetBlock(x, y, z, loaded);
         const std::string& previousName = pal.Name(previous);
@@ -665,7 +769,8 @@ namespace perlin {
     }
 
     bool GameSession::OpenInventory() {
-        if(javaMode)return OpenJavaInventory();
+        if (javaMode)
+            return OpenJavaInventory();
         InteractPacket p;
         p.actionId = InteractPacketActionId::OpenInventory;
         p.targetEntityId = runtimeId;
@@ -677,7 +782,15 @@ namespace perlin {
 
     bool GameSession::OpenMountInventory() {
         // EntityPlayerSP.sendHorseInventory: C0B OPEN_INVENTORY while riding a horse.
-        if(javaMode){if(!JavaRidingHorse())return false;java::Writer p;p.Var(static_cast<uint32_t>(runtimeId));p.Var(6);p.Var(0);return SendJava(0x0b,p);}
+        if (javaMode) {
+            if (!JavaRidingHorse())
+                return false;
+            java::Writer p;
+            p.Var(static_cast<uint32_t>(runtimeId));
+            p.Var(6);
+            p.Var(0);
+            return SendJava(0x0b, p);
+        }
         const int64_t uid = ridingUid.load();
         entity::Entity mount;
         if (uid == 0 || !entities.FindUnique(uid, mount))
@@ -691,7 +804,8 @@ namespace perlin {
     }
 
     bool GameSession::CloseInventory() {
-        if(javaMode)return CloseJavaInventory();
+        if (javaMode)
+            return CloseJavaInventory();
         InvReturnCursor();
         {
             std::lock_guard lock(statusMutex);
@@ -748,7 +862,10 @@ namespace perlin {
     }
 
     bool GameSession::TakeServerClosedInventory() {
-        if(javaMode){std::lock_guard lock(statusMutex);return std::exchange(javaServerClosed,false);}
+        if (javaMode) {
+            std::lock_guard lock(statusMutex);
+            return std::exchange(javaServerClosed, false);
+        }
         std::lock_guard lock(statusMutex);
         if (!serverClosedInventory || !inventoryOpen || inventoryWindowType != serverCloseWindowType)
             return false;

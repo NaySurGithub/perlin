@@ -131,7 +131,7 @@ namespace perlin {
             std::string renderer = "auto";
             std::string capePhysics = "off";
             bool webTuned = false;
-            std::map<std::string, std::string> padKeys;
+            std::map<std::string, std::string> padKeys{};
             float padSensitivity = 1.0f;
             float padDeadzone = 0.15f;
             bool padInvertY = false;
@@ -149,7 +149,7 @@ namespace perlin {
             bool touchInvertY = false;
             bool touchCircle = true;
             int mobileTune = 0;
-            std::map<std::string, TouchPlace> touchLayout;
+            std::map<std::string, TouchPlace> touchLayout{};
             bool fullscreen = false;
             bool centerCursor = false;
             bool autoUpdate = true;
@@ -163,7 +163,7 @@ namespace perlin {
             bool clouds = true;
             bool perlinBadges = true;
             int backgroundFps = 30;
-            ChatSettings chat;
+            ChatSettings chat{};
             float paperDollScale = 1.0f;
             float glintSpeed = 1.0f, glintStrength = 1.0f;
             int transportPolicyVersion = 0;
@@ -173,7 +173,7 @@ namespace perlin {
             bool joinOlderServers = true;
             int renderResolution = -1; // migrate the old upscaler-only scale
             bool jumpTilt = false;
-            display::FullscreenMode fullscreenMode;
+            display::FullscreenMode fullscreenMode{};
         };
     }
 
@@ -186,7 +186,7 @@ namespace perlin {
     }
 
     namespace {
-        void TuneForWeb(Options& o) {
+        [[maybe_unused]] void TuneForWeb(Options& o) {
             o.renderDistance = 6;
             o.shadows = false;
             o.shadowQuality = 0;
@@ -201,7 +201,7 @@ namespace perlin {
             o.webTuned = true;
         }
 
-        void TuneForMobile(Options& o) {
+        [[maybe_unused]] void TuneForMobile(Options& o) {
             o.renderDistance = 8;
             o.maxFps = 0;
             o.shadows = false;

@@ -14,9 +14,15 @@ namespace perlin {
             };
         };
 
-        titleScreen.update = [this, claim](Frame& f) { return claim(titleController.Update(f.hud, f.fbW, f.fbH)); };
-        disconnect.update = [this, claim](Frame& f) { return claim(disconnectController.Update(f.hud, f.fbW, f.fbH)); };
-        loading.update = [this, claim](Frame& f) { return claim(loadingController.Update(f.hud, f.fbW, f.fbH)); };
+        titleScreen.update = [this, claim](Frame& f) {
+            return claim(titleController.Update(f.hud, f.fbW, f.fbH));
+        };
+        disconnect.update = [this, claim](Frame& f) {
+            return claim(disconnectController.Update(f.hud, f.fbW, f.fbH));
+        };
+        loading.update = [this, claim](Frame& f) {
+            return claim(loadingController.Update(f.hud, f.fbW, f.fbH));
+        };
         replayScreen.update = [this](Frame& f) {
             if (!replayCtl.Playing() || !f.live || !f.live->IsReplay())
                 return Claim::None;
@@ -69,11 +75,13 @@ namespace perlin {
 
         if (data.bars.size() > 8)
             data.bars.resize(8);
-        if(!live->IsJava()&&!pause.IsOpen()&&!(hud.Ready()&&hud.Overrides("scoreboard"))){
-            const auto snapshot=live->ScoreboardSnapshot();
-            if(snapshot->visible){
-                data.scoreboard=true;data.scoreboardTitle=snapshot->title;
-                for(const auto& r:snapshot->rows)data.rows.emplace_back(r.name,r.score);
+        if (!live->IsJava() && !pause.IsOpen() && !(hud.Ready() && hud.Overrides("scoreboard"))) {
+            const auto snapshot = live->ScoreboardSnapshot();
+            if (snapshot->visible) {
+                data.scoreboard = true;
+                data.scoreboardTitle = snapshot->title;
+                for (const auto& r : snapshot->rows)
+                    data.rows.emplace_back(r.name, r.score);
             }
         }
         if (data.Empty())
@@ -101,10 +109,12 @@ namespace perlin {
         hud.Overlay().MouseMove(gui.ToGui(pointer.x), gui.ToGui(pointer.y));
         hud.UpdateOverlay(fbW, fbH, options.guiScale);
         const bool down = input.IsMouseDown(0);
-        const bool scrollConsumed = chat.DragHistory(static_cast<float>(gui.h), gui.ToGui(pointer.x), gui.ToGui(pointer.y), down && !chatLeftDown, down);
+        const bool scrollConsumed = chat.DragHistory(static_cast<float>(gui.h), gui.ToGui(pointer.x),
+                                                     gui.ToGui(pointer.y), down && !chatLeftDown, down);
         if (!scrollConsumed && down && !chatLeftDown) {
             const std::string link = hud.Overlay().HoverLink();
-            if (link.starts_with("link:suggest:") && link.size() == 14 && link.back() >= '0' && link.back() <= '9') {
+            if (link.starts_with("link:suggest:") && link.size() == 14 && link.back() >= '0' &&
+                link.back() <= '9') {
                 chat.ChooseVisibleSuggestion(static_cast<size_t>(link.back() - '0'));
             } else if (link.starts_with("link:url:")) {
                 const std::string url = link.substr(9);
@@ -113,10 +123,11 @@ namespace perlin {
                 else if (url.starts_with("http://") && platform)
                     platform->OpenUrl(url);
             } else if (link.starts_with("link:java:suggest:") && live && live->IsJava()) {
-                chat.Open(link.substr(18),detail::MsNow());
+                chat.Open(link.substr(18), detail::MsNow());
             } else if (link.starts_with("link:java:run:") && live && live->IsJava()) {
                 // GuiChat stays open after a RUN_COMMAND click.
-                java::Writer p; p.String(java::Utf8(java::Utf16(link.substr(14)).substr(0, 100)));
+                java::Writer p;
+                p.String(java::Utf8(java::Utf16(link.substr(14)).substr(0, 100)));
                 live->SendJava(0x01, p);
             } else if (link.size() > 6 && link[5] == '/' && live) {
                 live->SendCommand(link.substr(6));

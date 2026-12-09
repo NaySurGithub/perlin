@@ -163,7 +163,11 @@ namespace perlin {
     }
 
     abi::Screen ModHost::CurrentScreen() const {
-        { std::lock_guard lock(modHooks.mutex); if (modHooks.customOpen) return abi::Screen::Custom; }
+        {
+            std::lock_guard lock(modHooks.mutex);
+            if (modHooks.customOpen)
+                return abi::Screen::Custom;
+        }
         const ScreenFlags s = deps.screenFlags();
         if (s.death)
             return abi::Screen::Death;
@@ -398,20 +402,41 @@ namespace perlin {
     void ModHost::RegisterBlockOps() {
         auto* blockPalette = &BlockPalette::Instance();
 #if PERLIN_API_REVISION >= 9
-        scope.Handle<abi::Op::ClientRegionSnapshot>([this,blockPalette](mods::CallContext&,const abi::ServerRegionSpec& r)->std::expected<abi::WorldVolumeSnapshot,abi::Status>{
-            using S=abi::Status;
-            if(!modLevel)return std::unexpected(S::Unavailable);
-            if(int(r.dimension)!=(modLive?modLive->DimensionId():0))return std::unexpected(S::Unavailable);
-            const auto cells=modLevel->SnapshotRegion(r.x,r.y,r.z,r.width,r.height,r.depth);
-            if(cells.empty())return std::unexpected(S::BadArguments);
-            abi::WorldVolumeSnapshot out;out.region=r;std::map<uint16_t,uint16_t> indices;auto& palette=*blockPalette;
-            auto index=[&](uint16_t id){auto [it,added]=indices.try_emplace(id,uint16_t(out.palette.size()));
-                if(added){abi::BlockInfo info;info.loaded=true;info.name=palette.Name(id);info.runtimeId=uint32_t(palette.RuntimeId(id));
-                    for(const auto& [k,v]:palette.States(id))info.states.emplace_back(k,StateText(v));out.palette.push_back(std::move(info));}return it->second;};
-            for(const auto& c:cells){out.primary.push_back(c.loaded?index(c.primary):uint16_t(65535));
-                out.secondary.push_back(c.loaded?index(c.secondary):uint16_t(65535));out.biomes.push_back(c.biome);}
-            return out;
-        });
+        scope.Handle<abi::Op::ClientRegionSnapshot>(
+            [this, blockPalette](mods::CallContext&, const abi::ServerRegionSpec& r)
+                -> std::expected<abi::WorldVolumeSnapshot, abi::Status> {
+                using S = abi::Status;
+                if (!modLevel)
+                    return std::unexpected(S::Unavailable);
+                if (int(r.dimension) != (modLive ? modLive->DimensionId() : 0))
+                    return std::unexpected(S::Unavailable);
+                const auto cells = modLevel->SnapshotRegion(r.x, r.y, r.z, r.width, r.height, r.depth);
+                if (cells.empty())
+                    return std::unexpected(S::BadArguments);
+                abi::WorldVolumeSnapshot out;
+                out.region = r;
+                std::map<uint16_t, uint16_t> indices;
+                auto& palette = *blockPalette;
+                auto index = [&](uint16_t id) {
+                    auto [it, added] = indices.try_emplace(id, uint16_t(out.palette.size()));
+                    if (added) {
+                        abi::BlockInfo info;
+                        info.loaded = true;
+                        info.name = palette.Name(id);
+                        info.runtimeId = uint32_t(palette.RuntimeId(id));
+                        for (const auto& [k, v] : palette.States(id))
+                            info.states.emplace_back(k, StateText(v));
+                        out.palette.push_back(std::move(info));
+                    }
+                    return it->second;
+                };
+                for (const auto& c : cells) {
+                    out.primary.push_back(c.loaded ? index(c.primary) : uint16_t(65535));
+                    out.secondary.push_back(c.loaded ? index(c.secondary) : uint16_t(65535));
+                    out.biomes.push_back(c.biome);
+                }
+                return out;
+            });
 #endif
         using abi::Op;
         using mods::CallContext;
@@ -450,7 +475,7 @@ namespace perlin {
             return Status::Ok;
         });
 
-        scope.Register(Op::Block, [this,blockPalette](CallContext&, abi::Reader& r, abi::Writer& w) {
+        scope.Register(Op::Block, [this, blockPalette](CallContext&, abi::Reader& r, abi::Writer& w) {
             const int32_t x = r.get<int32_t>(), y = r.get<int32_t>(), z = r.get<int32_t>();
             if (!r.Ok())
                 return Status::BadArguments;
@@ -554,15 +579,16 @@ namespace perlin {
             return Status::Ok;
         });
 
-        scope.SetImageLoader([](const std::string& path, int& width, int& height, std::vector<uint8_t>& rgba) {
-            Texture t;
-            if (!ui::UiAssets::Instance().Image(path, t) || t.width <= 0 || t.height <= 0)
-                return false;
-            width = t.width;
-            height = t.height;
-            rgba.assign(t.pixels.begin(), t.pixels.end());
-            return true;
-        });
+        scope.SetImageLoader(
+            [](const std::string& path, int& width, int& height, std::vector<uint8_t>& rgba) {
+                Texture t;
+                if (!ui::UiAssets::Instance().Image(path, t) || t.width <= 0 || t.height <= 0)
+                    return false;
+                width = t.width;
+                height = t.height;
+                rgba.assign(t.pixels.begin(), t.pixels.end());
+                return true;
+            });
     }
 
     void ModHost::RegisterTerrainOps() {
@@ -733,8 +759,8 @@ namespace perlin {
                         depth = static_cast<uint8_t>(std::min(d, 255));
                         const float a = std::min(0.92f, 0.55f + d * 0.05f);
                         const BlockColours::Rgb mix{static_cast<uint8_t>(wc.r * a + fc.r * (1 - a)),
-                                                static_cast<uint8_t>(wc.g * a + fc.g * (1 - a)),
-                                                static_cast<uint8_t>(wc.b * a + fc.b * (1 - a))};
+                                                    static_cast<uint8_t>(wc.g * a + fc.g * (1 - a)),
+                                                    static_cast<uint8_t>(wc.b * a + fc.b * (1 - a))};
                         colour = rgb(mix);
                         height = static_cast<int16_t>(waterTop + 1);
                     } else if (floorId) {
@@ -1122,10 +1148,12 @@ namespace perlin {
             boolean("showHud", deps.options.showHud);
             choice("glass", deps.options.glass, {"normal", "connected", "connectedClear", "clear"});
             choice("dynamicLights", deps.options.dynamicLights, {"off", "fast", "fancy"});
-            choice("upscaler", deps.options.upscaler, {"off", "bilinear", "bicubic", "fsr1", "temporal", "taa"});
+            choice("upscaler", deps.options.upscaler,
+                   {"off", "bilinear", "bicubic", "fsr1", "temporal", "taa"});
             t.push_back({"antiAliasing", [this] { return std::to_string(deps.options.antiAliasing); },
                          [this](const std::string& v) {
-                             if (v != "0" && v != "1" && v != "2" && v != "4" && v != "off") return false;
+                             if (v != "0" && v != "1" && v != "2" && v != "4" && v != "off")
+                                 return false;
                              deps.options.antiAliasing = v == "off" ? 0 : v[0] - '0';
                              return true;
                          }});
@@ -1213,7 +1241,8 @@ namespace perlin {
             s.framebufferWidth = fw;
             s.framebufferHeight = fh;
             s.fps = static_cast<float>(deps.frameStats().fps);
-            s.frameMs = deps.frameStats().fps > 0 ? 1000.0f / static_cast<float>(deps.frameStats().fps) : 0.0f;
+            s.frameMs =
+                deps.frameStats().fps > 0 ? 1000.0f / static_cast<float>(deps.frameStats().fps) : 0.0f;
             s.screen = CurrentScreen();
             s.paused = deps.screenFlags().pause;
             s.connected = modLive && modLive->GetState() == GameSession::State::InGame;
@@ -1325,13 +1354,15 @@ namespace perlin {
             const double scale = e.scale > 0 ? e.scale : 1.0;
             const double halfWidth = hb.first * 0.5 * scale, height = hb.second * scale;
             const glm::dvec3 centre(e.pos.x, e.pos.y + height * 0.5, e.pos.z);
-            return EntityClickPoint({deps.camera.x, deps.camera.y, deps.camera.z}, glm::dvec3(deps.camera.Direction()), e.pos,
-                                    halfWidth, height, centre);
+            return EntityClickPoint({deps.camera.x, deps.camera.y, deps.camera.z},
+                                    glm::dvec3(deps.camera.Direction()), e.pos, halfWidth, height, centre);
         };
 
         scope.Register(Op::MousePosition, [this](CallContext&, abi::Reader&, abi::Writer& w) {
             const float scale = static_cast<float>(modHud ? std::max(1, modHud->Scale()) : 1);
-            w.put(deps.input.MouseX() / scale).put(deps.input.MouseY() / scale).boolean(deps.input.Captured());
+            w.put(deps.input.MouseX() / scale)
+                .put(deps.input.MouseY() / scale)
+                .boolean(deps.input.Captured());
             return Status::Ok;
         });
 
@@ -1377,7 +1408,7 @@ namespace perlin {
 
         scope.Register(Op::Jump, [this](CallContext&, abi::Reader&, abi::Writer&) {
             deps.inputManager.Hold(Action::Jump,
-                              std::chrono::steady_clock::now() + std::chrono::milliseconds(120));
+                                   std::chrono::steady_clock::now() + std::chrono::milliseconds(120));
             return Status::Ok;
         });
 
@@ -1404,18 +1435,24 @@ namespace perlin {
 
 #if PERLIN_API_REVISION >= 8
         scope.Handle<Op::RemoteApiGet>([this](CallContext&) {
-            abi::RemoteApiInfo out;out.revision=modLive?remoteApiRevision.load():0;out.negotiated=out.revision>=8;
-            out.features=::perlin::peer_api::Features(out.revision);return out;
+            abi::RemoteApiInfo out;
+            out.revision = modLive ? remoteApiRevision.load() : 0;
+            out.negotiated = out.revision >= 8;
+            out.features = ::perlin::peer_api::Features(out.revision);
+            return out;
         });
 #endif
         scope.Register(Op::ModChannelSend, [this](CallContext&, abi::Reader& r, abi::Writer&) {
             const abi::ModChannelMessage m = r.read<abi::ModChannelMessage>();
-            if (!r.Ok() || m.channel.empty() || m.channel.size() > 64 || m.body.size() > 65536 || m.channel.starts_with("perlin:"))
+            if (!r.Ok() || m.channel.empty() || m.channel.size() > 64 || m.body.size() > 65536 ||
+                m.channel.starts_with("perlin:"))
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;
-            return modLive->SendScriptMessage("perlin:" + m.channel, std::string(m.body.begin(), m.body.end()))
-                       ? Status::Ok : Status::Failed;
+            return modLive->SendScriptMessage("perlin:" + m.channel,
+                                              std::string(m.body.begin(), m.body.end()))
+                       ? Status::Ok
+                       : Status::Failed;
         });
 
         scope.Register(Op::Command, [this](CallContext&, abi::Reader& r, abi::Writer&) {
@@ -1532,23 +1569,24 @@ namespace perlin {
             return Status::Ok;
         });
 
-        scope.Register(Op::InteractEntity, [this, ModEntityClick](CallContext&, abi::Reader& r, abi::Writer&) {
-            const uint64_t id = r.get<uint64_t>();
-            if (!r.Ok())
-                return Status::BadArguments;
-            if (!modLive)
-                return Status::Unavailable;
-            entity::Entity e;
-            if (!modLive->Entities().Find(id, e))
-                return Status::NotFound;
-            const float eye[3] = {deps.camera.x, deps.camera.y, deps.camera.z};
-            const glm::vec3 point = ModEntityClick(e);
-            const float click[3] = {point.x, point.y, point.z};
-            deps.handRenderer.Swing(deps.options.hand);
-            modLive->SendSwingArm("interact");
-            modLive->SendInteractEntity(id, eye, click);
-            return Status::Ok;
-        });
+        scope.Register(Op::InteractEntity,
+                       [this, ModEntityClick](CallContext&, abi::Reader& r, abi::Writer&) {
+                           const uint64_t id = r.get<uint64_t>();
+                           if (!r.Ok())
+                               return Status::BadArguments;
+                           if (!modLive)
+                               return Status::Unavailable;
+                           entity::Entity e;
+                           if (!modLive->Entities().Find(id, e))
+                               return Status::NotFound;
+                           const float eye[3] = {deps.camera.x, deps.camera.y, deps.camera.z};
+                           const glm::vec3 point = ModEntityClick(e);
+                           const float click[3] = {point.x, point.y, point.z};
+                           deps.handRenderer.Swing(deps.options.hand);
+                           modLive->SendSwingArm("interact");
+                           modLive->SendInteractEntity(id, eye, click);
+                           return Status::Ok;
+                       });
 
         scope.Register(Op::BreakBlock, [this](CallContext&, abi::Reader& r, abi::Writer&) {
             const int32_t x = r.get<int32_t>(), y = r.get<int32_t>(), z = r.get<int32_t>(),
@@ -1595,9 +1633,10 @@ namespace perlin {
             const float volume = r.get<float>(), pitch = r.get<float>();
             if (!r.Ok() || name.empty() || name.size() > 128)
                 return Status::BadArguments;
-            const glm::dvec3 at = positional ? glm::dvec3(x, y, z) : glm::dvec3(deps.camera.x, deps.camera.y, deps.camera.z);
+            const glm::dvec3 at =
+                positional ? glm::dvec3(x, y, z) : glm::dvec3(deps.camera.x, deps.camera.y, deps.camera.z);
             deps.sounds.PlayNamed(name, at, std::clamp(volume, 0.0f, 4.0f), std::clamp(pitch, 0.25f, 4.0f),
-                             positional);
+                                  positional);
             return Status::Ok;
         });
 

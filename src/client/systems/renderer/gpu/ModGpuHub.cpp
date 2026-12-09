@@ -8,7 +8,8 @@
 namespace perlin::gpu {
     namespace {
         constexpr uint8_t kFormatMax = 20;
-        constexpr uint32_t kFormatBytes[kFormatMax + 1] = {0, 4, 1, 2, 4, 4, 4, 2, 4, 8, 4, 8, 12, 16, 4, 4, 4, 2, 4, 4, 8};
+        constexpr uint32_t kFormatBytes[kFormatMax + 1] = {0, 4,  1,  2, 4, 4, 4, 2, 4, 8, 4,
+                                                           8, 12, 16, 4, 4, 4, 2, 4, 4, 8};
         constexpr size_t kMaxErrors = 32;
         constexpr size_t kMaxReadbacks = 64;
         constexpr uint64_t kMaxPackBytes = 64ull << 20;
@@ -49,15 +50,18 @@ namespace perlin::gpu {
         // a draw or readback. Keep partial overlaps and all ordering boundaries.
         if (!ops.empty()) {
             ModOp& prev = ops.back();
-            if (prev.generation == generation && prev.kind == op.kind && prev.id == op.id && prev.plugin == op.plugin) {
+            if (prev.generation == generation && prev.kind == op.kind && prev.id == op.id &&
+                prev.plugin == op.plugin) {
                 const bool bufferCovered = op.kind == ModOp::Kind::BufferWrite && prev.bytes && op.bytes &&
-                    op.offset <= prev.offset && prev.offset - op.offset <= op.bytes->size() &&
-                    prev.bytes->size() <= op.bytes->size() - (prev.offset - op.offset);
+                                           op.offset <= prev.offset &&
+                                           prev.offset - op.offset <= op.bytes->size() &&
+                                           prev.bytes->size() <= op.bytes->size() - (prev.offset - op.offset);
                 const auto& a = prev.textureWrite;
                 const auto& b = op.textureWrite;
                 const bool sameTextureRegion = op.kind == ModOp::Kind::TextureWrite && a.layer == b.layer &&
-                    a.mip == b.mip && a.x == b.x && a.y == b.y && a.width == b.width && a.height == b.height &&
-                    a.data.size() == b.data.size();
+                                               a.mip == b.mip && a.x == b.x && a.y == b.y &&
+                                               a.width == b.width && a.height == b.height &&
+                                               a.data.size() == b.data.size();
                 if (bufferCovered || sameTextureRegion) {
                     prev = std::move(op);
                     return true;
@@ -70,7 +74,8 @@ namespace perlin::gpu {
         return true;
     }
 
-    HubStatus ModGpuHub::LoadPack(const std::string& plugin, std::vector<uint8_t> bytes, ModPackSummary& out) {
+    HubStatus ModGpuHub::LoadPack(const std::string& plugin, std::vector<uint8_t> bytes,
+                                  ModPackSummary& out) {
         ModDeviceInfo device;
         uint32_t submittedGeneration = 0;
         {
@@ -164,7 +169,8 @@ namespace perlin::gpu {
         return HubStatus::Ok;
     }
 
-    HubStatus ModGpuHub::WriteBuffer(const std::string& plugin, uint32_t id, uint64_t offset, std::vector<uint8_t> data) {
+    HubStatus ModGpuHub::WriteBuffer(const std::string& plugin, uint32_t id, uint64_t offset,
+                                     std::vector<uint8_t> data) {
         std::lock_guard lock(mutex);
         if (!info.available)
             return HubStatus::Unavailable;
@@ -184,71 +190,116 @@ namespace perlin::gpu {
     }
 
     HubStatus ModGpuHub::WriteBatch(const std::string& plugin, std::vector<ModBufferPatch> writes) {
-        if (writes.size()>256) return HubStatus::BadArguments;
-        size_t total=0;
-        for (const auto& w:writes) {
-            if (w.data.empty() || w.data.size()>(8u<<20)-total) return HubStatus::BadArguments;
-            total+=w.data.size();
+        if (writes.size() > 256)
+            return HubStatus::BadArguments;
+        size_t total = 0;
+        for (const auto& w : writes) {
+            if (w.data.empty() || w.data.size() > (8u << 20) - total)
+                return HubStatus::BadArguments;
+            total += w.data.size();
         }
         std::lock_guard lock(mutex);
-        if (!info.available) return HubStatus::Unavailable;
-        if (writes.empty()) return HubStatus::Ok;
-        const auto p=plugins.find(plugin);
-        if (p==plugins.end()) return HubStatus::NotFound;
-        for (const auto& w:writes) {
-            auto it=p->second.buffers.find(w.id);
-            if (it==p->second.buffers.end()) return HubStatus::NotFound;
-            if (w.offset>it->second || w.data.size()>it->second-w.offset) return HubStatus::BadArguments;
+        if (!info.available)
+            return HubStatus::Unavailable;
+        if (writes.empty())
+            return HubStatus::Ok;
+        const auto p = plugins.find(plugin);
+        if (p == plugins.end())
+            return HubStatus::NotFound;
+        for (const auto& w : writes) {
+            auto it = p->second.buffers.find(w.id);
+            if (it == p->second.buffers.end())
+                return HubStatus::NotFound;
+            if (w.offset > it->second || w.data.size() > it->second - w.offset)
+                return HubStatus::BadArguments;
         }
-        if (ops.size()>kModMaxPendingOps || writes.size()>kModMaxPendingOps-ops.size()) return HubStatus::Unavailable;
+        if (ops.size() > kModMaxPendingOps || writes.size() > kModMaxPendingOps - ops.size())
+            return HubStatus::Unavailable;
         // Prepare every allocation before publishing; Queue cannot reject at this capacity.
-        std::vector<ModOp> prepared; prepared.reserve(writes.size());
-        for (auto& w:writes) {
-            ModOp op; op.kind=ModOp::Kind::BufferWrite; op.plugin=plugin; op.id=w.id; op.offset=w.offset;
-            op.bytes=std::make_shared<const std::vector<uint8_t>>(std::move(w.data)); prepared.push_back(std::move(op));
+        std::vector<ModOp> prepared;
+        prepared.reserve(writes.size());
+        for (auto& w : writes) {
+            ModOp op;
+            op.kind = ModOp::Kind::BufferWrite;
+            op.plugin = plugin;
+            op.id = w.id;
+            op.offset = w.offset;
+            op.bytes = std::make_shared<const std::vector<uint8_t>>(std::move(w.data));
+            prepared.push_back(std::move(op));
         }
-        ops.reserve(ops.size()+prepared.size());
-        for (auto& op:prepared) Queue(std::move(op));
+        ops.reserve(ops.size() + prepared.size());
+        for (auto& op : prepared)
+            Queue(std::move(op));
         return HubStatus::Ok;
     }
     ModResourceUsage ModGpuHub::Usage(const std::string& plugin) const {
-        std::lock_guard lock(mutex); ModResourceUsage out; out.generation=generation;
-        if (auto p=plugins.find(plugin);p!=plugins.end()) {
-            const auto& st=p->second; out.packs=st.packs.size();out.buffers=st.buffers.size();out.textures=st.textures.size();
-            out.samplers=st.samplers.size();out.pipelines=st.pipelines.size();out.estimatedResourceBytes=st.bytes;
+        std::lock_guard lock(mutex);
+        ModResourceUsage out;
+        out.generation = generation;
+        if (auto p = plugins.find(plugin); p != plugins.end()) {
+            const auto& st = p->second;
+            out.packs = st.packs.size();
+            out.buffers = st.buffers.size();
+            out.textures = st.textures.size();
+            out.samplers = st.samplers.size();
+            out.pipelines = st.pipelines.size();
+            out.estimatedResourceBytes = st.bytes;
         }
-        for (const auto& [_,layer]:layers) if(layer.plugin==plugin) {
-            ++out.layers; if(layer.stream) out.retainedStreamBytes+=layer.stream->bytes.size();
-        }
-        for (const auto& op:ops) if(op.plugin==plugin) {
-            ++out.pendingOps; out.pendingUploadBytes+= (op.bytes?op.bytes->size():0)+op.buffer.data.size()+op.texture.data.size()+op.textureWrite.data.size();
-        }
+        for (const auto& [_, layer] : layers)
+            if (layer.plugin == plugin) {
+                ++out.layers;
+                if (layer.stream)
+                    out.retainedStreamBytes += layer.stream->bytes.size();
+            }
+        for (const auto& op : ops)
+            if (op.plugin == plugin) {
+                ++out.pendingOps;
+                out.pendingUploadBytes += (op.bytes ? op.bytes->size() : 0) + op.buffer.data.size() +
+                                          op.texture.data.size() + op.textureWrite.data.size();
+            }
         return out;
     }
     std::vector<ModLayer> ModGpuHub::OwnLayers(const std::string& plugin) const {
-        std::lock_guard lock(mutex); std::vector<ModLayer> out;
-        for(const auto& [_,layer]:layers) if(layer.plugin==plugin) out.push_back(layer);
+        std::lock_guard lock(mutex);
+        std::vector<ModLayer> out;
+        for (const auto& [_, layer] : layers)
+            if (layer.plugin == plugin)
+                out.push_back(layer);
         return out;
     }
-    HubStatus ModGpuHub::ProfileEnable(const std::string& plugin,bool enabled) {
+    HubStatus ModGpuHub::ProfileEnable(const std::string& plugin, bool enabled) {
         std::lock_guard lock(mutex);
-        if(!info.available) return HubStatus::Unavailable;
-        auto& p=State(plugin).profile; p={}; if(enabled) p.epoch=nextProfileEpoch++;
+        if (!info.available)
+            return HubStatus::Unavailable;
+        auto& p = State(plugin).profile;
+        p = {};
+        if (enabled)
+            p.epoch = nextProfileEpoch++;
         return HubStatus::Ok;
     }
     ModProfile ModGpuHub::Profile(const std::string& plugin) const {
-        std::lock_guard lock(mutex); auto it=plugins.find(plugin); return it==plugins.end()?ModProfile{}:it->second.profile;
+        std::lock_guard lock(mutex);
+        auto it = plugins.find(plugin);
+        return it == plugins.end() ? ModProfile{} : it->second.profile;
     }
     bool ModGpuHub::Profiling() const {
-        std::lock_guard lock(mutex); return std::ranges::any_of(plugins,[](const auto& v){return v.second.profile.epoch!=0;});
+        std::lock_guard lock(mutex);
+        return std::ranges::any_of(plugins, [](const auto& v) { return v.second.profile.epoch != 0; });
     }
-    void ModGpuHub::RecordProfile(const std::string& plugin,const ModProfile& sample) {
-        std::lock_guard lock(mutex); auto it=plugins.find(plugin);
-        if(it==plugins.end()||!sample.epoch||sample.epoch!=it->second.profile.epoch) return;
-        auto& p=it->second.profile;
-        p.recordedLayers+=sample.recordedLayers;p.drawCommands+=sample.drawCommands;p.instances+=sample.instances;
-        p.indirectDraws+=sample.indirectDraws;p.dispatches+=sample.dispatches;p.cpuRecordNanos+=sample.cpuRecordNanos;
-        p.gpuSamples+=sample.gpuSamples;p.gpuNanos+=sample.gpuNanos;
+    void ModGpuHub::RecordProfile(const std::string& plugin, const ModProfile& sample) {
+        std::lock_guard lock(mutex);
+        auto it = plugins.find(plugin);
+        if (it == plugins.end() || !sample.epoch || sample.epoch != it->second.profile.epoch)
+            return;
+        auto& p = it->second.profile;
+        p.recordedLayers += sample.recordedLayers;
+        p.drawCommands += sample.drawCommands;
+        p.instances += sample.instances;
+        p.indirectDraws += sample.indirectDraws;
+        p.dispatches += sample.dispatches;
+        p.cpuRecordNanos += sample.cpuRecordNanos;
+        p.gpuSamples += sample.gpuSamples;
+        p.gpuNanos += sample.gpuNanos;
     }
 
     HubStatus ModGpuHub::ReadBuffer(const std::string& plugin, uint32_t id, uint64_t offset, uint64_t size,
@@ -274,8 +325,9 @@ namespace perlin::gpu {
 
     HubStatus ModGpuHub::CreateTexture(const std::string& plugin, ModTextureDesc desc, uint32_t& id) {
         if (desc.format == 0 || desc.format > kFormatMax || desc.dim > 3 || desc.name.size() > 64 ||
-            (desc.usage & ~kUsageTextureAll) != 0 || desc.usage == 0 || desc.layers == 0 || desc.layers > 2048 ||
-            desc.mips == 0 || desc.mips > 16 || (desc.samples != 1 && desc.samples != 2 && desc.samples != 4 && desc.samples != 8))
+            (desc.usage & ~kUsageTextureAll) != 0 || desc.usage == 0 || desc.layers == 0 ||
+            desc.layers > 2048 || desc.mips == 0 || desc.mips > 16 ||
+            (desc.samples != 1 && desc.samples != 2 && desc.samples != 4 && desc.samples != 8))
             return HubStatus::BadArguments;
         if (desc.dim == 2 && desc.layers != 6)
             return HubStatus::BadArguments;
@@ -299,8 +351,10 @@ namespace perlin::gpu {
         const uint32_t bpp = desc.format == 1 ? 4 : ModFormatBytes(desc.format);
         uint32_t w = desc.width, h = desc.height;
         if (desc.screenSized) {
-            w = std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(std::max(device.width, 1u) * desc.scale)));
-            h = std::max<uint32_t>(1, static_cast<uint32_t>(std::ceil(std::max(device.height, 1u) * desc.scale)));
+            w = std::max<uint32_t>(1,
+                                   static_cast<uint32_t>(std::ceil(std::max(device.width, 1u) * desc.scale)));
+            h = std::max<uint32_t>(
+                1, static_cast<uint32_t>(std::ceil(std::max(device.height, 1u) * desc.scale)));
         }
         const uint64_t bytes =
             static_cast<uint64_t>(w) * h * desc.layers * bpp * desc.samples * (desc.mips > 1 ? 2 : 1);
@@ -347,9 +401,10 @@ namespace perlin::gpu {
     }
 
     HubStatus ModGpuHub::CreateSampler(const std::string& plugin, const ModSamplerDesc& desc, uint32_t& id) {
-        if (desc.min > 1 || desc.mag > 1 || desc.mip > 1 || desc.u > 3 || desc.v > 3 || desc.w > 3 || desc.compareOp > 7 ||
-            !std::isfinite(desc.anisotropy) || !std::isfinite(desc.lodBias) || !std::isfinite(desc.minLod) ||
-            !std::isfinite(desc.maxLod) || desc.anisotropy < 1.0f || desc.anisotropy > 16.0f)
+        if (desc.min > 1 || desc.mag > 1 || desc.mip > 1 || desc.u > 3 || desc.v > 3 || desc.w > 3 ||
+            desc.compareOp > 7 || !std::isfinite(desc.anisotropy) || !std::isfinite(desc.lodBias) ||
+            !std::isfinite(desc.minLod) || !std::isfinite(desc.maxLod) || desc.anisotropy < 1.0f ||
+            desc.anisotropy > 16.0f)
             return HubStatus::BadArguments;
         std::lock_guard lock(mutex);
         if (!info.available)
@@ -373,7 +428,8 @@ namespace perlin::gpu {
         if (desc.streams.size() > 8 || desc.attributes.size() > 16 || desc.blend.size() > 8 ||
             desc.colorFormats.size() > 8 || desc.topology > 3 || desc.cull > 2 || desc.frontFace > 1 ||
             desc.depthCompare > 7 || desc.depthFormat > kFormatMax || desc.name.size() > 64 ||
-            desc.storage.size() > 16 || !std::isfinite(desc.depthBiasConstant) || !std::isfinite(desc.depthBiasSlope) ||
+            desc.storage.size() > 16 || !std::isfinite(desc.depthBiasConstant) ||
+            !std::isfinite(desc.depthBiasSlope) ||
             (desc.samples != 1 && desc.samples != 2 && desc.samples != 4 && desc.samples != 8))
             return HubStatus::BadArguments;
         for (uint8_t f : desc.colorFormats)
@@ -382,8 +438,8 @@ namespace perlin::gpu {
         if (desc.depthFormat != 0 && !ModFormatIsDepth(desc.depthFormat))
             return HubStatus::BadArguments;
         for (const ModAttributeDesc& a : desc.attributes)
-            if (a.stream >= desc.streams.size() || a.format == 0 || a.format > kFormatMax || ModFormatIsDepth(a.format) ||
-                a.location >= 16)
+            if (a.stream >= desc.streams.size() || a.format == 0 || a.format > kFormatMax ||
+                ModFormatIsDepth(a.format) || a.location >= 16)
                 return HubStatus::BadArguments;
         for (const ModStreamDesc& s : desc.streams)
             if (s.stride == 0 || s.stride > 2048)
@@ -415,7 +471,8 @@ namespace perlin::gpu {
         if (desc.compute ? !program->compute : !(program->vertex && program->fragment)) {
             if (st.errors.size() < kMaxErrors)
                 st.errors.push_back("pipeline: program " + desc.program + " has no " +
-                                    (desc.compute ? "compute" : "vertex and fragment") + " stage for this renderer");
+                                    (desc.compute ? "compute" : "vertex and fragment") +
+                                    " stage for this renderer");
             return HubStatus::BadArguments;
         }
         if (desc.compute && !info.compute)
@@ -482,8 +539,8 @@ namespace perlin::gpu {
         return HubStatus::Ok;
     }
 
-    HubStatus ModGpuHub::Submit(const std::string& plugin, const std::string& layer, ModStage stage, int32_t z,
-                                bool once, std::vector<uint8_t> stream) {
+    HubStatus ModGpuHub::Submit(const std::string& plugin, const std::string& layer, ModStage stage,
+                                int32_t z, bool once, std::vector<uint8_t> stream) {
         if (layer.empty() || layer.size() > 64 || stream.size() > kModMaxStreamBytes ||
             static_cast<uint8_t>(stage) > 2)
             return HubStatus::BadArguments;
@@ -492,14 +549,17 @@ namespace perlin::gpu {
         std::shared_ptr<const ModCommandStream> existing;
         {
             std::lock_guard lock(mutex);
-            if (!info.available) return HubStatus::Unavailable;
+            if (!info.available)
+                return HubStatus::Unavailable;
             submittedGeneration = generation;
             const auto it = layers.find(key);
-            if (it != layers.end()) existing = it->second.stream;
+            if (it != layers.end())
+                existing = it->second.stream;
         }
         if (existing && existing->bytes == stream) {
             std::lock_guard lock(mutex);
-            if (!info.available || generation != submittedGeneration) return HubStatus::Unavailable;
+            if (!info.available || generation != submittedGeneration)
+                return HubStatus::Unavailable;
             const auto it = layers.find(key);
             if (it != layers.end() && it->second.stream == existing) {
                 if (it->second.stage != stage || it->second.z != z || it->second.once != once) {
@@ -514,10 +574,13 @@ namespace perlin::gpu {
         }
         auto decoded = std::make_shared<ModCommandStream>(std::move(stream));
         stream::Reader reader(std::span<const uint8_t>(decoded->bytes.data(), decoded->bytes.size()));
-        if (!reader.valid()) return HubStatus::BadArguments;
+        if (!reader.valid())
+            return HubStatus::BadArguments;
         stream::Command command;
-        while (reader.next(command)) decoded->commands.push_back(command);
-        if (!reader.complete()) return HubStatus::BadArguments;
+        while (reader.next(command))
+            decoded->commands.push_back(command);
+        if (!reader.complete())
+            return HubStatus::BadArguments;
         std::lock_guard lock(mutex);
         if (!info.available || generation != submittedGeneration)
             return HubStatus::Unavailable;
@@ -535,7 +598,8 @@ namespace perlin::gpu {
         l.z = z;
         l.once = once;
         l.stream = std::move(decoded);
-        if (const auto it = layers.find(key); it != layers.end()) InvalidateLayers(it->second.stage);
+        if (const auto it = layers.find(key); it != layers.end())
+            InvalidateLayers(it->second.stage);
         InvalidateLayers(stage);
         layers[key] = std::move(l);
         State(plugin);
@@ -545,7 +609,8 @@ namespace perlin::gpu {
     HubStatus ModGpuHub::ClearLayer(const std::string& plugin, const std::string& layer) {
         std::lock_guard lock(mutex);
         const auto it = layers.find(LayerKey(plugin, layer));
-        if (it == layers.end()) return HubStatus::NotFound;
+        if (it == layers.end())
+            return HubStatus::NotFound;
         InvalidateLayers(it->second.stage);
         layers.erase(it);
         return HubStatus::Ok;
@@ -597,7 +662,8 @@ namespace perlin::gpu {
             if (it->second.plugin == plugin) {
                 InvalidateLayers(it->second.stage);
                 it = layers.erase(it);
-            } else ++it;
+            } else
+                ++it;
         }
         plugins.erase(plugin);
     }
@@ -672,9 +738,11 @@ namespace perlin::gpu {
         std::lock_guard lock(mutex);
         static const auto empty = std::make_shared<const LayerList>();
         const auto idx = static_cast<size_t>(stage);
-        if (idx >= layerCache.size()) return empty;
+        if (idx >= layerCache.size())
+            return empty;
         auto& cache = layerCache[idx];
-        if (cache) return cache;
+        if (cache)
+            return cache;
         auto snapshot = std::make_shared<LayerList>();
         bool consumedOnce = false;
         for (auto it = layers.begin(); it != layers.end();) {
@@ -686,17 +754,21 @@ namespace perlin::gpu {
             if (it->second.once) {
                 consumedOnce = true;
                 it = layers.erase(it);
-            } else ++it;
+            } else
+                ++it;
         }
         const auto order = [](const ModLayer& a, const ModLayer& b) {
-            if (a.z != b.z) return a.z < b.z;
-            if (a.plugin != b.plugin) return a.plugin < b.plugin;
+            if (a.z != b.z)
+                return a.z < b.z;
+            if (a.plugin != b.plugin)
+                return a.plugin < b.plugin;
             return a.name < b.name;
         };
         std::ranges::sort(*snapshot, order);
         // One-shot layers appear in exactly one snapshot. Retained layers can
         // be shared directly with the renderer until a submission changes them.
-        if (!consumedOnce) cache = snapshot->empty() ? empty : std::shared_ptr<const LayerList>(snapshot);
+        if (!consumedOnce)
+            cache = snapshot->empty() ? empty : std::shared_ptr<const LayerList>(snapshot);
         return snapshot;
     }
 
@@ -704,10 +776,13 @@ namespace perlin::gpu {
         auto snapshot = SnapshotLayers(stage);
         const bool append = !out.empty();
         out.insert(out.end(), snapshot->begin(), snapshot->end());
-        if (append) std::ranges::sort(out, [](const ModLayer& a, const ModLayer& b) {
-            if (a.z != b.z) return a.z < b.z;
-            if (a.plugin != b.plugin) return a.plugin < b.plugin;
-            return a.name < b.name;
-        });
+        if (append)
+            std::ranges::sort(out, [](const ModLayer& a, const ModLayer& b) {
+                if (a.z != b.z)
+                    return a.z < b.z;
+                if (a.plugin != b.plugin)
+                    return a.plugin < b.plugin;
+                return a.name < b.name;
+            });
     }
 }

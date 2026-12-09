@@ -54,36 +54,69 @@ namespace perlin {
         using abi::Op;
 
 #if PERLIN_API_REVISION >= 8
-        scope.Register(Op::GpuBufferWriteBatch,[&hub](CallContext& ctx,abi::Reader& r,abi::Writer&) {
+        scope.Register(Op::GpuBufferWriteBatch, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             // Check envelope before decoding potentially large lists.
-            if(r.Remaining()>(8u<<20)+8192) return Status::BadArguments;
-            const auto n=r.get<uint32_t>(); if(!r.Ok()||n>256) return Status::BadArguments;
-            std::vector<gpu::ModBufferPatch> writes; writes.reserve(n); size_t total=0;
-            for(uint32_t i=0;i<n;++i) {
-                auto q=r.read<abi::GpuBufferWriteRequest>();
-                if(!r.Ok()||q.data.size()>(8u<<20)-total) return Status::BadArguments;
-                total+=q.data.size(); writes.push_back({q.id,q.offset,std::move(q.data)});
+            if (r.Remaining() > (8u << 20) + 8192)
+                return Status::BadArguments;
+            const auto n = r.get<uint32_t>();
+            if (!r.Ok() || n > 256)
+                return Status::BadArguments;
+            std::vector<gpu::ModBufferPatch> writes;
+            writes.reserve(n);
+            size_t total = 0;
+            for (uint32_t i = 0; i < n; ++i) {
+                auto q = r.read<abi::GpuBufferWriteRequest>();
+                if (!r.Ok() || q.data.size() > (8u << 20) - total)
+                    return Status::BadArguments;
+                total += q.data.size();
+                writes.push_back({q.id, q.offset, std::move(q.data)});
             }
-            if(r.Remaining()) return Status::BadArguments;
-            return ToStatus(hub.WriteBatch(ctx.plugin,std::move(writes)));
+            if (r.Remaining())
+                return Status::BadArguments;
+            return ToStatus(hub.WriteBatch(ctx.plugin, std::move(writes)));
         });
         scope.Handle<Op::GpuResourcesGet>([&hub](CallContext& ctx) {
-            const auto v=hub.Usage(ctx.plugin); abi::GpuResourceUsage out;
-            out.generation=v.generation;out.packs=v.packs;out.buffers=v.buffers;out.textures=v.textures;out.samplers=v.samplers;
-            out.pipelines=v.pipelines;out.layers=v.layers;out.estimatedResourceBytes=v.estimatedResourceBytes;
-            out.retainedStreamBytes=v.retainedStreamBytes;out.pendingOps=v.pendingOps;out.pendingUploadBytes=v.pendingUploadBytes;return out;
-        });
-        scope.Handle<Op::GpuLayersGet>([&hub](CallContext& ctx) {
-            abi::GpuLayersGetResponse out;for(const auto& l:hub.OwnLayers(ctx.plugin)) if(l.stream)
-                out.layers.push_back({l.name,static_cast<abi::GpuStage>(l.stage),l.z,l.once,static_cast<uint32_t>(l.stream->commands.size()),l.stream->bytes.size()});
+            const auto v = hub.Usage(ctx.plugin);
+            abi::GpuResourceUsage out;
+            out.generation = v.generation;
+            out.packs = v.packs;
+            out.buffers = v.buffers;
+            out.textures = v.textures;
+            out.samplers = v.samplers;
+            out.pipelines = v.pipelines;
+            out.layers = v.layers;
+            out.estimatedResourceBytes = v.estimatedResourceBytes;
+            out.retainedStreamBytes = v.retainedStreamBytes;
+            out.pendingOps = v.pendingOps;
+            out.pendingUploadBytes = v.pendingUploadBytes;
             return out;
         });
-        scope.Handle<Op::GpuProfileEnable>([&hub](CallContext& ctx,const abi::GpuProfileEnableRequest& r){return ToStatus(hub.ProfileEnable(ctx.plugin,r.enabled));});
-        scope.Handle<Op::GpuProfileGet>([&hub](CallContext& ctx){
-            const auto p=hub.Profile(ctx.plugin); abi::GpuProfileData out;
-            out.enabled=p.epoch!=0;out.timestampSupported=hub.Info().timestampSupported;out.recordedLayers=p.recordedLayers;
-            out.drawCommands=p.drawCommands;out.instances=p.instances;out.indirectDraws=p.indirectDraws;out.dispatches=p.dispatches;
-            out.cpuRecordNanos=p.cpuRecordNanos;out.gpuSamples=p.gpuSamples;out.gpuNanos=p.gpuNanos;return out;
+        scope.Handle<Op::GpuLayersGet>([&hub](CallContext& ctx) {
+            abi::GpuLayersGetResponse out;
+            for (const auto& l : hub.OwnLayers(ctx.plugin))
+                if (l.stream)
+                    out.layers.push_back({l.name, static_cast<abi::GpuStage>(l.stage), l.z, l.once,
+                                          static_cast<uint32_t>(l.stream->commands.size()),
+                                          l.stream->bytes.size()});
+            return out;
+        });
+        scope.Handle<Op::GpuProfileEnable>([&hub](CallContext& ctx, const abi::GpuProfileEnableRequest& r) {
+            return ToStatus(hub.ProfileEnable(ctx.plugin, r.enabled));
+        });
+        scope.Handle<Op::GpuProfileGet>([&hub](CallContext& ctx) {
+            const auto p = hub.Profile(ctx.plugin);
+            abi::GpuProfileData out;
+            out.enabled = p.epoch != 0;
+            out.timestampSupported = hub.Info().timestampSupported;
+            out.recordedLayers = p.recordedLayers;
+            out.drawCommands = p.drawCommands;
+            out.instances = p.instances;
+            out.indirectDraws = p.indirectDraws;
+            out.dispatches = p.dispatches;
+            out.cpuRecordNanos = p.cpuRecordNanos;
+            out.gpuSamples = p.gpuSamples;
+            out.gpuNanos = p.gpuNanos;
+            return out;
         });
 #endif
         scope.Register(Op::GpuInfo, [&hub](CallContext&, abi::Reader&, abi::Writer& w) {
@@ -272,23 +305,24 @@ namespace perlin {
             return ToStatus(st);
         });
 
-        scope.Register(Op::GpuComputePipelineCreate, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer& w) {
-            abi::GpuComputePipelineRequest q = r.read<abi::GpuComputePipelineRequest>();
-            if (!r.Ok())
-                return Status::BadArguments;
-            gpu::ModPipelineDesc d;
-            d.compute = true;
-            d.pack = q.pack;
-            d.program = std::move(q.program);
-            for (const abi::GpuStorageBinding& s : q.storage)
-                d.storage.push_back({s.binding, B(s.kind)});
-            d.name = std::move(q.name);
-            uint32_t id = 0;
-            const HubStatus st = hub.CreatePipeline(ctx.plugin, std::move(d), id);
-            if (st == HubStatus::Ok)
-                w.put<uint32_t>(id);
-            return ToStatus(st);
-        });
+        scope.Register(Op::GpuComputePipelineCreate,
+                       [&hub](CallContext& ctx, abi::Reader& r, abi::Writer& w) {
+                           abi::GpuComputePipelineRequest q = r.read<abi::GpuComputePipelineRequest>();
+                           if (!r.Ok())
+                               return Status::BadArguments;
+                           gpu::ModPipelineDesc d;
+                           d.compute = true;
+                           d.pack = q.pack;
+                           d.program = std::move(q.program);
+                           for (const abi::GpuStorageBinding& s : q.storage)
+                               d.storage.push_back({s.binding, B(s.kind)});
+                           d.name = std::move(q.name);
+                           uint32_t id = 0;
+                           const HubStatus st = hub.CreatePipeline(ctx.plugin, std::move(d), id);
+                           if (st == HubStatus::Ok)
+                               w.put<uint32_t>(id);
+                           return ToStatus(st);
+                       });
 
         scope.Register(Op::GpuDestroy, [&hub](CallContext& ctx, abi::Reader& r, abi::Writer&) {
             const abi::GpuDestroyRequest q = r.read<abi::GpuDestroyRequest>();
@@ -301,8 +335,8 @@ namespace perlin {
             abi::GpuSubmitRequest q = r.read<abi::GpuSubmitRequest>();
             if (!r.Ok())
                 return Status::BadArguments;
-            const HubStatus st = hub.Submit(ctx.plugin, q.layer, static_cast<gpu::ModStage>(B(q.stage)),
-                                                              q.z, q.once, std::move(q.stream));
+            const HubStatus st = hub.Submit(ctx.plugin, q.layer, static_cast<gpu::ModStage>(B(q.stage)), q.z,
+                                            q.once, std::move(q.stream));
             return ToStatus(st);
         });
 
@@ -348,7 +382,8 @@ namespace perlin {
             return;
         nextSweep = now + std::chrono::seconds(1);
         const auto owners = hub.Plugins();
-        if (owners.empty()) return;
+        if (owners.empty())
+            return;
         std::set<std::string> running;
         for (const mods::ModInfo& info : mm.List())
             if (info.state == "running")

@@ -12,7 +12,7 @@
 #include <utility>
 
 namespace perlin::java {
-    std::optional<std::pair<std::string,uint16_t>> LookupSrv(const std::string& host);
+    std::optional<std::pair<std::string, uint16_t>> LookupSrv(const std::string& host);
     // Transport, framing and login state are independent of the world and UI.
     class Connection {
     public:
@@ -21,10 +21,10 @@ namespace perlin::java {
         using Receive = std::function<bool(uint32_t, Reader&)>;
         Connection();
         ~Connection();
-        Connection(const Connection&)=delete;
-        Connection& operator=(const Connection&)=delete;
+        Connection(const Connection&) = delete;
+        Connection& operator=(const Connection&) = delete;
         bool Open(std::string host, uint16_t port, std::string username, Authorize authorize,
-                  bool status=false);
+                  bool status = false);
         void Poll(const Receive& receive);
         bool Send(uint32_t id, std::span<const uint8_t> body = {});
         void Close();
@@ -32,10 +32,11 @@ namespace perlin::java {
         const std::string& Error() const { return error; }
         const std::string& UUID() const { return uuid; }
         const std::string& Username() const { return username; }
-        uint64_t TxBytes() const {return txBytes;}
-        uint64_t RxBytes() const {return rxBytes;}
-        uint64_t TxPackets() const {return txPackets;}
-        uint64_t RxPackets() const {return rxPackets;}
+        uint64_t TxBytes() const { return txBytes; }
+        uint64_t RxBytes() const { return rxBytes; }
+        uint64_t TxPackets() const { return txPackets; }
+        uint64_t RxPackets() const { return rxPackets; }
+
     private:
         struct Cipher;
         bool HandleLogin(uint32_t id, Reader& in);
@@ -46,16 +47,16 @@ namespace perlin::java {
         void Fail(std::string reason);
         util::SocketSet socket;
         std::string host, username, uuid, error;
-        uint16_t port=0;
+        uint16_t port = 0;
         Authorize authorize;
         std::atomic<State> state{State::Closed};
         std::chrono::steady_clock::time_point deadline{};
-        bool statusOnly=false;
+        bool statusOnly = false;
         std::mutex sendMutex;
-        int compression=-1;
+        int compression = -1;
         std::unique_ptr<Cipher> cipher;
         Bytes pending;
-        size_t offset=0;
-        std::atomic<uint64_t> txBytes{0},rxBytes{0},txPackets{0},rxPackets{0};
+        size_t offset = 0;
+        std::atomic<uint64_t> txBytes{0}, rxBytes{0}, txPackets{0}, rxPackets{0};
     };
 }

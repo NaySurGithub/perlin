@@ -11,11 +11,11 @@ namespace perlin::screen {
         return Claim::None;
     }
 
-
     void PauseScreen::UpdatePauseScreen(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         const bool preview = PERLIN_ENV("PERLIN_PREVIEW_PAUSE") != nullptr;
         const auto now = Clock::now();
-        const bool canOpen = (live || preview) && !host.screens.IsOpen(Id::Death) && !host.screens.IsOpen(Id::Form) && !host.screens.IsOpen(Id::Inventory) &&
+        const bool canOpen = (live || preview) && !host.screens.IsOpen(Id::Death) &&
+                             !host.screens.IsOpen(Id::Form) && !host.screens.IsOpen(Id::Inventory) &&
                              !host.chat.IsOpen() && !host.screens.IsOpen(Id::Bed);
         if (services.modRequest.openView >= 0 && canOpen) {
             if (!this->IsOpen()) {
@@ -76,10 +76,12 @@ namespace perlin::screen {
         if (this->view != 5 || !this->IsOpen())
             this->wardrobe.init = false;
         if (!this->IsOpen()) {
-            if (logUi.initialized) logUi = {};
+            if (logUi.initialized)
+                logUi = {};
             return;
         }
-        bool resume = host.screens.IsOpen(Id::Death) || host.screens.IsOpen(Id::Inventory) || host.chat.IsOpen();
+        bool resume =
+            host.screens.IsOpen(Id::Death) || host.screens.IsOpen(Id::Inventory) || host.chat.IsOpen();
         if (optionsUi.bindCapture < 0)
             for (const auto& t : host.inputManager.TakeTyped()) {
                 if (optionsUi.typingRow >= 0) {
@@ -113,11 +115,15 @@ namespace perlin::screen {
                         optionsUi.signature.clear();
                         hud.Overlay().ClearOverlay();
                     } else if (this->view == 1 && optionsUi.page != 0) {
-                        if (optionsUi.page == 14) logUi = {};
+                        if (optionsUi.page == 14)
+                            logUi = {};
                         services.commitTexturePacks();
                         services.options.Save();
                         packUi.shaderPendingInit = false;
-                        optionsUi.page = optionsUi.page == 14 ? 4 : optionsUi.page == 5 ? 3 : optionsUi.page == 10 ? 8 : 0;
+                        optionsUi.page = optionsUi.page == 14   ? 4
+                                         : optionsUi.page == 5  ? 3
+                                         : optionsUi.page == 10 ? 8
+                                                                : 0;
                         optionsUi.sub = 0;
                         optionsUi.kbScroll = 0;
                         optionsUi.signature.clear();
@@ -175,7 +181,8 @@ namespace perlin::screen {
         PauseFrame f{hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down, clickReady};
         if (this->view == 1 && optionsUi.page == 14)
             return UpdateLogsPage(f);
-        if (logUi.initialized) logUi = {};
+        if (logUi.initialized)
+            logUi = {};
         if (this->view == 1 && optionsUi.page == 5)
             return UpdateKeybindPage(f);
         if (this->view == 5)
@@ -185,11 +192,14 @@ namespace perlin::screen {
         if (this->view != 1 || optionsUi.page != 13) {
             storageUi.initialized = false;
             storageUi.drag.Reset();
-            for (const auto& key : storageUi.iconKeys) ui::UiAssets::Instance().EraseHead(key);
-            if (!storageUi.iconKeys.empty()) ++storageUi.iconRevision;
+            for (const auto& key : storageUi.iconKeys)
+                ui::UiAssets::Instance().EraseHead(key);
+            if (!storageUi.iconKeys.empty())
+                ++storageUi.iconRevision;
             storageUi.iconKeys.clear();
         }
-        if ((this->view == 1 && (optionsUi.page == 6 || optionsUi.page == 7 || optionsUi.page == 8 || optionsUi.page == 13)) ||
+        if ((this->view == 1 &&
+             (optionsUi.page == 6 || optionsUi.page == 7 || optionsUi.page == 8 || optionsUi.page == 13)) ||
             this->view == 4)
             return UpdatePackMenu(f);
         if (this->view == 1 || this->view == 3 || this->view == 4)
@@ -214,8 +224,9 @@ namespace perlin::screen {
         t.options = i18n::Tr("menu.options");
         t.world = i18n::TrOr("perlin.worldOptions", "World Options");
         t.mods = i18n::TrOr("perlin.mods", "Mods");
-        t.quit = services.inSingleplayer && services.inSingleplayer() ? i18n::TrOr("perlin.saveAndQuit", "Save and Quit to Title")
-                                                                       : i18n::Tr("menu.disconnect");
+        t.quit = services.inSingleplayer && services.inSingleplayer()
+                     ? i18n::TrOr("perlin.saveAndQuit", "Save and Quit to Title")
+                     : i18n::Tr("menu.disconnect");
         t.advancements = i18n::TrOr("gui.advancements", "Advancements");
         t.stats = i18n::TrOr("gui.stats", "Statistics");
         t.showJavaStats = false;
@@ -234,23 +245,23 @@ namespace perlin::screen {
             t.roleMember = i18n::TrOr("permissions.level.member", "Member");
             t.roleVisitor = i18n::TrOr("permissions.level.visitor", "Visitor");
             auto list = live->PlayerList();
-            std::ranges::stable_sort(
-                list, [](const GameSession::TabPlayer& a, const GameSession::TabPlayer& b) {
-                    if (a.perm != b.perm)
-                        return a.perm > b.perm;
-                    return a.name < b.name;
-                });
+            std::ranges::stable_sort(list,
+                                     [](const GameSession::TabPlayer& a, const GameSession::TabPlayer& b) {
+                                         if (a.perm != b.perm)
+                                             return a.perm > b.perm;
+                                         return a.name < b.name;
+                                     });
             for (const GameSession::TabPlayer& p : list)
                 t.panel.push_back({p.name, p.perm});
         }
         std::string panelSig;
         for (const auto& r : t.panel)
             panelSig += r.name + ":" + std::to_string(r.perm) + ",";
-        const std::string signature = std::to_string(guiW) + "x" + std::to_string(guiH) +
-                                      (t.showPanel ? "P" : "p") + panelSig + (t.showJavaStats ? "J" : "B") +
-                                      std::string(t.showReplay ? (t.replayRecording ? "R" : "r") : "") + t.replayStart +
-                                      t.replayStop + t.title + t.back + t.options + t.quit + t.advancements +
-                                      t.stats + t.feedback + t.bugs + t.lan + t.players + t.world + t.mods;
+        const std::string signature =
+            std::to_string(guiW) + "x" + std::to_string(guiH) + (t.showPanel ? "P" : "p") + panelSig +
+            (t.showJavaStats ? "J" : "B") + std::string(t.showReplay ? (t.replayRecording ? "R" : "r") : "") +
+            t.replayStart + t.replayStop + t.title + t.back + t.options + t.quit + t.advancements + t.stats +
+            t.feedback + t.bugs + t.lan + t.players + t.world + t.mods;
         if (signature != this->signature || !hud.Overlay().HasOverlay()) {
             this->signature = signature;
             std::string error;
@@ -273,7 +284,12 @@ namespace perlin::screen {
             } else if (hover == ui::kPauseQuitId && !preview) {
                 services.leaveToServerList(hud);
             } else if (hover == "javastats" && t.showJavaStats) {
-                this->view=6;javaStatsScroll=0;javaStatsDrag.Reset();live->RequestJavaStatistics();this->signature.clear();hud.Overlay().ClearOverlay();
+                this->view = 6;
+                javaStatsScroll = 0;
+                javaStatsDrag.Reset();
+                live->RequestJavaStatistics();
+                this->signature.clear();
+                hud.Overlay().ClearOverlay();
             } else if (hover == ui::kPauseFeedbackId) {
                 services.openUrl("https://github.com/theselauraproject/perlin/issues");
             } else if (hover == ui::kPausePlayersId) {
@@ -303,24 +319,53 @@ namespace perlin::screen {
         this->leftDown = down;
     }
 
-    void PauseScreen::UpdateJavaStatistics(PauseFrame& f){
-        auto& [hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down, clickReady]=f;
-        if(!live||!live->IsJava()){view=0;signature.clear();return;}
-        std::vector<ui::ListRow> rows;
-        for(const auto& [key,value]:live->JavaStatistics()){
-            ui::ListRow r;r.label=i18n::Tr(key);r.sub=std::to_string(value);rows.push_back(std::move(r));
+    void PauseScreen::UpdateJavaStatistics(PauseFrame& f) {
+        auto& [hud, live, fbW, fbH, now, preview, scale, guiW, guiH, mx, my, down, clickReady] = f;
+        if (!live || !live->IsJava()) {
+            view = 0;
+            signature.clear();
+            return;
         }
-        if(rows.empty()){ui::ListRow r;r.label="Waiting for server statistics...";rows.push_back(std::move(r));}
-        const auto layout=ui::ComputeListLayout(static_cast<int>(rows.size()),guiW,guiH);
-        javaStatsScroll=std::clamp(javaStatsScroll-host.inputManager.Scroll()*layout.pitch,0.f,layout.maxScroll);
-        const auto bar=ui::MakeScrollbar(float(guiW/2+160),layout.listTop,layout.listBottom-layout.listTop,layout.contentH,javaStatsScroll,layout.maxScroll);
-        const bool dragged=javaStatsDrag.Update(bar,mx/float(scale),my/float(scale),down&&!leftDown&&clickReady,down,javaStatsScroll);
-        std::string sig=std::to_string(guiW)+"x"+std::to_string(guiH)+":"+std::to_string(javaStatsScroll);
-        for(const auto& r:rows)sig+=r.label+"="+r.sub+";";
-        if(sig!=signature||!hud.Overlay().HasOverlay()){signature=std::move(sig);std::string error;hud.Overlay().SetOverlay(ui::BuildListScreen(rows,i18n::TrOr("gui.stats","Statistics"),i18n::TrOr("gui.done","Done"),javaStatsScroll,guiW,guiH),error);}
-        hud.Overlay().MouseMove(mx/float(scale),my/float(scale));hud.UpdateOverlay(fbW,fbH,services.options.guiScale);
-        if(!dragged&&!down&&leftDown&&clickReady&&hud.Overlay().OverlayHover()=="listdone"){view=0;signature.clear();hud.Overlay().ClearOverlay();}
-        leftDown=down;
+        std::vector<ui::ListRow> rows;
+        for (const auto& [key, value] : live->JavaStatistics()) {
+            ui::ListRow r;
+            r.label = i18n::Tr(key);
+            r.sub = std::to_string(value);
+            rows.push_back(std::move(r));
+        }
+        if (rows.empty()) {
+            ui::ListRow r;
+            r.label = "Waiting for server statistics...";
+            rows.push_back(std::move(r));
+        }
+        const auto layout = ui::ComputeListLayout(static_cast<int>(rows.size()), guiW, guiH);
+        javaStatsScroll =
+            std::clamp(javaStatsScroll - host.inputManager.Scroll() * layout.pitch, 0.f, layout.maxScroll);
+        const auto bar =
+            ui::MakeScrollbar(float(guiW / 2 + 160), layout.listTop, layout.listBottom - layout.listTop,
+                              layout.contentH, javaStatsScroll, layout.maxScroll);
+        const bool dragged = javaStatsDrag.Update(bar, mx / float(scale), my / float(scale),
+                                                  down && !leftDown && clickReady, down, javaStatsScroll);
+        std::string sig =
+            std::to_string(guiW) + "x" + std::to_string(guiH) + ":" + std::to_string(javaStatsScroll);
+        for (const auto& r : rows)
+            sig += r.label + "=" + r.sub + ";";
+        if (sig != signature || !hud.Overlay().HasOverlay()) {
+            signature = std::move(sig);
+            std::string error;
+            hud.Overlay().SetOverlay(ui::BuildListScreen(rows, i18n::TrOr("gui.stats", "Statistics"),
+                                                         i18n::TrOr("gui.done", "Done"), javaStatsScroll,
+                                                         guiW, guiH),
+                                     error);
+        }
+        hud.Overlay().MouseMove(mx / float(scale), my / float(scale));
+        hud.UpdateOverlay(fbW, fbH, services.options.guiScale);
+        if (!dragged && !down && leftDown && clickReady && hud.Overlay().OverlayHover() == "listdone") {
+            view = 0;
+            signature.clear();
+            hud.Overlay().ClearOverlay();
+        }
+        leftDown = down;
     }
 
     void PauseScreen::UpdateKeybindPage(PauseFrame& f) {
@@ -412,7 +457,8 @@ namespace perlin::screen {
                 bool conflict = false;
                 for (size_t o = 0; o < kActionCount; o++)
                     if (o != static_cast<size_t>(it.first) && b.device != Binding::Device::None &&
-                        (optionsUi.bindDevice == 1 ? services.options.padKeys[o] : services.options.keys[o]) == b &&
+                        (optionsUi.bindDevice == 1 ? services.options.padKeys[o]
+                                                   : services.options.keys[o]) == b &&
                         !((it.first == Action::Attack || it.first == Action::Look) &&
                           static_cast<Action>(o) == Action::Look) &&
                         !(it.first == Action::Look))
@@ -466,8 +512,9 @@ namespace perlin::screen {
         for (const ui::KeybindRow& r : rows)
             signature += "|" + r.value + (r.canReset ? "r" : "");
         const auto undoable = [&] {
-            return std::any_of(optionsUi.bindUndo.begin(), optionsUi.bindUndo.end(),
-                               [&](const OptionsMenu::BindUndo& u) { return u.device == optionsUi.bindDevice; });
+            return std::any_of(
+                optionsUi.bindUndo.begin(), optionsUi.bindUndo.end(),
+                [&](const OptionsMenu::BindUndo& u) { return u.device == optionsUi.bindDevice; });
         };
         signature += undoable() ? "|u" : "|n";
         const auto setPlugin = [&](size_t k, const Binding& b) {
@@ -475,7 +522,8 @@ namespace perlin::screen {
                 return;
             const Binding before = Binding::Parse(pluginKeys[k].binding);
             if (!(before == b))
-                optionsUi.bindUndo.push_back({-1, optionsUi.bindDevice, pluginKeys[k].plugin, pluginKeys[k].id, before});
+                optionsUi.bindUndo.push_back(
+                    {-1, optionsUi.bindDevice, pluginKeys[k].plugin, pluginKeys[k].id, before});
             services.manager.SetKeyBinding(pluginKeys[k].plugin, pluginKeys[k].id, b.Serialize());
         };
         if (signature != optionsUi.signature || !hud.Overlay().HasOverlay()) {
@@ -611,8 +659,8 @@ namespace perlin::screen {
         frame.guiW = guiW;
         frame.guiH = guiH;
         WardrobeController controller(wardrobe, {services.options, services.activeAccountId,
-                                                 services.setAccountSkin, services.openUrl, services.pickFile, hud,
-                                                 live, optionsUi.signature, services.activeJavaAuth,
+                                                 services.setAccountSkin, services.openUrl, services.pickFile,
+                                                 hud, live, optionsUi.signature, services.activeJavaAuth,
                                                  services.loadJavaWardrobe, services.applyJavaWardrobe});
         if (controller.Update(frame) == WardrobeController::Outcome::Done) {
             this->view = 0;

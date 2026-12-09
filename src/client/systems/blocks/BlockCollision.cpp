@@ -375,12 +375,13 @@ namespace perlin {
                 n == "sticky_piston_arm_collision")
                 return true;
             return n.ends_with("_sapling") || n.ends_with("sapling") || n.ends_with("_pressure_plate") ||
-                   n.ends_with("_button") || n == "stone_button" || n.ends_with("_sign") || n.ends_with("_banner") ||
-                   n == "standing_banner" || n == "wall_banner" || n.ends_with("_coral") ||
-                   n.ends_with("_coral_fan") || n.ends_with("_coral_wall_fan") || n.ends_with("_skull") ||
-                   n.ends_with("_head") || n == "skull" || n.ends_with("_torch") || n.ends_with("_candle") ||
-                   n.ends_with("_roots") || n.ends_with("_wall_hanging_sign") || n.ends_with("hanging_sign") ||
-                   n.ends_with("_fungus") || n.ends_with("_vines") || n.ends_with("_stem_none") || n.ends_with("_rail");
+                   n.ends_with("_button") || n == "stone_button" || n.ends_with("_sign") ||
+                   n.ends_with("_banner") || n == "standing_banner" || n == "wall_banner" ||
+                   n.ends_with("_coral") || n.ends_with("_coral_fan") || n.ends_with("_coral_wall_fan") ||
+                   n.ends_with("_skull") || n.ends_with("_head") || n == "skull" || n.ends_with("_torch") ||
+                   n.ends_with("_candle") || n.ends_with("_roots") || n.ends_with("_wall_hanging_sign") ||
+                   n.ends_with("hanging_sign") || n.ends_with("_fungus") || n.ends_with("_vines") ||
+                   n.ends_with("_stem_none") || n.ends_with("_rail");
         }
     }
 
@@ -458,15 +459,31 @@ namespace perlin {
 
     bool LevelCollision::Selection(int x, int y, int z, std::vector<physics::Box>& out) const {
         out.clear();
-        if(const auto raw=level.GetJavaBlock(x,y,z)){
-            using namespace physics::java189;const int legacy=BlockId(*raw),meta=Meta(*raw);
-            if(legacy==0||(legacy>=8&&legacy<=11))return false;
-            if(legacy==78){out.push_back({0,0,0,1,(1+(meta&7))/8.,1});return true;}
-            if(legacy==60){out.push_back({0,0,0,1,.9375,1});return true;}
-            if(Stair(legacy)||Door(legacy)||Fence(legacy)||Gate(legacy)||Pane(legacy)||legacy==139||legacy==44||legacy==126||legacy==182||legacy==96||legacy==167||legacy==65){
-                auto shape=LegacyCollision(*raw,x,y,z,[&](int bx,int by,int bz){return level.GetJavaBlock(bx,by,bz).value_or(0);});
-                for(auto box:shape.boxes){box.y1=std::min(box.y1,1.0);out.push_back(box);}
-                if(!out.empty())return true;
+        if (const auto raw = level.GetJavaBlock(x, y, z)) {
+            using namespace physics::java189;
+            const int legacy = BlockId(*raw), meta = Meta(*raw);
+            if (legacy == 0 || (legacy >= 8 && legacy <= 11))
+                return false;
+            if (legacy == 78) {
+                out.push_back({0, 0, 0, 1, (1 + (meta & 7)) / 8., 1});
+                return true;
+            }
+            if (legacy == 60) {
+                out.push_back({0, 0, 0, 1, .9375, 1});
+                return true;
+            }
+            if (Stair(legacy) || Door(legacy) || Fence(legacy) || Gate(legacy) || Pane(legacy) ||
+                legacy == 139 || legacy == 44 || legacy == 126 || legacy == 182 || legacy == 96 ||
+                legacy == 167 || legacy == 65) {
+                auto shape = LegacyCollision(*raw, x, y, z, [&](int bx, int by, int bz) {
+                    return level.GetJavaBlock(bx, by, bz).value_or(0);
+                });
+                for (auto box : shape.boxes) {
+                    box.y1 = std::min(box.y1, 1.0);
+                    out.push_back(box);
+                }
+                if (!out.empty())
+                    return true;
             }
         }
         bool loaded = false;
@@ -658,7 +675,8 @@ namespace perlin {
         }
 
         void AddSlabShape(BlockShape& s, uint16_t id) {
-            const bool top = StateText(id, "vertical_half", "bottom") == "top" || State(id, "top_slot_bit", 0) != 0;
+            const bool top =
+                StateText(id, "vertical_half", "bottom") == "top" || State(id, "top_slot_bit", 0) != 0;
             top ? Add(s, 0, 0.5, 0, 1, 1, 1) : Add(s, 0, 0, 0, 1, 0.5, 1);
         }
 
@@ -686,36 +704,68 @@ namespace perlin {
         const FixedShape* FindFixedShape(const std::string& n) {
             static const FixedShape kShapes[] = {
                 {[](const std::string& n) {
-                     return n.ends_with("_carpet") || n == "carpet" || n == "moss_carpet" || n == "pale_moss_carpet";
+                     return n.ends_with("_carpet") || n == "carpet" || n == "moss_carpet" ||
+                            n == "pale_moss_carpet";
                  },
-                 {0, 0, 0, 1, 0.0625, 1}, -1, -1.0f},
-                {[](const std::string& n) { return n == "farmland" || n == "dirt_path" || n == "grass_path"; },
-                 {0, 0, 0, 1, 0.9375, 1}, -1, -1.0f},
+                 {0, 0, 0, 1, 0.0625, 1},
+                 -1,
+                 -1.0f},
+                {[](const std::string& n) {
+                     return n == "farmland" || n == "dirt_path" || n == "grass_path";
+                 },
+                 {0, 0, 0, 1, 0.9375, 1},
+                 -1,
+                 -1.0f},
                 {[](const std::string& n) { return n == "soul_sand"; }, {0, 0, 0, 1, 0.875, 1}, 4, -1.0f},
                 {[](const std::string& n) { return n == "mud" || n == "packed_mud_none"; },
-                 {0, 0, 0, 1, 0.875, 1}, -1, -1.0f},
+                 {0, 0, 0, 1, 0.875, 1},
+                 -1,
+                 -1.0f},
                 {[](const std::string& n) { return n == "honey_block"; },
-                 {0.0625, 0, 0.0625, 0.9375, 1, 0.9375}, 3, 0.8f},
-                {[](const std::string& n) { return n == "enchanting_table"; }, {0, 0, 0, 1, 0.75, 1}, -1, -1.0f},
+                 {0.0625, 0, 0.0625, 0.9375, 1, 0.9375},
+                 3,
+                 0.8f},
+                {[](const std::string& n) { return n == "enchanting_table"; },
+                 {0, 0, 0, 1, 0.75, 1},
+                 -1,
+                 -1.0f},
                 {[](const std::string& n) {
                      return n == "daylight_detector" || n == "daylight_detector_inverted";
                  },
-                 {0, 0, 0, 1, 0.375, 1}, -1, -1.0f},
+                 {0, 0, 0, 1, 0.375, 1},
+                 -1,
+                 -1.0f},
                 {[](const std::string& n) { return n.ends_with("_bed") || n == "bed"; },
-                 {0, 0, 0, 1, 0.5625, 1}, 2, -1.0f},
+                 {0, 0, 0, 1, 0.5625, 1},
+                 2,
+                 -1.0f},
                 {[](const std::string& n) { return n == "lily_pad" || n == "waterlily"; },
-                 {0.0625, 0, 0.0625, 0.9375, 0.09375, 0.9375}, -1, -1.0f},
-                {[](const std::string& n) { return n == "end_portal_frame"; }, {0, 0, 0, 1, 0.8125, 1}, -1, -1.0f},
+                 {0.0625, 0, 0.0625, 0.9375, 0.09375, 0.9375},
+                 -1,
+                 -1.0f},
+                {[](const std::string& n) { return n == "end_portal_frame"; },
+                 {0, 0, 0, 1, 0.8125, 1},
+                 -1,
+                 -1.0f},
                 {[](const std::string& n) { return n == "cactus"; },
-                 {0.0625, 0, 0.0625, 0.9375, 1, 0.9375}, -1, -1.0f},
+                 {0.0625, 0, 0.0625, 0.9375, 1, 0.9375},
+                 -1,
+                 -1.0f},
                 {[](const std::string& n) { return n == "campfire" || n == "soul_campfire"; },
-                 {0, 0, 0, 1, 0.4375, 1}, -1, -1.0f},
-                {[](const std::string& n) { return n == "stonecutter_block"; }, {0, 0, 0, 1, 0.5625, 1}, -1, -1.0f},
+                 {0, 0, 0, 1, 0.4375, 1},
+                 -1,
+                 -1.0f},
+                {[](const std::string& n) { return n == "stonecutter_block"; },
+                 {0, 0, 0, 1, 0.5625, 1},
+                 -1,
+                 -1.0f},
                 {[](const std::string& n) {
                      return n == "repeater" || n == "unpowered_repeater" || n == "powered_repeater" ||
                             n == "comparator" || n == "unpowered_comparator" || n == "powered_comparator";
                  },
-                 {0, 0, 0, 1, 0.125, 1}, -1, -1.0f},
+                 {0, 0, 0, 1, 0.125, 1},
+                 -1,
+                 -1.0f},
             };
             for (const FixedShape& shape : kShapes)
                 if (shape.matches(n))
@@ -800,7 +850,8 @@ namespace perlin {
             return false;
         const PhysRecord& r = it->second;
 
-        const size_t boxCount = n == "end_portal_frame" ? std::min<size_t>(r.boxes.size(), 1) : r.boxes.size();
+        const size_t boxCount =
+            n == "end_portal_frame" ? std::min<size_t>(r.boxes.size(), 1) : r.boxes.size();
         for (size_t b = 0; b < boxCount; b++)
             Add(s, r.boxes[b].x0, r.boxes[b].y0, r.boxes[b].z0, r.boxes[b].x1, r.boxes[b].y1, r.boxes[b].z1);
         s.friction = r.friction;
@@ -827,8 +878,8 @@ namespace perlin {
             info.kind = Kind::Fence;
         else if (n.ends_with("_wall") && !Has(n, "_wall_"))
             info.kind = Kind::Wall;
-        else if (n.ends_with("glass_pane") || n == "iron_bars" || n == "glass_pane" || n == "stained_glass_pane" ||
-                 n == "copper_bars" || n.ends_with("_bars"))
+        else if (n.ends_with("glass_pane") || n == "iron_bars" || n == "glass_pane" ||
+                 n == "stained_glass_pane" || n == "copper_bars" || n.ends_with("_bars"))
             info.kind = Kind::Pane;
         else
             return false;
@@ -927,7 +978,8 @@ namespace perlin {
 
     void SetEntityCollisionBoxes(std::vector<physics::Box> boxes) {
         std::lock_guard lock(gEntityBoxMutex);
-        if (boxes.empty() && gEntityBoxes->empty()) return;
+        if (boxes.empty() && gEntityBoxes->empty())
+            return;
         // The published list is immutable; exact unchanged snapshots can be reused.
         if (boxes.size() == gEntityBoxes->size() &&
             std::memcmp(boxes.data(), gEntityBoxes->data(), boxes.size() * sizeof(physics::Box)) == 0)
@@ -941,7 +993,8 @@ namespace perlin {
     }
 
     bool LevelCollision::CollisionChunkReady(int x, int z) const {
-        if(level.HasJavaStates())return bool(level.JavaStatesSnapshot(x,z));
+        if (level.HasJavaStates())
+            return bool(level.JavaStatesSnapshot(x, z));
         return level.HasChunk(x, z);
     }
 
@@ -975,8 +1028,10 @@ namespace perlin {
     }
 
     physics::BlockShape LevelCollision::QueryMain(int x, int y, int z) const {
-        if(const auto raw=level.GetJavaBlock(x,y,z))
-            return physics::java189::LegacyCollision(*raw,x,y,z,[&](int bx,int by,int bz){return level.GetJavaBlock(bx,by,bz).value_or(0);});
+        if (const auto raw = level.GetJavaBlock(x, y, z))
+            return physics::java189::LegacyCollision(*raw, x, y, z, [&](int bx, int by, int bz) {
+                return level.GetJavaBlock(bx, by, bz).value_or(0);
+            });
         // A Java client collides with nothing in a chunk it has not received (EmptyChunk is
         // air) and nothing outside 0..255; Bedrock's solid stand-in would push the player back.
         if (level.HasJavaStates())

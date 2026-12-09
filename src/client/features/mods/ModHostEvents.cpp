@@ -155,11 +155,12 @@ namespace perlin {
     }
 
     void ModHost::StartModHttp(const std::string& plugin, uint32_t id, std::string method, std::string url,
-                              int timeoutMs, std::vector<std::pair<std::string, std::string>> headers,
-                              std::vector<uint8_t> body, std::string savePath) {
+                               int timeoutMs, std::vector<std::pair<std::string, std::string>> headers,
+                               std::vector<uint8_t> body, std::string savePath) {
         modHttpActive++;
         deps.tasks.Run([this, plugin, id, method = std::move(method), url = std::move(url), timeoutMs,
-                     headers = std::move(headers), body = std::move(body), savePath = std::move(savePath)]() {
+                        headers = std::move(headers), body = std::move(body),
+                        savePath = std::move(savePath)]() {
             abi::EventHttp ev;
             ev.id = id;
 #ifdef __EMSCRIPTEN__
@@ -314,7 +315,7 @@ namespace perlin {
     }
 
     void ModHost::NoteModSound(const std::string& name, double x, double y, double z, float volume,
-                              float pitch) {
+                               float pitch) {
         if (!deps.manager.WantsEvent(abi::Event::Sound))
             return;
         abi::EventSound e;
@@ -333,10 +334,14 @@ namespace perlin {
     // content list are the server's own and stay here.
     void ModHost::PumpModChannel(GameSession* live, mods::ModManager& mm) {
         for (GameSession::ScriptMessage& m : live->TakeScriptMessages()) {
-            if(!m.id.starts_with("perlin:")) continue;
+            if (!m.id.starts_with("perlin:"))
+                continue;
             const std::string channel = m.id.substr(7);
 #if PERLIN_API_REVISION >= 8
-            if(channel=="perlin:api") {remoteApiRevision=::perlin::peer_api::ParseRevision(m.data);continue;}
+            if (channel == "perlin:api") {
+                remoteApiRevision = ::perlin::peer_api::ParseRevision(m.data);
+                continue;
+            }
 #endif
             if (channel == "perlin:content") {
                 json::Value list;
@@ -488,8 +493,10 @@ namespace perlin {
         }
         std::string buttonKey;
         for (const ScreenButtonView& b : modScreenButtons)
-            buttonKey += std::to_string(b.def.id.size())+":"+b.def.id+(b.hover?"+":"-")+std::to_string(b.def.label.size())+":"+b.def.label+":"+
-                std::to_string(b.def.x)+":"+std::to_string(b.def.y)+":"+std::to_string(b.def.width)+":"+std::to_string(b.def.height)+"|";
+            buttonKey += std::to_string(b.def.id.size()) + ":" + b.def.id + (b.hover ? "+" : "-") +
+                         std::to_string(b.def.label.size()) + ":" + b.def.label + ":" +
+                         std::to_string(b.def.x) + ":" + std::to_string(b.def.y) + ":" +
+                         std::to_string(b.def.width) + ":" + std::to_string(b.def.height) + "|";
         const int w = static_cast<int>(hud.GuiWidth()), h = static_cast<int>(hud.GuiHeight());
         const uint64_t version = mm.LayerVersion();
         if (modLayerShown && version == modLayerVersion && w == modLayerW && h == modLayerH &&
@@ -576,7 +583,9 @@ namespace perlin {
         if (live && Clock::now() >= nextLocalActorSweep) {
             nextLocalActorSweep = Clock::now() + std::chrono::seconds(1);
             std::set<std::string> running;
-            for (const auto& info : mm.List()) if (info.state == "running" || info.state == "loading") running.insert(info.name);
+            for (const auto& info : mm.List())
+                if (info.state == "running" || info.state == "loading")
+                    running.insert(info.name);
             live->SweepLocalActors(running);
         }
         modDt = dt;
@@ -587,18 +596,23 @@ namespace perlin {
             modGuiH = static_cast<int>(hudPtr->GuiHeight());
         }
         if (!mm.HasPlugins()) {
-            if (modWasConnected) {modWasConnected=false;modChannelSession=nullptr;modEntitySeeded=false;modContent.clear();}
+            if (modWasConnected) {
+                modWasConnected = false;
+                modChannelSession = nullptr;
+                modEntitySeeded = false;
+                modContent.clear();
+            }
 #if PERLIN_API_REVISION >= 8
-            remoteApiRevision=0;
+            remoteApiRevision = 0;
 #endif
             return;
         }
 
         const bool connected = live && live->GetState() == GameSession::State::InGame;
-        if (connected != modWasConnected || (connected && modChannelSession!=live)) {
-            modChannelSession=connected?live:nullptr;
+        if (connected != modWasConnected || (connected && modChannelSession != live)) {
+            modChannelSession = connected ? live : nullptr;
 #if PERLIN_API_REVISION >= 8
-            remoteApiRevision=0;
+            remoteApiRevision = 0;
 #endif
             modWasConnected = connected;
             abi::EventConnection e;
@@ -618,9 +632,9 @@ namespace perlin {
             if (connected && live)
                 live->SendScriptMessage("perlin:perlin:hello",
 #if PERLIN_API_REVISION >= 8
-                    std::to_string(abi::kApiRevision)
+                                        std::to_string(abi::kApiRevision)
 #else
-                    ""
+                                        ""
 #endif
                 );
         }
@@ -640,8 +654,9 @@ namespace perlin {
 
         const std::vector<mods::PluginKey> keys = mm.Keys();
         if (!keys.empty()) {
-            const bool free = deps.input.Captured() && !deps.input.TextMode() && !deps.screenFlags().pause && !deps.chat.IsOpen() &&
-                              !deps.screenFlags().inventory && !deps.screenFlags().death;
+            const bool free = deps.input.Captured() && !deps.input.TextMode() && !deps.screenFlags().pause &&
+                              !deps.chat.IsOpen() && !deps.screenFlags().inventory &&
+                              !deps.screenFlags().death;
             const bool inScreen = !deps.input.TextMode() && CurrentScreen() != abi::Screen::None;
             for (const mods::PluginKey& key : keys) {
                 const Binding b = Binding::Parse(key.binding);
@@ -826,8 +841,8 @@ namespace perlin {
             mm.ReleaseGrabs();
             deps.inputManager.SetPluginGrab(false, false);
             deps.chat.AddMessage("\xC2\xA7"
-                            "eA plugin was holding the mouse and keyboard; Escape x3 gave them back.",
-                            deps.hudTicks());
+                                 "eA plugin was holding the mouse and keyboard; Escape x3 gave them back.",
+                                 deps.hudTicks());
         }
         const bool gm = mm.GrabsMouse(), gk = mm.GrabsKeyboard();
         if (deps.renderer) {

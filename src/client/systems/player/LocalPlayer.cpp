@@ -51,8 +51,7 @@ namespace perlin {
             state.vz = (*motion)[2];
         }
 
-        void ApplyTeleport(physics::State& state,
-                           const std::optional<GameSession::ServerMotion>& teleport) {
+        void ApplyTeleport(physics::State& state, const std::optional<GameSession::ServerMotion>& teleport) {
             if (!teleport)
                 return;
             state.x = teleport->pos[0];
@@ -64,48 +63,46 @@ namespace perlin {
             state.hasBox = false;
         }
 
-        std::optional<GameSession::EffectState> FindEffect(
-            const std::vector<GameSession::EffectState>& effects, int id) {
+        std::optional<GameSession::EffectState>
+        FindEffect(const std::vector<GameSession::EffectState>& effects, int id) {
             const auto found = std::find_if(effects.begin(), effects.end(),
-                                             [id](const auto& effect) { return effect.id == id; });
+                                            [id](const auto& effect) { return effect.id == id; });
             return found == effects.end() ? std::nullopt : std::optional{*found};
         }
 
-        GameSession::EffectUpdate AgeEffectUpdate(GameSession::EffectUpdate update,
-                                                     uint64_t beforeTick) {
+        GameSession::EffectUpdate AgeEffectUpdate(GameSession::EffectUpdate update, uint64_t beforeTick) {
             update.duration = physics::bds::StatusEffectTicksAt(update.duration, update.tick, beforeTick);
             update.tick = beforeTick;
             return update;
         }
 
-        GameSession::EffectUpdate EffectUpdateAt(GameSession::EffectUpdate update,
-                                                    uint64_t frameTick) {
+        GameSession::EffectUpdate EffectUpdateAt(GameSession::EffectUpdate update, uint64_t frameTick) {
             const uint64_t beforeTick = frameTick > 0 ? frameTick - 1 : 0;
             if (update.tick == 0)
                 update.tick = beforeTick;
             return AgeEffectUpdate(update, beforeTick);
         }
 
-        std::optional<GameSession::EffectState> MergeEffectUpdate(
-            std::optional<GameSession::EffectState> current,
-            const GameSession::EffectUpdate& update) {
+        std::optional<GameSession::EffectState>
+        MergeEffectUpdate(std::optional<GameSession::EffectState> current,
+                          const GameSession::EffectUpdate& update) {
             if (!update.active)
                 return std::nullopt;
             physics::bds::StatusEffectValue value{update.amplifier, update.duration, update.ambient,
-                                                   update.particles};
+                                                  update.particles};
             if (current && current->ticks != 0)
                 value = physics::bds::MergeStatusEffect(
                     {current->amplifier, current->ticks, current->ambient, current->particles}, value);
             if (value.duration == 0)
                 return std::nullopt;
             return GameSession::EffectState{update.id, value.amplifier, value.duration, value.ambient,
-                                                value.particles};
+                                            value.particles};
         }
 
         void StoreEffect(std::vector<GameSession::EffectState>& effects, int id,
                          const std::optional<GameSession::EffectState>& value) {
             const auto found = std::find_if(effects.begin(), effects.end(),
-                                             [id](const auto& effect) { return effect.id == id; });
+                                            [id](const auto& effect) { return effect.id == id; });
             if (value) {
                 if (found == effects.end())
                     effects.push_back(*value);
@@ -228,9 +225,8 @@ namespace perlin {
         size_t first = history.size();
         bool pendingCorrection = false;
         for (auto update : session.TakeAttributeUpdates()) {
-            std::erase_if(update.attributes, [](const auto& entry) {
-                return MovementAttributeIndex(entry.name) >= 4;
-            });
+            std::erase_if(update.attributes,
+                          [](const auto& entry) { return MovementAttributeIndex(entry.name) >= 4; });
             if (update.attributes.empty())
                 continue;
 
@@ -239,9 +235,8 @@ namespace perlin {
             size_t boundary = history.size();
             bool retained = false;
             if (update.tick != 0 && update.tick != std::numeric_limits<uint64_t>::max()) {
-                retained = std::ranges::any_of(history, [&](const Record& record) {
-                    return record.tick == update.tick;
-                });
+                retained = std::ranges::any_of(
+                    history, [&](const Record& record) { return record.tick == update.tick; });
                 if (retained)
                     for (size_t i = 0; i < history.size(); ++i)
                         if (history[i].tick == update.tick + 1) {
@@ -297,7 +292,7 @@ namespace perlin {
                             ApplyReplayAttribute(movement, attributes, presence, entry);
                 }
                 attributes.speed = GameSession::PredictedMovementSpeed(movement, record.input.sprint,
-                                                                          record.freeze, record.effects);
+                                                                       record.freeze, record.effects);
                 record.attributes.speed = attributes.speed;
                 record.attributes.underwaterSpeed = attributes.underwaterSpeed;
                 record.attributes.lavaSpeed = attributes.lavaSpeed;
@@ -335,8 +330,8 @@ namespace perlin {
                 Record& record = history[i];
                 if (i != boundary) {
                     if (effect) {
-                        effect->ticks = physics::bds::StatusEffectTicksAt(
-                            effect->ticks, history[i - 1].tick, record.tick);
+                        effect->ticks = physics::bds::StatusEffectTicksAt(effect->ticks, history[i - 1].tick,
+                                                                          record.tick);
                         if (effect->ticks == 0)
                             effect.reset();
                     }
@@ -365,7 +360,7 @@ namespace perlin {
                             if (MovementAttributeIndex(entry.name) == 0)
                                 GameSession::ApplyMovementAttribute(movement, entry);
                 const float speed = GameSession::PredictedMovementSpeed(movement, record.input.sprint,
-                                                                           record.freeze, record.effects);
+                                                                        record.freeze, record.effects);
                 if (speed != record.attributes.speed)
                     first = std::min(first, i);
                 record.attributes.speed = speed;
@@ -477,20 +472,27 @@ namespace perlin {
     void LocalPlayer::ApplyServerMotion(GameSession& session, Camera& camera,
                                         GameSession::ServerMotion motion) {
         if (session.IsJava() && motion.hasVelocity && !motion.teleport) {
-            state.vx=(motion.javaAddVelocity?state.vx:0)+motion.javaVelocity[0];
-            state.vy=(motion.javaAddVelocity?state.vy:0)+motion.javaVelocity[1];
-            state.vz=(motion.javaAddVelocity?state.vz:0)+motion.javaVelocity[2];
+            state.vx = (motion.javaAddVelocity ? state.vx : 0) + motion.javaVelocity[0];
+            state.vy = (motion.javaAddVelocity ? state.vy : 0) + motion.javaVelocity[1];
+            state.vz = (motion.javaAddVelocity ? state.vz : 0) + motion.javaVelocity[2];
             return;
         }
         if (session.IsJava() && motion.teleport) {
-            physics::java189::ApplyPositionCorrection(state,motion.pos[0],motion.pos[1],motion.pos[2],motion.javaRelativeAxes);
-            previous = state; history.clear(); correctionOffset = {};
-            ++teleportSerial; tickTravelDistance = 0;
-            if(motion.hasRotation){
+            physics::java189::ApplyPositionCorrection(state, motion.pos[0], motion.pos[1], motion.pos[2],
+                                                      motion.javaRelativeAxes);
+            previous = state;
+            history.clear();
+            correctionOffset = {};
+            ++teleportSerial;
+            tickTravelDistance = 0;
+            if (motion.hasRotation) {
                 state.yaw = motion.yaw;
                 camera.yaw = CameraYaw(motion.yaw);
-                camera.pitch = -std::clamp(motion.pitch,-90.0f,90.0f);
-                javaYaw = motion.yaw; javaPitch = motion.pitch; javaCameraYaw = camera.yaw; javaCameraPitch = camera.pitch;
+                camera.pitch = -std::clamp(motion.pitch, -90.0f, 90.0f);
+                javaYaw = motion.yaw;
+                javaPitch = motion.pitch;
+                javaCameraYaw = camera.yaw;
+                javaCameraPitch = camera.pitch;
             }
             return;
         }
@@ -740,101 +742,201 @@ namespace perlin {
         // (the server's sprint flag), then key bindings, clicks and the held-block controller
         // run before the player entity's update sends its movement packets.
         session.JavaTickStart();
-        if (const int sprintState=session.TakeJavaSprintState();sprintState>=0) sprinting=sprintState!=0;
-        if (beforeTick) beforeTick();
-        previous=state; history.clear(); forcedYaw.reset(); forcedPitch.reset();
+        if (const int sprintState = session.TakeJavaSprintState(); sprintState >= 0)
+            sprinting = sprintState != 0;
+        if (beforeTick)
+            beforeTick();
+        previous = state;
+        history.clear();
+        forcedYaw.reset();
+        forcedPitch.reset();
         SyncJavaRotation(camera);
         // EntityPlayerSP.onUpdate is gated by World.isBlockLoaded at the current position.
         // A pending mesh rebuild is not an unloaded chunk; preserve motion and packet cadence.
-        if (!world.CollisionColumnPresent(static_cast<int>(std::floor(state.x)),static_cast<int>(std::floor(state.z)))) return;
-        const bool oldSprint=sprinting, oldSneak=sneaking;
-        const bool jump=input.IsDown(Action::Jump);
-        const bool sneak=sneakToggle?sneakLatch:input.IsDown(Action::Sneak);
-        const bool sprint=sprintToggle?(sprintLatch||input.InjectedDown(Action::Sprint)):input.IsDown(Action::Sprint);
-        const bool riding=session.RidingUid()!=0;
-        const bool usingItem=itemSlow&&input.IsDown(Action::Use)&&(!itemSlowUntil||tickCounter<itemSlowUntil)&&!riding;
-        const float forward=input.Axis(Action::Forward,Action::Back), strafe=input.Axis(Action::Right,Action::Left);
-        const auto vitals=session.GetVitals();
-        tooHungryToSprint=vitals.known&&vitals.hunger<=6&&!session.MayFly();
-        bool blind=false;int jumpBoost=0;
-        for(const auto& effect:session.GetEffects()) {
-            if(effect.id==15)blind=true;
-            if(effect.id==8)jumpBoost=effect.amplifier+1;
+        if (!world.CollisionColumnPresent(static_cast<int>(std::floor(state.x)),
+                                          static_cast<int>(std::floor(state.z))))
+            return;
+        const bool oldSprint = sprinting, oldSneak = sneaking;
+        const bool jump = input.IsDown(Action::Jump);
+        const bool sneak = sneakToggle ? sneakLatch : input.IsDown(Action::Sneak);
+        const bool sprint =
+            sprintToggle ? (sprintLatch || input.InjectedDown(Action::Sprint)) : input.IsDown(Action::Sprint);
+        const bool riding = session.RidingUid() != 0;
+        const bool usingItem = itemSlow && input.IsDown(Action::Use) &&
+                               (!itemSlowUntil || tickCounter < itemSlowUntil) && !riding;
+        const float forward = input.Axis(Action::Forward, Action::Back),
+                    strafe = input.Axis(Action::Right, Action::Left);
+        const auto vitals = session.GetVitals();
+        tooHungryToSprint = vitals.known && vitals.hunger <= 6 && !session.MayFly();
+        bool blind = false;
+        int jumpBoost = 0;
+        for (const auto& effect : session.GetEffects()) {
+            if (effect.id == 15)
+                blind = true;
+            if (effect.id == 8)
+                jumpBoost = effect.amplifier + 1;
         }
         // EntityPlayerSP.onLivingUpdate: horse jump charge (isRidingHorse), sent before C05/C0C.
-        if(riding&&session.JavaRidingHorse()) {
-            if(horseJumpCounter<0){++horseJumpCounter;if(horseJumpCounter==0)horseJumpPower=0.0f;}
-            if(javaJumpInput&&!jump){horseJumpCounter=-10;session.SendJavaHorseJump(static_cast<int>(horseJumpPower*100.0f));}
-            else if(!javaJumpInput&&jump){horseJumpCounter=0;horseJumpPower=0.0f;}
-            else if(javaJumpInput){++horseJumpCounter;horseJumpPower=horseJumpCounter<10?static_cast<float>(horseJumpCounter)*0.1f:0.8f+2.0f/static_cast<float>(horseJumpCounter-9)*0.1f;}
-        } else horseJumpPower=0.0f;
-        javaJumpInput=jump;
-        const float sprintForward=physics::java189::InputForward(forward,sneak,usingItem);
-        if(physics::java189::UpdateSprint(sprinting,javaSprintTicks,sprintTapTicks,prevSneakInput,prevForwardHigh,
-            sprintForward,state.onGround,state.horizontalCollision,sprint,!tooHungryToSprint,usingItem,blind))
+        if (riding && session.JavaRidingHorse()) {
+            if (horseJumpCounter < 0) {
+                ++horseJumpCounter;
+                if (horseJumpCounter == 0)
+                    horseJumpPower = 0.0f;
+            }
+            if (javaJumpInput && !jump) {
+                horseJumpCounter = -10;
+                session.SendJavaHorseJump(static_cast<int>(horseJumpPower * 100.0f));
+            } else if (!javaJumpInput && jump) {
+                horseJumpCounter = 0;
+                horseJumpPower = 0.0f;
+            } else if (javaJumpInput) {
+                ++horseJumpCounter;
+                horseJumpPower = horseJumpCounter < 10
+                                     ? static_cast<float>(horseJumpCounter) * 0.1f
+                                     : 0.8f + 2.0f / static_cast<float>(horseJumpCounter - 9) * 0.1f;
+            }
+        } else
+            horseJumpPower = 0.0f;
+        javaJumpInput = jump;
+        const float sprintForward = physics::java189::InputForward(forward, sneak, usingItem);
+        if (physics::java189::UpdateSprint(
+                sprinting, javaSprintTicks, sprintTapTicks, prevSneakInput, prevForwardHigh, sprintForward,
+                state.onGround, state.horizontalCollision, sprint, !tooHungryToSprint, usingItem, blind))
             session.SetJavaSprintingAttribute(sprinting);
-        if(flyTapTicks>0)--flyTapTicks;
-        bool flyChanged=sendStartFlying||sendStopFlying;
-        if(session.MayFly()&&!session.Spectator()&&jump&&!jumpHeld) {
-            if(flyTapTicks>0){flying=!flying;flyChanged=true;flyTapTicks=0;flyPending=true;flyPendingAt=std::chrono::steady_clock::now();}
-            else flyTapTicks=7;
+        if (flyTapTicks > 0)
+            --flyTapTicks;
+        bool flyChanged = sendStartFlying || sendStopFlying;
+        if (session.MayFly() && !session.Spectator() && jump && !jumpHeld) {
+            if (flyTapTicks > 0) {
+                flying = !flying;
+                flyChanged = true;
+                flyTapTicks = 0;
+                flyPending = true;
+                flyPendingAt = std::chrono::steady_clock::now();
+            } else
+                flyTapTicks = 7;
         }
         // EntityPlayerSP.isSneaking: movementInput.sneak && !sleeping.
-        const bool asleep=session.Sleeping();
-        sneaking=sneak&&!asleep;swimming=crawling=gliding=false;
+        const bool asleep = session.Sleeping();
+        sneaking = sneak && !asleep;
+        swimming = crawling = gliding = false;
         physics::java189::Controls controls;
-        controls.forward=forward;controls.strafe=strafe;controls.jump=jump;controls.sneak=sneak;
-        controls.sprint=sprinting;controls.flying=flying;controls.noClip=session.Spectator();controls.usingItem=usingItem;
+        controls.forward = forward;
+        controls.strafe = strafe;
+        controls.jump = jump;
+        controls.sneak = sneak;
+        controls.sprint = sprinting;
+        controls.flying = flying;
+        controls.noClip = session.Spectator();
+        controls.usingItem = usingItem;
         // IAttributeInstance: the sprint modifier (0.30000001192092896, operation 2) is applied in
         // double precision and read back as a float by getAIMoveSpeed.
-        controls.speed=session.JavaMovementSpeed();
-        controls.flySpeed=session.FlySpeed();controls.jumpBoost=jumpBoost;controls.depthStrider=session.WaterWalkSpeedEnchant();
-        state.yaw=javaYaw;
+        controls.speed = session.JavaMovementSpeed();
+        controls.flySpeed = session.FlySpeed();
+        controls.jumpBoost = jumpBoost;
+        controls.depthStrider = session.WaterWalkSpeedEnchant();
+        state.yaw = javaYaw;
 
-        if (asleep||session.JavaCameraEntity()) { state.vx=state.vy=state.vz=0; sprinting=false; }
-        else if (rideLock) { state.x=rideX;state.y=rideY;state.z=rideZ;state.vx=state.vy=state.vz=0;state.hasBox=false; }
-        else {
+        if (asleep || session.JavaCameraEntity()) {
+            state.vx = state.vy = state.vz = 0;
+            sprinting = false;
+        } else if (rideLock) {
+            state.x = rideX;
+            state.y = rideY;
+            state.z = rideZ;
+            state.vx = state.vy = state.vz = 0;
+            state.hasBox = false;
+        } else {
             // Interpolation has just advanced for this tick. Use current Java
             // vehicle boxes, not the previous render-frame's Bedrock snapshot.
             std::vector<physics::Box> entityBoxes;
-            if (!controls.noClip) session.Entities().SnapshotJavaCollisionBoxes(session.RidingUid(), entityBoxes);
-            physics::java189::BorderedWorld bounded(world,session.JavaBorder(),state,entityBoxes);
-            physics::java189::Tick(state,controls,bounded);
+            if (!controls.noClip)
+                session.Entities().SnapshotJavaCollisionBoxes(session.RidingUid(), entityBoxes);
+            physics::java189::BorderedWorld bounded(world, session.JavaBorder(), state, entityBoxes);
+            physics::java189::Tick(state, controls, bounded);
         }
-        if(flying&&state.onGround&&!session.Spectator()){flying=false;flyChanged=true;}
-        jumpHeld=jump;prevForwardHigh=sprintForward>=0.8f;prevSneakInput=sneak;sneakHeld=sneak;sprintHeld=sprint;
-        const double horizontal=std::hypot(state.x-previous.x,state.z-previous.z), vertical=state.y-previous.y;
-        walkBob.Tick(horizontal,state.onGround&&!flying,false,vertical);
-        tickTravelDistance=std::hypot(horizontal,vertical);travelDistance+=tickTravelDistance;++tickCounter;
-        const int bowTicks=fovBow?static_cast<int>(std::min<uint64_t>(tickCounter>=itemUseStart?tickCounter-itemUseStart:0,20)):-1;
-        fov.Tick(JavaMovementFovTarget(controls.speed,session.WalkSpeed(),flying,bowTicks,false,fovEffectsEnabled?1.0f:0.0f));
+        if (flying && state.onGround && !session.Spectator()) {
+            flying = false;
+            flyChanged = true;
+        }
+        jumpHeld = jump;
+        prevForwardHigh = sprintForward >= 0.8f;
+        prevSneakInput = sneak;
+        sneakHeld = sneak;
+        sprintHeld = sprint;
+        const double horizontal = std::hypot(state.x - previous.x, state.z - previous.z),
+                     vertical = state.y - previous.y;
+        walkBob.Tick(horizontal, state.onGround && !flying, false, vertical);
+        tickTravelDistance = std::hypot(horizontal, vertical);
+        travelDistance += tickTravelDistance;
+        ++tickCounter;
+        const int bowTicks = fovBow ? static_cast<int>(std::min<uint64_t>(
+                                          tickCounter >= itemUseStart ? tickCounter - itemUseStart : 0, 20))
+                                    : -1;
+        fov.Tick(JavaMovementFovTarget(controls.speed, session.WalkSpeed(), flying, bowTicks, false,
+                                       fovEffectsEnabled ? 1.0f : 0.0f));
         GameSession::MoveInput packet;
-        packet.javaPosition=std::array<double,3>{state.x,state.y,state.z};
-        packet.position[0]=static_cast<float>(state.x);packet.position[1]=static_cast<float>(state.y);packet.position[2]=static_cast<float>(state.z);
-        packet.yaw=javaYaw;packet.pitch=javaPitch;packet.onGround=state.onGround;
-        packet.moveX=-strafe;packet.moveZ=forward;packet.eyeHeight=static_cast<float>(sneaking?physics::java189::kSneakEyeHeight:physics::java189::kEyeHeight);
-        packet.delta[0]=static_cast<float>(state.vx);packet.delta[1]=static_cast<float>(state.vy);packet.delta[2]=static_cast<float>(state.vz);packet.hasDelta=true;
-        if(riding) {
+        packet.javaPosition = std::array<double, 3>{state.x, state.y, state.z};
+        packet.position[0] = static_cast<float>(state.x);
+        packet.position[1] = static_cast<float>(state.y);
+        packet.position[2] = static_cast<float>(state.z);
+        packet.yaw = javaYaw;
+        packet.pitch = javaPitch;
+        packet.onGround = state.onGround;
+        packet.moveX = -strafe;
+        packet.moveZ = forward;
+        packet.eyeHeight =
+            static_cast<float>(sneaking ? physics::java189::kSneakEyeHeight : physics::java189::kEyeHeight);
+        packet.delta[0] = static_cast<float>(state.vx);
+        packet.delta[1] = static_cast<float>(state.vy);
+        packet.delta[2] = static_cast<float>(state.vz);
+        packet.hasDelta = true;
+        if (riding) {
             // MovementInputFromOptions (sneak scales by 0.3 in double) then the 0.98 decay of
             // EntityLivingBase.onLivingUpdate; vanilla strafe is positive to the left.
-            float moveStrafe=-strafe,moveForward=forward;
-            if(sneak){moveStrafe=static_cast<float>(static_cast<double>(moveStrafe)*0.3);moveForward=static_cast<float>(static_cast<double>(moveForward)*0.3);}
-            packet.javaRiding=true;packet.javaStrafe=moveStrafe*0.98f;packet.javaForward=moveForward*0.98f;
-            packet.javaJump=jump;packet.javaSneak=sneak;
+            float moveStrafe = -strafe, moveForward = forward;
+            if (sneak) {
+                moveStrafe = static_cast<float>(static_cast<double>(moveStrafe) * 0.3);
+                moveForward = static_cast<float>(static_cast<double>(moveForward) * 0.3);
+            }
+            packet.javaRiding = true;
+            packet.javaStrafe = moveStrafe * 0.98f;
+            packet.javaForward = moveForward * 0.98f;
+            packet.javaJump = jump;
+            packet.javaSneak = sneak;
         }
-        if(sprinting)packet.flags.push_back(Flag::Sprinting);
-        if(sneaking)packet.flags.push_back(Flag::Sneaking);
-        if(oldSprint!=sprinting)packet.flags.push_back(sprinting?Flag::StartSprinting:Flag::StopSprinting);
-        if(oldSneak!=sneaking)packet.flags.push_back(sneaking?Flag::StartSneaking:Flag::StopSneaking);
-        if(flyChanged)packet.flags.push_back(flying?InputFlag::StartFlying:InputFlag::StopFlying);
+        if (sprinting)
+            packet.flags.push_back(Flag::Sprinting);
+        if (sneaking)
+            packet.flags.push_back(Flag::Sneaking);
+        if (oldSprint != sprinting)
+            packet.flags.push_back(sprinting ? Flag::StartSprinting : Flag::StopSprinting);
+        if (oldSneak != sneaking)
+            packet.flags.push_back(sneaking ? Flag::StartSneaking : Flag::StopSneaking);
+        if (flyChanged)
+            packet.flags.push_back(flying ? InputFlag::StartFlying : InputFlag::StopFlying);
         // EntityPlayerSP keeps sending its movement packets while asleep.
-        if(session.SendMoveInput(packet)) {sendStartFlying=sendStopFlying=false;}
-        if(tickObserver){physics::Input in;in.forward=forward;in.strafe=strafe;in.jump=jump;in.sprint=sprinting;in.sneak=sneaking;in.flying=flying;tickObserver(session.LastAuthTick(),state,in);}
+        if (session.SendMoveInput(packet)) {
+            sendStartFlying = sendStopFlying = false;
+        }
+        if (tickObserver) {
+            physics::Input in;
+            in.forward = forward;
+            in.strafe = strafe;
+            in.jump = jump;
+            in.sprint = sprinting;
+            in.sneak = sneaking;
+            in.flying = flying;
+            tickObserver(session.LastAuthTick(), state, in);
+        }
     }
 
     void LocalPlayer::Tick(GameSession& session, const InputManager& input, const Camera& cameraIn,
                            const physics::World& world, const BeforeTick& beforeTick) {
-        if (session.IsJava()) { TickJava(session,input,cameraIn,world,beforeTick); return; }
+        if (session.IsJava()) {
+            TickJava(session, input, cameraIn, world, beforeTick);
+            return;
+        }
         session.TickItemCooldowns();
         const bool asleep = session.Sleeping();
         const int dimension = session.DimensionId();
@@ -884,7 +986,8 @@ namespace perlin {
         if (rideLock && sneakKey && !sneakHeld && !(session.InputLocks() & 256u))
             session.SendLeaveVehicle();
         const bool sprintHeldKey = input.IsDown(Action::Sprint);
-        const bool sprintKey = sprintToggle ? (sprintLatch || input.InjectedDown(Action::Sprint)) : sprintHeldKey;
+        const bool sprintKey =
+            sprintToggle ? (sprintLatch || input.InjectedDown(Action::Sprint)) : sprintHeldKey;
 
         const bool wasSprinting = sprinting;
 
@@ -909,8 +1012,7 @@ namespace perlin {
                 camera.pitch = 0.0f;
                 forcedPitch = camera.pitch;
                 const float coordinate = physics::bds::detail::Round(
-                    physics::bds::detail::Round((cameraControlYaw - camera.yaw) * 0.017453292f) *
-                    10430.378f);
+                    physics::bds::detail::Round((cameraControlYaw - camera.yaw) * 0.017453292f) * 10430.378f);
                 const float sine = physics::bds::CurrentSineEntry(physics::bds::SineIndex(coordinate));
                 const float cosine = physics::bds::CurrentSineEntry(
                     physics::bds::SineIndex(physics::bds::detail::Round(coordinate + 16384.0f)));
@@ -1311,7 +1413,8 @@ namespace perlin {
         ++tickCounter;
 
         const int bowTicks = fovBow ? static_cast<int>(std::min<uint64_t>(
-            tickCounter >= itemUseStart ? tickCounter - itemUseStart : 0, 20)) : -1;
+                                          tickCounter >= itemUseStart ? tickCounter - itemUseStart : 0, 20))
+                                    : -1;
         fov.Tick(JavaMovementFovTarget(attributes.speed, session.WalkSpeed(), flying, bowTicks,
                                        fovScope && cameraIn.mode == PerspectiveMode::FirstPerson,
                                        fovEffectsEnabled ? 1.0f : 0.0f));
@@ -1465,13 +1568,12 @@ namespace perlin {
             packet.predictedVehicle = horseUid;
         }
         if (session.SendMoveInput(packet)) {
-            futureAttributeUpdates.erase(
-                futureAttributeUpdates.begin(),
-                futureAttributeUpdates.begin() +
-                    std::min(recordedAttributeCount, futureAttributeUpdates.size()));
-            futureEffectUpdates.erase(
-                futureEffectUpdates.begin(),
-                futureEffectUpdates.begin() + std::min(recordedEffectCount, futureEffectUpdates.size()));
+            futureAttributeUpdates.erase(futureAttributeUpdates.begin(),
+                                         futureAttributeUpdates.begin() +
+                                             std::min(recordedAttributeCount, futureAttributeUpdates.size()));
+            futureEffectUpdates.erase(futureEffectUpdates.begin(),
+                                      futureEffectUpdates.begin() +
+                                          std::min(recordedEffectCount, futureEffectUpdates.size()));
             if (drivingVehicle && boatActive && !boatHistory.empty())
                 boatHistory.back().tick = session.LastAuthTick();
             if (drivingVehicle && horseActive && !horseHistory.empty())
@@ -1774,11 +1876,13 @@ namespace perlin {
             state.y = pose.y;
             state.z = pose.z;
             if (session.IsJava()) {
-                auto position=session.JavaPosition();
-                state.x=position[0];state.y=position[1];state.z=position[2];
-                sprinting=sneaking=swimming=crawling=gliding=false;
-                jumpHeld=sprintHeld=sneakHeld=prevForwardHigh=prevSneakInput=false;
-                sprintTapTicks=flyTapTicks=javaSprintTicks=0;
+                auto position = session.JavaPosition();
+                state.x = position[0];
+                state.y = position[1];
+                state.z = position[2];
+                sprinting = sneaking = swimming = crawling = gliding = false;
+                jumpHeld = sprintHeld = sneakHeld = prevForwardHigh = prevSneakInput = false;
+                sprintTapTicks = flyTapTicks = javaSprintTicks = 0;
             }
             previous = state;
             initialised = true;
@@ -1806,7 +1910,10 @@ namespace perlin {
             futureMotion.clear();
             futureTeleports.clear();
             GameSession::ServerMotion ignored;
-            while (session.TakeServerMotion(ignored)) {if(session.IsJava())ApplyServerMotion(session,camera,ignored);}
+            while (session.TakeServerMotion(ignored)) {
+                if (session.IsJava())
+                    ApplyServerMotion(session, camera, ignored);
+            }
             history.clear();
             ApplyVehicleCorrections(session);
         } else {
@@ -1855,7 +1962,7 @@ namespace perlin {
             accumulator = 0.0;
             previous = state;
         } else if (javaMode) {
-            javaTicks = physics::java189::AdvanceTickClock(accumulator,dt);
+            javaTicks = physics::java189::AdvanceTickClock(accumulator, dt);
         } else {
             accumulator += std::min(dt, 0.1f);
         }
@@ -1877,16 +1984,20 @@ namespace perlin {
             if (forcedPitch)
                 camera.pitch = *forcedPitch;
 
-            const float standEye = static_cast<float>(session.IsJava()?physics::java189::kEyeHeight:physics::kStandEye);
+            const float standEye =
+                static_cast<float>(session.IsJava() ? physics::java189::kEyeHeight : physics::kStandEye);
 
-            const float targetEye = rideLock ? (rideSeatKnown ? standEye : 1.2f)
-                                    : (crawling || gliding || swimming || state.spinAttack)
-                                        ? static_cast<float>(physics::kCrawlEye)
-                                    : sneaking           ? static_cast<float>(session.IsJava() ? physics::java189::kSneakEyeHeight : physics::kSneakEye)
-                                    : session.Sleeping() ? static_cast<float>(physics::kSleepEye)
-                                                         : standEye;
+            const float targetEye =
+                rideLock ? (rideSeatKnown ? standEye : 1.2f)
+                : (crawling || gliding || swimming || state.spinAttack)
+                    ? static_cast<float>(physics::kCrawlEye)
+                : sneaking           ? static_cast<float>(session.IsJava() ? physics::java189::kSneakEyeHeight
+                                                                           : physics::kSneakEye)
+                : session.Sleeping() ? static_cast<float>(physics::kSleepEye)
+                                     : standEye;
             eyeDropPrevious = eyeDrop;
-            eyeDrop = session.IsJava()?standEye-targetEye:(standEye - targetEye - eyeDrop) * 0.5f + eyeDrop;
+            eyeDrop =
+                session.IsJava() ? standEye - targetEye : (standEye - targetEye - eyeDrop) * 0.5f + eyeDrop;
         }
 
         if (placement.active) {
@@ -1899,7 +2010,8 @@ namespace perlin {
                 const int bx = static_cast<int>(std::floor(placement.x));
                 const int bz = static_cast<int>(std::floor(placement.z));
                 Log("spawn", "placed at ({},{},{}), {} ticks later at ({},{},{}): column below the placement",
-                    placement.x, placement.y, placement.z, tickCounter - placement.tick, state.x, state.y, state.z);
+                    placement.x, placement.y, placement.z, tickCounter - placement.tick, state.x, state.y,
+                    state.z);
                 for (int dy = 0; dy >= -3; dy--) {
                     const int by = static_cast<int>(std::floor(placement.y)) + dy;
                     bool loaded = false;
@@ -1915,8 +2027,10 @@ namespace perlin {
         const double x = previous.x + (state.x - previous.x) * t;
         const double y = previous.y + (state.y - previous.y) * t;
         const double z = previous.z + (state.z - previous.z) * t;
-        eyeOffset = static_cast<float>(session.IsJava()?physics::java189::kEyeHeight:physics::kStandEye) -
-                    (session.IsJava()?eyeDrop:eyeDropPrevious + (eyeDrop - eyeDropPrevious) * static_cast<float>(t));
+        eyeOffset =
+            static_cast<float>(session.IsJava() ? physics::java189::kEyeHeight : physics::kStandEye) -
+            (session.IsJava() ? eyeDrop
+                              : eyeDropPrevious + (eyeDrop - eyeDropPrevious) * static_cast<float>(t));
         const glm::dvec3 offset = correctionOffset.Sample(t);
         camera.x = static_cast<float>(x + offset.x);
         camera.y = static_cast<float>(y + offset.y) + eyeOffset;

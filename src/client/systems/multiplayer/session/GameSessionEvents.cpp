@@ -53,81 +53,121 @@ namespace perlin {
     using namespace batchcodec;
 
     void GameSession::RecordLocalActor(uint64_t id, bool removed, const entity::LocalActor& actor) {
-        if (!tapActive.load(std::memory_order_acquire)) return;
+        if (!tapActive.load(std::memory_order_acquire))
+            return;
         const auto data = entity::EncodeLocalActor(id, removed, actor);
         std::lock_guard lock(tapMutex);
-        if (recordTap) recordTap(0, entity::kLocalActorRecord, data);
+        if (recordTap)
+            recordTap(0, entity::kLocalActorRecord, data);
     }
 
     void GameSession::InjectIncoming(uint32_t id, const std::vector<uint8_t>& body) {
-        if (id != entity::kLocalActorRecord) { OnGamePacket(id, body, true); return; }
-        if (!IsReplay()) return;
-        uint64_t actorId = 0; bool removed = false; entity::LocalActor actor;
-        if (!entity::DecodeLocalActor(body, actorId, removed, actor)) return;
+        if (id != entity::kLocalActorRecord) {
+            OnGamePacket(id, body, true);
+            return;
+        }
+        if (!IsReplay())
+            return;
+        uint64_t actorId = 0;
+        bool removed = false;
+        entity::LocalActor actor;
+        if (!entity::DecodeLocalActor(body, actorId, removed, actor))
+            return;
         std::lock_guard lock(localActorMutex);
-        if (removed) { entities.RemoveLocalActor(actorId); localActors.erase(actorId); }
-        else if ((localActors.contains(actorId) || localActors.size() < entity::kLocalActorLimit) &&
-                 entities.UpsertLocalActor(actorId, actor)) localActors[actorId] = {"", std::move(actor)};
+        if (removed) {
+            entities.RemoveLocalActor(actorId);
+            localActors.erase(actorId);
+        } else if ((localActors.contains(actorId) || localActors.size() < entity::kLocalActorLimit) &&
+                   entities.UpsertLocalActor(actorId, actor))
+            localActors[actorId] = {"", std::move(actor)};
     }
 
     uint64_t GameSession::SpawnLocalActor(const std::string& owner, const entity::LocalActor& actor) {
-        if (owner.empty() || !entity::ValidLocalActor(actor) || GetState() != State::InGame) return 0;
+        if (owner.empty() || !entity::ValidLocalActor(actor) || GetState() != State::InGame)
+            return 0;
         std::lock_guard lock(localActorMutex);
-        if (localActors.size() >= entity::kLocalActorLimit) return 0;
+        if (localActors.size() >= entity::kLocalActorLimit)
+            return 0;
         static std::atomic<uint64_t> next{entity::kLocalActorIdBase};
         for (int attempt = 0; attempt < 1024; ++attempt) {
             const uint64_t id = next.fetch_add(1);
-            if (!entity::IsLocalActorId(id)) return 0;
-            if (id == GetRuntimeId() || localActors.contains(id)) continue;
-            if (!entities.UpsertLocalActor(id, actor)) continue;
+            if (!entity::IsLocalActorId(id))
+                return 0;
+            if (id == GetRuntimeId() || localActors.contains(id))
+                continue;
+            if (!entities.UpsertLocalActor(id, actor))
+                continue;
             localActors.emplace(id, OwnedLocalActor{owner, actor});
             RecordLocalActor(id, false, actor);
             return id;
         }
         return 0;
     }
-    bool GameSession::UpdateLocalActor(const std::string& owner, uint64_t id, const entity::LocalActor& actor) {
-        if (!entity::ValidLocalActor(actor)) return false;
+    bool GameSession::UpdateLocalActor(const std::string& owner, uint64_t id,
+                                       const entity::LocalActor& actor) {
+        if (!entity::ValidLocalActor(actor))
+            return false;
         std::lock_guard lock(localActorMutex);
         auto it = localActors.find(id);
-        if (it == localActors.end() || it->second.owner != owner || owner.empty() || !entities.UpsertLocalActor(id, actor)) return false;
-        it->second.actor = actor; RecordLocalActor(id, false, actor); return true;
+        if (it == localActors.end() || it->second.owner != owner || owner.empty() ||
+            !entities.UpsertLocalActor(id, actor))
+            return false;
+        it->second.actor = actor;
+        RecordLocalActor(id, false, actor);
+        return true;
     }
     bool GameSession::RemoveLocalActor(const std::string& owner, uint64_t id) {
         std::lock_guard lock(localActorMutex);
         auto it = localActors.find(id);
-        if (it == localActors.end() || it->second.owner != owner || owner.empty()) return false;
-        entities.RemoveLocalActor(id); localActors.erase(it); RecordLocalActor(id, true); return true;
+        if (it == localActors.end() || it->second.owner != owner || owner.empty())
+            return false;
+        entities.RemoveLocalActor(id);
+        localActors.erase(it);
+        RecordLocalActor(id, true);
+        return true;
     }
-    std::vector<std::pair<uint64_t, entity::LocalActor>> GameSession::LocalActors(const std::string& owner) const {
+    std::vector<std::pair<uint64_t, entity::LocalActor>>
+    GameSession::LocalActors(const std::string& owner) const {
         std::lock_guard lock(localActorMutex);
         std::vector<std::pair<uint64_t, entity::LocalActor>> out;
-        for (const auto& [id, a] : localActors) if (!owner.empty() && a.owner == owner) out.emplace_back(id, a.actor);
+        for (const auto& [id, a] : localActors)
+            if (!owner.empty() && a.owner == owner)
+                out.emplace_back(id, a.actor);
         return out;
     }
-    std::optional<entity::LocalActor> GameSession::FindLocalActor(const std::string& owner, uint64_t id) const {
+    std::optional<entity::LocalActor> GameSession::FindLocalActor(const std::string& owner,
+                                                                  uint64_t id) const {
         std::lock_guard lock(localActorMutex);
-        const auto it=localActors.find(id);
-        if(owner.empty() || it==localActors.end() || it->second.owner!=owner) return std::nullopt;
+        const auto it = localActors.find(id);
+        if (owner.empty() || it == localActors.end() || it->second.owner != owner)
+            return std::nullopt;
         return it->second.actor;
     }
     void GameSession::SweepLocalActors(const std::set<std::string>& running) {
         std::lock_guard lock(localActorMutex);
         for (auto it = localActors.begin(); it != localActors.end();) {
-            if (it->second.owner.empty() || running.contains(it->second.owner)) { ++it; continue; }
-            entities.RemoveLocalActor(it->first); RecordLocalActor(it->first, true); it = localActors.erase(it);
+            if (it->second.owner.empty() || running.contains(it->second.owner)) {
+                ++it;
+                continue;
+            }
+            entities.RemoveLocalActor(it->first);
+            RecordLocalActor(it->first, true);
+            it = localActors.erase(it);
         }
     }
     void GameSession::ClearLocalActors() {
         std::lock_guard lock(localActorMutex);
-        for (const auto& [id, actor] : localActors) { entities.RemoveLocalActor(id); RecordLocalActor(id, true); }
+        for (const auto& [id, actor] : localActors) {
+            entities.RemoveLocalActor(id);
+            RecordLocalActor(id, true);
+        }
         localActors.clear();
     }
 
     void GameSession::PushChat(const std::string& line) {
         std::lock_guard lock(chatMutex);
         if (chatInbox.size() < 256)
-            chatInbox.push_back({line,{}});
+            chatInbox.push_back({line, {}});
     }
 
     void GameSession::PushSound(SoundRequest request) {
@@ -158,7 +198,8 @@ namespace perlin {
 
     void GameSession::PushJavaChat(java::RichChat line) {
         std::lock_guard lock(chatMutex);
-        if(chatInbox.size()<256)chatInbox.push_back(std::move(line));
+        if (chatInbox.size() < 256)
+            chatInbox.push_back(std::move(line));
     }
     std::vector<java::RichChat> GameSession::TakeChat() {
         std::lock_guard lock(chatMutex);
@@ -170,8 +211,11 @@ namespace perlin {
     bool GameSession::SendChat(const std::string& message) {
         if (javaMode) {
             const auto text = java::OutgoingChat(message);
-            if (!text) return false;
-            java::Writer p; p.String(*text); return SendJava(0x01,p);
+            if (!text)
+                return false;
+            java::Writer p;
+            p.String(*text);
+            return SendJava(0x01, p);
         }
         proto::TextPacket p;
         p.category = proto::TextPacketCategory::Authored;
@@ -198,8 +242,14 @@ namespace perlin {
     }
 
     bool GameSession::SendScriptMessage(const std::string& id, const std::string& data) {
-        if(javaMode){if(!id.starts_with("perlin:")||id.size()<=7||id.size()>20||data.size()>32767)return false;
-            java::Writer msg;msg.String(id);msg.Raw(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(data.data()),data.size()));return SendJava(0x17,msg);}
+        if (javaMode) {
+            if (!id.starts_with("perlin:") || id.size() <= 7 || id.size() > 20 || data.size() > 32767)
+                return false;
+            java::Writer msg;
+            msg.String(id);
+            msg.Raw(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(data.data()), data.size()));
+            return SendJava(0x17, msg);
+        }
         proto::ScriptMessagePacket p;
         p.messageId = id;
         p.data = data;
@@ -207,7 +257,8 @@ namespace perlin {
     }
 
     bool GameSession::SendCommand(const std::string& command) {
-        if (javaMode) return SendChat(command.starts_with('/')?command:"/"+command);
+        if (javaMode)
+            return SendChat(command.starts_with('/') ? command : "/" + command);
         proto::CommandRequestPacket p;
         p.command = !command.empty() && command[0] == '/' ? command : "/" + command;
         p.origin.type = "player";

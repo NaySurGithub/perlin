@@ -56,9 +56,9 @@ namespace {
 
 int main() {
     {
-        const std::array<Id, kScreenCount> expected = {Id::Title,   Id::Disconnect, Id::Loading, Id::Replay,
-                                                       Id::Credits, Id::Death,      Id::Form,    Id::Inventory,
-                                                       Id::Pause,   Id::Bed,        Id::Chat,    Id::Asset};
+        const std::array<Id, kScreenCount> expected = {
+            Id::Title, Id::Disconnect, Id::Loading, Id::Replay, Id::Credits, Id::Death,
+            Id::Form,  Id::Inventory,  Id::Pause,   Id::Bed,    Id::Chat,    Id::Asset};
         CHECK(kUpdateOrder == expected);
         for (std::size_t i = 0; i < kUpdateOrder.size(); i++)
             CHECK(static_cast<std::size_t>(kUpdateOrder[i]) == i);
@@ -69,7 +69,9 @@ int main() {
         std::vector<int> events;
         auto& form = m.Emplace<TestScreen>(Id::Form, Traits{true}, Claim::None, events);
         auto& chat = m.Emplace<TestScreen>(Id::Chat, Traits{false}, Claim::None, events);
-        struct Slot { int* current = nullptr; } active, exit;
+        struct Slot {
+            int* current = nullptr;
+        } active, exit;
         int visual = 7;
         active.current = &visual;
         CHECK(m.Open(form) && m.AnyCoveringOpen());
@@ -80,8 +82,10 @@ int main() {
         CHECK(std::find(kUiInputSlots.begin(), kUiInputSlots.end(), kSlotExit) == kUiInputSlots.end());
         CHECK(std::find(kUiDrawSlots.begin(), kUiDrawSlots.end(), kSlotExit) != kUiDrawSlots.end());
         ExitVisualLifetime timer;
-        auto start=ExitVisualLifetime::Clock::now(); timer.deadline=start+std::chrono::seconds(2);
-        CHECK(timer.Active(start)); CHECK(!timer.Active(timer.deadline));
+        auto start = ExitVisualLifetime::Clock::now();
+        timer.deadline = start + std::chrono::seconds(2);
+        CHECK(timer.Active(start));
+        CHECK(!timer.Active(timer.deadline));
         CHECK(!DetachOverlaySlot(active, exit));
     }
     std::vector<int> journal;
@@ -114,7 +118,8 @@ int main() {
 
         title.claim = Claim::None;
         m.Update(frame);
-        CHECK((journal == std::vector<int>{static_cast<int>(Id::Title), static_cast<int>(Id::Pause), static_cast<int>(Id::Chat)}));
+        CHECK((journal == std::vector<int>{static_cast<int>(Id::Title), static_cast<int>(Id::Pause),
+                                           static_cast<int>(Id::Chat)}));
         CHECK(!m.FrameOwner().has_value());
         journal.clear();
 
@@ -127,14 +132,20 @@ int main() {
     {
         Manager m;
         auto& screen = m.Emplace<TestScreen>(Id::Pause, Traits{}, Claim::Frame, journal);
-        m.Open(screen); journal.clear();
+        m.Open(screen);
+        journal.clear();
         m.Update(frame, [](Id id) { return id == Id::Pause; });
         CHECK(journal.empty() && m.TookFrame(Id::Pause));
         m.Update(frame, [](Id) { return false; });
         CHECK(journal == std::vector<int>{static_cast<int>(Id::Pause)});
-        m.Close(screen); journal.clear();
-        int called=0; m.Update(frame, [&](Id){++called;return true;});
-        CHECK(called==0);
+        m.Close(screen);
+        journal.clear();
+        int called = 0;
+        m.Update(frame, [&](Id) {
+            ++called;
+            return true;
+        });
+        CHECK(called == 0);
     }
 
     {
@@ -150,7 +161,8 @@ int main() {
         };
         journal.clear();
         m.Update(frame);
-        CHECK((journal == std::vector<int>{static_cast<int>(Id::Death), static_cast<int>(Id::Form), static_cast<int>(Id::Bed)}));
+        CHECK((journal == std::vector<int>{static_cast<int>(Id::Death), static_cast<int>(Id::Form),
+                                           static_cast<int>(Id::Bed)}));
         CHECK(b.IsOpen() && c.IsOpen() && !a.IsOpen());
     }
 
@@ -164,7 +176,8 @@ int main() {
         CHECK(m.TookFrame(Id::Death));
         first.claim = Claim::None;
         m.Update(frame);
-        CHECK((journal == std::vector<int>{static_cast<int>(Id::Death), static_cast<int>(Id::Death), static_cast<int>(Id::Form)}));
+        CHECK((journal == std::vector<int>{static_cast<int>(Id::Death), static_cast<int>(Id::Death),
+                                           static_cast<int>(Id::Form)}));
         CHECK(!m.TookFrame(Id::Death));
     }
 
@@ -218,7 +231,8 @@ int main() {
             std::vector<TestScreen*> screens;
             std::vector<bool> model;
             for (int i = 0; i < 6; ++i) {
-                screens.push_back(&m.Emplace<TestScreen>(static_cast<Id>(i), Traits{(i & 1) != 0}, Claim::None, journal));
+                screens.push_back(
+                    &m.Emplace<TestScreen>(static_cast<Id>(i), Traits{(i & 1) != 0}, Claim::None, journal));
                 model.push_back(false);
             }
             for (int step = 0; step < 40; ++step) {

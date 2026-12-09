@@ -98,8 +98,10 @@ namespace perlin::replay {
         replayCtl.SetPaused(true);
         LoadExportConfig();
         exportUi.cfg.hideGui = replayUi.hideHud;
-        if (replayUi.inMs >= 0 || replayUi.outMs >= 0) exportUi.cfg.range = RangeMode::InOut;
-        else if (exportUi.cfg.range == RangeMode::InOut) exportUi.cfg.range = RangeMode::Whole;
+        if (replayUi.inMs >= 0 || replayUi.outMs >= 0)
+            exportUi.cfg.range = RangeMode::InOut;
+        else if (exportUi.cfg.range == RangeMode::InOut)
+            exportUi.cfg.range = RangeMode::Whole;
         if (!exportUi.catQueried) {
             exportUi.catQueried = true;
             exportUi.cat = replay::ffmpeg::QueryPreferred();
@@ -175,24 +177,31 @@ namespace perlin::replay {
             const replay::ExportConfig& c = v.cfg;
             const replay::ExportDerived& d = v.derived;
             m.rows.push_back(Info("Output", std::to_string(c.width) + "x" + std::to_string(c.height) + " | " +
-                FpsLabel(c.fps) + " FPS | " + Num(static_cast<double>(v.frames) / c.fps, 2) + " seconds"));
-            m.rows.push_back(v.catalog.available
-                ? Info(v.catalog.builtin ? "FFmpeg (built in)" : "FFmpeg (external)", "Ready")
-                : Info("FFmpeg unavailable", "PNG or explicit legacy AVI only"));
+                                                FpsLabel(c.fps) + " FPS | " +
+                                                Num(static_cast<double>(v.frames) / c.fps, 2) + " seconds"));
+            m.rows.push_back(
+                v.catalog.available
+                    ? Info(v.catalog.builtin ? "FFmpeg (built in)" : "FFmpeg (external)", "Ready")
+                    : Info("FFmpeg unavailable", "PNG or explicit legacy AVI only"));
             m.rows.push_back(Header("Quick quality presets"));
             m.rows.push_back(Btn("ex_fast", "Fast MP4 / small file", v.catalog.available));
             m.rows.push_back(Btn("ex_sharp", "High quality MP4 / recommended", v.catalog.available));
-            m.rows.push_back(Btn("ex_master", "Editing master / ProRes HQ", v.catalog.available &&
-                ffmpeg::CodecAvailable(*ffmpeg::FindCodec("prores"), v.catalog) && v.catalog.HasMuxer("mov")));
-            m.rows.push_back(Btn("ex_lossless", "Pixel-perfect RGB / FFV1", v.catalog.available &&
-                ffmpeg::CodecAvailable(*ffmpeg::FindCodec("ffv1"), v.catalog) && v.catalog.HasMuxer("matroska")));
+            m.rows.push_back(Btn("ex_master", "Editing master / ProRes HQ",
+                                 v.catalog.available &&
+                                     ffmpeg::CodecAvailable(*ffmpeg::FindCodec("prores"), v.catalog) &&
+                                     v.catalog.HasMuxer("mov")));
+            m.rows.push_back(Btn("ex_lossless", "Pixel-perfect RGB / FFV1",
+                                 v.catalog.available &&
+                                     ffmpeg::CodecAvailable(*ffmpeg::FindCodec("ffv1"), v.catalog) &&
+                                     v.catalog.HasMuxer("matroska")));
             m.rows.push_back(Header("Format and quality"));
             m.rows.push_back(Cycle("ex_container", "Container", ContainerLabel(v, *d.container)));
             if (!d.imageSequence && !d.custom)
                 m.rows.push_back(Cycle("ex_codec", "Codec", CodecLabel(v)));
             else if (d.custom)
                 m.rows.push_back(Info("Set encoder and muxer on the Advanced tab"));
-            m.rows.push_back(Toggle("ex_hw", "Automatic GPU encoding", c.automaticHardware, !d.imageSequence));
+            m.rows.push_back(
+                Toggle("ex_hw", "Automatic GPU encoding", c.automaticHardware, !d.imageSequence));
             if (!d.imageSequence && !d.custom && d.codec && d.codec->usesCrf)
                 m.rows.push_back(Cycle("ex_crf", "Quality (lower = better)", std::to_string(c.crf)));
             m.rows.push_back(Header("Picture"));
@@ -205,11 +214,14 @@ namespace perlin::replay {
             m.rows.push_back(Cycle("ex_fpsp", "Frame rate",
                                    d.fpsPreset >= 0 ? replay::FpsLabel(c.fps) + " fps" : "Custom"));
             m.rows.push_back(FieldRow(v, "ex_fps", "FPS (any value)"));
-            if (c.fps > 120) m.rows.push_back(Info("High FPS", "Player may not decode at full speed; output timing is fixed"));
+            if (c.fps > 120)
+                m.rows.push_back(
+                    Info("High FPS", "Player may not decode at full speed; output timing is fixed"));
             m.rows.push_back(
                 Cycle("ex_ssaa", "Supersampling", c.ssaa == 1 ? "Off" : std::to_string(c.ssaa) + "x"));
             m.rows.push_back(Info("Native render", std::to_string(c.width * c.ssaa) + "x" +
-                std::to_string(c.height * c.ssaa) + " (no dynamic resolution)"));
+                                                       std::to_string(c.height * c.ssaa) +
+                                                       " (no dynamic resolution)"));
         }
 
         void AddOutputTab(ui::PanelModel& m, const ExportPanelView& v) {
@@ -319,7 +331,8 @@ namespace perlin::replay {
         }
         u.cat = QueryEncoders();
         const auto mediaTool = ffmpeg::Query(ffmpeg::FindExecutable());
-        u.status = mediaTool.available ? "Optional FFmpeg media tool is ready" : "FFmpeg installed but could not be started";
+        u.status = mediaTool.available ? "Optional FFmpeg media tool is ready"
+                                       : "FFmpeg installed but could not be started";
     }
 
     bool Studio::ExportTyped(ui::Hud& h, TimePoint now) {
@@ -371,19 +384,26 @@ namespace perlin::replay {
             replay::StepExportOption(u.cfg, base, dir, input.IsKeyDown(Key::Shift), d);
         } else if (hover == "ex_hw") {
             u.cfg.automaticHardware = !u.cfg.automaticHardware;
-        } else if (hover == "ex_fast" || hover == "ex_sharp" || hover == "ex_master" || hover == "ex_lossless") {
+        } else if (hover == "ex_fast" || hover == "ex_sharp" || hover == "ex_master" ||
+                   hover == "ex_lossless") {
             auto& c = u.cfg;
             c.container = hover == "ex_master" ? "mov" : hover == "ex_lossless" ? "mkv" : "mp4";
             c.codec = hover == "ex_master" ? "prores" : hover == "ex_lossless" ? "ffv1" : "h264";
             c.crf = hover == "ex_fast" ? 22 : hover == "ex_master" ? 12 : hover == "ex_lossless" ? 0 : 16;
             c.bitrateKbps = 0;
             c.automaticHardware = c.container == "mp4";
-            c.preset.clear(); c.pixelFormat.clear(); c.encoderOverride.clear(); c.muxerOverride.clear();
-            c.extensionOverride.clear(); c.extraArgs.clear(); c.transparent = false;
+            c.preset.clear();
+            c.pixelFormat.clear();
+            c.encoderOverride.clear();
+            c.muxerOverride.clear();
+            c.extensionOverride.clear();
+            c.extraArgs.clear();
+            c.transparent = false;
             if (c.codec == "h264" && !ffmpeg::CodecAvailable(*ffmpeg::FindCodec("h264"), u.cat)) {
                 c.codec = "mpeg4";
                 u.status = "MP4 / MPEG-4 (H.264 unavailable)";
-            } else u.status = "Quality preset applied";
+            } else
+                u.status = "Quality preset applied";
         } else if (hover == "ex_gui") {
             u.cfg.hideGui = !u.cfg.hideGui;
         } else if (hover == "ex_lastoutput") {
@@ -447,9 +467,12 @@ namespace perlin::replay {
         // Speed-keyframe timelines can contain millions of output frames. Recount
         // only when the range/rate changes, never on every UI redraw.
         if (u.countFps != c.fps || u.countStart != d.rangeStartMs || u.countEnd != d.rangeEndMs) {
-            u.countFps = c.fps; u.countStart = d.rangeStartMs; u.countEnd = d.rangeEndMs;
+            u.countFps = c.fps;
+            u.countStart = d.rangeStartMs;
+            u.countEnd = d.rangeEndMs;
             u.countFrames = d.rangeEndMs > d.rangeStartMs
-                ? replay::CountExportFrames(timeline, d.rangeStartMs, d.rangeEndMs, c.fps) : 0;
+                                ? replay::CountExportFrames(timeline, d.rangeStartMs, d.rangeEndMs, c.fps)
+                                : 0;
         }
         const long long frames = u.countFrames;
 
@@ -466,9 +489,9 @@ namespace perlin::replay {
             AddVideoTab(m, view);
         else if (u.tab == 1) {
             AddOutputTab(m, view);
-            if (!u.lastOutput.empty()) m.rows.push_back(Btn("ex_lastoutput", "Open / download last export"));
-        }
-        else
+            if (!u.lastOutput.empty())
+                m.rows.push_back(Btn("ex_lastoutput", "Open / download last export"));
+        } else
             AddAdvancedTab(m, view);
         const bool havePlayback = replayCtl.Playing();
         m.buttons = {{"ex_export", "Export", havePlayback},
@@ -478,7 +501,8 @@ namespace perlin::replay {
         const ui::PanelLayout layout = ui::ComputePanelLayout(m, guiW, guiH);
         u.scroll = std::clamp(u.scroll, 0, std::max(0, static_cast<int>(m.rows.size()) - layout.visibleRows));
         const bool down = input.IsMouseDown(0);
-        const bool scrollConsumed = u.scrollDrag.Update(ui::PanelScrollbar(layout, static_cast<int>(m.rows.size()), u.scroll),
+        const bool scrollConsumed = u.scrollDrag.Update(
+            ui::PanelScrollbar(layout, static_cast<int>(m.rows.size()), u.scroll),
             input.MouseX() / static_cast<float>(scale), input.MouseY() / static_cast<float>(scale),
             down && !u.leftDown && now - u.openedAt > kClickGrace, down, u.scroll);
         m.scroll = u.scroll;
@@ -584,7 +608,8 @@ namespace perlin::replay {
         const ui::PanelLayout layout = ui::ComputePanelLayout(m, guiW, guiH);
         k.scroll = std::clamp(k.scroll, 0, std::max(0, static_cast<int>(m.rows.size()) - layout.visibleRows));
         const bool down = input.IsMouseDown(0);
-        const bool scrollConsumed = k.scrollDrag.Update(ui::PanelScrollbar(layout, static_cast<int>(m.rows.size()), k.scroll),
+        const bool scrollConsumed = k.scrollDrag.Update(
+            ui::PanelScrollbar(layout, static_cast<int>(m.rows.size()), k.scroll),
             input.MouseX() / static_cast<float>(scale), input.MouseY() / static_cast<float>(scale),
             down && !k.leftDown && now - k.openedAt > std::chrono::milliseconds(150), down, k.scroll);
         m.scroll = k.scroll;

@@ -22,45 +22,68 @@ namespace perlin {
     namespace fs = std::filesystem;
     namespace {
         constexpr uint32_t kJavaFormBase = 0xE0000000u;
-        std::string LowerAscii(std::string s) { for (char& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c))); return s; }
+        std::string LowerAscii(std::string s) {
+            for (char& c : s)
+                c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            return s;
+        }
         // Java's UUID.compareTo: most then least significant bits, compared as signed longs.
         std::pair<int64_t, int64_t> UuidBits(std::string_view text) {
             std::string hex;
-            for (char c : text) if (std::isxdigit(static_cast<unsigned char>(c))) hex += c;
-            if (hex.size() != 32) return {0, 0};
-            return {static_cast<int64_t>(std::stoull(hex.substr(0, 16), nullptr, 16)), static_cast<int64_t>(std::stoull(hex.substr(16), nullptr, 16))};
+            for (char c : text)
+                if (std::isxdigit(static_cast<unsigned char>(c)))
+                    hex += c;
+            if (hex.size() != 32)
+                return {0, 0};
+            return {static_cast<int64_t>(std::stoull(hex.substr(0, 16), nullptr, 16)),
+                    static_cast<int64_t>(std::stoull(hex.substr(16), nullptr, 16))};
         }
         // Java's String.hashCode and HashMap bucket order, for Scoreboard.getTeams().
         int32_t JavaHash(std::string_view s) {
             int32_t h = 0;
-            for (char16_t c : java::Utf16(s)) h = static_cast<int32_t>(31u * static_cast<uint32_t>(h) + c);
+            for (char16_t c : java::Utf16(s))
+                h = static_cast<int32_t>(31u * static_cast<uint32_t>(h) + c);
             return h;
         }
         std::vector<std::string> HashMapOrder(std::vector<std::string> keys) {
             size_t cap = 16;
-            while (static_cast<double>(keys.size()) > cap * 0.75) cap *= 2;
+            while (static_cast<double>(keys.size()) > cap * 0.75)
+                cap *= 2;
             std::stable_sort(keys.begin(), keys.end(), [&](const std::string& a, const std::string& b) {
-                const auto bucket = [&](const std::string& k) { const uint32_t h = static_cast<uint32_t>(JavaHash(k)); return (h ^ (h >> 16)) & (cap - 1); };
+                const auto bucket = [&](const std::string& k) {
+                    const uint32_t h = static_cast<uint32_t>(JavaHash(k));
+                    return (h ^ (h >> 16)) & (cap - 1);
+                };
                 return bucket(a) < bucket(b);
             });
             return keys;
         }
-        std::string ModesFile() { return (fs::path(paths::DataDir()) / "java-server-resource-packs.json").string(); }
-        std::string PackDir() { return (fs::path(paths::DataDir()) / "server-resource-packs").string(); }
+        std::string ModesFile() {
+            return (fs::path(paths::DataDir()) / "java-server-resource-packs.json").string();
+        }
+        std::string PackDir() {
+            return (fs::path(paths::DataDir()) / "server-resource-packs").string();
+        }
         json::Value LoadModes() {
             std::ifstream in(ModesFile());
             std::string text((std::istreambuf_iterator<char>(in)), {}), error;
             json::Value v;
-            if (text.empty() || !json::Value::Parse(text, v, error) || !v.IsObject()) v = json::Value::MakeObject();
+            if (text.empty() || !json::Value::Parse(text, v, error) || !v.IsObject())
+                v = json::Value::MakeObject();
             return v;
         }
-        std::string FormButtons(const std::string& title, const std::string& content, const std::vector<std::string>& buttons) {
+        std::string FormButtons(const std::string& title, const std::string& content,
+                                const std::vector<std::string>& buttons) {
             json::Value f = json::Value::MakeObject();
             f.Set("type", json::Value("form"));
             f.Set("title", json::Value(title));
             f.Set("content", json::Value(content));
             json::Value list = json::Value::MakeArray();
-            for (const auto& b : buttons) { json::Value e = json::Value::MakeObject(); e.Set("text", json::Value(b)); list.Push(std::move(e)); }
+            for (const auto& b : buttons) {
+                json::Value e = json::Value::MakeObject();
+                e.Set("text", json::Value(b));
+                list.Push(std::move(e));
+            }
             f.Set("buttons", std::move(list));
             return f.Dump();
         }
@@ -78,21 +101,27 @@ namespace perlin {
         javaWindowSeen = {};
         javaBeaconBuilt = false;
         javaInventory.canTake = [this](int slot) {
-            if (javaInventory.kind != java::WindowKind::Anvil || slot != 2) return true;
+            if (javaInventory.kind != java::WindowKind::Anvil || slot != 2)
+                return true;
             const int cost = javaInventory.property[0];
-            return (instabuild || vitals.level >= cost) && cost > 0 && !java::Empty(javaInventory.container[2]);
+            return (instabuild || vitals.level >= cost) && cost > 0 &&
+                   !java::Empty(javaInventory.container[2]);
         };
         javaInventory.pickupHook = [this](int slot, const java::Slot&) {
             auto& c = javaInventory.container;
             if (javaInventory.kind == java::WindowKind::Anvil && slot == 2) {
                 // ContainerRepair's output slot: the level cost, then both inputs (the material
                 // count is only known to the server, which resends slot 1).
-                if (!instabuild) vitals.level = std::max(0, vitals.level - javaInventory.property[0]);
-                c[0] = {}; c[1] = {}; javaInventory.property[0] = 0;
-            } else if (javaInventory.kind == java::WindowKind::Villager && slot == 2 &&
-                       javaTradeUsed >= 0 && javaTradeUsed < static_cast<int>(javaTrades.size())) {
+                if (!instabuild)
+                    vitals.level = std::max(0, vitals.level - javaInventory.property[0]);
+                c[0] = {};
+                c[1] = {};
+                javaInventory.property[0] = 0;
+            } else if (javaInventory.kind == java::WindowKind::Villager && slot == 2 && javaTradeUsed >= 0 &&
+                       javaTradeUsed < static_cast<int>(javaTrades.size())) {
                 auto& r = javaTrades[static_cast<size_t>(javaTradeUsed)];
-                if (java::DoTrade(r, c[0], c[1]) || java::DoTrade(r, c[1], c[0])) ++r.uses; // NpcMerchant.useRecipe
+                if (java::DoTrade(r, c[0], c[1]) || java::DoTrade(r, c[1], c[0]))
+                    ++r.uses; // NpcMerchant.useRecipe
             }
         };
     }
@@ -102,15 +131,22 @@ namespace perlin {
     // value is applied after the inputs.
     void GameSession::JavaWindowChangedLocked(bool serverResult) {
         auto& c = javaInventory.container;
-        if (c.size() < 2) return;
+        if (c.size() < 2)
+            return;
         const bool inputs = c[0] != javaWindowSeen[0] || c[1] != javaWindowSeen[1];
         switch (javaInventory.kind) {
         case java::WindowKind::Villager:
-            if (inputs && !serverResult && c.size() >= 3) c[2] = java::MerchantResult(javaTrades, c[0], c[1], javaTradeIndex, javaTradeUsed);
-            else if (inputs) { int used = -1; java::MerchantResult(javaTrades, c[0], c[1], javaTradeIndex, used); javaTradeUsed = used; }
+            if (inputs && !serverResult && c.size() >= 3)
+                c[2] = java::MerchantResult(javaTrades, c[0], c[1], javaTradeIndex, javaTradeUsed);
+            else if (inputs) {
+                int used = -1;
+                java::MerchantResult(javaTrades, c[0], c[1], javaTradeIndex, used);
+                javaTradeUsed = used;
+            }
             break;
         case java::WindowKind::Enchanting:
-            if (inputs) java::ClearEnchantOffers(javaInventory);
+            if (inputs)
+                java::ClearEnchantOffers(javaInventory);
             break;
         case java::WindowKind::Anvil:
             if (c[0] != javaAnvil.last) {
@@ -118,13 +154,17 @@ namespace perlin {
                 const bool has = !java::Empty(c[0]);
                 const auto details = has ? java::DescribeSlot(c[0]) : java::SlotDetails{};
                 javaAnvil.customName = has && !details.name.empty();
-                javaAnvil.shown = !has ? std::string() : javaAnvil.customName ? details.name : JavaDisplayName(c[0]);
+                javaAnvil.shown = !has                   ? std::string()
+                                  : javaAnvil.customName ? details.name
+                                                         : JavaDisplayName(c[0]);
                 javaAnvil.text = javaAnvil.shown;
                 javaAnvil.enabled = has;
-                if (has) SendJavaAnvilNameLocked();
+                if (has)
+                    SendJavaAnvilNameLocked();
             }
             break;
-        default: break;
+        default:
+            break;
         }
         javaWindowSeen[0] = c[0];
         javaWindowSeen[1] = c[1];
@@ -133,12 +173,14 @@ namespace perlin {
         java::Writer p;
         p.String("MC|ItemName");
         java::Writer body;
-        body.String(java::AnvilPayloadName(javaAnvil, javaInventory.container.size() > 0 && !java::Empty(javaInventory.container[0])));
+        body.String(java::AnvilPayloadName(javaAnvil, javaInventory.container.size() > 0 &&
+                                                          !java::Empty(javaInventory.container[0])));
         p.Raw(body.bytes);
         SendJava(0x17, p);
     }
     std::string GameSession::JavaDisplayName(const java::Slot& s) const {
-        if (const char* name = java::creative189::DisplayName(s.id, java::Damageable(s.id) ? 0 : s.damage)) return name;
+        if (const char* name = java::creative189::DisplayName(s.id, java::Damageable(s.id) ? 0 : s.damage))
+            return name;
         return JavaItemViewName(s);
     }
     std::string GameSession::JavaItemViewName(const java::Slot& s) const {
@@ -154,7 +196,8 @@ namespace perlin {
         v.xpLevel = vitals.level;
         v.creative = instabuild;
         if (inv.kind == java::WindowKind::Enchanting)
-            for (int k = 0; k < 3; ++k) v.enchantOk[static_cast<size_t>(k)] = java::CanEnchant(inv, k, vitals.level, instabuild);
+            for (int k = 0; k < 3; ++k)
+                v.enchantOk[static_cast<size_t>(k)] = java::CanEnchant(inv, k, vitals.level, instabuild);
         if (inv.kind == java::WindowKind::Anvil) {
             v.anvilText = javaAnvil.text;
             v.anvilEnabled = javaAnvil.enabled;
@@ -172,7 +215,8 @@ namespace perlin {
                 JavaTradeView tv;
                 tv.buy = const_cast<GameSession*>(this)->JavaItemView(t.buy);
                 tv.sell = const_cast<GameSession*>(this)->JavaItemView(t.sell);
-                if (t.hasSecond) tv.second = const_cast<GameSession*>(this)->JavaItemView(t.second);
+                if (t.hasSecond)
+                    tv.second = const_cast<GameSession*>(this)->JavaItemView(t.second);
                 tv.hasSecond = t.hasSecond;
                 tv.disabled = t.Disabled();
                 v.trades.push_back(std::move(tv));
@@ -188,16 +232,23 @@ namespace perlin {
     // GuiEnchantment.mouseClicked: ContainerEnchantment.enchantItem, then C11.
     void GameSession::JavaEnchant(int option) {
         std::lock_guard lock(statusMutex);
-        if (!java::CanEnchant(javaInventory, option, vitals.level, instabuild)) return;
-        java::Writer p; p.U8(javaInventory.window); p.U8(static_cast<uint8_t>(option));
+        if (!java::CanEnchant(javaInventory, option, vitals.level, instabuild))
+            return;
+        java::Writer p;
+        p.U8(javaInventory.window);
+        p.U8(static_cast<uint8_t>(option));
         SendJava(0x11, p);
     }
-    void GameSession::JavaAnvilFocus(bool focused) { std::lock_guard lock(statusMutex); javaAnvil.focused = focused; }
+    void GameSession::JavaAnvilFocus(bool focused) {
+        std::lock_guard lock(statusMutex);
+        javaAnvil.focused = focused;
+    }
     // GuiRepair.keyTyped: a key the focused field handled renames (GuiTextField writes only
     // while enabled).
     void GameSession::JavaAnvilEdited(const std::string& text) {
         std::lock_guard lock(statusMutex);
-        if (javaInventory.kind != java::WindowKind::Anvil || !javaAnvil.focused) return;
+        if (javaInventory.kind != java::WindowKind::Anvil || !javaAnvil.focused)
+            return;
         if (javaAnvil.enabled) {
             std::u16string units = java::Utf16(java::FilterTyped(text, java::AnvilName::kMax));
             javaAnvil.text = java::Utf8(units);
@@ -208,39 +259,66 @@ namespace perlin {
     // buttons are rebuilt.
     void GameSession::JavaBeaconButton(int id) {
         std::lock_guard lock(statusMutex);
-        if (javaInventory.kind != java::WindowKind::Beacon) return;
-        for (const auto& b : java::BeaconButtons(javaInventory.property[0], javaInventory.property[1], javaInventory.property[2])) {
-            if (b.id != id || !b.enabled || b.selected) continue;
-            if (b.tier < 3) javaInventory.property[1] = b.effect; else javaInventory.property[2] = b.effect;
+        if (javaInventory.kind != java::WindowKind::Beacon)
+            return;
+        for (const auto& b : java::BeaconButtons(javaInventory.property[0], javaInventory.property[1],
+                                                 javaInventory.property[2])) {
+            if (b.id != id || !b.enabled || b.selected)
+                continue;
+            if (b.tier < 3)
+                javaInventory.property[1] = b.effect;
+            else
+                javaInventory.property[2] = b.effect;
             return;
         }
     }
     // The confirm and cancel buttons close the screen with displayGuiScreen(null): no C0D.
     void GameSession::JavaBeaconConfirm() {
         std::lock_guard lock(statusMutex);
-        if (javaInventory.kind != java::WindowKind::Beacon) return;
-        if (javaInventory.container.empty() || java::Empty(javaInventory.container[0]) || javaInventory.property[1] <= 0) return;
-        java::Writer p; p.String("MC|Beacon"); p.Raw(java::BeaconPayload(javaInventory.property[1], javaInventory.property[2]));
+        if (javaInventory.kind != java::WindowKind::Beacon)
+            return;
+        if (javaInventory.container.empty() || java::Empty(javaInventory.container[0]) ||
+            javaInventory.property[1] <= 0)
+            return;
+        java::Writer p;
+        p.String("MC|Beacon");
+        p.Raw(java::BeaconPayload(javaInventory.property[1], javaInventory.property[2]));
         SendJava(0x17, p);
         ResetJavaWindowLocked();
         javaServerClosed = true;
     }
     void GameSession::JavaBeaconCancel() {
         std::lock_guard lock(statusMutex);
-        if (javaInventory.kind != java::WindowKind::Beacon) return;
+        if (javaInventory.kind != java::WindowKind::Beacon)
+            return;
         ResetJavaWindowLocked();
         javaServerClosed = true;
     }
     // GuiMerchant.actionPerformed: next / previous recipe, then MC|TrSel.
     void GameSession::JavaTradeStep(int delta) {
         std::lock_guard lock(statusMutex);
-        if (javaInventory.kind != java::WindowKind::Villager) return;
+        if (javaInventory.kind != java::WindowKind::Villager)
+            return;
         const int size = static_cast<int>(javaTrades.size());
-        if (delta > 0) { if (javaTradeIndex >= size - 1) return; ++javaTradeIndex; if (javaTradeIndex >= size) javaTradeIndex = size - 1; }
-        else { if (javaTradeIndex <= 0) return; --javaTradeIndex; if (javaTradeIndex < 0) javaTradeIndex = 0; }
+        if (delta > 0) {
+            if (javaTradeIndex >= size - 1)
+                return;
+            ++javaTradeIndex;
+            if (javaTradeIndex >= size)
+                javaTradeIndex = size - 1;
+        } else {
+            if (javaTradeIndex <= 0)
+                return;
+            --javaTradeIndex;
+            if (javaTradeIndex < 0)
+                javaTradeIndex = 0;
+        }
         auto& c = javaInventory.container;
-        if (c.size() >= 3) c[2] = java::MerchantResult(javaTrades, c[0], c[1], javaTradeIndex, javaTradeUsed);
-        java::Writer p; p.String("MC|TrSel"); p.Raw(java::TradeSelectPayload(javaTradeIndex));
+        if (c.size() >= 3)
+            c[2] = java::MerchantResult(javaTrades, c[0], c[1], javaTradeIndex, javaTradeUsed);
+        java::Writer p;
+        p.String("MC|TrSel");
+        p.Raw(java::TradeSelectPayload(javaTradeIndex));
         SendJava(0x17, p);
         SyncJavaInventoryLocked();
     }
@@ -249,14 +327,19 @@ namespace perlin {
         if (channel == "MC|TrList") {
             const int window = static_cast<int32_t>(in.U32());
             std::vector<java::Trade> trades;
-            if (!java::ReadTrades(in, trades)) { Log("java", "Couldn't load trade info"); return true; }
+            if (!java::ReadTrades(in, trades)) {
+                Log("java", "Couldn't load trade info");
+                return true;
+            }
             std::lock_guard lock(statusMutex);
-            if (javaInventory.kind == java::WindowKind::Villager && window == javaInventory.window) javaTrades = std::move(trades);
+            if (javaInventory.kind == java::WindowKind::Villager && window == javaInventory.window)
+                javaTrades = std::move(trades);
             return true;
         }
         if (channel == "MC|BOpen") {
             in.Raw(in.Remaining());
-            if (JavaHeldStack().id == 387) OpenHeldBook();
+            if (JavaHeldStack().id == 387)
+                OpenHeldBook();
             return true;
         }
         return true;
@@ -269,13 +352,16 @@ namespace perlin {
         auto& list = cache[static_cast<size_t>(tab)];
         const auto& t = java::creative189::kTabs[tab];
         if (list.empty() && t.count)
-            for (int i = 0; i < t.count; ++i) list.push_back(JavaCatalogSlot(t.first + i));
+            for (int i = 0; i < t.count; ++i)
+                list.push_back(JavaCatalogSlot(t.first + i));
         return list;
     }
     java::Slot GameSession::JavaCatalogSlot(int index) {
         const auto& e = java::creative189::kEntries[index];
-        if (e.ench == 255) return java::EncodeSlot(e.id, 1, e.meta, nullptr);
-        java::Nbt tag = java::Nbt::MakeCompound(), list = java::Nbt::MakeList(java::Nbt::Compound), one = java::Nbt::MakeCompound();
+        if (e.ench == 255)
+            return java::EncodeSlot(e.id, 1, e.meta, nullptr);
+        java::Nbt tag = java::Nbt::MakeCompound(), list = java::Nbt::MakeList(java::Nbt::Compound),
+                  one = java::Nbt::MakeCompound();
         one.Set("lvl", java::Nbt::MakeShort(e.level));
         one.Set("id", java::Nbt::MakeShort(e.ench));
         list.list.push_back(std::move(one));
@@ -284,7 +370,8 @@ namespace perlin {
     }
     std::vector<GameSession::ItemStackInfo> GameSession::JavaCreativeItems(int tab) {
         std::vector<ItemStackInfo> out;
-        for (const auto& s : JavaCreativeStacks(tab)) out.push_back(JavaItemView(s));
+        for (const auto& s : JavaCreativeStacks(tab))
+            out.push_back(JavaItemView(s));
         return out;
     }
     GameSession::ItemStackInfo GameSession::JavaCreativeIcon(int tab) {
@@ -298,22 +385,28 @@ namespace perlin {
             const auto& now = javaInventory.player[static_cast<size_t>(i)];
             auto& seen = javaCreativeSnapshot[static_cast<size_t>(i)];
             const bool same = (java::Empty(now) && java::Empty(seen)) || now == seen;
-            if (same) continue;
+            if (same)
+                continue;
             seen = now;
-            if (gameType == 1) SendJavaCreativeSlotRaw(i, now);
+            if (gameType == 1)
+                SendJavaCreativeSlotRaw(i, now);
         }
     }
     bool GameSession::SendJavaCreativeSlotRaw(int slot, const java::Slot& item) {
-        java::Writer p; p.U16(static_cast<uint16_t>(slot)); java::WriteSlot(p, item);
+        java::Writer p;
+        p.U16(static_cast<uint16_t>(slot));
+        java::WriteSlot(p, item);
         return SendJava(0x10, p);
     }
     // PlayerControllerMP.sendPacketDropItem.
     void GameSession::JavaCreativeDropLocked(const java::Slot& stack) {
-        if (gameType == 1 && !java::Empty(stack)) SendJavaCreativeSlotRaw(-1, stack);
+        if (gameType == 1 && !java::Empty(stack))
+            SendJavaCreativeSlotRaw(-1, stack);
     }
     void GameSession::JavaCreativeOpened() {
         std::lock_guard lock(statusMutex);
-        if (gameType != 1) return;
+        if (gameType != 1)
+            return;
         JavaCreativeSyncLocked(); // onCraftGuiOpened
     }
     // GuiContainerCreative.handleMouseClick. `target`: 0 empty panel (slot -1), 1 outside
@@ -321,32 +414,42 @@ namespace perlin {
     // 4 player container slot of the inventory tab (0..44), 5 the destroy slot.
     void GameSession::JavaCreativeClick(int tab, int target, int index, int button, int clickType) {
         std::lock_guard lock(statusMutex);
-        if (gameType != 1) return;
+        if (gameType != 1)
+            return;
         const bool inventoryTab = tab == 11;
         const bool shift = clickType == 1;
         const int slotId = target == 1 ? -999 : target == 0 ? -1 : index;
-        if (slotId == -999 && clickType == 0) clickType = 4;
+        if (slotId == -999 && clickType == 0)
+            clickType = 4;
         auto& cursor = javaInventory.cursor;
         const bool hasSlot = target >= 2;
         if (!hasSlot && !inventoryTab && clickType != 5) {
             if (!java::Empty(cursor)) {
-                if (button == 0) { JavaCreativeDropLocked(cursor); cursor = {}; }
+                if (button == 0) {
+                    JavaCreativeDropLocked(cursor);
+                    cursor = {};
+                }
                 if (button == 1) {
                     JavaCreativeDropLocked(java::WithCount(cursor, 1));
                     java::Count(cursor, cursor.count - 1);
-                    if (cursor.count <= 0) cursor = {};
+                    if (cursor.count <= 0)
+                        cursor = {};
                 }
             }
         } else if (target == 5 && shift) {
-            for (int j = 0; j < 45; ++j) SendJavaCreativeSlotRaw(j, {});
+            for (int j = 0; j < 45; ++j)
+                SendJavaCreativeSlotRaw(j, {});
         } else if (inventoryTab) {
-            if (target == 5) cursor = {};
-            else if (clickType == 4 && target == 4 && !java::Empty(javaInventory.player[static_cast<size_t>(index)])) {
+            if (target == 5)
+                cursor = {};
+            else if (clickType == 4 && target == 4 &&
+                     !java::Empty(javaInventory.player[static_cast<size_t>(index)])) {
                 auto& s = javaInventory.player[static_cast<size_t>(index)];
                 const int n = std::min(s.count, button == 0 ? 1 : java::StackLimit(s.id));
                 const java::Slot taken = java::WithCount(s, n);
                 java::Count(s, s.count - n);
-                if (s.count <= 0) s = {};
+                if (s.count <= 0)
+                    s = {};
                 JavaCreativeDropLocked(taken);
             } else if (clickType == 4 && !java::Empty(cursor)) {
                 JavaCreativeDropLocked(cursor);
@@ -357,7 +460,9 @@ namespace perlin {
             }
         } else if (clickType != 5 && target == 2) {
             const auto& list = JavaCreativeStacks(tab);
-            const java::Slot s = index >= 0 && index < static_cast<int>(list.size()) ? list[static_cast<size_t>(index)] : java::Slot{};
+            const java::Slot s = index >= 0 && index < static_cast<int>(list.size())
+                                     ? list[static_cast<size_t>(index)]
+                                     : java::Slot{};
             const int max = java::Empty(s) ? 64 : java::StackLimit(s.id);
             if (clickType == 2) {
                 if (!java::Empty(s) && button >= 0 && button < 9) {
@@ -365,18 +470,29 @@ namespace perlin {
                     JavaCreativeSyncLocked();
                 }
             } else if (clickType == 3) {
-                if (java::Empty(cursor) && !java::Empty(s)) cursor = java::WithCount(s, max);
+                if (java::Empty(cursor) && !java::Empty(s))
+                    cursor = java::WithCount(s, max);
             } else if (clickType == 4) {
-                if (!java::Empty(s)) JavaCreativeDropLocked(java::WithCount(s, button == 0 ? 1 : max));
-            } else if (!java::Empty(cursor) && !java::Empty(s) && cursor.id == s.id && cursor.damage == s.damage) {
+                if (!java::Empty(s))
+                    JavaCreativeDropLocked(java::WithCount(s, button == 0 ? 1 : max));
+            } else if (!java::Empty(cursor) && !java::Empty(s) && cursor.id == s.id &&
+                       cursor.damage == s.damage) {
                 const int cmax = java::StackLimit(cursor.id);
-                if (button == 0) { if (shift) java::Count(cursor, cmax); else if (cursor.count < cmax) java::Count(cursor, cursor.count + 1); }
-                else if (cursor.count <= 1) cursor = {};
-                else java::Count(cursor, cursor.count - 1);
+                if (button == 0) {
+                    if (shift)
+                        java::Count(cursor, cmax);
+                    else if (cursor.count < cmax)
+                        java::Count(cursor, cursor.count + 1);
+                } else if (cursor.count <= 1)
+                    cursor = {};
+                else
+                    java::Count(cursor, cursor.count - 1);
             } else if (!java::Empty(s) && java::Empty(cursor)) {
                 cursor = s;
-                if (shift) java::Count(cursor, max);
-            } else cursor = {};
+                if (shift)
+                    java::Count(cursor, max);
+            } else
+                cursor = {};
         } else {
             // ContainerCreative.slotClick: 45 tab slots, then the hotbar.
             java::Inventory menu;
@@ -390,10 +506,12 @@ namespace perlin {
             menu.Click(wire, button, clickType, true);
             javaCreativeDrag = {menu.dragEvent, menu.dragMode};
             javaCreativeDragSlots = menu.dragSlots;
-            for (int k = 0; k < 9; ++k) javaInventory.player[static_cast<size_t>(36 + k)] = menu.player[static_cast<size_t>(36 + k)];
+            for (int k = 0; k < 9; ++k)
+                javaInventory.player[static_cast<size_t>(36 + k)] = menu.player[static_cast<size_t>(36 + k)];
             cursor = menu.cursor;
             if (clickType == 5 && (button & 3) == 2) {
-                for (int j = 0; j < 9; ++j) SendJavaCreativeSlotRaw(36 + j, javaInventory.player[static_cast<size_t>(36 + j)]);
+                for (int j = 0; j < 9; ++j)
+                    SendJavaCreativeSlotRaw(36 + j, javaInventory.player[static_cast<size_t>(36 + j)]);
             } else if (target == 3) {
                 SendJavaCreativeSlotRaw(36 + index, javaInventory.player[static_cast<size_t>(36 + index)]);
             }
@@ -406,7 +524,8 @@ namespace perlin {
         const bool inventoryTab = tab == 11;
         const int target = inventoryTab ? 4 : 3;
         JavaCreativeClick(tab, 1, 0, (limit & 3) << 2, 5);
-        for (int s : slots) JavaCreativeClick(tab, target, s, 1 | (limit & 3) << 2, 5);
+        for (int s : slots)
+            JavaCreativeClick(tab, target, s, 1 | (limit & 3) << 2, 5);
         JavaCreativeClick(tab, 1, 0, 2 | (limit & 3) << 2, 5);
     }
 
@@ -415,7 +534,10 @@ namespace perlin {
         const uint32_t id = kJavaFormBase + (javaFormSerial++ & 0x0FFFFFFFu);
         javaForms[id] = std::move(form);
         pendingForms.push_back({id, json});
-        while (pendingForms.size() > 16) { javaForms.erase(pendingForms.front().id); pendingForms.pop_front(); }
+        while (pendingForms.size() > 16) {
+            javaForms.erase(pendingForms.front().id);
+            pendingForms.pop_front();
+        }
         return id;
     }
     void GameSession::JavaShowCommandBlock(java::CommandBlockEdit edit) {
@@ -424,15 +546,19 @@ namespace perlin {
         form.Set("title", json::Value("Set Console Command for Block"));
         json::Value content = json::Value::MakeArray();
         json::Value cmd = json::Value::MakeObject();
-        cmd.Set("type", json::Value("input")); cmd.Set("text", json::Value("Console Command"));
-        cmd.Set("placeholder", json::Value("")); cmd.Set("default", json::Value(edit.command));
+        cmd.Set("type", json::Value("input"));
+        cmd.Set("text", json::Value("Console Command"));
+        cmd.Set("placeholder", json::Value(""));
+        cmd.Set("default", json::Value(edit.command));
         content.Push(std::move(cmd));
         json::Value out = json::Value::MakeObject();
         out.Set("type", json::Value("label"));
-        out.Set("text", json::Value("Previous Output: " + (edit.trackOutput ? edit.lastOutput : std::string("-"))));
+        out.Set("text",
+                json::Value("Previous Output: " + (edit.trackOutput ? edit.lastOutput : std::string("-"))));
         content.Push(std::move(out));
         json::Value track = json::Value::MakeObject();
-        track.Set("type", json::Value("toggle")); track.Set("text", json::Value("Track Output"));
+        track.Set("type", json::Value("toggle"));
+        track.Set("text", json::Value("Track Output"));
         track.Set("default", json::Value(edit.trackOutput));
         content.Push(std::move(track));
         form.Set("content", std::move(content));
@@ -444,22 +570,30 @@ namespace perlin {
     }
     // CommandBlockLogic.tryOpenEditCommandBlock for a block (GuiCommandBlock).
     void GameSession::JavaOpenCommandBlock(int x, int y, int z) {
-        if (!instabuild) return;
+        if (!instabuild)
+            return;
         java::CommandBlockEdit e;
-        e.x = x; e.y = y; e.z = z;
+        e.x = x;
+        e.y = y;
+        e.z = z;
         BlockEntity be;
         if (blockEntities.Get(x, y, z, be)) {
-            json::Value nbt; std::string error;
+            json::Value nbt;
+            std::string error;
             if (json::Value::Parse(be.nbt, nbt, error)) {
-                if (const auto* v = nbt.Find("Command"); v && v->IsString()) e.command = v->string;
-                if (const auto* v = nbt.Find("LastOutput"); v && v->IsString()) e.lastOutput = java::ChatText(v->string);
-                if (const auto* v = nbt.Find("TrackOutput"); v && v->IsNumber()) e.trackOutput = v->number != 0;
+                if (const auto* v = nbt.Find("Command"); v && v->IsString())
+                    e.command = v->string;
+                if (const auto* v = nbt.Find("LastOutput"); v && v->IsString())
+                    e.lastOutput = java::ChatText(v->string);
+                if (const auto* v = nbt.Find("TrackOutput"); v && v->IsNumber())
+                    e.trackOutput = v->number != 0;
             }
         }
         JavaShowCommandBlock(std::move(e));
     }
     void GameSession::JavaOpenCommandMinecart(uint64_t eid) {
-        if (!instabuild) return;
+        if (!instabuild)
+            return;
         java::CommandBlockEdit e;
         e.minecart = true;
         e.entity = static_cast<int>(eid);
@@ -475,22 +609,29 @@ namespace perlin {
     // GuiSpectator / SpectatorMenu: a hotbar key opens the root menu of TeleportToPlayer and
     // TeleportToTeam; choosing a player sends C18 with the player's profile id.
     void GameSession::JavaSpectatorMenu() {
-        if (GameType() != 6) return;
+        if (GameType() != 6)
+            return;
         JavaLocalForm f;
         f.kind = JavaLocalForm::Kind::SpectatorRoot;
         std::lock_guard lk(serverUiMutex);
-        PushJavaFormLocked(std::move(f), FormButtons("Spectator", "", {"Teleport to Player", "Teleport to Team Member"}));
+        PushJavaFormLocked(std::move(f),
+                           FormButtons("Spectator", "", {"Teleport to Player", "Teleport to Team Member"}));
     }
     void GameSession::JavaSpectatorPlayers(const std::vector<std::string>& names) {
         auto players = PlayerList();
         std::erase_if(players, [&](const TabPlayer& p) {
             return p.javaGameMode == 3 || (!names.empty() && std::ranges::find(names, p.name) == names.end());
         });
-        std::ranges::sort(players, [](const TabPlayer& a, const TabPlayer& b) { return UuidBits(a.uuid) < UuidBits(b.uuid); });
+        std::ranges::sort(players, [](const TabPlayer& a, const TabPlayer& b) {
+            return UuidBits(a.uuid) < UuidBits(b.uuid);
+        });
         JavaLocalForm f;
         f.kind = JavaLocalForm::Kind::SpectatorPlayers;
         std::vector<std::string> buttons;
-        for (const auto& p : players) { buttons.push_back(p.name); f.actions.push_back(p.uuid); }
+        for (const auto& p : players) {
+            buttons.push_back(p.name);
+            f.actions.push_back(p.uuid);
+        }
         std::lock_guard lk(serverUiMutex);
         PushJavaFormLocked(std::move(f), FormButtons("Teleport to Player", "", buttons));
     }
@@ -499,8 +640,10 @@ namespace perlin {
         std::map<std::string, std::vector<std::string>> members;
         {
             std::lock_guard lk(serverUiMutex);
-            for (const auto& [name, team] : javaTeams.membership) members[team].push_back(name);
-            for (const auto& [id, team] : javaTeams.teams) ids.push_back(id);
+            for (const auto& [name, team] : javaTeams.membership)
+                members[team].push_back(name);
+            for (const auto& [id, team] : javaTeams.teams)
+                ids.push_back(id);
         }
         const auto online = PlayerList();
         JavaLocalForm f;
@@ -508,11 +651,15 @@ namespace perlin {
         std::vector<std::string> buttons;
         for (const auto& id : HashMapOrder(ids)) {
             auto& list = members[id];
-            std::erase_if(list, [&](const std::string& n) { return std::ranges::none_of(online, [&](const TabPlayer& p) { return p.name == n; }); });
-            if (list.empty()) continue; // TeamSelectionObject without players is disabled
+            std::erase_if(list, [&](const std::string& n) {
+                return std::ranges::none_of(online, [&](const TabPlayer& p) { return p.name == n; });
+            });
+            if (list.empty())
+                continue; // TeamSelectionObject without players is disabled
             buttons.push_back(id);
             std::string joined;
-            for (const auto& n : list) joined += n + "\n";
+            for (const auto& n : list)
+                joined += n + "\n";
             f.actions.push_back(joined);
         }
         std::lock_guard lk(serverUiMutex);
@@ -521,7 +668,12 @@ namespace perlin {
 
     // ------------------------------------------------------------ server resource packs
     void GameSession::JavaResourcePack(const std::string& url, const std::string& hash) {
-        const auto status = [&](int s) { java::Writer p; p.String(hash); p.Var(static_cast<uint32_t>(s)); SendJava(0x19, p); };
+        const auto status = [&](int s) {
+            java::Writer p;
+            p.String(hash);
+            p.Var(static_cast<uint32_t>(s));
+            SendJava(0x19, p);
+        };
         if (url.starts_with("level://")) {
             const fs::path file = fs::path(paths::DataDir()) / "saves" / url.substr(8);
             std::error_code ec;
@@ -532,22 +684,33 @@ namespace perlin {
                 javaPackJob->hash = hash;
                 javaPackJob->path = file.string();
                 javaPackJob->done = true;
-            } else status(2);
+            } else
+                status(2);
             return;
         }
         const std::string key = LowerAscii(serverAddress);
         const json::Value modes = LoadModes();
         const auto* mode = modes.Find(key);
         const std::string m = mode && mode->IsString() ? mode->string : "prompt";
-        if (m == "enabled") { status(3); JavaDownloadPack(url, hash); return; }
-        if (m == "disabled") { status(1); return; }
+        if (m == "enabled") {
+            status(3);
+            JavaDownloadPack(url, hash);
+            return;
+        }
+        if (m == "disabled") {
+            status(1);
+            return;
+        }
         JavaLocalForm f;
         f.kind = JavaLocalForm::Kind::PackPrompt;
         f.actions = {url, hash};
         json::Value form = json::Value::MakeObject();
         form.Set("type", json::Value("modal"));
         form.Set("title", json::Value("Server Resource Pack"));
-        form.Set("content", json::Value("This server recommends the use of a custom resource pack.\nWould you like to download and install it automagically?"));
+        form.Set(
+            "content",
+            json::Value(
+                "This server recommends the use of a custom resource pack.\nWould you like to download and install it automagically?"));
         form.Set("button1", json::Value("Yes"));
         form.Set("button2", json::Value("No"));
         std::lock_guard lk(serverUiMutex);
@@ -557,17 +720,25 @@ namespace perlin {
     void GameSession::JavaDownloadPack(const std::string& url, const std::string& hash) {
         auto job = std::make_shared<JavaPackJob>();
         job->hash = hash;
-        bool hex = hash.size() == 40 && std::ranges::all_of(hash, [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+        bool hex = hash.size() == 40 && std::ranges::all_of(hash, [](char c) {
+                       return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+                   });
         job->path = (fs::path(PackDir()) / (hex ? hash : std::string("legacy"))).string();
         std::map<std::string, std::string> headers = {
             {"X-Minecraft-Username", playerName},
-            {"X-Minecraft-UUID", [&] { std::string u = javaConnection ? javaConnection->UUID() : std::string(); std::erase(u, '-'); return u; }()},
+            {"X-Minecraft-UUID",
+             [&] {
+                 std::string u = javaConnection ? javaConnection->UUID() : std::string();
+                 std::erase(u, '-');
+                 return u;
+             }()},
             {"X-Minecraft-Version", "1.8.9"},
             {"User-Agent", "Java/1.8.0_51"},
         };
         {
             std::lock_guard lock(javaPackMutex);
-            if (javaPackJob) javaPackJob->cancel = true;
+            if (javaPackJob)
+                javaPackJob->cancel = true;
             javaPackJob = job;
         }
         std::thread([job, url, headers, hex] {
@@ -575,16 +746,22 @@ namespace perlin {
             fs::create_directories(fs::path(job->path).parent_path(), ec);
             const auto readFile = [](const std::string& p, std::string& out) {
                 std::ifstream in(p, std::ios::binary);
-                if (!in) return false;
+                if (!in)
+                    return false;
                 out.assign((std::istreambuf_iterator<char>(in)), {});
                 return true;
             };
             std::string existing;
             const bool have = readFile(job->path, existing);
             if (have && job->hash.size() == 40) {
-                const std::string sum = java::Sha1Hex(std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(existing.data()), existing.size()));
-                if (sum == job->hash) { job->done = true; return; }
-                Log("java", "File {} had wrong hash (expected {}, found {}). Deleting it.", job->path, job->hash, sum);
+                const std::string sum = java::Sha1Hex(std::span<const uint8_t>(
+                    reinterpret_cast<const uint8_t*>(existing.data()), existing.size()));
+                if (sum == job->hash) {
+                    job->done = true;
+                    return;
+                }
+                Log("java", "File {} had wrong hash (expected {}, found {}). Deleting it.", job->path,
+                    job->hash, sum);
                 fs::remove(job->path, ec);
             }
             (void)hex;
@@ -593,21 +770,27 @@ namespace perlin {
             http::Response r;
             for (int hop = 0; hop < 6 && !job->cancel; ++hop) {
                 const bool tls = at.starts_with("https://");
-                if (!tls && !at.starts_with("http://")) break;
+                if (!tls && !at.starts_with("http://"))
+                    break;
                 size_t start = at.find("://") + 3;
                 const size_t slash = at.find('/', start);
-                std::string host = at.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
+                std::string host =
+                    at.substr(start, slash == std::string::npos ? std::string::npos : slash - start);
                 const std::string path = slash == std::string::npos ? "/" : at.substr(slash);
                 uint16_t port = tls ? 443 : 80;
-                if (const size_t colon = host.rfind(':'); colon != std::string::npos && host.find(']') == std::string::npos) {
+                if (const size_t colon = host.rfind(':');
+                    colon != std::string::npos && host.find(']') == std::string::npos) {
                     port = static_cast<uint16_t>(std::atoi(host.c_str() + colon + 1));
                     host.resize(colon);
                 }
                 r = http::Request(host, port, tls, "GET", path, {}, {}, headers, 60);
                 if (r.status >= 300 && r.status < 400) {
                     std::string next;
-                    for (const auto& [k, v] : r.headers) if (LowerAscii(k) == "location") next = v;
-                    if (next.empty() || next.starts_with("https://") != tls) break;
+                    for (const auto& [k, v] : r.headers)
+                        if (LowerAscii(k) == "location")
+                            next = v;
+                    if (next.empty() || next.starts_with("https://") != tls)
+                        break;
                     at = next;
                     continue;
                 }
@@ -625,16 +808,22 @@ namespace perlin {
             }
             // deleteOldServerResourcesPacks: keep the ten newest files.
             std::vector<fs::directory_entry> files;
-            for (const auto& e : fs::directory_iterator(fs::path(job->path).parent_path(), ec)) if (e.is_regular_file(ec)) files.push_back(e);
-            std::ranges::sort(files, [&](const auto& a, const auto& b) { return a.last_write_time(ec) > b.last_write_time(ec); });
-            for (size_t i = 10; i < files.size(); ++i) fs::remove(files[i].path(), ec);
+            for (const auto& e : fs::directory_iterator(fs::path(job->path).parent_path(), ec))
+                if (e.is_regular_file(ec))
+                    files.push_back(e);
+            std::ranges::sort(files, [&](const auto& a, const auto& b) {
+                return a.last_write_time(ec) > b.last_write_time(ec);
+            });
+            for (size_t i = 10; i < files.size(); ++i)
+                fs::remove(files[i].path(), ec);
             // HttpUtil swallows failures, so the pack is applied (and reported loaded) anyway.
             job->done = true;
         }).detach();
     }
     bool GameSession::TakeJavaPackApply(std::string& path) {
         std::lock_guard lock(javaPackMutex);
-        if (!javaPackJob || !javaPackJob->done || javaPackJob->taken || javaPackJob->cancel) return false;
+        if (!javaPackJob || !javaPackJob->done || javaPackJob->taken || javaPackJob->cancel)
+            return false;
         javaPackJob->taken = true;
         path = javaPackJob->path;
         return true;
@@ -644,10 +833,14 @@ namespace perlin {
         std::string hash;
         {
             std::lock_guard lock(javaPackMutex);
-            if (!javaPackJob) return;
+            if (!javaPackJob)
+                return;
             hash = javaPackJob->hash;
         }
-        java::Writer p; p.String(hash); p.Var(0); SendJava(0x19, p);
+        java::Writer p;
+        p.String(hash);
+        p.Var(0);
+        SendJava(0x19, p);
     }
 
     // ------------------------------------------------------------ local form answers
@@ -656,54 +849,78 @@ namespace perlin {
         {
             std::lock_guard lk(serverUiMutex);
             auto it = javaForms.find(id);
-            if (it == javaForms.end()) return false;
+            if (it == javaForms.end())
+                return false;
             f = std::move(it->second);
             javaForms.erase(it);
         }
-        json::Value answer; std::string error;
+        json::Value answer;
+        std::string error;
         const bool answered = data && json::Value::Parse(*data, answer, error) && !answer.IsNull();
         switch (f.kind) {
         case JavaLocalForm::Kind::Command: {
-            if (!answered || !answer.IsArray() || answer.array.size() < 3) return true; // Cancel
-            const std::string command = answer.array[0].IsString() ? answer.array[0].string : f.command.command;
+            if (!answered || !answer.IsArray() || answer.array.size() < 3)
+                return true; // Cancel
+            const std::string command =
+                answer.array[0].IsString() ? answer.array[0].string : f.command.command;
             const bool track = answer.array[2].IsBool() ? answer.array[2].boolean : f.command.trackOutput;
-            java::Writer p; p.String("MC|AdvCdm"); p.Raw(java::CommandBlockPayload(f.command, command, track));
+            java::Writer p;
+            p.String("MC|AdvCdm");
+            p.Raw(java::CommandBlockPayload(f.command, command, track));
             SendJava(0x17, p);
             return true;
         }
         case JavaLocalForm::Kind::SpectatorRoot:
-            if (!answered || !answer.IsNumber()) return true;
-            if (answer.number == 0) JavaSpectatorPlayers({});
-            else JavaSpectatorTeams();
+            if (!answered || !answer.IsNumber())
+                return true;
+            if (answer.number == 0)
+                JavaSpectatorPlayers({});
+            else
+                JavaSpectatorTeams();
             return true;
         case JavaLocalForm::Kind::SpectatorTeams: {
-            if (!answered || !answer.IsNumber()) return true;
+            if (!answered || !answer.IsNumber())
+                return true;
             const size_t pick = static_cast<size_t>(answer.number);
-            if (pick >= f.actions.size()) return true;
+            if (pick >= f.actions.size())
+                return true;
             std::vector<std::string> names;
             std::string_view all = f.actions[pick];
-            for (size_t at = 0; at < all.size();) { const size_t nl = all.find('\n', at); names.emplace_back(all.substr(at, nl - at)); at = nl + 1; }
+            for (size_t at = 0; at < all.size();) {
+                const size_t nl = all.find('\n', at);
+                names.emplace_back(all.substr(at, nl - at));
+                at = nl + 1;
+            }
             JavaSpectatorPlayers(names);
             return true;
         }
         case JavaLocalForm::Kind::SpectatorPlayers: {
-            if (!answered || !answer.IsNumber()) return true;
+            if (!answered || !answer.IsNumber())
+                return true;
             const size_t pick = static_cast<size_t>(answer.number);
-            if (pick >= f.actions.size() || GameType() != 6) return true;
+            if (pick >= f.actions.size() || GameType() != 6)
+                return true;
             const auto [most, least] = UuidBits(f.actions[pick]);
-            java::Writer p; p.U64(static_cast<uint64_t>(most)); p.U64(static_cast<uint64_t>(least));
+            java::Writer p;
+            p.U64(static_cast<uint64_t>(most));
+            p.U64(static_cast<uint64_t>(least));
             SendJava(0x18, p);
             return true;
         }
         case JavaLocalForm::Kind::PackPrompt: {
-            if (!answered || !answer.IsBool() || f.actions.size() < 2) return true; // GuiYesNo closed: no answer
+            if (!answered || !answer.IsBool() || f.actions.size() < 2)
+                return true; // GuiYesNo closed: no answer
             const std::string& url = f.actions[0];
             const std::string& hash = f.actions[1];
             json::Value modes = LoadModes();
             modes.Set(LowerAscii(serverAddress), json::Value(answer.boolean ? "enabled" : "disabled"));
             { std::ofstream(ModesFile()) << modes.Dump(2); }
-            java::Writer p; p.String(hash); p.Var(answer.boolean ? 3u : 1u); SendJava(0x19, p);
-            if (answer.boolean) JavaDownloadPack(url, hash);
+            java::Writer p;
+            p.String(hash);
+            p.Var(answer.boolean ? 3u : 1u);
+            SendJava(0x19, p);
+            if (answer.boolean)
+                JavaDownloadPack(url, hash);
             return true;
         }
         }

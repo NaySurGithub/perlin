@@ -73,7 +73,8 @@ namespace perlin::screen {
             lastError = session->LastError();
         }
 
-        const bool olderServer = !preview && info.outdated == 2 && info.serverProtocol >= kOldestBedrockProtocol &&
+        const bool olderServer = !preview && info.outdated == 2 &&
+                                 info.serverProtocol >= kOldestBedrockProtocol &&
                                  info.serverProtocol < kBedrockProtocol && !ports.InSingleplayer();
         const bool overrideTried =
             ports.Override().protocol == info.serverProtocol && ports.Override().server == options.server;
@@ -114,10 +115,11 @@ namespace perlin::screen {
                                            ? "protocol " + std::to_string(info.serverProtocol)
                                            : i18n::TrOr("perlin.disconnect.version_unknown", "Unknown");
             const std::string attempted = info.clientVersion.empty() ? kBedrockVersion : info.clientVersion;
-            if (!preview && (info.serverProtocol == 0 ||
-                             (clientOld && info.clientProtocol > 0 && info.clientProtocol < kBedrockProtocol))) {
+            if (!preview && (info.serverProtocol == 0 || (clientOld && info.clientProtocol > 0 &&
+                                                          info.clientProtocol < kBedrockProtocol))) {
                 t.title = i18n::TrOr("perlin.disconnect.protocol_rejected", "Minecraft version rejected");
-                t.reason = i18n::TrOr("perlin.disconnect.protocol_rejected_reason",
+                t.reason = i18n::TrOr(
+                    "perlin.disconnect.protocol_rejected_reason",
                     "The server rejected the Minecraft protocol used for this connection. Its required version may differ from its advertised version.");
             }
             t.reason += "\n\n" + i18n::Tr("perlin.disconnect.versions", {theirs, attempted});
@@ -143,7 +145,7 @@ namespace perlin::screen {
                           i18n::TrOr("perlin.disconnect.dont_ask", "Don't ask again");
             } else if (olderServer) {
                 t.reason += "\n\n" + i18n::TrOr("perlin.disconnect.older_server_failed",
-                                                  "Joining as the server's version did not work either.");
+                                                "Joining as the server's version did not work either.");
             }
         } else if (info.happened && info.connectionLost) {
             t.title = i18n::Tr("perlin.disconnect.lost");
@@ -174,12 +176,15 @@ namespace perlin::screen {
         } else {
             const bool local = ports.InSingleplayer();
             const bool signInFailed = !local && (lastError.starts_with("sign-in failed: ") ||
-                                      lastError.starts_with("online login failed: "));
+                                                 lastError.starts_with("online login failed: "));
             t.title = signInFailed ? i18n::TrOr("perlin.sign_in.failed", "Couldn't sign in")
                                    : i18n::Tr("perlin.disconnect.failed");
-            t.reason = local ? i18n::TrOr("perlin.disconnect.local_retry",
-                    "Could not open the local world. Try again or check perlin.log for details. No Microsoft sign-in is required.")
-                             : ui::ConnectionFailureMessage(lastError);
+            t.reason =
+                local
+                    ? i18n::TrOr(
+                          "perlin.disconnect.local_retry",
+                          "Could not open the local world. Try again or check perlin.log for details. No Microsoft sign-in is required.")
+                    : ui::ConnectionFailureMessage(lastError);
             if (disconnect.signature.empty() && !lastError.empty())
                 Log("ui", "connection failed: {}", lastError);
         }
@@ -213,7 +218,8 @@ namespace perlin::screen {
                 hud.Overlay().ClearOverlay();
                 screens.Close(disconnect);
                 disconnect.signature.clear();
-                if (!ports.InSingleplayer() && ports.SessionReady() && session && session->RequestReconnect()) {
+                if (!ports.InSingleplayer() && ports.SessionReady() && session &&
+                    session->RequestReconnect()) {
                 } else {
                     ports.SetSessionReady(false);
                     ports.Connect();

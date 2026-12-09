@@ -38,7 +38,8 @@ EM_JS(char*, perlin_js_signaling_relay, (), {
 
 namespace perlin {
     LocalBreakState Perlin::LocalBreak() const {
-        return {interaction.localCrack.active, interaction.localCrack.x, interaction.localCrack.y, interaction.localCrack.z, interaction.localCrack.progress};
+        return {interaction.localCrack.active, interaction.localCrack.x, interaction.localCrack.y,
+                interaction.localCrack.z, interaction.localCrack.progress};
     }
 
     bool Perlin::AcceptEula() {
@@ -49,7 +50,10 @@ namespace perlin {
             options.Save();
             return true;
         }
-        if (args.headless) { Log("headless", "Accept the EULA explicitly with --accept-eula before running unattended"); return false; }
+        if (args.headless) {
+            Log("headless", "Accept the EULA explicitly with --accept-eula before running unattended");
+            return false;
+        }
         if (!platform->ConfirmDialog("Minecraft EULA",
                                      "This software uses Minecraft assets under the Mojang EULA.\n\n"
                                      "Do you accept the Minecraft EULA?"))
@@ -87,12 +91,14 @@ namespace perlin {
 #ifdef __EMSCRIPTEN__
         if (char* relay = perlin_js_auth_relay()) {
             http::SetWebRelay(relay);
-            Log("web", "Microsoft sign-in relay {}", *relay ? "available" : "unavailable (direct requests only)");
+            Log("web", "Microsoft sign-in relay {}",
+                *relay ? "available" : "unavailable (direct requests only)");
             std::free(relay);
         }
         if (char* relay = perlin_js_signaling_relay()) {
             http::SetWebSignalingRelay(relay);
-            Log("web", "NetherNet signaling relay {}", *relay ? "available" : "unavailable (direct requests only)");
+            Log("web", "NetherNet signaling relay {}",
+                *relay ? "available" : "unavailable (direct requests only)");
             std::free(relay);
         }
 #endif
@@ -129,13 +135,14 @@ namespace perlin {
         player.ObserveTicks([this](auto tick, const auto& state, const auto& movement) {
             controlBridge.Trace(tick, state, movement);
         });
-        Log("control", "http://127.0.0.1:{}/?token={} (send X-Perlin-Token: {} with API requests)", args.controlPort,
-            controlBridge.Token(), controlBridge.Token());
+        Log("control", "http://127.0.0.1:{}/?token={} (send X-Perlin-Token: {} with API requests)",
+            args.controlPort, controlBridge.Token(), controlBridge.Token());
         return true;
     }
 
     void Perlin::StartInitialScreen() {
-        if (!args.replayPath.empty()) return;
+        if (!args.replayPath.empty())
+            return;
         if (!PERLIN_ENV("PERLIN_PREVIEW")) {
             if (args.server.empty())
                 titleScreen.active = true;
@@ -151,11 +158,14 @@ namespace perlin {
         BindClipboard();
         const auto cleanup = storage::ApplyPending(paths::DataDir());
         if (cleanup.removed || cleanup.failed || !cleanup.journalSaved)
-            Log("storage", "startup cleanup: {} removed, {} failed, journal saved={}",
-                cleanup.removed, cleanup.failed, cleanup.journalSaved);
+            Log("storage", "startup cleanup: {} removed, {} failed, journal saved={}", cleanup.removed,
+                cleanup.failed, cleanup.journalSaved);
 #ifdef __EMSCRIPTEN__
         if (cleanup.removed || cleanup.failed)
-            EM_ASM({ if (Module.perlinSaveState) Module.perlinSaveState(); });
+            EM_ASM({
+                if (Module.perlinSaveState)
+                    Module.perlinSaveState();
+            });
 #endif
         LoadConfiguration();
         StartMods();
@@ -169,7 +179,8 @@ namespace perlin {
             onlineThisRun = true;
             options.Save();
         }
-        if (args.replayPath.empty() && (!args.headless || args.login || !args.server.empty())) PrewarmSignIn();
+        if (args.replayPath.empty() && (!args.headless || args.login || !args.server.empty()))
+            PrewarmSignIn();
 
         renderer = platform->CreateRenderContext();
         if (!renderer)
@@ -178,12 +189,14 @@ namespace perlin {
             return false;
 
         workers = std::make_unique<ThreadPool>(DefaultRenderWorkers().general, false, "perlin-work");
-        if (!args.headless && args.replayPath.empty() && args.server.empty() && !PERLIN_ENV("PERLIN_PREVIEW")) {
+        if (!args.headless && args.replayPath.empty() && args.server.empty() &&
+            !PERLIN_ENV("PERLIN_PREVIEW")) {
             Accounts().BackfillGamertags(Clock::now());
             serverBrowser.RefreshFeatured(false);
         }
         StartAssetDownloads();
-        if (!args.headless) BuildDiscordService();
+        if (!args.headless)
+            BuildDiscordService();
         RegisterScreens();
         StartInitialScreen();
         renderRunning = true;
@@ -200,27 +213,28 @@ namespace perlin {
             assets::Samples().stage = assets::Stage::Checking;
         if (!MojangFonts::Available(paths::DataDir()))
             assets::Client().stage = assets::Stage::Checking;
-        workers->Submit([this] {
-            if (!BedrockSamples::Ensure(options.bedrockSamplesDir))
-                return;
-            BlockPalette& palette = BlockPalette::Instance();
-            palette.LoadVanillaDefinitions(options.bedrockSamplesDir +
-                                           "/repo/metadata/vanilladata_modules/mojang-blocks.json");
-            if (!palette.SequenceLoaded()) {
-                std::string table;
-                if (resources::Read(resources::path::kBlockStates, table))
-                    palette.LoadServerStatesText(table, "block_states.json");
-                if (std::string versions; resources::Read(resources::path::kBlockVersions, versions))
-                    palette.LoadVersionDeltas(versions);
-            }
-        }, true);
+        workers->Submit(
+            [this] {
+                if (!BedrockSamples::Ensure(options.bedrockSamplesDir))
+                    return;
+                BlockPalette& palette = BlockPalette::Instance();
+                palette.LoadVanillaDefinitions(options.bedrockSamplesDir +
+                                               "/repo/metadata/vanilladata_modules/mojang-blocks.json");
+                if (!palette.SequenceLoaded()) {
+                    std::string table;
+                    if (resources::Read(resources::path::kBlockStates, table))
+                        palette.LoadServerStatesText(table, "block_states.json");
+                    if (std::string versions; resources::Read(resources::path::kBlockVersions, versions))
+                        palette.LoadVersionDeltas(versions);
+                }
+            },
+            true);
         workers->Submit([this] {
             if (MojangFonts::Ensure(paths::DataDir()))
                 fontsDownloaded = true;
         });
-        workers->Submit([this] {
-            themefonts::Ensure(paths::DataDir(), [this] { themeFontsDownloaded = true; });
-        });
+        workers->Submit(
+            [this] { themefonts::Ensure(paths::DataDir(), [this] { themeFontsDownloaded = true; }); });
     }
 
     void Perlin::ResetLoadingForConnect() {
@@ -243,7 +257,10 @@ namespace perlin {
             host = "singleplayer";
             port = 1;
         } else if (java::IsTarget(options.server)) {
-            if (!java::ParseTarget(options.server,host,port)) {Log("java","invalid Java server address");return false;}
+            if (!java::ParseTarget(options.server, host, port)) {
+                Log("java", "invalid Java server address");
+                return false;
+            }
         } else {
             const auto target = ParseServerTarget(options.server, args.secure);
             if (!target) {
@@ -260,12 +277,14 @@ namespace perlin {
     void Perlin::ConfigureSession(SignalingRoute signaling) {
         const std::shared_ptr<friendworld::Lease>& friendLease = serverBrowser.FriendLease();
         session = std::make_unique<GameSession>();
-        if (!pendingSingleplayer && !friendLease && java::IsTarget(options.server)) session->SelectJava189();
+        if (!pendingSingleplayer && !friendLease && java::IsTarget(options.server))
+            session->SelectJava189();
         if (pendingSingleplayer)
             session->SetInjectedTransport(std::move(pendingSingleplayer));
         else if (!friendLease && versionOverride.protocol > 0 && versionOverride.server == options.server)
             session->SetProtocolOverride(versionOverride.protocol, versionOverride.version);
-        if (!session->IsJava()) session->SetRecordTap(replayCtl.NewSessionTap());
+        if (!session->IsJava())
+            session->SetRecordTap(replayCtl.NewSessionTap());
         session->SetPacketHandler([this](uint32_t id, const std::vector<uint8_t>& body) {
             if (!modHost.modWantPackets.load() || body.size() > 65536)
                 return;
@@ -279,7 +298,6 @@ namespace perlin {
         session->SetChunkRadius(options.renderDistance);
         session->SetMaxViewDistance(std::max(32, options.renderDistance));
         session->SetJoinOlderServers(options.joinOlderServers);
-
     }
 
     void Perlin::LoadSessionSkin() {
@@ -311,7 +329,8 @@ namespace perlin {
                 (loadedSkin.hasCape() ? ", cape " + skinConfig.capePath : std::string()),
                 (loadedSkin.slimArms ? ", slim arms" : ""));
         }
-        if(session->IsJava()&&edition&&!edition->linkedId.empty()&&(loadedSkin.hasSkin()||loadedSkin.hasCape()))
+        if (session->IsJava() && edition && !edition->linkedId.empty() &&
+            (loadedSkin.hasSkin() || loadedSkin.hasCape()))
             session->SetJavaLocalAppearance(true);
         session->SetSkin(std::move(loadedSkin));
     }
@@ -322,20 +341,25 @@ namespace perlin {
 
         connectLogin = {};
         const auto* account = Accounts().ForEdition(session->IsJava());
-        if (account && !account->name.empty() && (account->microsoft || args.playerName.empty())) session->SetPlayerName(account->name);
+        if (account && !account->name.empty() && (account->microsoft || args.playerName.empty()))
+            session->SetPlayerName(account->name);
         if (session->IsJava()) {
             onlineThisRun = account && account->IsJava() && !args.offline;
-            if (onlineThisRun) connectLogin = Accounts().OpenConnectLogin(account);
+            if (onlineThisRun)
+                connectLogin = Accounts().OpenConnectLogin(account);
             return;
         }
         const auto* active = Accounts().Active();
         // Preserve ordinary Bedrock startup/CLI overrides; a linked Java selection uses
         // its independently authenticated Bedrock counterpart instead.
-        onlineThisRun = !args.offline && (active && active->IsJava() ? (account && account->microsoft) : (options.onlineLogin || args.login));
-        if (!onlineThisRun) return;
+        onlineThisRun = !args.offline && (active && active->IsJava() ? (account && account->microsoft)
+                                                                     : (options.onlineLogin || args.login));
+        if (!onlineThisRun)
+            return;
         if (inSingleplayer) {
             // A local join can reuse a cached Bedrock identity without starting a sign-in flow.
-            session->SetEmbeddedAccountCacheKey(account && account->microsoft ? Accounts().AuthPath(*account) : Accounts().ActiveAuthPath());
+            session->SetEmbeddedAccountCacheKey(account && account->microsoft ? Accounts().AuthPath(*account)
+                                                                              : Accounts().ActiveAuthPath());
             return;
         }
         connectLogin = Accounts().OpenConnectLogin(account);
@@ -345,7 +369,8 @@ namespace perlin {
     void Perlin::StartConnectWorker(const std::string& host, uint16_t port, uint64_t gen) {
         std::vector<GameSession*> retired;
         retired.reserve(retiredSessions.size());
-        for (auto& old : retiredSessions) retired.push_back(old.get());
+        for (auto& old : retiredSessions)
+            retired.push_back(old.get());
         connectsInFlight++;
         workers->Submit(
             [this, host, port, gen, s = session.get(), connect = connectLogin, retired = std::move(retired)] {
@@ -355,11 +380,14 @@ namespace perlin {
                 } inFlight{connectsInFlight};
                 std::lock_guard serial(connectWorkMutex);
                 const auto current = [&] { return connectGeneration.load() == gen && !s->Cancelled(); };
-                if (!current()) return;
+                if (!current())
+                    return;
                 // The objects remain owned by retiredSessions while connectsInFlight is nonzero.
                 // Stop transfer threads and their chunk workers before shared registries can be reused.
-                for (auto* old : retired) old->Retire();
-                if (!current()) return;
+                for (auto* old : retired)
+                    old->Retire();
+                if (!current())
+                    return;
                 if (connect.login) {
                     const auto outcome = Accounts().SignInForConnect(
                         connect, [this, &current](const std::string& url, const std::string& code) {
@@ -380,15 +408,24 @@ namespace perlin {
                     SetStatusHint({});
                     if (s->IsJava()) {
                         auto javaLogin = std::dynamic_pointer_cast<services::JavaLogin>(connect.login);
-                        if (!javaLogin || !javaLogin->Profile().Valid()) {s->FailConnect("No verified Java profile");return;}
+                        if (!javaLogin || !javaLogin->Profile().Valid()) {
+                            s->FailConnect("No verified Java profile");
+                            return;
+                        }
                         auto profile = javaLogin->Profile();
                         s->SetPlayerName(profile.name);
                         s->SetJavaProfileTextures(profile.textures);
-                        s->SetJavaAuthorization([profile=std::move(profile)](const std::string& hash,std::string& error){return java::JoinServer(profile,hash,error);});
+                        s->SetJavaAuthorization(
+                            [profile = std::move(profile)](const std::string& hash, std::string& error) {
+                                return java::JoinServer(profile, hash, error);
+                            });
                     }
                 }
                 const bool connected = s->Connect(host, port);
-                if (!current()) { s->Retire(); return; }
+                if (!current()) {
+                    s->Retire();
+                    return;
+                }
                 if (connected)
                     sessionReady = true;
                 else if (s->GetState() != GameSession::State::Failed)
@@ -407,27 +444,38 @@ namespace perlin {
             return;
         particleLevel = nullptr;
         const uint64_t gen = ++connectGeneration;
-        if (session) { session->CancelConnect(); retiredSessions.push_back(std::move(session)); }
+        if (session) {
+            session->CancelConnect();
+            retiredSessions.push_back(std::move(session));
+        }
         replayStudio.FinishRecording("the connection was reset");
         ConfigureSession(signaling);
         // Covers direct CLI joins and retries as well as the server browser.
         if (!inSingleplayer) {
             auto error = Accounts().EditionError(session->IsJava());
-            if (!error.empty()) { Log("accounts", "{}", error); session->FailConnect(error); return; }
+            if (!error.empty()) {
+                Log("accounts", "{}", error);
+                session->FailConnect(error);
+                return;
+            }
         }
         LoadSessionSkin();
         AttachSessionAccount();
         StartConnectWorker(host, port, gen);
     }
 
-    void Perlin::CaptureCursor(bool captured) { platform->SetCursorCaptured(captured); }
+    void Perlin::CaptureCursor(bool captured) {
+        platform->SetCursorCaptured(captured);
+    }
 
     void Perlin::OpenUrl(const std::string& url) {
         if (platform)
             platform->OpenUrl(url);
     }
 
-    bool Perlin::PickFile(const char* kind) { return platform && platform->PickFile(kind); }
+    bool Perlin::PickFile(const char* kind) {
+        return platform && platform->PickFile(kind);
+    }
 
     void Perlin::SetStatusHint(const std::string& text) {
         std::lock_guard lock(statusMutex);
@@ -481,7 +529,8 @@ namespace perlin {
 
     void Perlin::JoinWorld(const screen::WorldLaunch& world) {
         title.worldMessage.clear();
-        if (!world.fresh && screen::IsLegacyExternalWorld(std::filesystem::path(paths::DataDir()) / "singleplayer" / "worlds" / world.folder)) {
+        if (!world.fresh && screen::IsLegacyExternalWorld(std::filesystem::path(paths::DataDir()) /
+                                                          "singleplayer" / "worlds" / world.folder)) {
             title.worldMessage = screen::kLegacyWorldMessage;
             titleScreen.signature.clear();
             return;
@@ -507,7 +556,8 @@ namespace perlin {
             return out + "\"";
         };
         const std::string dir = paths::DataDir() + "/singleplayer";
-        std::string extra = ",\"world_folder\":" + quoted(world.folder) + ",\"level_name\":" + quoted(world.name);
+        std::string extra =
+            ",\"world_folder\":" + quoted(world.folder) + ",\"level_name\":" + quoted(world.name);
         uint64_t seed = 0;
         int mode = -1;
         if (world.fresh) {
@@ -572,40 +622,44 @@ namespace perlin {
     // a frame without the HUD and hand, cropped to 16:9 and kept as the world's JPEG preview
     void Perlin::RequestWorldIcon() {
         const std::string path = worldIconPath;
-        renderer->RequestFrameCapture([path](uint32_t w, uint32_t h, uint32_t pitch, const uint8_t* bgra, bool) {
-            if (!w || !h || !bgra)
-                return;
-            uint32_t cw = w, ch = w * 9 / 16;
-            if (ch > h) {
-                ch = h;
-                cw = h * 16 / 9;
-            }
-            const uint32_t x0 = (w - cw) / 2, y0 = (h - ch) / 2;
-            constexpr uint32_t kOutW = 384, kOutH = 216;
-            std::vector<uint8_t> rgb(static_cast<size_t>(kOutW) * kOutH * 3);
-            for (uint32_t y = 0; y < kOutH; y++)
-                for (uint32_t x = 0; x < kOutW; x++) {
-                    // box filter over the source pixels this output pixel covers
-                    const uint32_t sx0 = x0 + x * cw / kOutW, sx1 = std::max(sx0 + 1, x0 + (x + 1) * cw / kOutW);
-                    const uint32_t sy0 = y0 + y * ch / kOutH, sy1 = std::max(sy0 + 1, y0 + (y + 1) * ch / kOutH);
-                    uint32_t sum[3] = {0, 0, 0}, n = 0;
-                    for (uint32_t sy = sy0; sy < sy1 && sy < h; sy++)
-                        for (uint32_t sx = sx0; sx < sx1 && sx < w; sx++, n++) {
-                            const uint8_t* p = bgra + static_cast<size_t>(sy) * pitch + static_cast<size_t>(sx) * 4;
-                            sum[0] += p[2];
-                            sum[1] += p[1];
-                            sum[2] += p[0];
-                        }
-                    uint8_t* o = &rgb[(static_cast<size_t>(y) * kOutW + x) * 3];
-                    for (int c = 0; c < 3; c++)
-                        o[c] = static_cast<uint8_t>(n ? sum[c] / n : 0);
+        renderer->RequestFrameCapture(
+            [path](uint32_t w, uint32_t h, uint32_t pitch, const uint8_t* bgra, bool) {
+                if (!w || !h || !bgra)
+                    return;
+                uint32_t cw = w, ch = w * 9 / 16;
+                if (ch > h) {
+                    ch = h;
+                    cw = h * 16 / 9;
                 }
-            const std::string temp = path + ".tmp";
-            if (stbi_write_jpg(temp.c_str(), kOutW, kOutH, 3, rgb.data(), 90)) {
-                std::error_code ec;
-                std::filesystem::rename(temp, path, ec);
-            }
-        });
+                const uint32_t x0 = (w - cw) / 2, y0 = (h - ch) / 2;
+                constexpr uint32_t kOutW = 384, kOutH = 216;
+                std::vector<uint8_t> rgb(static_cast<size_t>(kOutW) * kOutH * 3);
+                for (uint32_t y = 0; y < kOutH; y++)
+                    for (uint32_t x = 0; x < kOutW; x++) {
+                        // box filter over the source pixels this output pixel covers
+                        const uint32_t sx0 = x0 + x * cw / kOutW,
+                                       sx1 = std::max(sx0 + 1, x0 + (x + 1) * cw / kOutW);
+                        const uint32_t sy0 = y0 + y * ch / kOutH,
+                                       sy1 = std::max(sy0 + 1, y0 + (y + 1) * ch / kOutH);
+                        uint32_t sum[3] = {0, 0, 0}, n = 0;
+                        for (uint32_t sy = sy0; sy < sy1 && sy < h; sy++)
+                            for (uint32_t sx = sx0; sx < sx1 && sx < w; sx++, n++) {
+                                const uint8_t* p =
+                                    bgra + static_cast<size_t>(sy) * pitch + static_cast<size_t>(sx) * 4;
+                                sum[0] += p[2];
+                                sum[1] += p[1];
+                                sum[2] += p[0];
+                            }
+                        uint8_t* o = &rgb[(static_cast<size_t>(y) * kOutW + x) * 3];
+                        for (int c = 0; c < 3; c++)
+                            o[c] = static_cast<uint8_t>(n ? sum[c] / n : 0);
+                    }
+                const std::string temp = path + ".tmp";
+                if (stbi_write_jpg(temp.c_str(), kOutW, kOutH, 3, rgb.data(), 90)) {
+                    std::error_code ec;
+                    std::filesystem::rename(temp, path, ec);
+                }
+            });
     }
 
     void Perlin::RejoinConnection() {
@@ -637,7 +691,8 @@ namespace perlin {
             const std::string dir = worldDir.empty() ? paths::DataDir() + "/singleplayer" : worldDir;
             paths::EnsureDir(dir);
 
-            for (const char* name : {resources::path::kBlockStates, resources::path::kBlockDestroy, resources::path::kExtraItems}) {
+            for (const char* name : {resources::path::kBlockStates, resources::path::kBlockDestroy,
+                                     resources::path::kExtraItems}) {
                 std::string bytes;
                 const std::string path = dir + "/" + std::filesystem::path(name).filename().string();
                 std::error_code ec;
@@ -647,7 +702,7 @@ namespace perlin {
             }
 
             const unsigned genThreads = WorkerOverride(std::getenv("PERLIN_GENERATION_THREADS"),
-                                                        DefaultRenderWorkers().generation, 1, 64);
+                                                       DefaultRenderWorkers().generation, 1, 64);
             const std::string threads = "\"max_threads\":" + std::to_string(genThreads);
             std::string extra;
             if (seed)
@@ -671,7 +726,10 @@ namespace perlin {
             SetStatusHint("Singleplayer could not open a connection.");
             inSingleplayer = true;
             sessionReady = false;
-            if (session) { session->CancelConnect(); retiredSessions.push_back(std::move(session)); }
+            if (session) {
+                session->CancelConnect();
+                retiredSessions.push_back(std::move(session));
+            }
             session = std::make_unique<GameSession>();
             session->FailConnect("local server could not open a connection");
             titleScreen.active = false;

@@ -51,8 +51,12 @@ namespace perlin::display {
             modes.erase(std::unique(modes.begin(), modes.end()), modes.end());
         }
         size_t Index(FullscreenMode mode) const {
-            const auto found = std::find(modes.begin(), modes.end(), Normalize(mode));
-            return found == modes.end() ? 0 : static_cast<size_t>(found - modes.begin()) + 1;
+            mode = Normalize(mode);
+            // Avoid MSVC STL's vectorized std::find path for this three-int record.
+            for (size_t i = 0; i < modes.size(); ++i) {
+                if (modes[i] == mode) return i + 1;
+            }
+            return 0;
         }
         FullscreenMode At(size_t index) const {
             return index > 0 && index <= modes.size() ? modes[index - 1] : FullscreenMode{};

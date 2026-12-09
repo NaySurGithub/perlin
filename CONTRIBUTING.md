@@ -22,7 +22,8 @@ ctest --test-dir build/<preset>
 
 See [Source layout](docs/source-layout.md) for the session, renderer and screen boundaries.
 
-- C++23. `.clang-format` is the formatter.
+- C++23. `.clang-format` is the formatter (clang-format 17 or newer). Keep statements and control flow on separate lines; do not minify hand-written source. Preserve generated tables, bundled data, and third-party sources.
+- Format the files you touch with `python tools/format_sources.py <paths>`. Add `--check` to report formatting differences without writing. Paths may be individual C++ files or directories. Avoid unrelated formatting churn in feature changes.
 - Shared helpers have one home: string handling is `src/util/Strings.hpp`, paths `src/util/Paths.hpp`, file I/O `src/util/FileIo.hpp`. Before writing a local `Trim`, `Lower` or `StartsWith`, check those and the standard library (`std::string_view::starts_with`, `ends_with` and `contains` cover the prefix and substring cases).
 - Comments only where the code cannot say it: non-obvious algorithms, platform requirements, thread-safety and lifetime rules, protocol behavior.
 - A change that fixes a bug or adds behaviour comes with a test in `tests/`; add the target to `CMakeLists.txt` next to the others.

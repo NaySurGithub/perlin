@@ -292,49 +292,158 @@ namespace perlin::particle {
         particles.push_back(p);
     }
 
-    size_t ParticleSystem::SpawnJavaBurst(const java::ParticleBurst& p,uint16_t block,const glm::dvec3& camera,size_t budget) {
-        const glm::dvec3 at(p.position[0],p.position[1],p.position[2]);
-        const auto delta=at-camera;const double limit=p.longDistance?256.0:32.0;
-        if(glm::dot(delta,delta)>limit*limit||particles.size()>=6000)return 0;
-        const size_t count=std::min({static_cast<size_t>(p.SpawnCount()),budget,6000-particles.size()});
-        Kind kind=Kind::Poof;float scale=1;glm::vec3 color(-1.f);
-        switch(p.id){
-            case 0:break;case 1:scale=2;break;case 2:scale=4;break;
-            case 3:kind=Kind::Crit;break;case 4:kind=Kind::Bubble;break;
-            case 5:case 6:case 39:kind=Kind::Splash;break;
-            case 7:case 8:kind=Kind::Dust;color=glm::vec3(.4f,.5f,.6f);break;
-            case 9:case 10:kind=Kind::Crit;break;
-            case 11:kind=Kind::Smoke;break;case 12:kind=Kind::LargeSmoke;break;
-            case 13:case 14:case 15:case 16:case 17:kind=Kind::Poof;scale=.45f;color=glm::vec3(.65f,.3f,.8f);break;
-            case 18:kind=Kind::Drip;break;case 19:kind=Kind::Drip;color=glm::vec3(1.f,.25f,.02f);break;
-            case 20:kind=Kind::Angry;break;case 21:kind=Kind::Happy;break;
-            case 22:kind=Kind::Dust;color=glm::vec3(.4f);break;
-            case 23:kind=Kind::Note;break;case 24:case 25:kind=Kind::Poof;scale=.35f;color=glm::vec3(.6f,.15f,.9f);break;
-            case 26:kind=Kind::Flame;break;case 27:kind=Kind::Lava;break;
-            case 28:case 35:case 40:case 41:return 0; // Require dedicated decal, barrier, item pickup or apparition rendering.
-            case 29:kind=Kind::Poof;break;case 30:kind=Kind::Dust;break;
-            case 31:case 32:case 36:kind=Kind::Poof;scale=.3f;break;
-            case 33:kind=Kind::Poof;scale=.3f;color=glm::vec3(.4f,.8f,.2f);break;
-            case 34:kind=Kind::Heart;break;case 37:case 38:kind=Kind::Terrain;break;
-            default:return 0;
+    size_t ParticleSystem::SpawnJavaBurst(const java::ParticleBurst& p, uint16_t block,
+                                          const glm::dvec3& camera, size_t budget) {
+        const glm::dvec3 at(p.position[0], p.position[1], p.position[2]);
+        const auto delta = at - camera;
+        const double limit = p.longDistance ? 256.0 : 32.0;
+        if (glm::dot(delta, delta) > limit * limit || particles.size() >= 6000)
+            return 0;
+        const size_t count = std::min({static_cast<size_t>(p.SpawnCount()), budget, 6000 - particles.size()});
+        Kind kind = Kind::Poof;
+        float scale = 1;
+        glm::vec3 color(-1.f);
+        switch (p.id) {
+        case 0:
+            break;
+        case 1:
+            scale = 2;
+            break;
+        case 2:
+            scale = 4;
+            break;
+        case 3:
+            kind = Kind::Crit;
+            break;
+        case 4:
+            kind = Kind::Bubble;
+            break;
+        case 5:
+        case 6:
+        case 39:
+            kind = Kind::Splash;
+            break;
+        case 7:
+        case 8:
+            kind = Kind::Dust;
+            color = glm::vec3(.4f, .5f, .6f);
+            break;
+        case 9:
+        case 10:
+            kind = Kind::Crit;
+            break;
+        case 11:
+            kind = Kind::Smoke;
+            break;
+        case 12:
+            kind = Kind::LargeSmoke;
+            break;
+        case 13:
+        case 14:
+        case 15:
+        case 16:
+        case 17:
+            kind = Kind::Poof;
+            scale = .45f;
+            color = glm::vec3(.65f, .3f, .8f);
+            break;
+        case 18:
+            kind = Kind::Drip;
+            break;
+        case 19:
+            kind = Kind::Drip;
+            color = glm::vec3(1.f, .25f, .02f);
+            break;
+        case 20:
+            kind = Kind::Angry;
+            break;
+        case 21:
+            kind = Kind::Happy;
+            break;
+        case 22:
+            kind = Kind::Dust;
+            color = glm::vec3(.4f);
+            break;
+        case 23:
+            kind = Kind::Note;
+            break;
+        case 24:
+        case 25:
+            kind = Kind::Poof;
+            scale = .35f;
+            color = glm::vec3(.6f, .15f, .9f);
+            break;
+        case 26:
+            kind = Kind::Flame;
+            break;
+        case 27:
+            kind = Kind::Lava;
+            break;
+        case 28:
+        case 35:
+        case 40:
+        case 41:
+            return 0; // Require dedicated decal, barrier, item pickup or apparition rendering.
+        case 29:
+            kind = Kind::Poof;
+            break;
+        case 30:
+            kind = Kind::Dust;
+            break;
+        case 31:
+        case 32:
+        case 36:
+            kind = Kind::Poof;
+            scale = .3f;
+            break;
+        case 33:
+            kind = Kind::Poof;
+            scale = .3f;
+            color = glm::vec3(.4f, .8f, .2f);
+            break;
+        case 34:
+            kind = Kind::Heart;
+            break;
+        case 37:
+        case 38:
+            kind = Kind::Terrain;
+            break;
+        default:
+            return 0;
         }
-        const glm::dvec3 offset(p.offset[0],p.offset[1],p.offset[2]);
-        std::normal_distribution<double> gaussian(0.0,1.0);
-        for(size_t i=0;i<count;++i){
-            const auto random=[&](){const double x=gaussian(rng),y=gaussian(rng),z=gaussian(rng);return glm::dvec3(x,y,z);};
-            const glm::dvec3 pos=p.count?at+random()*offset:at;
-            glm::dvec3 vel=p.count?random()*double(p.speed):offset*double(p.speed);
-            glm::vec3 tint=color;
-            if(p.count==0&&(p.id==15||p.id==16||p.id==30)){
-                tint=glm::clamp(glm::vec3(vel),glm::vec3(0),glm::vec3(1));if(p.id==30&&tint.x==0)tint.x=1;
-                vel=glm::dvec3(0);
+        const glm::dvec3 offset(p.offset[0], p.offset[1], p.offset[2]);
+        std::normal_distribution<double> gaussian(0.0, 1.0);
+        for (size_t i = 0; i < count; ++i) {
+            const auto random = [&]() {
+                const double x = gaussian(rng), y = gaussian(rng), z = gaussian(rng);
+                return glm::dvec3(x, y, z);
+            };
+            const glm::dvec3 pos = p.count ? at + random() * offset : at;
+            glm::dvec3 vel = p.count ? random() * double(p.speed) : offset * double(p.speed);
+            glm::vec3 tint = color;
+            if (p.count == 0 && (p.id == 15 || p.id == 16 || p.id == 30)) {
+                tint = glm::clamp(glm::vec3(vel), glm::vec3(0), glm::vec3(1));
+                if (p.id == 30 && tint.x == 0)
+                    tint.x = 1;
+                vel = glm::dvec3(0);
             }
-            if(kind==Kind::Terrain){
-                TileChoice choice;const int x=int(std::floor(pos.x)),y=int(std::floor(pos.y)),z=int(std::floor(pos.z));
-                if(!block||!tileFor||!tileFor(block,x,y,z,-1,choice))continue;
-                Particle particle;particle.kind=kind;Base(particle,pos,vel);particle.gravity=1.f;particle.colour=glm::vec3(.6f)*choice.tint;
-                particle.quadSize*=.5f;particle.tile=choice.tile;particle.u=Rand()*3.f;particle.v=Rand()*3.f;particles.push_back(particle);
-            }else Spawn(kind,pos,vel,scale,tint);
+            if (kind == Kind::Terrain) {
+                TileChoice choice;
+                const int x = int(std::floor(pos.x)), y = int(std::floor(pos.y)), z = int(std::floor(pos.z));
+                if (!block || !tileFor || !tileFor(block, x, y, z, -1, choice))
+                    continue;
+                Particle particle;
+                particle.kind = kind;
+                Base(particle, pos, vel);
+                particle.gravity = 1.f;
+                particle.colour = glm::vec3(.6f) * choice.tint;
+                particle.quadSize *= .5f;
+                particle.tile = choice.tile;
+                particle.u = Rand() * 3.f;
+                particle.v = Rand() * 3.f;
+                particles.push_back(particle);
+            } else
+                Spawn(kind, pos, vel, scale, tint);
         }
         return count;
     }

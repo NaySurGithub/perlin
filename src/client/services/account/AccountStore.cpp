@@ -12,7 +12,8 @@
 namespace perlin::services {
     namespace fs = std::filesystem;
 
-    void AccountStore::Load(const std::string& dir, bool onlineLogin, const std::string& playerName, Forget forget) {
+    void AccountStore::Load(const std::string& dir, bool onlineLogin, const std::string& playerName,
+                            Forget forget) {
         dataDir = dir;
         forgetAuth = std::move(forget);
         entries.clear();
@@ -56,12 +57,16 @@ namespace perlin::services {
                     activeId = v->StringOr("");
             }
             // Drop only broken associations, never credentials.
-            for (auto& e : entries) if (!e.linkedId.empty()) {
-                const auto other = std::ranges::find_if(entries, [&](const auto& o) { return o.id == e.linkedId; });
-                if (other == entries.end() || other->linkedId != e.id || !e.microsoft || !other->microsoft ||
-                    other->IsJava() == e.IsJava()) e.linkedId.clear();
-            }
-            if (std::ranges::none_of(entries, [&](const AccountEntry& e) { return e.id == activeId; }) && !entries.empty())
+            for (auto& e : entries)
+                if (!e.linkedId.empty()) {
+                    const auto other =
+                        std::ranges::find_if(entries, [&](const auto& o) { return o.id == e.linkedId; });
+                    if (other == entries.end() || other->linkedId != e.id || !e.microsoft ||
+                        !other->microsoft || other->IsJava() == e.IsJava())
+                        e.linkedId.clear();
+                }
+            if (std::ranges::none_of(entries, [&](const AccountEntry& e) { return e.id == activeId; }) &&
+                !entries.empty())
                 activeId = entries.front().id;
             return;
         }
@@ -117,14 +122,16 @@ namespace perlin::services {
         std::vector<AccountEntry> visible;
         for (const auto& e : entries) {
             visible.push_back(e);
-            if (!Linked(e)) visible.back().linkedId.clear();
+            if (!Linked(e))
+                visible.back().linkedId.clear();
         }
         return visible;
     }
 
     const AccountEntry* AccountStore::Active() const {
         for (const AccountEntry& e : entries)
-            if (e.id == activeId) return &e;
+            if (e.id == activeId)
+                return &e;
         return entries.empty() ? nullptr : &entries.front();
     }
 
@@ -139,39 +146,46 @@ namespace perlin::services {
     }
 
     const AccountEntry* AccountStore::Linked(const AccountEntry& entry) const {
-        if (!entry.microsoft || entry.linkedId.empty()) return nullptr;
+        if (!entry.microsoft || entry.linkedId.empty())
+            return nullptr;
         for (const auto& other : entries)
             if (other.id == entry.linkedId && other.linkedId == entry.id && other.microsoft &&
-                other.IsJava() != entry.IsJava()) return &other;
+                other.IsJava() != entry.IsJava())
+                return &other;
         return nullptr;
     }
 
     const AccountEntry* AccountStore::ForEdition(bool javaEdition) const {
         const auto* active = Active();
-        if (!active || !active->microsoft || active->IsJava() == javaEdition) return active;
+        if (!active || !active->microsoft || active->IsJava() == javaEdition)
+            return active;
         return Linked(*active);
     }
 
     std::string AccountStore::EditionError(bool javaEdition) const {
         const auto* active = Active();
-        if (!active || !active->microsoft || ForEdition(javaEdition)) return {};
+        if (!active || !active->microsoft || ForEdition(javaEdition))
+            return {};
         return javaEdition ? "Bedrock account selected. Select or link a Java account."
                            : "Java account selected. Select or link a Bedrock account.";
     }
 
     bool AccountStore::Link(const std::string& first, const std::string& second) {
-        if (first == second) return false;
+        if (first == second)
+            return false;
         auto a = std::ranges::find_if(entries, [&](const auto& e) { return e.id == first; });
         auto b = std::ranges::find_if(entries, [&](const auto& e) { return e.id == second; });
-        if (a == entries.end() || b == entries.end() || !a->microsoft || !b->microsoft ||
-            a->name.empty() || b->name.empty() || a->IsJava() == b->IsJava() ||
-            !a->linkedId.empty() || !b->linkedId.empty()) return false;
+        if (a == entries.end() || b == entries.end() || !a->microsoft || !b->microsoft || a->name.empty() ||
+            b->name.empty() || a->IsJava() == b->IsJava() || !a->linkedId.empty() || !b->linkedId.empty())
+            return false;
         a->linkedId = b->id;
         b->linkedId = a->id;
-        const auto& appearance=a->skinKnown?*a:*b;
-        if(appearance.skinKnown){
-            const auto skin=appearance.skin,cape=appearance.cape;
-            a->skinKnown=b->skinKnown=true;a->skin=b->skin=skin;a->cape=b->cape=cape;
+        const auto& appearance = a->skinKnown ? *a : *b;
+        if (appearance.skinKnown) {
+            const auto skin = appearance.skin, cape = appearance.cape;
+            a->skinKnown = b->skinKnown = true;
+            a->skin = b->skin = skin;
+            a->cape = b->cape = cape;
         }
         Save();
         return true;
@@ -179,10 +193,13 @@ namespace perlin::services {
 
     bool AccountStore::Unlink(const std::string& id) {
         auto a = std::ranges::find_if(entries, [&](const auto& e) { return e.id == id; });
-        if (a == entries.end() || a->linkedId.empty()) return false;
+        if (a == entries.end() || a->linkedId.empty())
+            return false;
         const auto otherId = a->linkedId;
         a->linkedId.clear();
-        for (auto& e : entries) if (e.id == otherId && e.linkedId == id) e.linkedId.clear();
+        for (auto& e : entries)
+            if (e.id == otherId && e.linkedId == id)
+                e.linkedId.clear();
         Save();
         return true;
     }
@@ -204,7 +221,8 @@ namespace perlin::services {
         fs::create_directories(dataDir + "/accounts", ec);
         std::random_device rd;
         for (;;) {
-            const std::string rel = std::string(java ? "accounts/java-auth-" : "accounts/auth-") + std::to_string(rd() % 100000000) + ".json";
+            const std::string rel = std::string(java ? "accounts/java-auth-" : "accounts/auth-") +
+                                    std::to_string(rd() % 100000000) + ".json";
             if (!fs::exists(dataDir + "/" + rel, ec))
                 return rel;
         }
@@ -225,10 +243,13 @@ namespace perlin::services {
 
     const AccountEntry& AccountStore::AddMicrosoft(const std::string& gamertag, const std::string& authFile) {
         for (AccountEntry& e : entries)
-            if (e.microsoft && e.IsJava() == authFile.starts_with("accounts/java-auth-") && !gamertag.empty() && e.name == gamertag) {
+            if (e.microsoft && e.IsJava() == authFile.starts_with("accounts/java-auth-") &&
+                !gamertag.empty() && e.name == gamertag) {
                 if (e.authFile != authFile) {
                     // Matching names alone do not establish identity after a fresh sign-in.
-                    for (auto& other : entries) if (other.linkedId == e.id) other.linkedId.clear();
+                    for (auto& other : entries)
+                        if (other.linkedId == e.id)
+                            other.linkedId.clear();
                     e.linkedId.clear();
                     ForgetAuth(e.authFile);
                 }
@@ -263,18 +284,21 @@ namespace perlin::services {
     }
 
     void AccountStore::SetSkin(const std::string& id, const std::string& skin, const std::string& cape) {
-        const auto source = std::ranges::find_if(entries, [&](const auto& e){ return e.id == id; });
-        if (source == entries.end()) return;
+        const auto source = std::ranges::find_if(entries, [&](const auto& e) { return e.id == id; });
+        if (source == entries.end())
+            return;
         const auto* partner = Linked(*source);
         bool changed = false;
         for (AccountEntry& e : entries)
-            if ((e.id == id || (partner && e.id == partner->id)) && (!e.skinKnown || e.skin != skin || e.cape != cape)) {
+            if ((e.id == id || (partner && e.id == partner->id)) &&
+                (!e.skinKnown || e.skin != skin || e.cape != cape)) {
                 e.skinKnown = true;
                 e.skin = skin;
                 e.cape = cape;
                 changed = true;
             }
-        if (changed) Save();
+        if (changed)
+            Save();
     }
 
     void AccountStore::Remove(const std::string& id) {
@@ -284,7 +308,9 @@ namespace perlin::services {
             if (entries[i].microsoft)
                 ForgetAuth(entries[i].authFile);
             // Removing either side must detach the surviving account.
-            for (auto& e : entries) if (e.linkedId == id) e.linkedId.clear();
+            for (auto& e : entries)
+                if (e.linkedId == id)
+                    e.linkedId.clear();
             entries.erase(entries.begin() + static_cast<std::ptrdiff_t>(i));
             break;
         }

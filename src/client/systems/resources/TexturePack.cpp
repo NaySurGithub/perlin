@@ -81,7 +81,8 @@ namespace perlin {
         std::vector<std::string> FolderFiles(const fs::path& dir) {
             std::vector<std::string> files;
             std::error_code ec;
-            for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end;
+            for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec),
+                 end;
                  !ec && it != end; it.increment(ec)) {
                 std::error_code entryError;
                 if (fs::is_regular_file(it->symlink_status(entryError)) && !entryError)
@@ -98,9 +99,11 @@ namespace perlin {
             entries.reserve(count);
             for (mz_uint i = 0; i < count; ++i) {
                 mz_zip_archive_file_stat st{};
-                if (!mz_zip_reader_file_stat(&zip, i, &st) || mz_zip_reader_is_file_a_directory(&zip, i)) continue;
+                if (!mz_zip_reader_file_stat(&zip, i, &st) || mz_zip_reader_is_file_a_directory(&zip, i))
+                    continue;
                 auto path = packroots::Normalize(st.m_filename);
-                if (!path.empty()) entries.emplace_back(std::move(path), i);
+                if (!path.empty())
+                    entries.emplace_back(std::move(path), i);
             }
             return entries;
         }
@@ -128,7 +131,8 @@ namespace perlin {
         std::string out;
         std::string previous;
         for (const auto& l : impl->layers) {
-            if (l->label != previous) out += (out.empty() ? "" : ", ") + l->label;
+            if (l->label != previous)
+                out += (out.empty() ? "" : ", ") + l->label;
             previous = l->label;
         }
         return out;
@@ -157,7 +161,8 @@ namespace perlin {
                 first->zipOpen = first->zipMode = true;
                 entries = ZipEntries(first->zip);
                 files.reserve(entries.size());
-                for (const auto& [path, index] : entries) files.push_back(path);
+                for (const auto& [path, index] : entries)
+                    files.push_back(path);
             }
             const auto roots = packroots::Discover(files);
             if (roots.empty()) {
@@ -174,7 +179,9 @@ namespace perlin {
                     const std::string prefix = str::Lower(root.prefix);
                     for (const auto& path : files) {
                         const auto lower = str::Lower(path);
-                        if (lower.starts_with(prefix)) layer->folderIndex.emplace(lower.substr(prefix.size()), path.substr(prefix.size()));
+                        if (lower.starts_with(prefix))
+                            layer->folderIndex.emplace(lower.substr(prefix.size()),
+                                                       path.substr(prefix.size()));
                     }
                     layer->legacyGui = std::ranges::any_of(layer->folderIndex, [](const auto& entry) {
                         return entry.first.starts_with("textures/gui/");
@@ -191,16 +198,19 @@ namespace perlin {
                     const std::string prefix = str::Lower(root.prefix);
                     for (const auto& [path, index] : entries) {
                         const std::string lower = str::Lower(path);
-                        if (lower.starts_with(prefix)) layer->index.emplace(lower.substr(prefix.size()), index);
+                        if (lower.starts_with(prefix))
+                            layer->index.emplace(lower.substr(prefix.size()), index);
                     }
                     layer->legacyGui = std::ranges::any_of(layer->index, [](const auto& entry) {
                         return entry.first.starts_with("textures/gui/");
                     });
                 }
-                Log("textures", "opened {} layer '{}' ({})", name, root.prefix, directory ? files.size() : layer->index.size());
+                Log("textures", "opened {} layer '{}' ({})", name, root.prefix,
+                    directory ? files.size() : layer->index.size());
                 opened.push_back(std::move(layer));
             }
-            for (auto& layer : opened) layers.push_back(std::move(layer));
+            for (auto& layer : opened)
+                layers.push_back(std::move(layer));
             return true;
         }
 
@@ -212,8 +222,10 @@ namespace perlin {
         generation++;
         // Runtime layers are highest priority and remain mounted across user pack reloads.
         std::erase_if(impl->layers, [](const auto& layer) {
-            if (!layer->runtimeOwner.empty()) return false;
-            layer->Reset(); return true;
+            if (!layer->runtimeOwner.empty())
+                return false;
+            layer->Reset();
+            return true;
         });
         error.clear();
         if (!impl->serverOverlay.empty()) {
@@ -237,46 +249,67 @@ namespace perlin {
     }
 
     bool TexturePack::ReplaceRuntime(const std::string& owner, runtime_assets::Files files) {
-        if (owner.empty() || !runtime_assets::Valid(files)) return false;
+        if (owner.empty() || !runtime_assets::Valid(files))
+            return false;
         std::lock_guard lock(impl->mutex);
-        size_t total=runtime_assets::Bytes(files), count=0;
-        for (const auto& layer : impl->layers) if (!layer->runtimeOwner.empty() && layer->runtimeOwner!=owner) {
-            total+=runtime_assets::Bytes(layer->memory); ++count;
-        }
-        if (total>runtime_assets::MaxTotal || (!files.empty() && count>=32)) return false;
-        auto it=std::ranges::find_if(impl->layers,[&](const auto& l){return l->runtimeOwner==owner;});
+        size_t total = runtime_assets::Bytes(files), count = 0;
+        for (const auto& layer : impl->layers)
+            if (!layer->runtimeOwner.empty() && layer->runtimeOwner != owner) {
+                total += runtime_assets::Bytes(layer->memory);
+                ++count;
+            }
+        if (total > runtime_assets::MaxTotal || (!files.empty() && count >= 32))
+            return false;
+        auto it = std::ranges::find_if(impl->layers, [&](const auto& l) { return l->runtimeOwner == owner; });
         if (files.empty()) {
-            if (it!=impl->layers.end()) { impl->layers.erase(it); ++generation; }
+            if (it != impl->layers.end()) {
+                impl->layers.erase(it);
+                ++generation;
+            }
             return true;
         }
-        if (it!=impl->layers.end()) { (*it)->memory=std::move(files); }
-        else {
-            auto layer=std::make_unique<Impl::Layer>();
-            layer->runtimeOwner=owner; layer->label="runtime:"+owner; layer->memory=std::move(files);
+        if (it != impl->layers.end()) {
+            (*it)->memory = std::move(files);
+        } else {
+            auto layer = std::make_unique<Impl::Layer>();
+            layer->runtimeOwner = owner;
+            layer->label = "runtime:" + owner;
+            layer->memory = std::move(files);
             // Earlier lexicographical owner wins, independent of load order.
-            const auto pos=std::ranges::find_if(impl->layers,[&](const auto& l){return l->runtimeOwner.empty() || l->runtimeOwner>owner;});
-            impl->layers.insert(pos,std::move(layer));
+            const auto pos = std::ranges::find_if(impl->layers, [&](const auto& l) {
+                return l->runtimeOwner.empty() || l->runtimeOwner > owner;
+            });
+            impl->layers.insert(pos, std::move(layer));
         }
         ++generation;
         return true;
     }
     bool TexturePack::RemoveRuntime(const std::string& owner) {
         std::lock_guard lock(impl->mutex);
-        if (owner.empty()) return false;
-        if (!std::erase_if(impl->layers,[&](const auto& l){return l->runtimeOwner==owner;})) return false;
-        ++generation; return true;
+        if (owner.empty())
+            return false;
+        if (!std::erase_if(impl->layers, [&](const auto& l) { return l->runtimeOwner == owner; }))
+            return false;
+        ++generation;
+        return true;
     }
     std::vector<std::string> TexturePack::RuntimeFiles(const std::string& owner) const {
         std::lock_guard lock(impl->mutex);
         std::vector<std::string> out;
-        for (const auto& l:impl->layers) if(l->runtimeOwner==owner && !owner.empty())
-            for(const auto& [path,_]:l->memory) out.push_back(path);
+        for (const auto& l : impl->layers)
+            if (l->runtimeOwner == owner && !owner.empty())
+                for (const auto& [path, _] : l->memory)
+                    out.push_back(path);
         return out;
     }
     bool TexturePack::Has(const std::string& rel) const {
         std::lock_guard lock(impl->mutex);
         for (const auto& l : impl->layers) {
-            if (!l->runtimeOwner.empty()) { if (l->memory.contains(rel)) return true; continue; }
+            if (!l->runtimeOwner.empty()) {
+                if (l->memory.contains(rel))
+                    return true;
+                continue;
+            }
             if (l->java || l->legacyGui)
                 for (const javapack::Source& source : javapack::Sources(rel)) {
                     if (l->zipMode ? (l->zipOpen && l->index.contains(str::Lower(source.path)))
@@ -305,8 +338,10 @@ namespace perlin {
     namespace {
         bool LoadDirect(TexturePack::Impl::Layer* l, const std::string& rel, Texture& out) {
             if (!l->runtimeOwner.empty()) {
-                const auto it=l->memory.find(rel);
-                return it!=l->memory.end() && LoadTextureMemory(it->second.data(),it->second.size(),out) && out.width>0 && out.height>0;
+                const auto it = l->memory.find(rel);
+                return it != l->memory.end() &&
+                       LoadTextureMemory(it->second.data(), it->second.size(), out) && out.width > 0 &&
+                       out.height > 0;
             }
             {
                 if (l->zipMode) {
@@ -367,10 +402,12 @@ namespace perlin {
                 } else if (!l->folder.empty()) {
                     const auto it = l->folderIndex.find(str::Lower(rel));
                     if (it != l->folderIndex.end() && LoadTexture(l->folder + "/" + it->second, out) &&
-                        out.width > 0 && out.height > 0) return true;
+                        out.width > 0 && out.height > 0)
+                        return true;
                     // Preserve Bedrock texture-set fallback for directory packs.
                     if (it == l->folderIndex.end() && LoadTexture(l->folder + "/" + rel, out) &&
-                        out.width > 0 && out.height > 0) return true;
+                        out.width > 0 && out.height > 0)
+                        return true;
                 }
             }
             return false;
@@ -392,13 +429,15 @@ namespace perlin {
                 return ok && out.width > 0 && out.height > 0;
             }
             const auto it = l.folderIndex.find(str::Lower(path));
-            return it != l.folderIndex.end() && LoadTexture(l.folder + "/" + it->second, out) && out.width > 0 &&
-                   out.height > 0;
+            return it != l.folderIndex.end() && LoadTexture(l.folder + "/" + it->second, out) &&
+                   out.width > 0 && out.height > 0;
         }
 
         bool LoadJava(TexturePack::Impl::Layer& l, const std::string& rel, Texture& out) {
-            if (javapack::Compose(rel, [&](const std::string& path, Texture& sheet) { return LoadJavaFile(l, path, sheet); },
-                                  out))
+            if (javapack::Compose(
+                    rel,
+                    [&](const std::string& path, Texture& sheet) { return LoadJavaFile(l, path, sheet); },
+                    out))
                 return true;
             for (const javapack::Source& source : javapack::Sources(rel)) {
                 Texture sheet;
@@ -434,16 +473,17 @@ namespace perlin {
 
     javapack::GrassLayers TexturePack::LoadJavaGrassLayers(const std::vector<std::string>& sidePaths) const {
         std::lock_guard lock(impl->mutex);
-        return javapack::ResolveGrassLayers(impl->layers.size(),
-            [&](size_t i) { return impl->layers[i]->java; },
+        return javapack::ResolveGrassLayers(
+            impl->layers.size(), [&](size_t i) { return impl->layers[i]->java; },
             [&](size_t i) {
                 const auto& layer = impl->layers[i];
                 Texture base;
-                return std::ranges::any_of(sidePaths, [&](const auto& path) {
-                    return LoadDirect(layer.get(), path, base);
-                }) || ((layer->java || layer->legacyGui) && std::ranges::any_of(sidePaths, [&](const auto& path) {
-                    return LoadJava(*layer, path, base);
-                }));
+                return std::ranges::any_of(
+                           sidePaths,
+                           [&](const auto& path) { return LoadDirect(layer.get(), path, base); }) ||
+                       ((layer->java || layer->legacyGui) &&
+                        std::ranges::any_of(sidePaths,
+                                            [&](const auto& path) { return LoadJava(*layer, path, base); }));
             },
             [&](size_t i, Texture& overlay) {
                 return LoadJava(*impl->layers[i], "textures/blocks/grass_side_overlay.png", overlay);
@@ -466,8 +506,11 @@ namespace perlin {
             return false;
         const auto& l = impl->layers[layer];
         if (!l->runtimeOwner.empty()) {
-            const auto it=l->memory.find(rel); if(it==l->memory.end()) return false;
-            out.assign(it->second.begin(),it->second.end()); return true;
+            const auto it = l->memory.find(rel);
+            if (it == l->memory.end())
+                return false;
+            out.assign(it->second.begin(), it->second.end());
+            return true;
         }
         if (l->zipMode) {
             if (!l->zipOpen)
@@ -486,7 +529,8 @@ namespace perlin {
         if (l->folder.empty())
             return false;
         const auto found = l->folderIndex.find(str::Lower(rel));
-        if (found == l->folderIndex.end()) return false;
+        if (found == l->folderIndex.end())
+            return false;
         std::ifstream in(fs::path(l->folder) / found->second, std::ios::binary);
         if (!in)
             return false;
@@ -505,8 +549,9 @@ namespace perlin {
         for (auto it = impl->layers.rbegin(); it != impl->layers.rend(); ++it) {
             const auto& l = *it;
             if (!l->runtimeOwner.empty()) {
-                const auto found=l->memory.find(rel);
-                if(found!=l->memory.end()) out.emplace_back(found->second.begin(),found->second.end());
+                const auto found = l->memory.find(rel);
+                if (found != l->memory.end())
+                    out.emplace_back(found->second.begin(), found->second.end());
                 continue;
             }
             if (l->zipMode) {
@@ -523,7 +568,8 @@ namespace perlin {
                 mz_free(data);
             } else if (!l->folder.empty()) {
                 const auto found = l->folderIndex.find(str::Lower(rel));
-                if (found == l->folderIndex.end()) continue;
+                if (found == l->folderIndex.end())
+                    continue;
                 std::ifstream in(fs::path(l->folder) / found->second, std::ios::binary);
                 if (!in)
                     continue;
@@ -550,7 +596,9 @@ namespace perlin {
         for (auto it = impl->layers.rbegin(); it != impl->layers.rend(); ++it) {
             const auto& l = *it;
             if (!l->runtimeOwner.empty()) {
-                for(const auto& [path,_]:l->memory) if(matches(str::Lower(path))) out.push_back(path);
+                for (const auto& [path, _] : l->memory)
+                    if (matches(str::Lower(path)))
+                        out.push_back(path);
                 continue;
             }
             if (l->zipMode) {
@@ -573,10 +621,14 @@ namespace perlin {
     }
     namespace {
         bool AssetRelative(const std::string& path, bool allowEmpty) {
-            if (path.empty()) return allowEmpty;
+            if (path.empty())
+                return allowEmpty;
             if (path.size() > 240 || path.find_first_of("\\:") != std::string::npos ||
-                path.find('\0') != std::string::npos || path.front() == '/') return false;
-            for (const auto& part : fs::path(path)) if (part == ".." || part == "." || part.empty()) return false;
+                path.find('\0') != std::string::npos || path.front() == '/')
+                return false;
+            for (const auto& part : fs::path(path))
+                if (part == ".." || part == "." || part.empty())
+                    return false;
             return true;
         }
         // Reject symlink components rather than resolving paths outside the mounted pack.
@@ -584,88 +636,122 @@ namespace perlin {
             out = root;
             std::error_code ec;
             for (const auto& part : fs::path(rel)) {
-                if (part.empty()) continue;
+                if (part.empty())
+                    continue;
                 out /= part;
                 const auto status = fs::symlink_status(out, ec);
-                if (ec || fs::is_symlink(status)) return false;
+                if (ec || fs::is_symlink(status))
+                    return false;
             }
             const auto canonicalRoot = fs::canonical(root, ec);
-            if (ec) return false;
+            if (ec)
+                return false;
             const auto canonicalFile = fs::canonical(out, ec);
-            if (ec) return false;
-            auto mismatch = std::mismatch(canonicalRoot.begin(), canonicalRoot.end(), canonicalFile.begin(), canonicalFile.end());
+            if (ec)
+                return false;
+            auto mismatch = std::mismatch(canonicalRoot.begin(), canonicalRoot.end(), canonicalFile.begin(),
+                                          canonicalFile.end());
             return mismatch.first == canonicalRoot.end();
         }
     }
     std::pair<uint64_t, std::vector<TexturePack::AssetLayer>> TexturePack::AssetLayers() const {
         std::lock_guard lock(impl->mutex);
         std::vector<AssetLayer> out;
-        for (const auto& layer : impl->layers) out.push_back({layer->label, layer->java});
+        for (const auto& layer : impl->layers)
+            out.push_back({layer->label, layer->java});
         return {generation.load(), std::move(out)};
     }
-    bool TexturePack::AssetRead(uint64_t version, uint32_t layer, const std::string& path, std::vector<uint8_t>& out,
-                                size_t limit) const {
-        if (!AssetRelative(path, false)) return false;
+    bool TexturePack::AssetRead(uint64_t version, uint32_t layer, const std::string& path,
+                                std::vector<uint8_t>& out, size_t limit) const {
+        if (!AssetRelative(path, false))
+            return false;
         std::lock_guard lock(impl->mutex);
-        if (version != generation.load() || layer >= impl->layers.size()) return false;
+        if (version != generation.load() || layer >= impl->layers.size())
+            return false;
         const auto& l = impl->layers[layer];
         if (!l->runtimeOwner.empty()) {
-            const auto it=l->memory.find(path);
-            if(it==l->memory.end() || it->second.size()>limit) return false;
-            out=it->second; return true;
+            const auto it = l->memory.find(path);
+            if (it == l->memory.end() || it->second.size() > limit)
+                return false;
+            out = it->second;
+            return true;
         }
         if (l->zipMode) {
-            if (!l->zipOpen) return false;
+            if (!l->zipOpen)
+                return false;
             const auto it = l->index.find(str::Lower(path));
-            if (it == l->index.end()) return false;
+            if (it == l->index.end())
+                return false;
             mz_zip_archive_file_stat st{};
-            if (!mz_zip_reader_file_stat(&l->zip, it->second, &st) || st.m_uncomp_size > limit || st.m_is_directory) return false;
+            if (!mz_zip_reader_file_stat(&l->zip, it->second, &st) || st.m_uncomp_size > limit ||
+                st.m_is_directory)
+                return false;
             out.resize(static_cast<size_t>(st.m_uncomp_size));
             uint8_t dummy = 0;
-            return mz_zip_reader_extract_to_mem(&l->zip, it->second, out.empty() ? &dummy : out.data(), out.size(), 0) != 0;
+            return mz_zip_reader_extract_to_mem(&l->zip, it->second, out.empty() ? &dummy : out.data(),
+                                                out.size(), 0) != 0;
         }
         fs::path file;
         const auto found = l->folderIndex.find(str::Lower(path));
-        if (l->folder.empty() || found == l->folderIndex.end() || !AssetPath(l->folder, found->second, file)) return false;
+        if (l->folder.empty() || found == l->folderIndex.end() || !AssetPath(l->folder, found->second, file))
+            return false;
         std::error_code ec;
-        if (!fs::is_regular_file(file, ec) || ec) return false;
+        if (!fs::is_regular_file(file, ec) || ec)
+            return false;
         const auto size = fs::file_size(file, ec);
-        if (ec || size > limit) return false;
+        if (ec || size > limit)
+            return false;
         std::ifstream in(file, std::ios::binary);
-        if (!in) return false;
+        if (!in)
+            return false;
         out.resize(static_cast<size_t>(size));
-        return out.empty() || bool(in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size())));
+        return out.empty() ||
+               bool(in.read(reinterpret_cast<char*>(out.data()), static_cast<std::streamsize>(out.size())));
     }
     bool TexturePack::AssetFiles(uint64_t version, uint32_t layer, const std::string& directory,
                                  const std::string& suffix, std::vector<std::string>& out) const {
-        if (!AssetRelative(directory, true) || suffix.size() > 64 || suffix.find_first_of("/\\:") != std::string::npos || suffix.find('\0') != std::string::npos) return false;
+        if (!AssetRelative(directory, true) || suffix.size() > 64 ||
+            suffix.find_first_of("/\\:") != std::string::npos || suffix.find('\0') != std::string::npos)
+            return false;
         std::lock_guard lock(impl->mutex);
-        if (version != generation.load() || layer >= impl->layers.size()) return false;
+        if (version != generation.load() || layer >= impl->layers.size())
+            return false;
         const auto& l = impl->layers[layer];
         std::string prefix = str::Lower(directory);
-        if (!prefix.empty()) prefix += '/';
+        if (!prefix.empty())
+            prefix += '/';
         const auto lowerSuffix = str::Lower(suffix);
         const auto add = [&](const std::string& path) {
             const auto lower = str::Lower(path);
             if (!AssetRelative(path, false) || !lower.starts_with(prefix) || !lower.ends_with(lowerSuffix) ||
-                lower.find('/', prefix.size()) != std::string::npos) return true;
-            if (out.size() == 4096) return false;
+                lower.find('/', prefix.size()) != std::string::npos)
+                return true;
+            if (out.size() == 4096)
+                return false;
             out.push_back(path);
             return true;
         };
         if (!l->runtimeOwner.empty()) {
-            for(const auto& [path,_]:l->memory) if(!add(path)) return false;
+            for (const auto& [path, _] : l->memory)
+                if (!add(path))
+                    return false;
         } else if (l->zipMode) {
-            for (const auto& [path, index] : l->index) if (!add(path)) return false;
+            for (const auto& [path, index] : l->index)
+                if (!add(path))
+                    return false;
         } else {
             fs::path folder;
-            if (l->folder.empty() || !AssetPath(l->folder, directory, folder)) return false;
+            if (l->folder.empty() || !AssetPath(l->folder, directory, folder))
+                return false;
             std::error_code ec;
             for (fs::directory_iterator it(folder, ec), end; !ec && it != end; it.increment(ec)) {
-                if (it->symlink_status(ec).type() != fs::file_type::regular) continue;
-                if (!add((directory.empty() ? "" : directory + "/") + it->path().filename().string())) return false;
+                if (it->symlink_status(ec).type() != fs::file_type::regular)
+                    continue;
+                if (!add((directory.empty() ? "" : directory + "/") + it->path().filename().string()))
+                    return false;
             }
-            if (ec) return false;
+            if (ec)
+                return false;
         }
         std::ranges::sort(out);
         return true;

@@ -42,8 +42,9 @@ namespace perlin {
         return !pause.IsOpen() && !inventory.IsOpen() && !death.IsOpen() && !disconnect.IsOpen() &&
                !form.IsOpen() && !screens.IsOpen(screen::Id::Loading) && !screens.IsOpen(screen::Id::Bed) &&
                !screens.IsOpen(screen::Id::Title) && !screens.IsOpen(screen::Id::Credits) &&
-               !screens.IsOpen(screen::Id::Asset) && !chat.IsOpen() && !replayStudio.MenuOpen() && !replayStudio.EditorVisible() &&
-               !replayStudio.Exporting() && platform->WindowFocused() && !platform->WindowMinimized();
+               !screens.IsOpen(screen::Id::Asset) && !chat.IsOpen() && !replayStudio.MenuOpen() &&
+               !replayStudio.EditorVisible() && !replayStudio.Exporting() && platform->WindowFocused() &&
+               !platform->WindowMinimized();
     }
 
     void Perlin::RenderThreadMain() {
@@ -57,7 +58,9 @@ namespace perlin {
             platform->isRunning = false;
             return;
         }
-        struct Apartment { ~Apartment() { RoUninitialize(); } } apartmentScope;
+        struct Apartment {
+            ~Apartment() { RoUninitialize(); }
+        } apartmentScope;
         Log("uwp", "render thread apartment ready");
 #endif
 #ifndef __EMSCRIPTEN__
@@ -66,7 +69,10 @@ namespace perlin {
         if (!renderer->Initialize(*platform, options)) {
             Log("render", "renderer initialisation failed");
 #ifdef __EMSCRIPTEN__
-            EM_ASM({ if (Module['perlinWebGpuFailure']) Module['perlinWebGpuFailure']('Renderer initialization failed'); });
+            EM_ASM({
+                if (Module['perlinWebGpuFailure'])
+                    Module['perlinWebGpuFailure']('Renderer initialization failed');
+            });
 #endif
             platform->exitCode = 1;
             platform->isRunning = false;
@@ -78,12 +84,14 @@ namespace perlin {
 #endif
 #ifdef __EMSCRIPTEN__
         RunWebMainLoop([this] { return renderRunning && platform->isRunning ? (FrameStep(), true) : false; },
-                       [this] { TearDownRenderThread(); }, [this] {
+                       [this] { TearDownRenderThread(); },
+                       [this] {
                            const bool exporting = replayStudio.Exporting();
                            const bool minimized = !exporting && platform->WindowMinimized();
                            const bool background = !exporting && !platform->WindowFocused();
-                           const int cap = web_detail::FrameCap(modHost.ModFrameLimit(options.EffectiveFpsCap()),
-                                                               options.backgroundFps, background, minimized, exporting);
+                           const int cap =
+                               web_detail::FrameCap(modHost.ModFrameLimit(options.EffectiveFpsCap()),
+                                                    options.backgroundFps, background, minimized, exporting);
                            return web_detail::ChooseSchedule(options.vsync && !exporting, cap,
                                                              loop->webWaitingForGpu, background || minimized);
                        });
@@ -102,10 +110,11 @@ namespace perlin {
         }
         renderReady = true;
         StartSampleProfiler();
-        Log("diagnostics", "profile={} frame_stats={} profile_views={} vsync={} max_fps={} background_fps={} frame_gen={}",
+        Log("diagnostics",
+            "profile={} frame_stats={} profile_views={} vsync={} max_fps={} background_fps={} frame_gen={}",
             frame::Profiler::Get().Enabled(), diagnostics::Profile().statsSeconds,
-            diagnostics::Profile().views, options.vsync, options.maxFps,
-            options.backgroundFps, options.frameGen);
+            diagnostics::Profile().views, options.vsync, options.maxFps, options.backgroundFps,
+            options.frameGen);
         levelRenderer = std::make_unique<LevelRenderer>(*renderer, options);
         levelRenderer->OnLibrarySwap([samples = options.bedrockSamplesDir](const BlockLibrary* library) {
             auto& assets = ui::UiAssets::Instance();
@@ -169,9 +178,10 @@ namespace perlin {
                      {"time", "tp", "teleport", "tell", "title", "tag", "tellraw", "gamemode", "give"}) {
                     ui::CommandInfo c;
                     c.name = n;
-                    c.overloads.push_back(
-                        {ui::CommandParam{.name = "target", .values = {}, .target = true},
-                         ui::CommandParam{.name = "mode", .values = {"survival", "creative", "adventure"}, .optional = true}});
+                    c.overloads.push_back({ui::CommandParam{.name = "target", .values = {}, .target = true},
+                                           ui::CommandParam{.name = "mode",
+                                                            .values = {"survival", "creative", "adventure"},
+                                                            .optional = true}});
                     fake.push_back(std::move(c));
                 }
                 chat.SetCommands(std::move(fake));
@@ -198,7 +208,8 @@ namespace perlin {
     void Perlin::FrameStep() {
 #ifdef PERLIN_UWP
         const bool startupTrace = loop->frameCounter == 0;
-        if (startupTrace) Log("uwp", "first game frame: begin");
+        if (startupTrace)
+            Log("uwp", "first game frame: begin");
 #endif
 #ifndef __EMSCRIPTEN__
         performance::SyncCriticalThread();
@@ -241,8 +252,10 @@ namespace perlin {
         }
         if (webCap > 0) {
             const auto period = std::chrono::microseconds(1000000LL / webCap);
-            loop->webFrameDeadline = performance::NextFrameDeadline<Clock>(loop->webFrameDeadline, webNow, webNow, period);
-        } else loop->webFrameDeadline = {};
+            loop->webFrameDeadline =
+                performance::NextFrameDeadline<Clock>(loop->webFrameDeadline, webNow, webNow, period);
+        } else
+            loop->webFrameDeadline = {};
 #endif
         replayStudio.PumpAutomation();
         FrameContext f;
@@ -305,11 +318,13 @@ namespace perlin {
         UpdateCameraEffects();
         view.SampleEyeEnvironment(f);
 #ifdef PERLIN_UWP
-        if (startupTrace) Log("uwp", "first game frame: audio update");
+        if (startupTrace)
+            Log("uwp", "first game frame: audio update");
 #endif
         audioDirector.Update(f.live, detail::SecondsSince(loop->startedAt, f.frameStart), f.dt);
 #ifdef PERLIN_UWP
-        if (startupTrace) Log("uwp", "first game frame: view preparation");
+        if (startupTrace)
+            Log("uwp", "first game frame: view preparation");
 #endif
         frameParams.PrepareView(f);
         // Never synthesize loading screens, inventories, menus, or unfocused windows.
@@ -325,29 +340,34 @@ namespace perlin {
             entityRenderer.PrepareAssets();
         }
 #ifdef PERLIN_UWP
-        if (startupTrace) Log("uwp", "first game frame: scene rendering");
+        if (startupTrace)
+            Log("uwp", "first game frame: scene rendering");
 #endif
         levelPass.RenderLevel(f);
         levelPass.HandleLiveScreenshot(f);
         entityPass.RenderEntities(f);
         levelPass.RenderHand(f);
 #ifdef PERLIN_UWP
-        if (startupTrace) Log("uwp", "first game frame: HUD initialization");
+        if (startupTrace)
+            Log("uwp", "first game frame: HUD initialization");
 #endif
         UpdateHudAndScreens(f);
         UpdateTouch(f);
 #ifdef PERLIN_UWP
-        if (startupTrace) Log("uwp", "first game frame: submit and present");
+        if (startupTrace)
+            Log("uwp", "first game frame: submit and present");
 #endif
         EndFrame(f);
 #ifdef PERLIN_UWP
-        if (startupTrace) Log("uwp", "first game frame: end returned");
+        if (startupTrace)
+            Log("uwp", "first game frame: end returned");
 #endif
         replayStudio.PublishAutomation();
         if (benchmark && benchmark->Current().Current() == bench::Phase::Recording && levelRenderer) {
-            benchmarkTelemetry.Observe(f.width, f.height, f.params.renderScale, levelRenderer->EffectiveDistance(),
-                                       session && session.get() == f.live ? session->GrantedRadius() : 0, levelRenderer->UploadedChunks(),
-                                       levelRenderer->PendingChunkColumns(),
+            benchmarkTelemetry.Observe(f.width, f.height, f.params.renderScale,
+                                       levelRenderer->EffectiveDistance(),
+                                       session && session.get() == f.live ? session->GrantedRadius() : 0,
+                                       levelRenderer->UploadedChunks(), levelRenderer->PendingChunkColumns(),
                                        platform->WindowFocused() && !platform->WindowMinimized(),
                                        options.shaderPack.empty() || renderer->JavaPackDrawing());
             const auto work = renderer->LastGpuWork();
@@ -398,22 +418,25 @@ namespace perlin {
         std::vector<double> sorted = st.frameMs;
         std::sort(sorted.begin(), sorted.end());
         const auto pct = [&](double q) {
-            return sorted[std::min(sorted.size() - 1, static_cast<size_t>(q * static_cast<double>(sorted.size())))];
+            return sorted[std::min(sorted.size() - 1,
+                                   static_cast<size_t>(q * static_cast<double>(sorted.size())))];
         };
         double sum = 0;
         for (double v : sorted)
             sum += v;
         const double cpuNow = threadCpuMs();
         char line[256];
-        std::snprintf(line, sizeof(line),
-                      "%zu frames in %.1f s: %.2f fps, frame ms avg %.2f p50 %.2f p95 %.2f p99 %.2f max %.2f, "
-                      "render thread cpu %.2f ms/frame",
-                      sorted.size(), window, static_cast<double>(sorted.size()) / window,
-                      sum / static_cast<double>(sorted.size()), pct(0.5), pct(0.95), pct(0.99), sorted.back(),
-                      (cpuNow - st.cpuStart) / static_cast<double>(sorted.size()));
-        Log("framestats", "{} | vsync={} max_fps={} background_fps={} frame_gen={} away={}",
-            line, options.vsync, options.maxFps, options.backgroundFps, options.frameGen, loop->frameStatsAway);
-        Log("framestats", "dx12_parallel_passes={} recorded_commands={}", st.parallelPasses, st.parallelCommands);
+        std::snprintf(
+            line, sizeof(line),
+            "%zu frames in %.1f s: %.2f fps, frame ms avg %.2f p50 %.2f p95 %.2f p99 %.2f max %.2f, "
+            "render thread cpu %.2f ms/frame",
+            sorted.size(), window, static_cast<double>(sorted.size()) / window,
+            sum / static_cast<double>(sorted.size()), pct(0.5), pct(0.95), pct(0.99), sorted.back(),
+            (cpuNow - st.cpuStart) / static_cast<double>(sorted.size()));
+        Log("framestats", "{} | vsync={} max_fps={} background_fps={} frame_gen={} away={}", line,
+            options.vsync, options.maxFps, options.backgroundFps, options.frameGen, loop->frameStatsAway);
+        Log("framestats", "dx12_parallel_passes={} recorded_commands={}", st.parallelPasses,
+            st.parallelCommands);
         st.parallelPasses = st.parallelCommands = 0;
         st.frameMs.clear();
         st.windowStart = now;
@@ -505,16 +528,17 @@ namespace perlin {
             std::error_code e;
             const fsys::path src(dropped);
             const std::string ext = str::Lower(src.extension().string());
-            if (replayStudio.ImportMedia(dropped)) continue;
+            if (replayStudio.ImportMedia(dropped))
+                continue;
             const bool onShaders = pause.IsOpen() && pause.view == 1 && pause.optionsUi.page == 8;
             const bool onWardrobe = pause.IsOpen() && pause.view == 5 && ext == ".png";
             const bool onMods = pause.IsOpen() && pause.view == 4;
             const bool dropIsCape = str::Lower(src.filename().string()).contains("cape");
-            const char* sub = onWardrobe       ? (dropIsCape ? "capes" : "skins")
+            const char* sub = onWardrobe         ? (dropIsCape ? "capes" : "skins")
                               : ext == ".mcpack" ? "texturepacks"
                               : ext == ".wasm" || ext == ".perlinmod" || onMods ? "mods"
-                              : onShaders      ? "shaderpacks"
-                                               : "texturepacks";
+                              : onShaders                                       ? "shaderpacks"
+                                                                                : "texturepacks";
             if (ext == ".perlinreplay") {
                 replayLibrary.Import(dropped);
                 continue;
@@ -690,7 +714,7 @@ namespace perlin {
                                      static_cast<float>(state.z));
         const bool front = camera.mode == PerspectiveMode::ThirdPersonFront;
         const CameraPose renderedBase{camera.EyePosition(), camera.yaw + (front ? 180.0f : 0.0f),
-                                       front ? -camera.pitch : camera.pitch};
+                                      front ? -camera.pitch : camera.pitch};
         const EntityLookup lookup = [this, &base, &playerCenter](int64_t uid, TrackedEntity& out) {
             entity::Entity e;
             if (!session->Entities().FindUnique(uid, e))
@@ -722,9 +746,13 @@ namespace perlin {
         else if (kind == Kind::ThirdPersonFront)
             wanted = PerspectiveMode::ThirdPersonFront;
         std::optional<CameraPose> javaView;
-        if(session->IsJava())if(auto eid=session->JavaCameraEntity()){
-            TrackedEntity e;if(lookup(static_cast<int64_t>(eid),e))javaView=CameraPose{e.eye,e.yaw,e.pitch};}
-        const bool pose = fx.PoseActive()||javaView.has_value();
+        if (session->IsJava())
+            if (auto eid = session->JavaCameraEntity()) {
+                TrackedEntity e;
+                if (lookup(static_cast<int64_t>(eid), e))
+                    javaView = CameraPose{e.eye, e.yaw, e.pitch};
+            }
+        const bool pose = fx.PoseActive() || javaView.has_value();
         if (pose)
             wanted = PerspectiveMode::FirstPerson;
         if (wanted) {
@@ -744,7 +772,7 @@ namespace perlin {
             cameraPlayerView[3] = camera.yaw;
             cameraPlayerView[4] = camera.pitch;
             cameraOverridden = true;
-            const CameraPose p = javaView?*javaView:fx.Pose();
+            const CameraPose p = javaView ? *javaView : fx.Pose();
             camera.x = p.position.x;
             camera.y = p.position.y;
             camera.z = p.position.z;
@@ -808,8 +836,10 @@ namespace perlin {
         if (live) {
             const physics::State& viewerState = player.State();
             live->Entities().SetViewer(live->GetRuntimeId(), {viewerState.x, viewerState.y, viewerState.z});
-            if (live->IsJava()) frameLocals.collisionActors.clear();
-            else live->Entities().SnapshotCollision(frameLocals.collisionActors);
+            if (live->IsJava())
+                frameLocals.collisionActors.clear();
+            else
+                live->Entities().SnapshotCollision(frameLocals.collisionActors);
         } else {
             frameLocals.collisionActors.clear();
             if (frameLocals.collisionActors.capacity() > 512)
@@ -832,8 +862,7 @@ namespace perlin {
             if (cam.PoseActive()) {
                 const auto pose = cam.Pose();
                 const float yaw = glm::radians(pose.yaw), pitch = glm::radians(pose.pitch);
-                player.SetCameraView(std::array<float, 3>{std::cos(yaw) * std::cos(pitch),
-                                                          std::sin(pitch),
+                player.SetCameraView(std::array<float, 3>{std::cos(yaw) * std::cos(pitch), std::sin(pitch),
                                                           std::sin(yaw) * std::cos(pitch)});
             } else {
                 player.SetCameraView(std::nullopt);
@@ -843,7 +872,8 @@ namespace perlin {
         }
         if (!replayCtl.Playing()) {
             player.SetFovEffects(options.fovEffects);
-            player.Update(*live, inputManager, camera, levelRenderer->Blocks(), live->IsJava() ? f.javaSimulationDt : dt,
+            player.Update(*live, inputManager, camera, levelRenderer->Blocks(),
+                          live->IsJava() ? f.javaSimulationDt : dt,
                           [&] { interaction.TickCreativeBreaking(*live); });
         }
 
@@ -885,8 +915,9 @@ namespace perlin {
                 if (e.boxWidth > 0.0f && e.boxHeight > 0.0f) {
                     w = e.boxWidth;
                     h = e.boxHeight;
-                } else entityRenderer.CollisionBoxOf(e.type, w, h);
-                const double x=e.pos.x,y=e.pos.y,z=e.pos.z;
+                } else
+                    entityRenderer.CollisionBoxOf(e.type, w, h);
+                const double x = e.pos.x, y = e.pos.y, z = e.pos.z;
                 mobs.push_back({x - w * 0.5f, y, z - w * 0.5f, x + w * 0.5f, y + h, z + w * 0.5f});
             }
 
@@ -897,10 +928,11 @@ namespace perlin {
             if (e.boxWidth > 0.0f && e.boxHeight > 0.0f) {
                 w = e.boxWidth;
                 h = e.boxHeight;
-            } else entityRenderer.CollisionBoxOf(e.type, w, h);
+            } else
+                entityRenderer.CollisionBoxOf(e.type, w, h);
 
-            const double x=e.pos.x,y=e.pos.y,z=e.pos.z;
-            const double top=y+h;
+            const double x = e.pos.x, y = e.pos.y, z = e.pos.z;
+            const double top = y + h;
             if (fallingBlock && !e.stackable && top > static_cast<float>(feetY))
                 continue;
             solid.push_back({x - w * 0.5f, y, z - w * 0.5f, x + w * 0.5f, top, z + w * 0.5f});
@@ -935,8 +967,8 @@ namespace perlin {
                                                         options.fovEffects ? 1.0f : 0.0f);
             }
         }
-        const float fluidFov = JavaFluidFovFactor(live && (view.headUnderwater || view.headInLava),
-                                                  options.fovEffects);
+        const float fluidFov =
+            JavaFluidFovFactor(live && (view.headUnderwater || view.headInLava), options.fovEffects);
         camera.fov = zoom.Fov(options.fov * movementFov * fluidFov);
         if (sessionReady && session && !replayStudio.UsesEditorCamera())
             camera.fov = session->Camera().Fov(camera.fov);
@@ -972,13 +1004,17 @@ namespace perlin {
         auto& live = f.live;
         auto& preview = loop->preview;
         chat.SetLocalPlayer(live ? std::string_view(live->PlayerName()) : std::string_view{});
-        chat.UseServerCompletion(live&&live->IsJava());
-        if(live&&live->IsJava())if(auto completion=live->TakeJavaCompletion())chat.ApplyServerCompletion(completion->first,std::move(completion->second));
+        chat.UseServerCompletion(live && live->IsJava());
+        if (live && live->IsJava())
+            if (auto completion = live->TakeJavaCompletion())
+                chat.ApplyServerCompletion(completion->first, std::move(completion->second));
         if (live)
             for (auto& line : live->TakeChat())
                 if (!modHost.FilterIncomingChat(line.text)) {
-                    if(line.actions.empty())chat.AddMessage(line.text,hudAnim.ticks);
-                    else chat.AddRichMessage(std::move(line),hudAnim.ticks);
+                    if (line.actions.empty())
+                        chat.AddMessage(line.text, hudAnim.ticks);
+                    else
+                        chat.AddRichMessage(std::move(line), hudAnim.ticks);
                 }
         modHost.MergePluginCommands(live);
         if (live) {
@@ -992,7 +1028,8 @@ namespace perlin {
                 if (inputManager.Pressed(Action::Chat) || inputManager.Pressed(Action::Command)) {
                     // Refresh before opening: no stale names from a previous server or one-frame delay.
                     std::vector<std::string> names;
-                    if (live) names = live->PlayerNames();
+                    if (live)
+                        names = live->PlayerNames();
                     chat.SetPlayers(std::move(names));
                     playersAt = Clock::now();
                     chat.Open(inputManager.Pressed(Action::Chat) ? "" : "/", detail::MsNow());
@@ -1009,7 +1046,8 @@ namespace perlin {
                                                }),
                                 typed.end());
                 const ui::ChatLog::Result r = chat.Type(typed, inputManager.Scroll());
-                if(live&&!r.completion.empty())live->RequestJavaCompletion(r.completion);
+                if (live && !r.completion.empty())
+                    live->RequestJavaCompletion(r.completion);
                 if (r.send && modHost.InterceptOutgoing(live, r.text)) {
                 } else if (r.send) {
                     if (live && r.text[0] == '/')
@@ -1035,7 +1073,8 @@ namespace perlin {
     // VSync imposes a physical presentation limit. With VSync disabled the
     // requested multiplier may exceed the refresh rate; maxFps limits real frames.
     int Perlin::FrameGenShownCap() const {
-        if (!options.vsync) return 0;
+        if (!options.vsync)
+            return 0;
         const double hz = platform ? platform->DisplayRefreshHz() : 0.0;
         return hz >= 30.0 ? static_cast<int>(std::lround(std::min(hz, 500.0))) : 0;
     }
@@ -1064,9 +1103,11 @@ namespace perlin {
             if (cap > 0) {
                 const auto period = std::chrono::microseconds(1000000LL / cap);
                 // Use no more idle time than the existing real-frame limiter.
-                idleUntil = performance::NextFrameDeadline<Clock>(loop->paceDeadline, frameStart, realEnd, period);
+                idleUntil =
+                    performance::NextFrameDeadline<Clock>(loop->paceDeadline, frameStart, realEnd, period);
             }
-            const bool canGenerate = f.params.frameGen > 1 && renderer->CanPresentGenerated() && FrameGenScreenSafe();
+            const bool canGenerate =
+                f.params.frameGen > 1 && renderer->CanPresentGenerated() && FrameGenScreenSafe();
             fgCaptured = canGenerate;
             // Where nonblocking timestamp data is available, account for GPU
             // work as well as CPU submission. Never wait on a new GPU query.
@@ -1075,8 +1116,10 @@ namespace perlin {
             fgPacer.ObserveGeneratedGpuMs(renderer->TakeGeneratedGpuMs());
             fgPacer.RealFrame(realEnd, canGenerate ? f.params.frameGen : 1, renderCost);
             if (canGenerate)
-                fgPacer.Pump(idleUntil, [&](int i, int n, double phase) { return renderer->PresentGenerated(i, n, phase); },
-                             [&] { return renderer->GeneratedFrameSlotReady(); });
+                fgPacer.Pump(
+                    idleUntil,
+                    [&](int i, int n, double phase) { return renderer->PresentGenerated(i, n, phase); },
+                    [&] { return renderer->GeneratedFrameSlotReady(); });
         }
         if (frame::Profiler::Get().Enabled()) {
             if (const double gpuMs = renderer->LastGpuMs(); gpuMs >= 0)
@@ -1122,7 +1165,8 @@ namespace perlin {
             loop->lastFrameEnd = now;
             const int produced = std::max(1, frames - loop->frameStatsCounted);
             loop->frameStatsCounted = frames;
-            if (!busy && !replayStudio.Exporting() && now >= loop->frameStatsSettle && ms > 0.0f && ms < 10000.0f) {
+            if (!busy && !replayStudio.Exporting() && now >= loop->frameStatsSettle && ms > 0.0f &&
+                ms < 10000.0f) {
                 const float each = ms / static_cast<float>(produced);
                 for (int k = 0; k < produced; k++) {
                     loop->frameMs[loop->frameMsHead] = each;
@@ -1135,9 +1179,11 @@ namespace perlin {
             const double seconds = std::chrono::duration<double>(now - titleAt).count();
             // Only real frames increment frames; successful generated presents are counted separately.
             const uint64_t generatedNow = fgPacer.GeneratedShown();
-            const uint64_t generated = generatedNow >= titleGeneratedSeen ? generatedNow - titleGeneratedSeen : 0;
+            const uint64_t generated =
+                generatedNow >= titleGeneratedSeen ? generatedNow - titleGeneratedSeen : 0;
             titleGeneratedSeen = generatedNow;
-            debugOverlay.state.fps = static_cast<int>((static_cast<double>(frames) + static_cast<double>(generated)) / seconds + 0.5);
+            debugOverlay.state.fps = static_cast<int>(
+                (static_cast<double>(frames) + static_cast<double>(generated)) / seconds + 0.5);
             debugOverlay.state.renderedFps = static_cast<int>(frames / seconds + 0.5);
             int low = debugOverlay.state.fps;
             if (loop->frameMsCount >= 120) {
@@ -1145,8 +1191,8 @@ namespace perlin {
                 recent.clear();
                 float span = 0.0f;
                 for (size_t i = 0; i < loop->frameMsCount && span < 20000.0f; i++) {
-                    const float ms =
-                        loop->frameMs[(loop->frameMsHead + loop->frameMs.size() - 1 - i) % loop->frameMs.size()];
+                    const float ms = loop->frameMs[(loop->frameMsHead + loop->frameMs.size() - 1 - i) %
+                                                   loop->frameMs.size()];
                     recent.push_back(ms);
                     span += ms;
                 }
@@ -1154,8 +1200,8 @@ namespace perlin {
                     const double share = static_cast<double>(recent.size()) / 100.0;
                     const size_t whole = static_cast<size_t>(share);
                     const size_t take = std::min(recent.size(), whole + 1);
-                    std::partial_sort(recent.begin(), recent.begin() + static_cast<std::ptrdiff_t>(take), recent.end(),
-                                      std::greater<float>());
+                    std::partial_sort(recent.begin(), recent.begin() + static_cast<std::ptrdiff_t>(take),
+                                      recent.end(), std::greater<float>());
                     double sum = 0.0;
                     for (size_t i = 0; i < whole; i++)
                         sum += 1000.0 / recent[i];
@@ -1168,11 +1214,13 @@ namespace perlin {
             debugOverlay.state.lowFps = low;
 
             if (options.frameGen != "off" && now >= nextFrameGenLog) {
-                Log("framegen", "requested={} planned={} supported={} captured={} real_fps={} generated_fps={} total_fps={} real_ms={} generated_ms={} vsync={} real_cap={} busy_skips={} refused_presents={}",
+                Log("framegen",
+                    "requested={} planned={} supported={} captured={} real_fps={} generated_fps={} total_fps={} real_ms={} generated_ms={} vsync={} real_cap={} busy_skips={} refused_presents={}",
                     options.frameGen, fgActive, renderer->CanGenerateFrames(), fgCaptured,
                     debugOverlay.state.renderedFps, static_cast<int>(generated / seconds + 0.5),
                     debugOverlay.state.fps, fgPacer.WorkMs(), fgPacer.PredictedGeneratedMs(), options.vsync,
-                    modHost.ModFrameLimit(options.EffectiveFpsCap()), fgPacer.BusySkips(), fgPacer.RefusedPresents());
+                    modHost.ModFrameLimit(options.EffectiveFpsCap()), fgPacer.BusySkips(),
+                    fgPacer.RefusedPresents());
                 nextFrameGenLog = now + std::chrono::seconds(5);
             }
             titleAt = now;
@@ -1193,33 +1241,39 @@ namespace perlin {
             batchStart = Clock::now();
             if (!args.replayPath.empty()) {
                 std::string error;
-                if (!replayStudio.OpenAutomationReplay(args.replayPath, error)) return stop(1, error);
+                if (!replayStudio.OpenAutomationReplay(args.replayPath, error))
+                    return stop(1, error);
                 if (args.exportRequested) {
                     replay::ExportConfig cfg;
                     if (!args.exportConfig.empty()) {
                         std::string text;
                         json::Value value;
-                        if (!file::Read(args.exportConfig, text) || !json::Value::Parse(text, value, error) || !value.IsObject())
+                        if (!file::Read(args.exportConfig, text) || !json::Value::Parse(text, value, error) ||
+                            !value.IsObject())
                             return stop(2, "Cannot read export settings: " + args.exportConfig + " " + error);
-                        if (const auto* format = value.Find("container"); format &&
-                            (!format->IsString() || !replay::ffmpeg::FindContainer(format->string)))
+                        if (const auto* format = value.Find("container");
+                            format && (!format->IsString() || !replay::ffmpeg::FindContainer(format->string)))
                             return stop(2, "Unknown export container");
                         cfg = replay::ExportConfig::FromJson(text);
                     }
-                    if (!replayStudio.StartAutomationExport(cfg, false, error)) return stop(1, error);
+                    if (!replayStudio.StartAutomationExport(cfg, false, error))
+                        return stop(1, error);
                 }
                 replayStudio.PublishAutomation();
             }
         }
-        if (args.headlessTimeout > 0 && std::chrono::duration<double>(Clock::now() - batchStart).count() >= args.headlessTimeout)
+        if (args.headlessTimeout > 0 &&
+            std::chrono::duration<double>(Clock::now() - batchStart).count() >= args.headlessTimeout)
             return stop(124, "Headless timeout expired");
         if (args.exportRequested && !batchExportReported) {
             const auto s = replayStudio.AutomationState();
             if (s.exportState == abi::ReplayExportState::Succeeded) {
                 batchExportReported = true;
-                if (!args.keepRunning) return stop(0, "Export complete: " + s.exportPath);
+                if (!args.keepRunning)
+                    return stop(0, "Export complete: " + s.exportPath);
                 Log("batch", "Export complete: {}", s.exportPath);
-            } else if (s.exportState == abi::ReplayExportState::Failed || s.exportState == abi::ReplayExportState::Cancelled) {
+            } else if (s.exportState == abi::ReplayExportState::Failed ||
+                       s.exportState == abi::ReplayExportState::Cancelled) {
                 return stop(1, "Export failed or cancelled: " + s.exportError);
             }
         }
@@ -1240,8 +1294,8 @@ namespace perlin {
             const bool windowFullscreen = platform->IsFullscreen();
             const auto fsNow = Clock::now();
             const auto selectedMode = display::Normalize(options.fullscreenMode);
-            const bool fullscreenChanged = appliedFullscreen < 0 ||
-                                           static_cast<bool>(appliedFullscreen) != options.fullscreen;
+            const bool fullscreenChanged =
+                appliedFullscreen < 0 || static_cast<bool>(appliedFullscreen) != options.fullscreen;
             const bool modeChanged = frameLocals.appliedFullscreenMode != selectedMode;
             // The options screen updates its preview during a drag. Switch the real display
             // only after releasing the slider, so intermediate modes cannot resize the UI.
@@ -1265,7 +1319,8 @@ namespace perlin {
         }
         {
             const auto away = [&] {
-                if (args.headless) return false;
+                if (args.headless)
+                    return false;
 #if defined(_WIN32) && !defined(PERLIN_UWP)
                 return ProcessInBackground();
 #elif defined(PERLIN_MOBILE)

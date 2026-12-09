@@ -52,8 +52,7 @@ namespace perlin::batchcodec {
             table.fill(-1);
             const auto load = [&](size_t i) {
                 return static_cast<uint32_t>(in[i]) | (static_cast<uint32_t>(in[i + 1]) << 8) |
-                       (static_cast<uint32_t>(in[i + 2]) << 16) |
-                       (static_cast<uint32_t>(in[i + 3]) << 24);
+                       (static_cast<uint32_t>(in[i + 2]) << 16) | (static_cast<uint32_t>(in[i + 3]) << 24);
             };
             size_t pos = base, lit = base;
             while (pos + 4 <= end) {
@@ -93,7 +92,8 @@ namespace perlin::batchcodec {
         }
         if (total > (1u << 28))
             return false;
-        out.reserve(static_cast<size_t>(std::min<uint64_t>(total, std::max<uint64_t>(256, std::min<uint64_t>(inLen, 65536) * 4))));
+        out.reserve(static_cast<size_t>(
+            std::min<uint64_t>(total, std::max<uint64_t>(256, std::min<uint64_t>(inLen, 65536) * 4))));
         while (p < inLen) {
             const uint8_t tag = in[p++];
             const int type = tag & 3;
@@ -131,8 +131,7 @@ namespace perlin::batchcodec {
                         return false;
                     len = 1 + (tag >> 2);
                     offset = static_cast<size_t>(in[p]) | (static_cast<size_t>(in[p + 1]) << 8) |
-                             (static_cast<size_t>(in[p + 2]) << 16) |
-                             (static_cast<size_t>(in[p + 3]) << 24);
+                             (static_cast<size_t>(in[p + 2]) << 16) | (static_cast<size_t>(in[p + 3]) << 24);
                     p += 4;
                 }
                 if (offset == 0 || offset > out.size() || len > total - out.size())
@@ -160,30 +159,40 @@ namespace perlin::batchcodec {
             mz_stream stream{};
             bool initialized = false;
             bool Reset() {
-                if (initialized) return mz_deflateReset(&stream) == MZ_OK;
-                initialized = mz_deflateInit2(&stream, MZ_DEFAULT_LEVEL, MZ_DEFLATED,
-                    -MZ_DEFAULT_WINDOW_BITS, 9, MZ_DEFAULT_STRATEGY) == MZ_OK;
+                if (initialized)
+                    return mz_deflateReset(&stream) == MZ_OK;
+                initialized = mz_deflateInit2(&stream, MZ_DEFAULT_LEVEL, MZ_DEFLATED, -MZ_DEFAULT_WINDOW_BITS,
+                                              9, MZ_DEFAULT_STRATEGY) == MZ_OK;
                 return initialized;
             }
-            ~Deflater() { if (initialized) mz_deflateEnd(&stream); }
+            ~Deflater() {
+                if (initialized)
+                    mz_deflateEnd(&stream);
+            }
         };
         struct Inflater {
             mz_stream stream{};
             bool initialized = false;
             bool Reset() {
-                if (initialized) return mz_inflateReset(&stream) == MZ_OK;
+                if (initialized)
+                    return mz_inflateReset(&stream) == MZ_OK;
                 initialized = mz_inflateInit2(&stream, -MZ_DEFAULT_WINDOW_BITS) == MZ_OK;
                 return initialized;
             }
-            ~Inflater() { if (initialized) mz_inflateEnd(&stream); }
+            ~Inflater() {
+                if (initialized)
+                    mz_inflateEnd(&stream);
+            }
         };
     }
 
     bool RawDeflate(const std::vector<uint8_t>& in, std::vector<uint8_t>& out) {
         out.clear();
-        if (in.size() > std::numeric_limits<unsigned>::max()) return false;
+        if (in.size() > std::numeric_limits<unsigned>::max())
+            return false;
         thread_local Deflater cache;
-        if (!cache.Reset()) return false;
+        if (!cache.Reset())
+            return false;
         auto& stream = cache.stream;
         stream.next_in = in.data();
         stream.avail_in = static_cast<unsigned>(in.size());
@@ -192,22 +201,28 @@ namespace perlin::batchcodec {
         do {
             const size_t start = out.size();
             const size_t space = start == 0 ? std::clamp(in.size(), size_t{256}, chunk) : chunk;
-            if (space > std::numeric_limits<size_t>::max() - start) return false;
+            if (space > std::numeric_limits<size_t>::max() - start)
+                return false;
             out.resize(start + space);
             stream.next_out = out.data() + start;
             stream.avail_out = static_cast<unsigned>(space);
             rc = mz_deflate(&stream, MZ_FINISH);
             out.resize(start + space - stream.avail_out);
-            if (rc != MZ_OK && rc != MZ_STREAM_END) { out.clear(); return false; }
+            if (rc != MZ_OK && rc != MZ_STREAM_END) {
+                out.clear();
+                return false;
+            }
         } while (rc != MZ_STREAM_END);
         return true;
     }
 
     bool RawInflate(const uint8_t* in, size_t inLen, std::vector<uint8_t>& out) {
         out.clear();
-        if (inLen > std::numeric_limits<unsigned>::max()) return false;
+        if (inLen > std::numeric_limits<unsigned>::max())
+            return false;
         thread_local Inflater cache;
-        if (!cache.Reset()) return false;
+        if (!cache.Reset())
+            return false;
         auto& stream = cache.stream;
         stream.next_in = in;
         stream.avail_in = static_cast<unsigned>(inLen);
@@ -234,7 +249,8 @@ namespace perlin::batchcodec {
         return true;
     }
 
-    PreparedBatch Prepare(ReceivedBatch incoming, PacketCipher* cipher, bool compressed, std::span<const uint32_t> barrierIds) {
+    PreparedBatch Prepare(ReceivedBatch incoming, PacketCipher* cipher, bool compressed,
+                          std::span<const uint32_t> barrierIds) {
         PreparedBatch out;
         out.received = incoming.received;
         out.decoding = NetworkClock::now();
@@ -245,15 +261,18 @@ namespace perlin::batchcodec {
         }
         out.wireBytes = out.bytes.size();
         if (compressed) {
-            if (out.bytes.empty()) { out.error = "empty batch"; return out; }
+            if (out.bytes.empty()) {
+                out.error = "empty batch";
+                return out;
+            }
             const uint8_t mode = out.bytes.front();
             if (mode == 0xFF) {
                 out.offset = 1;
             } else if (mode == 0x00 || mode == 0x01) {
                 std::vector<uint8_t> decoded;
                 const bool ok = mode == 0x00
-                    ? RawInflate(out.bytes.data() + 1, out.bytes.size() - 1, decoded)
-                    : SnappyDecompress(out.bytes.data() + 1, out.bytes.size() - 1, decoded);
+                                    ? RawInflate(out.bytes.data() + 1, out.bytes.size() - 1, decoded)
+                                    : SnappyDecompress(out.bytes.data() + 1, out.bytes.size() - 1, decoded);
                 if (!ok) {
                     out.error = mode == 0x00 ? "batch raw-inflate failed" : "batch snappy decompress failed";
                     return out;
@@ -266,12 +285,14 @@ namespace perlin::batchcodec {
         }
         // Never decode past a codec-changing packet using an old snapshot.
         // Malformed batches also stop prefetching; the owner reports the error.
-        if (barrierIds.empty() || out.bytes.size() == out.offset) return out;
+        if (barrierIds.empty() || out.bytes.size() == out.offset)
+            return out;
         wire::Reader reader(out.bytes.data() + out.offset, out.bytes.size() - out.offset);
         wire::FramedPacket frame;
         for (;;) {
             const auto result = wire::ReadFramedPacket(reader, frame);
-            if (result == wire::PacketReadResult::End) break;
+            if (result == wire::PacketReadResult::End)
+                break;
             if (result != wire::PacketReadResult::Packet ||
                 (frame.header.ForPrimaryClient() &&
                  std::ranges::find(barrierIds, frame.header.id) != barrierIds.end())) {

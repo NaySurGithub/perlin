@@ -37,7 +37,6 @@ namespace perlin::replay {
         constexpr double kJumpMs = 5000.0, kFineJumpMs = 1000.0;
         constexpr double kRemoveKeyToleranceMs = 400.0;
 
-
         class SideRows {
         public:
             explicit SideRows(std::vector<Row>& rows) : rows(rows) {}
@@ -117,7 +116,8 @@ namespace perlin::replay {
             rows.Header("Shortcuts");
             for (const char* line : {"Space   play / pause", "K       camera key", "Del     delete key",
                                      "I / O   in / out point", "M       marker", "J / L   seek -/+ 5s",
-                                     "F       fit timeline", "Wheel   zoom timeline", "MMB     pan timeline", "Arrows  step 1 tick", "Tab/RMB mouse look"})
+                                     "F       fit timeline", "Wheel   zoom timeline", "MMB     pan timeline",
+                                     "Arrows  step 1 tick", "Tab/RMB mouse look"})
                 rows.Info(line);
         }
 
@@ -161,11 +161,14 @@ namespace perlin::replay {
 
     uint8_t Studio::EditorTracks() const {
         uint8_t tracks = ui::kBasicEditorTracks;
-        if (!timeline.speed.empty()) tracks |= 1 << kSpeedTrack;
-        if (!timeline.timeOfDay.empty()) tracks |= 1 << kTimeOfDayTrack;
+        if (!timeline.speed.empty())
+            tracks |= 1 << kSpeedTrack;
+        if (!timeline.timeOfDay.empty())
+            tracks |= 1 << kTimeOfDayTrack;
         for (const auto& clip : timeline.media)
             tracks |= 1 << (4 + std::clamp(static_cast<int>(clip.kind), 0, 2));
-        if (editorUi.inspectorTab == 2 && editorUi.layout.inspector) tracks |= 0x70;
+        if (editorUi.inspectorTab == 2 && editorUi.layout.inspector)
+            tracks |= 0x70;
         return tracks;
     }
 
@@ -184,9 +187,11 @@ namespace perlin::replay {
             e.scrubTarget = ms;
             // Do not repeatedly rebuild the world while dragging backwards.
             // Forward preview is bounded to small, completed seeks; release commits exactly.
-            if (ms < replayCtl.TimeMs() || ms - replayCtl.TimeMs() > 1500.0 || replayCtl.SeekPending()) return;
+            if (ms < replayCtl.TimeMs() || ms - replayCtl.TimeMs() > 1500.0 || replayCtl.SeekPending())
+                return;
         }
-        if (ms == replayCtl.SeekTargetMs() && !replayCtl.AtEnd()) return;
+        if (ms == replayCtl.SeekTargetMs() && !replayCtl.AtEnd())
+            return;
         if (force ||
             (std::fabs(ms - e.lastSeekMs) > kSeekDragMinMs && f.now - e.lastSeekAt > kSeekDragMinInterval)) {
             replayCtl.Seek(ms);
@@ -226,7 +231,8 @@ namespace perlin::replay {
     }
 
     void Studio::EditorRecord(Timeline before) {
-        if (editorUi.history.Record(std::move(before), EditorState())) timelineDirty = true;
+        if (editorUi.history.Record(std::move(before), EditorState()))
+            timelineDirty = true;
     }
 
     void Studio::EditorRestore(Timeline state) {
@@ -250,11 +256,13 @@ namespace perlin::replay {
         if (e.drag == 1 && e.scrubTarget >= 0 && e.scrubTarget != replayCtl.SeekTargetMs())
             replayCtl.Seek(e.scrubTarget);
         e.scrubTarget = -1;
-        if (e.dragStart) EditorRecord(std::move(*e.dragStart));
+        if (e.dragStart)
+            EditorRecord(std::move(*e.dragStart));
         e.dragStart.reset();
         e.trimStart.reset();
         e.drag = 0;
-        if (e.dragMoved) e.lastKeyClick.clear();
+        if (e.dragMoved)
+            e.lastKeyClick.clear();
         e.dragMoved = false;
         e.lastSeekMs = -1e9;
         e.signature.clear();
@@ -263,16 +271,23 @@ namespace perlin::replay {
     void Studio::EditorUndo(bool redo) {
         EditorFinishDrag();
         auto state = redo ? editorUi.history.Redo(EditorState()) : editorUi.history.Undo(EditorState());
-        if (state) { EditorRestore(std::move(*state)); SetStatus(redo ? "Redone" : "Undone"); }
+        if (state) {
+            EditorRestore(std::move(*state));
+            SetStatus(redo ? "Redone" : "Undone");
+        }
     }
 
     bool Studio::SaveEditorProject() {
         EditorFinishDrag();
         SaveTimeline();
-        if (timelineDirty) return false;
+        if (timelineDirty)
+            return false;
         if (replayUi.dirty) {
             std::string error;
-            if (!replayCtl.SaveMarkers(error)) { SetStatus("Could not save markers: " + error); return false; }
+            if (!replayCtl.SaveMarkers(error)) {
+                SetStatus("Could not save markers: " + error);
+                return false;
+            }
             replayUi.dirty = false;
         }
         SetStatus("Project saved");
@@ -283,33 +298,49 @@ namespace perlin::replay {
         time = std::clamp(time, 0.0, duration);
         if (in) {
             replayUi.inMs = std::min(time, std::max(0.0, duration - 1));
-            if (replayUi.outMs >= 0 && replayUi.outMs <= replayUi.inMs) replayUi.outMs = -1;
+            if (replayUi.outMs >= 0 && replayUi.outMs <= replayUi.inMs)
+                replayUi.outMs = -1;
         } else {
             replayUi.outMs = std::max(std::min(1.0, duration), time);
-            if (replayUi.inMs >= replayUi.outMs) replayUi.inMs = -1;
+            if (replayUi.inMs >= replayUi.outMs)
+                replayUi.inMs = -1;
         }
         timelineDirty = true;
     }
 
     double Studio::EditorSnap(const EditorFrame& f, double time) const {
-        if (f.shift) return std::clamp(time, 0.0, f.dur);
+        if (f.shift)
+            return std::clamp(time, 0.0, f.dur);
         const double perPx = f.model.viewSpanMs / std::max(1.0f, f.lay.tlX1 - f.lay.tlX0);
         const double grid = perPx < 4 ? 10 : perPx < 40 ? 100 : perPx < 200 ? 500 : 1000;
         double result = std::round(time / grid) * grid;
         double distance = perPx * 6;
-        const auto consider = [&](double t) { if (t >= 0 && std::fabs(t - time) < distance) { result = t; distance = std::fabs(t - time); } };
-        consider(0); consider(f.dur); consider(f.t);
-        for (double t : f.model.markerMs) consider(t);
+        const auto consider = [&](double t) {
+            if (t >= 0 && std::fabs(t - time) < distance) {
+                result = t;
+                distance = std::fabs(t - time);
+            }
+        };
+        consider(0);
+        consider(f.dur);
+        consider(f.t);
+        for (double t : f.model.markerMs)
+            consider(t);
         return std::clamp(result, 0.0, f.dur);
     }
 
     void Studio::EditorTrimStart(MediaClip& clip, const MediaClip& original, double time, double duration) {
         time = std::clamp(time, 0.0, std::min(duration, std::max(0.0, original.endMs - 1)));
-        if (original.kind == MediaKind::Image) { clip.startMs = time; return; }
-        if (original.offsetMs <= 0 && time < original.startMs) time = original.startMs;
+        if (original.kind == MediaKind::Image) {
+            clip.startMs = time;
+            return;
+        }
+        if (original.offsetMs <= 0 && time < original.startMs)
+            time = original.startMs;
         // Media offsets are on the exported clock, which may differ from the replay clock.
         const auto delta = [&](double t) {
-            if (t >= original.startMs) return ExportTimes(timeline, original.startMs, t, 60, {t})[0] * 1000;
+            if (t >= original.startMs)
+                return ExportTimes(timeline, original.startMs, t, 60, {t})[0] * 1000;
             return -ExportTimes(timeline, t, original.startMs, 60, {original.startMs})[0] * 1000;
         };
         double offset = original.offsetMs + delta(time);
@@ -317,7 +348,10 @@ namespace perlin::replay {
             double lo = time, hi = original.startMs;
             for (int i = 0; i < 14; ++i) {
                 const double mid = (lo + hi) * .5;
-                if (original.offsetMs + delta(mid) < 0) lo = mid; else hi = mid;
+                if (original.offsetMs + delta(mid) < 0)
+                    lo = mid;
+                else
+                    hi = mid;
             }
             time = hi;
             offset = original.offsetMs + delta(time);
@@ -327,7 +361,10 @@ namespace perlin::replay {
     }
 
     void Studio::EditorAddCameraKey() {
-        if (replayCtl.CatchingUp()) { SetStatus("Seeking - add the camera key when ready"); return; }
+        if (replayCtl.CatchingUp()) {
+            SetStatus("Seeking - add the camera key when ready");
+            return;
+        }
         replay::CamKey ck;
         ck.tMs = replayCtl.TimeMs();
         ck.x = camera.x;
@@ -346,7 +383,7 @@ namespace perlin::replay {
         timelineDirty = true;
 
         SetStatus("Camera key " + std::to_string(timeline.camera.size()) + " at " +
-                     ui::FormatReplayTimeMs(ck.tMs));
+                  ui::FormatReplayTimeMs(ck.tMs));
     }
 
     void Studio::EditorAddMarker(double tMs, bool announce) {
@@ -360,11 +397,15 @@ namespace perlin::replay {
     bool Studio::EditorShortcuts(const EditorFrame& f) {
         EditorUi& e = editorUi;
         replay::TimelineEditor keys(timeline, e.sel);
-        const bool tab = EditorKeyEdge(Key::Tab), space = EditorKeyEdge(Key::Space), preview = EditorKeyEdge('P');
-        const bool j = EditorKeyEdge('J'), l = EditorKeyEdge('L'), home = EditorKeyEdge(Key::Home), end = EditorKeyEdge(Key::End);
+        const bool tab = EditorKeyEdge(Key::Tab), space = EditorKeyEdge(Key::Space),
+                   preview = EditorKeyEdge('P');
+        const bool j = EditorKeyEdge('J'), l = EditorKeyEdge('L'), home = EditorKeyEdge(Key::Home),
+                   end = EditorKeyEdge(Key::End);
         const bool prevTick = EditorKeyEdge(Key::Left), nextTick = EditorKeyEdge(Key::Right);
-        const bool k = EditorKeyEdge('K'), del = EditorKeyEdge(Key::Delete), backspace = EditorKeyEdge(Key::Backspace);
-        const bool i = EditorKeyEdge('I'), o = EditorKeyEdge('O'), m = EditorKeyEdge('M'), fit = EditorKeyEdge('F');
+        const bool k = EditorKeyEdge('K'), del = EditorKeyEdge(Key::Delete),
+                   backspace = EditorKeyEdge(Key::Backspace);
+        const bool i = EditorKeyEdge('I'), o = EditorKeyEdge('O'), m = EditorKeyEdge('M'),
+                   fit = EditorKeyEdge('F');
         const bool z = EditorKeyEdge('Z'), y = EditorKeyEdge('Y'), save = EditorKeyEdge('S');
         const bool ctrl = input.IsKeyDown(Key::Control);
         const auto togglePreview = [&] {
@@ -375,57 +416,92 @@ namespace perlin::replay {
             f.hud.Overlay().ClearOverlay();
         };
         if (inputManager.Pressed(Action::Pause)) {
-            if (replayUi.cameraInput.requested || replayUi.grab) ReleaseCameraInput();
+            if (replayUi.cameraInput.requested || replayUi.grab)
+                ReleaseCameraInput();
             else if (e.drag || e.sideDrag.active || e.panning) {
-                EditorFinishDrag(); e.sideDrag.Reset(); e.panning = false;
+                EditorFinishDrag();
+                e.sideDrag.Reset();
+                e.panning = false;
                 e.leftDown = input.IsMouseDown(Mouse::Left);
-            } else togglePreview();
+            } else
+                togglePreview();
             return false;
         }
-        if (!replayUi.focused || input.TextMode() || e.drag || e.sideDrag.active || e.panning || input.IsMouseDown(Mouse::Left)) return false;
+        if (!replayUi.focused || input.TextMode() || e.drag || e.sideDrag.active || e.panning ||
+            input.IsMouseDown(Mouse::Left))
+            return false;
         if (tab) {
-            if (replayUi.grab) ReleaseCameraInput();
-            else replayUi.grab = true;
-            SetStatus(replayUi.grab ? "Camera controls active - Tab or Esc to release" : "Camera controls released");
+            if (replayUi.grab)
+                ReleaseCameraInput();
+            else
+                replayUi.grab = true;
+            SetStatus(replayUi.grab ? "Camera controls active - Tab or Esc to release"
+                                    : "Camera controls released");
         }
-        if (preview) { togglePreview(); return false; }
-        // Space, WASD and modifier keys must remain camera controls while flying.
-        if (replayUi.cameraInput.requested || replayUi.grab) return false;
-        if (ctrl) {
-            if (z) EditorUndo(f.shift);
-            else if (y) EditorUndo(true);
-            else if (save) SaveEditorProject();
+        if (preview) {
+            togglePreview();
             return false;
         }
-        if (space) EditorTogglePlay();
+        // Space, WASD and modifier keys must remain camera controls while flying.
+        if (replayUi.cameraInput.requested || replayUi.grab)
+            return false;
+        if (ctrl) {
+            if (z)
+                EditorUndo(f.shift);
+            else if (y)
+                EditorUndo(true);
+            else if (save)
+                SaveEditorProject();
+            return false;
+        }
+        if (space)
+            EditorTogglePlay();
         const double jump = f.shift ? kFineJumpMs : kJumpMs;
-        if (j) EditorSeek(f, replayCtl.SeekTargetMs() - jump, true);
-        if (l) EditorSeek(f, replayCtl.SeekTargetMs() + jump, true);
+        if (j)
+            EditorSeek(f, replayCtl.SeekTargetMs() - jump, true);
+        if (l)
+            EditorSeek(f, replayCtl.SeekTargetMs() + jump, true);
         if (prevTick || nextTick) {
             replayCtl.SetPaused(true);
             EditorSeek(f, replayCtl.SeekTargetMs() + (nextTick ? 1 : -1) * (f.shift ? 500.0 : 50.0), true);
         }
-        if (home) EditorSeek(f, 0, true);
-        if (end) EditorSeek(f, f.dur, true);
-        if (e.cleanPreview) return false;
+        if (home)
+            EditorSeek(f, 0, true);
+        if (end)
+            EditorSeek(f, f.dur, true);
+        if (e.cleanPreview)
+            return false;
         if (k || del || backspace || i || o) {
             Timeline before = EditorState();
             if (k) {
-                if (f.shift) timelineDirty |= timeline.RemoveNear(kCameraTrack, replayCtl.TimeMs(), kRemoveKeyToleranceMs);
-                else EditorAddCameraKey();
+                if (f.shift)
+                    timelineDirty |=
+                        timeline.RemoveNear(kCameraTrack, replayCtl.TimeMs(), kRemoveKeyToleranceMs);
+                else
+                    EditorAddCameraKey();
             }
             if (del || backspace) {
                 if (e.mediaSelection >= 0 && e.mediaSelection < static_cast<int>(timeline.media.size())) {
                     timeline.media.erase(timeline.media.begin() + e.mediaSelection);
-                    e.mediaSelection = -1; timelineDirty = true;
-                } else timelineDirty |= keys.DeleteSelected();
+                    e.mediaSelection = -1;
+                    timelineDirty = true;
+                } else
+                    timelineDirty |= keys.DeleteSelected();
             }
-            if (i) { EditorSetRange(true, f.t, f.dur); SetStatus("Export start set"); }
-            if (o) { EditorSetRange(false, f.t, f.dur); SetStatus("Export end set"); }
+            if (i) {
+                EditorSetRange(true, f.t, f.dur);
+                SetStatus("Export start set");
+            }
+            if (o) {
+                EditorSetRange(false, f.t, f.dur);
+                SetStatus("Export end set");
+            }
             EditorRecord(std::move(before));
         }
-        if (m) EditorAddMarker(f.t, true);
-        if (fit) e.view.Fit();
+        if (m)
+            EditorAddMarker(f.t, true);
+        if (fit)
+            e.view.Fit();
         return false;
     }
 
@@ -435,10 +511,12 @@ namespace perlin::replay {
         const replay::TimelineEditor keys(timeline, e.sel);
         m.timeMs = e.scrubTarget >= 0 ? e.scrubTarget : replayCtl.SeekTargetMs();
         m.dirty = timelineDirty || replayUi.dirty;
-        m.canUndo = e.history.CanUndo(); m.canRedo = e.history.CanRedo();
+        m.canUndo = e.history.CanUndo();
+        m.canRedo = e.history.CanRedo();
         m.hasRange = replayUi.inMs >= 0 || replayUi.outMs >= 0;
         m.showAdvanced = e.layout.advancedTracks;
-        m.fitPreview = e.layout.fitPreview; m.inspector = e.layout.inspector;
+        m.fitPreview = e.layout.fitPreview;
+        m.inspector = e.layout.inspector;
         m.durationMs = f.dur;
         m.viewStartMs = e.view.start;
         m.viewSpanMs = e.view.span;
@@ -449,7 +527,8 @@ namespace perlin::replay {
         m.catching = replayCtl.CatchingUp();
         m.hideHud = replayUi.hideHud;
         m.cameraLabel = CameraLabel(replayCtl.cameraMode);
-        m.status = e.scrubTarget >= 0 && e.scrubTarget != replayCtl.SeekTargetMs() ? "Release to seek" : replayUi.status;
+        m.status = e.scrubTarget >= 0 && e.scrubTarget != replayCtl.SeekTargetMs() ? "Release to seek"
+                                                                                   : replayUi.status;
         m.title = replayCtl.Meta().name;
         for (const replay::CamKey& k : timeline.camera)
             m.keyMs[kCameraTrack].push_back(k.tMs);
@@ -503,7 +582,8 @@ namespace perlin::replay {
             rows.Info("Media is mixed on export.");
             for (int i = 0; i < static_cast<int>(timeline.media.size()); ++i) {
                 const auto& c = timeline.media[static_cast<size_t>(i)];
-                rows.Button("media_select_" + std::to_string(i), (i == e.mediaSelection ? "> " : "") + c.label.substr(0, 23));
+                rows.Button("media_select_" + std::to_string(i),
+                            (i == e.mediaSelection ? "> " : "") + c.label.substr(0, 23));
             }
             if (e.mediaSelection >= 0 && e.mediaSelection < static_cast<int>(timeline.media.size())) {
                 const auto& c = timeline.media[static_cast<size_t>(e.mediaSelection)];
@@ -526,8 +606,7 @@ namespace perlin::replay {
                 rows.Button("c_duplicate", "Duplicate clip", timeline.media.size() < 128);
                 rows.Button("c_remove", "Remove clip");
             }
-        }
-        else {
+        } else {
             rows.Header("Replay controls");
             rows.Info("Drag the timeline to seek.");
             rows.Info("Hold RMB in view to fly.");
@@ -567,7 +646,6 @@ namespace perlin::replay {
         f.inMenu = f.my >= 0 && f.my < lay.previewY;
         f.inDock = f.my >= lay.dockY;
         f.inSide = lay.sideW > 0 && f.mx >= lay.sideX && f.my >= lay.sideTop && f.my < lay.sideBottom;
-
     }
 
     void Studio::EditorSideAction(const EditorFrame& f, const std::string& id) {
@@ -586,59 +664,126 @@ namespace perlin::replay {
             keys.Deselect();
             return;
         }
-        if (base.starts_with("c_") && e.mediaSelection >= 0 && e.mediaSelection < static_cast<int>(timeline.media.size())) {
+        if (base.starts_with("c_") && e.mediaSelection >= 0 &&
+            e.mediaSelection < static_cast<int>(timeline.media.size())) {
             const size_t index = static_cast<size_t>(e.mediaSelection);
             auto& c = timeline.media[index];
             const double step = dir * (fine ? 100.0 : 1000.0);
             const float delta = dir * (fine ? 0.01f : 0.05f);
-            if (base == "c_start") { const MediaClip original = c; EditorTrimStart(c, original, c.startMs + step, f.dur); }
-            else if (base == "c_end") c.endMs = std::clamp(c.endMs + step, std::min(f.dur, c.startMs + 1), f.dur);
-            else if (base == "c_offset") c.offsetMs = std::max(0.0, c.offsetMs + step);
-            else if (base == "c_volume") c.volume = std::clamp(c.volume + delta, 0.0f, 2.0f);
-            else if (base == "c_x") c.x = std::clamp(c.x + delta, 0.0f, 1 - c.width);
-            else if (base == "c_y") c.y = std::clamp(c.y + delta, 0.0f, 1 - c.height);
-            else if (base == "c_w") c.width = std::clamp(c.width + delta, 0.02f, std::max(0.02f, 1 - c.x));
-            else if (base == "c_h") c.height = std::clamp(c.height + delta, 0.02f, std::max(0.02f, 1 - c.y));
+            if (base == "c_start") {
+                const MediaClip original = c;
+                EditorTrimStart(c, original, c.startMs + step, f.dur);
+            } else if (base == "c_end")
+                c.endMs = std::clamp(c.endMs + step, std::min(f.dur, c.startMs + 1), f.dur);
+            else if (base == "c_offset")
+                c.offsetMs = std::max(0.0, c.offsetMs + step);
+            else if (base == "c_volume")
+                c.volume = std::clamp(c.volume + delta, 0.0f, 2.0f);
+            else if (base == "c_x")
+                c.x = std::clamp(c.x + delta, 0.0f, 1 - c.width);
+            else if (base == "c_y")
+                c.y = std::clamp(c.y + delta, 0.0f, 1 - c.height);
+            else if (base == "c_w")
+                c.width = std::clamp(c.width + delta, 0.02f, std::max(0.02f, 1 - c.x));
+            else if (base == "c_h")
+                c.height = std::clamp(c.height + delta, 0.02f, std::max(0.02f, 1 - c.y));
             else if (base == "c_up" && index + 1 < timeline.media.size()) {
-                std::swap(c, timeline.media[index + 1]); ++e.mediaSelection;
+                std::swap(c, timeline.media[index + 1]);
+                ++e.mediaSelection;
             } else if (base == "c_down" && index > 0) {
-                std::swap(c, timeline.media[index - 1]); --e.mediaSelection;
+                std::swap(c, timeline.media[index - 1]);
+                --e.mediaSelection;
             } else if (base == "c_duplicate" && timeline.media.size() < 128) {
                 MediaClip copy = c;
                 timeline.media.insert(timeline.media.begin() + index + 1, std::move(copy));
                 ++e.mediaSelection;
             } else if (base == "c_remove") {
-                timeline.media.erase(timeline.media.begin() + index); e.mediaSelection = -1;
+                timeline.media.erase(timeline.media.begin() + index);
+                e.mediaSelection = -1;
             } else if (base == "c_split" && f.t > c.startMs && f.t < c.endMs && timeline.media.size() < 128) {
                 MediaClip right = c;
-                if (c.kind != MediaKind::Image) right.offsetMs += ExportTimes(timeline, c.startMs, f.t, 60.0, {f.t})[0] * 1000.0;
-                right.startMs = f.t; c.endMs = f.t;
+                if (c.kind != MediaKind::Image)
+                    right.offsetMs += ExportTimes(timeline, c.startMs, f.t, 60.0, {f.t})[0] * 1000.0;
+                right.startMs = f.t;
+                c.endMs = f.t;
                 timeline.media.insert(timeline.media.begin() + index + 1, std::move(right));
                 ++e.mediaSelection;
             }
             timelineDirty = true;
             return;
         }
-        if (base == "v_fog") { timeline.scene.fog = cycle(timeline.scene.fog, 3); timelineDirty = true; return; }
-        if (base == "v_fogcolor") { timeline.scene.fogColor = cycle(timeline.scene.fogColor, 6); timelineDirty = true; return; }
-        if (base == "v_weather") { timeline.scene.weather = cycle(timeline.scene.weather, 4); timelineDirty = true; return; }
-        if (base == "v_fogdist") { timeline.scene.fogDistance = std::clamp(timeline.scene.fogDistance + dir * (fine ? 4.0f : 32.0f), 4.0f, 16384.0f); timeline.scene.fog = 2; timelineDirty = true; return; }
-        if (base == "g_free") { replayCtl.cameraMode = CameraMode::Free; SetStatus("Hold right mouse button, use WASD to fly"); return; }
-        if (base == "g_follow") { replayCtl.cameraMode = CameraMode::Follow; return; }
+        if (base == "v_fog") {
+            timeline.scene.fog = cycle(timeline.scene.fog, 3);
+            timelineDirty = true;
+            return;
+        }
+        if (base == "v_fogcolor") {
+            timeline.scene.fogColor = cycle(timeline.scene.fogColor, 6);
+            timelineDirty = true;
+            return;
+        }
+        if (base == "v_weather") {
+            timeline.scene.weather = cycle(timeline.scene.weather, 4);
+            timelineDirty = true;
+            return;
+        }
+        if (base == "v_fogdist") {
+            timeline.scene.fogDistance =
+                std::clamp(timeline.scene.fogDistance + dir * (fine ? 4.0f : 32.0f), 4.0f, 16384.0f);
+            timeline.scene.fog = 2;
+            timelineDirty = true;
+            return;
+        }
+        if (base == "g_free") {
+            replayCtl.cameraMode = CameraMode::Free;
+            SetStatus("Hold right mouse button, use WASD to fly");
+            return;
+        }
+        if (base == "g_follow") {
+            replayCtl.cameraMode = CameraMode::Follow;
+            return;
+        }
         if (base == "g_path" && timeline.camera.size() >= 2) {
             replayCtl.cameraMode = CameraMode::Keyframes;
             EditorSeek(f, timeline.camera.front().tMs, true);
             replayCtl.SetPaused(false);
             return;
         }
-        if (base == "g_scene") { e.inspectorTab = 1; e.sideScroll = 0; return; }
-        if (base == "g_marker") { EditorAddMarker(f.t, true); return; }
-        if (base == "g_import") { if (!host.PickMediaFile()) SetStatus("Drop a media file into the window"); return; }
-        if (base == "s_newtime") { kfUi.timeTicks = std::fmod(kfUi.timeTicks + dir * (fine ? 100.0f : 1000.0f) + 24000.0f, 24000.0f); return; }
-        if (base == "s_newfov") { kfUi.fov = std::clamp(kfUi.fov + dir * (fine ? 1.0f : 5.0f), 1.0f, 170.0f); return; }
-        if (base == "s_newroll") { kfUi.roll = std::clamp(kfUi.roll + dir * (fine ? 1.0f : 5.0f), -180.0f, 180.0f); return; }
-        if (base == "s_freeze") { timeline.freezeTimeOfDay = !timeline.freezeTimeOfDay; timelineDirty = true; return; }
-        if (base == "s_addcam") { EditorAddCameraKey(); return; }
+        if (base == "g_scene") {
+            e.inspectorTab = 1;
+            e.sideScroll = 0;
+            return;
+        }
+        if (base == "g_marker") {
+            EditorAddMarker(f.t, true);
+            return;
+        }
+        if (base == "g_import") {
+            if (!host.PickMediaFile())
+                SetStatus("Drop a media file into the window");
+            return;
+        }
+        if (base == "s_newtime") {
+            kfUi.timeTicks = std::fmod(kfUi.timeTicks + dir * (fine ? 100.0f : 1000.0f) + 24000.0f, 24000.0f);
+            return;
+        }
+        if (base == "s_newfov") {
+            kfUi.fov = std::clamp(kfUi.fov + dir * (fine ? 1.0f : 5.0f), 1.0f, 170.0f);
+            return;
+        }
+        if (base == "s_newroll") {
+            kfUi.roll = std::clamp(kfUi.roll + dir * (fine ? 1.0f : 5.0f), -180.0f, 180.0f);
+            return;
+        }
+        if (base == "s_freeze") {
+            timeline.freezeTimeOfDay = !timeline.freezeTimeOfDay;
+            timelineDirty = true;
+            return;
+        }
+        if (base == "s_addcam") {
+            EditorAddCameraKey();
+            return;
+        }
         const bool edited = [&] {
             if (base == "s_time")
                 return keys.NudgeTime(dir, fine, f.dur);
@@ -660,12 +805,16 @@ namespace perlin::replay {
                 return keys.DeleteSelected();
             if (base == "s_addspeed") {
                 keys.AddSpeed(f.t, 1.0f);
-                e.layout.advancedTracks = true; e.inspectorTab = 0; e.sideScroll = 0;
+                e.layout.advancedTracks = true;
+                e.inspectorTab = 0;
+                e.sideScroll = 0;
                 return true;
             }
             if (base == "s_addtime") {
                 keys.AddTimeOfDay(f.t, kfUi.timeTicks);
-                e.layout.advancedTracks = true; e.inspectorTab = 0; e.sideScroll = 0;
+                e.layout.advancedTracks = true;
+                e.inspectorTab = 0;
+                e.sideScroll = 0;
                 return true;
             }
             return false;
@@ -705,11 +854,15 @@ namespace perlin::replay {
 
     bool Studio::EditorMenuHit(const EditorFrame& f, const std::string& id) {
         if (id == "m_exit") {
-            if (SaveEditorProject()) { ExitPlayback(f.hud); return true; }
+            if (SaveEditorProject()) {
+                ExitPlayback(f.hud);
+                return true;
+            }
             return false;
         }
         if (id == "m_export" || id == "g_export") {
-            if (!SaveEditorProject()) return false;
+            if (!SaveEditorProject())
+                return false;
             ExportOpenMenu();
             return true;
         }
@@ -717,24 +870,36 @@ namespace perlin::replay {
             EditorOpenOptions(f);
             return true;
         }
-        if (id == "m_save") { SaveEditorProject(); return false; }
-        if (id == "m_undo" || id == "m_redo") { EditorUndo(id == "m_redo"); return false; }
-        if (id == "m_panel") { editorUi.layout.inspector = !editorUi.layout.inspector; editorUi.sideScroll = 0; return false; }
-        if (id == "m_fitpreview") { editorUi.layout.fitPreview = !editorUi.layout.fitPreview; return false; }
+        if (id == "m_save") {
+            SaveEditorProject();
+            return false;
+        }
+        if (id == "m_undo" || id == "m_redo") {
+            EditorUndo(id == "m_redo");
+            return false;
+        }
+        if (id == "m_panel") {
+            editorUi.layout.inspector = !editorUi.layout.inspector;
+            editorUi.sideScroll = 0;
+            return false;
+        }
+        if (id == "m_fitpreview") {
+            editorUi.layout.fitPreview = !editorUi.layout.fitPreview;
+            return false;
+        }
         if (id == "m_camera") {
             int mode = (static_cast<int>(replayCtl.cameraMode) + 1) % 3;
-            if (mode == static_cast<int>(CameraMode::Keyframes) && timeline.camera.empty()) mode = 0;
+            if (mode == static_cast<int>(CameraMode::Keyframes) && timeline.camera.empty())
+                mode = 0;
             replayCtl.cameraMode = static_cast<CameraMode>(mode);
-        }
-        else if (id == "m_hud") {
+        } else if (id == "m_hud") {
             replayUi.hideHud = !replayUi.hideHud;
             timelineDirty = true;
         } else if (id == "m_preview") {
             editorUi.cleanPreview = !editorUi.cleanPreview;
             ReleaseCameraInput();
             f.hud.Overlay().ClearOverlay();
-        }
-        else if (id == "m_marker")
+        } else if (id == "m_marker")
             EditorAddMarker(f.t, false);
         return false;
     }
@@ -755,11 +920,16 @@ namespace perlin::replay {
             e.view.ZoomAroundCentre(id == "t_zoomin" ? 0.6 : 1.6, f.dur);
         else if (id == "t_fit")
             e.view.Fit();
-        else if (id == "t_tracks") e.layout.advancedTracks = !e.layout.advancedTracks;
-        else if (id == "t_in") EditorSetRange(true, f.t, f.dur);
-        else if (id == "t_out") EditorSetRange(false, f.t, f.dur);
-        else if (id == "t_reset_range") { replayUi.inMs = replayUi.outMs = -1; timelineDirty = true; }
-        else if (id == "t_addkey")
+        else if (id == "t_tracks")
+            e.layout.advancedTracks = !e.layout.advancedTracks;
+        else if (id == "t_in")
+            EditorSetRange(true, f.t, f.dur);
+        else if (id == "t_out")
+            EditorSetRange(false, f.t, f.dur);
+        else if (id == "t_reset_range") {
+            replayUi.inMs = replayUi.outMs = -1;
+            timelineDirty = true;
+        } else if (id == "t_addkey")
             EditorAddCameraKey();
         else if (id == "t_delkey")
             timelineDirty |= replay::TimelineEditor(timeline, e.sel).DeleteSelected();
@@ -775,12 +945,16 @@ namespace perlin::replay {
             e.drag = id == "resize_side" ? 7 : 8;
         } else if (id == "range_in" || id == "range_out") {
             e.drag = id == "range_in" ? 9 : 10;
-            e.dragOffset = ui::EditorTimeAtX(f.lay, f.model, f.mx) - (e.drag == 9 ? replayUi.inMs : replayUi.outMs);
+            e.dragOffset =
+                ui::EditorTimeAtX(f.lay, f.model, f.mx) - (e.drag == 9 ? replayUi.inMs : replayUi.outMs);
         } else if (id.starts_with("clip:") || id.starts_with("trim_start:") || id.starts_with("trim_end:")) {
             const int index = std::atoi(id.c_str() + id.find(':') + 1);
-            if (index < 0 || index >= static_cast<int>(timeline.media.size())) return false;
+            if (index < 0 || index >= static_cast<int>(timeline.media.size()))
+                return false;
             keys.Deselect();
-            e.inspectorTab = 2; e.sideScroll = 0; e.mediaSelection = index;
+            e.inspectorTab = 2;
+            e.sideScroll = 0;
+            e.mediaSelection = index;
             e.layout.inspector = true;
             auto& c = timeline.media[static_cast<size_t>(index)];
             e.drag = id.starts_with("trim_start:") ? 5 : id.starts_with("trim_end:") ? 6 : 4;
@@ -790,13 +964,18 @@ namespace perlin::replay {
         } else if (id == "ruler" || id.starts_with("track")) {
             e.drag = 1;
             replayCtl.SetPaused(true);
-            if (id.starts_with("track")) { keys.Deselect(); e.mediaSelection = -1; }
+            if (id.starts_with("track")) {
+                keys.Deselect();
+                e.mediaSelection = -1;
+            }
             EditorSeek(f, ui::EditorTimeAtX(f.lay, f.model, f.mx), false);
         } else if (id.starts_with("key:")) {
             int track = 0, index = 0;
             std::sscanf(id.c_str(), "key:%d:%d", &track, &index);
             keys.Select(track, index);
-            e.mediaSelection = -1; e.inspectorTab = 0; e.sideScroll = 0;
+            e.mediaSelection = -1;
+            e.inspectorTab = 0;
+            e.sideScroll = 0;
             e.layout.inspector = true;
             if (keys.Valid()) {
                 replayCtl.SetPaused(true);
@@ -805,7 +984,8 @@ namespace perlin::replay {
                 e.dragOffset = ui::EditorTimeAtX(f.lay, f.model, f.mx) - keys.KeyTime(track, index);
                 // Single click selects without changing the free-camera pose or playhead.
                 // A deliberate double click jumps to the selected shot.
-                const bool doubleClick = e.lastKeyClick == id && f.now - e.lastKeyClickAt < std::chrono::milliseconds(350);
+                const bool doubleClick =
+                    e.lastKeyClick == id && f.now - e.lastKeyClickAt < std::chrono::milliseconds(350);
                 e.lastKeyClick = id;
                 e.lastKeyClickAt = f.now;
                 if (doubleClick) {
@@ -842,19 +1022,29 @@ namespace perlin::replay {
     }
 
     bool Studio::EditorPress(const EditorFrame& f, const std::string& id) {
-        if (!id.starts_with("key:")) editorUi.lastKeyClick.clear();
-        if (id == "m_undo" || id == "m_redo" || id == "m_save" || id == "m_exit" || id == "m_export" || id == "g_export")
+        if (!id.starts_with("key:"))
+            editorUi.lastKeyClick.clear();
+        if (id == "m_undo" || id == "m_redo" || id == "m_save" || id == "m_exit" || id == "m_export" ||
+            id == "g_export")
             return EditorMenuHit(f, id);
         Timeline before = EditorState();
         bool leave = false;
-        if (id.starts_with("m_")) leave = EditorMenuHit(f, id);
-        else if (!EditorTransportHit(f, id) && !EditorTimelineHit(f, id)) EditorSideAction(f, id);
+        if (id.starts_with("m_"))
+            leave = EditorMenuHit(f, id);
+        else if (!EditorTransportHit(f, id) && !EditorTimelineHit(f, id))
+            EditorSideAction(f, id);
         auto& e = editorUi;
-        if (e.drag) { e.dragMouseX = f.mx; e.dragMouseY = f.my; e.dragMoved = false; }
+        if (e.drag) {
+            e.dragMouseX = f.mx;
+            e.dragMouseY = f.my;
+            e.dragMoved = false;
+        }
         if (e.drag == 2 || (e.drag >= 4 && e.drag <= 6) || e.drag == 9 || e.drag == 10)
             e.dragStart = std::move(before);
-        else EditorRecord(std::move(before));
-        if (!leave) e.signature.clear();
+        else
+            EditorRecord(std::move(before));
+        if (!leave)
+            e.signature.clear();
         return leave;
     }
 
@@ -882,7 +1072,8 @@ namespace perlin::replay {
         replay::TimelineEditor keys(timeline, e.sel);
         if (f.down) {
             if (!e.dragMoved && e.drag != 1 && e.drag != 3) {
-                if (std::abs(f.mx - e.dragMouseX) < 2 && std::abs(f.my - e.dragMouseY) < 2) return;
+                if (std::abs(f.mx - e.dragMouseX) < 2 && std::abs(f.my - e.dragMouseY) < 2)
+                    return;
                 e.dragMoved = true;
             }
             if (e.drag == 1) {
@@ -892,18 +1083,22 @@ namespace perlin::replay {
                 nt = EditorSnap(f, nt);
                 if (std::fabs(nt - keys.KeyTime(e.sel.track, e.sel.index)) > 0.01)
                     timelineDirty |= keys.MoveSelectedTo(nt);
-            } else if (e.drag == 4 && e.mediaSelection >= 0 && e.mediaSelection < static_cast<int>(timeline.media.size())) {
+            } else if (e.drag == 4 && e.mediaSelection >= 0 &&
+                       e.mediaSelection < static_cast<int>(timeline.media.size())) {
                 auto& c = timeline.media[static_cast<size_t>(e.mediaSelection)];
                 const double length = std::min(f.dur, c.endMs - c.startMs);
                 const double nt = ui::EditorTimeAtX(f.lay, f.model, f.mx) - e.dragOffset;
                 c.startMs = std::clamp(EditorSnap(f, nt), 0.0, std::max(0.0, f.dur - length));
                 c.endMs = c.startMs + length;
                 timelineDirty = true;
-            } else if ((e.drag == 5 || e.drag == 6) && e.trimStart && e.mediaSelection >= 0 && e.mediaSelection < static_cast<int>(timeline.media.size())) {
+            } else if ((e.drag == 5 || e.drag == 6) && e.trimStart && e.mediaSelection >= 0 &&
+                       e.mediaSelection < static_cast<int>(timeline.media.size())) {
                 auto& c = timeline.media[static_cast<size_t>(e.mediaSelection)];
                 const double nt = EditorSnap(f, ui::EditorTimeAtX(f.lay, f.model, f.mx) - e.dragOffset);
-                if (e.drag == 5) EditorTrimStart(c, *e.trimStart, nt, f.dur);
-                else c.endMs = std::clamp(nt, std::min(f.dur, c.startMs + 1), f.dur);
+                if (e.drag == 5)
+                    EditorTrimStart(c, *e.trimStart, nt, f.dur);
+                else
+                    c.endMs = std::clamp(nt, std::min(f.dur, c.startMs + 1), f.dur);
                 timelineDirty = true;
             } else if (e.drag == 7) {
                 e.layout.inspectorFraction = std::clamp((f.lay.guiW - f.mx) / f.lay.guiW, .19f, .48f);
@@ -911,11 +1106,16 @@ namespace perlin::replay {
                 e.layout.dockFraction = std::clamp((f.lay.guiH - f.my) / f.lay.guiH, .18f, .75f);
             } else if (e.drag == 9 || e.drag == 10) {
                 const double nt = EditorSnap(f, ui::EditorTimeAtX(f.lay, f.model, f.mx) - e.dragOffset);
-                if (e.drag == 9) EditorSetRange(true, std::min(nt, replayUi.outMs >= 0 ? std::max(0.0, replayUi.outMs - 1) : f.dur), f.dur);
-                else EditorSetRange(false, std::max(nt, replayUi.inMs >= 0 ? replayUi.inMs + 1 : 0.0), f.dur);
+                if (e.drag == 9)
+                    EditorSetRange(
+                        true, std::min(nt, replayUi.outMs >= 0 ? std::max(0.0, replayUi.outMs - 1) : f.dur),
+                        f.dur);
+                else
+                    EditorSetRange(false, std::max(nt, replayUi.inMs >= 0 ? replayUi.inMs + 1 : 0.0), f.dur);
             } else if (e.drag == 3) {
                 const double width = std::max(0.0f, f.lay.tlX1 - f.lay.tlX0);
-                const double thumb = std::min(width, std::max(14.0, width * std::min(1.0, e.view.span / f.dur)));
+                const double thumb =
+                    std::min(width, std::max(14.0, width * std::min(1.0, e.view.span / f.dur)));
                 const double range = std::max(0.0, f.dur - e.view.span), travel = width - thumb;
                 if (range > 0 && travel > 0)
                     e.view.start = std::clamp((f.mx - e.dragOffset - f.lay.tlX0) / travel, 0.0, 1.0) * range;
@@ -964,7 +1164,8 @@ namespace perlin::replay {
         replay::TimelineEditor(timeline, e.sel).DropInvalidSelection();
         EditorFillModel(f);
         f.built = ui::BuildEditor(f.model, f.lay);
-        if (const std::string dump = ui::DumpScene(f.built.doc); dump != e.signature || !h.Overlay().HasOverlay()) {
+        if (const std::string dump = ui::DumpScene(f.built.doc);
+            dump != e.signature || !h.Overlay().HasOverlay()) {
             e.signature = dump;
             std::string error;
             if (!h.Overlay().SetOverlay(f.built.doc, error))
@@ -974,17 +1175,22 @@ namespace perlin::replay {
         EditorSyncPointer(f);
         if (renderer && e.layout.fitPreview && f.lay.previewW > 1 && f.lay.previewH > 1)
             renderer->SetReplayEditorPreview(static_cast<int>(std::lround(f.lay.previewX * scale)),
-                static_cast<int>(std::lround(f.lay.previewY * scale)), static_cast<int>(std::lround(f.lay.previewW * scale)),
-                static_cast<int>(std::lround(f.lay.previewH * scale)));
+                                             static_cast<int>(std::lround(f.lay.previewY * scale)),
+                                             static_cast<int>(std::lround(f.lay.previewW * scale)),
+                                             static_cast<int>(std::lround(f.lay.previewH * scale)));
         f.down = input.IsMouseDown(0);
         if (!replayUi.focused) {
-            EditorFinishDrag(); e.sideDrag.Reset(); e.panning = false;
-            e.leftDown = f.down; e.middleDown = input.IsMouseDown(Mouse::Middle);
+            EditorFinishDrag();
+            e.sideDrag.Reset();
+            e.panning = false;
+            e.leftDown = f.down;
+            e.middleDown = input.IsMouseDown(Mouse::Middle);
             return true;
         }
         if (f.captured) {
             e.sideDrag.Reset();
-            if (e.drag) EditorFinishDrag();
+            if (e.drag)
+                EditorFinishDrag();
             e.leftDown = f.down;
             return true;
         }
@@ -996,7 +1202,8 @@ namespace perlin::replay {
         }
         e.middleDown = middle;
         if (e.panning) {
-            if (!middle || f.down) e.panning = false;
+            if (!middle || f.down)
+                e.panning = false;
             else {
                 const double dx = f.mx - e.panMouseX;
                 e.view.start -= dx * e.view.span / std::max(1.0f, f.lay.tlX1 - f.lay.tlX0);
@@ -1008,7 +1215,8 @@ namespace perlin::replay {
         }
         EditorWheel(f);
         const bool pressed = f.down && !e.leftDown && now - e.openedAt > kClickGrace;
-        const auto sideBar = ui::EditorSideScrollbar(f.lay, static_cast<int>(f.model.rows.size()), e.sideScroll);
+        const auto sideBar =
+            ui::EditorSideScrollbar(f.lay, static_cast<int>(f.model.rows.size()), e.sideScroll);
         if (e.sideDrag.Update(sideBar, f.mx, f.my, pressed && e.drag == 0, f.down, e.sideScroll)) {
             e.leftDown = f.down;
             return true;
