@@ -1,0 +1,86 @@
+name: bedrock-data
+
+# Follow theperlinproject/bedrock-data: when its latest release has block data Perlin does not have yet,
+# open (or update) a pull request with it. When the release is a newer protocol than Perlin speaks, the
+# pull request says so and lists the wire changes, which still need porting to protocol/.
+on:
+  schedule:
+    - cron: "15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: bedrock-data
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download the latest release
+        run: |
+          mkdir -p bedrock-data
+          gh release download --repo theperlinproject/bedrock-data --dir bedrock-data \
+            --pattern manifest.json --pattern block_states.json --pattern block_versions.json --pattern CHANGES.md
+
+      - name: Compare with Perlin
+        id: compare
+        run: |
+          version=$(jq -r .version bedrock-data/manifest.json)
+          protocol=$(jq -r .protocol bedrock-data/manifest.json)
+          ours=$(sed -n 's/.*kBedrockProtocol = \([0-9]*\);.*/\1/p' src/network/Transport.hpp)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "protocol=$protocol" >> "$GITHUB_OUTPUT"
+          echo "ours=$ours" >> "$GITHUB_OUTPUT"
+          changed=false
+          for file in block_states.json block_versions.json; do
+            cmp -s "bedrock-data/$file" "resources/data/blocks/$file" || changed=true
+          done
+          echo "changed=$changed" >> "$GITHUB_OUTPUT"
+          echo "bedrock-data $version (protocol $protocol), Perlin speaks $ours, block data changed: $changed"
+
+      - name: Open or update the pull request
+        if: steps.compare.outputs.changed == 'true'
+        run: |
+          version="${{ steps.compare.outputs.version }}"
+          protocol="${{ steps.compare.outputs.protocol }}"
+          ours="${{ steps.compare.outputs.ours }}"
+          branch="bedrock-data/$version"
+          cp bedrock-data/block_states.json bedrock-data/block_versions.json resources/data/blocks/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B "$branch"
+          git add resources/data/blocks/block_states.json resources/data/blocks/block_versions.json
+          git commit -m "chore: update block data from bedrock-data $version"
+          git push --force origin "$branch"
+
+          {
+            echo "Block data from [bedrock-data $version](https://github.com/theperlinproject/bedrock-data/releases/tag/v$version) (protocol $protocol)."
+            echo
+            if [ "$protocol" -gt "$ours" ]; then
+              echo "**Perlin speaks protocol $ours.** Merging this alone is not enough: the protocol spec"
+              echo "and kBedrockProtocol need the changes below first, or older protocols' block IDs shift."
+            else
+              echo "Perlin already speaks protocol $ours: this only refreshes the block palette and its deltas."
+            fi
+            echo
+            echo "<details><summary>Wire changes</summary>"
+            echo
+            head -c 60000 bedrock-data/CHANGES.md
+            echo
+            echo "</details>"
+          } > body.md
+
+          if gh pr view "$branch" > /dev/null 2>&1; then
+            gh pr edit "$branch" --body-file body.md
+          else
+            gh pr create --base main --head "$branch" --title "chore: update block data from bedrock-data $version" \
+              --body-file body.md
+          fi
