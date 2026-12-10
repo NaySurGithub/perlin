@@ -144,8 +144,8 @@ namespace perlin::entity {
     using molang::Value;
 
     namespace {
-        bool ClassicAnimations() {
-            return anim::ClassicThirdPerson();
+        bool ClassicAnimations(const Entity& e) {
+            return anim::ClassicThirdPerson(e.javaEdition);
         }
     }
 
@@ -384,15 +384,21 @@ namespace perlin::entity {
             return {0.f, 0.f};
         if (e.boxWidth > 0.0f && e.boxHeight > 0.0f)
             return {e.boxWidth * scale, e.boxHeight * scale};
-        if (e.isPlayer)
-            return PlayerBox(e);
-        if (e.isItem)
-            return {0.25f, 0.25f};
-        float w, h;
-        if (assets.CollisionBox(e.type, w, h))
-            return {w * scale, h * scale};
-
-        return {0.6f * scale, 1.8f * scale};
+        std::pair<float, float> box;
+        if (e.isPlayer) {
+            box = PlayerBox(e);
+        } else if (e.isItem) {
+            box = {0.25f, 0.25f};
+        } else {
+            float w = 0.6f, h = 1.8f;
+            assets.CollisionBox(e.type, w, h);
+            box = {w * scale, h * scale};
+        }
+        if (e.boxWidth > 0.0f)
+            box.first = e.boxWidth * scale;
+        if (e.boxHeight > 0.0f)
+            box.second = e.boxHeight * scale;
+        return box;
     }
 
     std::shared_ptr<EntityRenderer::SkinCache> EntityRenderer::SkinFor(const attachable::Geometry& geometry,
@@ -615,7 +621,7 @@ namespace perlin::entity {
     }
 
     void EntityRenderer::TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw) {
-        v.body.classic = ClassicAnimations();
+        v.body.classic = ClassicAnimations(e);
         if (v.fp && v.bodyTickAt == v.now)
             return;
         if (v.bodyTickAt >= 0.0 && v.now - v.bodyTickAt > 0.5)
@@ -667,8 +673,7 @@ namespace perlin::entity {
         if (buffered) {
 
             const double a = std::clamp(static_cast<double>(in.partialTick), 0.0, 1.0);
-            const glm::dvec3 step = e.pos - e.prevPos;
-            v.pos = glm::dot(step, step) > 144.0 ? e.pos : e.prevPos + step * a;
+            v.pos = e.InterpolatedPosition(a);
             const auto mix = [&](float from, float to) {
                 return from + math::WrapDegrees(to - from) * static_cast<float>(a);
             };
@@ -686,7 +691,7 @@ namespace perlin::entity {
             if (dt > 0.0f)
                 v.yawSpeed = math::WrapDegrees(v.yaw - prevYaw) / dt;
             v.headYaw = turn(v.headYaw, e.headYaw);
-            if (e.isSelf && e.isPlayer && ClassicAnimations() && !in.replay) {
+            if (e.isSelf && e.isPlayer && ClassicAnimations(e) && !in.replay) {
                 if (!v.headTickInit) {
                     v.headTickInit = true;
                     v.headTickPrev = v.headTickCur = e.headYaw;
@@ -1278,7 +1283,7 @@ namespace perlin::entity {
                     xf.rotation.z, xf.position.x, xf.position.y, xf.position.z);
         const bool classicRig = ClassicRig(e, bindGeometry);
         bool classicPosed = false;
-        if (!serverPosed && classicRig && !v.fp && ClassicAnimations() && bindGeometry &&
+        if (!serverPosed && classicRig && !v.fp && ClassicAnimations(e) && bindGeometry &&
             v.swimAmount < 0.01f && v.lieAmount < 0.01f && !e.Has(flag::Gliding) &&
             !e.Has(flag::SpinAttack) && !e.sleeping && !e.dying) {
             java::PlayerState ps;
@@ -1521,7 +1526,7 @@ namespace perlin::entity {
                     v.armL = w * glm::translate(glm::mat4(1.0f), pv) * toJava;
                     v.hasArmL = true;
                 }
-                if (e.isPlayer && e.skin && e.skin->slim && ClassicAnimations()) {
+                if (e.isPlayer && e.skin && e.skin->slim && ClassicAnimations(e)) {
                     glm::mat4 parentWorld;
                     glm::vec3 parentPivot;
                     if (attachable::BoneWorldFromMatrices(*geometry, layerWorlds, "body", parentWorld,
@@ -1899,7 +1904,7 @@ namespace perlin::entity {
         }
         if (e.type == "minecraft:arrow") {
             model = glm::rotate(model, 180.0f * kDeg, glm::vec3(0, 1, 0));
-            if (ClassicAnimations() && e.arrowShakeTicks > 0)
+            if (ClassicAnimations(e) && e.arrowShakeTicks > 0)
                 model = glm::rotate(model, classic::ArrowShake(e.arrowShakeTicks - in.partialTick) * kDeg,
                                     glm::vec3(1, 0, 0));
         }
@@ -3038,6 +3043,7 @@ namespace perlin::entity {
         if (!in.frustum->Visible(x - r, y - 0.5f, z - r, x + r, y + std::max(h, 0.5f) + r, z + r))
             return true;
         return in.sectionReached && !e.isSelf && !e.isPlayer && e.nameTag.empty() &&
+               !motion::Profile(e.type, e.javaEdition) &&
                !in.sectionReached(static_cast<int>(std::floor(x)) >> 4, static_cast<int>(std::floor(y)) >> 4,
                                   static_cast<int>(std::floor(z)) >> 4);
     }
@@ -3140,7 +3146,7 @@ namespace perlin::entity {
                 std::max(0.0f, e.fuseTicks >= 0 ? static_cast<float>(e.fuseTicks) - in.partialTick
                                                 : 80.0f - static_cast<float>((in.time - v.born) * 20.0));
             scale = classic::TntScale(left);
-            if (ClassicAnimations())
+            if (ClassicAnimations(e))
                 whiteFlash = classic::TntFlash(left);
             else if (classic::TntFlash(left) > 0.0f)
                 light = glm::min(light * 1.8f + glm::vec3(0.35f), glm::vec3(2.0f));

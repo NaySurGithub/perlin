@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <optional>
 #include <atomic>
 #include <chrono>
@@ -134,6 +135,10 @@ namespace perlin::entity {
         std::string name, uuid;
         std::string nameTag, scoreTag;
         glm::dvec3 pos{0.0};
+        glm::dvec3 InterpolatedPosition(double partialTick) const {
+            const glm::dvec3 step = pos - prevPos;
+            return glm::dot(step, step) > 144.0 ? pos : prevPos + step * std::clamp(partialTick, 0.0, 1.0);
+        }
         float yaw = 0, pitch = 0, headYaw = 0;
         bool onGround = true;
         uint64_t flags = 0;
@@ -147,10 +152,11 @@ namespace perlin::entity {
         bool crawling = false;
         float scale = 1.0f;
 
-        float boxWidth = 0.0f, boxHeight = 0.0f;
+        // Metadata may update one dimension independently. Negative means absent.
+        float boxWidth = -1.0f, boxHeight = -1.0f;
 
         bool boxSent = false;
-        bool NoBox() const { return boxSent && (boxWidth <= 0.0f || boxHeight <= 0.0f); }
+        bool NoBox() const { return boxSent && (boxWidth == 0.0f || boxHeight == 0.0f); }
         int variant = 0, markVariant = 0, color = 0;
         float health = -1.0f;
         uint32_t moveSerial = 0;
@@ -252,8 +258,8 @@ namespace perlin::entity {
         out.runtimeId = e.runtimeId;
         out.uniqueId = e.uniqueId;
         out.pos = e.pos;
-        out.boxWidth = e.boxWidth;
-        out.boxHeight = e.boxHeight;
+        out.boxWidth = std::max(e.boxWidth, 0.0f);
+        out.boxHeight = std::max(e.boxHeight, 0.0f);
         out.mob = mob;
         out.stackable = stackable;
         out.fallingBlock = falling;
@@ -268,7 +274,7 @@ namespace perlin::entity {
         void Clear();
         void AddPlayer(uint64_t rid, int64_t uid, const std::string& uuid, const std::string& name,
                        glm::dvec3 feetPos, float pitch, float yaw, float headYaw, uint64_t flags,
-                       const std::string& mainHand);
+                       const std::string& mainHand, bool javaEdition = false);
         void AddEntity(uint64_t rid, int64_t uid, const std::string& type, glm::dvec3 feetPos, float pitch,
                        float yaw, float headYaw, uint64_t flags, float scale, int variant, int markVariant,
                        int color, bool javaEdition = false);

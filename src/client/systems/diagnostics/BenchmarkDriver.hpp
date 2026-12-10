@@ -24,6 +24,7 @@ namespace perlin::bench {
             bool hasSession = false;
             double x = 0, y = 0, z = 0;
             int generatedFrames = 0;
+            bool previousFrameSubmitted = true;
         };
 
         struct JoinRequest {

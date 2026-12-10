@@ -54,7 +54,7 @@ namespace perlin::bench {
             return action;
         }
         const Phase before = run.Current();
-        action.pose = run.Frame(frameSeconds, o.generatedFrames);
+        action.pose = run.Frame(frameSeconds, o.generatedFrames, o.previousFrameSubmitted);
         if (!setupSent && action.pose) {
             setupSent = true;
             const std::string& list = run.Config().commands;

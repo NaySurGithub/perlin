@@ -398,7 +398,7 @@ namespace perlin {
                                     static_cast<float>(click[1] - target.pos.y),
                                     static_cast<float>(click[2] - target.pos.z)))
                 return false;
-            if (target.type == "minecraft:armor_stand" && target.boxWidth != 0.f)
+            if (target.type == "minecraft:armor_stand" && target.boxWidth > 0.f)
                 return true;
             return SendJavaInteract(targetRuntimeId);
         }

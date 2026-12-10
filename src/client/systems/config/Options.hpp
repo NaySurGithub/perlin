@@ -109,7 +109,7 @@ namespace perlin {
         bool clouds = true;
         int cloudRange = 128;
         bool rgss = false; // legacy texture-filter option
-        int antiAliasing = 0;
+        int antiAliasing = 2;
         float motionBlur = 0.0f;
         bool thirdPersonCrosshair = false;
         std::string glass = "normal";

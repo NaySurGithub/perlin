@@ -71,6 +71,23 @@ int main() {
     }
 
     {
+        Settings skipped;
+        skipped.warmupSeconds = 0.0;
+        skipped.seconds = 0.5;
+        Run run(skipped);
+        run.Spawned(0, 64, 0);
+        run.Frame(0.125);
+        run.Frame(0.125, 0, false);
+        run.Frame(0.125, 0, true);
+        Check(run.FrameTimes().size() == 1 && Near(run.FrameTimes().front(), 250.0),
+              "a skipped submission contributes time without producing a frame");
+        run.Frame(0.25, 0, false);
+        const Stats stats = Compute(run.FrameTimes());
+        Check(run.Current() == Phase::Done && stats.frames == 1 && Near(stats.averageFps, 2.0),
+              "a trailing submission stall is included in the benchmark duration");
+    }
+
+    {
         Settings boundary;
         boundary.warmupSeconds = 1.0;
         boundary.seconds = 1.0;

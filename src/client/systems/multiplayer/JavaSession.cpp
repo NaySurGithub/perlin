@@ -726,7 +726,7 @@ namespace perlin {
                     QueueJavaSkin(uuid, textures);
                 }
             }
-            entities.AddPlayer(eid, eid, uuid, name, pos, pitch, yaw, yaw, 0, java::ItemName(item, 0));
+            entities.AddPlayer(eid, eid, uuid, name, pos, pitch, yaw, yaw, 0, java::ItemName(item, 0), true);
             entities.SetJavaPlayerInfo(uuid, name, mode);
             entities.SetBoundingBox(eid, .6f, 1.8f);
             ApplyJavaMetadata(eid, meta);

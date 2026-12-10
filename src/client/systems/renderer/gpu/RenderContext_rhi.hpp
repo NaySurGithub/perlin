@@ -184,7 +184,7 @@ namespace perlin {
         bool FrameSlotReady() override;
         void BeginFrame(const FrameParams& params) override;
         void SetReplayEditorPreview(int x, int y, int w, int h) override { editorPreviewRect = {x, y, w, h}; }
-        void EndFrame() override;
+        bool EndFrame() override;
         double LastGpuMs() const override { return features.LastGpuMs(); }
         double TakeGeneratedGpuMs() override { return generatedFeatures.TakeGpuSample(); }
         GpuWork LastGpuWork() const override { return lastGpuWork; }
@@ -752,7 +752,7 @@ namespace perlin {
         void ResetBindings();
         int ProgramIndex(Program program) const;
         void SetFrameUniforms(const FrameParams& params);
-        void ExecuteFrame();
+        bool ExecuteFrame();
         void PresentClearImage(conduit::command_list& list, const conduit::swapchain::image& image);
         void InvalidatePresentedHistory();
         void Replay(conduit::command_list& list, std::span<const DrawCall> draws);

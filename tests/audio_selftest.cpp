@@ -1,5 +1,6 @@
 #include "client/systems/audio/MixGain.hpp"
 #include "client/systems/audio/SoundSystem.hpp"
+#include "util/JsonValue.hpp"
 #include "client/systems/audio/Subtitles.hpp"
 #include "client/systems/i18n/Lang.hpp"
 #include "util/FileIo.hpp"
@@ -150,6 +151,18 @@ static float RenderPeak(AudioEngine& engine, int frames, float* left = nullptr, 
 static void TestMixer() {
     {
         AudioEngine engine;
+        Volumes volume;
+        volume.v[static_cast<int>(Category::Master)] = 0.4f;
+        engine.SetVolumes(volume);
+        Voice voice;
+        voice.pcm = Constant(32767, 48000);
+        for (int i = 0; i < 6; ++i)
+            engine.Start(voice);
+        const float peak = RenderPeak(engine, 480);
+        CHECK(peak > 0.35f && peak <= 0.4f);
+    }
+    {
+        AudioEngine engine;
         Voice v;
         v.pcm = Constant(16384, 48000);
         v.category = Category::Music;
@@ -289,6 +302,8 @@ static void TestSoundSystem() {
     CHECK(sounds.PlayNamed("cow.moo", {0, 0, 0}, 1.0f, 1.0f));
     CHECK(sounds.PlayNamed("mob.cow.say", {0, 0, 0}, 1.0f, 1.0f, false) && lastGlobal);
     CHECK(!sounds.PlayNamed("does.not.exist", {0, 0, 0}, 1.0f, 1.0f));
+    CHECK(sounds.PlayNamed("step.stone", {0, 0, 0}, 1.0f, 1.0f));
+    sounds.LoadDefinitionsText(R"({"step.stone":{"category":"block","sounds":null}})");
     CHECK(sounds.PlayNamed("step.stone", {0, 0, 0}, 1.0f, 1.0f));
 
     CHECK(sounds.PlayNamed("step.stone", {1, 0, 0}, 1.0f, 1.0f));
@@ -510,8 +525,22 @@ static void TestServerPlaybackControls() {
     }
 }
 
+static void TestPackJson() {
+    perlin::json::Value doc;
+    std::string error;
+    CHECK(perlin::json::Value::Parse(
+        "\xef\xbb\xbf"
+        R"({/* pack metadata */"url":"https://example.test/a/*b*/","items":[1,2,],})",
+        doc, error));
+    const auto* url = doc.Find("url");
+    CHECK(url && url->string == "https://example.test/a/*b*/");
+    for (const char* invalid : {R"({"a":1 "b":2})", "[1 2]", "[,1]", "1+2", "true false", "{} /*", "["})
+        CHECK(!perlin::json::Value::Parse(invalid, doc, error) && !error.empty());
+}
+
 int main() {
     LoadLanguage();
+    TestPackJson();
     TestDecoders();
     TestMixer();
     TestServerPlaybackControls();

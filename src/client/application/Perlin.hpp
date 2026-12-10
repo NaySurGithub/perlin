@@ -161,7 +161,7 @@ namespace perlin {
 
         void RenderThreadMain();
         void InitRenderThread();
-        void RecordFrameStats();
+        void RecordFrameStats(bool submitted);
         void FrameStep();
         bool PumpBatch();
         bool batchStarted = false;
@@ -181,7 +181,7 @@ namespace perlin {
         void UpdateChat(FrameContext& f);
         void UpdateHudAndScreens(FrameContext& f);
         void UpdateTouch(FrameContext& f);
-        void EndFrame(FrameContext& f);
+        bool EndFrame(FrameContext& f);
         void PaceFrame(FrameContext& f);
 
         void RegisterScreens();

@@ -13,16 +13,9 @@
 
 namespace perlin {
     namespace {
-        // The protocol the embedded Perlite speaks, read from its sources at configure time. A Perlite
-        // newer than Perlin is spoken to with Perlin's own protocol.
-#ifdef PERLIN_PERLITE_PROTOCOL
-        constexpr int kPerliteProtocol = PERLIN_PERLITE_PROTOCOL <= kBedrockProtocol ? PERLIN_PERLITE_PROTOCOL
-                                                                                     : kBedrockProtocol;
-        constexpr const char* kPerliteVersion =
-            PERLIN_PERLITE_PROTOCOL <= kBedrockProtocol ? PERLIN_PERLITE_VERSION : kBedrockVersion;
-#else
-        constexpr int kPerliteProtocol = kBedrockProtocol;
-        constexpr const char* kPerliteVersion = kBedrockVersion;
+        constexpr int kPerliteProtocol = PERLIN_PERLITE_PROTOCOL;
+#ifndef PERLITE_HAS_EMBEDDED_PROTOCOL_INFO
+        constexpr const char* kPerliteVersion = PERLIN_PERLITE_VERSION;
 #endif
 
         struct Handle {
@@ -91,7 +84,11 @@ namespace perlin {
         public:
             explicit LoopbackTransport(std::shared_ptr<Setup> setup) : setup(std::move(setup)) {
                 info.name = "Singleplayer";
+#ifdef PERLITE_HAS_EMBEDDED_PROTOCOL_INFO
+                info.version = perlite_bedrock_version();
+#else
                 info.version = kPerliteVersion;
+#endif
             }
             ~LoopbackTransport() override { Disconnect(); }
 
@@ -125,7 +122,17 @@ namespace perlin {
             std::string LastError() const override { return error; }
             // The session reads Info() first, on its connect thread, so that is where the wait happens.
             const NetherNetServerInfo& Info() const override {
-                info.protocol = Open() ? kPerliteProtocol : 0;
+#ifdef PERLITE_HAS_EMBEDDED_PROTOCOL_INFO
+                const int protocol = perlite_bedrock_protocol();
+                if (protocol != kPerliteProtocol) {
+                    error = "Embedded Perlite changed protocol. Rebuild Perlin and Perlite together.";
+                    info.protocol = 0;
+                    return info;
+                }
+#else
+                constexpr int protocol = kPerliteProtocol;
+#endif
+                info.protocol = Open() ? protocol : 0;
                 return info;
             }
 
