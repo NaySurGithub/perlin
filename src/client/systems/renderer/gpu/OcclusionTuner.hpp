@@ -52,6 +52,8 @@ namespace perlin::gpu {
             return choice;
         }
         OcclusionSample Sample() const { return sample; }
+        // True while a comparison is switching occlusion on and off.
+        bool Busy() const { return valid && !decided && age > 12; }
         void Observe(OcclusionTiming timing) {
             const auto id = timing.sample;
             if (!valid || decided || id.generation != generation || id.index >= times.size() ||

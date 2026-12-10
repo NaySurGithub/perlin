@@ -59,16 +59,13 @@ void stageMain()
 {
     float layer = floor(a_texcoord1.z * 255.0 + 0.5) + floor(a_texcoord1.w * 255.0 + 0.5) * 256.0;
     float foliage = vvFoliageKind(layer);
-    vec3 position = a_position;
-    if (S_WAVING > 0.001 && foliage > 0.5)
-        position += vvWave(a_position, foliage, a_texcoord0);
-    vec3 relative = position - u_camera.xyz;
-    gl_Position = mul(u_terrainClipFromRelative, vec4(relative, 1.0));
+    vec3 relative;
+    gl_Position = vvTerrainClip(a_position, a_texcoord0, foliage, relative);
     v_foliage = foliage;
 
     v_fog = vec2(length(relative), max(length(relative.xz), abs(relative.y)));
     vec2 light = floor(a_texcoord1.xy * 255.0 + 0.5);
-    if (u_dynParams.x > 0.5 && light.x < 240.0)
+    if (u_dynParams.x > 0.5 && light.x < u_dynParams.w)
     {
         vec3 cell = floor(a_position) + vec3_splat(0.5) - u_camera.xyz;
         light.x = max(light.x, floor(dynamicLevel(cell)) * 16.0);

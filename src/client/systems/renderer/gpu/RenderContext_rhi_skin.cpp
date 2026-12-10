@@ -355,10 +355,22 @@ namespace perlin {
     }
 
     void RenderContext_rhi::RecordSkins(conduit::command_list& list) {
-        if (!skinning.pipeline || !skinning.out ||
-            std::ranges::all_of(skinning.jobs, [](const SkinJob& job) { return job.recorded; })) return;
-        list.begin_debug_label("entity skinning", 0xFF4090C0u);
-        list.barrier(conduit::buffer_barrier{skinning.out, conduit::state::vertex_buffer, conduit::state::shader_write});
+        if (!skinning.pipeline || !skinning.out)
+            return;
+        const auto pending = std::ranges::find_if(skinning.jobs, [](const SkinJob& job) {
+            return !job.recorded;
+        });
+        if (pending == skinning.jobs.end())
+            return;
+        bool begun = false;
+        const auto begin = [&] {
+            if (begun)
+                return;
+            list.begin_debug_label("entity skinning", 0xFF4090C0u);
+            list.barrier(conduit::buffer_barrier{skinning.out, conduit::state::vertex_buffer,
+                                                 conduit::state::shader_write});
+            begun = true;
+        };
         const auto recordOne = [&](SkinJob& job) {
             conduit::bind_group_entry entries[4] = {};
             entries[0].binding = 0;
@@ -378,6 +390,7 @@ namespace perlin {
             bg.name = "entity skin group";
             const auto group = gpu.Dev().create_bind_group(bg);
             if (!group) return;
+            begin();
             list.set_pipeline(skinning.pipeline);
             list.set_bind_group(0, group);
             if (!skinning.uniformParams)
@@ -386,8 +399,9 @@ namespace perlin {
             job.recorded = true;
         };
         const auto recordBatch = [&](std::span<const uint32_t> batch) {
+            if (batch.size() < 2 || batch.size() > 65535) return false;
             const auto range = gpu::SkinBonesRange(skinning.batchInputs, batch);
-            if (!range.valid || batch.size() < 2 || batch.size() > 65535) return false;
+            if (!range.valid) return false;
             const auto& first = skinning.jobs[skinning.batchJobs[batch.front()]];
             if ((uint64_t(first.params.count) + 63) / 64 > 65535) return false;
             const uint64_t alignment = std::max<uint64_t>(256, gpu.Caps().limits.storage_buffer_alignment);
@@ -416,20 +430,24 @@ namespace perlin {
             bg.name = "batched entity skin group";
             const auto group = gpu.Dev().create_bind_group(bg);
             if (!group) return false;
+            begin();
             list.set_pipeline(skinning.batchPipeline);
             list.set_bind_group(0, group);
             list.dispatch((first.params.count + 63) / 64, static_cast<uint32_t>(batch.size()), 1);
             for (auto index : batch) skinning.jobs[skinning.batchJobs[index]].recorded = true;
             return true;
         };
-        if (skinning.jobs.size() >= 2 && EnsureSkinBatch()) {
+        const bool multiple = std::any_of(pending + 1, skinning.jobs.end(), [](const SkinJob& job) {
+            return !job.recorded;
+        });
+        if (multiple && EnsureSkinBatch()) {
             auto& inputs = skinning.batchInputs;
             inputs.clear();
             inputs.reserve(skinning.jobs.size());
             auto& jobs = skinning.batchJobs;
             jobs.clear();
             jobs.reserve(skinning.jobs.size());
-            for (uint32_t i = 0; i < skinning.jobs.size(); ++i) {
+            for (uint32_t i = static_cast<uint32_t>(pending - skinning.jobs.begin()); i < skinning.jobs.size(); ++i) {
                 const auto& job = skinning.jobs[i];
                 if (job.recorded) continue;
                 jobs.push_back(i);
@@ -448,10 +466,13 @@ namespace perlin {
                 i = end;
             }
         } else {
-            for (auto& job : skinning.jobs) if (!job.recorded) recordOne(job);
+            for (auto it = pending; it != skinning.jobs.end(); ++it)
+                if (!it->recorded) recordOne(*it);
         }
-        list.barrier(conduit::buffer_barrier{skinning.out, conduit::state::shader_write, conduit::state::vertex_buffer});
-        list.end_debug_label();
+        if (begun) {
+            list.barrier(conduit::buffer_barrier{skinning.out, conduit::state::shader_write, conduit::state::vertex_buffer});
+            list.end_debug_label();
+        }
     }
 
     void RenderContext_rhi::CommitSkinFrame() {

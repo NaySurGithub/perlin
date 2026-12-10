@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/renderer/gpu/RecentMaterialGroups.hpp"
 #include <functional>
 #include <algorithm>
 #include <conduit/device.hpp>
@@ -245,6 +246,8 @@ namespace perlin::gpu {
 
         conduit::bind_group_handle TextureGroup(const TextureSet& set);
         void ForgetTexture(conduit::texture_handle texture);
+        // Conservatively invalidate persistent bindings when textures are retired.
+        uint64_t TextureLifetimeEpoch() const { return textureLifetimeEpoch; }
         conduit::sampler_handle Sampler(SamplerKind kind) const {
             return samplers[static_cast<size_t>(kind)];
         }
@@ -390,9 +393,7 @@ namespace perlin::gpu {
 
         std::unordered_map<PipelineKey, conduit::pipeline_handle, PipelineKeyHash> pipelines;
         std::unordered_map<TextureSet, conduit::bind_group_handle, TextureSetHash> textureGroups;
-        struct RecentTextureGroup { TextureSet set; conduit::bind_group_handle group; };
-        std::array<RecentTextureGroup, 4> recentTextureGroups{};
-        size_t nextTextureGroup = 0;
+        RecentMaterialGroups<TextureSet, conduit::bind_group_handle, 4> recentTextureGroups;
         std::vector<conduit::bind_group_entry> textureEntryScratch;
         std::vector<conduit::bind_group_handle> retiredGroups;
 
@@ -435,6 +436,7 @@ namespace perlin::gpu {
         size_t savedCacheSize = 0;
         std::vector<ImageWrite> imageWrites;
         std::unordered_map<uint32_t, conduit::state> textureStates;
+        uint64_t textureLifetimeEpoch = 0;
         std::unordered_map<uint32_t, conduit::state> bufferStates;
 
         conduit::texture_handle white2d, whiteArray;

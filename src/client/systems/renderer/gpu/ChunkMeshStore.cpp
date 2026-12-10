@@ -610,7 +610,7 @@ namespace perlin::gpu {
             return;
         g.vCount = quads * 4;
         const auto layout = halfUvPacking && vertexStride == kCompactVertexBytes && !extBytes
-            ? CheckHalfTerrainLayout(verts, halfPositionPacking) : HalfTerrainLayout{};
+            ? PreparedHalfTerrainLayout(tess, halfPositionPacking) : HalfTerrainLayout{};
         bool half = layout.uv;
         bool halfPosition = layout.position;
         uint32_t stride = halfPosition ? kHalfPositionVertexBytes : half ? kHalfUvVertexBytes : vertexStride;

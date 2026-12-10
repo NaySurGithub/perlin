@@ -133,6 +133,34 @@ uint visibleFaces(SectionRecord r)
     return mask;
 }
 
+bool reserveCommands(SectionRecord r, uint needed, out uint at)
+{
+    uint2 b = buckets[r.bucket];
+    bool isNear = false;
+    if ((params.options & kOptNearFirst) != 0u && (r.bucket % 3u) == 0u)
+    {
+        float3 camera = params.camera.xyz;
+        float3 delta = max(max(float3(r.minX, r.minY, r.minZ) - camera,
+                               camera - float3(r.maxX, r.maxY, r.maxZ)), float3(0.0, 0.0, 0.0));
+        isNear = dot(delta, delta) <= 1600.0f;
+    }
+    uint base = b.x + (isNear ? push.pad0 : 0u);
+    uint slot;
+    InterlockedAdd(counts[(isNear ? 3u * push.bucketCount : 0u) + r.bucket], needed, slot);
+    at = base + slot;
+    return slot <= b.y && needed <= b.y - slot;
+}
+
+void writeCommand(uint at, uint first, uint count, bool local)
+{
+    at *= 5u;
+    commandsEarly[at + 0] = count;
+    commandsEarly[at + 1] = 1u;
+    commandsEarly[at + 2] = local ? 0u : first;
+    commandsEarly[at + 3] = local ? (first / 6u) * 4u : 0u;
+    commandsEarly[at + 4] = 0u;
+}
+
 void emit(SectionRecord r)
 {
     uint mask = visibleFaces(r);
@@ -141,6 +169,16 @@ void emit(SectionRecord r)
     uint visible = occupied & mask;
     if (total != 0u && visible == 0u)
         return;
+    bool local = (params.options & kOptLocalIndices) != 0u;
+    // Most fully visible records need only one command. Do not allocate
+    // run arrays, count subdivisions or enter the multi-run loop for them.
+    if (total != 0u && visible == occupied && (!local || total <= kLocalIndexCount))
+    {
+        uint at;
+        if (reserveCommands(r, 1u, at))
+            writeCommand(at, r.first, total, local);
+        return;
+    }
     uint runFirst[4] = { 0u, 0u, 0u, 0u };
     uint runCount[4] = { 0u, 0u, 0u, 0u };
     uint runs = 0;
@@ -176,7 +214,6 @@ void emit(SectionRecord r)
     }
     if (runs == 0u)
         return;
-    bool local = (params.options & kOptLocalIndices) != 0u;
     uint needed = runs;
     if (local)
     {
@@ -184,19 +221,8 @@ void emit(SectionRecord r)
         for (uint i = 0; i < runs; ++i)
             needed += (runCount[i] + kLocalIndexCount - 1u) / kLocalIndexCount;
     }
-    uint2 b = buckets[r.bucket];
-    bool isNear = false;
-    if ((params.options & kOptNearFirst) != 0u && (r.bucket % 3u) == 0u)
-    {
-        float3 camera = params.camera.xyz;
-        float3 delta = max(max(float3(r.minX, r.minY, r.minZ) - camera,
-                               camera - float3(r.maxX, r.maxY, r.maxZ)), float3(0.0, 0.0, 0.0));
-        isNear = dot(delta, delta) <= 1600.0f;
-    }
-    uint base = b.x + (isNear ? push.pad0 : 0u);
-    uint slot;
-    InterlockedAdd(counts[(isNear ? 3u * push.bucketCount : 0u) + r.bucket], needed, slot);
-    if (slot + needed > b.y)
+    uint at;
+    if (!reserveCommands(r, needed, at))
         return;
     for (uint i = 0; i < runs; ++i)
     {
@@ -204,12 +230,7 @@ void emit(SectionRecord r)
         do
         {
             uint count = local ? min(remaining, kLocalIndexCount) : remaining;
-            uint at = (base + slot++) * 5u;
-            commandsEarly[at + 0] = count;
-            commandsEarly[at + 1] = 1u;
-            commandsEarly[at + 2] = local ? 0u : first;
-            commandsEarly[at + 3] = local ? (first / 6u) * 4u : 0u;
-            commandsEarly[at + 4] = 0u;
+            writeCommand(at++, first, count, local);
             first += count;
             remaining -= count;
         } while (remaining != 0u);

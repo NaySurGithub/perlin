@@ -18,6 +18,7 @@ namespace perlin {
         packVertices.clear();
         packStamp = 0;
         boundsKnown = false;
+        halfLayout = {};
         for (auto& list : indices)
             list.clear();
         sections.clear();
@@ -231,9 +232,8 @@ namespace perlin {
             std::array<uint16_t, 16> rows{};
             for (unsigned y=0; y<16; ++y)
                 rows[y] = static_cast<uint16_t>(occupied[y/4] >> ((y%4)*16));
-            // Compare width-first and height-first exact partitions of this plane, before editing any
-            // source faces. The chosen plan never emits more rectangles than
-            // the original width-first greedy strategy.
+            // Compare exact rectangle partitions before editing any source faces.
+            // The chosen plan never emits more rectangles than either greedy orientation.
             const auto plan = mesh::GreedyRectangles(rows, [&](int cell, int other, int da, int db) {
                 if (!grid[other] || codes[other] != codes[cell]) return false;
                 const uint32_t base = group[static_cast<size_t>(grid[cell]-1)*6] & ~3u;

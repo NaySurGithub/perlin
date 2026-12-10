@@ -4,6 +4,7 @@
 #include "util/GraphicsDebugger.hpp"
 #include "util/FrameIdSet.hpp"
 #include "client/systems/renderer/gpu/SubmissionPlanning.hpp"
+#include "client/systems/renderer/gpu/StagingCopyRuns.hpp"
 #include <filesystem>
 
 #include "util/Log.hpp"
@@ -515,8 +516,7 @@ namespace perlin::gpu {
         for (auto& [set, group] : textureGroups)
             device->destroy(group);
         textureGroups.clear();
-        recentTextureGroups = {};
-        nextTextureGroup = 0;
+        recentTextureGroups.Clear();
         for (const bind_group_handle& g : retiredGroups)
             device->destroy(g);
         retiredGroups.clear();
@@ -1206,15 +1206,10 @@ namespace perlin::gpu {
     }
 
     bind_group_handle Gpu::TextureGroup(const TextureSet& set) {
-        // Same and alternating material sets commonly recur between entity
-        // layers. Probe the last four successful groups before hashing 48 slots.
-        for (size_t i = 0; i < recentTextureGroups.size(); ++i) {
-            const auto& recent = recentTextureGroups[(nextTextureGroup + recentTextureGroups.size() - 1 - i) % recentTextureGroups.size()];
-            if (recent.group && recent.set == set) return recent.group;
-        }
+        if (const auto recent = recentTextureGroups.Find(set))
+            return recent;
         const auto remember = [&](bind_group_handle group) {
-            recentTextureGroups[nextTextureGroup] = {set, group};
-            nextTextureGroup = (nextTextureGroup + 1) % recentTextureGroups.size();
+            recentTextureGroups.Remember(set, group);
             return group;
         };
         if (const auto it = textureGroups.find(set); it != textureGroups.end()) return remember(it->second);
@@ -1316,9 +1311,10 @@ namespace perlin::gpu {
     }
 
     void Gpu::ForgetTexture(texture_handle texture) {
-        for (auto& recent : recentTextureGroups)
-            if (recent.group && std::ranges::find(recent.set.texture, texture) != recent.set.texture.end())
-                recent.group = {};
+        if (texture) ++textureLifetimeEpoch;
+        recentTextureGroups.ForgetIf([&](const TextureSet& set) {
+            return std::ranges::find(set.texture, texture) != set.texture.end();
+        });
         for (auto it = textureGroups.begin(); it != textureGroups.end();) {
             bool uses = false;
             for (const texture_handle& t : it->first.texture)
@@ -1922,8 +1918,15 @@ namespace perlin::gpu {
         if ((release && !releaseList) || !copyList || !acquireList) return;
         auto* freshList = wantSplit ? device->acquire_command_list(queue_type::copy) : nullptr;
         const bool split = freshList != nullptr;
-        for (const auto& c : bCopies) std::memcpy(slot.data + c.at, &pendingBytes[c.write->source], c.write->bytes);
-        for (const auto& c : iCopies) std::memcpy(slot.data + c.at, &pendingBytes[c.write->source], c.write->ByteSize());
+        StagingCopyRange run;
+        const auto copyRun = [&](const StagingCopyRange& r) {
+            std::memcpy(slot.data + r.target, &pendingBytes[r.source], r.bytes);
+        };
+        for (const auto& c : bCopies)
+            AppendStagingCopy(run, {c.write->source, c.at, c.write->bytes}, copyRun);
+        for (const auto& c : iCopies)
+            AppendStagingCopy(run, {c.write->source, c.at, c.write->ByteSize()}, copyRun);
+        if (run.bytes) copyRun(run);
         device->flush(slot.buffer, start, next - start);
 
         // Plan disjoint destination groups once. Workers share only immutable

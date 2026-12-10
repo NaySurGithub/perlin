@@ -17,30 +17,37 @@ struct PushData
 
 groupshared float tile[64];
 
-float source(uint x, uint y)
+float reduceSource(uint x, uint y)
 {
-    x = min(x, push.srcWidth - 1u);
-    y = min(y, push.srcHeight - 1u);
+    uint x1 = min(x + 1u, push.srcWidth - 1u);
+    uint y1 = min(y + 1u, push.srcHeight - 1u);
+    // Valid destination lanes always start within the source extent.
+    // Select the source once and reuse row addresses for the four samples.
     if (push.fromDepth != 0u)
-        return depthTex.Load(int3(int(x), int(y), 0));
-    return hiz[push.srcOffset + y * push.srcWidth + x];
+        return min(min(depthTex.Load(int3(int(x), int(y), 0)),
+                       depthTex.Load(int3(int(x1), int(y), 0))),
+                   min(depthTex.Load(int3(int(x), int(y1), 0)),
+                       depthTex.Load(int3(int(x1), int(y1), 0))));
+    uint row0 = push.srcOffset + y * push.srcWidth;
+    uint row1 = push.srcOffset + y1 * push.srcWidth;
+    return min(min(hiz[row0 + x], hiz[row0 + x1]), min(hiz[row1 + x], hiz[row1 + x1]));
 }
 
 [numthreads(8, 8, 1)]
 void csMain(uint3 id : SV_DispatchThreadID, uint3 local : SV_GroupThreadID)
 {
-    // Single-level dispatches never share data or synchronize. Edge lanes
-    // can skip redundant depth loads when no later mip needs them.
-    if (push.outputLevels <= 1u && (id.x >= push.dstWidth || id.y >= push.dstHeight))
+    bool valid = id.x < push.dstWidth && id.y < push.dstHeight;
+    if (push.outputLevels <= 1u && !valid)
         return;
-    // All lanes participate in multi-level barriers, including partial edge tiles.
-    // Clamp their source coordinates to replicate the edge exactly as the old
-    // separate per-level dispatches did, including odd and one-pixel dimensions.
-    uint x = min(id.x, push.dstWidth - 1u) * 2u;
-    uint y = min(id.y, push.dstHeight - 1u) * 2u;
-    float d = min(min(source(x, y), source(x + 1u, y)), min(source(x, y + 1u), source(x + 1u, y + 1u)));
-    if (id.x < push.dstWidth && id.y < push.dstHeight)
+    // For normalized depth the identity for minimum is 1. Padding with
+    // it instead of reloading the last texel gives the same valid mip values.
+    // Every lane still reaches all shared-memory barriers.
+    float d = 1.0f;
+    if (valid)
+    {
+        d = reduceSource(id.x * 2u, id.y * 2u);
         hiz[push.dstOffsets.x + id.y * push.dstWidth + id.x] = d;
+    }
     if (push.outputLevels <= 1u)
         return;
     uint at = local.y * 8u + local.x;

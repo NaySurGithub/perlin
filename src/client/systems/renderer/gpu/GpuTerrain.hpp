@@ -3,6 +3,7 @@
 #include "client/systems/renderer/gpu/ChunkMeshStore.hpp"
 #include "client/systems/renderer/gpu/GpuCore.hpp"
 #include "client/systems/renderer/gpu/OcclusionTuner.hpp"
+#include "client/systems/renderer/gpu/NearStreamPlan.hpp"
 #include "client/systems/renderer/gpu/TerrainProbeCache.hpp"
 
 #include <glm/glm.hpp>
@@ -56,7 +57,7 @@ namespace perlin::gpu {
 
         struct Stats {
             uint32_t records = 0, liveChunks = 0, recordCapacity = 0, buckets = 0, commandCapacity = 0;
-            uint32_t uploadedRecords = 0, rebuiltChunks = 0, hizDispatches = 0;
+            uint32_t uploadedRecords = 0, rebuiltChunks = 0, hizDispatches = 0, hizGroupBuilds = 0;
             bool occlusion = false;
         };
 
@@ -69,6 +70,7 @@ namespace perlin::gpu {
         void SkipSelection();
         void ResetOcclusionTiming() { occlusionTuner.Reset(); }
         OcclusionSample TimingSample() const { return occlusionTuner.Sample(); }
+        bool OcclusionTrialBusy() const { return occlusionTuner.Busy(); }
         void ObserveTiming(OcclusionTiming t) { occlusionTuner.Observe(t); }
         void RecordEarly(conduit::command_list& list);
         bool TryRecordEarlyAsync();
@@ -145,6 +147,8 @@ namespace perlin::gpu {
         bool EnsureBuckets(uint32_t bucketCount);
         bool EnsureCaveCapacity(uint32_t slots, bool trim = false);
         bool EnsureHiz(uint32_t w, uint32_t h);
+        void ReleaseHizGroup();
+        conduit::bind_group_handle HizGroup(conduit::texture_handle depth);
         void RebuildGroups();
         void SyncChunks();
         void BuildRecords(const ChunkMeshStore::Chunk& g, bool lod, uint32_t caveSlot, std::vector<Record>& out) const;
@@ -181,11 +185,15 @@ namespace perlin::gpu {
         bool groupsDirty = true;
 
         uint32_t recordCapacity = 0, bucketCapacity = 0, caveCapacity = 0, commandCapacity = 0;
+        conduit::bind_group_handle hizGroup;
+        conduit::texture_handle hizGroupDepth;
+        uint64_t hizGroupTextureEpoch = 0;
         uint32_t hizW = 0, hizH = 0, hizLevels = 0;
         std::array<uint32_t, 16> hizOffsets{};
         uint32_t hizFloats = 0;
 
         std::vector<Record> mirror;
+        NearStreamPlan nearPlan;
         uint32_t highWater = 0, liveRecords = 0;
         bool trimRequested = false;
         std::unordered_map<uint32_t, std::vector<uint32_t>> freeBlocks;

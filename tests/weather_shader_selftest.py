@@ -20,4 +20,13 @@ with tempfile.TemporaryDirectory() as temp:
     assert 'mix(color.rgb, v_fog.rgb, v_fog.a)' in shader
     assert 'color.a *=' not in shader
     assert 'rdOcclusion' not in shader
+    # All generated terrain stages must consume the CPU's conservative bound.
+    for name in ('terrain_solid', 'terrain_cutout', 'terrain_translucent'):
+        terrain = (root / 'out' / (name + '.slang')).read_text()
+        assert 'light.x < u_dynParams.w' in terrain
+        assert 'dynamicLevel(relative)' in terrain
+        vivid = (pathlib.Path(__file__).resolve().parents[1] /
+                 'src/shaders/slang/programs' / ('vv_' + name + '.slang')).read_text()
+        assert 'light.x < u_dynParams.w' in vivid
+        assert 'dynamicLevel(cell)' in vivid
 print('Weather shader generation regression passed')

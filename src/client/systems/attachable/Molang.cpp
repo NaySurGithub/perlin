@@ -47,7 +47,34 @@ namespace perlin::molang {
         bool isMath = false;
         enum MathOp : uint8_t { Unknown, M_sin, M_cos, M_asin, M_acos, M_atan, M_atan2, M_abs, M_sqrt, M_exp, M_ln, M_pow, M_floor, M_ceil, M_round, M_trunc, M_min, M_max, M_mod, M_clamp, M_lerp, M_lerprotate, M_min_angle, M_pi, M_random, M_random_integer, M_die_roll, M_die_roll_integer, M_sign, M_copy_sign, M_inverse_lerp, M_sinh, M_cosh, M_tanh, M_hermite_blend, M_ease } mathOp = Unknown;
         mutable std::string key;
+        QueryCode query = QueryCode::Unknown;
     };
+
+    QueryCode ResolveQuery(std::string_view name) {
+        static constexpr std::pair<std::string_view, QueryCode> kCodes[] = {
+            {"anim_time", QueryCode::AnimTime},
+            {"life_time", QueryCode::LifeTime},
+            {"modified_distance_moved", QueryCode::ModifiedDistanceMoved},
+            {"walk_distance", QueryCode::WalkDistance},
+            {"modified_move_speed", QueryCode::ModifiedMoveSpeed},
+            {"ground_speed", QueryCode::GroundSpeed},
+            {"vertical_speed", QueryCode::VerticalSpeed},
+            {"delta_time", QueryCode::DeltaTime},
+            {"frame_alpha", QueryCode::FrameAlpha},
+            {"yaw_speed", QueryCode::YawSpeed},
+            {"time_of_day", QueryCode::TimeOfDay},
+            {"is_on_ground", QueryCode::IsOnGround},
+            {"is_alive", QueryCode::IsAlive},
+            {"is_moving", QueryCode::IsMoving},
+            {"is_first_person", QueryCode::IsFirstPerson},
+            {"head_x_rotation", QueryCode::HeadXRotation},
+            {"head_y_rotation", QueryCode::HeadYRotation},
+            {"body_y_rotation", QueryCode::BodyYRotation},
+        };
+        for (const auto& [n, code] : kCodes)
+            if (n == name) return code;
+        return QueryCode::Unknown;
+    }
 
     namespace {
         using Node = Expr::Node;
@@ -567,7 +594,7 @@ namespace perlin::molang {
                 return Value::Num(s.keyFrameLerpTime);
             if (s.host && n.varKind == Node::VQuery) {
                 Value out;
-                if (s.host->Query(n.key, args, out))
+                if (s.host->QueryFast(n.query, n.key, args, out))
                     return out;
             }
             return Value::Num(0);
@@ -656,14 +683,14 @@ namespace perlin::molang {
                             if (it != s.queryCache.end())
                                 return it->second;
                             Value out;
-                            if (!s.host->Query(n.key, {}, out))
+                            if (!s.host->QueryFast(n.query, n.key, {}, out))
                                 out = Value::Num(0);
                             s.queryCache.emplace(&n, out);
                             return out;
                         }
                     }
                     Value out;
-                    if (s.host->Query(n.key, {}, out))
+                    if (s.host->QueryFast(n.query, n.key, {}, out))
                         return out;
                     return Value::Num(0);
                 }
@@ -794,6 +821,7 @@ namespace perlin::molang {
             } else if (id.starts_with("query.")) {
                 n.varKind = Node::VQuery;
                 n.key = id.substr(6);
+                n.query = ResolveQuery(n.key);
             } else if (id.starts_with("context.")) {
                 n.varKind = Node::VContext;
                 n.key = id.substr(8);
@@ -856,6 +884,7 @@ namespace perlin::molang {
                 } else if (n.text.starts_with("query.")) {
                     n.varKind = Node::VQuery;
                     n.key = n.text.substr(6);
+                    n.query = ResolveQuery(n.key);
                 }
             } else if (n.kind == Node::Assign) {
                 if (n.text.starts_with("variable.")) { n.varKind = Node::VVariable; n.key = n.text.substr(9); }

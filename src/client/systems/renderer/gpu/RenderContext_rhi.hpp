@@ -77,6 +77,7 @@ namespace perlin {
         ParticleInstances,
         ParticleCutoutInstances,
         FrameGenMotion,
+        TerrainDepth,
         Count
     };
 
@@ -533,6 +534,7 @@ namespace perlin {
             bool toScreen = false, useScreenDepth = false;
             std::vector<View> views;
             bool clearColor = false, clearDepth = false;
+            bool fillClear = false; // colour clear replaced by DrawBackgroundFill this frame
             float clear[4] = {0, 0, 0, 1};
             conduit::texture_handle copySrc, copyDst;
             bool copyDepth = false;
@@ -785,6 +787,18 @@ namespace perlin {
         gpu::TerrainSectionCount terrainSectionCount;
         gpu::TerrainCrossover terrainCrossover;
         gpu::TerrainTimingSample terrainTimingSample{};
+        // Picks between equivalent render paths by measuring them on this device.
+        gpu::DeviceTuner tuner;
+        gpu::TunerSample tunerSample{};
+        bool terrainPrepass = false;
+        // The world colour clear is replaced by a fill of the still-empty pixels
+        // (see DrawBackgroundFill); set only on frames that submitted the fill.
+        bool worldFillFrame = false;
+        void DrawBackgroundFill(View view);
+        std::vector<DrawCall> prepassScratch;
+        void InitDeviceTuner();
+        void SaveDeviceTuner();
+        uint64_t TunerSceneKey() const;
         double terrainPreparationMs = 0;
         gpu::GpuChunkCull fixedCull;
         bool fixedCullFrame = false;

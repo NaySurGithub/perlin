@@ -449,16 +449,27 @@ vec3 vvHable(vec3 x)
 vec3 vvTonemap(vec3 hdr)
 {
     vec3 x = max(hdr, vec3_splat(0.0)) * 0.70 * exp2(S_EXPOSURE);
-    vec3 acesChannels = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
-    float lx = luma(x);
-    float acesLum = clamp((lx * (2.51 * lx + 0.03)) / (lx * (2.43 * lx + 0.59) + 0.14), 0.0, 1.0);
-    vec3 acesHue = x * (acesLum / max(lx, 1.0e-5));
-    vec3 aces = clamp(mix(acesHue, acesChannels, clamp((acesLum - 0.6) / 0.4, 0.0, 1.0)), 0.0, 1.0);
-    vec3 filmic = clamp(vvHable(x * 2.2) / 0.725, 0.0, 1.0);
-    float l = luma(x);
-    vec3 soft = clamp(x * (1.0 + l / 4.0) / (1.0 + l) * 1.25, 0.0, 1.0);
+    // The curve is a frame-uniform setting. Evaluate only the selected one;
+    // a vector select would compute all three for every pixel.
     float mode = floor(S_TONEMAP + 0.5);
-    vec3 mapped = mode < 0.5 ? aces : (mode < 1.5 ? filmic : soft);
+    vec3 mapped;
+    VV_BRANCH if (mode < 0.5)
+    {
+        vec3 acesChannels = clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+        float lx = luma(x);
+        float acesLum = clamp((lx * (2.51 * lx + 0.03)) / (lx * (2.43 * lx + 0.59) + 0.14), 0.0, 1.0);
+        vec3 acesHue = x * (acesLum / max(lx, 1.0e-5));
+        mapped = clamp(mix(acesHue, acesChannels, clamp((acesLum - 0.6) / 0.4, 0.0, 1.0)), 0.0, 1.0);
+    }
+    else if (mode < 1.5)
+    {
+        mapped = clamp(vvHable(x * 2.2) / 0.725, 0.0, 1.0);
+    }
+    else
+    {
+        float l = luma(x);
+        mapped = clamp(x * (1.0 + l / 4.0) / (1.0 + l) * 1.25, 0.0, 1.0);
+    }
     vec3 display = vvPow(mapped, vec3_splat(1.0 / 2.2));
     display = saturateColor(display, 1.05 * S_SATURATION);
     display = (display - 0.5) * S_CONTRAST + 0.5;

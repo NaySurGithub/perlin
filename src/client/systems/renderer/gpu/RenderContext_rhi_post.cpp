@@ -1,4 +1,6 @@
+#include "client/systems/renderer/gpu/DepthClearPolicy.hpp"
 #include "client/systems/renderer/gpu/DrawPartition.hpp"
+#include "client/systems/renderer/gpu/PassFusionSearch.hpp"
 #include "client/systems/renderer/gpu/FrameGenQuality.hpp"
 #include "client/systems/renderer/gpu/RenderContext_rhi.hpp"
 #include "client/systems/renderer/gpu/PostEffects.hpp"
@@ -35,13 +37,15 @@ namespace perlin {
 
     namespace {
         conduit::texture_handle MakeTarget(gpu::Gpu& gpu, uint32_t w, uint32_t h, conduit::format format,
-                                      conduit::texture_usage usage, const char* name) {
+                                      conduit::texture_usage usage, const char* name, bool reversedDepth = false) {
             conduit::texture_desc td;
             td.format = format;
             td.width = std::max(1u, w);
             td.height = std::max(1u, h);
             td.usage = usage;
             td.name = name;
+            if (conduit::has(usage, conduit::texture_usage::depth_target))
+                gpu::SetOptimizedDepthClear(td, reversedDepth);
             const conduit::texture_handle t = gpu.Dev().create_texture(td);
             if (t)
                 gpu.SetState(t, conduit::state::undefined);
@@ -284,7 +288,7 @@ namespace perlin {
             post.worldDepth = MakeTarget(gpu, w, h, kPostDepth,
                                          conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
                                              conduit::texture_usage::copy_src,
-                                         "world depth");
+                                         "world depth", true);
             post.worldW = w;
             post.worldH = h;
             post.worldFormat = format;
@@ -1559,8 +1563,10 @@ namespace perlin {
         const auto& target = stage.target;
         transitions.clear();
         const auto ready = [&](conduit::texture_handle t) {
-            if (t && t != target.color && t != target.color1 && t != target.color2 && t != target.depth &&
-                gpu.StateOf(t) != conduit::state::undefined)
+            if (!t || t == target.color || t == target.color1 || t == target.color2 || t == target.depth)
+                return;
+            const auto state = gpu.StateOf(t);
+            if (state != conduit::state::undefined && state != conduit::state::shader_read)
                 transitions.push_back({t, conduit::state::shader_read});
         };
         for (conduit::texture_handle t : postTextures)
@@ -1583,6 +1589,10 @@ namespace perlin {
         rd.colors[0].texture = target.color;
         const conduit::load_op keep = stage.overwrite ? conduit::load_op::dont_care : conduit::load_op::load;
         rd.colors[0].load = stage.clearColor ? conduit::load_op::clear : keep;
+        // DrawBackgroundFill wrote the clear colour to every pixel left empty by
+        // opaque terrain, so the world pass does not need to clear colour first.
+        if (stage.clearColor && stage.fillClear && rd.color_count == 1)
+            rd.colors[0].load = conduit::load_op::dont_care;
         rd.colors[0].store = conduit::store_op::store;
         rd.colors[0].clear = {stage.clear[0], stage.clear[1], stage.clear[2], stage.clear[3]};
         if (target.color1) {
@@ -1601,7 +1611,7 @@ namespace perlin {
             rd.depth.texture = target.depth;
             rd.depth.load = stage.clearDepth ? conduit::load_op::clear : conduit::load_op::load;
             rd.depth.store = stage.discardDepth ? conduit::store_op::dont_care : conduit::store_op::store;
-            rd.depth.clear_depth = StageReversed(stage) ? 0.0f : 1.0f;
+            rd.depth.clear_depth = gpu::DepthClearValue(StageReversed(stage));
         }
         rd.name = "pass";
         return rd;
@@ -1628,15 +1638,26 @@ namespace perlin {
                     a.target.colorFormat == b.target.colorFormat && a.toScreen == b.toScreen &&
                     a.useScreenDepth == b.useScreenDepth;
             };
-            if (out && i + 1 < passes.size() && next.kind == Stage::Kind::Pass &&
-                !next.clearColor && !next.clearDepth && !next.reuseDepth && !next.discardDepth &&
-                !next.overwrite && !next.views.empty() && eligible(passes[out - 1]) &&
-                eligible(passes[i + 1]) && sameTarget(passes[out - 1], next) &&
-                sameTarget(next, passes[i + 1]) &&
-                conduit::can_fuse_render_passes(StageDesc(passes[out - 1]), StageDesc(passes[i + 1])) &&
-                std::ranges::all_of(next.views, [&](View v) {
-                    return v != View::Hand && v != View::Gui && views[static_cast<size_t>(v)].draws.empty();
-                })) continue;
+            if (out && eligible(passes[out - 1])) {
+                const Stage& previous = passes[out - 1];
+                const auto skippable = [&](const Stage& s) {
+                    return s.kind == Stage::Kind::Pass && !s.clearColor && !s.clearDepth &&
+                           !s.reuseDepth && !s.discardDepth && !s.overwrite && !s.views.empty() &&
+                           sameTarget(previous, s) && std::ranges::all_of(s.views, [&](View v) {
+                               return v != View::Hand && v != View::Gui && views[static_cast<size_t>(v)].draws.empty();
+                           });
+                };
+                const auto compatible = [&](const Stage& s) {
+                    return eligible(s) && sameTarget(previous, s) &&
+                           conduit::can_fuse_render_passes(StageDesc(previous), StageDesc(s));
+                };
+                const size_t following = gpu::FindFusionAfterEmpty(std::span<const Stage>(passes), i,
+                                                                  skippable, compatible);
+                if (following != i) {
+                    i = following - 1;
+                    continue;
+                }
+            }
             if (out && eligible(passes[out - 1]) && eligible(next)) {
                 auto& first = passes[out - 1];
                 if (first.target.w == next.target.w && first.target.h == next.target.h &&
@@ -1711,6 +1732,11 @@ namespace perlin {
             stage.kind != Stage::Kind::Pass || diagnostics::Profile().views ||
             PackRunning() || javaActive || packActive || CountedIndirect() ||
             gpu.Dev().stats().pipelines_pending || stage.views.empty() || PERLIN_ENV("PERLIN_SKIP_PIPE")) return false;
+        size_t total = 0;
+        for (View v : stage.views) total += views[static_cast<size_t>(v)].draws.size();
+        std::array<gpu::DrawRange, 4> ranges{};
+        const size_t count = gpu::PartitionDraws(total, ranges);
+        if (!count) return false;
         // Avoid all HUD hooks and per-draw scissor transitions, whose state
         // across range boundaries would require additional replay metadata.
         if (std::ranges::any_of(stage.views, [&](View v) {
@@ -1718,11 +1744,6 @@ namespace perlin {
                    std::ranges::any_of(views[static_cast<size_t>(v)].draws,
                                       [](const DrawCall& d) { return d.scissor; });
         })) return false;
-        size_t total = 0;
-        for (View v : stage.views) total += views[static_cast<size_t>(v)].draws.size();
-        std::array<gpu::DrawRange, 4> ranges{};
-        const size_t count = gpu::PartitionDraws(total, ranges);
-        if (!count) return false;
         const auto rd = StageDesc(stage);
         for (uint32_t i = 0; i < rd.color_count; ++i)
             if (rd.colors[i].resolve) return false;

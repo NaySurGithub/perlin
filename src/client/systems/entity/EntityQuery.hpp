@@ -32,4 +32,8 @@ namespace perlin::entity {
 
     bool EvalEntityQuery(const QueryContext& c, const std::string& name, const molang::Args& args,
                          molang::Value& out);
+    // Same results as EvalEntityQuery for the common queries in
+    // molang::QueryCode, without string comparisons; other codes fall back.
+    bool EvalEntityQueryFast(const QueryContext& c, molang::QueryCode code, const std::string& name,
+                             const molang::Args& args, molang::Value& out);
 }

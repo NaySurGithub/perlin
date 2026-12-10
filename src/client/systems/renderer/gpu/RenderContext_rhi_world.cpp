@@ -788,8 +788,16 @@ namespace perlin {
             uni.Vec4("u_sceneInfo", 0.0f, 0.0f, 0.0f, 0.0f);
         }
 
-        DrawCall templates[3];
-        bool attempted[3] = {}, valid[3] = {};
+        // Opaque depth prepass (selected per device by the tuner): depth-only
+        // copies of the early solid draws go first, then the colour draws test
+        // for equal depth without writing it, so each visible pixel is shaded
+        // once. A layout whose depth pipeline is unavailable keeps the normal
+        // single-pass state for its draws.
+        const bool prepass = terrainPrepass && layer == RenderLayer::Solid && view == View::World && !late &&
+                             ProgramIndex(Program::TerrainDepth) >= 0;
+        const size_t drawsBegin = views[static_cast<size_t>(view)].draws.size();
+        DrawCall templates[3], depthTemplates[3];
+        bool attempted[3] = {}, valid[3] = {}, depthOk[3] = {};
         const auto templateFor = [&](uint32_t page) -> DrawCall* {
             const auto stride = meshes.VertexStride(page);
             const unsigned packed = stride == gpu::kHalfPositionVertexBytes ? 2u : stride == gpu::kHalfUvVertexBytes ? 1u : 0u;
@@ -797,7 +805,28 @@ namespace perlin {
                 attempted[packed] = true;
                 state.layout = packed == 2 ? gpu::VertexLayout::TerrainCompactHalfPosition :
                                packed == 1 ? gpu::VertexLayout::TerrainCompactHalfUv : terrainLayout;
-                valid[packed] = Prepare(view, state, templates[packed]);
+                DrawState colour = state;
+                if (prepass) {
+                    DrawState depthOnly = state;
+                    depthOnly.program = Program::TerrainDepth;
+                    depthOnly.mask = conduit::color_mask::none;
+                    depthOnly.depthWrite = true;
+                    const auto ready = [&](const DrawCall& t) {
+                        return gpu.Dev().get_pipeline_status(t.pipeline) == conduit::pipeline_status::ready;
+                    };
+                    DrawState equal = colour;
+                    equal.depthWrite = false;
+                    equal.depthOp = conduit::compare_op::less_equal;
+                    // Both pipelines must be ready: a still-compiling depth
+                    // pipeline would leave the no-write colour pass without depth.
+                    depthOk[packed] = Prepare(view, depthOnly, depthTemplates[packed]) && ready(depthTemplates[packed]) &&
+                                      Prepare(view, equal, templates[packed]) && ready(templates[packed]);
+                    if (depthOk[packed]) {
+                        valid[packed] = true;
+                        return &templates[packed];
+                    }
+                }
+                valid[packed] = Prepare(view, colour, templates[packed]);
             }
             return valid[packed] ? &templates[packed] : nullptr;
         };
@@ -857,6 +886,23 @@ namespace perlin {
             }
             i = j;
         }
+        if (prepass) {
+            auto& draws = views[static_cast<size_t>(view)].draws;
+            prepassScratch.clear();
+            for (size_t i = drawsBegin; i < draws.size(); i++)
+                for (unsigned k = 0; k < 3; k++)
+                    if (depthOk[k] && valid[k] && draws[i].pipeline == templates[k].pipeline) {
+                        DrawCall d = draws[i];
+                        d.pipeline = depthTemplates[k].pipeline;
+                        d.uniformChunk = depthTemplates[k].uniformChunk;
+                        d.uniformOffset = depthTemplates[k].uniformOffset;
+                        d.textures = depthTemplates[k].textures;
+                        prepassScratch.push_back(d);
+                        break;
+                    }
+            draws.insert(draws.begin() + static_cast<std::ptrdiff_t>(drawsBegin), prepassScratch.begin(),
+                         prepassScratch.end());
+        }
         if (javaActive && PERLIN_ENV("PERLIN_JAVA_DBG") && layer == RenderLayer::Solid && !runs.empty()) {
             static int q = 0;
             if (q++ < 3) {
@@ -868,6 +914,23 @@ namespace perlin {
             }
         }
         ResetBindings();
+    }
+
+    void RenderContext_rhi::DrawBackgroundFill(View view) {
+        // Same value as the stage's colour clear (fog colour, alpha 1). The
+        // screen triangle lies at z = 0, the reversed-Z clear depth, so the
+        // equal test passes only where nothing has been drawn.
+        uni.Vec4("u_modulator", frame.fogColor[0], frame.fogColor[1], frame.fogColor[2], 1.0f);
+        DrawState state = Base(Program::Screen, true, false, conduit::compare_op::equal);
+        state.layout = gpu::VertexLayout::Position;
+        state.mask = kRgbA;
+        ViewData& vd = views[static_cast<size_t>(view)];
+        const glm::mat4 savedView = vd.view, savedProj = vd.proj;
+        vd.view = glm::mat4(1.0f);
+        vd.proj = glm::mat4(1.0f);
+        Submit(view, state, {screenTri, 0}, nullptr, conduit::index_type::u32, 0, 3);
+        vd.view = savedView;
+        vd.proj = savedProj;
     }
 
     void RenderContext_rhi::DrawScreenTint() {
@@ -1096,6 +1159,26 @@ namespace perlin {
             lateView.draws.clear();
         }
         RenderShadows(frame.cameraPosition[0], frame.cameraPosition[1], frame.cameraPosition[2]);
+        {
+            // Measure, per device, whether the opaque depth prepass pays off.
+            // Default before a measurement: on for immediate-mode GPUs, off for
+            // tile-based ones whose hidden-surface removal already avoids overdraw.
+            const auto& adapter = gpu.Caps().adapter;
+            gpu::GpuFeatures::Profile profile;
+            profile.vendor = adapter.vendor_id;
+            profile.api = gpu.Api();
+            const bool native = gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan;
+            const bool supported = !javaActive && !PackRunning() && ProgramIndex(Program::TerrainDepth) >= 0 &&
+                                   gpu::SafeModeLevel().load() == 0;
+            const bool canMeasure = native && gpu.Caps().features.timestamp_queries && !terrainCrossover.TrialActive() &&
+                                    !(gpuCullFrame && terrain.OcclusionTrialBusy()) && !frame.frameGenRequested;
+            tuner.SetBucket(gpu::DeviceTuner::BucketFor(views[static_cast<size_t>(View::World)].w,
+                                                        views[static_cast<size_t>(View::World)].h));
+            tuner.BeginFrame(TunerSceneKey(), canMeasure);
+            terrainPrepass = tuner.Choose(gpu::Tunable::TerrainPrepass, supported,
+                                          !gpu::GpuFeatures::TileBased(profile));
+            tunerSample = tuner.Sample();
+        }
         DrawLayer(RenderLayer::Solid, Program::TerrainSolid, View::World);
         DrawLayer(RenderLayer::Cutout, Program::TerrainCutout, View::World);
         DrawLayer(RenderLayer::CutoutCull, Program::TerrainCutout, View::World);
@@ -1108,6 +1191,21 @@ namespace perlin {
             // The late occlusion pass is still opaque. Record the sky after
             // it, but always BEFORE entities and blended terrain.
             skyView = gpuCullFrame && terrain.Occluding() ? View::WorldLate : View::World;
+            // All opaque terrain is drawn. Pixels still at the cleared depth are
+            // exactly those a fog-colour clear would have left visible, so on
+            // devices where it measures faster, fill only those instead of
+            // clearing the whole colour target.
+            const auto& adapter = gpu.Caps().adapter;
+            gpu::GpuFeatures::Profile profile;
+            profile.vendor = adapter.vendor_id;
+            profile.api = gpu.Api();
+            const bool fillSupported = screenTri && ProgramIndex(Program::Screen) >= 0 && !PackRunning() &&
+                                       !javaActive && gpu::SafeModeLevel().load() == 0;
+            if (tuner.Choose(gpu::Tunable::WorldFill, fillSupported, !gpu::GpuFeatures::TileBased(profile))) {
+                DrawBackgroundFill(skyView);
+                worldFillFrame = true;
+            }
+            tunerSample = tuner.Sample();
             DrawSky(true);
             lateSkyFrame = true;
             skyView = View::World;

@@ -3,6 +3,7 @@
 #include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/renderer/CustomSky.hpp"
+#include "client/systems/renderer/StreamingPacer.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
 #include "client/systems/blocks/BiomeTints.hpp"
@@ -104,6 +105,9 @@ namespace perlin {
         std::chrono::steady_clock::time_point maintenanceDeadline{};
         double frameEma = 16.0;
         double uploadBudgetMs = 1.5;
+        // Learns how much upload work per frame this machine absorbs without spikes.
+        StreamingPacer streamingPacer;
+        bool uploadedLastFrame = false;
         struct FillProbeState {
             std::chrono::steady_clock::time_point start{};
             int cx = 0, cz = 0;

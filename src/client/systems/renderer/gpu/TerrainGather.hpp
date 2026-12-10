@@ -20,19 +20,30 @@ namespace perlin::gpu {
     inline void GatherTerrainBytes(uint8_t* dst, const uint8_t* src, uint32_t limit,
                                    std::span<const uint32_t> indices, size_t srcStride, size_t dstStride) {
         if (!limit || !dstStride) return;
-        for (size_t i = 0; i + 5 < indices.size(); i += 6) {
+        for (size_t i = 0; i + 5 < indices.size();) {
             const auto q = QuadSources(indices.data() + i, limit);
-            // Ordinary unflipped quads can be copied as a single block when
-            // their source and destination layouts match (full vertices and
-            // shader-pack extensions). Compact layouts still gather each prefix.
+            // Adjacent ordinary quads can share a single bulk copy when the
+            // layouts match. A diagonal flip, gap or invalid source ends a run.
             if (srcStride == dstStride && q[1] == q[0] + 1 && q[2] == q[0] + 2 && q[3] == q[0] + 3) {
-                std::memcpy(dst, src + size_t{q[0]} * srcStride, 4 * dstStride);
-                dst += 4 * dstStride;
+                size_t end = i + 6;
+                uint64_t nextVertex = uint64_t{q[3]} + 1;
+                while (end + 5 < indices.size() && nextVertex + 3 < limit) {
+                    const uint32_t* next = indices.data() + end;
+                    if (next[0] != nextVertex || next[1] != nextVertex + 1 ||
+                        next[2] != nextVertex + 2 || next[5] != nextVertex + 3) break;
+                    nextVertex += 4;
+                    end += 6;
+                }
+                const size_t bytes = ((end - i) / 6) * 4 * dstStride;
+                std::memcpy(dst, src + size_t{q[0]} * srcStride, bytes);
+                dst += bytes;
+                i = end;
             } else {
                 for (uint32_t v : q) {
                     std::memcpy(dst, src + size_t{v} * srcStride, dstStride);
                     dst += dstStride;
                 }
+                i += 6;
             }
         }
     }

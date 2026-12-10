@@ -48,7 +48,7 @@ namespace {
         std::vector<float> hiz;
     };
 
-    void Run(const gpu::GpuTerrain& terrain, Buffers& b, uint32_t mode, uint32_t hizValid) {
+    void Run(const gpu::GpuTerrain& terrain, Buffers& b, uint32_t mode, uint32_t hizValid, int coarseReuse = -1) {
         const gpu::GpuTerrain::DebugView d = terrain.Debug();
         GlobalParams_0 g{};
         auto* records = const_cast<SectionRecord_0*>(reinterpret_cast<const SectionRecord_0*>(terrain.RecordData()));
@@ -76,6 +76,8 @@ namespace {
         g.hiz_0 = {b.hiz.data(), b.hiz.size()};
         CullParams_0 params;
         std::memcpy(&params, d.params, sizeof(params));
+        if (coarseReuse >= 0)
+            params.options_0 = (params.options_0 & ~32u) | (coarseReuse ? 32u : 0u);
         g.params_0 = &params;
         PushData_0 push{};
         push.mode_0 = mode;
@@ -274,6 +276,25 @@ int main(int argc, char** argv) {
         Run(terrain, b, 1, 0);
         const Tally early = Count(terrain, b, false);
         Check(early.commands == late.commands, "visible sections move to the early pass next frame");
+
+        // Run the generated shader with and without the optimization on the
+        // same inputs. Include records rejected by the coarse predicate and
+        // records that were not visible in the previous frame.
+        bool equivalent = true;
+        for (int trial = 0; trial < 12; ++trial) {
+            Buffers baseline = b;
+            for (auto& history : baseline.visibility)
+                history = trial == 0 ? 1u : trial == 1 ? 0u : rng() % 2u;
+            Buffers optimized = baseline;
+            Run(terrain, baseline, 1, 0, 0);
+            Run(terrain, optimized, 1, 0, 1);
+            equivalent &= baseline.early == optimized.early && baseline.counts == optimized.counts;
+            Run(terrain, baseline, 2, trial % 2, 0);
+            Run(terrain, optimized, 2, trial % 2, 1);
+            equivalent &= baseline.late == optimized.late && baseline.counts == optimized.counts &&
+                          baseline.visibility == optimized.visibility;
+        }
+        Check(equivalent, "coarse reuse preserves both indirect streams and final visibility");
     }
 
     {

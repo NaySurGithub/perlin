@@ -1,5 +1,6 @@
 #pragma once
 #include <array>
+#include <cstdint>
 #include <string_view>
 #include <functional>
 #include <memory>
@@ -28,6 +29,18 @@ namespace perlin::molang {
     };
     using Args = std::vector<Value>;
 
+    // Hot query names resolved once per parsed expression, so hosts can
+    // switch on a number instead of comparing strings for every evaluation.
+    // The numbering is global (host independent); unknown names are Unknown.
+    enum class QueryCode : int16_t {
+        Unknown = -1,
+        AnimTime, LifeTime, ModifiedDistanceMoved, WalkDistance, ModifiedMoveSpeed, GroundSpeed,
+        VerticalSpeed, DeltaTime, FrameAlpha, YawSpeed, TimeOfDay, IsOnGround, IsAlive, IsMoving,
+        IsFirstPerson, HeadXRotation, HeadYRotation, BodyYRotation,
+        Count
+    };
+    QueryCode ResolveQuery(std::string_view name);
+
     struct Host {
         virtual ~Host() = default;
         virtual bool Query(const std::string& name, const Args& args, Value& out) {
@@ -35,6 +48,12 @@ namespace perlin::molang {
             (void)args;
             (void)out;
             return false;
+        }
+        // Same result as Query(name, ...); `code` is ResolveQuery(name).
+        // Override to answer common queries without string comparisons.
+        virtual bool QueryFast(QueryCode code, const std::string& name, const Args& args, Value& out) {
+            (void)code;
+            return Query(name, args, out);
         }
         virtual bool Volatile(const std::string&) const { return true; }
         virtual bool Context(const std::string& name, Value& out) {

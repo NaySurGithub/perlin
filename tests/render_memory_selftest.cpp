@@ -5,6 +5,8 @@
 #include "util/ReusableObjectPool.hpp"
 #include "util/FrameIdSet.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
+#include "client/systems/gfx/GreedyRectangles.hpp"
+#include "client/systems/renderer/gpu/TerrainVertexPacking.hpp"
 #include <cassert>
 #include <atomic>
 #include <chrono>
@@ -196,7 +198,96 @@ static void PoolTest() {
     std::cout
         << "120 identical pooled/unpooled tessellations, 80,000 cross-thread leases, and late-release test passed\n";
 }
+static void RegionalMeshTest() {
+    // Two independent T shapes favor opposite greedy orientations. The
+    // exact regional plan needs four quads rather than either plan's five.
+    std::array<uint16_t, 16> cells{};
+    for (int z = 0; z < 2; ++z) cells[z] = 0x000c;
+    for (int z = 2; z < 4; ++z) cells[z] = 0x003f;
+    for (int z = 8; z < 14; ++z) cells[z] |= 0x0c00;
+    for (int z = 10; z < 12; ++z) cells[z] |= 0x0300;
+    const auto match = [](int, int, int, int) { return true; };
+    assert(mesh::GreedyRectangles(cells, match, true, false).count == 5);
+    assert(mesh::GreedyRectangles(cells, match).count == 4);
+    Tessellator tess;
+    tess.Begin();
+    tess.EnterSection(0);
+    const float c[4][3] = {{1, 1, 1}, {1, 1, 1}, {1, 1, 1}, {1, 1, 1}};
+    constexpr float lo = (1.0f / 32) / 128, hi = (31.0f / 32) / 128;
+    const float uv[4][2] = {{lo, lo}, {lo, hi}, {hi, hi}, {hi, lo}};
+    for (int z = 0; z < 16; ++z) {
+        for (int x = 0; x < 16; ++x) {
+            if (!(cells[z] & (1u << x))) continue;
+            const float a = float(x), b = float(z);
+            const float v[4][3] = {{a, 0, b}, {a, 0, b + 1}, {a + 1, 0, b + 1}, {a + 1, 0, b}};
+            tess.AddQuad(v, c, uv, false, 0, 15);
+        }
+    }
+    tess.End();
+    const auto& vertices = tess.Vertices();
+    const auto& indices = tess.Indices(RenderLayer::Solid);
+    assert(vertices.size() == 16 && indices.size() == 24 && tess.MergedAway() == 28);
+    auto pending = cells;
+    for (size_t i = 0; i < vertices.size(); i += 4) {
+        float x0 = vertices[i].x, x1 = x0, z0 = vertices[i].z, z1 = z0;
+        for (size_t j = i; j < i + 4; ++j) {
+            x0 = std::min(x0, vertices[j].x); x1 = std::max(x1, vertices[j].x);
+            z0 = std::min(z0, vertices[j].z); z1 = std::max(z1, vertices[j].z);
+            assert(vertices[j].rgba == 0xffffffffu && vertices[j].light == PackLight(0, 15));
+        }
+        for (int z = int(z0); z < int(z1); ++z)
+            for (int x = int(x0); x < int(x1); ++x) {
+                const auto bit = uint16_t(1u << x);
+                assert(pending[z] & bit);
+                pending[z] &= uint16_t(~bit);
+            }
+    }
+    for (const auto row : pending) assert(row == 0);
+    for (const auto index : indices) assert(index < vertices.size());
+    std::cout << "Regional tessellation: 32 unit faces -> 4 exact quads (8 triangles)\n";
+}
+static void HalfLayoutTest() {
+    Tessellator tess;
+    std::mt19937 rng(48259);
+    unsigned comparisons = 0, fullLayouts = 0, uvOnly = 0, fullPrecision = 0;
+    for (int i = 0; i < 2000; ++i) {
+        tess.Begin();
+        assert(!tess.PreparedHalfLayout().known);
+        tess.EnterSection(0);
+        const float c[4][3] = {{1,1,1}, {1,1,1}, {1,1,1}, {1,1,1}};
+        for (int j = 0; j < 12; ++j) {
+            const float x = j + (i % 3 == 0 && j == 11 ? 0.1234567f : 0.0f);
+            // Map exactly to local UVs 0 and 1 in the first 16px atlas tile.
+            const float lo = 1.0f / 4096.0f, hi = 31.0f / 4096.0f;
+            const float u = i % 5 == 0 && j == 11 ? hi - 0.0000137f : hi;
+            const float v[4][3] = {{x, 0, 0}, {x, 0, 1}, {x+1, 0, 1}, {x+1, 0, 0}};
+            const float uv[4][2] = {{lo, lo}, {u, lo}, {u, hi}, {lo, hi}};
+            tess.AddQuad(v, c, uv, rng() % 2, 0, 15);
+        }
+        tess.ComputeBounds();
+        assert(!tess.PreparedHalfLayout().known);
+        tess.End(true);
+        tess.ComputeBounds();
+        const auto layout = tess.PreparedHalfLayout();
+        assert(layout.known);
+        fullLayouts += layout.position;
+        uvOnly += layout.uv && !layout.position;
+        fullPrecision += !layout.uv;
+        for (bool checkPosition : {false,true}) {
+            const auto expected = gpu::CheckHalfTerrainLayout(tess.Vertices(), checkPosition);
+            const auto actual = gpu::PreparedHalfTerrainLayout(tess, checkPosition);
+            assert(expected.uv == actual.uv && expected.position == actual.position);
+            ++comparisons;
+        }
+    }
+    assert(fullLayouts && uvOnly && fullPrecision);
+    std::cout << comparisons << " worker-prepared compact layout comparisons passed ("
+              << fullLayouts << " half position, " << uvOnly << " half UV, " << fullPrecision << " full precision meshes)\n";
+}
+
 int main() {
+    HalfLayoutTest();
+    RegionalMeshTest();
     AllocatorTest();
     AllocatorBench();
     IdTest();

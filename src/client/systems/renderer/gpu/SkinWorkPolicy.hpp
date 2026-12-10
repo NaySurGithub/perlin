@@ -52,11 +52,14 @@ namespace perlin::gpu {
     inline void OrderSkinBatches(std::span<const SkinBatchInput> jobs, std::vector<uint32_t>& order) {
         order.resize(jobs.size());
         for (uint32_t i = 0; i < order.size(); ++i) order[i] = i;
-        std::sort(order.begin(), order.end(), [&](uint32_t a, uint32_t b) {
-            const auto& x = jobs[a]; const auto& y = jobs[b];
+        const auto less = [&](uint32_t a, uint32_t b) {
+            const auto& x = jobs[a];
+            const auto& y = jobs[b];
             return std::tie(x.skin, x.bones, x.count, x.offset, a) <
                    std::tie(y.skin, y.bones, y.count, y.offset, b);
-        });
+        };
+        if (!std::is_sorted(order.begin(), order.end(), less))
+            std::sort(order.begin(), order.end(), less);
     }
     inline bool SameSkinBatch(const SkinBatchInput& a, const SkinBatchInput& b) noexcept {
         return a.skin == b.skin && a.bones == b.bones && a.count == b.count;

@@ -131,10 +131,12 @@ namespace perlin::gpu {
             Log("render", "occlusion culling eligible; adaptive workload threshold on shared-memory GPU");
     }
 
-    void GpuFeatures::GpuBegin(conduit::device& dev, conduit::command_list& list, uint32_t slot, uint32_t slots, OcclusionSample sample, TerrainTimingSample terrainSample) {
+    void GpuFeatures::GpuBegin(conduit::device& dev, conduit::command_list& list, uint32_t slot, uint32_t slots, OcclusionSample sample, TerrainTimingSample terrainSample,
+                               TunerSample tunerSample) {
         frameTimed = false;
         frameSample = sample;
         terrainFrameSample = terrainSample;
+        tunerFrameSample = tunerSample;
         if ((!everyFrame && !queries) || !dev.caps().features.timestamp_queries)
             return;
         slots = std::max(1u, slots);
@@ -174,6 +176,7 @@ namespace perlin::gpu {
                     peakSampleMs = std::max(peakSampleMs, lastGpuMs);
                     if (p.sample) occlusionTiming = {p.sample, lastGpuMs};
                     if (p.terrainSample) terrainTiming = {p.terrainSample, p.cpuMs, lastGpuMs};
+                    if (p.tunerSample) tunerTiming = {p.tunerSample, lastGpuMs};
                     if (p.used > 2) {
                         AddPass("setup", static_cast<double>(t[1] - t[0]) * period * 1e-6);
                         for (uint32_t i = 1; i < last; i++)
@@ -231,6 +234,7 @@ namespace perlin::gpu {
         p.labels = frameLabels;
         p.sample = frameSample;
         p.terrainSample = terrainFrameSample;
+        p.tunerSample = tunerFrameSample;
         p.cpuMs = cpuMs;
         frameTimed = false;
     }
@@ -250,6 +254,8 @@ namespace perlin::gpu {
         occlusionTiming = {};
         terrainFrameSample = {};
         terrainTiming = {};
+        tunerFrameSample = {};
+        tunerTiming = {};
     }
 
 }

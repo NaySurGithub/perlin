@@ -221,23 +221,34 @@ int main() {
     const auto depth = g.Dev().create_texture(td);
     if (!depth)
         return 21;
-    auto* cmd = g.Dev().acquire_command_list(conduit::queue_type::graphics);
-    if (!cmd)
-        return 22;
-    conduit::fence_op ready{};
-    g.FlushAtFrameStart(*cmd, &ready);
-    terrain.RecordEarly(*cmd);
-    terrain.RecordLate(*cmd, depth);
-    if (terrain.GetStats().hizDispatches != 3)
-        return 23;
-    g.FlushRings();
-    g.SubmitFrameGraphics(*cmd, ready);
-    terrain.CommitFrame();
-    g.EndFrame();
+    const auto recordDepth = [&](conduit::texture_handle texture, uint32_t builds) {
+        auto* cmd = g.Dev().acquire_command_list(conduit::queue_type::graphics);
+        if (!cmd) return false;
+        conduit::fence_op ready{};
+        g.FlushAtFrameStart(*cmd, &ready);
+        terrain.RecordEarly(*cmd);
+        terrain.RecordLate(*cmd, texture);
+        const bool valid = terrain.GetStats().hizDispatches == 3 &&
+                           terrain.GetStats().hizGroupBuilds == builds;
+        g.FlushRings();
+        g.SubmitFrameGraphics(*cmd, ready);
+        terrain.CommitFrame();
+        g.EndFrame();
+        return valid;
+    };
+    if (!recordDepth(depth, 1)) return 23;
+    g.BeginFrame();
+    if (!terrain.Prepare(in) || !recordDepth(depth, 0)) return 30;
     g.Dev().wait_idle();
     g.ForgetTexture(depth);
     g.Dev().destroy(depth);
-    std::puts("1080p depth pyramid records three dispatches");
+    g.BeginFrame();
+    const auto replacement = g.Dev().create_texture(td);
+    if (!replacement || !terrain.Prepare(in) || !recordDepth(replacement, 1)) return 31;
+    g.Dev().wait_idle();
+    g.ForgetTexture(replacement);
+    g.Dev().destroy(replacement);
+    std::puts("1080p depth pyramid records three dispatches; descriptor reused and invalidated");
     g.BeginFrame();
     in.occlusion = false;
     in.depthWidth = in.depthHeight = 0;

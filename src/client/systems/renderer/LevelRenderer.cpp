@@ -1,3 +1,4 @@
+#include "client/systems/renderer/chunk/DirtyMeshColumns.hpp"
 #include "world/level/chunk/ViewDistance.hpp"
 #include <cstdio>
 #include "util/Env.hpp"
@@ -392,7 +393,8 @@ namespace perlin {
         size_t uploaded = 0;
         uint64_t bytes = 0;
         size_t examined = 0;
-        const uint64_t byteBudget = uploadBytes;
+        const uint64_t byteBudget =
+            std::max<uint64_t>(1ull << 20, static_cast<uint64_t>(static_cast<double>(uploadBytes) * streamingPacer.Scale()));
         while (!pendingUploads.empty()) {
             if (examined++ && (examined % 16 == 0) && RemainingMs() <= 0) break;
             MeshResult& r = pendingUploads.front();
@@ -434,6 +436,7 @@ namespace perlin {
             ++uploaded;
             pendingUploads.pop_front();
         }
+        if (uploaded) uploadedLastFrame = true;
     }
 
     void LevelRenderer::ResetAll(Level& level) {
@@ -522,11 +525,13 @@ namespace perlin {
         uint64_t key = 1469598103934665603ull;
         for (int dz = -1; dz <= 1; dz++)
             for (int dx = -1; dx <= 1; dx++) {
-                const auto n = info.find(ChunkPos{pos.x + dx, pos.z + dz});
-                key = (key ^ (n == info.end()
-                                  ? 0
-                                  : (dx == 0 && dz == 0 ? n->second.version : n->second.borderVersion) + 1)) *
-                      1099511628211ull;
+                uint64_t version = 0;
+                if (dx == 0 && dz == 0) {
+                    version = self->second.version + 1;
+                } else if (const auto n = info.find(ChunkPos{pos.x + dx, pos.z + dz}); n != info.end()) {
+                    version = n->second.borderVersion + 1;
+                }
+                key = (key ^ version) * 1099511628211ull;
             }
         const auto built = meshKey.find(pos);
         if (built != meshKey.end() && built->second == key)
@@ -543,8 +548,12 @@ namespace perlin {
         if (drained.empty())
             return;
         touchedPositions.clear();
-        const size_t width = static_cast<size_t>(2 * std::max(demandView.radius, 0) + 7);
-        touchedPositions.reserve(std::min(drained.size(), width * width) * 9);
+        static thread_local DirtyMeshColumns dirtyColumns;
+        const bool dense = drained.size() >= 32 && dirtyColumns.Reset(demandView.x, demandView.z, demandView.radius);
+        if (!dense) {
+            const size_t width = static_cast<size_t>(2 * std::max(demandView.radius, 0) + 7);
+            touchedPositions.reserve(std::min(drained.size(), width * width) * 9);
+        }
         for (const DirtyChunk& d : drained) {
             if (d.exists) {
                 info[d.pos] = {d.version, d.borderVersion, d.streaming, d.firstSeen, d.readyAt};
@@ -563,9 +572,15 @@ namespace perlin {
             }
             if (!demandView.NearBoundary(d.pos.x, d.pos.z))
                 continue;
-            for (int dz = -1; dz <= 1; dz++)
-                for (int dx = -1; dx <= 1; dx++)
-                    touchedPositions.push_back(ChunkPos{d.pos.x + dx, d.pos.z + dz});
+            if (dense) {
+                dirtyColumns.AddNeighborhood(d.pos.x, d.pos.z);
+            } else {
+                VisitDirtyNeighbors(d.pos.x, d.pos.z, [&](int x, int z) { touchedPositions.push_back({x, z}); });
+            }
+        }
+        if (dense) {
+            dirtyColumns.VisitColumns([&](int x, int z) { Recompute({x, z}); });
+            return;
         }
         // Batch dirty notifications in reusable contiguous storage. No node
         // allocation per neighbour, and every column is recomputed once.
@@ -685,23 +700,16 @@ namespace perlin {
                 continue;
             if (inFlight.contains(pos))
                 continue;
+            if (!Ready(pos, now))
+                continue;
             const float dx = pos.x * 16.0f + 8.0f - camX;
             const float dz = pos.z * 16.0f + 8.0f - camZ;
             const float d = dx * dx + dz * dz;
-            queue.push_back({d, d, pos, key});
+            const float x0 = pos.x * 16.0f, z0 = pos.z * 16.0f;
+            const bool visible = frustum.Visible(x0, static_cast<float>(Chunk::MIN_Y), z0, x0 + 16.0f,
+                                                 static_cast<float>(Chunk::MIN_Y + Chunk::HEIGHT), z0 + 16.0f);
+            queue.push_back({visible ? d : d + 1e9f, d, pos, key});
         }
-        size_t kept = 0;
-        for (size_t i = 0; i < queue.size(); i++) {
-            Pending job = queue[i];
-            if (!Ready(job.pos, now))
-                continue;
-            const float x0 = job.pos.x * 16.0f, z0 = job.pos.z * 16.0f;
-            if (!frustum.Visible(x0, static_cast<float>(Chunk::MIN_Y), z0, x0 + 16.0f,
-                                 static_cast<float>(Chunk::MIN_Y + Chunk::HEIGHT), z0 + 16.0f))
-                job.distance += 1e9f;
-            queue[kept++] = job;
-        }
-        queue.resize(kept);
         // Select the best ready jobs only after visibility/ready filtering.
         // Sorting thousands of entries that cannot be submitted this frame
         // wastes CPU and can push visible chunks out of the retained window.
@@ -977,7 +985,9 @@ namespace perlin {
                 const double dt = std::chrono::duration<double, std::milli>(now - lastUpdate).count();
                 if (dt > 0 && dt < 250)
                     frameEma = frameEma * 0.9 + dt * 0.1;
+                streamingPacer.Observe(dt, uploadedLastFrame, !pendingUploads.empty());
             }
+            uploadedLastFrame = false;
             lastUpdate = now;
             static const double scale = [] {
                 const char* v = PERLIN_ENV("PERLIN_WORLD_BUDGET");
@@ -985,7 +995,7 @@ namespace perlin {
             }();
             const double budget = MeshMaintenanceMs(frameEma, options.EffectiveFpsCap(), scale);
             maintenanceDeadline = now + std::chrono::microseconds(static_cast<int64_t>(budget * 1000.0));
-            uploadBudgetMs = std::max(0.20, budget * 0.65);
+            uploadBudgetMs = std::max(0.20, budget * 0.65 * streamingPacer.Scale());
         }
 
         viewChunkX = static_cast<int>(std::floor(camX / 16.0f));

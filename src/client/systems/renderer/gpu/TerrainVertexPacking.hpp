@@ -25,14 +25,7 @@ namespace perlin::gpu {
         }
         return true;
     }
-    // A normal binary16 (or signed zero) is exactly representable when
-    // the float exponent lies in the half-normal range and its low 13
-    // mantissa bits are zero. Subnormal halves are deliberately excluded
-    // because some backends flush them on vertex fetch.
-    inline bool ExactNormalHalf(float value) noexcept {
-        const uint32_t mag = std::bit_cast<uint32_t>(value) & 0x7fffffffu;
-        return mag == 0 || (mag - 0x38800000u <= 0x477fe000u - 0x38800000u && !(mag & 0x1fffu));
-    }
+    using mesh::ExactNormalHalf;
     inline bool HalfUv(const Vertex& v) noexcept {
         return ExactNormalHalf(v.u) && ExactNormalHalf(v.v);
     }
@@ -47,6 +40,12 @@ namespace perlin::gpu {
             if (position && !HalfPosition(v)) position = false;
         }
         return {true, position};
+    }
+    inline HalfTerrainLayout PreparedHalfTerrainLayout(const Tessellator& tess, bool checkPosition) noexcept {
+        const auto cached = tess.PreparedHalfLayout();
+        if (cached.known)
+            return {cached.uv, checkPosition && cached.position};
+        return CheckHalfTerrainLayout(tess.Vertices(), checkPosition);
     }
     // Only call after every source UV has passed HalfUv. No second
     // representability check or subnormal conversion in the upload loop.

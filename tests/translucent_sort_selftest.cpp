@@ -15,19 +15,31 @@ int main() {
     std::vector<uint32_t> scratch;
     uint64_t oldWords = 0, newWords = 0;
     for (uint32_t step = 0; step < 20000; ++step) {
-        const uint32_t n = 4 + rng() % 256;
+        const uint32_t n = 4 + rng() % (step % 6 == 5 ? 1024 : 256);
         const uint32_t stride = 1 + rng() % 32;
         std::vector<uint32_t> original(n * stride);
         std::iota(original.begin(), original.end(), 1u);
         auto actual = original, simulatedGpu = original, expected = original;
         keys.resize(n);
-        // Random permutations, many ties, already sorted, and small local
-        // inversions representative of a camera moving past adjacent quads.
+        // Sorted keys, ties, nearby swaps, long moves and reverse order
+        // cover both bounded insertion repair and the full-sort fallback.
+        const uint32_t pattern = step % 8;
         for (uint32_t i = 0; i < n; ++i)
-            keys[i] = {step % 4 == 0 ? float(rng() % 16) : float(n - i), i};
-        if (step % 4 >= 2) {
-            const uint32_t i = rng() % (n - 1);
-            std::swap(keys[i].first, keys[i + 1].first);
+            keys[i] = {pattern == 0 ? float(rng() % 16) : float(n - i), i};
+        if (pattern == 2 || pattern == 3 || pattern == 4) {
+            const uint32_t swaps = pattern == 2 ? 1u : pattern == 3 ? 8u : 32u;
+            for (uint32_t k = 0; k < swaps; ++k) {
+                const uint32_t i = rng() % (n - 1);
+                std::swap(keys[i].first, keys[i + 1].first);
+            }
+        } else if (pattern == 5) {
+            std::swap(keys.front().first, keys.back().first);
+        } else if (pattern == 6) {
+            for (uint32_t i = 0; i < n; ++i)
+                keys[i].first = float(i);
+        } else if (pattern == 7) {
+            for (uint32_t i = 0; i < n; ++i)
+                keys[i].first = float((n - i) / 3);
         }
         auto reference = keys;
         std::sort(reference.begin(), reference.end(), [](const auto& a, const auto& b) {

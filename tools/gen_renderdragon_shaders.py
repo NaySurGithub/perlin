@@ -44,10 +44,10 @@ TERRAIN_CALL = 'v_color0, v_texcoord0, v_lightmapUV, vec2_splat(0.0), vec4(u_fog
 TERRAIN_ARGS = 'vec4 v_color0, vec2 v_texcoord0, vec2 v_lightmapUV, vec2 v_ditheringAndMaskTinting, vec4 v_fog, float v_layer'
 TERRAIN_VERTEX = '''void main()
 {
-    vec3 relative = a_position - u_camera.xyz;
-    gl_Position = mul(u_terrainClipFromRelative, vec4(relative, 1.0));
+    vec3 relative;
+    gl_Position = rdTerrainClip(a_position, relative);
     vec2 light = floor(a_texcoord1.xy * 255.0 + 0.5);
-    if (u_dynParams.x > 0.5 && light.x < 240.0)
+    if (u_dynParams.x > 0.5 && light.x < u_dynParams.w)
         light.x = max(light.x, dynamicLevel(relative) * 16.0);
     v_color0 = a_color0;
     v_texcoord0 = a_texcoord0;

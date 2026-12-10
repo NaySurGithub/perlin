@@ -3,6 +3,7 @@
 #include <string_view>
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
+#include "client/systems/entity/NametagGlyphMesh.hpp"
 #include "client/systems/model/ClassicVisuals.hpp"
 #include "client/systems/text/FontTexture.hpp"
 #include "client/systems/entity/EntityColor.hpp"
@@ -293,6 +294,10 @@ namespace perlin::entity {
         struct EntityHost final : molang::Host, QueryContext {
             bool Query(const std::string& name, const molang::Args& args, Value& out) override {
                 return EvalEntityQuery(*this, name, args, out);
+            }
+            bool QueryFast(molang::QueryCode code, const std::string& name, const molang::Args& args,
+                           Value& out) override {
+                return EvalEntityQueryFast(*this, code, name, args, out);
             }
 
             bool Volatile(const std::string& name) const override {
@@ -2757,8 +2762,8 @@ namespace perlin::entity {
                     break;
                 start = nl + 1;
             }
-            static thread_local std::vector<UiVertex> bgV, textV, shadowV, badgeV;
-            static thread_local std::vector<uint32_t> bgI, textI, shadowI, badgeI;
+            static thread_local std::vector<UiVertex> bgV, glyphV, badgeV;
+            static thread_local std::vector<uint32_t> bgI, textI, glyphI, badgeI;
             badgeV.clear();
             badgeI.clear();
             int badgeRow = -1;
@@ -2784,11 +2789,10 @@ namespace perlin::entity {
                     badgeRow = static_cast<int>(rows.size()) - 1;
             }
             bgV.clear();
-            textV.clear();
-            shadowV.clear();
+            glyphV.clear();
             bgI.clear();
             textI.clear();
-            shadowI.clear();
+            glyphI.clear();
             const auto corner = [&](float x, float y) { return right * (x * kScale) + up * (-y * kScale); };
 
             const auto quad = [&](std::vector<UiVertex>& vv, std::vector<uint32_t>& ii, float x0, float y0,
@@ -2850,17 +2854,18 @@ namespace perlin::entity {
                         for (int pass = 0; pass < (style.bold ? 2 : 1); pass++) {
                             const float x0 = pen + g.left + static_cast<float>(pass);
                             if (in.nametagShadow)
-                                quad(shadowV, shadowI, x0 + 1.0f, y0 + 1.0f, x0 + 1.0f + g.width, y1 + 1.0f,
+                                quad(glyphV, glyphI, x0 + 1.0f, y0 + 1.0f, x0 + 1.0f + g.width, y1 + 1.0f,
                                      g.u0, g.v0, g.u1, g.v1,
                                      PackColor(g.colored ? glm::vec3(0.25f) : col * 0.25f), slantTop,
                                      slantBottom);
-                            quad(textV, textI, x0, y0, x0 + g.width, y1, g.u0, g.v0, g.u1, g.v1,
+                            quad(glyphV, textI, x0, y0, x0 + g.width, y1, g.u0, g.v0, g.u1, g.v1,
                                  PackColor(g.colored ? glm::vec3(1.0f) : col), slantTop, slantBottom);
                         }
                     }
                     pen += static_cast<float>(g.advance) + (style.bold ? 1.0f : 0.0f);
                 }
             }
+            FinishNametagGlyphs(glyphI, textI);
             glm::mat4 model = glm::translate(glm::mat4(1.0f), glm::vec3(tag.at.x, tag.at.y, tag.at.z));
             static thread_local std::vector<UiVertex> faded;
             const auto submit = [&](const std::vector<UiVertex>& vv, const std::vector<uint32_t>& ii,
@@ -2902,13 +2907,11 @@ namespace perlin::entity {
             const uint32_t backgroundMesh = submit(bgV, bgI, 0, !tag.sneaking, 1.0f);
             constexpr float faint = 32.0f / 255.0f;
             if (!tag.sneaking) {
-                submit(shadowV, shadowI, fontTexture, true, faint);
-                submit(textV, textI, fontTexture, true, faint);
+                submit(glyphV, glyphI, fontTexture, true, faint);
                 submit(badgeV, badgeI, badgeTexture, true, faint);
             }
             const float opacity = tag.sneaking ? (tag.javaEdition ? faint : 0.5f) : 1.0f;
-            submit(shadowV, shadowI, fontTexture, false, opacity);
-            submit(textV, textI, fontTexture, false, opacity);
+            submit(glyphV, glyphI, fontTexture, false, opacity);
             submit(badgeV, badgeI, badgeTexture, false, opacity);
             if (in.nametagDepth && !bgV.empty()) {
                 // The depth-only pass uses the exact same background vertices and indices.

@@ -8,6 +8,7 @@
 #include <conduit/device.hpp>
 #include "client/systems/renderer/gpu/OcclusionTuner.hpp"
 #include "client/systems/renderer/gpu/TerrainCrossover.hpp"
+#include "client/systems/renderer/gpu/DeviceTuner.hpp"
 
 namespace perlin::gpu {
 
@@ -40,7 +41,8 @@ namespace perlin::gpu {
         Level CurrentLevel() const { return level; }
 
         void GpuBegin(conduit::device& dev, conduit::command_list& list, uint32_t slot, uint32_t slots,
-                      OcclusionSample sample = {}, TerrainTimingSample terrainSample = {});
+                      OcclusionSample sample = {}, TerrainTimingSample terrainSample = {},
+                      TunerSample tunerSample = {});
         void GpuEnd(conduit::command_list& list, double cpuMs = -1);
         void Mark(conduit::command_list& list, const char* label);
         void Release(conduit::device& dev);
@@ -50,6 +52,8 @@ namespace perlin::gpu {
         bool TimingActive() const { return frameTimed; }
         OcclusionTiming TakeOcclusionTiming() { auto t = occlusionTiming; occlusionTiming = {}; return t; }
         TerrainTiming TakeTerrainTiming() { auto t = terrainTiming; terrainTiming = {}; return t; }
+        struct TunerTiming { TunerSample sample{}; double ms = -1; };
+        TunerTiming TakeTunerTiming() { auto t = tunerTiming; tunerTiming = {}; return t; }
 
     private:
         void ApplyEnvironment();
@@ -64,6 +68,7 @@ namespace perlin::gpu {
             uint32_t used = 2;
             OcclusionSample sample{};
             TerrainTimingSample terrainSample{};
+            TunerSample tunerSample{};
             double cpuMs = -1;
             std::vector<const char*> labels;
         };
@@ -80,6 +85,8 @@ namespace perlin::gpu {
         OcclusionTiming occlusionTiming{};
         TerrainTimingSample terrainFrameSample{};
         TerrainTiming terrainTiming{};
+        TunerSample tunerFrameSample{};
+        TunerTiming tunerTiming{};
         bool everyFrame = false, detailed = false;
         double lastGpuMs = -1.0, peakSampleMs = -1.0;
         double period = 1.0;

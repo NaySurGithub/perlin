@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/gfx/VertexHalf.hpp"
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -114,16 +115,32 @@ namespace perlin {
         std::vector<uint8_t> packVertices;
         float boundsLo = 0.0f, boundsHi = 0.0f;
         bool boundsKnown = false;
+        struct HalfLayout {
+            bool known = false, uv = false, position = false;
+        };
+        HalfLayout PreparedHalfLayout() const noexcept { return halfLayout; }
         void ComputeBounds() {
+            // Completed meshes are immutable until Begin(). Validate the exact
+            // compact layouts while the worker is already walking these vertices.
+            halfLayout = {};
             if (vertices.empty()) {
                 boundsKnown = false;
                 return;
             }
             float lo = vertices[0].y, hi = lo;
+            bool uv = true, position = true;
             for (const Vertex& v : vertices) {
                 lo = std::min(lo, v.y);
                 hi = std::max(hi, v.y);
+                if (uv) {
+                    uv = mesh::ExactNormalHalf(v.u) && mesh::ExactNormalHalf(v.v);
+                    if (position)
+                        position = mesh::ExactNormalHalf(v.x) && mesh::ExactNormalHalf(v.y) &&
+                                   mesh::ExactNormalHalf(v.z);
+                }
             }
+            if (!building)
+                halfLayout = {true, uv, uv && position};
             boundsLo = lo;
             boundsHi = hi;
             boundsKnown = true;
@@ -162,5 +179,6 @@ namespace perlin {
         RenderLayer layer = RenderLayer::Solid;
         bool building = false;
         bool backSealed = false;
+        HalfLayout halfLayout;
     };
 }

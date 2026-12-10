@@ -64,6 +64,11 @@ static const uint kOptCave = 2u;
 static const uint kOptHiz = 4u;
 static const uint kOptLocalIndices = 8u;
 static const uint kOptNearFirst = 16u;
+static const uint kOptReuseCoarse = 32u;
+// Only the ordinary early compute dispatch uses these transient markers.
+// A completed late pass normalizes history back to zero or one.
+static const uint kEarlyAccepted = 2u;
+static const uint kEarlyRejected = 3u;
 static const uint kLocalIndexCount = 98298u;
 
 bool insideFrustum(SectionRecord r)
@@ -186,6 +191,46 @@ uint visibleFaces(SectionRecord r)
     return mask;
 }
 
+bool reserveCommands(SectionRecord r, bool late, uint needed, out uint at)
+{
+    uint2 b = buckets[r.bucket];
+    bool isNear = false;
+    if ((params.options & kOptNearFirst) != 0u && (r.bucket % 3u) == 0u && !late)
+    {
+        float3 camera = params.camera.xyz;
+        float3 delta = max(max(float3(r.minX, r.minY, r.minZ) - camera,
+                               camera - float3(r.maxX, r.maxY, r.maxZ)), float3(0.0, 0.0, 0.0));
+        isNear = dot(delta, delta) <= 1600.0f;
+    }
+    uint base = b.x + (isNear ? push.pad0 : 0u);
+    uint slot = counts[(isNear ? 3u * push.bucketCount : late ? push.bucketCount : 0u) + r.bucket].add(needed);
+    at = base + slot;
+    return slot <= b.y && needed <= b.y - slot;
+}
+
+void writeCommand(uint at, uint first, uint count, bool local, bool late)
+{
+    at *= 5u;
+    uint firstIndex = local ? 0u : first;
+    uint vertexBase = local ? (first / 6u) * 4u : 0u;
+    if (late)
+    {
+        commandsLate[at + 0] = count;
+        commandsLate[at + 1] = 1u;
+        commandsLate[at + 2] = firstIndex;
+        commandsLate[at + 3] = vertexBase;
+        commandsLate[at + 4] = 0u;
+    }
+    else
+    {
+        commandsEarly[at + 0] = count;
+        commandsEarly[at + 1] = 1u;
+        commandsEarly[at + 2] = firstIndex;
+        commandsEarly[at + 3] = vertexBase;
+        commandsEarly[at + 4] = 0u;
+    }
+}
+
 void emit(SectionRecord r, bool late)
 {
     uint mask = visibleFaces(r);
@@ -194,6 +239,16 @@ void emit(SectionRecord r, bool late)
     uint visible = occupied & mask;
     if (total != 0u && visible == 0u)
         return;
+    bool local = (params.options & kOptLocalIndices) != 0u;
+    // Most fully visible records need only one command. Do not allocate
+    // run arrays, count subdivisions or enter the multi-run loop for them.
+    if (total != 0u && visible == occupied && (!local || total <= kLocalIndexCount))
+    {
+        uint at;
+        if (reserveCommands(r, late, 1u, at))
+            writeCommand(at, r.first, total, local, late);
+        return;
+    }
     uint runFirst[4] = { 0u, 0u, 0u, 0u };
     uint runCount[4] = { 0u, 0u, 0u, 0u };
     uint runs = 0;
@@ -229,7 +284,6 @@ void emit(SectionRecord r, bool late)
     }
     if (runs == 0u)
         return;
-    bool local = (params.options & kOptLocalIndices) != 0u;
     uint needed = runs;
     if (local)
     {
@@ -237,18 +291,8 @@ void emit(SectionRecord r, bool late)
         for (uint i = 0; i < runs; i++)
             needed += (runCount[i] + kLocalIndexCount - 1u) / kLocalIndexCount;
     }
-    uint2 b = buckets[r.bucket];
-    bool isNear = false;
-    if ((params.options & kOptNearFirst) != 0u && (r.bucket % 3u) == 0u && !late)
-    {
-        float3 camera = params.camera.xyz;
-        float3 delta = max(max(float3(r.minX, r.minY, r.minZ) - camera,
-                               camera - float3(r.maxX, r.maxY, r.maxZ)), float3(0.0, 0.0, 0.0));
-        isNear = dot(delta, delta) <= 1600.0f;
-    }
-    uint base = b.x + (isNear ? push.pad0 : 0u);
-    uint slot = counts[(isNear ? 3u * push.bucketCount : late ? push.bucketCount : 0u) + r.bucket].add(needed);
-    if (slot + needed > b.y)
+    uint at;
+    if (!reserveCommands(r, late, needed, at))
         return;
     for (uint i = 0; i < runs; i++)
     {
@@ -256,25 +300,7 @@ void emit(SectionRecord r, bool late)
         do
         {
             uint count = local ? min(remaining, kLocalIndexCount) : remaining;
-            uint at = (base + slot++) * 5u;
-            uint firstIndex = local ? 0u : first;
-            uint vertexBase = local ? (first / 6u) * 4u : 0u;
-            if (late)
-            {
-                commandsLate[at + 0] = count;
-                commandsLate[at + 1] = 1u;
-                commandsLate[at + 2] = firstIndex;
-                commandsLate[at + 3] = vertexBase;
-                commandsLate[at + 4] = 0u;
-            }
-            else
-            {
-                commandsEarly[at + 0] = count;
-                commandsEarly[at + 1] = 1u;
-                commandsEarly[at + 2] = firstIndex;
-                commandsEarly[at + 3] = vertexBase;
-                commandsEarly[at + 4] = 0u;
-            }
+            writeCommand(at++, first, count, local, late);
             first += count;
             remaining -= count;
         } while (remaining != 0u);
@@ -345,10 +371,27 @@ void csMain(uint3 id : SV_DispatchThreadID)
     // or testing its radius, cave visibility and frustum.
     if (push.mode == 1u && visibility[i] == 0u)
         return;
+    bool reuseCoarse = (params.options & kOptReuseCoarse) != 0u;
+    uint was = 0u;
+    if (push.mode == 2u && reuseCoarse)
+    {
+        was = visibility[i];
+        // The same frame's early dispatch already rejected this record.
+        // Neither the record nor its cave/frustum data needs to be read again.
+        if (was == kEarlyRejected)
+        {
+            visibility[i] = 0u;
+            return;
+        }
+    }
     SectionRecord r = records[i];
-    bool alive = survivesCoarse(r);
+    bool alive = true;
+    if (!(push.mode == 2u && reuseCoarse && was == kEarlyAccepted))
+        alive = survivesCoarse(r);
     if (push.mode == 0u || push.mode == 1u)
     {
+        if (push.mode == 1u && reuseCoarse)
+            visibility[i] = alive ? kEarlyAccepted : kEarlyRejected;
         if (alive)
             emit(r, false);
         return;
@@ -359,7 +402,8 @@ void csMain(uint3 id : SV_DispatchThreadID)
         return;
     }
     bool seen = (params.options & kOptHiz) == 0u || push.hizValid == 0u || !occluded(r);
-    uint was = visibility[i];
+    if (!reuseCoarse)
+        was = visibility[i];
     visibility[i] = seen ? 1u : 0u;
     if (seen && was == 0u)
         emit(r, true);

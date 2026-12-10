@@ -1,11 +1,13 @@
 #include "world/level/chunk/ViewDistance.hpp"
 #include "client/systems/renderer/gpu/GpuTerrain.hpp"
 #include "client/systems/renderer/gpu/ActiveTerrainBuckets.hpp"
+#include "client/systems/renderer/gpu/ChunkChangeSet.hpp"
 #include "client/systems/renderer/gpu/RecordCompaction.hpp"
 #include "client/systems/renderer/gpu/TerrainWorkPolicy.hpp"
 #include "client/systems/renderer/gpu/TerrainRecordSummary.hpp"
 #include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
 #include "client/systems/renderer/gpu/SubmissionPlanning.hpp"
+#include "client/systems/renderer/gpu/NearStreamPlan.hpp"
 
 #include "util/Env.hpp"
 #include "util/Log.hpp"
@@ -16,7 +18,6 @@
 #include <cstdio>
 #include <cstring>
 #include <span>
-#include <unordered_set>
 #include <utility>
 
 namespace perlin::gpu {
@@ -62,7 +63,7 @@ namespace perlin::gpu {
         static_assert(sizeof(HizPush) == 48);
 
         constexpr uint32_t kFlagLod = 1u;
-        constexpr uint32_t kOptFaces = 1u, kOptCave = 2u, kOptHiz = 4u;
+        constexpr uint32_t kOptFaces = 1u, kOptCave = 2u, kOptHiz = 4u, kOptReuseCoarse = 32u;
         constexpr uint32_t kCommandBytes = 5 * sizeof(uint32_t);
         constexpr uint32_t kOtherGroup = 3;
         constexpr float kFaceMargin = 0.5f;
@@ -86,13 +87,7 @@ namespace perlin::gpu {
         }
 
         uint32_t MaxRuns(const GpuTerrain::Record& r) {
-            uint32_t groups = 0, total = 0;
-            for (uint32_t n : r.faces) {
-                groups += n != 0;
-                total += n;
-            }
-            // Include the possible subdivisions of unusually large sections.
-            return LocalRunBound(total, std::min(groups, 4u));
+            return TerrainRecordCommandBound(r.flags, r.faces);
         }
     }
 
@@ -260,6 +255,7 @@ namespace perlin::gpu {
             meshes->TrackChanges(false);
         if (gpu) {
             conduit::device& dev = gpu->Dev();
+            ReleaseHizGroup();
             for (conduit::bind_group_handle h : groups)
                 dev.destroy(h);
             dev.destroy(graphPipeline);
@@ -378,6 +374,7 @@ namespace perlin::gpu {
             lh = std::max(1u, (lh + 1) / 2);
         }
         if (!hiz || total > hizFloats) {
+            ReleaseHizGroup();
             Drop(*gpu, hiz);
             hiz = MakeBuffer(*gpu, uint64_t{total} * 4, conduit::buffer_usage::storage, 4, "depth pyramid");
             if (!hiz)
@@ -389,6 +386,42 @@ namespace perlin::gpu {
         hizH = h;
         hizLevels = levels;
         return true;
+    }
+
+    void GpuTerrain::ReleaseHizGroup() {
+        if (hizGroup)
+            gpu->Dev().destroy(hizGroup);
+        hizGroup = {};
+        hizGroupDepth = {};
+    }
+
+    conduit::bind_group_handle GpuTerrain::HizGroup(conduit::texture_handle depth) {
+        const uint64_t epoch = gpu->TextureLifetimeEpoch();
+        if (hizGroup && hizGroupDepth == depth && hizGroupTextureEpoch == epoch)
+            return hizGroup;
+        ReleaseHizGroup();
+        conduit::bind_group_entry entries[2]{};
+        entries[0].binding = 0;
+        entries[0].texture.texture = depth;
+        entries[1].binding = 1;
+        entries[1].buffer = {hiz, 0, 0};
+        conduit::bind_group_desc bg;
+        bg.layout = hizLayout;
+        bg.entries = entries;
+        bg.name = "depth pyramid group";
+        hizGroup = gpu->Dev().create_bind_group(bg);
+        if (hizGroup) {
+            hizGroupDepth = depth;
+            hizGroupTextureEpoch = epoch;
+            ++stats.hizGroupBuilds;
+            return hizGroup;
+        }
+        // Preserve the original transient allocation path under descriptor pressure.
+        bg.per_frame = true;
+        const auto transient = gpu->Dev().create_bind_group(bg);
+        if (transient)
+            ++stats.hizGroupBuilds;
+        return transient;
     }
 
     void GpuTerrain::RebuildGroups() {
@@ -627,14 +660,13 @@ namespace perlin::gpu {
         }
         if (changes.empty())
             return;
-        static thread_local std::unordered_set<Key, KeyHash> seen;
-        seen.clear();
-        seen.reserve(changes.size());
+        static thread_local ChunkChangeSet seen;
+        seen.Reset(changes.size());
         static thread_local std::vector<std::pair<uint32_t, uint32_t>> fresh;
         fresh.clear();
         for (const ChunkMeshStore::Change& c : changes) {
             const Key key{c.key, c.lod};
-            if (!seen.insert(key).second)
+            if (!seen.Insert(key.key, key.lod))
                 continue;
             Release(key);
             const auto& map = c.lod ? meshes->LodMap() : meshes->ChunkMap();
@@ -834,7 +866,9 @@ namespace perlin::gpu {
         // The null backend uses the same layout for integration tests.
         localIndices = (api == conduit::api::d3d12 || api == conduit::api::vulkan || api == conduit::api::none)
                        && !meshes->Empty() && meshes->EnsureLocalPattern();
-        stats.uploadedRecords = stats.rebuiltChunks = stats.hizDispatches = 0;
+        stats.uploadedRecords = stats.rebuiltChunks = stats.hizDispatches = stats.hizGroupBuilds = 0;
+        if (hizGroup && hizGroupTextureEpoch != gpu->TextureLifetimeEpoch())
+            ReleaseHizGroup();
         if (resync || layoutDirty || groupsDirty || currentCull.meshEpoch != meshes->MeshEpoch()) cacheValid = false;
         SyncChunks();
         if (!ready)
@@ -867,11 +901,14 @@ namespace perlin::gpu {
             if (from < highWater) UploadRange(from, std::min(to, highWater) - from);
             dirtyRanges.clear();
         }
-        // Avoid allocating oversized command buffers for counts the backend cannot consume.
         const uint32_t hardwareLimit = gpu->Caps().limits.max_indirect_draw_count;
-        if (std::ranges::any_of(bucketNeed, [&](uint32_t n) { return n > hardwareLimit; })) return false;
-        if (layoutDirty || static_cast<uint32_t>(meshes->Pages() * kLayers.size()) != bucketCount)
+        if (layoutDirty || static_cast<uint32_t>(meshes->Pages() * kLayers.size()) != bucketCount ||
+            bucketNeed.size() != bucketCount) {
+            // Validate before growing an allocation. Stable layouts already
+            // check the same hardware limit together with capacity below.
+            if (std::ranges::any_of(bucketNeed, [&](uint32_t n) { return n > hardwareLimit; })) return false;
             Layout();
+        }
         if (!ready || !commandsEarly || !commandsLate || !commandsShadow) return false;
         // Counted draws cannot be split blindly: their count is a single GPU value.
         // Fall back to CPU selection rather than clamp away visible geometry.
@@ -923,6 +960,11 @@ namespace perlin::gpu {
         // once there are enough records to create significant depth overdraw.
         nearFirst = highWater >= 512 && (api == conduit::api::d3d12 || api == conduit::api::vulkan ||
                                        api == conduit::api::none);
+        // Skip near/far submissions that cannot receive a command this frame.
+        if (nearFirst)
+            nearPlan.Build(std::span<const Record>(mirror.data(), std::min<size_t>(highWater, mirror.size())),
+                           in.camera, bucketCount, static_cast<uint32_t>(kLayers.size()),
+                           static_cast<uint32_t>(LayerSlot(RenderLayer::Solid)));
         if (groupsDirty)
             RebuildGroups();
         frameSlot = gpu->FrameSlot();
@@ -945,9 +987,13 @@ namespace perlin::gpu {
         p.hizLevels = hizLevels;
         p.depthWidth = in.depthWidth;
         p.depthHeight = in.depthHeight;
+        // Work graphs can reject a whole chunk without visiting its records.
+        // Only regular compute guarantees that every previously visible record
+        // has a fresh coarse result for the late pass.
+        const bool reuseCoarse = occluding && !graphPipeline && !PERLIN_ENV("PERLIN_NO_CULL_COARSE_REUSE");
         p.options = (in.faceCull ? kOptFaces : 0u) | (in.caveCulling ? kOptCave : 0u) |
                     (occluding ? kOptHiz : 0u) | (localIndices ? kOptLocalIndices : 0u) |
-                    (nearFirst ? kOptNearFirst : 0u);
+                    (nearFirst ? kOptNearFirst : 0u) | (reuseCoarse ? kOptReuseCoarse : 0u);
         std::memcpy(p.hizOffsets, hizOffsets.data(), sizeof(p.hizOffsets));
         static_assert(sizeof(p) == sizeof(currentCull.params));
         std::memcpy(currentCull.params.data(), &p, sizeof(p));
@@ -1013,7 +1059,8 @@ namespace perlin::gpu {
         list.uav_barrier(visibility);
         CullPush push{occluding ? 1u : 0u, bucketCount, 0u, chunkRows};
         push.pad0 = commandCapacity;
-        if (graphPipeline && chunkRows) {
+        const bool usedGraph = graphPipeline && chunkRows;
+        if (usedGraph) {
             struct {
                 uint32_t grid, chunkCount;
             } entry{(chunkRows + 63) / 64, chunkRows};
@@ -1032,8 +1079,12 @@ namespace perlin::gpu {
             shadowPush.sliceFirst = shadowFirst;
             shadowPush.sliceEnd = shadowEnd;
             std::memcpy(shadowPush.planes, shadowPlanes, sizeof(shadowPlanes));
-            list.set_pipeline(cullPipeline);
-            list.set_bind_group(0, groups[frameSlot]);
+            // The normal compute path leaves this exact pipeline and group
+            // bound. Only the work-graph path requires switching them.
+            if (usedGraph) {
+                list.set_pipeline(cullPipeline);
+                list.set_bind_group(0, groups[frameSlot]);
+            }
             list.push_constants(&shadowPush, sizeof shadowPush);
             list.dispatch((shadowEnd - shadowFirst + 63) / 64, 1, 1);
         }
@@ -1062,17 +1113,7 @@ namespace perlin::gpu {
         bool built = false;
         if (depth) {
             gpu->Transition(list, depth, conduit::state::depth_read_sampled);
-            conduit::bind_group_entry entries[2] = {};
-            entries[0].binding = 0;
-            entries[0].texture.texture = depth;
-            entries[1].binding = 1;
-            entries[1].buffer = {hiz, 0, 0};
-            conduit::bind_group_desc bg;
-            bg.layout = hizLayout;
-            bg.entries = entries;
-            bg.per_frame = true;
-            bg.name = "depth pyramid group";
-            const conduit::bind_group_handle group = gpu->Dev().create_bind_group(bg);
+            const auto group = HizGroup(depth);
             if (group) {
                 list.set_pipeline(hizPipeline);
                 list.set_bind_group(0, group);
@@ -1149,8 +1190,11 @@ namespace perlin::gpu {
         const int li = LayerSlot(layer);
         if (!prepared || li < 0 || (late && !occluding))
             return;
+        const bool split = nearFirst && !late && layer == RenderLayer::Solid;
         const auto append = [&](bool nearStream) {
             for (uint32_t b : activeBuckets[static_cast<size_t>(li)]) {
+                if (split && !(nearStream ? nearPlan.Near(b) : nearPlan.Far(b)))
+                    continue;
                 Draw d;
                 d.page = b / static_cast<uint32_t>(kLayers.size());
                 d.commandOffset = (uint64_t{bucketBase[b]} + (nearStream ? commandCapacity : 0u)) * kCommandBytes;
@@ -1161,7 +1205,7 @@ namespace perlin::gpu {
         };
         // All near opaque pages precede all far pages. Cutout and late
         // streams retain their original ordering and counter layout.
-        if (nearFirst && !late && layer == RenderLayer::Solid) append(true);
+        if (split) append(true);
         append(false);
     }
 

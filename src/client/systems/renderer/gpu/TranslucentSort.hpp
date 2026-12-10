@@ -26,13 +26,36 @@ namespace perlin::gpu {
     // Input keys retain the current draw order as their tie breaker. A
     // permutation cannot move an element across an unchanged prefix/suffix.
     inline QuadSpan SortQuadKeys(std::span<QuadSortKey> keys) {
-        bool sorted = true;
-        for (size_t i = 1; i < keys.size() && sorted; ++i)
-            sorted = keys[i - 1].first >= keys[i].first;
-        if (sorted) return {};
-        std::sort(keys.begin(), keys.end(), [](const auto& a, const auto& b) {
+        const auto before = [](const QuadSortKey& a, const QuadSortKey& b) {
             return a.first > b.first || (a.first == b.first && a.second < b.second);
-        });
+        };
+        size_t firstInversion = 1;
+        while (firstInversion < keys.size() && !before(keys[firstInversion], keys[firstInversion - 1]))
+            ++firstInversion;
+        if (firstInversion >= keys.size())
+            return {};
+
+        // Small camera movements usually introduce a handful of inversions.
+        // Repair these in place; cap the number of moves so a large camera
+        // jump cannot turn this into a quadratic sort. The fallback uses
+        // exactly the same distance and original-index comparator.
+        size_t remaining = std::min<size_t>(keys.size(), 256);
+        for (size_t i = firstInversion; i < keys.size(); ++i) {
+            if (!before(keys[i], keys[i - 1]))
+                continue;
+            const auto key = keys[i];
+            size_t j = i;
+            while (j && before(key, keys[j - 1]) && remaining) {
+                keys[j] = keys[j - 1];
+                --j;
+                --remaining;
+            }
+            keys[j] = key;
+            if (!remaining) {
+                std::sort(keys.begin(), keys.end(), before);
+                break;
+            }
+        }
         uint32_t first = 0, end = static_cast<uint32_t>(keys.size());
         while (first < end && keys[first].second == first) ++first;
         while (end > first && keys[end - 1].second == end - 1) --end;

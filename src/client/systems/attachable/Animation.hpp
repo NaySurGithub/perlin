@@ -38,6 +38,7 @@ namespace perlin::attachable {
         bool present = false;
         Vec3Expr constant;
         std::vector<Keyframe> keys;
+        bool orderedFiniteKeys = false;
         glm::vec3 Eval(molang::Scope& scope, float time) const;
     };
 

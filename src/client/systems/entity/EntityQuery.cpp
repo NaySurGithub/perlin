@@ -41,6 +41,40 @@ namespace perlin::entity {
         }
     }
 
+    bool EvalEntityQueryFast(const QueryContext& c, molang::QueryCode code, const std::string& name,
+                             const molang::Args& args, Value& out) {
+        if (!c.e)
+            return false;
+        const Entity& e = *c.e;
+        const auto num = [&](double v) {
+            out = Value::Num(v);
+            return true;
+        };
+        const auto yes = [&](bool b) { return num(b ? 1.0 : 0.0); };
+        using Q = molang::QueryCode;
+        switch (code) {
+        case Q::AnimTime: return num(c.animTime);
+        case Q::LifeTime: return num(c.life);
+        case Q::ModifiedDistanceMoved:
+        case Q::WalkDistance: return num(c.limbSwing);
+        case Q::ModifiedMoveSpeed: return num(c.limbAmount);
+        case Q::GroundSpeed: return num(c.groundSpeed);
+        case Q::VerticalSpeed: return num(c.verticalSpeed);
+        case Q::DeltaTime: return num(c.dt);
+        case Q::FrameAlpha: return num(c.partial);
+        case Q::YawSpeed: return num(c.yawSpeed);
+        case Q::TimeOfDay: return num(c.timeOfDay);
+        case Q::IsOnGround: return yes(e.onGround);
+        case Q::IsAlive: return yes(e.health != 0);
+        case Q::IsMoving: return yes(e.Has(flag::Moving) || c.groundSpeed > 0.1f);
+        case Q::IsFirstPerson: return yes(c.firstPerson);
+        case Q::HeadXRotation: return num(c.pitch);
+        case Q::HeadYRotation: return num(math::WrapDegrees(c.headYaw - c.bodyYaw));
+        case Q::BodyYRotation: return num(math::WrapDegrees(c.bodyYaw));
+        default: return EvalEntityQuery(c, name, args, out);
+        }
+    }
+
     bool EvalEntityQuery(const QueryContext& c, const std::string& name, const molang::Args& args,
                          Value& out) {
         if (!c.e)

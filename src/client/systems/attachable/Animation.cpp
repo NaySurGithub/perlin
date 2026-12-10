@@ -1,6 +1,7 @@
 #include <cstdlib>
 #include "util/Env.hpp"
 #include "client/systems/attachable/Animation.hpp"
+#include "client/systems/attachable/KeyframeSearch.hpp"
 #include "client/systems/attachable/Geometry.hpp"
 #include <cctype>
 
@@ -87,6 +88,7 @@ namespace perlin::attachable {
                     out.keys.push_back(std::move(k));
             }
             std::ranges::sort(out.keys, [](const Keyframe& a, const Keyframe& b) { return a.time < b.time; });
+            out.orderedFiniteKeys = std::ranges::all_of(out.keys, [](const Keyframe& k) { return std::isfinite(k.time); });
             out.present = !out.keys.empty();
         }
     }
@@ -117,9 +119,7 @@ namespace perlin::attachable {
             scope.keyFrameLerpTime = 1;
             return keys.back().post.Eval(scope);
         }
-        size_t i = 0;
-        while (i + 1 < keys.size() && keys[i + 1].time <= time)
-            i++;
+        const size_t i = KeyframeInterval(std::span<const Keyframe>(keys), time, orderedFiniteKeys);
         const Keyframe& a = keys[i];
         const Keyframe& b = keys[i + 1];
         const float span = b.time - a.time;

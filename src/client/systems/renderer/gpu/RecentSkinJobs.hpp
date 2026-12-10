@@ -40,20 +40,34 @@ namespace perlin::gpu {
     // upload heap for comparisons can be particularly expensive.
     class SkinPoseBytes {
     public:
-        void Reset() noexcept { bytes.clear(); }
+        void Reset() noexcept {
+            bytes.clear();
+            lastSize = 0;
+        }
         size_t Append(const void* data, size_t count) {
             const size_t offset = bytes.size();
+            if (!count)
+                return offset;
+            // Adjacent entities frequently share a static pose. Keep one
+            // immutable copy; all referencing jobs retain the same bytes.
+            if (count == lastSize && Matches(offset - lastSize, data, count))
+                return offset - lastSize;
             const auto* first = static_cast<const uint8_t*>(data);
             bytes.insert(bytes.end(), first, first + count);
+            lastSize = count;
             return offset;
         }
         bool Matches(size_t offset, const void* data, size_t count) const noexcept {
             return data && count && offset <= bytes.size() && count <= bytes.size() - offset &&
                    std::memcmp(bytes.data() + offset, data, count) == 0;
         }
-        void Swap(SkinPoseBytes& other) noexcept { bytes.swap(other.bytes); }
+        void Swap(SkinPoseBytes& other) noexcept {
+            bytes.swap(other.bytes);
+            std::swap(lastSize, other.lastSize);
+        }
     private:
         std::vector<uint8_t> bytes;
+        size_t lastSize = 0;
     };
 
     template<class Slice, size_t Capacity = 8> class RecentBonePalettes {
@@ -86,15 +100,36 @@ namespace perlin::gpu {
     template<class Params> class SkinResultHistory {
     public:
         struct Entry { uint32_t skin; Params params; size_t offset, bytes; };
-        bool Matches(uint32_t skin, const Params& params, const void* bones, size_t count) const noexcept {
-            const auto it = std::lower_bound(entries.begin(), entries.end(), params.outBase,
-                [](const Entry& e, uint32_t base) { return e.params.outBase < base; });
-            return it != entries.end() && it->skin == skin && it->bytes == count &&
-                   std::memcmp(&it->params, &params, sizeof(Params)) == 0 && poses.Matches(it->offset, bones, count);
+        bool Matches(uint32_t skin, const Params& params, const void* bones, size_t count) noexcept {
+            // Output offsets are allocated monotonically in the usual frame.
+            // Fall back to binary search for misses, holes or out-of-order queries.
+            size_t index = hint;
+            if (index >= entries.size() || entries[index].params.outBase != params.outBase) {
+                const auto it = std::lower_bound(entries.begin(), entries.end(), params.outBase,
+                    [](const Entry& e, uint32_t base) { return e.params.outBase < base; });
+                index = static_cast<size_t>(it - entries.begin());
+            }
+            hint = index;
+            if (index == entries.size() || entries[index].params.outBase != params.outBase)
+                return false;
+            ++hint;
+            const auto& entry = entries[index];
+            return entry.skin == skin && entry.bytes == count &&
+                   std::memcmp(&entry.params, &params, sizeof(Params)) == 0 && poses.Matches(entry.offset, bones, count);
         }
-        void Clear() noexcept { entries.clear(); poses.Reset(); }
-        void Forget(uint32_t skin) { std::erase_if(entries, [skin](const Entry& e) { return e.skin == skin; }); }
-        void BeginCommit() noexcept { entries.clear(); }
+        void Clear() noexcept {
+            entries.clear();
+            poses.Reset();
+            hint = 0;
+        }
+        void Forget(uint32_t skin) {
+            std::erase_if(entries, [skin](const Entry& e) { return e.skin == skin; });
+            hint = 0;
+        }
+        void BeginCommit() noexcept {
+            entries.clear();
+            hint = 0;
+        }
         void Remember(uint32_t skin, const Params& params, size_t offset, size_t count) {
             entries.push_back({skin, params, offset, count});
         }
@@ -102,6 +137,7 @@ namespace perlin::gpu {
     private:
         std::vector<Entry> entries;
         SkinPoseBytes poses;
+        size_t hint = 0;
     };
 
     // A long sustained period of low usage is required to resize down, avoiding

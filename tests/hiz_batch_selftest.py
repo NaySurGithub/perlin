@@ -21,7 +21,7 @@ def reference(src):
             return levels
 
 
-def batch(src, count):
+def batch(src, count, pad_identity=False):
     h, w = len(src), len(src[0])
     sizes = [((w-1 >> level)+1, (h-1 >> level)+1)
              for level in range(1,count+1)]
@@ -35,9 +35,12 @@ def batch(src, count):
                     px, py = gx+lx, gy+ly
                     if count == 1 and (px >= dw or py >= dh):
                         continue
-                    x, y = min(px,dw-1)*2, min(py,dh-1)*2
-                    d = min(src[y][x], src[y][min(x+1,w-1)],
-                            src[min(y+1,h-1)][x],src[min(y+1,h-1)][min(x+1,w-1)])
+                    if pad_identity and (px >= dw or py >= dh):
+                        d = 65535  # identity for normalized 16-bit depth
+                    else:
+                        x, y = min(px,dw-1)*2, min(py,dh-1)*2
+                        d = min(src[y][x], src[y][min(x+1,w-1)],
+                                src[min(y+1,h-1)][x], src[min(y+1,h-1)][min(x+1,w-1)])
                     if count > 1:
                         tile[ly*8+lx] = d
                     if px<dw and py<dh:
@@ -62,13 +65,15 @@ sizes += [(rng.randint(1,127),rng.randint(1,127)) for _ in range(1000)]
 for w,h in sizes:
     src = [[rng.randrange(65536) for _ in range(w)] for _ in range(h)]
     want = reference(src)
-    got = []
-    while len(got)<len(want):
-        levels = batch(src,min(4,len(want)-len(got)))
-        got.extend(levels)
-        src = levels[-1]
-    assert want == got, (w,h)
-print(f'{len(sizes)} depth pyramids: all batched mip values match the per-level reference')
+    for pad_identity in (False, True):
+        got = []
+        source = src
+        while len(got)<len(want):
+            levels = batch(source,min(4,len(want)-len(got)),pad_identity)
+            got.extend(levels)
+            source = levels[-1]
+        assert want == got, (w,h,pad_identity)
+print(f'{len(sizes)} depth pyramids: both clamped and identity-padded batches match every reference mip')
 for w,h in [(1920,1080),(2560,1440),(3840,2160)]:
     levels = (max(w,h)-1).bit_length()
     print(f'{w}x{h}: {levels} -> {(levels+3)//4} dispatches and inter-dispatch/final barriers')

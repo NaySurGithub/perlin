@@ -1,3 +1,5 @@
+#include "client/systems/renderer/gpu/DepthClearPolicy.hpp"
+#include "client/systems/renderer/gpu/DynamicLightBound.hpp"
 #include "client/systems/renderer/gpu/UiTexturePolicy.hpp"
 #include "client/systems/renderer/gpu/DirectDrawOffsets.hpp"
 #include <thread>
@@ -136,6 +138,7 @@ namespace perlin {
             {"particle_instances", nullptr, gpu::VertexLayout::ParticleInstanced},
             {"particle_cutout_instances", nullptr, gpu::VertexLayout::ParticleInstanced},
             {"framegen_motion", nullptr, gpu::VertexLayout::Position},
+            {"terrain_depth", "vv_terrain_depth", gpu::VertexLayout::Terrain},
         };
 
         bool LoadPackBytes(std::vector<uint8_t>& out) {
@@ -240,6 +243,7 @@ namespace perlin {
         caveCulling = !PERLIN_ENV("PERLIN_NO_CAVECULL");
         Log("render", "{} on {}", rendererName, adapterName);
         features.Init(gpu.Caps().adapter, gpu.Caps().features, paths::DataDir());
+        InitDeviceTuner();
         features.TimeEveryFrame(diagnostics::Profile().enabled);
         if (diagnostics::Profile().enabled)
             Log("profile",
@@ -589,11 +593,45 @@ namespace perlin {
         return true;
     }
 
+    void RenderContext_rhi::InitDeviceTuner() {
+        const auto& a = gpu.Caps().adapter;
+        tuner.SetDevice(std::string(conduit::api_name(a.api)) + "/" + std::to_string(a.vendor_id) + ":" +
+                        std::to_string(a.device_id) + "/" + std::to_string(a.driver_version));
+        std::ifstream in(paths::DataDir() + "/gpu_tuning.txt");
+        tuner.Load(std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()));
+    }
+
+    void RenderContext_rhi::SaveDeviceTuner() {
+        if (!tuner.Dirty())
+            return;
+        std::ofstream(paths::DataDir() + "/gpu_tuning.txt", std::ios::trunc) << tuner.Save();
+    }
+
+    uint64_t RenderContext_rhi::TunerSceneKey() const {
+        // Coarse view identity: a few blocks of movement or a few degrees of
+        // turn keep it, so trials run during normal slow play, while real
+        // scene changes restart them. ABBA interleaving absorbs slow drift.
+        uint64_t h = 1469598103934665603ull;
+        const auto mix = [&](int64_t v) { h = (h ^ static_cast<uint64_t>(v)) * 1099511628211ull; };
+        for (int i = 0; i < 3; i++)
+            mix(static_cast<int64_t>(std::floor(frame.cameraPosition[i] / 4.0f)));
+        // Rotation/projection part of the view-projection (columns 0-2, rows 0-3).
+        for (int i = 0; i < 12; i++)
+            mix(static_cast<int64_t>(std::floor(frame.viewProjection[i] * 8.0f)));
+        mix(gpu.TargetWidth());
+        mix(gpu.TargetHeight());
+        mix(chunkCullRadius);
+        mix(frame.rgss);
+        mix(frame.shadowQuality);
+        return h;
+    }
+
     void RenderContext_rhi::UpdateTerrainFormat() {
         const bool compact =
             !packActive && !javaActive && !jpack && !PERLIN_ENV("PERLIN_FULL_TERRAIN_VERTICES");
         terrainLayout = compact ? gpu::VertexLayout::TerrainCompact : gpu::VertexLayout::Terrain;
-        for (Program p : {Program::TerrainSolid, Program::TerrainCutout, Program::TerrainTranslucent})
+        for (Program p : {Program::TerrainSolid, Program::TerrainCutout, Program::TerrainTranslucent,
+                          Program::TerrainDepth})
             programLayouts[static_cast<size_t>(p)] = terrainLayout;
         meshes.SetVertexStride(compact ? gpu::kCompactVertexBytes : static_cast<uint32_t>(sizeof(Vertex)));
         const bool halfUv = compact && conduit::has(gpu.Caps().format_support(conduit::format::rg16_float),
@@ -785,6 +823,7 @@ namespace perlin {
         td.usage = conduit::texture_usage::depth_target | conduit::texture_usage::sampled |
                    conduit::texture_usage::copy_src;
         td.name = "screen depth";
+        gpu::SetOptimizedDepthClear(td, true);
         screenDepth = gpu.Dev().create_texture(td);
         screenDepthW = w;
         screenDepthH = h;
@@ -1292,6 +1331,9 @@ namespace perlin {
         const bool merge = !javaActive && !packActive && !PackRunning() && !counted && UseMultiDraw() &&
                            !PERLIN_ENV("PERLIN_NO_INDIRECT_MERGE") && !diagnostics::Profile().views;
         static const char* skipPipe = std::getenv("PERLIN_SKIP_PIPE");
+        const auto api = gpu.Api();
+        const bool normalizeOffsets = !PERLIN_ENV("PERLIN_NO_DIRECT_DRAW_OFFSETS") &&
+                                      (api == conduit::api::d3d12 || api == conduit::api::vulkan);
         for (size_t i = 0; i < draws.size(); ++i) {
             const DrawCall& dc = draws[i];
             if (skipPipe && std::strcmp(gpu.PipelineName(dc.pipeline), skipPipe) == 0)
@@ -1315,9 +1357,8 @@ namespace perlin {
                 }
                 drawCount = range.count;
             }
-            const bool normalize = dc.builtinUiOffsets && dc.indices && !drawCount && !dc.compactParticles &&
-                                   !PERLIN_ENV("PERLIN_NO_DIRECT_DRAW_OFFSETS") &&
-                                   (gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan);
+            const bool normalize = normalizeOffsets && dc.builtinUiOffsets && dc.indices &&
+                                   !drawCount && !dc.compactParticles;
             const auto direct =
                 normalize
                     ? gpu::NormalizeDirectDraw(dc.vertexOffset, sizeof(UiVertex), dc.indexOffset,
@@ -1495,9 +1536,9 @@ namespace perlin {
         uni.Set("u_skyParams", skyParams, 4);
         const float held[4] = {params.heldLight, 0.0f, 0.0f, 0.0f};
         uni.Set("u_heldLight", held, 4);
-        const float dyn[4] = {static_cast<float>(params.dynMode),
-                              static_cast<float>(params.dynMode ? std::clamp(params.dynCount, 0, 8) : 0),
-                              params.waterSurfaceAbove, 0.0f};
+        const int dynCount = params.dynMode ? std::clamp(params.dynCount, 0, 8) : 0;
+        const float dyn[4] = {static_cast<float>(params.dynMode), static_cast<float>(dynCount),
+                              params.waterSurfaceAbove, gpu::DynamicLightUpperBytes(params.dynLights, dynCount)};
         uni.Set("u_dynParams", dyn, 4);
         uni.Set("u_dynLights", &params.dynLights[0][0], 32);
         uni.Set("u_packSettings", &params.packSettings[0], 32);
@@ -1588,6 +1629,9 @@ namespace perlin {
             return;
         lateSkyFrame = false;
         terrainTimingSample = {};
+        tunerSample = {};
+        terrainPrepass = false;
+        worldFillFrame = false;
         terrainPreparationMs = 0;
         if (++pipelineSaveCounter % 7200 == 1800)
             SavePipelineCache();
@@ -1947,9 +1991,15 @@ namespace perlin {
         }
         const auto occlusionSample = gpuCullFrame ? terrain.TimingSample() : gpu::OcclusionSample{};
         features.TimeEveryFrame(diagnostics::Profile().enabled || frame.frameGenRequested ||
-                                    bool(occlusionSample) || bool(terrainTimingSample),
+                                    bool(occlusionSample) || bool(terrainTimingSample) || bool(tunerSample),
                                 diagnostics::Profile().enabled);
-        features.GpuBegin(dev, *list, gpu.FrameSlot(), gpu.Frames(), occlusionSample, terrainTimingSample);
+        features.GpuBegin(dev, *list, gpu.FrameSlot(), gpu.Frames(), occlusionSample, terrainTimingSample, tunerSample);
+        if (const auto timing = features.TakeTunerTiming(); timing.sample && tuner.Observe(timing.sample, timing.ms)) {
+            Log("render", "device tuning: {} {} (current {} ms, alternative {} ms)",
+                gpu::TunableName(tuner.LastKnob()), tuner.Value(tuner.LastKnob()) ? "on" : "off",
+                tuner.LastCurrentMs(), tuner.LastOtherMs());
+            SaveDeviceTuner();
+        }
         if (terrainCrossover.Observe(features.TakeTerrainTiming()))
             Log("render", "terrain CPU/GPU trial: {} sections, selected {}, baseline {} ms, alternate {} ms",
                 terrainCrossover.Sections(), terrainCrossover.ChoiceCpu() ? "CPU" : "GPU",
@@ -2070,12 +2120,15 @@ namespace perlin {
         screen.colorFormat = gpu.TargetFormat();
 
         SplitOverlayStages();
-        for (Stage& stage : stages)
+        for (Stage& stage : stages) {
             if (stage.toScreen) {
                 stage.target = screen;
                 if (!stage.useScreenDepth)
                     stage.target.depth = {};
             }
+            stage.fillClear = worldFillFrame && stage.kind == Stage::Kind::Pass &&
+                              std::ranges::find(stage.views, View::World) != stage.views.end();
+        }
         if (editorFit)
             InsertEditorPreview(screen);
         bool generate = !editorFit && FrameGenWanted(image.texture) &&
