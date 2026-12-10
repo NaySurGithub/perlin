@@ -817,6 +817,8 @@ namespace perlin {
 
     void GameSession::ResetContainerStateLocked() {
         ++invContainerGeneration;
+        virtualContainerSession.reset();
+        virtualCloseRequested = false;
         invQueue.clear();
         inventoryOpen = false;
         serverClosedInventory = false;
@@ -846,12 +848,27 @@ namespace perlin {
 
     bool GameSession::SendCloseNow() {
         int window;
+        std::optional<uint64_t> virtualSession;
+        bool requested = false;
         {
             std::lock_guard lock(statusMutex);
             if (!inventoryOpen)
                 return true;
             window = inventoryWindow;
+            virtualSession = virtualContainerSession;
+            requested = virtualCloseRequested;
             ResetContainerStateLocked();
+        }
+        if (virtualSession) {
+            // A virtual container is closed by session: the client reports the close, or
+            // confirms the one the server requested.
+            VirtualContainerClosePacket v;
+            v.sessionId = *virtualSession;
+            v.kind = requested ? VirtualContainerClosePacketKind::Confirmed : VirtualContainerClosePacketKind::Closed;
+            v.cause = requested ? VirtualContainerClosePacketCause::ServerRequested
+                                : VirtualContainerClosePacketCause::UserClosed;
+            Log("inventory", "close virtual container {} (window {})", v.sessionId, window);
+            return Send(v);
         }
         ContainerClosePacket p;
         p.windowId = static_cast<WindowID>(window);

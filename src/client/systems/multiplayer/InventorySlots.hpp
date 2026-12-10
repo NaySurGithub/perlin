@@ -53,6 +53,7 @@ namespace perlin::inventory {
             [[fallthrough]];
         case C::Shulker:
         case C::Barrel:
+        case C::VirtualContainer:
             return state.chestOpen && slot < kChestCount ? kChest0 + slot : -1;
         default:
             return -1;

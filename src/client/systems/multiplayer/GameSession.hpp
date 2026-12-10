@@ -1978,6 +1978,10 @@ namespace perlin {
         int chestWindow = -1;
         bool chestJustOpened = false;
         proto::ContainerSlotType chestSlotType = proto::ContainerSlotType::Container;
+        // Session of the open 26.70 virtual container (VirtualContainerOpen), closed with
+        // VirtualContainerClose instead of ContainerClose; set when the server asked to close it.
+        std::optional<uint64_t> virtualContainerSession;
+        bool virtualCloseRequested = false;
         std::chrono::steady_clock::time_point invServerAt[36]{};
         struct RecipeIngredientInfo {
             bool empty = true;

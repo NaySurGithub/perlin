@@ -1101,6 +1101,8 @@ namespace perlin {
                 ++itemSlotRevisions[a];
             inventoryWindow = static_cast<int>(p.windowId);
             inventoryWindowType = p.windowType;
+            virtualContainerSession.reset();
+            virtualCloseRequested = false;
             serverClosedInventory = false;
             serverCloseWindowType = WindowType::None;
             inventoryOpen = true;
@@ -1215,6 +1217,64 @@ namespace perlin {
                 }
                 InvRecomputeOutputLocked();
             }
+        });
+        // 26.70 virtual containers: a chest-like window with no block or entity behind it
+        // (server menus such as shops). Its contents come with the open packet.
+        On<VirtualContainerOpenPacket>([this](const VirtualContainerOpenPacket& p) {
+            if (runtimeId == 0)
+                return;
+            Log("bedrock", "virtual container open window {} session {} slots {}", static_cast<int>(p.windowId),
+                p.sessionId, p.content.size());
+            std::lock_guard lock(statusMutex);
+            ++invContainerGeneration;
+            invQueue.clear();
+            invCloseWanted = false;
+            for (int a = kInvCraft0; a < kInvTotal; ++a)
+                ++itemSlotRevisions[a];
+            inventoryWindow = static_cast<int>(p.windowId);
+            inventoryWindowType = WindowType::Container;
+            virtualContainerSession = p.sessionId;
+            virtualCloseRequested = false;
+            serverClosedInventory = false;
+            serverCloseWindowType = WindowType::None;
+            inventoryOpen = true;
+            workbenchOpen = false;
+            inventory.horseOpen = false;
+            inventory.furnaceKind = -1;
+            chestSlotType = ContainerSlotType::VirtualContainer;
+            inventory.chestTitle = p.title.empty() ? "container.chest" : p.title;
+            inventory.chestFitRows = false;
+            inventory.chestOpen = true;
+            inventory.chestSlots =
+                p.content.empty() ? 27 : std::clamp(static_cast<int>(p.content.size()), 0, kInvChestCount);
+            chestWindow = static_cast<int>(p.windowId);
+            chestJustOpened = true;
+            for (int c = 0; c < kInvChestCount; c++) {
+                chestRaw[c] = c < static_cast<int>(p.content.size()) ? p.content[c] : ItemV4{};
+                inventory.chest[c] = ConvertItemStack(chestRaw[c]);
+            }
+            if (auto held = pendingWindows.find(chestWindow); held != pendingWindows.end()) {
+                if (std::chrono::steady_clock::now() - held->second.at < std::chrono::seconds(5)) {
+                    for (const auto& [c, raw] : held->second.slots) {
+                        inventory.chest[c] = ConvertItemStack(raw);
+                        chestRaw[c] = raw;
+                    }
+                }
+                pendingWindows.erase(held);
+            }
+        });
+        On<VirtualContainerClosePacket>([this](const VirtualContainerClosePacket& p) {
+            if (runtimeId == 0)
+                return;
+            Log("bedrock", "virtual container close session {} kind {}", p.sessionId, static_cast<int>(p.kind));
+            std::lock_guard lock(statusMutex);
+            if (p.kind != VirtualContainerClosePacketKind::Request || !inventoryOpen || !virtualContainerSession ||
+                *virtualContainerSession != p.sessionId)
+                return;
+            // The server asks to close the menu: the screen closes and confirms it.
+            virtualCloseRequested = true;
+            serverClosedInventory = true;
+            serverCloseWindowType = inventoryWindowType;
         });
         On<ContainerClosePacket>([this](const ContainerClosePacket& p) {
             if (runtimeId == 0)
