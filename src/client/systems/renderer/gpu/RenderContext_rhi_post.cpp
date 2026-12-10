@@ -1588,11 +1588,10 @@ namespace perlin {
         rd.color_count = target.color2 ? 3 : target.color1 ? 2 : 1;
         rd.colors[0].texture = target.color;
         const conduit::load_op keep = stage.overwrite ? conduit::load_op::dont_care : conduit::load_op::load;
+        // A requested clear must initialize the whole attachment, even if a
+        // terrain or sky draw is missing, clipped or still compiling. A reused
+        // swapchain image or offscreen target may contain an older frame.
         rd.colors[0].load = stage.clearColor ? conduit::load_op::clear : keep;
-        // DrawBackgroundFill wrote the clear colour to every pixel left empty by
-        // opaque terrain, so the world pass does not need to clear colour first.
-        if (stage.clearColor && stage.fillClear && rd.color_count == 1)
-            rd.colors[0].load = conduit::load_op::dont_care;
         rd.colors[0].store = conduit::store_op::store;
         rd.colors[0].clear = {stage.clear[0], stage.clear[1], stage.clear[2], stage.clear[3]};
         if (target.color1) {

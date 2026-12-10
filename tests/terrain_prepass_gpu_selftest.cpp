@@ -1,12 +1,12 @@
-// Pixel test for the opaque terrain depth prepass and the world background fill.
+// Pixel test for opaque terrain depth prepass and world attachment clearing.
 //
 // Renders random voxel terrain with the real built-in terrain vertex shader
 // from the shader pack, once as the original single depth-tested pass and once
 // as a depth-only prepass (terrain_depth) followed by the colour pass with an
 // equal(-or-nearer) depth test and no depth writes. The images must match
 // exactly. A strict "equal" variant checks that the two vertex shaders produce
-// bit-identical depth. It also checks that filling the pixels left at the
-// cleared depth with the fog colour gives the same image as clearing to it.
+// bit-identical depth. Consecutive frames also reuse the same attachments and
+// check that missing colour draws never expose previous-frame pixels.
 //
 // Runs on any Vulkan device, including Mesa's software rasterizer; exits 77
 // (skipped) when there is none.
@@ -208,9 +208,8 @@ int main(int argc, char** argv) {
     const float fog[4] = {0.62f, 0.71f, 0.93f, 1.0f};
     const program_info& solidInfo = *lib.find("terrain_solid");
     const program_info& depthInfo = *lib.find("terrain_depth");
-    const program_info& screenInfo = *lib.find("screen");
     c.uboStride = 1024;
-    std::vector<uint8_t> ubo(3 * c.uboStride, 0);
+    std::vector<uint8_t> ubo(2 * c.uboStride, 0);
     {
         std::vector<uint8_t> b(c.uboStride, 0);
         Uniforms(b, solidInfo, clipFromRelative, camera, fog);
@@ -218,11 +217,7 @@ int main(int argc, char** argv) {
         std::fill(b.begin(), b.end(), 0);
         Uniforms(b, depthInfo, clipFromRelative, camera, fog);
         std::memcpy(ubo.data() + c.uboStride, b.data(), b.size());
-        std::fill(b.begin(), b.end(), 0);
-        Uniforms(b, screenInfo, clipFromRelative, camera, fog);
-        std::memcpy(ubo.data() + 2 * c.uboStride, b.data(), b.size());
     }
-    const float screenTri[9] = {-1, -1, 0, 3, -1, 0, -1, 3, 0};
 
     const auto upload = [&](const void* data, size_t bytes, buffer_usage usage, const char* name) {
         buffer_desc bd;
@@ -238,7 +233,6 @@ int main(int argc, char** argv) {
     c.vb = upload(verts.data(), verts.size() * sizeof(Vtx), buffer_usage::vertex, "terrain vertices");
     c.ib = upload(indices.data(), indices.size() * 4, buffer_usage::index, "terrain indices");
     c.ubo = upload(ubo.data(), ubo.size(), buffer_usage::uniform, "uniforms");
-    const buffer_handle tri = upload(screenTri, sizeof(screenTri), buffer_usage::vertex, "screen triangle");
 
     const bind_group_entry ge[] = {{0, 0, {c.ubo, 0, c.uboStride}, {}, {}}};
     bind_group_desc gd;
@@ -262,9 +256,8 @@ int main(int argc, char** argv) {
     const shader_handle solidVs = Shader(c, "terrain_solid", shader_stage::vertex);
     const shader_handle depthVs = Shader(c, "terrain_depth", shader_stage::vertex);
     const shader_handle depthFs = Shader(c, "terrain_depth", shader_stage::fragment);
-    const shader_handle screenVs = Shader(c, "screen", shader_stage::vertex);
     const shader_handle screenFs = Shader(c, "screen", shader_stage::fragment);
-    Check(solidVs && depthVs && depthFs && screenVs && screenFs, "shaders load from the pack");
+    Check(solidVs && depthVs && depthFs && screenFs, "shaders load from the pack");
     // Colour = vertex colour: terrain_solid's VS forwards a_color0 to location 0,
     // which the screen fragment shader writes out unchanged.
     const pipeline_handle single = Pipeline(c, solidVs, screenFs, true, compare_op::greater, color_mask::all, true);
@@ -272,12 +265,11 @@ int main(int argc, char** argv) {
     const pipeline_handle colourGe =
         Pipeline(c, solidVs, screenFs, false, compare_op::greater_equal, color_mask::all, true);
     const pipeline_handle colourEq = Pipeline(c, solidVs, screenFs, false, compare_op::equal, color_mask::all, true);
-    const pipeline_handle fill = Pipeline(c, screenVs, screenFs, false, compare_op::equal, color_mask::all, false);
-    Check(single && prepass && colourGe && colourEq && fill, "pipelines build");
+    Check(single && prepass && colourGe && colourEq, "pipelines build");
     if (failures) return 1;
 
     bool firstUse = true;
-    const auto render = [&](bool clearColour, auto&& body) {
+    const auto render = [&](auto&& body) {
         command_list* cl = dev->acquire_command_list(queue_type::graphics);
         cl->barrier(texture_barrier{c.color, firstUse ? state::undefined : state::copy_src, state::color_target});
         cl->barrier(texture_barrier{c.depth, firstUse ? state::undefined : state::depth_write, state::depth_write});
@@ -285,7 +277,7 @@ int main(int argc, char** argv) {
         rendering_desc rd;
         rd.color_count = 1;
         rd.colors[0].texture = c.color;
-        rd.colors[0].load = clearColour ? load_op::clear : load_op::dont_care;
+        rd.colors[0].load = load_op::clear;
         rd.colors[0].clear = {fog[0], fog[1], fog[2], fog[3]};
         rd.depth.texture = c.depth;
         rd.depth.load = load_op::clear;
@@ -322,27 +314,21 @@ int main(int argc, char** argv) {
         cl.set_index_buffer(c.ib, index_type::u32, 0);
         cl.draw_indexed(c.indexCount, 1, 0, 0, 0);
     };
-    const auto backgroundFill = [&](command_list& cl) {
-        cl.set_pipeline(fill);
-        const uint32_t offset = 2 * c.uboStride;
-        cl.set_bind_group(0, group, std::span<const uint32_t>(&offset, 1));
-        cl.set_vertex_buffer(0, tri, 0);
-        cl.draw(3, 1, 0, 0);
-    };
-
-    const auto reference = render(true, [&](command_list& cl) { terrain(cl, single, 0); });
-    const auto withPrepass = render(true, [&](command_list& cl) {
+    const auto reference = render([&](command_list& cl) { terrain(cl, single, 0); });
+    const auto withPrepass = render([&](command_list& cl) {
         terrain(cl, prepass, 1);
         terrain(cl, colourGe, 0);
     });
-    const auto strictEqual = render(true, [&](command_list& cl) {
+    const auto strictEqual = render([&](command_list& cl) {
         terrain(cl, prepass, 1);
         terrain(cl, colourEq, 0);
     });
-    const auto filled = render(false, [&](command_list& cl) {
-        terrain(cl, single, 0);
-        backgroundFill(cl);
-    });
+    // Reuse the populated render target but omit every colour draw. Both an
+    // empty world and a depth-only frame must show the clear colour, not trails
+    // from the previous terrain image.
+    const auto depthOnly = render([&](command_list& cl) { terrain(cl, prepass, 1); });
+    render([&](command_list& cl) { terrain(cl, single, 0); });
+    const auto empty = render([](command_list&) {});
 
     const auto diff = [&](const std::vector<uint8_t>& a, const std::vector<uint8_t>& b) {
         size_t n = 0;
@@ -358,12 +344,18 @@ int main(int argc, char** argv) {
     }
     std::printf("     %zu faces, %zu covered and %zu background pixels\n", faces.size(), covered, background);
     Check(covered > kW * kH / 4 && background > 100, "scene has both terrain and background");
-    const size_t dPre = diff(reference, withPrepass), dEq = diff(reference, strictEqual),
-                 dFill = diff(reference, filled);
-    std::printf("     differing pixels: prepass %zu, strict-equal %zu, background fill %zu\n", dPre, dEq, dFill);
+    const size_t dPre = diff(reference, withPrepass), dEq = diff(reference, strictEqual);
+    std::printf("     differing pixels: prepass %zu, strict-equal %zu\n", dPre, dEq);
     Check(dPre == 0, "prepass + equal-or-nearer colour pass matches the single pass exactly");
     Check(dEq == 0, "terrain_depth and terrain_solid produce bit-identical depth");
-    Check(dFill == 0, "background fill matches the fog-colour clear exactly");
+    const auto allClear = [&](const std::vector<uint8_t>& pixels) {
+        if (pixels.size() != kW * kH * 4) return false;
+        for (size_t i = 0; i < pixels.size(); i += 4)
+            if (std::memcmp(&pixels[i], fogBytes, 4) != 0) return false;
+        return true;
+    };
+    Check(allClear(depthOnly), "a depth-only frame does not leak earlier terrain colour");
+    Check(allClear(empty), "an empty frame fully clears previous terrain colour");
 
     const std::string report = dev->debug_report();
     if (!report.empty()) std::printf("validation output:\n%s", report.c_str());

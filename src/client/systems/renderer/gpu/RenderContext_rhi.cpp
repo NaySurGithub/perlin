@@ -1631,7 +1631,6 @@ namespace perlin {
         terrainTimingSample = {};
         tunerSample = {};
         terrainPrepass = false;
-        worldFillFrame = false;
         terrainPreparationMs = 0;
         if (++pipelineSaveCounter % 7200 == 1800)
             SavePipelineCache();
@@ -2126,8 +2125,6 @@ namespace perlin {
                 if (!stage.useScreenDepth)
                     stage.target.depth = {};
             }
-            stage.fillClear = worldFillFrame && stage.kind == Stage::Kind::Pass &&
-                              std::ranges::find(stage.views, View::World) != stage.views.end();
         }
         if (editorFit)
             InsertEditorPreview(screen);

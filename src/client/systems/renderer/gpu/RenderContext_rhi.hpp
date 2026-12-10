@@ -534,7 +534,6 @@ namespace perlin {
             bool toScreen = false, useScreenDepth = false;
             std::vector<View> views;
             bool clearColor = false, clearDepth = false;
-            bool fillClear = false; // colour clear replaced by DrawBackgroundFill this frame
             float clear[4] = {0, 0, 0, 1};
             conduit::texture_handle copySrc, copyDst;
             bool copyDepth = false;
@@ -791,10 +790,6 @@ namespace perlin {
         gpu::DeviceTuner tuner;
         gpu::TunerSample tunerSample{};
         bool terrainPrepass = false;
-        // The world colour clear is replaced by a fill of the still-empty pixels
-        // (see DrawBackgroundFill); set only on frames that submitted the fill.
-        bool worldFillFrame = false;
-        void DrawBackgroundFill(View view);
         std::vector<DrawCall> prepassScratch;
         void InitDeviceTuner();
         void SaveDeviceTuner();

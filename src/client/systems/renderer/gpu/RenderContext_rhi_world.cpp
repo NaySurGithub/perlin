@@ -916,23 +916,6 @@ namespace perlin {
         ResetBindings();
     }
 
-    void RenderContext_rhi::DrawBackgroundFill(View view) {
-        // Same value as the stage's colour clear (fog colour, alpha 1). The
-        // screen triangle lies at z = 0, the reversed-Z clear depth, so the
-        // equal test passes only where nothing has been drawn.
-        uni.Vec4("u_modulator", frame.fogColor[0], frame.fogColor[1], frame.fogColor[2], 1.0f);
-        DrawState state = Base(Program::Screen, true, false, conduit::compare_op::equal);
-        state.layout = gpu::VertexLayout::Position;
-        state.mask = kRgbA;
-        ViewData& vd = views[static_cast<size_t>(view)];
-        const glm::mat4 savedView = vd.view, savedProj = vd.proj;
-        vd.view = glm::mat4(1.0f);
-        vd.proj = glm::mat4(1.0f);
-        Submit(view, state, {screenTri, 0}, nullptr, conduit::index_type::u32, 0, 3);
-        vd.view = savedView;
-        vd.proj = savedProj;
-    }
-
     void RenderContext_rhi::DrawScreenTint() {
         const float* t = frame.screenTint;
         if (t[3] <= 0.001f || !screenTri || PackRunning())
@@ -1167,10 +1150,14 @@ namespace perlin {
             gpu::GpuFeatures::Profile profile;
             profile.vendor = adapter.vendor_id;
             profile.api = gpu.Api();
-            const bool native = gpu.Api() == conduit::api::d3d12 || gpu.Api() == conduit::api::vulkan;
-            const bool supported = !javaActive && !PackRunning() && ProgramIndex(Program::TerrainDepth) >= 0 &&
+            // Only the stock Vulkan path has a native pixel-equivalence test.
+            // Keep the single-pass renderer on D3D12 and other unverified paths
+            // until their depth and colour coverage has been validated on GPU.
+            const bool supported = gpu.Api() == conduit::api::vulkan && !javaActive && !packActive &&
+                                   !PackRunning() && ProgramIndex(Program::TerrainDepth) >= 0 &&
                                    gpu::SafeModeLevel().load() == 0;
-            const bool canMeasure = native && gpu.Caps().features.timestamp_queries && !terrainCrossover.TrialActive() &&
+            const bool canMeasure = supported && gpu.Caps().features.timestamp_queries &&
+                                    !terrainCrossover.TrialActive() &&
                                     !(gpuCullFrame && terrain.OcclusionTrialBusy()) && !frame.frameGenRequested;
             tuner.SetBucket(gpu::DeviceTuner::BucketFor(views[static_cast<size_t>(View::World)].w,
                                                         views[static_cast<size_t>(View::World)].h));
@@ -1191,21 +1178,6 @@ namespace perlin {
             // The late occlusion pass is still opaque. Record the sky after
             // it, but always BEFORE entities and blended terrain.
             skyView = gpuCullFrame && terrain.Occluding() ? View::WorldLate : View::World;
-            // All opaque terrain is drawn. Pixels still at the cleared depth are
-            // exactly those a fog-colour clear would have left visible, so on
-            // devices where it measures faster, fill only those instead of
-            // clearing the whole colour target.
-            const auto& adapter = gpu.Caps().adapter;
-            gpu::GpuFeatures::Profile profile;
-            profile.vendor = adapter.vendor_id;
-            profile.api = gpu.Api();
-            const bool fillSupported = screenTri && ProgramIndex(Program::Screen) >= 0 && !PackRunning() &&
-                                       !javaActive && gpu::SafeModeLevel().load() == 0;
-            if (tuner.Choose(gpu::Tunable::WorldFill, fillSupported, !gpu::GpuFeatures::TileBased(profile))) {
-                DrawBackgroundFill(skyView);
-                worldFillFrame = true;
-            }
-            tunerSample = tuner.Sample();
             DrawSky(true);
             lateSkyFrame = true;
             skyView = View::World;

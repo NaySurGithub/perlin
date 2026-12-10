@@ -32,8 +32,9 @@ produce the same image but whose speed depends on the GPU are chosen by
 - The log line `device tuning: <path> on|off (current X ms, alternative Y ms)`
   records each decision.
 
-Defaults before the first measurement: on for immediate-mode GPUs, off for
-tile-based GPUs (whose hidden-surface removal already avoids overdraw).
+Defaults before the first measurement on supported paths: on for immediate-mode
+GPUs, off for tile-based GPUs (whose hidden-surface removal already avoids
+overdraw). Unsupported paths always use the baseline, even with a cached win.
 
 ## Changes
 
@@ -46,15 +47,20 @@ position with one shared `precise` function (`rdTerrainClip` in
 generator and all terrain vertex shaders), which makes the depth bit-identical.
 A layout whose depth or equal-test pipeline is still compiling keeps the
 original single pass for that frame. Cutout, translucent and late
-(newly-visible) terrain are unchanged.
+(newly-visible) terrain are unchanged. Following the visual regression, the
+prepass is enabled only for stock Vulkan until other backends and shader packs
+have native pixel-test coverage.
 
-### Bandwidth: background fill instead of the colour clear (tuned: `world-fill`)
-On frames that draw the stock sky after terrain, the world colour clear is
-dropped. Immediately before the sky, a full-screen triangle at the cleared depth
-writes the fog colour only where nothing opaque was drawn, using an equal depth
-test. Every pixel the clear would have left visible gets the same value
-(including alpha 1); the rest skip the full-screen colour write. Custom/pack/Java
-skies keep the clear.
+### Bandwidth: background fill instead of the colour clear (removed after regression)
+The original experiment was to drop the world colour clear on frames that draw
+the stock sky after terrain. The depth-tested replacement was not reliable in
+the live renderer: the screen program consumes `u_mvp`, but the fill changed
+only view/projection state, and draw preparation can also fail. Undefined colour
+pixels can expose an older frame. The world colour clear is now always restored
+when requested, including intermediate world targets. The `world-fill` tuning
+entry is no longer read. The opaque prepass is temporarily restricted to the
+stock Vulkan path; other APIs and custom shader packs use a single opaque pass
+until their pixel coverage is validated on native hardware.
 
 ### Shader: tonemapper evaluates only the selected curve
 `vvTonemap` computed ACES, filmic and soft curves for every pixel and then
@@ -80,7 +86,7 @@ resolve once, at parse time, to a global `molang::QueryCode` stored on the AST
 node. `Host::QueryFast` lets hosts switch on it, and the entity host answers the
 18 most common queries directly. Other names fall back to the original path.
 
-## Verification
+## Original round 6 verification (before the clear fix)
 
 - `terrain_prepass_gpu_selftest` (new, Vulkan; runs on Mesa llvmpipe here):
   random voxel terrain at large world coordinates, rendered with the real
@@ -114,3 +120,13 @@ Capture the same scene again after the tuner logs its decisions (or delete
   queue effects). They need a per-event timing capture on the same hardware
   before a fix can be chosen.
 - Uploads already use the dedicated copy queue automatically (see MULTI_QUEUE.md).
+
+## Frame-clear regression checks
+
+- `world_clear_selftest` checks the actual runtime render-stage clear contract,
+  including offscreen, occlusion-split and parallel paths.
+- `device_tuner_selftest` rejects unsupported paths even if an earlier stored
+  choice or the default is enabled, and rejects late samples from aborted trials.
+- `terrain_prepass_gpu_selftest` now also tests a depth-only frame and an empty
+  frame on a reused colour target after rendering terrain. Both must contain
+  only the fog clear colour. Run this native test with a built shader pack.

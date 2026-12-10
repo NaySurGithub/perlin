@@ -94,6 +94,38 @@ int main() {
         Check(!any, "unsupported path is never selected");
     }
     {
+        // Unsupported paths must remain off even with an on-by-default policy
+        // or a cached positive decision from a previous driver/renderer path.
+        DeviceTuner t;
+        t.SetDevice("dev");
+        t.SetBucket(3);
+        t.Load("dev|3|terrain-prepass=1\ndev|3|world-fill=1\n");
+        t.BeginFrame(1, true);
+        Check(!t.Choose(Tunable::TerrainPrepass, false, true), "unsupported path ignores stored on decision");
+        Check(!t.Value(Tunable::TerrainPrepass), "unsupported path reports off");
+        Check(!t.TrialActive() && !t.Sample(), "unsupported path is not measured");
+        t.BeginFrame(1, true);
+        Check(t.Choose(Tunable::TerrainPrepass, true, false), "stored decision retained for supported path");
+        Check(t.Save().find("world-fill") == std::string::npos, "obsolete fill decision discarded");
+    }
+    {
+        DeviceTuner t;
+        t.SetDevice("dev");
+        t.BeginFrame(1, true);
+        Check(!t.Choose(Tunable::TerrainPrepass, false, true), "unsupported path ignores on default");
+        TunerSample pending;
+        for (int i = 0; i < 100 && !pending; ++i) {
+            t.BeginFrame(1, true);
+            t.Choose(Tunable::TerrainPrepass, true, true);
+            pending = t.Sample();
+        }
+        Check(t.TrialActive() && bool(pending), "trial has a pending sample");
+        t.BeginFrame(1, true);
+        Check(!t.Choose(Tunable::TerrainPrepass, false, true), "becoming unsupported turns path off");
+        Check(!t.TrialActive() && !t.Sample(), "unsupported frame aborts active trial");
+        Check(!t.Observe(pending, 1.0), "late result from aborted trial is ignored");
+    }
+    {
         // Persistence: decision is stored per device and resolution bucket and
         // other devices' lines survive a save.
         Sim s;

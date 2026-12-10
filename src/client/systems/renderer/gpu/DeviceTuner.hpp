@@ -29,12 +29,11 @@
 #include <string_view>
 
 namespace perlin::gpu {
-    enum class Tunable : uint8_t { TerrainPrepass, WorldFill, Count };
+    enum class Tunable : uint8_t { TerrainPrepass, Count };
 
     inline const char* TunableName(Tunable t) {
         switch (t) {
         case Tunable::TerrainPrepass: return "terrain-prepass";
-        case Tunable::WorldFill: return "world-fill";
         default: return "?";
         }
     }
@@ -86,14 +85,19 @@ namespace perlin::gpu {
             if (trial >= 0 && frame - trialStart > kBlocks * kBlock + kMaxLateFrames) AbortTrial();
         }
 
-        // Path for `t` on this frame. `supported` is false when the alternative
-        // cannot run at all here (then `fallback` is returned and nothing is tested).
+        // Path for `t` on this frame. An unsupported alternative is always off,
+        // even when it is the preferred default or a previously stored winner.
+        // `fallback` is the preferred initial choice only on supported frames.
         bool Choose(Tunable t, bool supported, bool fallback) {
             const auto i = static_cast<size_t>(t);
             Knob& k = knobs[i];
             k.supported = supported;
-            k.fallback = fallback;
-            if (!supported) return fallback;
+            k.fallback = supported && fallback;
+            if (!supported) {
+                if (trial == static_cast<int>(i))
+                    AbortTrial();
+                return false;
+            }
             if (trial == static_cast<int>(i)) {
                 if (step < kBlocks * kBlock) {
                     const uint32_t n = step++;
@@ -159,7 +163,10 @@ namespace perlin::gpu {
             return decided;
         }
 
-        bool Value(Tunable t) const { return Current(knobs[static_cast<size_t>(t)]); }
+        bool Value(Tunable t) const {
+            const auto& k = knobs[static_cast<size_t>(t)];
+            return k.supported && Current(k);
+        }
         bool Decided(Tunable t) const { return knobs[static_cast<size_t>(t)].decided; }
         double LastCurrentMs() const { return lastA; }
         double LastOtherMs() const { return lastB; }
