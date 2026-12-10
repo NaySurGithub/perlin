@@ -111,6 +111,7 @@ namespace perlin::screen {
 
         void AddVideoLighting(OptionsModel& m, Options& options) {
         m.Header("Lighting & Shadows");
+        m.Choice("Lighting Style", options.lightingStyle, {{"java", "Java"}, {"bedrock", "Bedrock"}});
         {
             static const char* const kQuality[5] = {"Off", "Low", "Medium", "High", "Ultra"};
             m.Slider("Shadow Quality", kQuality[std::clamp(options.shadowQuality, 0, 4)],

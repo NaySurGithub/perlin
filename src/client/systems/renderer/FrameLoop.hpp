@@ -2,6 +2,7 @@
 #include <array>
 #include "client/systems/camera/CameraEffects.hpp"
 #include "client/systems/config/Options.hpp"
+#include "client/systems/gfx/BedrockLighting.hpp"
 #include "client/systems/input/Zoom.hpp"
 #include "client/systems/model/EntityTracker.hpp"
 #include "client/systems/player/DamageEffect.hpp"
@@ -54,6 +55,8 @@ namespace perlin {
         std::chrono::steady_clock::time_point handLightAt = previous;
         int handSky = 15, handBlock = 0;
         int waterVisionTime = 0;
+        BedrockDarknessFade darkness;
+        const GameSession* darknessSession = nullptr;
         std::vector<entity::Entity> frameEntities;
     };
 }

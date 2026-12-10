@@ -65,6 +65,7 @@ namespace perlin::ui {
              0},
             {"Clouds", "options.renderClouds", "", "Shows or hides the clouds in the sky.", 2},
             {"Cloud Range", "", "", "How far away clouds are drawn. Larger ranges draw more clouds.", 2},
+            {"Lighting Style", "", "", "Choose Java or Bedrock world lighting for any world or server.", 2},
             {"Better Grass", "", "",
              "Grass block sides blend with the grass next to them so there are no visible edges between "
              "blocks.",

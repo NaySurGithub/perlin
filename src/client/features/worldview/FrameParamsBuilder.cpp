@@ -1,4 +1,5 @@
 #include "client/systems/config/RenderResolution.hpp"
+#include "client/systems/gfx/BedrockLighting.hpp"
 #include "client/systems/hand/JumpTilt.hpp"
 #include "client/systems/renderer/WeatherVisuals.hpp"
 #include "client/features/worldview/FrameParamsBuilder.hpp"
@@ -573,31 +574,59 @@ namespace perlin::worldview {
     void FrameParamsBuilder::FillLightmapParams(FrameContext& f) {
         auto& env = f.env;
         auto& params = f.params;
-        LightmapParams lightmap;
-        lightmap.blockFactor = blockLight.Value() + 1.4f;
-        lightmap.skyFactor = env.skyLightFactor;
-        lightmap.skyLightColor = env.skyLightColor;
-        lightmap.ambientColor = env.ambientColor;
-        lightmap.blockLightTint = env.blockLightTint;
-        lightmap.nightVisionColor = env.nightVisionColor;
+        if (params.fullbright) {
+            std::fill_n(params.lightmap, kLightmapBytes, uint8_t{255});
+            return;
+        }
 
+        const bool bedrock = options.lightingStyle == "bedrock";
+        float nightVision = 0.0f;
         if (sessionReady && session && session->Camera().PlayerEffectsEnabled()) {
             bool active = false;
             int ticks = 0;
-            for (const auto& fx : session->GetEffects())
+            for (const auto& fx : session->GetEffects()) {
                 if (fx.id == 16 || fx.id == 26) {
                     if (!active || fx.ticks == -1 || (ticks != -1 && fx.ticks > ticks))
                         ticks = fx.ticks;
                     active = true;
                 }
-            if (active)
-                lightmap.nightVisionFactor =
-                    ticks == -1 || ticks > 200
-                        ? 1.0f
-                        : std::sin(static_cast<float>(ticks - 1) * 3.1415927f * 0.2f) * 0.3f + 0.7f;
+            }
+            if (active) {
+                if (bedrock)
+                    nightVision = BedrockNightVision(ticks);
+                else if (ticks == -1 || ticks > 200)
+                    nightVision = 1.0f;
+                else
+                    nightVision = std::sin(static_cast<float>(ticks - 1) * 3.1415927f * 0.2f) * 0.3f + 0.7f;
+            }
         }
-        lightmap.brightness = options.gamma;
-        if (params.fullbright) std::fill_n(params.lightmap, kLightmapBytes, uint8_t{255});
-        else BuildLightmap(lightmap, params.lightmap);
+        if (bedrock) {
+            BedrockLightingInputs inputs;
+            inputs.dimension = f.dimension;
+            inputs.worldTicks = f.worldTicks;
+            inputs.simulationTick = f.live ? f.live->LastAuthTick() : 0;
+            inputs.rain = f.rain;
+            inputs.thunder = f.thunder;
+            inputs.brightness = options.gamma;
+            inputs.nightVision = nightVision;
+            if (f.live && f.live->Camera().PlayerEffectsEnabled())
+                inputs.darkness = loop->darkness.At(f.partial);
+            inputs.partialTick = f.partial;
+            inputs.lightningFlash = std::ranges::any_of(loop->frameEntities, [](const entity::Entity& e) {
+                return e.type == "minecraft:lightning_bolt";
+            });
+            BuildBedrockLightmap(inputs, params.lightmap);
+        } else {
+            LightmapParams lightmap;
+            lightmap.blockFactor = blockLight.Value() + 1.4f;
+            lightmap.skyFactor = env.skyLightFactor;
+            lightmap.skyLightColor = env.skyLightColor;
+            lightmap.ambientColor = env.ambientColor;
+            lightmap.blockLightTint = env.blockLightTint;
+            lightmap.nightVisionColor = env.nightVisionColor;
+            lightmap.nightVisionFactor = nightVision;
+            lightmap.brightness = options.gamma;
+            BuildLightmap(lightmap, params.lightmap);
+        }
     }
 }
