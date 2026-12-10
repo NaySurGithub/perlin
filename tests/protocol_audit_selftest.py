@@ -3,6 +3,7 @@
 
 import importlib.util
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -131,6 +132,37 @@ class AuditTests(unittest.TestCase):
                 self.assertEqual(len(data["packets"]), len(expected))
                 self.assertTrue(all(p["behavioral_equivalence"] == "not_established" for p in data["packets"]))
                 self.assertEqual(data["summary"]["behavioral_equivalence_established"], 0)
+
+    def test_live_handler_types_exist_in_current_schema(self):
+        spec = json.loads((ROOT / "protocol/bedrock-1.26.70.json").read_text())
+        overrides = json.loads((ROOT / "protocol/overrides.json").read_text())
+        generated = PROTOGEN.generate(spec, overrides)
+        known = {row[2] for row in generated.registry}
+        candidates = set()
+        for path in (ROOT / "src").rglob("*.cpp"):
+            if "selftest" not in path.parts:
+                candidates.update(re.findall(r"\b\w+Packet\b", path.read_text(encoding="utf-8")))
+        # The audit masks comments and strings and recognizes both direct and grouped registrations.
+        evidence = AUDIT.source_evidence(ROOT, candidates - known)
+        unknown = {name: entry["handlers"] for name, entry in evidence.items() if entry["handlers"]}
+        self.assertEqual(unknown, {}, "Handler references an unavailable generated packet type")
+
+    def test_debug_packet_registrations_match_all_supported_schemas(self):
+        overrides = json.loads((ROOT / "protocol/overrides.json").read_text())
+        expected = {164: ("debug_renderer", "DebugRendererPacket"),
+                    328: ("server_script_debug_drawer", "ServerScriptDebugDrawerPacket")}
+        paths = sorted((ROOT / "protocol").rglob("bedrock-*.json"))
+        for path in paths:
+            with self.subTest(schema=path.name):
+                spec = json.loads(path.read_text())
+                effective = PROTOGEN.legacy_overrides(spec, overrides) if "legacy" in path.parts else overrides
+                generated = PROTOGEN.generate(spec, effective)
+                actual = {number: (name, cpp_class) for number, name, cpp_class, mode, _ in generated.registry
+                          if number in expected and mode == "generated"}
+                self.assertEqual(actual, expected)
+        evidence = AUDIT.source_evidence(ROOT, {name for _, name in expected.values()})
+        for _, name in expected.values():
+            self.assertEqual(AUDIT.receive_status(evidence[name]["handlers"]), "explicit_no_op", name)
 
     def test_protocol_enum_matches_the_reference_build(self):
         for relative in ("protocol/bedrock-1.26.70.json", "protocol/legacy/bedrock-1.26.60.json"):

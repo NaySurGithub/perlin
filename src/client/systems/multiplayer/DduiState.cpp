@@ -181,7 +181,7 @@ namespace perlin::ui {
             return false;
         if (it == properties.end() && properties.size() >= 4096)
             return false;
-        properties.insert_or_assign(key, Property{std::move(value), generation, {}});
+        properties.insert_or_assign(key, Property{std::move(value), generation, {}, {}});
         ++revision;
         return true;
     }
@@ -239,7 +239,7 @@ namespace perlin::ui {
         if (it == properties.end()) {
             if (properties.size() >= 4096)
                 return false;
-            it = properties.emplace(key, Property{json::Value::MakeObject(), 0, {}}).first;
+            it = properties.emplace(key, Property{json::Value::MakeObject(), 0, {}, {}}).first;
         }
         auto& p = it->second;
         const auto seen = p.paths.find(path);
