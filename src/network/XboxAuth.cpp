@@ -41,8 +41,6 @@ namespace perlin::xbox {
         constexpr const char* kMsaClientId = "0000000048183522";
         constexpr const char* kMsaScope = "service::user.auth.xboxlive.com::MBI_SSL";
         constexpr const char* kUserAgent = "XAL Android 2025.04.20250326.000";
-        constexpr const char* kSandbox = "RETAIL";
-        constexpr int64_t kTitleId = 1739947436;
         constexpr const char* kFallbackServiceUri = "https://authorization.franchise.minecraft-services.net";
         constexpr const char* kFallbackPlayFabTitle = "20CA2";
         constexpr const char* kXboxLiveRelyingParty = "http://xboxlive.com";
@@ -53,11 +51,6 @@ namespace perlin::xbox {
             uint16_t port = 0;
         } g_testEndpoint;
 
-        int64_t NowSec() {
-            return std::chrono::duration_cast<std::chrono::seconds>(
-                       std::chrono::system_clock::now().time_since_epoch())
-                .count();
-        }
         std::string UrlEnc(const std::string& s) {
             static const char* hex = "0123456789ABCDEF";
             std::string out;

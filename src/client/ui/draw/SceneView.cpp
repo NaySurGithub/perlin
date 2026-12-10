@@ -158,8 +158,8 @@ namespace perlin::ui::draw {
 
         class Drawer {
         public:
-            Drawer(const Scene& scene, const HoverSet& hover, TextureSource& tex, int guiW, int guiH, Rendered& out)
-                : scene(scene), hover(hover), tex(tex), canvas(tex, out.batches), out(out), guiW(guiW), guiH(guiH),
+            Drawer(const Scene& scene, const HoverSet& hover, TextureSource& tex, Rendered& out)
+                : scene(scene), hover(hover), tex(tex), canvas(tex, out.batches), out(out),
                   device(std::max(1, tex.Device())) {}
 
             void Run() {
@@ -204,7 +204,7 @@ namespace perlin::ui::draw {
             TextureSource& tex;
             Canvas canvas;
             Rendered& out;
-            int guiW, guiH, device;
+            int device;
             Style rootStyle;
             std::vector<Ctx> arena;
 
@@ -723,9 +723,9 @@ namespace perlin::ui::draw {
         return static_cast<float>(Flow(runs, style, std::max(1.0f, width)).size()) * style.line;
     }
 
-    void RenderScene(const Scene& scene, const HoverSet& hover, TextureSource& textures, int guiW, int guiH,
+    void RenderScene(const Scene& scene, const HoverSet& hover, TextureSource& textures, int, int,
                      Rendered& out) {
-        Drawer drawer(scene, hover, textures, guiW, guiH, out);
+        Drawer drawer(scene, hover, textures, out);
         drawer.Run();
     }
 

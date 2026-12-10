@@ -21,10 +21,12 @@ namespace perlin {
             return args;
         }
 
+#if !defined(__EMSCRIPTEN__) && !defined(PERLIN_UWP)
         int Count() {
             const char* v = std::getenv("PERLIN_RELAUNCH");
             return v ? std::atoi(v) : 0;
         }
+#endif
     }
 
     void RememberCommandLine(int argc, char** argv) {

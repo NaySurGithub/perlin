@@ -7,6 +7,10 @@
 
 namespace perlin::nbtle {
     namespace {
+        std::filesystem::path Utf8Path(const std::string& path) {
+            return std::filesystem::path(std::u8string(path.begin(), path.end()));
+        }
+
         struct In {
             std::span<const uint8_t> b;
             size_t at = 0;
@@ -241,7 +245,7 @@ namespace perlin::nbtle {
     }
 
     bool ReadLevelDat(const std::string& path, Tag& root, uint32_t& storageVersion) {
-        std::ifstream f(std::filesystem::u8path(path), std::ios::binary);
+        std::ifstream f(Utf8Path(path), std::ios::binary);
         if (!f)
             return false;
         const std::vector<uint8_t> bytes((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
@@ -259,7 +263,7 @@ namespace perlin::nbtle {
         out.insert(out.end(), body.begin(), body.end());
         const std::string temp = path + ".tmp";
         {
-            std::ofstream f(std::filesystem::u8path(temp), std::ios::binary | std::ios::trunc);
+            std::ofstream f(Utf8Path(temp), std::ios::binary | std::ios::trunc);
             if (!f)
                 return false;
             f.write(reinterpret_cast<const char*>(out.data()), static_cast<std::streamsize>(out.size()));
@@ -267,7 +271,7 @@ namespace perlin::nbtle {
                 return false;
         }
         std::error_code ec;
-        std::filesystem::rename(std::filesystem::u8path(temp), std::filesystem::u8path(path), ec);
+        std::filesystem::rename(Utf8Path(temp), Utf8Path(path), ec);
         return !ec;
     }
 }

@@ -1003,6 +1003,8 @@ jobs:
       CCACHE_COMPILERCHECK: string:emsdk-4.0.10
     steps:
       - uses: actions/checkout@v4
+      - name: Check embedded JavaScript before building
+        run: node tests/web_embedded_js_selftest.mjs
       - name: Restore pinned FFmpeg SDK
         id: ffmpeg-cache
         uses: actions/cache/restore@v4

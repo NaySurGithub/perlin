@@ -20,12 +20,16 @@
 #include <emscripten/html5.h>
 #include <emscripten/html5_webgl.h>
 
+// clang-format off
 EM_JS(void, perlin_web_gpu_submit_frame, (), {
     if (Module['perlinWebGpuSubmitFrame']) Module['perlinWebGpuSubmitFrame']();
 });
+// clang-format on
+// clang-format off
 EM_JS(void, perlin_web_frame_presented, (), {
     if (Module['perlinFramePresented']) Module['perlinFramePresented']();
 });
+// clang-format on
 #endif
 
 #if defined(__EMSCRIPTEN__) && defined(CONDUIT_HAS_GLES)

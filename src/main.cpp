@@ -153,6 +153,7 @@ namespace {
     };
 #endif
 
+#ifndef __EMSCRIPTEN__
     // The previous run's log is kept as perlin.prev.log: after a crash, the log that explains it is not
     // overwritten by the launch made to go and read it.
     void KeepPreviousLog(const std::string& path) {
@@ -236,6 +237,7 @@ namespace {
         });
 #endif
     }
+#endif
 
 #if defined(_WIN32) && !defined(PERLIN_UWP)
     void PrintFrame(HANDLE process, DWORD64 address) {

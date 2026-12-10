@@ -43,31 +43,42 @@
 
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
+// clang-format off
 EM_JS(void, perlin_web_gpu_ready, (int ready), {
     if (Module.perlinGpuFrameReady)
         Module.perlinGpuFrameReady(!!ready);
 });
-EM_JS(int, perlin_web_gpu_slot_ready, (int depth),
-      { return Module['perlinWebGpuFrameReady'] ? Module['perlinWebGpuFrameReady'](depth) : -1; });
+// clang-format on
+// clang-format off
+EM_JS(int, perlin_web_gpu_slot_ready, (int depth), {
+    return Module['perlinWebGpuFrameReady'] ? Module['perlinWebGpuFrameReady'](depth) : -1;
+});
+// clang-format on
+// clang-format off
 EM_JS(int, perlin_web_java_pack_status, (int active), {
     var failed = !!Module.perlinJavaPackValidationFailed && !!Module.perlinJavaPackActive;
     Module.perlinJavaPackValidationFailed = false;
     Module.perlinJavaPackActive = !!active;
     return failed && active ? 1 : 0;
 });
+// clang-format on
+// clang-format off
 EM_JS(void, perlin_web_saved_screenshot, (const char* path), {
     try {
         var name = UTF8ToString(path);
-        if (Module.perlinOfferDownload && name.indexOf('/screenshots/') != = -1)
+        if (Module.perlinOfferDownload && name.indexOf('/screenshots/') !== -1)
             Module.perlinOfferDownload(name.substring(name.lastIndexOf('/') + 1), Module.FS.readFile(name));
     } catch (e) {
         console.warn('[screenshot] ' + e);
     }
 });
+// clang-format on
+// clang-format off
 EM_JS(int, perlin_web_renderer_override, (), {
-    return Module['perlinRendererOverride'] ==
-           = 'webgpu' ? 1 : Module['perlinRendererOverride'] == = 'gles' ? 2 : 0;
+    return Module['perlinRendererOverride'] === 'webgpu' ? 1 :
+           Module['perlinRendererOverride'] === 'gles' ? 2 : 0;
 });
+// clang-format on
 #endif
 
 namespace perlin {

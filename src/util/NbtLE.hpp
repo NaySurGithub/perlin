@@ -25,6 +25,8 @@ namespace perlin::nbtle {
         LongArray = 12
     };
 
+    struct Field;
+
     struct Tag {
         Type type = End;
         int64_t integer = 0;              // Byte, Short, Int, Long
@@ -33,13 +35,20 @@ namespace perlin::nbtle {
         std::vector<int64_t> numbers;     // ByteArray, IntArray, LongArray
         Type listType = End;              // List
         std::vector<Tag> items;           // List
-        std::vector<std::pair<std::string, Tag>> fields; // Compound, in file order
+        std::vector<Field> fields; // Compound, in file order
 
         const Tag* Find(const std::string& name) const;
         Tag* Find(const std::string& name);
         int64_t Int(const std::string& name, int64_t fallback) const;
         std::string Str(const std::string& name, const std::string& fallback = {}) const;
         void SetString(const std::string& name, const std::string& value);
+    };
+
+    // Define the compound field only once Tag is complete. A recursive std::pair
+    // instantiates type traits on an incomplete Tag with some standard libraries.
+    struct Field {
+        std::string name;
+        Tag value;
     };
 
     // A root compound: its name (usually empty) and the tag.

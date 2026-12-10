@@ -20,6 +20,7 @@
 
 #ifdef __EMSCRIPTEN__
 #include <cstdlib>
+// clang-format off
 EM_JS(char*, perlin_js_auth_relay, (), {
     var relay = Module["perlinAuthRelay"] || "";
     var size = lengthBytesUTF8(relay) + 1;
@@ -27,6 +28,8 @@ EM_JS(char*, perlin_js_auth_relay, (), {
     stringToUTF8(relay, ptr, size);
     return ptr;
 });
+// clang-format on
+// clang-format off
 EM_JS(char*, perlin_js_signaling_relay, (), {
     var relay = Module["perlinSignalingRelay"] || "";
     var size = lengthBytesUTF8(relay) + 1;
@@ -34,6 +37,7 @@ EM_JS(char*, perlin_js_signaling_relay, (), {
     stringToUTF8(relay, ptr, size);
     return ptr;
 });
+// clang-format on
 #endif
 
 namespace perlin {
@@ -162,10 +166,12 @@ namespace perlin {
                 cleanup.failed, cleanup.journalSaved);
 #ifdef __EMSCRIPTEN__
         if (cleanup.removed || cleanup.failed)
+            // clang-format off
             EM_ASM({
                 if (Module.perlinSaveState)
                     Module.perlinSaveState();
             });
+            // clang-format on
 #endif
         LoadConfiguration();
         StartMods();

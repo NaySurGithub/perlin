@@ -16,7 +16,12 @@ namespace perlin::screen {
     namespace {
         void SyncStorageJournal() {
 #ifdef __EMSCRIPTEN__
-            EM_ASM({ if (Module.perlinSaveState) Module.perlinSaveState(); });
+            // clang-format off
+            EM_ASM({
+                if (Module.perlinSaveState)
+                    Module.perlinSaveState();
+            });
+            // clang-format on
 #endif
         }
         std::string PackIconSource(const std::string& dir, const std::string& name, const PackMeta& meta,

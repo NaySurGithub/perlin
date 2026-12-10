@@ -26,6 +26,7 @@
 #include <span>
 
 namespace perlin::java {
+#ifndef __EMSCRIPTEN__
     namespace {
         bool IpLiteral(std::string_view host) {
             if (host.find(':') != std::string_view::npos)
@@ -33,6 +34,7 @@ namespace perlin::java {
             return !host.empty() && host.find_first_not_of("0123456789.") == std::string_view::npos;
         }
     }
+#endif
     // ServerAddress.getServerAddress: the first _minecraft._tcp SRV record, or nothing.
     std::optional<std::pair<std::string, uint16_t>> LookupSrv(const std::string& host) {
 #if defined(PERLIN_JAVA_SRV) && defined(_WIN32)

@@ -213,6 +213,7 @@ namespace {
 
 #ifdef __EMSCRIPTEN__
 
+// clang-format off
 EM_JS(void, perlin_js_viewport, (int* result), {
     var dimensions;
     if (Module['perlinCanvasViewport']) dimensions = Module['perlinCanvasViewport']();
@@ -223,10 +224,13 @@ EM_JS(void, perlin_js_viewport, (int* result), {
     var i = result >> 2;
     for (var n = 0; n < 4; ++n) HEAP32[i+n] = Math.max(0, dimensions[n]);
 });
+// clang-format on
 
+// clang-format off
 EM_JS(int, perlin_js_confirm, (const char* title, const char* message), {
     return confirm(UTF8ToString(title) + "\n\n" + UTF8ToString(message)) ? 1 : 0;
 });
+// clang-format on
 
 #endif
 
@@ -409,10 +413,12 @@ double AppPlatform_SDL::DisplayRefreshHz() {
 
 #ifdef __EMSCRIPTEN__
 
+// clang-format off
 EM_JS(void, perlin_js_offer_download, (const char* name, const void* data, size_t size), {
     var bytes = HEAPU8.slice(data, data + size);
     if (Module.perlinOfferDownload) Module.perlinOfferDownload(UTF8ToString(name), bytes);
 });
+// clang-format on
 
 namespace {
 
@@ -506,6 +512,7 @@ namespace {
 
 #ifdef __EMSCRIPTEN__
 
+// clang-format off
 EM_JS(void, perlin_js_pick_file, (const char* accept, const char* dir, const char* prefix), {
     const input = document.createElement("input");
     input.type = "file";
@@ -525,6 +532,7 @@ EM_JS(void, perlin_js_pick_file, (const char* accept, const char* dir, const cha
     };
     input.click();
 });
+// clang-format on
 
 extern "C" EMSCRIPTEN_KEEPALIVE void perlin_web_file_picked(const char* path) {
     if (gWebPicker && path)

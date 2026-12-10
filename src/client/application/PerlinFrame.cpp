@@ -69,10 +69,12 @@ namespace perlin {
         if (!renderer->Initialize(*platform, options)) {
             Log("render", "renderer initialisation failed");
 #ifdef __EMSCRIPTEN__
+            // clang-format off
             EM_ASM({
                 if (Module['perlinWebGpuFailure'])
                     Module['perlinWebGpuFailure']('Renderer initialization failed');
             });
+            // clang-format on
 #endif
             platform->exitCode = 1;
             platform->isRunning = false;

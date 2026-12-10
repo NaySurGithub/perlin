@@ -156,17 +156,6 @@ namespace perlin::ui::draw {
         return s.on && (s.r[2] <= 0 || s.r[3] <= 0);
     }
 
-    namespace {
-        std::vector<float> Floats(const std::string& text) {
-            std::vector<float> out;
-            std::istringstream in(text);
-            float v;
-            while (in >> v)
-                out.push_back(v);
-            return out;
-        }
-    }
-
     void Canvas::Image(const ImageSpec& e) {
         if (e.src.empty() || e.w <= 0 || e.h <= 0)
             return;

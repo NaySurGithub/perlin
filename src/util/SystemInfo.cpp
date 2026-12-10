@@ -37,7 +37,7 @@
 
 namespace perlin::sysinfo {
     namespace {
-        std::string CollapseSpaces(std::string_view text) {
+        [[maybe_unused]] std::string CollapseSpaces(std::string_view text) {
             const std::string s = str::Trim(text);
             std::string out;
             for (char c : s) {

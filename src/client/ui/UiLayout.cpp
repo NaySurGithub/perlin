@@ -360,7 +360,7 @@ namespace perlin::ui {
         struct Collection {
             std::string name;
             int index;
-            std::string identity;
+            std::string identity{};
             double age = 0;
         };
 
@@ -1091,7 +1091,7 @@ namespace perlin::ui {
             struct NameScope {
                 NameScope* parent = nullptr;
                 const LNode* owner = nullptr;
-                std::unordered_map<std::string, const LNode*> names, direct;
+                std::unordered_map<std::string, const LNode*> names{}, direct{};
             };
             struct ScopeGuard {
                 NameScope*& current;

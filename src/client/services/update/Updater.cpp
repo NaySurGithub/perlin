@@ -66,6 +66,7 @@ namespace fs = std::filesystem;
 
 #if defined(__EMSCRIPTEN__)
 
+// clang-format off
 EM_JS(void, perlin_js_check_version, (), {
     fetch("version.json", {cache: "no-store"})
         .then(function (r) { return r.ok ? r.json() : null; })
@@ -79,6 +80,8 @@ EM_JS(void, perlin_js_check_version, (), {
         })
         .catch(function () {});
 });
+// clang-format on
+// clang-format off
 EM_JS(void, perlin_js_reload_fresh, (), {
     var reload = function () { location.reload(); };
     if (!self.caches) { reload(); return; }
@@ -86,6 +89,7 @@ EM_JS(void, perlin_js_reload_fresh, (), {
         .then(function (keys) { return Promise.all(keys.map(function (k) { return caches.delete(k); })); })
         .then(reload, reload);
 });
+// clang-format on
 
 #endif
 

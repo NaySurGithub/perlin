@@ -518,7 +518,7 @@ namespace perlin::java {
     inline std::string FilterTyped(std::string_view typed, size_t room) {
         std::u16string kept;
         for (char16_t c : Utf16(typed))
-            if (AllowedChar(c) && kept.size() < room)
+            if (AllowedChar(static_cast<char32_t>(c)) && kept.size() < room)
                 kept.push_back(c);
         return Utf8(kept);
     }
