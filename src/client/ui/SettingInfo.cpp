@@ -44,7 +44,7 @@ namespace perlin::ui {
             {"Damage Tilt", "options.damageTilt", "", "How much the camera shakes when you take damage.", 0},
             {"Damage Tint", "perlin.options.damageTint", "", "Tints the screen red when you take damage.", 0},
             {"Anti-aliasing", "", "",
-             "Smooths scene edges after rendering. OFF, 1, 2 or 4 are quality levels, not MSAA sample counts. "
+             "Smooths scene edges after rendering. OFF, 1, 2, 4, 8 and 16 are edge-search quality levels, not MSAA sample counts. "
              "Independent of the upscaler; the HUD is not filtered.", 3},
             {"Upscaler", "", "",
              "Draws the world at a lower resolution and rebuilds it at window size for more FPS. The HUD and "

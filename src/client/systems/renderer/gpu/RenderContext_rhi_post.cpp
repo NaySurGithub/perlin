@@ -1146,6 +1146,9 @@ namespace perlin {
             uni.Vec4("u_postFx", underwater ? 1.0f : 0.0f, std::fmod(params.timeSeconds, 3600.0f),
                      aligned ? static_cast<float>(blurKernel.pairs) : 0.0f,
                      view == View::BlurOut ? static_cast<float>(params.antiAliasing) : 0.0f);
+            const auto* sourceDesc = gpu.Dev().get_desc(cur);
+            uni.Vec4("u_aaSize", static_cast<float>(sourceDesc ? sourceDesc->width : outW),
+                     static_cast<float>(sourceDesc ? sourceDesc->height : outH), 0.0f, 0.0f);
             uni.Set("u_blurOffsets", blurKernel.offsets.data(), 4);
             uni.Set("u_blurWeights", blurKernel.weights.data(), 4);
             uni.Vec4("u_bloom", plan.bloom && view == View::BlurOut ? params.bloom * 0.55f : 0.0f, 0.0f, 0.0f,

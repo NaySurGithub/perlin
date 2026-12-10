@@ -1,6 +1,7 @@
 #pragma once
 #include <deque>
 #include "client/systems/audio/AudioEngine.hpp"
+#include "client/systems/audio/SoundEvents.hpp"
 
 #include <functional>
 #include <map>
@@ -15,16 +16,13 @@ namespace perlin::audio {
             float volume = 1.0f;
             float pitchLo = 1.0f, pitchHi = 1.0f;
             float weight = 1.0f;
+            bool positional = true;
+            bool eventReference = false;
+            float attenuationDistance = -1.0f;
         };
         std::string category;
         float minDistance = -1, maxDistance = -1;
         std::vector<Entry> entries;
-    };
-
-    struct EventSound {
-        std::string sound;
-        float volumeLo = 1, volumeHi = 1, pitchLo = 1, pitchHi = 1;
-        bool Valid() const { return !sound.empty(); }
     };
 
     class SoundSystem {
@@ -35,6 +33,7 @@ namespace perlin::audio {
             uint64_t generation = 0;
             uint32_t layerCount = 0;
             std::function<bool(uint32_t, const std::string&, std::vector<uint8_t>&)> read;
+            std::function<bool(uint32_t)> javaLayer{};
         };
         void Configure(const std::string& root, const std::vector<std::string>& packs = {}) {
             Configure(root, packs, {});
@@ -45,7 +44,8 @@ namespace perlin::audio {
             configured = false;
             Configure(r, packRoots, localAssets);
         }
-        bool HasSounds() const { return !definitions.empty(); }
+        void SetJavaMode(bool value) { javaMode = value; }
+        bool HasSounds() const { return !definitions.empty() || !javaDefinitions.empty(); }
         size_t DefinitionCount() const { return definitions.size(); }
 
         using SubtitleHook = std::function<void(const std::string& sound, const glm::dvec3& position,
@@ -68,6 +68,7 @@ namespace perlin::audio {
         bool FindBlockEvent(const std::string& soundType, const std::string& event, EventSound& out) const;
         void LoadDefinitionsText(const std::string& text);
         void LoadSoundsText(const std::string& text);
+        void LoadJavaSoundsText(const std::string& text);
         void LoadBlocksText(const std::string& text);
 
     private:
@@ -77,7 +78,7 @@ namespace perlin::audio {
         };
         uint64_t Play(const std::string& definition, float volume, float pitch, const glm::dvec3& position,
                       bool positional, const EventSound* event = nullptr, const PlaybackOptions& playback = {});
-        PcmPtr Load(const std::string& file);
+        PcmPtr Load(const std::string& file, bool javaFile = false);
         float Roll(float lo, float hi);
 
         AudioEngine& engine;
@@ -86,9 +87,9 @@ namespace perlin::audio {
         PackAssets localAssets;
         bool configured = false;
         std::unordered_map<std::string, SoundDefinition> definitions;
-        std::unordered_map<std::string, std::unordered_map<std::string, EventSound>> blockEvents;
-        std::unordered_map<std::string, std::unordered_map<std::string, EventSound>> entityEvents;
-        std::unordered_map<std::string, EventSound> named;
+        std::unordered_map<std::string, SoundDefinition> javaDefinitions;
+        SoundEvents events;
+        bool javaMode = false;
         std::unordered_map<std::string, std::string> blockSoundType;
         std::unordered_map<std::string, PcmPtr> cache;
         std::deque<std::string> cacheOrder;
@@ -99,5 +100,4 @@ namespace perlin::audio {
         std::function<std::string(int32_t)> blockNamer;
     };
 
-    std::string EventKey(const std::string& id);
 }

@@ -1,31 +1,82 @@
 #pragma once
-// Edge-directed spatial AA. Quality 0 is a single original sample; higher
-// levels widen the search along edges, never across the HUD or menus.
+// Edge-directed spatial AA. The selected quality limits the endpoint search
+// on each side of an edge. No multisample render target or history is required.
 float perlinAALuma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
+float perlinAALumaAt(float2 uv) { return perlinAALuma(texture2DLod(s_cur, uv, 0.0).rgb); }
+
 float3 perlinEdgeAA(float2 uv, float2 texel, float3 center, float quality)
 {
     [branch] if (quality < 0.5) return center;
-    float nw = perlinAALuma(texture2DLod(s_cur, uv + texel * float2(-1.0, -1.0), 0.0).rgb);
-    float ne = perlinAALuma(texture2DLod(s_cur, uv + texel * float2( 1.0, -1.0), 0.0).rgb);
-    float sw = perlinAALuma(texture2DLod(s_cur, uv + texel * float2(-1.0,  1.0), 0.0).rgb);
-    float se = perlinAALuma(texture2DLod(s_cur, uv + texel * float2( 1.0,  1.0), 0.0).rgb);
     float m = perlinAALuma(center);
-    float lo = min(m, min(min(nw, ne), min(sw, se)));
-    float hi = max(m, max(max(nw, ne), max(sw, se)));
-    [branch] if (hi - lo < max(0.035, hi * 0.125)) return center;
-    float2 dir = float2(-(nw + ne - sw - se), nw + sw - ne - se);
-    float reduce = max((nw + ne + sw + se) * 0.03125, 0.0078125);
-    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + reduce), float2(-8.0, -8.0), float2(8.0, 8.0)) * texel;
-    float3 a = 0.5 * (texture2DLod(s_cur, uv - dir / 6.0, 0.0).rgb +
-                      texture2DLod(s_cur, uv + dir / 6.0, 0.0).rgb);
-    [branch] if (quality < 1.5) return lerp(center, a, 0.65);
-    float3 b = a * 0.5 + 0.25 * (texture2DLod(s_cur, uv - dir * 0.5, 0.0).rgb +
-                                 texture2DLod(s_cur, uv + dir * 0.5, 0.0).rgb);
-    float l = perlinAALuma(b);
-    if (l < lo || l > hi) b = a;
-    [branch] if (quality < 3.0) return b;
-    float3 c = b * 0.75 + 0.125 * (texture2DLod(s_cur, uv - dir * 0.75, 0.0).rgb +
-                                    texture2DLod(s_cur, uv + dir * 0.75, 0.0).rgb);
-    l = perlinAALuma(c);
-    return l < lo || l > hi ? b : c;
+    float n = perlinAALumaAt(uv - float2(0.0, texel.y));
+    float s = perlinAALumaAt(uv + float2(0.0, texel.y));
+    float w = perlinAALumaAt(uv - float2(texel.x, 0.0));
+    float e = perlinAALumaAt(uv + float2(texel.x, 0.0));
+    float lo = min(m, min(min(n, s), min(w, e)));
+    float hi = max(m, max(max(n, s), max(w, e)));
+    float contrast = hi - lo;
+    // Do not filter flat or low-contrast texture detail.
+    [branch] if (contrast < max(0.025, hi * 0.10)) return center;
+
+    float nw = perlinAALumaAt(uv + texel * float2(-1.0, -1.0));
+    float ne = perlinAALumaAt(uv + texel * float2(1.0, -1.0));
+    float sw = perlinAALumaAt(uv + texel * float2(-1.0, 1.0));
+    float se = perlinAALumaAt(uv + texel * float2(1.0, 1.0));
+    float horizontal = abs(nw + sw - 2.0 * w) + 2.0 * abs(n + s - 2.0 * m) + abs(ne + se - 2.0 * e);
+    float vertical = abs(nw + ne - 2.0 * n) + 2.0 * abs(w + e - 2.0 * m) + abs(sw + se - 2.0 * s);
+    bool alongX = horizontal >= vertical;
+    float sideA = alongX ? n : w;
+    float sideB = alongX ? s : e;
+    float gradientA = abs(sideA - m);
+    float gradientB = abs(sideB - m);
+    bool towardA = gradientA >= gradientB;
+    float gradient = max(gradientA, gradientB);
+    [branch] if (gradient < 1.0e-5) return center;
+
+    float2 normal = alongX ? float2(0.0, texel.y) : float2(texel.x, 0.0);
+    if (towardA) normal = -normal;
+    float2 tangent = alongX ? float2(texel.x, 0.0) : float2(0.0, texel.y);
+    float2 edge = uv + 0.5 * normal;
+    float edgeLuma = 0.5 * (m + (towardA ? sideA : sideB));
+    float threshold = gradient * 0.25;
+    int steps = int(clamp(quality, 1.0, 16.0));
+    float leftDist = 1.0, rightDist = 1.0;
+    float leftDelta = 0.0, rightDelta = 0.0;
+    bool leftDone = false, rightDone = false;
+    [loop] for (int i = 1; i <= 16; ++i)
+    {
+        if (i > steps || (leftDone && rightDone)) break;
+        if (!leftDone)
+        {
+            leftDist = float(i);
+            leftDelta = perlinAALumaAt(edge - tangent * leftDist) - edgeLuma;
+            leftDone = abs(leftDelta) >= threshold;
+        }
+        if (!rightDone)
+        {
+            rightDist = float(i);
+            rightDelta = perlinAALumaAt(edge + tangent * rightDist) - edgeLuma;
+            rightDone = abs(rightDelta) >= threshold;
+        }
+    }
+
+    bool useLeft = leftDist <= rightDist;
+    float nearDist = min(leftDist, rightDist);
+    float edgeDelta = useLeft ? leftDelta : rightDelta;
+    bool endpoint = useLeft ? leftDone : rightDone;
+    // A straight pixel-aligned edge has no coverage to reconstruct. Only use
+    // the endpoint shift when the endpoint is on the opposite side of the edge.
+    float coverage = 0.0;
+    if (endpoint && ((edgeDelta < 0.0) != (m < edgeLuma)))
+        coverage = max(0.0, 0.5 - nearDist / (leftDist + rightDist));
+
+    // A small, bounded subpixel component catches single-pixel geometry while
+    // avoiding the wide texture-smearing taps of the old filter.
+    float average = (2.0 * (n + s + w + e) + nw + ne + sw + se) / 12.0;
+    float subpixel = saturate(abs(average - m) / max(contrast, 1.0e-5));
+    subpixel = subpixel * subpixel * (3.0 - 2.0 * subpixel);
+    subpixel = subpixel * subpixel * 0.35;
+    float offset = max(coverage, subpixel);
+    [branch] if (offset < 1.0e-4) return center;
+    return texture2DLod(s_cur, uv + normal * min(offset, 0.5), 0.0).rgb;
 }

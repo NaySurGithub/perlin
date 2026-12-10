@@ -1,3 +1,4 @@
+#include "client/systems/audio/MixGain.hpp"
 #include "client/features/audio/AudioDirector.hpp"
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
@@ -71,13 +72,13 @@ namespace perlin::selftest {
         play.loopCount = UINT32_MAX;
         inject(play);
         t.Equal(engine.Active(), size_t{1}, "PlaySound creates a handle-addressable voice");
-        t.Check(std::fabs(sample() - 0.5f) < 1e-5f, "playback reaches decoded PCM");
+        t.Check(std::fabs(sample() - 0.5f * audio::kMixHeadroom) < 1e-5f, "playback reaches decoded PCM");
         proto::ClientboundUpdateSoundDataPacket update;
         update.serverSoundHandle = 0;
         update.update.type = proto::SoundDataUpdateType::SetVolume;
         update.update.volume = 0.25f;
         inject(update);
-        t.Check(std::fabs(sample() - 0.125f) < 1e-5f, "server volume update reaches the existing voice");
+        t.Check(std::fabs(sample() - 0.125f * audio::kMixHeadroom) < 1e-5f, "server volume update reaches the existing voice");
         update.update.type = proto::SoundDataUpdateType::Pause;
         inject(update);
         t.Equal(sample(), 0.0f, "script pause silences the selected server handle");
@@ -86,11 +87,11 @@ namespace perlin::selftest {
         inject(update);
         update.update.type = proto::SoundDataUpdateType::Resume;
         inject(update);
-        t.Check(std::fabs(sample() - 0.0625f) < 1e-5f, "seek during pause is retained on resume");
+        t.Check(std::fabs(sample() - 0.0625f * audio::kMixHeadroom) < 1e-5f, "seek during pause is retained on resume");
         update.update.type = proto::SoundDataUpdateType::SetPitch;
         update.update.pitch = 0;
         inject(update);
-        t.Check(std::fabs(sample() - 0.0625f) < 1e-5f, "pitch update keeps the same handle");
+        t.Check(std::fabs(sample() - 0.0625f * audio::kMixHeadroom) < 1e-5f, "pitch update keeps the same handle");
         update.update.type = proto::SoundDataUpdateType::Fade;
         update.update.targetVolume = 0;
         update.update.duration = 0;
@@ -103,7 +104,7 @@ namespace perlin::selftest {
         t.Equal(sample(), 0.0f, "an unknown server handle cannot address a local voice");
         update.serverSoundHandle = 0;
         inject(update);
-        t.Check(std::fabs(sample() - 0.25f) < 1e-5f, "a silent server voice can be made audible again");
+        t.Check(std::fabs(sample() - 0.25f * audio::kMixHeadroom) < 1e-5f, "a silent server voice can be made audible again");
         update.update.type = proto::SoundDataUpdateType::Stop;
         inject(update);
         float tail[2048]{};
@@ -114,7 +115,7 @@ namespace perlin::selftest {
         play.handle = 11;
         play.playbackPositionSeconds = 0.75f;
         inject(play);
-        t.Check(std::fabs(sample() - 0.25f) < 1e-5f, "initial playback position survives PlaySound dispatch");
+        t.Check(std::fabs(sample() - 0.25f * audio::kMixHeadroom) < 1e-5f, "initial playback position survives PlaySound dispatch");
         director.Update(nullptr, 2, 0);
         float disconnectTail[2048]{};
         engine.Mix(disconnectTail, 1024);
@@ -130,7 +131,7 @@ namespace perlin::selftest {
         t.Equal(sample(), 0.0f, "range bypass preserves spatial attenuation");
         camera.x = 16;
         director.Update(&session, 3, 0);
-        t.Check(sample() > 0.49f, "a bypassed positional voice becomes audible when the listener approaches");
+        t.Check(sample() > 0.49f * audio::kMixHeadroom, "a bypassed positional voice becomes audible when the listener approaches");
         director.Update(nullptr, 4, 0);
         float cleanupSamples[2048]{};
         engine.Mix(cleanupSamples, 1024);

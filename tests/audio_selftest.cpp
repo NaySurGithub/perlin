@@ -1,3 +1,4 @@
+#include "client/systems/audio/MixGain.hpp"
 #include "client/systems/audio/SoundSystem.hpp"
 #include "client/systems/audio/Subtitles.hpp"
 #include "client/systems/i18n/Lang.hpp"
@@ -153,7 +154,7 @@ static void TestMixer() {
         v.pcm = Constant(16384, 48000);
         v.category = Category::Music;
         engine.Start(v);
-        CHECK(std::fabs(RenderPeak(engine, 480) - 0.5f) < 0.01f);
+        CHECK(std::fabs(RenderPeak(engine, 480) - (0.5f) * kMixHeadroom) < 0.01f);
     }
     {
         AudioEngine engine;
@@ -165,14 +166,14 @@ static void TestMixer() {
         v.pcm = Constant(16384, 48000);
         v.category = Category::Music;
         engine.Start(v);
-        CHECK(std::fabs(RenderPeak(engine, 480) - 0.125f) < 0.005f);
+        CHECK(std::fabs(RenderPeak(engine, 480) - (0.125f) * kMixHeadroom) < 0.005f);
         Voice w;
         w.pcm = Constant(16384, 48000);
         w.category = Category::Master;
         engine.StopAll();
         RenderPeak(engine, 2000);
         engine.Start(w);
-        CHECK(std::fabs(RenderPeak(engine, 480) - 0.25f) < 0.005f);
+        CHECK(std::fabs(RenderPeak(engine, 480) - (0.25f) * kMixHeadroom) < 0.005f);
     }
     {
         AudioEngine engine;
@@ -187,7 +188,7 @@ static void TestMixer() {
         RenderPeak(engine, 480, &l, &r);
         CHECK(std::fabs(AudioEngine::Attenuation(8.5f, 16.0f) - 0.5f) < 1e-5f);
         CHECK(std::fabs(l - r) < 0.02f);
-        CHECK(l > 0.12f && l < 0.35f);
+        CHECK(l > 0.06f && l < 0.175f);
         AudioEngine distantAudio;
         distantAudio.SetListener({0, 0, 0}, 0.0f);
         Voice f = v;
@@ -316,11 +317,11 @@ static void TestSoundSystem() {
     layered.Configure(root.string(), {high.string(), low.string()});
     CHECK(layered.DefinitionCount() == 3);
     CHECK(layered.PlayNamed("pack.test", {}, 1, 1, false));
-    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - 8000.0f / 32768.0f) < 1e-5f);
+    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - (8000.0f / 32768.0f) * kMixHeadroom) < 1e-5f);
 
     layered.Configure(root.string(), {low.string()});
     CHECK(layered.PlayNamed("pack.test", {}, 1, 1, false));
-    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - 4000.0f / 32768.0f) < 1e-5f);
+    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - (4000.0f / 32768.0f) * kMixHeadroom) < 1e-5f);
     layered.Configure(root.string());
     CHECK(!layered.PlayNamed("pack.test", {}, 1, 1, false));
     // A selected pack can replace a vanilla sound without shipping definitions.
@@ -333,10 +334,45 @@ static void TestSoundSystem() {
     }};
     layered.Configure(root.string(), {}, local);
     CHECK(layered.PlayNamed("step.stone", {}, 1, 1, false));
-    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - 10000.0f / 32768.0f) < 1e-5f);
+    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - (10000.0f / 32768.0f) * kMixHeadroom) < 1e-5f);
     layered.Configure(root.string(), {}, {2, 0, {}});
     CHECK(layered.PlayNamed("step.stone", {}, 1, 1, false));
-    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - 10000.0f / 32768.0f) > 1e-3f);
+    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - (10000.0f / 32768.0f) * kMixHeadroom) > 1e-3f);
+    // Switch definitions without replacing the vanilla waveform. Explicit silence
+    // must override both the lower mapping and the built-in fallback.
+    const std::string mapping = R"({"block_sounds":{"stone":{"events":{"step":{"sound":"step.stone","volume":0.25},"hit":""}}}})";
+    SoundSystem::PackAssets soundOnly{3, 1, [&](uint32_t layer, const std::string& path, auto& bytes) {
+        if (layer != 0 || path != "sounds.json") return false;
+        bytes.assign(mapping.begin(), mapping.end());
+        return true;
+    }};
+    layered.Configure(root.string(), {}, soundOnly);
+    EventSound mapped;
+    CHECK(layered.FindBlockEvent("stone", "step", mapped) && mapped.volumeLo == 0.25f);
+    CHECK(layered.PlayBlockEvent("stone", "step", {}));
+    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - (12000.0f / 32768.0f) * 0.5f * 0.25f * kMixHeadroom) < 1e-5f);
+    CHECK(layered.PlayBlockEvent("stone", "hit", {}));
+    CHECK(RenderPeak(layeredEngine, 2400) == 0.0f);
+    // Java format, event references and pack-local waveform selection.
+    const std::string javaMapping = R"({"pack.tone":{"replace":true,"sounds":[{"name":"custom/tone","volume":0.5}]},"pack.alias":{"sounds":[{"name":"pack.tone","type":"event","volume":0.5}]}})";
+    SoundSystem::PackAssets javaPack{4, 1, [&](uint32_t layer, const std::string& path, auto& bytes) {
+        if (layer != 0) return false;
+        if (path == "sounds.json") {
+            bytes.assign(javaMapping.begin(), javaMapping.end());
+            return true;
+        }
+        if (path == "sounds/custom/tone.wav") {
+            bytes = replacement;
+            return true;
+        }
+        return false;
+    }, [](uint32_t) { return true; }};
+    layered.Configure(root.string(), {}, javaPack);
+    layered.SetJavaMode(true);
+    CHECK(layered.PlayNamed("minecraft:pack.alias", {}, 1, 1, false));
+    CHECK(std::fabs(RenderPeak(layeredEngine, 2400) - (20000.0f / 32768.0f) * 0.25f * kMixHeadroom) < 1e-5f);
+    layered.SetJavaMode(false);
+    CHECK(!layered.PlayNamed("pack.alias", {}, 1, 1, false));
     fs::remove_all(root);
 }
 
@@ -384,13 +420,13 @@ static void TestServerPlaybackControls() {
         voice.loop = true;
         const uint64_t id = engine.Start(voice);
         CHECK(id != 0 && engine.Active(id));
-        CHECK(std::fabs(RenderPeak(engine, 1) - 0.5f) < 1e-6f);
+        CHECK(std::fabs(RenderPeak(engine, 1) - (0.5f) * kMixHeadroom) < 1e-6f);
         engine.SetVolume(id, 0.25f);
-        CHECK(std::fabs(RenderPeak(engine, 1) - 0.125f) < 1e-6f);
+        CHECK(std::fabs(RenderPeak(engine, 1) - (0.125f) * kMixHeadroom) < 1e-6f);
         engine.SetScriptPaused(id, true);
         CHECK(RenderPeak(engine, 16) == 0.0f && engine.Active(id));
         engine.SetScriptPaused(id, false);
-        CHECK(std::fabs(RenderPeak(engine, 1) - 0.125f) < 1e-6f);
+        CHECK(std::fabs(RenderPeak(engine, 1) - (0.125f) * kMixHeadroom) < 1e-6f);
         engine.SetVolume(id, 1.0f);
         engine.FadeVolume(id, 4.0f / 48000.0f, 0.0f);
         float samples[8]{};
@@ -399,7 +435,7 @@ static void TestServerPlaybackControls() {
         CHECK(std::fabs(samples[6]) < 1e-5f && RenderPeak(engine, 1) == 0.0f);
         engine.SetVolume(id, 1.0f);
         engine.SetVolume(id, std::numeric_limits<float>::quiet_NaN());
-        CHECK(std::fabs(RenderPeak(engine, 1) - 0.5f) < 1e-6f);
+        CHECK(std::fabs(RenderPeak(engine, 1) - (0.5f) * kMixHeadroom) < 1e-6f);
         Volumes muted;
         muted.v[static_cast<size_t>(Category::Master)] = 0.0f;
         engine.SetVolumes(muted);
@@ -426,13 +462,13 @@ static void TestServerPlaybackControls() {
         engine.SetPitch(id, 2.0f);
         float samples[4]{};
         engine.Mix(samples, 2);
-        CHECK(std::fabs(samples[0] - 0.125f) < 1e-6f && std::fabs(samples[2] - 0.375f) < 1e-6f);
+        CHECK(std::fabs(samples[0] - 0.125f * kMixHeadroom) < 1e-6f && std::fabs(samples[2] - 0.375f * kMixHeadroom) < 1e-6f);
         engine.Seek(id, 1.0f / 48000.0f);
         engine.SetPitch(id, 0.0f);
         engine.SetScriptPaused(id, true);
         CHECK(RenderPeak(engine, 10) == 0.0f);
         engine.SetScriptPaused(id, false);
-        CHECK(std::fabs(RenderPeak(engine, 3) - 0.25f) < 1e-6f);
+        CHECK(std::fabs(RenderPeak(engine, 3) - (0.25f) * kMixHeadroom) < 1e-6f);
         engine.SetPitch(id, std::numeric_limits<float>::max());
         RenderPeak(engine, 2);
         CHECK(!engine.Active(id));
@@ -446,7 +482,7 @@ static void TestServerPlaybackControls() {
         float samples[16]{};
         engine.Mix(samples, 8);
         for (int frame = 0; frame < 6; ++frame)
-            CHECK(samples[frame * 2] == 0.5f);
+            CHECK(samples[frame * 2] == 0.5f * kMixHeadroom);
         CHECK(samples[12] == 0.0f && samples[14] == 0.0f && !engine.Active(id));
     }
     {
@@ -460,7 +496,7 @@ static void TestServerPlaybackControls() {
         const uint64_t id = engine.Start(voice);
         CHECK(id != 0 && RenderPeak(engine, 2) == 0.0f);
         engine.SetListener({100, 0, 0}, 0);
-        CHECK(RenderPeak(engine, 2) > 0.49f);
+        CHECK(RenderPeak(engine, 2) > 0.49f * kMixHeadroom);
     }
     {
         AudioEngine engine;

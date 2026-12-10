@@ -1,4 +1,5 @@
 #include "client/systems/audio/AudioEngine.hpp"
+#include "client/systems/audio/MixGain.hpp"
 #include <array>
 
 #include <SDL3/SDL.h>
@@ -31,21 +32,23 @@ namespace perlin::audio {
     Category CategoryFor(const std::string& category, const std::string& name) {
         if (category == "music")
             return Category::Music;
-        if (category == "record")
+        if (category == "record" || category == "records")
             return Category::Record;
         if (category == "weather")
             return Category::Weather;
-        if (category == "block")
+        if (category == "block" || category == "blocks")
             return Category::Block;
         if (category == "hostile")
             return Category::Hostile;
         if (category == "neutral")
             return Category::Neutral;
-        if (category == "player")
+        if (category == "player" || category == "players")
             return Category::Player;
+        if (category == "voice")
+            return Category::Voice;
         if (category == "ambient")
             return Category::Ambient;
-        if (category == "ui")
+        if (category == "ui" || category == "master")
             return Category::Master;
         if (name.starts_with("music."))
             return Category::Music;
@@ -284,7 +287,11 @@ namespace perlin::audio {
         if (voice.positional && voice.allowMerge && !voice.loop && !voice.name.empty()) {
 
             for (const Voice& v : voices) {
-                if (v.stopping || !v.allowMerge || v.name != voice.name || nowMs - v.startedMs > 90u)
+                // A completed one-shot or a clip from the previous resource stack
+                // cannot satisfy a new playback request.
+                if (v.stopping || !v.allowMerge || !v.positional || v.name != voice.name ||
+                    v.pcm != voice.pcm || (!v.loop && !v.repeats && v.cursor >= v.pcm->Frames()) ||
+                    nowMs - v.startedMs > 90u)
                     continue;
                 const glm::dvec3 d = v.position - voice.position;
                 if (glm::dot(d, d) < 1.0e-6)
@@ -390,10 +397,10 @@ namespace perlin::audio {
         return std::ranges::any_of(voices, [&](const Voice& v) { return v.name == name && !v.stopping; });
     }
 
-    float AudioEngine::Attenuation(float distance, float range) {
-        if (range <= 1.0f)
-            return distance <= 1.0f ? 1.0f : 0.0f;
-        return std::clamp(1.0f - (distance - 1.0f) / (range - 1.0f), 0.0f, 1.0f);
+    float AudioEngine::Attenuation(float distance, float range, float minDistance) {
+        if (range <= minDistance)
+            return distance <= range ? 1.0f : 0.0f;
+        return std::clamp(1.0f - (distance - minDistance) / (range - minDistance), 0.0f, 1.0f);
     }
 
     void AudioEngine::Mix(float* out, int frames) {
@@ -418,7 +425,7 @@ namespace perlin::audio {
             if (v.positional) {
                 const glm::dvec3 d = v.position - listener;
                 const double dist = glm::length(d);
-                attenuation = Attenuation(static_cast<float>(dist), v.range);
+                attenuation = Attenuation(static_cast<float>(dist), v.range, v.minDistance);
                 double pan = 0.0;
                 if (dist > 1e-3) {
                     pan = (d.x * right.x + d.z * right.y) / dist;
@@ -432,7 +439,7 @@ namespace perlin::audio {
             }
             const double step =
                 static_cast<double>(pcm.rate) * static_cast<double>(v.pitch) / static_cast<double>(rate);
-            float gain = std::clamp(v.volume * categoryGain, 0.0f, 1.0f) * attenuation;
+            float gain = VoiceGain(v.volume, categoryGain) * attenuation;
             const int channels = pcm.channels;
             for (int i = 0; i < frames; i++) {
                 if (v.cursor >= static_cast<double>(total)) {
@@ -477,7 +484,7 @@ namespace perlin::audio {
                     v.volume = static_cast<float>(v.volumeFadeStart +
                                                   (static_cast<double>(v.volumeTarget) - v.volumeFadeStart) *
                                                       fraction);
-                    gain = std::clamp(v.volume * categoryGain, 0.0f, 1.0f) * attenuation;
+                    gain = VoiceGain(v.volume, categoryGain) * attenuation;
                 }
                 const float g = gain * v.fade;
                 out[i * 2] += l * g * left;
@@ -497,10 +504,10 @@ namespace perlin::audio {
                     continue;
                 st.primed = true;
             }
-            float gain = st.params.volume;
+            float categoryGain = master;
             if (st.params.category != Category::Master)
-                gain *= volumes.Get(st.params.category) * modVolumes.Get(st.params.category);
-            gain = std::clamp(gain * master, 0.0f, 1.0f);
+                categoryGain *= volumes.Get(st.params.category) * modVolumes.Get(st.params.category);
+            float gain = VoiceGain(st.params.volume, categoryGain);
             float left = 1.0f, rightGain = 1.0f;
             if (st.params.positional) {
                 const glm::dvec3 d = st.params.position - listener;
@@ -552,11 +559,8 @@ namespace perlin::audio {
                 st.head = 0;
             }
         }
-        for (int i = 0; i < frames * 2; i++) {
-            const float a = std::fabs(out[i]);
-            if (a > 0.8f)
-                out[i] = std::copysign(0.8f + 0.2f * std::tanh((a - 0.8f) / 0.2f), out[i]);
-        }
+        for (int i = 0; i < frames; ++i)
+            NormalizeStereo(out[i * 2], out[i * 2 + 1]);
     }
     uint32_t AudioEngine::StreamOpen(const StreamParams& params) {
         if (params.rate < 8000 || params.rate > 96000 || params.channels < 1 || params.channels > 2)

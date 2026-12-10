@@ -47,6 +47,7 @@ namespace perlin::audio {
         bool positional = false;
         glm::dvec3 position{0.0};
         float range = 16.0f;
+        float minDistance = 1.0f;
         bool loop = false;
         uint32_t repeats = 0;
         bool bypassRangeCheck = false, allowMerge = true, scriptPaused = false;
@@ -125,7 +126,7 @@ namespace perlin::audio {
 
         void Mix(float* interleavedStereo, int frames);
 
-        static float Attenuation(float distance, float range);
+        static float Attenuation(float distance, float range, float minDistance = 1.0f);
 
     private:
         static void Callback(void* user, SDL_AudioStream* stream, int additional, int total);

@@ -8,6 +8,7 @@
 
 #include "client/screen/screens/options/OptionsModel.hpp"
 #include "client/systems/config/RenderResolution.hpp"
+#include "client/systems/config/AntiAliasing.hpp"
 
 namespace perlin::screen {
     using namespace options_detail;
@@ -202,11 +203,10 @@ namespace perlin::screen {
         const int percent = resolution::Clamp(options.renderResolution);
         m.Slider("Internal Render Scale", std::to_string(percent) + "%", resolution::ToSlider(percent),
                  [&options](float f) { options.renderResolution = resolution::FromSlider(f); });
-        static constexpr int aaLevels[] = {0, 1, 2, 4};
-        const int aaIndex = options.antiAliasing >= 4 ? 3 : std::clamp(options.antiAliasing, 0, 2);
-        m.Slider("Anti-aliasing", aaIndex == 0 ? "OFF" : std::to_string(aaLevels[aaIndex]),
-                 static_cast<float>(aaIndex) / 3.0f, [&options](float f) {
-                     options.antiAliasing = aaLevels[static_cast<int>(std::lround(std::clamp(f, 0.0f, 1.0f) * 3.0f))];
+        const int aa = antialiasing::Clamp(options.antiAliasing);
+        m.Slider("Anti-aliasing", aa == 0 ? "OFF" : std::to_string(aa),
+                 antialiasing::ToSlider(aa), [&options](float f) {
+                     options.antiAliasing = antialiasing::FromSlider(f);
                  });
         static constexpr const char* upscaleIds[] = {"off", "bilinear", "bicubic", "fsr1", "temporal"};
         static constexpr const char* upscaleNames[] = {"OFF", "Bilinear", "Bicubic", "FSR 1.0", "Temporal"};

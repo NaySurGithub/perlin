@@ -1,3 +1,4 @@
+#include "client/systems/config/AntiAliasing.hpp"
 #include "client/features/mods/ModsInternal.hpp"
 #include "client/systems/renderer/chunk/BlockColours.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
@@ -1152,9 +1153,10 @@ namespace perlin {
                    {"off", "bilinear", "bicubic", "fsr1", "temporal", "taa"});
             t.push_back({"antiAliasing", [this] { return std::to_string(deps.options.antiAliasing); },
                          [this](const std::string& v) {
-                             if (v != "0" && v != "1" && v != "2" && v != "4" && v != "off")
+                             const int quality = antialiasing::Parse(v);
+                             if (quality < 0)
                                  return false;
-                             deps.options.antiAliasing = v == "off" ? 0 : v[0] - '0';
+                             deps.options.antiAliasing = quality;
                              return true;
                          }});
             choice("sprintMode", deps.options.sprintMode, {"hold", "toggle"});

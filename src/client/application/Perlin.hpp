@@ -301,6 +301,9 @@ namespace perlin {
                                                       std::vector<uint8_t>& out) {
                         constexpr size_t maxSoundBytes = 16u * 1024u * 1024u;
                         return pack->AssetRead(generation, layer, path, out, maxSoundBytes);
+                    },
+                    [pack = &texturePack, generation](uint32_t layer) {
+                        return pack->Generation() == generation && pack->LayerJava(layer);
                     }};
             }}};
         interaction::Player interaction{interaction::Player::Deps{

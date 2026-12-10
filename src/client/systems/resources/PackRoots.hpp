@@ -47,7 +47,7 @@ namespace perlin::packroots {
                 const auto rest = std::string_view(lower).substr(at);
                 if (rest.starts_with("assets/minecraft/textures/") || rest.starts_with("assets/minecraft/optifine/") ||
                     rest.starts_with("assets/minecraft/mcpatcher/") || rest.starts_with("assets/minecraft/font/") ||
-                    rest.starts_with("assets/minecraft/sounds/")) {
+                    rest.starts_with("assets/minecraft/sounds/") || rest == "assets/minecraft/sounds.json") {
                     candidate(path.substr(0, at)).java = true;
                     break;
                 }
@@ -58,7 +58,8 @@ namespace perlin::packroots {
                 if (rest.starts_with("assets/")) break; // not a Bedrock wrapper
                 if (rest.starts_with("textures/") || rest.starts_with("sounds/") ||
                     rest.starts_with("biomes/") || rest.starts_with("ui/") ||
-                    rest == "biomes_client.json" || rest == "biome_client.json") {
+                    rest == "biomes_client.json" || rest == "biome_client.json" || rest == "sounds.json" ||
+                    rest == "blocks.json") {
                     candidate(path.substr(0, at)).native = true;
                     break;
                 }

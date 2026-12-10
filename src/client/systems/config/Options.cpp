@@ -1,5 +1,6 @@
 #include "client/systems/config/Options.hpp"
 #include "client/systems/config/RenderResolution.hpp"
+#include "client/systems/config/AntiAliasing.hpp"
 #include "util/Paths.hpp"
 #include "util/AndroidDataPath.hpp"
 #include "util/Platform.hpp"
@@ -337,7 +338,7 @@ namespace perlin {
         o.cloudRange = std::clamp(stored.cloudRange, 2, 128);
         o.rgss = false; // migrate the old supersampling toggle to independent edge AA
         o.antiAliasing = stored.antiAliasing < 0 ? (stored.rgss ? 4 : 0)
-                           : stored.antiAliasing >= 4 ? 4 : stored.antiAliasing >= 2 ? 2 : stored.antiAliasing >= 1 ? 1 : 0;
+                           : antialiasing::Clamp(stored.antiAliasing);
         o.fovEffects = stored.fovEffects;
         o.motionBlur = std::clamp(stored.motionBlur, 0.0f, 1.0f);
         o.thirdPersonCrosshair = stored.thirdPersonCrosshair;
@@ -634,7 +635,7 @@ namespace perlin {
         stored.glintStrength = glintStrength;
         stored.transportPolicyVersion = 2;
         stored.mouseWheelHotbar = mouseWheelHotbar;
-        stored.antiAliasing = antiAliasing;
+        stored.antiAliasing = antialiasing::Clamp(antiAliasing);
         stored.upscalerUserSelected = upscalerUserSelected;
         stored.renderResolution = renderResolution;
         stored.jumpTilt = jumpTilt;

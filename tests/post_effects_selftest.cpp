@@ -112,7 +112,7 @@ int main() {
         in.width = 1280;
         in.height = 720;
         in.hasPostProgram = true;
-        for (int quality : {1, 2, 4}) {
+        for (int quality : {1, 2, 4, 8, 16}) {
             in.antiAliasing = quality;
             Check(ChoosePostEffects(in).active && !ChoosePostEffects(in).scaled,
                   "AA works at native resolution without an upscaler");

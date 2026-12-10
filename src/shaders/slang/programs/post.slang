@@ -4,6 +4,7 @@ UNIFORMS_BEGIN
     vec4 u_post;
     vec4 u_bloom;
     vec4 u_postFx;
+    vec4 u_aaSize;
     vec4 u_blurOffsets;
     vec4 u_blurWeights;
     vec4 u_viewRect;
@@ -113,7 +114,7 @@ void stageMain()
         uv += wobble * 0.0021 * u_postFx.x * fade;
     }
     vec3 color = texture2D(s_cur, uv).rgb;
-    color = perlinEdgeAA(uv, 1.0 / max(u_viewRect.zw, vec2_splat(1.0)), color, u_postFx.w);
+    color = perlinEdgeAA(uv, 1.0 / max(u_aaSize.xy, vec2_splat(1.0)), color, u_postFx.w);
     [branch] if (u_post.x > 0.0)
         color = mix(color, texture2D(s_hist, uv).rgb, u_post.x);
     [branch] if (u_bloom.x > 0.0)

@@ -183,9 +183,9 @@ namespace perlin::audio {
         std::erase_if(serverSounds, [this](const auto& entry) { return !deps.engine.Active(entry.second); });
         std::erase_if(serverVoices, [this](uint64_t voice) { return !deps.engine.Active(voice); });
         const std::string root = deps.vanillaRoot();
-        if (!root.empty())
-            deps.sounds.Configure(root, deps.packDirectories(),
-                                  deps.packAssets ? deps.packAssets() : SoundSystem::PackAssets{});
+        deps.sounds.SetJavaMode(live && live->IsJava());
+        deps.sounds.Configure(root, deps.packDirectories(),
+                              deps.packAssets ? deps.packAssets() : SoundSystem::PackAssets{});
         UpdateListener(live);
         const Camera& c = deps.camera;
         music.Update(now, live && deps.options.sound.music > 0.0f, [&] {
