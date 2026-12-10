@@ -418,7 +418,7 @@ namespace perlin::audio {
             const Pcm& pcm = *v.pcm;
             const size_t total = pcm.Frames();
             float left = 1.0f, rightGain = 1.0f;
-            float categoryGain = master;
+            float categoryGain = 1.0f;
             if (v.category != Category::Master)
                 categoryGain *= volumes.Get(v.category) * modVolumes.Get(v.category);
             float attenuation = 1.0f;
@@ -504,7 +504,7 @@ namespace perlin::audio {
                     continue;
                 st.primed = true;
             }
-            float categoryGain = master;
+            float categoryGain = 1.0f;
             if (st.params.category != Category::Master)
                 categoryGain *= volumes.Get(st.params.category) * modVolumes.Get(st.params.category);
             float gain = VoiceGain(st.params.volume, categoryGain);
@@ -559,8 +559,13 @@ namespace perlin::audio {
                 st.head = 0;
             }
         }
-        for (int i = 0; i < frames; ++i)
-            NormalizeStereo(out[i * 2], out[i * 2 + 1]);
+        for (int i = 0; i < frames; ++i) {
+            float& left = out[i * 2];
+            float& rightSample = out[i * 2 + 1];
+            NormalizeStereo(left, rightSample);
+            left *= master;
+            rightSample *= master;
+        }
     }
     uint32_t AudioEngine::StreamOpen(const StreamParams& params) {
         if (params.rate < 8000 || params.rate > 96000 || params.channels < 1 || params.channels > 2)

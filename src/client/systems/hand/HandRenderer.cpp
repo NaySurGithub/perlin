@@ -95,8 +95,8 @@ namespace perlin {
             return a + (b - a) * t;
         }
 
-        bool ClassicAnimations() {
-            return anim::ClassicFirstPerson();
+        bool ClassicAnimations(bool javaEdition) {
+            return anim::ClassicFirstPerson(javaEdition);
         }
 
         std::string ShortName(const std::string& name) {
@@ -1099,7 +1099,7 @@ namespace perlin {
         currentItem = item.name;
         if (!renderer || item.Empty())
             return;
-        const bool classic = ClassicAnimations() && !ModernItem(item.name);
+        const bool classic = ClassicAnimations(javaEdition) && !ModernItem(item.name);
         ui::HudItem renderedItem = item;
         if (item.name == "minecraft:bow" && bowUseTicks >= 0.0f) {
             const int frame = classic ? ClassicBowFrame(bowUseTicks)
@@ -1663,7 +1663,7 @@ namespace perlin {
         javaItems = local.javaEdition;
         const auto item = [&](const ui::HudItem& held, bool right, float progress, float equip) {
             if ((local.javaEdition && (LegacySkull(held) || !ModernItem(held.name))) ||
-                (ClassicAnimations() && !ModernItem(held.name) && !LegacySkull(held)))
+                (ClassicAnimations(local.javaEdition) && !ModernItem(held.name) && !LegacySkull(held)))
                 RenderClassicItem(local, s, held, right, progress, equip);
             else
                 RenderItem(local, s, held, right, progress, equip);

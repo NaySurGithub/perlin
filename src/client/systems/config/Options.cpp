@@ -337,8 +337,8 @@ namespace perlin {
         o.fancyGraphics = stored.graphics != "fast";
         o.cloudRange = std::clamp(stored.cloudRange, 2, 128);
         o.rgss = false; // migrate the old supersampling toggle to independent edge AA
-        o.antiAliasing = stored.antiAliasing < 0 ? (stored.rgss ? 4 : 0)
-                           : antialiasing::Clamp(stored.antiAliasing);
+        o.antiAliasing = stored.antiAliasing < 0 ? (stored.rgss ? 4 : o.antiAliasing)
+                                                 : antialiasing::Clamp(stored.antiAliasing);
         o.fovEffects = stored.fovEffects;
         o.motionBlur = std::clamp(stored.motionBlur, 0.0f, 1.0f);
         o.thirdPersonCrosshair = stored.thirdPersonCrosshair;

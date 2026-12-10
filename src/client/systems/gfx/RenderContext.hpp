@@ -230,7 +230,8 @@ namespace perlin {
         virtual bool FrameSlotReady() { return true; }
         virtual void BeginFrame(const FrameParams& params) = 0;
         virtual void SetReplayEditorPreview(int, int, int, int) {}
-        virtual void EndFrame() = 0;
+        // True if a complete frame was submitted.
+        virtual bool EndFrame() = 0;
         virtual double LastGpuMs() const { return -1.0; }
         virtual double TakeGeneratedGpuMs() { return -1.0; }
         struct GpuWork {

@@ -359,13 +359,15 @@ namespace perlin {
         if (startupTrace)
             Log("uwp", "first game frame: submit and present");
 #endif
-        EndFrame(f);
+        const bool submitted = EndFrame(f);
+        loop->previousFrameSubmitted = submitted;
 #ifdef PERLIN_UWP
         if (startupTrace)
             Log("uwp", "first game frame: end returned");
 #endif
         replayStudio.PublishAutomation();
-        if (benchmark && benchmark->Current().Current() == bench::Phase::Recording && levelRenderer) {
+        if (submitted && benchmark && benchmark->Current().Current() == bench::Phase::Recording &&
+            levelRenderer) {
             benchmarkTelemetry.Observe(f.width, f.height, f.params.renderScale,
                                        levelRenderer->EffectiveDistance(),
                                        session && session.get() == f.live ? session->GrantedRadius() : 0,
@@ -387,11 +389,11 @@ namespace perlin {
             benchmarkTelemetry.terrainIndexBytes = work.terrainIndexBytes;
             benchmarkTelemetry.packedVertexBytes = work.packedVertexBytes;
         }
-        RecordFrameStats();
+        RecordFrameStats(submitted);
         PaceFrame(f);
     }
 
-    void Perlin::RecordFrameStats() {
+    void Perlin::RecordFrameStats(bool submitted) {
         static const double every = diagnostics::Profile().statsSeconds;
         if (every <= 0.0)
             return;
@@ -399,12 +401,15 @@ namespace perlin {
             std::vector<double> frameMs;
             std::chrono::steady_clock::time_point last{}, windowStart{};
             double cpuStart = 0;
-            uint64_t parallelPasses = 0, parallelCommands = 0;
+            uint64_t rendered = 0, parallelPasses = 0, parallelCommands = 0;
         };
         static Stats st;
-        const auto work = renderer->LastGpuWork();
-        st.parallelPasses += work.parallelDrawPasses;
-        st.parallelCommands += work.parallelDrawCommands;
+        if (submitted && st.last.time_since_epoch().count() != 0) {
+            ++st.rendered;
+            const auto work = renderer->LastGpuWork();
+            st.parallelPasses += work.parallelDrawPasses;
+            st.parallelCommands += work.parallelDrawCommands;
+        }
         const auto threadCpuMs = performance::CurrentThreadCpuMilliseconds;
         const auto now = std::chrono::steady_clock::now();
         if (st.last.time_since_epoch().count() != 0)
@@ -427,19 +432,19 @@ namespace perlin {
         for (double v : sorted)
             sum += v;
         const double cpuNow = threadCpuMs();
-        char line[256];
-        std::snprintf(
-            line, sizeof(line),
-            "%zu frames in %.1f s: %.2f fps, frame ms avg %.2f p50 %.2f p95 %.2f p99 %.2f max %.2f, "
-            "render thread cpu %.2f ms/frame",
-            sorted.size(), window, static_cast<double>(sorted.size()) / window,
-            sum / static_cast<double>(sorted.size()), pct(0.5), pct(0.95), pct(0.99), sorted.back(),
-            (cpuNow - st.cpuStart) / static_cast<double>(sorted.size()));
+        char line[320];
+        std::snprintf(line, sizeof(line),
+                      "%zu iterations in %.1f s: %.2f loops/s, %.2f submitted frames/s, "
+                      "loop ms avg %.2f p50 %.2f p95 %.2f p99 %.2f max %.2f, render thread cpu %.2f ms/loop",
+                      sorted.size(), window, static_cast<double>(sorted.size()) / window,
+                      static_cast<double>(st.rendered) / window, sum / static_cast<double>(sorted.size()),
+                      pct(0.5), pct(0.95), pct(0.99), sorted.back(),
+                      (cpuNow - st.cpuStart) / static_cast<double>(sorted.size()));
         Log("framestats", "{} | vsync={} max_fps={} background_fps={} frame_gen={} away={}", line,
             options.vsync, options.maxFps, options.backgroundFps, options.frameGen, loop->frameStatsAway);
         Log("framestats", "dx12_parallel_passes={} recorded_commands={}", st.parallelPasses,
             st.parallelCommands);
-        st.parallelPasses = st.parallelCommands = 0;
+        st.rendered = st.parallelPasses = st.parallelCommands = 0;
         st.frameMs.clear();
         st.windowStart = now;
         st.cpuStart = cpuNow;
@@ -1081,7 +1086,7 @@ namespace perlin {
         return hz >= 30.0 ? static_cast<int>(std::lround(std::min(hz, 500.0))) : 0;
     }
 
-    void Perlin::EndFrame(FrameContext& f) {
+    bool Perlin::EndFrame(FrameContext& f) {
         auto& frameStart = f.frameStart;
         auto& titleAt = loop->titleAt;
         auto& animationAt = loop->animationAt;
@@ -1092,12 +1097,13 @@ namespace perlin {
         if (replayStudio.Exporting())
             replayStudio.ExportPostRender();
         controlBridge.Publish(ControlContext());
+        bool submitted;
         {
             frame::ProfileScope p(frame::Profiler::EndFrame);
-            renderer->EndFrame();
+            submitted = renderer->EndFrame();
         }
         bool fgCaptured = false;
-        if (!replayStudio.Exporting()) {
+        if (submitted && !replayStudio.Exporting()) {
             const auto realEnd = Clock::now();
             const double work = std::chrono::duration<double, std::milli>(realEnd - frameStart).count();
             const int cap = modHost.ModFrameLimit(options.EffectiveFpsCap());
@@ -1137,7 +1143,8 @@ namespace perlin {
             levelRenderer->TickAnimation(animationStep);
         }
 
-        frames++;
+        if (submitted)
+            frames++;
         const auto now = Clock::now();
         {
             size_t key = std::hash<std::string>{}(options.shaderPack);
@@ -1164,17 +1171,14 @@ namespace perlin {
             if (busy)
                 loop->frameStatsSettle = std::max(loop->frameStatsSettle, now + std::chrono::seconds(1));
             const float ms = std::chrono::duration<float, std::milli>(now - loop->lastFrameEnd).count();
-            loop->lastFrameEnd = now;
-            const int produced = std::max(1, frames - loop->frameStatsCounted);
-            loop->frameStatsCounted = frames;
-            if (!busy && !replayStudio.Exporting() && now >= loop->frameStatsSettle && ms > 0.0f &&
-                ms < 10000.0f) {
-                const float each = ms / static_cast<float>(produced);
-                for (int k = 0; k < produced; k++) {
-                    loop->frameMs[loop->frameMsHead] = each;
-                    loop->frameMsHead = (loop->frameMsHead + 1) % loop->frameMs.size();
-                    loop->frameMsCount = std::min(loop->frameMsCount + 1, loop->frameMs.size());
-                }
+            if (submitted)
+                loop->lastFrameEnd = now;
+
+            if (submitted && !busy && !replayStudio.Exporting() && now >= loop->frameStatsSettle &&
+                ms > 0.0f && ms < 10000.0f) {
+                loop->frameMs[loop->frameMsHead] = ms;
+                loop->frameMsHead = (loop->frameMsHead + 1) % loop->frameMs.size();
+                loop->frameMsCount = std::min(loop->frameMsCount + 1, loop->frameMs.size());
             }
         }
         if (now - titleAt >= frame::kTitleInterval) {
@@ -1227,8 +1231,8 @@ namespace perlin {
             }
             titleAt = now;
             frames = 0;
-            loop->frameStatsCounted = 0;
         }
+        return submitted;
     }
 
     bool Perlin::PumpBatch() {

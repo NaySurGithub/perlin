@@ -195,24 +195,27 @@ namespace perlin::interaction {
                         unridden.push_back(e);
             const std::vector<entity::Entity>& aimEntities = anyRider ? unridden : frameEntities;
             const bool java = live && live->IsJava();
+            const glm::dvec3 eye = live ? player.AimEye() : glm::dvec3(camera.x, camera.y, camera.z);
             aimHit = Raycast(
                 live ? live->NetLevel() : *previewLevel, &levelRenderer->Blocks(), aimEntities,
                 [&](const entity::Entity& e) {
                     const auto hb = entityRenderer.HitBox(e);
                     return glm::vec2(hb.first, hb.second);
                 },
-                java ? player.JavaAimEye() : glm::dvec3(camera.x, camera.y, camera.z), AimDirection(f),
-                java ? physics::java189::BlockReach(creative) : PickRange(creative, 1),
+                eye, AimDirection(f),
+                java ? physics::java189::BlockReach(creative)
+                     : PickRange(creative, static_cast<int>(input.ActiveDevice())),
                 java ? physics::java189::EntityReach(creative) : EntityPickRange(creative),
-                FluidAimFor(hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name), java);
+                FluidAimFor(hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name), java,
+                live && !java ? player.PartialTick() : 1.0);
 
             const glm::dvec3 look(targeting::ViewVector(camera.yaw, camera.pitch));
             if (!java && aimHit.kind == AimHit::Kind::None && look.y < -0.7 && !touchAim) {
                 const std::vector<entity::Entity> noEntities;
                 AimHit below = Raycast(
                     live ? live->NetLevel() : *previewLevel, &levelRenderer->Blocks(), noEntities,
-                    [](const entity::Entity&) { return glm::vec2(0.0f); }, {camera.x, camera.y, camera.z},
-                    glm::dvec3(0.0, -1.0, 0.0), 2.0, 0.0);
+                    [](const entity::Entity&) { return glm::vec2(0.0f); }, eye, glm::dvec3(0.0, -1.0, 0.0),
+                    2.0, 0.0);
                 if (below.kind == AimHit::Kind::Block) {
                     below.face = std::fabs(look.x) > std::fabs(look.z) ? (look.x < 0.0 ? 4 : 5)
                                                                        : (look.z < 0.0 ? 2 : 3);
@@ -391,7 +394,8 @@ namespace perlin::interaction {
 
     void Player::UpdateBlockBreaking(FrameContext& f, const ui::HudItem& held, bool creative) {
         auto& live = f.live;
-        const float eyeF[3] = {camera.x, camera.y, camera.z};
+        const glm::vec3 eye = live ? glm::vec3(player.AimEye()) : glm::vec3(camera.x, camera.y, camera.z);
+        const float eyeF[3] = {eye.x, eye.y, eye.z};
         bool& breaking = mining.breaking;
         int& bkx = mining.x;
         int& bky = mining.y;
@@ -605,7 +609,8 @@ namespace perlin::interaction {
             hit.point = aimHit.kind != AimHit::Kind::None && !aimHit.buildAssist
                             ? glm::vec3(aimHit.point)
                             : buildEye + glm::normalize(camera.Direction()) *
-                                             static_cast<float>(PickRange(creative, 1));
+                                             static_cast<float>(
+                                                 PickRange(creative, static_cast<int>(input.ActiveDevice())));
             const glm::vec3 velocity(static_cast<float>(player.State().vx),
                                      static_cast<float>(player.State().vy),
                                      static_cast<float>(player.State().vz));

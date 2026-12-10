@@ -22,13 +22,13 @@ namespace perlin {
         std::chrono::steady_clock::time_point previous = std::chrono::steady_clock::now();
         const std::chrono::steady_clock::time_point startedAt = previous;
         uint64_t frameCounter = 0;
+        bool previousFrameSubmitted = false;
         int frames = 0;
         std::chrono::steady_clock::time_point titleAt = previous, animationAt = previous;
         std::chrono::steady_clock::time_point lastFrameEnd = previous;
         std::array<float, 4096> frameMs{};
         size_t frameMsHead = 0, frameMsCount = 0;
         size_t frameStatsKey = 0;
-        int frameStatsCounted = 0;
         bool frameStatsAway = false;
         std::chrono::steady_clock::time_point frameStatsSettle{};
         std::chrono::steady_clock::time_point paceDeadline{};

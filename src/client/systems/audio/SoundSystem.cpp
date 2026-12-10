@@ -33,7 +33,8 @@ namespace perlin::audio {
         if (!list->IsObject())
             return;
         for (const auto& [name, def] : list->object) {
-            if (!def.IsObject() || !def.Find("sounds"))
+            const Json* sounds = def.Find("sounds");
+            if (!sounds || !sounds->IsArray())
                 continue;
             SoundDefinition d;
             if (const Json* c = def.Find("category"); c && c->IsString())
@@ -42,25 +43,24 @@ namespace perlin::audio {
                 d.minDistance = static_cast<float>(m->number);
             if (const Json* m = def.Find("max_distance"); m && m->IsNumber())
                 d.maxDistance = static_cast<float>(m->number);
-            if (const Json* sounds = def.Find("sounds"); sounds && sounds->IsArray())
-                for (const Json& s : sounds->array) {
-                    SoundDefinition::Entry e;
-                    if (s.IsString())
-                        e.file = s.string;
-                    else if (s.IsObject()) {
-                        if (const Json* n = s.Find("name"); n && n->IsString())
-                            e.file = n->string;
-                        if (const Json* v = s.Find("volume"); v && v->IsNumber())
-                            e.volume = static_cast<float>(v->number);
-                        SoundRange(s.Find("pitch"), e.pitchLo, e.pitchHi);
-                        if (const auto* spatial = s.Find("is3D"); spatial && spatial->IsBool())
-                            e.positional = spatial->boolean;
-                        if (const Json* w = s.Find("weight"); w && w->IsNumber())
-                            e.weight = std::max(1.0f, static_cast<float>(w->number));
-                    }
-                    if (!e.file.empty() && std::isfinite(e.volume) && e.volume >= 0 && std::isfinite(e.weight))
-                        d.entries.push_back(std::move(e));
+            for (const Json& s : sounds->array) {
+                SoundDefinition::Entry e;
+                if (s.IsString())
+                    e.file = s.string;
+                else if (s.IsObject()) {
+                    if (const Json* n = s.Find("name"); n && n->IsString())
+                        e.file = n->string;
+                    if (const Json* v = s.Find("volume"); v && v->IsNumber())
+                        e.volume = static_cast<float>(v->number);
+                    SoundRange(s.Find("pitch"), e.pitchLo, e.pitchHi);
+                    if (const auto* spatial = s.Find("is3D"); spatial && spatial->IsBool())
+                        e.positional = spatial->boolean;
+                    if (const Json* w = s.Find("weight"); w && w->IsNumber())
+                        e.weight = std::max(1.0f, static_cast<float>(w->number));
                 }
+                if (!e.file.empty() && std::isfinite(e.volume) && e.volume >= 0 && std::isfinite(e.weight))
+                    d.entries.push_back(std::move(e));
+            }
             definitions[name] = std::move(d);
         }
     }

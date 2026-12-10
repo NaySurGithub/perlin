@@ -30,6 +30,26 @@ static Entity Get(const EntityTracker& t, uint64_t rid) {
 
 int main() {
     {
+        Entity e;
+        e.prevPos = {0, 3, 0};
+        e.pos = {2, 3, 0};
+        CHECK(e.InterpolatedPosition(0.5) == glm::dvec3(1, 3, 0));
+        e.pos = {20, 5, 0};
+        CHECK(e.InterpolatedPosition(0.5) == e.pos);
+    }
+    {
+        EntityTracker t;
+        t.AddPlayer(1, 101, "player", "Player", {0, 64, 0}, 0, 0, 0, 0, "");
+        t.SetBoundingBox(1, -1.0f, 0.6f);
+        CHECK(!Get(t, 1).NoBox());
+        CHECK(Get(t, 1).boxHeight == 0.6f);
+        t.SetBoundingBox(1, 0.0f, -1.0f);
+        CHECK(Get(t, 1).NoBox());
+        t.SetBoundingBox(1, 0.6f, -1.0f);
+        CHECK(!Get(t, 1).NoBox());
+        CHECK(Get(t, 1).boxHeight == 0.6f);
+    }
+    {
         EntityTracker t;
         t.AddEntity(1, 101, "minecraft:zombie", {}, 0, 0, 0, 0, 1, 0, 0, 0);
         t.AddEntity(2, 102, "minecraft:zombie", {}, 0, 0, 0, 0, 1, 0, 0, 0);

@@ -26,9 +26,11 @@ namespace perlin {
                     float dt, const BeforeTick& beforeTick = {});
 
         const physics::State& State() const { return state; }
-        glm::dvec3 JavaAimEye()const {
-            const double t=PartialTick();
-            return {previous.x+(state.x-previous.x)*t,previous.y+(state.y-previous.y)*t+eyeOffset,previous.z+(state.z-previous.z)*t};
+        glm::dvec3 AimEye() const {
+            const double t = PartialTick();
+            return {previous.x + (state.x - previous.x) * t,
+                    previous.y + (state.y - previous.y) * t + eyeOffset,
+                    previous.z + (state.z - previous.z) * t};
         }
         float FovModifier() const { return fov.Sample(PartialTick()); }
         void SetFovEffects(bool enabled) { fovEffectsEnabled = enabled; }

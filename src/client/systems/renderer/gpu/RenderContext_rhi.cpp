@@ -1842,13 +1842,13 @@ namespace perlin {
         ResetBindings();
     }
 
-    void RenderContext_rhi::EndFrame() {
+    bool RenderContext_rhi::EndFrame() {
         if (!initialized || !frameOpen)
-            return;
+            return false;
         if (frameImageReady && frameTargetsReady)
             RecordPost();
         frameOpen = false;
-        ExecuteFrame();
+        const bool submitted = ExecuteFrame();
         gpu.EndFrame();
 #ifdef __EMSCRIPTEN__
         // A completed queue fence alone does not prove a frame was rendered.
@@ -1879,6 +1879,7 @@ namespace perlin {
         frameImageReady = false;
         for (ViewData& v : views)
             v.draws.clear();
+        return submitted;
     }
 
     const char* ViewName(View v) {
@@ -1953,7 +1954,7 @@ namespace perlin {
         InvalidatePresentedHistory();
     }
 
-    void RenderContext_rhi::ExecuteFrame() {
+    bool RenderContext_rhi::ExecuteFrame() {
         lastGpuWork = {};
         lastGpuWork.safeMode = gpu::SafeModeLevel().load() != 0;
         parallelDrawPasses = parallelDrawCommands = 0;
@@ -1971,14 +1972,14 @@ namespace perlin {
             if (!offscreen && surface && frameSurfaceReady &&
                 (failures == 1 || failures == 20 || failures == 600 || (failures && failures % 6000 == 0)))
                 Log("render", "{} has no swapchain image ({} consecutive failures)", rendererName, failures);
-            return;
+            return false;
         }
         conduit::device& dev = gpu.Dev();
         conduit::command_list* list = dev.acquire_command_list(conduit::queue_type::graphics);
         if (!list) {
             gpu.InvalidateSurface();
             InvalidatePresentedHistory();
-            return;
+            return false;
         }
         if (!gpu::SurfaceFrameMatches({static_cast<uint32_t>(width), static_cast<uint32_t>(height)},
                                       {gpu.TargetWidth(), gpu.TargetHeight()},
@@ -1986,7 +1987,7 @@ namespace perlin {
                                           screenDepthH == gpu.TargetHeight(),
                                       frameTargetFormat == gpu.TargetFormat())) {
             PresentClearImage(*list, image);
-            return;
+            return false;
         }
         const auto occlusionSample = gpuCullFrame ? terrain.TimingSample() : gpu::OcclusionSample{};
         features.TimeEveryFrame(diagnostics::Profile().enabled || frame.frameGenRequested ||
@@ -2424,6 +2425,7 @@ namespace perlin {
         }
 #endif
         modGpu->EndFrame();
+        return true;
     }
 
     void RenderContext_rhi::UploadLightmap(const uint8_t* pixels) {

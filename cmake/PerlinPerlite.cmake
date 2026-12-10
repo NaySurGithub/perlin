@@ -59,18 +59,30 @@ if(PERLIN_UWP AND TARGET perlite_objects)
     endif()
 endif()
 
-# The singleplayer server speaks its own protocol, which can be older than Perlin's. Read it from
-# Perlite's sources so Perlin logs in with that protocol instead of being turned away as too new.
+# Perlite requires its exact login protocol, including when rebuilding after a
+# dependency update in an existing build directory.
 set(_perlite_session "${_perlite_source}/src/network/session/SessionInternal.hpp")
-if(EXISTS "${_perlite_session}")
-    file(STRINGS "${_perlite_session}" _perlite_protocol REGEX "kProtocol = [0-9]+")
-    file(STRINGS "${_perlite_session}" _perlite_version REGEX "kGameVersion = \"[0-9.]+\"")
-    string(REGEX MATCH "[0-9]+" _perlite_protocol "${_perlite_protocol}")
-    string(REGEX MATCH "[0-9][0-9.]*" _perlite_version "${_perlite_version}")
-    if(_perlite_protocol AND _perlite_version)
-        message(STATUS "Perlite speaks protocol ${_perlite_protocol} (${_perlite_version})")
-        set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/../src/client/features/singleplayer/EmbeddedServer.cpp"
-            APPEND PROPERTY COMPILE_DEFINITIONS
-            "PERLIN_PERLITE_PROTOCOL=${_perlite_protocol}" "PERLIN_PERLITE_VERSION=\"${_perlite_version}\"")
-    endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${_perlite_session}")
+file(STRINGS "${_perlite_session}" _perlite_protocol_line REGEX "kProtocol[ 	]*=[ 	]*[0-9]+")
+file(STRINGS "${_perlite_session}" _perlite_version_line REGEX "kGameVersion[ 	]*=[ 	]*\"[0-9.]+\"")
+string(REGEX MATCH "=[ 	]*([0-9]+)" _perlite_protocol_match "${_perlite_protocol_line}")
+set(_perlite_protocol "${CMAKE_MATCH_1}")
+string(REGEX MATCH "\"([0-9.]+)\"" _perlite_version_match "${_perlite_version_line}")
+set(_perlite_version "${CMAKE_MATCH_1}")
+if(NOT _perlite_protocol OR NOT _perlite_version)
+    message(FATAL_ERROR "Could not read the embedded Perlite protocol and version from ${_perlite_session}")
 endif()
+
+set(_supported_protocols "${PERLIN_PROTOCOL_VERSION}")
+foreach(_legacy IN LISTS PERLIN_PROTOCOL_LEGACY)
+    string(REGEX MATCH "^[0-9]+" _legacy_protocol "${_legacy}")
+    list(APPEND _supported_protocols "${_legacy_protocol}")
+endforeach()
+if(NOT _perlite_protocol IN_LIST _supported_protocols)
+    message(FATAL_ERROR "Perlin has no codec for embedded Perlite protocol ${_perlite_protocol} (${_perlite_version})")
+endif()
+
+message(STATUS "Perlite speaks protocol ${_perlite_protocol} (${_perlite_version})")
+set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/../src/client/features/singleplayer/EmbeddedServer.cpp"
+    APPEND PROPERTY COMPILE_DEFINITIONS
+    "PERLIN_PERLITE_PROTOCOL=${_perlite_protocol}" "PERLIN_PERLITE_VERSION=\"${_perlite_version}\"")

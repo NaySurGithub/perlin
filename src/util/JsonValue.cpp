@@ -79,7 +79,12 @@ namespace perlin::json {
                             pos++;
                     } else if (c == '/' && pos + 1 < text.size() && text[pos + 1] == '*') {
                         const size_t end = text.find("*/", pos + 2);
-                        pos = end == std::string_view::npos ? text.size() : end + 2;
+                        if (end == std::string_view::npos) {
+                            Fail("unterminated block comment");
+                            pos = text.size();
+                            return;
+                        }
+                        pos = end + 2;
                     } else {
                         break;
                     }
@@ -183,10 +188,6 @@ namespace perlin::json {
                             pos++;
                             return true;
                         }
-                        if (text[pos] == ',') {
-                            pos++;
-                            continue;
-                        }
                         std::string key;
                         if (!ParseString(key))
                             return false;
@@ -198,6 +199,11 @@ namespace perlin::json {
                         if (!ParseValue(value))
                             return false;
                         out.object.emplace_back(std::move(key), std::move(value));
+                        SkipSpace();
+                        if (pos >= text.size() || (text[pos] != ',' && text[pos] != '}'))
+                            return Fail("expected ',' or '}'");
+                        if (text[pos] == ',')
+                            pos++;
                     }
                 }
                 if (c == '[') {
@@ -211,14 +217,15 @@ namespace perlin::json {
                             pos++;
                             return true;
                         }
-                        if (text[pos] == ',') {
-                            pos++;
-                            continue;
-                        }
                         Value value;
                         if (!ParseValue(value))
                             return false;
                         out.array.push_back(std::move(value));
+                        SkipSpace();
+                        if (pos >= text.size() || (text[pos] != ',' && text[pos] != ']'))
+                            return Fail("expected ',' or ']'");
+                        if (text[pos] == ',')
+                            pos++;
                     }
                 }
                 if (c == '"') {
@@ -252,7 +259,7 @@ namespace perlin::json {
                 const std::string number(text.substr(start, pos - start));
                 char* end = nullptr;
                 const double v = std::strtod(number.c_str(), &end);
-                if (end == number.c_str())
+                if (end != number.c_str() + number.size() || !std::isfinite(v))
                     return Fail("bad number");
                 out = Value(v);
                 return true;
@@ -321,48 +328,6 @@ namespace perlin::json {
         }
     }
 
-    namespace {
-        std::string Relax(std::string_view in) {
-            std::string out;
-            out.reserve(in.size());
-            bool inString = false;
-            for (size_t i = 0; i < in.size(); i++) {
-                const char c = in[i];
-                if (inString) {
-                    out += c;
-                    if (c == '\\' && i + 1 < in.size())
-                        out += in[++i];
-                    else if (c == '"')
-                        inString = false;
-                    continue;
-                }
-                if (c == '"') {
-                    inString = true;
-                    out += c;
-                } else if (c == '/' && i + 1 < in.size() && in[i + 1] == '/') {
-                    while (i < in.size() && in[i] != '\n')
-                        i++;
-                    out += '\n';
-                } else if (c == '/' && i + 1 < in.size() && in[i + 1] == '*') {
-                    i += 2;
-                    while (i + 1 < in.size() && !(in[i] == '*' && in[i + 1] == '/'))
-                        i++;
-                    i++;
-                } else if (c == ',') {
-                    size_t j = i + 1;
-                    while (j < in.size() && (in[j] == ' ' || in[j] == '\t' || in[j] == '\r' || in[j] == '\n'))
-                        j++;
-                    if (j < in.size() && (in[j] == '}' || in[j] == ']'))
-                        continue;
-                    out += c;
-                } else {
-                    out += c;
-                }
-            }
-            return out;
-        }
-    }
-
     bool Value::Parse(std::string_view text, Value& out, std::string& error) {
         if (text.size() >= 3 && static_cast<unsigned char>(text[0]) == 0xEF &&
             static_cast<unsigned char>(text[1]) == 0xBB && static_cast<unsigned char>(text[2]) == 0xBF)
@@ -370,17 +335,13 @@ namespace perlin::json {
         Parser parser;
         parser.text = text;
         Value value;
-        if (!parser.ParseValue(value)) {
-            const std::string relaxed = Relax(text);
-            Parser retry;
-            retry.text = relaxed;
-            Value again;
-            if (!retry.ParseValue(again)) {
-                error = parser.error;
-                return false;
-            }
-            out = std::move(again);
-            return true;
+        const bool ok = parser.ParseValue(value);
+        parser.SkipSpace();
+        if (parser.pos != text.size())
+            parser.Fail("unexpected trailing data");
+        if (!ok || !parser.error.empty()) {
+            error = std::move(parser.error);
+            return false;
         }
         out = std::move(value);
         return true;

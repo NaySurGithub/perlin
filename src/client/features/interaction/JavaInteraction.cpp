@@ -616,7 +616,7 @@ namespace perlin::interaction {
                                         static_cast<float>(aimHit.point.y - target.pos.y),
                                         static_cast<float>(aimHit.point.z - target.pos.z));
                 // EntityArmorStand.interactAt succeeds on the client unless it is a marker.
-                if (type != 6 && target.type == "minecraft:armor_stand" && target.boxWidth != 0.0f) {
+                if (type != 6 && target.type == "minecraft:armor_stand" && target.boxWidth > 0.0f) {
                     useItem = false;
                 } else {
                     live.SendJavaInteract(aimHit.entity);

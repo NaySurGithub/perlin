@@ -34,7 +34,8 @@ namespace perlin {
     AimHit Raycast(const Level& level, const BlockLibrary* blocks,
                    const std::vector<entity::Entity>& entities,
                    const std::function<glm::vec2(const entity::Entity&)>& bounds, const glm::dvec3& eye,
-                   const glm::dvec3& dirIn, double reach, double entityReach, FluidAim fluids, bool javaEdition) {
+                   const glm::dvec3& dirIn, double reach, double entityReach, FluidAim fluids,
+                   bool javaEdition, double actorPartialTick) {
         AimHit best;
         best.distance = javaEdition ? std::max(reach, entityReach) : reach;
         const double len = glm::length(dirIn);
@@ -114,25 +115,24 @@ namespace perlin {
 
         for (const entity::Entity& e : entities) {
 
-            if (e.isSelf || e.isItem || e.localOnly || e.NoBox() || (javaEdition && e.spectator))
+            if (e.isSelf || e.isItem || e.localOnly || e.NoBox() || e.spectator)
                 continue;
+            const glm::dvec3 feet = e.InterpolatedPosition(actorPartialTick);
             {
                 const double maxSearchDistance = (entityReach >= 0.0 ? entityReach : reach) + 6.0;
-                const glm::dvec3 d = e.pos - eye;
+                const glm::dvec3 d = feet - eye;
                 if (d.x * d.x + d.y * d.y + d.z * d.z > maxSearchDistance * maxSearchDistance)
                     continue;
             }
             const glm::vec2 wh = bounds(e);
             const double hw = wh.x * 0.5;
             const double pad = targeting::PickRadius;
-            const glm::dvec3 lo(e.pos.x - hw - pad, e.pos.y - pad, e.pos.z - hw - pad),
-                hi(e.pos.x + hw + pad, e.pos.y + wh.y + pad, e.pos.z + hw + pad);
+            const glm::dvec3 lo(feet.x - hw - pad, feet.y - pad, feet.z - hw - pad),
+                hi(feet.x + hw + pad, feet.y + wh.y + pad, feet.z + hw + pad);
             double t;
             int f;
-            const double blockDist = best.kind == AimHit::Kind::Block ? best.distance : best.distance;
             const double cap = javaEdition ? std::max(reach, entityReach) : (entityReach >= 0.0 ? entityReach : reach);
-            const double limit =
-                best.kind == AimHit::Kind::Entity ? std::min(best.distance, cap) : std::min(blockDist, cap);
+            const double limit = std::min(best.distance, cap);
             if (RayBox(eye, dir, lo, hi, limit, t, f) &&
                 (best.kind == AimHit::Kind::Entity ? t < best.distance
                                                    : (javaEdition ? t < limit : targeting::EntityBeforeLimit(t, limit)))) {
