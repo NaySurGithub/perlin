@@ -768,11 +768,15 @@ if(PERLIN_FAST_MATH)
     message(STATUS "Perlin: fast math is ON")
 endif()
 
-if(MSVC AND NOT PERLIN_CLANG_CL_BUILD)
-    set_property(SOURCE src/client/systems/player/HeldBuild.cpp APPEND PROPERTY COMPILE_OPTIONS /fp:strict)
-else()
-    set_property(SOURCE src/client/systems/player/HeldBuild.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-fast-math -ffp-contract=off)
-endif()
+foreach(PERLIN_STRICT_MATH_SOURCE IN ITEMS
+        src/client/systems/player/HeldBuild.cpp
+        src/client/systems/gfx/BedrockLighting.cpp)
+    if(MSVC AND NOT PERLIN_CLANG_CL_BUILD)
+        set_property(SOURCE "${PERLIN_STRICT_MATH_SOURCE}" APPEND PROPERTY COMPILE_OPTIONS /fp:strict)
+    else()
+        set_property(SOURCE "${PERLIN_STRICT_MATH_SOURCE}" APPEND PROPERTY COMPILE_OPTIONS -fno-fast-math -ffp-contract=off)
+    endif()
+endforeach()
 
 include(CheckIPOSupported)
 if(EMSCRIPTEN OR ANDROID OR PERLIN_IOS)
@@ -2117,6 +2121,12 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         src/client/systems/gfx/SkyGeometry.cpp)
     target_include_directories(input_selftest PRIVATE src "${glm_SOURCE_DIR}")
     add_test(NAME input_selftest COMMAND input_selftest)
+    add_executable(bedrock_lighting_selftest tests/bedrock_lighting_selftest.cpp
+        src/client/systems/gfx/BedrockLighting.cpp)
+    target_include_directories(bedrock_lighting_selftest PRIVATE
+        src "${glm_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    target_compile_features(bedrock_lighting_selftest PRIVATE cxx_std_23)
+    add_test(NAME bedrock_lighting_selftest COMMAND bedrock_lighting_selftest)
     add_executable(input_press_selftest
         tests/input_press_selftest.cpp
         src/client/systems/input/Input.cpp
@@ -2442,6 +2452,8 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME grass_biome_selftest COMMAND grass_biome_selftest)
     perlin_add_mesher_test(ground_fire_mesh_selftest tests/ground_fire_mesh_selftest.cpp)
     add_test(NAME ground_fire_mesh_selftest COMMAND ground_fire_mesh_selftest)
+    perlin_add_mesher_test(bedrock_terrain_lighting_selftest tests/bedrock_terrain_lighting_selftest.cpp)
+    add_test(NAME bedrock_terrain_lighting_selftest COMMAND bedrock_terrain_lighting_selftest)
     if(Python3_FOUND)
         perlin_add_mesher_test(liquid_mesh_selftest tests/liquid_mesh_selftest.cpp)
         add_test(NAME liquid_mesh_selftest

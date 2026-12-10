@@ -10,6 +10,8 @@ namespace perlin {
     class BlockLibrary;
     class BiomeTints;
 
+    enum class TerrainLighting { Java, Bedrock, BedrockNether };
+
     int BlockLightOpacity(BlockLibrary& library, uint16_t id);
     bool BlockFaceOcclusion(uint16_t id, FaceOcclusion& out);
 
@@ -33,5 +35,6 @@ namespace perlin {
     };
 
     void BuildChunkMesh(Level& level, const ChunkPos& pos, Tessellator& tess, BlockLibrary* library,
-                        BiomeTints* tints, MeshReuse* reuse = nullptr);
+                        BiomeTints* tints, MeshReuse* reuse = nullptr,
+                        TerrainLighting terrainLighting = TerrainLighting::Java);
 }

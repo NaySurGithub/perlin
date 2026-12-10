@@ -112,6 +112,7 @@ namespace perlin::worldview {
         replay::ReplayController& replayCtl;
 
         std::unordered_map<int64_t, EntityLightEntry> entityLight;
+        bool bedrockEntityLighting = false;
         std::shared_ptr<const entity::SkinData> selfSkinData;
         std::string selfSkinKey;
         std::vector<uint64_t> previewWalk;

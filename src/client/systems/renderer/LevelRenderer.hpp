@@ -3,6 +3,7 @@
 #include "client/systems/gfx/Frustum.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/renderer/CustomSky.hpp"
+#include "client/systems/renderer/Environment.hpp"
 #include "client/systems/renderer/StreamingPacer.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include "client/systems/renderer/chunk/ChunkMesher.hpp"
@@ -68,7 +69,7 @@ namespace perlin {
                 InvalidateMeshes();
             }
         }
-        void Update(Level* level, float camX, float camZ, const Frustum& frustum);
+        void Update(Level* level, float camX, float camZ, const Frustum& frustum, Dimension dimension);
         void RebindLevel(Level* level) {
             lastLevel = level;
             lastClear = level ? level->clearCounter.load() : 0;
@@ -223,6 +224,7 @@ namespace perlin {
         int queueCamX = 0x7fffffff, queueCamZ = 0, queueRadius = -1;
         int serverRadius = 0;
         uint64_t remapSeen = 0, pluginLightingSeen = 0;
+        TerrainLighting terrainLighting = TerrainLighting::Java;
         bool cullLeavesApplied = false;
         uint64_t meshFormatSeen = 0;
         int viewChunkX = 0, viewChunkZ = 0;

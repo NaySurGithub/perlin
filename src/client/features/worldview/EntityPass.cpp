@@ -415,6 +415,11 @@ namespace perlin::worldview {
 
     void EntityPass::AttachEntityLighting(FrameContext& f, Level& entityLevel,
                                           entity::EntityRenderer::FrameIn& ein) {
+        const bool bedrock = options.lightingStyle == "bedrock";
+        if (bedrock != bedrockEntityLighting) {
+            entityLight.clear();
+            bedrockEntityLighting = bedrock;
+        }
         auto& frameStart = f.frameStart;
         auto& dyn = f.dyn;
         auto& params = f.params;
@@ -459,19 +464,18 @@ namespace perlin::worldview {
             }
             return entry;
         };
-        ein.light = [&, staticLight](const glm::dvec3& p) -> glm::vec3 {
+        ein.light = [&, staticLight, bedrock](const glm::dvec3& p) -> glm::vec3 {
             if (params.fullbright)
                 return glm::vec3(1.0f);
             const auto& entry = staticLight(p);
-            if (!dyn.empty()) {
-                const int extra = static_cast<int>(dynlight::LevelAt(dyn, p + glm::dvec3(0.0, 0.5, 0.0)));
-                if (extra > entry.block) {
-                    const uint8_t* px =
-                        params.lightmap + (static_cast<size_t>(entry.sky) * kLightmapSize + extra) * 4;
-                    return {px[0] / 255.0f, px[1] / 255.0f, px[2] / 255.0f};
-                }
-            }
-            return entry.colour;
+            const int extra =
+                dyn.empty() ? 0 : static_cast<int>(dynlight::LevelAt(dyn, p + glm::dvec3(0.0, 0.5, 0.0)));
+            if (!bedrock && extra <= entry.block)
+                return entry.colour;
+            const int block = std::max(entry.block, extra);
+            const uint8_t* px =
+                params.lightmap + (static_cast<size_t>(entry.sky) * kLightmapSize + block) * 4;
+            return {px[0] / 255.0f, px[1] / 255.0f, px[2] / 255.0f};
         };
         ein.lightLevels = [&, staticLight](const glm::dvec3& p) -> glm::ivec2 {
             if (params.fullbright)
