@@ -2563,7 +2563,7 @@ namespace perlin {
                 plane(wA, wR, up224, 2, -22.5f, o8, pick1, false);
                 plane(eA, eR, up224, 2, 22.5f, o8, pick0, false);
             }
-            const float eps = 0.01f, far = 15.99f;
+            const float eps = 0.01f, farEdge = 15.99f;
             for (int d = 0; d < 4; d++) {
                 if (!flag[d])
                     continue;
@@ -2584,24 +2584,24 @@ namespace perlin {
                 } else if (d == 2) {
                     A1[0] = 0;
                     A1[1] = 0;
-                    A1[2] = far;
+                    A1[2] = farEdge;
                     R1[0] = 16;
                     R1[1] = 0;
                     R1[2] = 0;
                     A2[0] = 16;
                     A2[1] = 0;
-                    A2[2] = far;
+                    A2[2] = farEdge;
                     R2[0] = -16;
                     R2[1] = 0;
                     R2[2] = 0;
                 } else if (d == 1) {
-                    A1[0] = far;
+                    A1[0] = farEdge;
                     A1[1] = 0;
                     A1[2] = 0;
                     R1[0] = 0;
                     R1[1] = 0;
                     R1[2] = 16;
-                    A2[0] = far;
+                    A2[0] = farEdge;
                     A2[1] = 0;
                     A2[2] = 16;
                     R2[0] = 0;

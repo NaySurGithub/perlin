@@ -352,22 +352,22 @@ namespace {
         }
     }
     void CameraAtFarCoordinates() {
-        Camera near;
-        near.yaw = 121.45114f;
-        near.pitch = 33.388508f;
-        near.viewEffect = glm::translate(glm::mat4(1), glm::vec3(0.02f, -0.07f, 0.0f));
-        Camera far = near;
-        far.x += 96960;
-        far.z -= 96960;
+        Camera nearCamera;
+        nearCamera.yaw = 121.45114f;
+        nearCamera.pitch = 33.388508f;
+        nearCamera.viewEffect = glm::translate(glm::mat4(1), glm::vec3(0.02f, -0.07f, 0.0f));
+        Camera farCamera = nearCamera;
+        farCamera.x += 96960;
+        farCamera.z -= 96960;
         glm::mat4 nearView, farView, proj;
-        near.Matrices(nearView, proj);
-        far.Matrices(farView, proj);
+        nearCamera.Matrices(nearView, proj);
+        farCamera.Matrices(farView, proj);
         Check(glm::mat3(nearView) == glm::mat3(farView),
               "moving far from the origin does not perturb camera rotation");
         const glm::vec3 vertex(3.0f, 68.0f, 2.0f);
         const glm::vec3 farVertex = vertex + glm::vec3(96960, 0, -96960);
-        const glm::vec4 nearClip = near.RelativeViewProjection() * glm::vec4(vertex - near.EyePosition(), 1);
-        const glm::vec4 farClip = far.RelativeViewProjection() * glm::vec4(farVertex - far.EyePosition(), 1);
+        const glm::vec4 nearClip = nearCamera.RelativeViewProjection() * glm::vec4(vertex - nearCamera.EyePosition(), 1);
+        const glm::vec4 farClip = farCamera.RelativeViewProjection() * glm::vec4(farVertex - farCamera.EyePosition(), 1);
         Check(nearClip == farClip, "terrain projects identically at the origin and distant SkyWars coordinates");
     }
 

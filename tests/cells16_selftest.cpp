@@ -39,12 +39,12 @@ int main() {
         std::snprintf(what, sizeof what, "%d distinct ids round-trip (%zu bytes)", distinct, c.Bytes());
         check(same, what);
     }
-    Cells16 small;
+    Cells16 compactCells;
     std::vector<uint16_t> two(4096, 5);
     two[10] = 9;
-    small.Load(two.data());
-    check(small.Bytes() < 4200, "a section of two ids takes one byte per cell");
-    check(small.AllZero(0, 4096) == false && small.Get(10) == 9, "reads after load");
+    compactCells.Load(two.data());
+    check(compactCells.Bytes() < 4200, "a section of two ids takes one byte per cell");
+    check(compactCells.AllZero(0, 4096) == false && compactCells.Get(10) == 9, "reads after load");
     std::printf("%d failure(s)\n", failures);
     return failures ? 1 : 0;
 }

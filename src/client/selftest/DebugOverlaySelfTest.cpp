@@ -207,13 +207,13 @@ namespace perlin::selftest {
             t.Check(AnyLineHas(state.debugLeft, "1"), "level fill reports loaded chunks");
             t.Check(!AnyLineHas(state.debugLeft, "Outside"), "camera over a loaded chunk is not reported as outside");
 
-            Rig far;
+            Rig distantRig;
             ui::HudState farState;
             farState.visible = true;
-            far.overlay.state.on = true;
-            far.camera.x = 4000.0f;
-            far.camera.z = 4000.0f;
-            far.overlay.Fill(farState, nullptr, &level);
+            distantRig.overlay.state.on = true;
+            distantRig.camera.x = 4000.0f;
+            distantRig.camera.z = 4000.0f;
+            distantRig.overlay.Fill(farState, nullptr, &level);
             t.Check(!farState.debugLeft.empty(), "camera over unloaded terrain still reports");
         }
         return t.Finish();

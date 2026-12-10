@@ -50,15 +50,15 @@ int main() {
     other.TakeFrom(lv);
     assert(other.GetBlock(1, 70, 1) == 8 && !lv.HasChunk(0, 0));
     assert(other.RewindTo(1) && other.GetBlock(1, 70, 1) == 5);
-    Level small;
-    small.EnableUndo(1);
-    small.SetEpoch(0);
-    small.EnsureChunk(0, 0);
-    small.SetBlock(1, 5, 1, 1);
-    small.SetEpoch(1);
-    small.SetBlock(1, 5, 1, 2);
-    small.SetEpoch(2);
-    small.SetBlock(1, 5, 1, 3);
-    assert(!small.CanRewindTo(0));
+    Level limitedLevel;
+    limitedLevel.EnableUndo(1);
+    limitedLevel.SetEpoch(0);
+    limitedLevel.EnsureChunk(0, 0);
+    limitedLevel.SetBlock(1, 5, 1, 1);
+    limitedLevel.SetEpoch(1);
+    limitedLevel.SetBlock(1, 5, 1, 2);
+    limitedLevel.SetEpoch(2);
+    limitedLevel.SetBlock(1, 5, 1, 3);
+    assert(!limitedLevel.CanRewindTo(0));
     std::puts("level_undo_selftest ok");
 }

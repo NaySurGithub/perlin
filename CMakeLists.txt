@@ -43,6 +43,14 @@ if(NOT PERLIN_SESSION_SOURCES_RESULT EQUAL 0)
     message(FATAL_ERROR "Java session source check failed:\n${PERLIN_SESSION_SOURCES_OUTPUT}")
 endif()
 
+execute_process(
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_win32_identifiers.py ${CMAKE_CURRENT_SOURCE_DIR}
+    RESULT_VARIABLE PERLIN_WIN32_IDENTIFIERS_RESULT
+    OUTPUT_VARIABLE PERLIN_WIN32_IDENTIFIERS_OUTPUT)
+if(NOT PERLIN_WIN32_IDENTIFIERS_RESULT EQUAL 0)
+    message(FATAL_ERROR "Windows SDK identifier collision:\n${PERLIN_WIN32_IDENTIFIERS_OUTPUT}")
+endif()
+
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PerlinApiPackage.cmake")
 
 if(PERLIN_UWP)
@@ -839,6 +847,15 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(render_hotpath_selftest PRIVATE src)
     target_compile_features(render_hotpath_selftest PRIVATE cxx_std_23)
     add_test(NAME render_hotpath_selftest COMMAND render_hotpath_selftest)
+    add_executable(frustum_header_selftest tests/frustum_header_selftest.cpp)
+    target_include_directories(frustum_header_selftest PRIVATE src "${glm_SOURCE_DIR}")
+    target_compile_features(frustum_header_selftest PRIVATE cxx_std_23)
+    if(NOT WIN32)
+        target_compile_definitions(frustum_header_selftest PRIVATE "near=" "far=" "small=char")
+    endif()
+    add_test(NAME frustum_header_selftest COMMAND frustum_header_selftest)
+    add_test(NAME win32_identifiers_selftest COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/win32_identifiers_selftest.py)
     add_executable(chat_mention_selftest tests/chat_mention_selftest.cpp
         src/client/ui/ChatLog.cpp src/client/ui/TextEdit.cpp src/client/ui/UiExpr.cpp
         src/client/systems/text/McFont.cpp src/client/systems/text/FontProviderTables.cpp

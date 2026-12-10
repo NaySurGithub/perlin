@@ -14,7 +14,7 @@
 #include <vector>
 
 namespace perlin {
-    std::optional<std::string> GameSession::JavaNameTag(const entity::Entity& e, bool pointed, bool near,
+    std::optional<std::string> GameSession::JavaNameTag(const entity::Entity& e, bool pointed, bool withinScoreRange,
                                                         bool ridden) const {
         if (e.spectator || e.isItem || e.dying || e.scale <= 0)
             return std::nullopt;
@@ -66,7 +66,7 @@ namespace perlin {
         } else if (ridden || (e.HiddenByMetadata() && GameType() != 6))
             return std::nullopt;
         std::string label = javaTeams.Format(e.name);
-        if (near && !javaDisplayObjectives[2].empty()) {
+        if (withinScoreRange && !javaDisplayObjectives[2].empty()) {
             auto id = javaScoreIds.find(e.name);
             auto obj = objectives.find(javaDisplayObjectives[2]);
             if (id != javaScoreIds.end() && obj != objectives.end()) {
@@ -105,13 +105,13 @@ namespace perlin {
             // Protocol 47 armor stands have independent small and marker bits.
             // Marker stands are point-sized, including for label placement and targeting.
             if (m.index == 10 && m.type == 0 && e.type == "minecraft:armor_stand") {
-                const bool marker = (m.integer & 0x10) != 0, small = (m.integer & 1) != 0;
+                const bool marker = (m.integer & 0x10) != 0, smallStand = (m.integer & 1) != 0;
                 entities.SetBoundingBox(eid,
                                         marker  ? 0.f
-                                        : small ? .25f
+                                        : smallStand ? .25f
                                                 : .5f,
                                         marker  ? 0.f
-                                        : small ? .9875f
+                                        : smallStand ? .9875f
                                                 : 1.975f);
             }
             if (m.index == 10 && m.type == 0 && e.isPlayer)

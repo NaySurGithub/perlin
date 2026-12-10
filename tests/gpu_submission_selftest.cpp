@@ -162,8 +162,8 @@ namespace {
         auto live = make(false);
         for (unsigned frame = 0; frame < 6; ++frame) {
             gpu.BeginFrame();
-            auto a = make(true), overlap = make(true), small = make(true);
-            ok &= bool(a) && bool(overlap) && bool(small) && bool(live);
+            auto a = make(true), overlap = make(true), smallValue = make(true);
+            ok &= bool(a) && bool(overlap) && bool(smallValue) && bool(live);
             constexpr size_t part = 16u << 10;
             for (size_t at = 0; at < bytes; at += part)
                 gpu.WriteBuffer(a, state::vertex_buffer, at, expected.data() + at, part);
@@ -171,7 +171,7 @@ namespace {
             // An overlapping write must not be reordered by the copy-queue planner.
             gpu.WriteBuffer(overlap, state::vertex_buffer, 0, other.data(), part);
             gpu.WriteBuffer(live, state::vertex_buffer, 0, other.data(), bytes);
-            gpu.WriteBuffer(small, state::vertex_buffer, 0, expected.data(), part);
+            gpu.WriteBuffer(smallValue, state::vertex_buffer, 0, expected.data(), part);
             const auto before = gpu.Dev().stats().submits;
             auto* list = gpu.Dev().acquire_command_list(queue_type::graphics);
             gpu.Flush(*list);
@@ -182,13 +182,13 @@ namespace {
             gpu.Dev().submit(queue_type::graphics, list);
             const std::array<Gpu::BufferSource, 4> sources{{{a, state::vertex_buffer, bytes},
                 {overlap, state::vertex_buffer, bytes}, {live, state::vertex_buffer, bytes},
-                {small, state::vertex_buffer, part}}};
+                {smallValue, state::vertex_buffer, part}}};
             const auto read = gpu.ReadBuffers(sources);
             auto wantOverlap = expected;
             std::copy_n(other.begin(), part, wantOverlap.begin());
             ok &= read.size() == 4 && read[0] == expected && read[1] == wantOverlap && read[2] == other &&
                   read[3] == std::vector<uint8_t>(expected.begin(), expected.begin() + part);
-            for (auto b : {a, overlap, small}) { gpu.ForgetBuffer(b); gpu.Dev().destroy(b); }
+            for (auto b : {a, overlap, smallValue}) { gpu.ForgetBuffer(b); gpu.Dev().destroy(b); }
             gpu.EndFrame();
         }
         // A skipped frame keeps pending staged writes valid across ring reuse.
@@ -388,7 +388,7 @@ namespace {
         s.asyncFreshUploads = false; s.asyncLiveUploads = async; s.asyncTerrainCompute = true; s.framesInFlight = 2;
         std::string error;
         if (!gpu.Init(s, pack, &error)) return false;
-        constexpr uint32_t big = 1024, small = 256;
+        constexpr uint32_t big = 1024, smallValue = 256;
         constexpr size_t liveBytes = 512u << 10;
         buffer_desc bd{};
         bd.size = 2ull << 20;
@@ -410,7 +410,7 @@ namespace {
             gpu.BeginFrame();
             auto fresh = gpu.Dev().create_buffer(bd);
             gpu.MarkFreshBuffer(fresh);
-            const uint32_t dim = frame % 2 ? big : small;
+            const uint32_t dim = frame % 2 ? big : smallValue;
             // Alternate large fresh textures and small mixed batches. A second
             // fresh buffer exercises mixed destination kinds and FIFO completion.
             texture_desc ft = td; ft.width = ft.height = dim;

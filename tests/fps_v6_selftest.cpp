@@ -35,10 +35,10 @@ int main() {
             tracker.SetPropertyText(i, "key" + std::to_string(j), std::string(80, 'y'));
     }
     std::vector<entity::Entity> full;
-    std::vector<entity::CollisionActor> small;
+    std::vector<entity::CollisionActor> compactActors;
     for (int pass = 0; pass < 20; ++pass) {
         tracker.Snapshot(full);
-        tracker.SnapshotCollision(small);
+        tracker.SnapshotCollision(compactActors);
         size_t n = 0;
         for (const auto& e : full) {
             const bool mob = e.isPlayer || e.attributes.contains("minecraft:health");
@@ -46,14 +46,14 @@ int main() {
                        cush = e.type == "minecraft:cushion";
             if (!mob && !stack && !fall && !cush)
                 continue;
-            assert(n < small.size());
-            const auto& a = small[n++];
+            assert(n < compactActors.size());
+            const auto& a = compactActors[n++];
             assert(a.runtimeId == e.runtimeId && a.uniqueId == e.uniqueId && a.pos == e.pos);
             assert(a.boxWidth == e.boxWidth && a.boxHeight == e.boxHeight);
             assert(a.mob == mob && a.stackable == stack && a.fallingBlock == fall && a.cushion == cush);
             assert(a.type == (e.boxWidth > 0 && e.boxHeight > 0 ? std::string() : e.type));
         }
-        assert(n == small.size());
+        assert(n == compactActors.size());
         if (pass < 10)
             tracker.RemoveRuntime(pass + 1);
     }
@@ -64,8 +64,8 @@ int main() {
         return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count();
     };
     std::cout << "Snapshot 200 iterations: full " << time([&] { tracker.Snapshot(full); }) << " ms; compact "
-              << time([&] { tracker.SnapshotCollision(small); }) << " ms\n";
-    std::cout << "Snapshot elements: " << full.size() << " full, " << small.size()
+              << time([&] { tracker.SnapshotCollision(compactActors); }) << " ms\n";
+    std::cout << "Snapshot elements: " << full.size() << " full, " << compactActors.size()
               << " compact; sizeof: " << sizeof(entity::Entity) << " / " << sizeof(entity::CollisionActor)
               << " bytes\n";
     for (int trial = 0; trial < 1000; ++trial) {

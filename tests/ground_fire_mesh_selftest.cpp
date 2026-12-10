@@ -103,7 +103,7 @@ namespace {
             {false, 1.0f, 0.9f, false, false, false},
             {false, 0.0f, 0.1f, true, false, false},
         }};
-        auto near = [](float a, float b) { return std::abs(a - b) < 0.0001f; };
+        auto approxEqual = [](float a, float b) { return std::abs(a - b) < 0.0001f; };
         size_t found = 0;
         for (size_t i = 0; i < mesh.Quads().size(); ++i) {
             const QuadInfo& quad = mesh.Quads()[i];
@@ -116,13 +116,13 @@ namespace {
             for (int corner = 0; corner < 4; ++corner) {
                 const Vertex& v = mesh.Vertices()[i * 4 + corner];
                 const bool tip = corner == 0 || corner == 3;
-                const bool far = (corner < 2) == strip.startsAtFarEdge;
+                const bool atFarEdge = (corner < 2) == strip.startsAtFarEdge;
                 const bool highU = (corner < 2) == strip.mirrored;
                 const float along = strip.spansZ ? v.z - z : v.x - x;
                 const float across = strip.spansZ ? v.x - x : v.z - z;
-                if (!near(v.y - y, tip ? 1.4f : 0.0f) || !near(along, far ? 1.0f : 0.0f) ||
-                    !near(across, tip ? strip.top : strip.base) || !near(v.u, highU ? 1.0f : 0.0f) ||
-                    !near(v.v, tip ? 0.0f : 1.0f) || (v.light >> 16) != tile)
+                if (!approxEqual(v.y - y, tip ? 1.4f : 0.0f) || !approxEqual(along, atFarEdge ? 1.0f : 0.0f) ||
+                    !approxEqual(across, tip ? strip.top : strip.base) || !approxEqual(v.u, highU ? 1.0f : 0.0f) ||
+                    !approxEqual(v.v, tip ? 0.0f : 1.0f) || (v.light >> 16) != tile)
                     return false;
             }
         }

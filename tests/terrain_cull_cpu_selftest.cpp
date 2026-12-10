@@ -102,9 +102,9 @@ namespace {
         const gpu::GpuTerrain::DebugView d = terrain.Debug();
         Tally t;
         for (uint32_t k = 0; k < d.bucketCount; k++) {
-            const auto tally = [&](bool near) {
-                const uint32_t n = b.counts[(near ? 3u * d.bucketCount : late ? d.bucketCount : 0u) + k];
-                const uint32_t base = d.buckets[k * 2] + (near ? d.commandCapacity : 0u), cap = d.buckets[k * 2 + 1];
+            const auto tally = [&](bool nearStream) {
+                const uint32_t n = b.counts[(nearStream ? 3u * d.bucketCount : late ? d.bucketCount : 0u) + k];
+                const uint32_t base = d.buckets[k * 2] + (nearStream ? d.commandCapacity : 0u), cap = d.buckets[k * 2 + 1];
                 if (n > cap) t.inside = false;
                 for (uint32_t i = 0; i < std::min(n, cap); i++) {
                     const uint32_t* c = (late ? b.late.data() : b.early.data()) + size_t{base + i} * 5;

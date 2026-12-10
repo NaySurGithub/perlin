@@ -9,9 +9,9 @@ namespace perlin {
     inline bool FrustumVisible(const float (&planes)[6][4], float x0, float y0, float z0,
                               float x1, float y1, float z1) {
         for (const auto& p : planes) {
-            const float far = p[0] * (p[0] >= 0 ? x1 : x0) + p[1] * (p[1] >= 0 ? y1 : y0) +
+            const float maxDistance = p[0] * (p[0] >= 0 ? x1 : x0) + p[1] * (p[1] >= 0 ? y1 : y0) +
                               p[2] * (p[2] >= 0 ? z1 : z0) + p[3];
-            if (far < 0.0f) return false;
+            if (maxDistance < 0.0f) return false;
         }
         return true;
     }
@@ -27,13 +27,13 @@ namespace perlin {
         unsigned active = 0, unknown = 0;
         for (unsigned i = 0; i < 6; ++i) {
             const auto& p = planes[i];
-            const float far = p[0] * (p[0] >= 0 ? x1 : x0) + p[1] * (p[1] >= 0 ? y1 : y0) +
+            const float maxDistance = p[0] * (p[0] >= 0 ? x1 : x0) + p[1] * (p[1] >= 0 ? y1 : y0) +
                               p[2] * (p[2] >= 0 ? z1 : z0) + p[3];
-            if (far < 0.0f) return kFrustumOutside;
-            const float near = p[0] * (p[0] >= 0 ? x0 : x1) + p[1] * (p[1] >= 0 ? y0 : y1) +
+            if (maxDistance < 0.0f) return kFrustumOutside;
+            const float minDistance = p[0] * (p[0] >= 0 ? x0 : x1) + p[1] * (p[1] >= 0 ? y0 : y1) +
                                p[2] * (p[2] >= 0 ? z0 : z1) + p[3];
-            if (near < 0.0f) active |= 1u << i;
-            else if (!(near >= 0.0f)) unknown |= 1u << i;
+            if (minDistance < 0.0f) active |= 1u << i;
+            else if (!(minDistance >= 0.0f)) unknown |= 1u << i;
         }
         // Preserve the old full-containment classification for NaNs; if the
         // parent intersects, conservatively retain unordered planes as well.
@@ -46,9 +46,9 @@ namespace perlin {
             return FrustumVisible(planes, x0, y0, z0, x1, y1, z1);
         while (active) {
             const auto& p = planes[std::countr_zero(active)];
-            const float far = p[0] * (p[0] >= 0 ? x1 : x0) + p[1] * (p[1] >= 0 ? y1 : y0) +
+            const float maxDistance = p[0] * (p[0] >= 0 ? x1 : x0) + p[1] * (p[1] >= 0 ? y1 : y0) +
                               p[2] * (p[2] >= 0 ? z1 : z0) + p[3];
-            if (far < 0.0f) return false;
+            if (maxDistance < 0.0f) return false;
             active &= active - 1;
         }
         return true;

@@ -10,7 +10,7 @@ struct Textures : TextureSource {
     TexInfo Get(const std::string&) override { return {1, 256, 256}; }
     int Device() const override { return scale; }
 };
-static bool near(float a, float b) {
+static bool approxEqual(float a, float b) {
     return std::abs(a - b) < .0002f;
 }
 static std::vector<perlin::UiVertex> geometry(SceneNode label, Textures& tex) {
@@ -59,8 +59,8 @@ int main() {
                     return 1;
                 }
                 for (size_t i = 0; i < joined.size(); ++i)
-                    if (!near(joined[i].x, split[i].x) || !near(joined[i].y, split[i].y) ||
-                        !near(joined[i].u, split[i].u) || !near(joined[i].v, split[i].v)) {
+                    if (!approxEqual(joined[i].x, split[i].x) || !approxEqual(joined[i].y, split[i].y) ||
+                        !approxEqual(joined[i].u, split[i].u) || !approxEqual(joined[i].v, split[i].v)) {
                         std::cerr << "geometry depends on color segmentation: " << device << " " << size
                                   << " " << alignment << " vertex " << i << "\n";
                         return 1;

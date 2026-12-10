@@ -296,8 +296,8 @@ namespace perlin::worldview {
         ein.perlinBadges = options.perlinBadges;
         ein.nametagDepth = fgActive > 1 && !(f.live && f.live->IsJava());
         if (f.live && f.live->IsJava()) {
-            ein.javaNameTag = [live = f.live](const entity::Entity& e, bool pointed, bool near, bool ridden) {
-                return live->JavaNameTag(e, pointed, near, ridden);
+            ein.javaNameTag = [live = f.live](const entity::Entity& e, bool pointed, bool withinScoreRange, bool ridden) {
+                return live->JavaNameTag(e, pointed, withinScoreRange, ridden);
             };
             if (interaction.aimHit.kind == AimHit::Kind::Entity)
                 ein.javaPointedEntity = interaction.aimHit.entity;

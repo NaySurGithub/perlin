@@ -369,8 +369,8 @@ static void TestRetention() {
     Populate(r, present, 3);
     uint64_t now = 0;
     Settle(r, now, {0, 0});
-    const UnitKey far{0, -3, 0};
-    CHECK(r.HasMesh(far) && !r.IsRetained(far));
+    const UnitKey distantUnit{0, -3, 0};
+    CHECK(r.HasMesh(distantUnit) && !r.IsRetained(distantUnit));
 
     ColumnPos cam{0, 0};
     for (int i = 0; i < 12; i++) {
@@ -378,11 +378,11 @@ static void TestRetention() {
         Settle(r, now, cam);
     }
 
-    CHECK(r.IsRetained(far));
+    CHECK(r.IsRetained(distantUnit));
     std::vector<ChunkResidency::DrawItem> draw;
     r.CollectDraw(draw);
     for (const auto& d : draw)
-        CHECK(!(d.unit == far));
+        CHECK(!(d.unit == distantUnit));
     const uint64_t revivedBefore = r.Stats().retainedRevived;
 
     for (int i = 0; i < 12; i++) {
@@ -391,27 +391,27 @@ static void TestRetention() {
         r.Tick(now, cam, 0, 0, plan);
         now += 16;
         for (const auto& b : plan.build)
-            CHECK(!(b.unit == far));
+            CHECK(!(b.unit == distantUnit));
         for (const BuildRequest& b : plan.build)
             r.OnBuilt(b.unit, b.version, b.neighbourMask, 1000);
     }
     Plan plan;
     r.Tick(now, cam, 0, 0, plan);
-    CHECK(!r.IsRetained(far) && r.HasMesh(far));
+    CHECK(!r.IsRetained(distantUnit) && r.HasMesh(distantUnit));
     CHECK(r.Stats().retainedRevived > revivedBefore);
 
     for (int i = 0; i < 12; i++)
         cam.x += 2;
     Settle(r, now, cam);
-    CHECK(r.IsRetained(far));
+    CHECK(r.IsRetained(distantUnit));
     now += 5000;
     Plan late;
     r.Tick(now, cam, 0, 0, late);
     bool evicted = false;
     for (const UnitKey& k : late.evict)
-        evicted = evicted || k == far;
+        evicted = evicted || k == distantUnit;
     CHECK(evicted);
-    CHECK(!r.HasMesh(far));
+    CHECK(!r.HasMesh(distantUnit));
 }
 
 static void TestRetentionBudget() {

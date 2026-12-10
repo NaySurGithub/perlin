@@ -739,9 +739,9 @@ namespace perlin {
         const int camChunkX = static_cast<int>(std::floor(camX / 16.0f)),
                   camChunkZ = static_cast<int>(std::floor(camZ / 16.0f));
         const bool moved = camChunkX != queueCamX || camChunkZ != queueCamZ;
-        const bool small = wantKey.size() < 4096;
-        if (queueRadius != EffectiveDistance() || (queueForce && (small || sinceBuild > 40.0)) || (drained && sinceBuild > (small ? 0.0 : 25.0)) ||
-            (moved && sinceBuild > (small ? 0.0 : 120.0)) || sinceBuild > (small ? 60.0 : 250.0))
+        const bool smallQueue = wantKey.size() < 4096;
+        if (queueRadius != EffectiveDistance() || (queueForce && (smallQueue || sinceBuild > 40.0)) || (drained && sinceBuild > (smallQueue ? 0.0 : 25.0)) ||
+            (moved && sinceBuild > (smallQueue ? 0.0 : 120.0)) || sinceBuild > (smallQueue ? 60.0 : 250.0))
             RebuildQueue(camX, camZ, frustum);
         if (queueHead >= queue.size())
             return;

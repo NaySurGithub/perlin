@@ -16,8 +16,8 @@ static void Check(bool ok, const char* message) {
 // Independent expression of the Java chunk tracking bytecode (non-prefetch path).
 static bool Reference(int dx, int dz, int radius) {
     const auto a = std::max(0, std::abs(dx) - 1), b = std::max(0, std::abs(dz) - 1);
-    const auto near = std::min(a, b), far = std::max(a, b);
-    return near * near + far * far < radius * radius;
+    const auto minOffset = std::min(a, b), maxOffset = std::max(a, b);
+    return minOffset * minOffset + maxOffset * maxOffset < radius * radius;
 }
 int main() {
     using namespace perlin;

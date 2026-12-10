@@ -29,13 +29,13 @@ namespace perlin {
         Result Test(float x0, float y0, float z0, float x1, float y1, float z1) const {
             Result result = Result::Inside;
             for (const auto& p : planes) {
-                const float far = p[0] * (p[0] >= 0 ? x1 : x0) + p[1] * (p[1] >= 0 ? y1 : y0) +
+                const float maxDistance = p[0] * (p[0] >= 0 ? x1 : x0) + p[1] * (p[1] >= 0 ? y1 : y0) +
                                   p[2] * (p[2] >= 0 ? z1 : z0) + p[3];
-                if (far < 0.0f)
+                if (maxDistance < 0.0f)
                     return Result::Outside;
-                const float near = p[0] * (p[0] >= 0 ? x0 : x1) + p[1] * (p[1] >= 0 ? y0 : y1) +
+                const float minDistance = p[0] * (p[0] >= 0 ? x0 : x1) + p[1] * (p[1] >= 0 ? y0 : y1) +
                                    p[2] * (p[2] >= 0 ? z0 : z1) + p[3];
-                if (near < 0.0f)
+                if (minDistance < 0.0f)
                     result = Result::Intersecting;
             }
             return result;

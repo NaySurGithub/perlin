@@ -354,7 +354,7 @@ namespace perlin {
                                            std::optional<ChunkLoadContext> resumed) {
         const uint64_t generation = ReceivedChunkGeneration(netLevel);
         const bool requestMode = IsRequestMode(pkt);
-        const bool far = requestMode && std::max(std::abs(pkt.x - viewCenterChunk[0]),
+        const bool distant = requestMode && std::max(std::abs(pkt.x - viewCenterChunk[0]),
                                                  std::abs(pkt.z - viewCenterChunk[1])) > nearRadius;
         ChunkLoadContext context;
         {
@@ -372,7 +372,7 @@ namespace perlin {
                     netLevel.RemoveChunk(pkt.x, pkt.z);
                     blockEntities.RemoveChunk(pkt.x, pkt.z);
                 }
-                netLevel.EnsureChunk(pkt.x, pkt.z, true, far);
+                netLevel.EnsureChunk(pkt.x, pkt.z, true, distant);
                 context.order = chunkLoadOrder.BeginColumn(pkt.x, pkt.z);
                 chunkChanges.erase({pkt.x, pkt.z});
                 context.target = netLevel.CaptureChunkWriteTarget(pkt.x, pkt.z);
@@ -494,7 +494,7 @@ namespace perlin {
                 c.slots = slots;
                 c.biomes = pkt.payload;
             }
-            if (far) {
+            if (distant) {
                 constexpr int kFarSlots = 3;
                 const int take = std::min(slots, kFarSlots);
                 QueueSubChunkRequests(pkt.dimension, pkt.x, pkt.z, dim.MinSubChunk() + slots - take, take,
@@ -1121,7 +1121,7 @@ namespace perlin {
         return change != section->second.blockEntities.end() && change->second > context.order.revision;
     }
 
-    void GameSession::QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool far) {
+    void GameSession::QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool distant) {
         bool idle = false;
         {
             std::lock_guard<std::mutex> lk(reqMutex);
@@ -1131,7 +1131,7 @@ namespace perlin {
                     continue;
                 colPending[{cx, cz}]++;
                 retries.erase(key);
-                (far ? reqQueueFar : reqQueue).push(key);
+                (distant ? reqQueueFar : reqQueue).push(key);
             }
             idle = colPending.find({cx, cz}) == colPending.end();
         }
@@ -1157,9 +1157,9 @@ namespace perlin {
         for (const auto& [pos, info] : cols) {
             if (info.dim != dimensionId)
                 continue;
-            const bool far = std::max(std::abs(pos.x - viewCenterChunk[0]),
+            const bool distant = std::max(std::abs(pos.x - viewCenterChunk[0]),
                                       std::abs(pos.z - viewCenterChunk[1])) > nearRadius;
-            if (far) {
+            if (distant) {
                 const int take = std::min(info.slots, 3);
                 QueueSubChunkRequests(info.dim, pos.x, pos.z, info.firstSubY + info.slots - take, take, true);
             } else {
@@ -1250,8 +1250,8 @@ namespace perlin {
         if (missing.empty())
             return;
         for (const ChunkPos& p : missing) {
-            const bool far = std::max(std::abs(p.x - cx), std::abs(p.z - cz)) > nearRadius;
-            netLevel.EnsureChunk(p.x, p.z, true, far);
+            const bool distant = std::max(std::abs(p.x - cx), std::abs(p.z - cz)) > nearRadius;
+            netLevel.EnsureChunk(p.x, p.z, true, distant);
             {
                 std::lock_guard<std::mutex> lk(reqMutex);
                 seenColumns.insert({p.x, p.z});
@@ -1260,7 +1260,7 @@ namespace perlin {
                 c.firstSubY = dim.MinSubChunk();
                 c.slots = dim.slots;
             }
-            if (far) {
+            if (distant) {
                 QueueSubChunkRequests(dimensionId, p.x, p.z, dim.MinSubChunk() + 6, 8, true);
             } else {
                 QueueSubChunkRequests(dimensionId, p.x, p.z, dim.MinSubChunk(), dim.slots, false);

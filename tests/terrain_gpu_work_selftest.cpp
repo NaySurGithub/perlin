@@ -251,11 +251,11 @@ int main() {
     if (draws.empty() || draws.size() % 2)
         return 26;
     for (size_t i = 0; i < draws.size() / 2; ++i) {
-        const auto& near = draws[i];
-        const auto& far = draws[i + draws.size() / 2];
-        if (near.page != far.page || near.maxDraws != far.maxDraws ||
-            near.commandOffset != far.commandOffset + uint64_t{d.commandCapacity} * 20 ||
-            near.countOffset != far.countOffset + uint64_t{d.bucketCount} * 12)
+        const auto& nearDraw = draws[i];
+        const auto& farDraw = draws[i + draws.size() / 2];
+        if (nearDraw.page != farDraw.page || nearDraw.maxDraws != farDraw.maxDraws ||
+            nearDraw.commandOffset != farDraw.commandOffset + uint64_t{d.commandCapacity} * 20 ||
+            nearDraw.countOffset != farDraw.countOffset + uint64_t{d.bucketCount} * 12)
             return 27;
     }
     if (terrain.RunReference(in, false).indices != uint64_t{kLocalQuadCount + 541} * 6)

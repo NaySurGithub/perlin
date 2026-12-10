@@ -70,8 +70,8 @@ int main() {
     Expect(!str::Parse("4 2", i), "parse rejects inner whitespace");
     Expect(!str::Parse("12x", i), "parse rejects trailing junk");
     Expect(!str::Parse("", i), "parse rejects empty input");
-    unsigned char small = 0;
-    Expect(!str::Parse("300", small), "parse rejects overflow");
+    unsigned char byteValue = 0;
+    Expect(!str::Parse("300", byteValue), "parse rejects overflow");
 
     uint32_t hex = 0;
     Expect(str::Parse("ff", hex, 16) && hex == 255, "parse hex");

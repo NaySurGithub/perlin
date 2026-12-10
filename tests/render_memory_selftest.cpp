@@ -72,15 +72,15 @@ static void AllocatorTest() {
 static void AllocatorBench() {
     constexpr uint32_t n = 12000, cap = n * 68 + 8192;
     RangeAllocator a(cap);
-    std::vector<uint32_t> small;
+    std::vector<uint32_t> smallOffsets;
     std::map<uint32_t, uint32_t> firstFit;
     uint32_t off = 0;
     for (uint32_t i = 0; i < n; ++i) {
         assert(a.Alloc(4, off));
-        small.push_back(off);
+        smallOffsets.push_back(off);
         assert(a.Alloc(64, off));
     }
-    for (uint32_t x : small) {
+    for (uint32_t x : smallOffsets) {
         a.Free(x, 4);
         firstFit[x] = 4;
     }

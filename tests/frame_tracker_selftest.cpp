@@ -192,8 +192,8 @@ namespace {
         in.frameStamp = 1;
         p = Params(0.1f, 40, 64, 0.3);
         tracker.Update(p, cfg, scene, s);
-        auto far = tracker.UpdateShadows(p, cfg, s, in);
-        Expect(!far.reuse, "large movement forces render");
+        auto distantUpdate = tracker.UpdateShadows(p, cfg, s, in);
+        Expect(!distantUpdate.reuse, "large movement forces render");
         tracker.ForgetShadow();
         p = Params(0.15f, 40, 64, 0.3);
         tracker.Update(p, cfg, scene, s);

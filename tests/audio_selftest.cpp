@@ -188,12 +188,12 @@ static void TestMixer() {
         CHECK(std::fabs(AudioEngine::Attenuation(8.5f, 16.0f) - 0.5f) < 1e-5f);
         CHECK(std::fabs(l - r) < 0.02f);
         CHECK(l > 0.12f && l < 0.35f);
-        AudioEngine far;
-        far.SetListener({0, 0, 0}, 0.0f);
+        AudioEngine distantAudio;
+        distantAudio.SetListener({0, 0, 0}, 0.0f);
         Voice f = v;
         f.position = {0, 0, 40};
-        far.Start(f);
-        CHECK(RenderPeak(far, 480) < 1e-6f);
+        distantAudio.Start(f);
+        CHECK(RenderPeak(distantAudio, 480) < 1e-6f);
     }
     {
         AudioEngine engine;

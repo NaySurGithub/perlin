@@ -108,10 +108,10 @@ namespace perlin::selftest {
             echo.soundId = "place";
             echo.position = {10.5f, 64.5f, 10.5f};
             Inject(session, echo);
-            proto::LevelSoundEventPacket far;
-            far.soundId = "place";
-            far.position = {50.0f, 64.0f, 50.0f};
-            Inject(session, far);
+            proto::LevelSoundEventPacket distantSound;
+            distantSound.soundId = "place";
+            distantSound.position = {50.0f, 64.0f, 50.0f};
+            Inject(session, distantSound);
             r.director.Update(&session, 3.0, 0.016f);
             t.Equal(r.noted.size(), size_t{2}, "both placements are reported to the sound note hook");
         }

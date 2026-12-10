@@ -216,7 +216,7 @@ namespace perlin::selftest {
             } world;
             Rig rig(protocol);
             MovementProtocolTestAccess::SettleColumn(rig.session, 0, 0);
-            const auto near = [](float a, float b) { return std::fabs(a - b) < 0.00002f; };
+            const auto approxEqual = [](float a, float b) { return std::fabs(a - b) < 0.00002f; };
             struct Sample {
                 proto::PlayerAuthInputPacket packet;
                 physics::State state;
@@ -252,48 +252,48 @@ namespace perlin::selftest {
                               player.State()};
             };
             const auto relative = simulate(1, 0.25f, 0);
-            t.Check(near(relative.packet.yaw, -90) && relative.packet.pitch == 0 &&
-                        near(relative.packet.moveVector.z, 0.25f) && relative.packet.moveVector.x == 0 &&
+            t.Check(approxEqual(relative.packet.yaw, -90) && relative.packet.pitch == 0 &&
+                        approxEqual(relative.packet.moveVector.z, 0.25f) && relative.packet.moveVector.x == 0 &&
                         relative.state.vx > 0 && std::fabs(relative.state.vz) < 0.00001,
                     "camera-relative movement faces its travel direction without losing analog magnitude");
             const auto independent = simulate(2, 1, 0);
             t.Check(independent.packet.yaw == 0 && independent.packet.pitch == 0 &&
-                        near(independent.packet.moveVector.x, 1) &&
+                        approxEqual(independent.packet.moveVector.x, 1) &&
                         std::fabs(independent.packet.moveVector.z) < 0.00001 &&
                         independent.state.vx > 0 && std::fabs(independent.state.vz) < 0.00001,
                     "camera-relative strafe rotates movement into actor space and preserves actor yaw");
             const auto diagonal = simulate(2, 0.6f, 0.8f);
-            t.Check(diagonal.packet.yaw == 0 && near(diagonal.packet.moveVector.x, 0.6f) &&
-                        near(diagonal.packet.moveVector.z, 0.8f),
+            t.Check(diagonal.packet.yaw == 0 && approxEqual(diagonal.packet.moveVector.x, 0.6f) &&
+                        approxEqual(diagonal.packet.moveVector.z, 0.8f),
                     "camera-relative strafe preserves both components and length of diagonal input");
             const auto right = simulate(3, 0, 1);
-            t.Check(near(right.packet.yaw, 10) && right.packet.pitch == 0 &&
+            t.Check(approxEqual(right.packet.yaw, 10) && right.packet.pitch == 0 &&
                         right.packet.moveVector.x == 0 && right.packet.moveVector.z == 0 &&
                         right.state.vx == 0 && right.state.vz == 0 &&
                         Has(right.packet, proto::InputData::Right),
                     "player-relative right input turns ten degrees without lateral travel or erasing raw intent");
             const auto left = simulate(3, 0, -1);
-            t.Check(near(left.packet.yaw, -10) && left.packet.moveVector.x == 0 &&
+            t.Check(approxEqual(left.packet.yaw, -10) && left.packet.moveVector.x == 0 &&
                         left.packet.moveVector.z == 0,
                     "player-relative left input turns in the opposite direction without strafing");
             const auto forward = simulate(3, 1, 0);
             t.Check(forward.packet.yaw == 0 && forward.packet.pitch == 0 &&
-                        near(forward.packet.moveVector.z, 1) && forward.state.vz > 0,
+                        approxEqual(forward.packet.moveVector.z, 1) && forward.state.vz > 0,
                     "player-relative full forward input follows actor orientation and clears pitch");
             const auto back = simulate(3, -1, 0);
-            t.Check(back.packet.yaw == 0 && near(back.packet.moveVector.z, -1) && back.state.vz < 0,
+            t.Check(back.packet.yaw == 0 && approxEqual(back.packet.moveVector.z, -1) && back.state.vz < 0,
                     "player-relative full backward input keeps actor yaw");
             const auto turn = simulate(3, 0.75f, 0.25f);
-            t.Check(near(turn.packet.yaw, 5.78125f) && near(turn.packet.moveVector.z, 0.75f) &&
-                        near(turn.packet.moveVector.x, -0.25f),
+            t.Check(approxEqual(turn.packet.yaw, 5.78125f) && approxEqual(turn.packet.moveVector.z, 0.75f) &&
+                        approxEqual(turn.packet.moveVector.x, -0.25f),
                     "player-relative partial turn uses the recovered cubic curve and retains shallow travel");
             const auto slowed = simulate(3, 0.75f, 0.25f, true);
-            t.Check(near(slowed.packet.yaw, 5.78125f) &&
-                        near(slowed.packet.moveVector.z, 0.091875f) &&
-                        near(slowed.packet.moveVector.x, -0.030625f),
+            t.Check(approxEqual(slowed.packet.yaw, 5.78125f) &&
+                        approxEqual(slowed.packet.moveVector.z, 0.091875f) &&
+                        approxEqual(slowed.packet.moveVector.x, -0.030625f),
                     "item-use slowdown follows camera turning rather than changing the turn threshold");
             const auto sneak = simulate(3, 1, 0, false, true);
-            t.Check(near(sneak.packet.yaw, -9.73f) && sneak.packet.moveVector.x == 0 &&
+            t.Check(approxEqual(sneak.packet.yaw, -9.73f) && sneak.packet.moveVector.x == 0 &&
                         sneak.packet.moveVector.z == 0,
                     "native player-relative transform sees the already sneak-scaled movement vector");
             const auto deadzone = simulate(3, 0, 0.1f);
@@ -301,7 +301,7 @@ namespace perlin::selftest {
                         deadzone.packet.moveVector.x == 0 && deadzone.packet.moveVector.z == 0,
                     "player-relative movement at the native deadzone neither travels nor resets pitch");
             const auto above = simulate(3, 0, 0.1001f);
-            t.Check(near(above.packet.yaw, 10) && above.packet.pitch == 0 &&
+            t.Check(approxEqual(above.packet.yaw, 10) && above.packet.pitch == 0 &&
                         above.packet.moveVector.x == 0 && above.packet.moveVector.z == 0,
                     "player-relative movement above the deadzone applies turning and pitch reset");
 

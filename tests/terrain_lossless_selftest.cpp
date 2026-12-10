@@ -291,9 +291,9 @@ static void TestFrustum() {
             p[1][1] = std::numeric_limits<float>::quiet_NaN();
         bool outside = false;
         for (const auto& plane : p) {
-            const float far = plane[0] * (plane[0] >= 0 ? x1 : x0) + plane[1] * (plane[1] >= 0 ? y1 : y0) +
+            const float maxDistance = plane[0] * (plane[0] >= 0 ? x1 : x0) + plane[1] * (plane[1] >= 0 ? y1 : y0) +
                               plane[2] * (plane[2] >= 0 ? z1 : z0) + plane[3];
-            if (far < 0) {
+            if (maxDistance < 0) {
                 outside = true;
                 break;
             }

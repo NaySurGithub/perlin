@@ -117,9 +117,9 @@ namespace perlin {
             if (e.isSelf || e.isItem || e.localOnly || e.NoBox() || (javaEdition && e.spectator))
                 continue;
             {
-                const double far = (entityReach >= 0.0 ? entityReach : reach) + 6.0;
+                const double maxSearchDistance = (entityReach >= 0.0 ? entityReach : reach) + 6.0;
                 const glm::dvec3 d = e.pos - eye;
-                if (d.x * d.x + d.y * d.y + d.z * d.z > far * far)
+                if (d.x * d.x + d.y * d.y + d.z * d.z > maxSearchDistance * maxSearchDistance)
                     continue;
             }
             const glm::vec2 wh = bounds(e);

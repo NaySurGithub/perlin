@@ -148,15 +148,15 @@ namespace perlin::selftest {
                 Rig rig(protocol);
                 rig.Seed();
                 constexpr std::array<bool, 8> sprint{false, false, true, true, true, true, true, true};
-                const auto near = [](float a, float b) { return std::fabs(a - b) < 1e-6f; };
+                const auto approxEqual = [](float a, float b) { return std::fabs(a - b) < 1e-6f; };
                 rig.Frames(sprint);
                 rig.Effect(1, 1, 100);
                 for (size_t i = 0; i < 8; ++i)
-                    t.Check(near(rig.Frame(i).speed, (sprint[i] ? .13f : .1f) * 1.4f),
+                    t.Check(approxEqual(rig.Frame(i).speed, (sprint[i] ? .13f : .1f) * 1.4f),
                             "a stamped speed effect replays every saved frame with its movement modifier");
                 rig.Effect(1, 0, 104, proto::MobEffectPacketEventId::Remove);
                 for (size_t i = 0; i < 8; ++i)
-                    t.Check(near(rig.Frame(i).speed, (sprint[i] ? .13f : .1f) * (i < 4 ? 1.4f : 1.0f)),
+                    t.Check(approxEqual(rig.Frame(i).speed, (sprint[i] ? .13f : .1f) * (i < 4 ? 1.4f : 1.0f)),
                             "a stamped speed removal restores the plain speed from the next frame");
                 rig.Effect(1, 1, 0);
                 rig.Update({Attribute("minecraft:movement", .14f, .1f)}, 0);
@@ -164,10 +164,10 @@ namespace perlin::selftest {
                     return rig.session.PredictedMovementSpeed(sprinting, std::nullopt,
                                                               rig.session.GetEffects());
                 };
-                t.Check(near(live(false), .14f) && near(live(true), .182f) && near(live(false), .14f),
+                t.Check(approxEqual(live(false), .14f) && approxEqual(live(true), .182f) && approxEqual(live(false), .14f),
                         "a live speed effect survives sprint toggles after a modifier-free attribute update");
                 rig.Effect(2, 0, 0);
-                t.Check(near(live(false), .1f * 1.4f * .85f),
+                t.Check(approxEqual(live(false), .1f * 1.4f * .85f),
                         "slowness stacks with speed on the live movement attribute");
             }
             {

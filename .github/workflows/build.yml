@@ -226,7 +226,8 @@ jobs:
           key: deps-${{ env.DEPS_CACHE_VERSION }}-${{ matrix.name }}-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
 
       - name: Build
-        run: cmake --build build --config Release --parallel
+        # Keep independent build errors visible instead of stopping after the first.
+        run: cmake --build build --config Release --parallel -- -k 0
 
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready
@@ -582,7 +583,8 @@ jobs:
             @extra
           exit $LASTEXITCODE
       - name: Build
-        run: cmake --build build --config Release --parallel
+        # Keep independent build errors visible instead of stopping after the first.
+        run: cmake --build build --config Release --parallel -- -k 0
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready
         if: always()

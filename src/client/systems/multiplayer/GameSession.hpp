@@ -598,7 +598,7 @@ namespace perlin {
             return {javaTabHeader, javaTabFooter};
         }
         // RendererLivingEntity / RenderLiving / RenderArmorStand / Render.canRenderName of 1.8.9.
-        std::optional<std::string> JavaNameTag(const entity::Entity& e, bool pointed, bool near,
+        std::optional<std::string> JavaNameTag(const entity::Entity& e, bool pointed, bool withinScoreRange,
                                                bool ridden) const;
         std::vector<TabPlayer> JavaTabPlayers() const {
             auto players = PlayerList();
@@ -1392,7 +1392,7 @@ namespace perlin {
         void HandleLevelChunk(const proto::LevelChunkPacket& packet,
                               std::optional<ChunkLoadContext> resumed = std::nullopt);
         void HandleSubChunk(const proto::SubchunkPacket& packet);
-        void QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool far = false);
+        void QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool distant = false);
         void UpdateColumnLod();
         void FillUnstreamedColumns();
         bool clientGen = false;

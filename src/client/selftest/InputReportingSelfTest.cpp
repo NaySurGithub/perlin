@@ -9,7 +9,7 @@
 namespace perlin::selftest {
     int InputReporting() {
         Checker t("input_reporting_test");
-        const auto near = [](float a, float b) { return std::fabs(a - b) < 0.00001f; };
+        const auto approxEqual = [](float a, float b) { return std::fabs(a - b) < 0.00001f; };
         {
             Input input;
             Options options;
@@ -34,20 +34,20 @@ namespace perlin::selftest {
             input.NoteDevice(InputDevice::Gamepad);
             input.SetPadMove(0.2f, -0.35f);
             input.OnPadDown(Pad::LeftStickUp);
-            t.Check(near(manager.Axis(Action::Forward, Action::Back), 0.35f) &&
-                        near(manager.Axis(Action::Right, Action::Left), 0.2f),
+            t.Check(approxEqual(manager.Axis(Action::Forward, Action::Back), 0.35f) &&
+                        approxEqual(manager.Axis(Action::Right, Action::Left), 0.2f),
                     "stick movement preserves magnitude instead of becoming virtual-button speed");
-            t.Check(near(manager.AnalogMovement().forward, 0.35f) &&
-                        near(manager.AxisBeforeServerLocks(Action::Forward, Action::Back), 0.35f),
+            t.Check(approxEqual(manager.AnalogMovement().forward, 0.35f) &&
+                        approxEqual(manager.AxisBeforeServerLocks(Action::Forward, Action::Back), 0.35f),
                     "effective analog and raw movement use the same underlying stick sample");
             manager.SetServerLocks(512u);
             t.Check(manager.Axis(Action::Forward, Action::Back) == 0 &&
                         manager.AnalogMovement().forward == 0 &&
-                        near(manager.AxisBeforeServerLocks(Action::Forward, Action::Back), 0.35f),
+                        approxEqual(manager.AxisBeforeServerLocks(Action::Forward, Action::Back), 0.35f),
                     "a forward permission lock filters effective analog but preserves raw analog");
             manager.SetServerLocks(4u);
             t.Check(manager.AnalogMovement().forward == 0 && manager.AnalogMovement().strafe == 0 &&
-                        near(manager.AxisBeforeServerLocks(Action::Right, Action::Left), 0.2f),
+                        approxEqual(manager.AxisBeforeServerLocks(Action::Right, Action::Left), 0.2f),
                     "the all-movement lock does not rewrite raw stick input");
             manager.SetServerLocks(0);
             manager.SetModFreeze(true);
@@ -74,8 +74,8 @@ namespace perlin::selftest {
             input.NoteDevice(InputDevice::Touch);
             input.SetTouchMove(-0.25f, -0.5f);
             input.SetTouchInteract(true);
-            t.Check(near(manager.Axis(Action::Right, Action::Left), -0.25f) &&
-                        near(manager.Axis(Action::Forward, Action::Back), 0.5f),
+            t.Check(approxEqual(manager.Axis(Action::Right, Action::Left), -0.25f) &&
+                        approxEqual(manager.Axis(Action::Forward, Action::Back), 0.5f),
                     "touch stick magnitude reaches movement without synthetic-key quantization");
             t.Equal(manager.Interaction(), InputInteraction::Touch, "touch aiming reports touch interaction");
             input.SetTouchInteract(false);
@@ -92,12 +92,12 @@ namespace perlin::selftest {
             input.NoteDevice(InputDevice::Gamepad);
             input.SetPadMove(1, -1);
             const auto diagonal = manager.AnalogMovement();
-            t.Check(near(std::hypot(diagonal.strafe, diagonal.forward), 1),
+            t.Check(approxEqual(std::hypot(diagonal.strafe, diagonal.forward), 1),
                     "diagonal stick input is bounded by the unit circle");
             options.SetPadKey(Action::Forward, Binding::PadButton(Pad::LeftStickRight));
             options.SetPadKey(Action::Right, Binding{});
             input.SetPadMove(0.4f, 0);
-            t.Check(near(manager.Axis(Action::Forward, Action::Back), 0.4f) &&
+            t.Check(approxEqual(manager.Axis(Action::Forward, Action::Back), 0.4f) &&
                         manager.Axis(Action::Right, Action::Left) == 0,
                     "analog movement follows the configured direction binding");
         }
@@ -138,13 +138,13 @@ namespace perlin::selftest {
                         "the packet reports the active physical gamepad");
                 t.Equal(sent.interactionModel, proto::PlayerAuthInputPacketInteractionModel::Crosshair,
                         "gamepad aiming reports crosshair interaction");
-                t.Check(near(sent.rawMoveVector.z, stick), "the packet preserves raw stick magnitude");
-                t.Check(near(sent.analogueMoveVector.z, locks ? 0.0f : stick) &&
-                            near(sent.moveVector.z, locks ? 0.0f : stick),
+                t.Check(approxEqual(sent.rawMoveVector.z, stick), "the packet preserves raw stick magnitude");
+                t.Check(approxEqual(sent.analogueMoveVector.z, locks ? 0.0f : stick) &&
+                            approxEqual(sent.moveVector.z, locks ? 0.0f : stick),
                         "packet effective movement and analog fields agree with permission filtering");
                 const auto& state = player.State();
-                t.Check(near(sent.delta.x, static_cast<float>(state.vx)) &&
-                            near(sent.delta.z, static_cast<float>(state.vz)),
+                t.Check(approxEqual(sent.delta.x, static_cast<float>(state.vx)) &&
+                            approxEqual(sent.delta.z, static_cast<float>(state.vz)),
                         "the packet velocity is the resulting local simulation velocity");
                 return std::hypot(state.vx, state.vz);
             };

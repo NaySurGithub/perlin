@@ -21,13 +21,13 @@ struct Box {
 static int OriginalTest(const float (&planes)[6][4], const Box& b) {
     int result = 0;
     for (const auto& p : planes) {
-        const float far = p[0] * (p[0] >= 0 ? b.x1 : b.x0) + p[1] * (p[1] >= 0 ? b.y1 : b.y0) +
+        const float maxDistance = p[0] * (p[0] >= 0 ? b.x1 : b.x0) + p[1] * (p[1] >= 0 ? b.y1 : b.y0) +
                           p[2] * (p[2] >= 0 ? b.z1 : b.z0) + p[3];
-        if (far < 0)
+        if (maxDistance < 0)
             return -1;
-        const float near = p[0] * (p[0] >= 0 ? b.x0 : b.x1) + p[1] * (p[1] >= 0 ? b.y0 : b.y1) +
+        const float minDistance = p[0] * (p[0] >= 0 ? b.x0 : b.x1) + p[1] * (p[1] >= 0 ? b.y0 : b.y1) +
                            p[2] * (p[2] >= 0 ? b.z0 : b.z1) + p[3];
-        if (near < 0)
+        if (minDistance < 0)
             result = 1;
     }
     return result;

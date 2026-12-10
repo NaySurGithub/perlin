@@ -174,10 +174,10 @@ namespace perlin::gpu {
         const auto castsIntoView = [&](float x0, float y0, float z0, float x1, float y1, float z1) {
             for (size_t i = 0; i < sweptPlaneShift.size(); ++i) {
                 const auto& p = viewFrustum.planes[i];
-                const float far = p[0] * (p[0] >= 0 ? x1 : x0) + p[1] * (p[1] >= 0 ? y1 : y0) +
+                const float maxDistance = p[0] * (p[0] >= 0 ? x1 : x0) + p[1] * (p[1] >= 0 ? y1 : y0) +
                                   p[2] * (p[2] >= 0 ? z1 : z0) + p[3];
                 const float shift = sweptPlaneShift[i];
-                if (far < 0.0f && far + shift < 0.0f)
+                if (maxDistance < 0.0f && maxDistance + shift < 0.0f)
                     return false;
             }
             return true;

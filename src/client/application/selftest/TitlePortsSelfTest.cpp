@@ -39,7 +39,7 @@ namespace {
         servers::ServerBrowser browser{servers::ServerBrowser::Deps{
             options, selftest::G().uiAssets, workers, tasks, [this] { return microsoft; },
             [] { return std::string("/nonexistent/perlin_selftest_auth.json"); }, [](const std::string&) {},
-            [this] { hidden++; }, [this] { connected++; }}};
+            [this] { hidden++; }, [this] { connected++; }, {}}};
 
         std::unique_ptr<RenderContext> renderer;
         std::unique_ptr<LevelRenderer> levelRenderer;

@@ -301,19 +301,19 @@ namespace perlin::physics::java189 {
             const int age = std::min(2, m >> 2);
             const double width = 4 + 2 * age, half = width / 2;
             const double lo = (8 - half) / 16, hi = (8 + half) / 16, y0 = (7 - 2 * age) / 16.0;
-            const double near = 1.0 / 16, far = (1 + width) / 16;
+            const double nearEdge = 1.0 / 16, farEdge = (1 + width) / 16;
             switch (m & 3) {
             case 0:
-                add(lo, y0, 1 - far, hi, .75, 1 - near);
+                add(lo, y0, 1 - farEdge, hi, .75, 1 - nearEdge);
                 break;
             case 1:
-                add(near, y0, lo, far, .75, hi);
+                add(nearEdge, y0, lo, farEdge, .75, hi);
                 break;
             case 2:
-                add(lo, y0, near, hi, .75, far);
+                add(lo, y0, nearEdge, hi, .75, farEdge);
                 break;
             case 3:
-                add(1 - far, y0, lo, 1 - near, .75, hi);
+                add(1 - farEdge, y0, lo, 1 - nearEdge, .75, hi);
                 break;
             }
             break;

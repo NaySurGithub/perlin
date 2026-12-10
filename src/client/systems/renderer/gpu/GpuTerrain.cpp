@@ -1149,13 +1149,13 @@ namespace perlin::gpu {
         const int li = LayerSlot(layer);
         if (!prepared || li < 0 || (late && !occluding))
             return;
-        const auto append = [&](bool near) {
+        const auto append = [&](bool nearStream) {
             for (uint32_t b : activeBuckets[static_cast<size_t>(li)]) {
                 Draw d;
                 d.page = b / static_cast<uint32_t>(kLayers.size());
-                d.commandOffset = (uint64_t{bucketBase[b]} + (near ? commandCapacity : 0u)) * kCommandBytes;
+                d.commandOffset = (uint64_t{bucketBase[b]} + (nearStream ? commandCapacity : 0u)) * kCommandBytes;
                 d.maxDraws = submission::DrawBound(bucketNeed[b], bucketCap[b]);
-                d.countOffset = (uint64_t{near ? 3u * bucketCount : late ? bucketCount : 0u} + b) * 4;
+                d.countOffset = (uint64_t{nearStream ? 3u * bucketCount : late ? bucketCount : 0u} + b) * 4;
                 out.push_back(d);
             }
         };

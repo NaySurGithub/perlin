@@ -404,9 +404,9 @@ namespace perlin::physics::java189 {
         const int decay = depth >= 8 ? 0 : depth;
         bool fallingWall = false;
         for (const auto& d : dirs) {
-            const auto& near = w.Query(x + d[0], y, z + d[1]);
-            int n = WaterDecay(near), delta = 0;
-            const bool solid = near.javaMaterialSolid;
+            const auto& neighbor = w.Query(x + d[0], y, z + d[1]);
+            int n = WaterDecay(neighbor), delta = 0;
+            const bool solid = neighbor.javaMaterialSolid;
             if (n < 0 && !solid) {
                 const auto& below = w.Query(x + d[0], y - 1, z + d[1]);
                 n = WaterDecay(below);
@@ -421,7 +421,7 @@ namespace perlin::physics::java189 {
                 const auto wall = [](const BlockShape& b) {
                     return b.fluid != 1 && b.javaMaterialSolid && !b.javaIceMaterial;
                 };
-                fallingWall |= wall(near) || wall(above);
+                fallingWall |= wall(neighbor) || wall(above);
             }
         }
         if (fallingWall) {
