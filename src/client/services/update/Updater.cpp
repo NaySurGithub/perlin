@@ -148,12 +148,14 @@ namespace perlin::update {
             return {};
         }
 
+#if defined(__linux__) && !defined(__ANDROID__)
         std::string AppImageAsset() {
             std::string a(kAsset);
             if (a.ends_with(".zip"))
                 a.replace(a.size() - 4, 4, ".AppImage");
             return a;
         }
+#endif
 
         bool ManagedElsewhere() {
             if (std::getenv("FLATPAK_ID") != nullptr || std::getenv("SNAP") != nullptr)

@@ -12,12 +12,12 @@ namespace perlin {
     constexpr int kOldestBedrockProtocol = 944;
 
     struct NetherNetServerInfo {
-        std::string name;
+        std::string name{};
         int protocol = 0;
         std::string version;
         int advertisedProtocol = 0;
-        std::string advertisedVersion;
-        std::string level;
+        std::string advertisedVersion{};
+        std::string level{};
         int players = 0;
         int maxPlayers = 0;
         int gameType = 0;

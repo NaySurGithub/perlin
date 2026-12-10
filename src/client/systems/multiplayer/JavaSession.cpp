@@ -11,7 +11,21 @@
 #include "util/JsonValue.hpp"
 #include "util/Log.hpp"
 #include "world/level/block/BlockPalette.hpp"
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <random>
+#include <span>
+#include <string>
+#include <string_view>
+#include <thread>
+#include <utility>
+#include <vector>
 
 namespace perlin {
     using java_session_detail::SaneColumn;

@@ -33,6 +33,16 @@ if(WIN32)
     add_compile_definitions(NOMINMAX WIN32_LEAN_AND_MEAN _CRT_SECURE_NO_WARNINGS)
 endif()
 
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+# Check inexpensive source invariants before downloading or compiling dependencies.
+execute_process(
+    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_session_sources.py ${CMAKE_CURRENT_SOURCE_DIR}
+    RESULT_VARIABLE PERLIN_SESSION_SOURCES_RESULT
+    OUTPUT_VARIABLE PERLIN_SESSION_SOURCES_OUTPUT)
+if(NOT PERLIN_SESSION_SOURCES_RESULT EQUAL 0)
+    message(FATAL_ERROR "Java session source check failed:\n${PERLIN_SESSION_SOURCES_OUTPUT}")
+endif()
+
 include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/PerlinApiPackage.cmake")
 
 if(PERLIN_UWP)
@@ -271,7 +281,6 @@ int main() { return OPENSSL_init_ssl(0, nullptr) == 1 ? 0 : 1; }
     endif()
     find_package(Threads REQUIRED)
 endif()
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
 # The macOS, iOS, Android, FreeBSD and web builds use libc++, which lacks some C++20/23 library
 # features that libstdc++ and MSVC have. Fail at configure time on every platform rather than
 # compiling for an hour and failing on only some of them.
@@ -806,6 +815,8 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME android_arm32_selftest COMMAND android_arm32_selftest)
     add_test(NAME android_abi_selftest COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/android_abi_selftest.py")
+    add_test(NAME android_signing_selftest COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/android_signing_selftest.py")
     add_test(NAME gradle_wrapper_selftest COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/gradle_wrapper_selftest.py")
     add_test(NAME api_contract_selftest COMMAND "${Python3_EXECUTABLE}"
@@ -1020,6 +1031,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(java189_inventory_selftest PRIVATE src)
     target_compile_features(java189_inventory_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_inventory_selftest COMMAND java189_inventory_selftest)
+    add_test(NAME java_session_sources_selftest COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/java_session_sources_selftest.py)
     add_executable(java189_controller_selftest tests/java189_controller_selftest.cpp src/util/JsonValue.cpp)
     target_include_directories(java189_controller_selftest PRIVATE src)
     target_compile_features(java189_controller_selftest PRIVATE cxx_std_23)

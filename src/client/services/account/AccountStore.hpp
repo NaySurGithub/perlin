@@ -10,9 +10,9 @@ namespace perlin::services {
         std::string name;
         std::string authFile;
         bool skinKnown = false;
-        std::string skin, cape;
+        std::string skin{}, cape{};
         // A local association, never a shared credential or proof of common ownership.
-        std::string linkedId;
+        std::string linkedId{};
         bool IsJava() const { return microsoft && authFile.starts_with("accounts/java-auth-"); }
     };
 

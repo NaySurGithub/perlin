@@ -15,3 +15,9 @@ CMakeUserPresets.json
 
 
 .ffmpeg-cache/
+
+# Android release signing keys must never be committed.
+*.jks
+*.keystore
+*.p12
+*.pfx

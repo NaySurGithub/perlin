@@ -34,9 +34,6 @@ namespace perlin::audio {
         std::string T(const std::string& key) {
             return i18n::Tr(key);
         }
-        std::string T(const std::string& key, const std::vector<std::string>& args) {
-            return i18n::Tr(key, args);
-        }
 
         std::string MobName(const std::string& mob) {
             std::string out;

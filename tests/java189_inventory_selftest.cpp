@@ -3,7 +3,9 @@
 #include "network/JavaChat.hpp"
 #include "network/JavaEnchants.hpp"
 #include "network/JavaTarget.hpp"
+#include "util/Log.hpp"
 #include <iostream>
+#include <sstream>
 using namespace perlin::java;
 static int checks = 0;
 static void Check(bool ok) {
@@ -34,6 +36,15 @@ int main() {
     Check(Target("localhost", true) == "java://localhost" &&
           Target("java://localhost", false) == "localhost");
     Check(StackLimit(387) == 16 && StackLimit(386) == 1);
+    {
+        Inventory inventory;
+        inventory.window = 42;
+        std::ostringstream captured;
+        auto* previous = std::cout.rdbuf(captured.rdbuf());
+        perlin::Log("java", "inventory confirmation timed out in window {}", inventory.window);
+        std::cout.rdbuf(previous);
+        Check(captured.str() == "[java] inventory confirmation timed out in window 42\n");
+    }
     Inventory books;
     books.Set(0, 9, Item(387, 12));
     books.Set(0, 10, Item(387, 10));

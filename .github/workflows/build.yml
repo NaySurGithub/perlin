@@ -1156,6 +1156,7 @@ jobs:
             asset: Perlin-android-x64.apk
     env:
       CCACHE_COMPILERCHECK: string:ndk-27.2.12479018-${{ matrix.abi }}
+      PERLIN_ANDROID_PUBLISH: ${{ github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main') }}
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned FFmpeg SDK
@@ -1187,6 +1188,17 @@ jobs:
           cache-dependency-path: |
             android/**/*.gradle*
             android/gradle/wrapper/gradle-wrapper.properties
+      - name: Verify Android signing configuration
+        run: python3 tests/android_signing_selftest.py
+      - name: Prepare persistent Android signing key
+        if: env.PERLIN_ANDROID_PUBLISH == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          ANDROID_SIGNING_CERT_SHA256: ${{ vars.ANDROID_SIGNING_CERT_SHA256 }}
+        run: python3 tools/package/android_signing.py prepare "$RUNNER_TEMP/perlin-release.jks"
       - name: Restore and verify Gradle wrapper
         run: |
           python3 tests/gradle_wrapper_selftest.py
@@ -1255,24 +1267,6 @@ jobs:
           mkdir -p android/app/src/main/assets
           python3 tools/web/gen_manifest.py --repo bedrock-samples-index --out android/app/src/main/assets/assets-manifest.json
 
-      - name: Signing key
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: |
-          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
-            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/perlin.jks"
-            {
-              echo "PERLIN_KEYSTORE=$RUNNER_TEMP/perlin.jks"
-              echo "PERLIN_KEYSTORE_PASSWORD=$ANDROID_KEYSTORE_PASSWORD"
-              echo "PERLIN_KEY_ALIAS=$ANDROID_KEY_ALIAS"
-              echo "PERLIN_KEY_PASSWORD=$ANDROID_KEY_PASSWORD"
-            } >> "$GITHUB_ENV"
-          else
-            echo "::warning::no ANDROID_KEYSTORE_BASE64 secret: this apk cannot update an install from another run"
-          fi
       - name: Check Android ABI configuration
         run: |
           python3 tests/android_abi_selftest.py
@@ -1285,6 +1279,11 @@ jobs:
             -std=c++23 -Isrc -fsyntax-only '-DPERLIN_EXPECT_ANDROID_ABI="${{ matrix.abi }}"' tests/android_abi_compile.cpp
       - name: Build APK
         working-directory: android
+        env:
+          PERLIN_KEYSTORE: ${{ env.PERLIN_ANDROID_PUBLISH == 'true' && format('{0}/perlin-release.jks', runner.temp) || '' }}
+          PERLIN_KEYSTORE_PASSWORD: ${{ env.PERLIN_ANDROID_PUBLISH == 'true' && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          PERLIN_KEY_ALIAS: ${{ env.PERLIN_ANDROID_PUBLISH == 'true' && secrets.ANDROID_KEY_ALIAS || '' }}
+          PERLIN_KEY_PASSWORD: ${{ env.PERLIN_ANDROID_PUBLISH == 'true' && secrets.ANDROID_KEY_PASSWORD || '' }}
         run: |
           chmod +x gradlew
           args=(
@@ -1299,6 +1298,9 @@ jobs:
             -PappVersionName="1.0.$GITHUB_RUN_NUMBER"
             ${{ github.ref == 'refs/heads/main' && format('-PbuildCommit={0} -PupdateRepo={1}', github.sha, github.repository) || '' }}
           )
+          if [ "$PERLIN_ANDROID_PUBLISH" != true ]; then
+            args+=(-PallowDebugReleaseSigning=true)
+          fi
           # Retry Gradle dependency resolution and CMake dependency fetching,
           # not native compiler failures. The latter must keep healthy CPM
           # downloads and their diagnostic output intact.
@@ -1329,13 +1331,20 @@ jobs:
         with:
           path: .ffmpeg-cache
           key: ${{ steps.ffmpeg-cache.outputs.cache-primary-key }}
-      - name: Check APK contents
+      - name: Check APK contents and update identity
+        env:
+          ANDROID_SIGNING_CERT_SHA256: ${{ env.PERLIN_ANDROID_PUBLISH == 'true' && vars.ANDROID_SIGNING_CERT_SHA256 || '' }}
         run: |
           shopt -s nullglob
           apks=(android/app/build/outputs/apk/release/*.apk)
           if [ "${#apks[@]}" -ne 1 ]; then echo "::error::Expected exactly one APK"; exit 1; fi
           python3 tools/package/check_android_apk.py "${apks[0]}" "${{ matrix.abi }}"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "${apks[0]}"
+          args=(verify "${apks[0]}" --build-tools "$ANDROID_HOME/build-tools/35.0.0" --version-code "$GITHUB_RUN_NUMBER")
+          if [ "$PERLIN_ANDROID_PUBLISH" = true ]; then args+=(--require-pinned-cert); fi
+          python3 tools/package/android_signing.py "${args[@]}"
+      - name: Remove temporary Android signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/perlin-release.jks"
       - name: Collect APK
         run: |
           mkdir -p dist

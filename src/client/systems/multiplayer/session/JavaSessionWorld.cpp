@@ -4,6 +4,12 @@
 #include "network/JavaLegacyBlocks.hpp"
 #include "world/level/block/BlockPalette.hpp"
 
+#include <algorithm>
+#include <array>
+#include <memory>
+#include <utility>
+#include <vector>
+
 namespace perlin {
     using java_session_detail::SaneColumn;
 

@@ -1,6 +1,11 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "network/JavaMovement.hpp"
 
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <mutex>
+
 namespace perlin {
     // EntityPlayerSP.onUpdate (bew.t_). Riding players send C05 and C0C only. Walking
     // players send sprint then sneak transitions, then (only while they are the camera

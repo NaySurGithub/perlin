@@ -2,6 +2,14 @@
 #include "client/systems/multiplayer/session/JavaSessionInternal.hpp"
 #include "client/systems/multiplayer/JavaSkins.hpp"
 
+#include <chrono>
+#include <deque>
+#include <future>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <utility>
+
 namespace perlin {
     using java_session_detail::SkinCacheKey;
 

@@ -587,7 +587,7 @@ namespace perlin {
             int perm = -1;
             int javaGameMode = -1;
             int javaLatency = -1;
-            std::optional<std::string> javaDisplayName;
+            std::optional<std::string> javaDisplayName{};
         };
         std::vector<TabPlayer> PlayerList() const {
             std::lock_guard<std::mutex> lk(tabMutex);

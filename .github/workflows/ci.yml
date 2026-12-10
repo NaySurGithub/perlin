@@ -90,7 +90,8 @@ jobs:
           key: deps-${{ env.DEPS_CACHE_VERSION }}-linux-x64-tests-${{ hashFiles('CMakeLists.txt', 'cmake/**') }}
 
       - name: Build
-        run: cmake --build build --parallel
+        # Report independent compiler errors in one run instead of stopping at the first.
+        run: cmake --build build --parallel -- -k 0
 
       - name: Check completed FFmpeg SDK
         id: ffmpeg-ready

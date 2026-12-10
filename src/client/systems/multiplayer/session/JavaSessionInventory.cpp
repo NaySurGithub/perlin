@@ -1,7 +1,18 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "network/JavaChat.hpp"
 #include "network/JavaLegacyBlocks.hpp"
+#include "util/Log.hpp"
 #include "world/level/block/BlockPalette.hpp"
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <iterator>
+#include <mutex>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <vector>
 
 namespace perlin {
     bool GameSession::SendJavaCreativeSlot(int slot, const java::Slot& item) {

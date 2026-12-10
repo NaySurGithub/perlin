@@ -4,6 +4,15 @@
 #include "network/JavaLegacyBlocks.hpp"
 #include "world/level/block/BlockPalette.hpp"
 
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <mutex>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
 namespace perlin {
     std::optional<std::string> GameSession::JavaNameTag(const entity::Entity& e, bool pointed, bool near,
                                                         bool ridden) const {
@@ -124,12 +133,12 @@ namespace perlin {
                 const bool baby = (e.type == "minecraft:zombie" || e.type == "minecraft:zombie_pigman")
                                       ? m.integer != 0
                                       : m.integer < 0;
-                flags = (flags & ~entity::flag::Baby) | (baby ? entity::flag::Baby : 0);
+                flags = baby ? (flags | entity::flag::Baby) : (flags & ~entity::flag::Baby);
                 changed = true;
             }
             if (m.index == 16 && m.type == 0 && e.type == "minecraft:sheep") {
                 entities.SetVariant(eid, std::nullopt, std::nullopt, m.integer & 15);
-                flags = (flags & ~entity::flag::Sheared) | ((m.integer & 16) ? entity::flag::Sheared : 0);
+                flags = (m.integer & 16) ? (flags | entity::flag::Sheared) : (flags & ~entity::flag::Sheared);
                 changed = true;
             }
             if (m.index == 16 && m.type == 0 &&

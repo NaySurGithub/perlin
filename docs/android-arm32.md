@@ -15,7 +15,8 @@ The release job waits for all three ABI jobs, as for other required platform bui
 
 Install the APK matching the device's supported ABIs. All APKs have the same
 application ID. They are not independently installed applications. Updates
-require the same signing key and use the ABI-specific release filename.
+require the same permanent signing key and use the ABI-specific release filename.
+See [Android release signing](auto-update.md#android-one-time-release-signing-setup) for the one-time CI setup.
 
 Local Gradle builds use `-Pabis=armeabi-v7a`, `-Pabis=x86_64`, or `-Pabis=arm64-v8a` (the default).
 Build one ABI per APK. Supply the existing SDL checkout and OpenSSL base directory

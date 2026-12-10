@@ -15,6 +15,19 @@ if (abiList.size() != 1) {
 def useCcache = (project.findProperty('ccache') ?: 'false').toString() == 'true'
 def appVersionCode = (project.findProperty('appVersionCode') ?: '1').toString().toInteger()
 def appVersionName = (project.findProperty('appVersionName') ?: '1.0.0').toString()
+if (appVersionCode < 1 || appVersionCode > 2100000000) {
+    throw new GradleException('Perlin Android versionCode must be between 1 and 2100000000')
+}
+
+// Official APKs must keep their signing identity. Debug signing is for explicit
+// development builds only, never a fallback for a missing release keystore.
+def releaseSigning = ['PERLIN_KEYSTORE', 'PERLIN_KEYSTORE_PASSWORD', 'PERLIN_KEY_ALIAS', 'PERLIN_KEY_PASSWORD']
+        .collectEntries { name -> [(name): System.getenv(name)] }
+def hasReleaseSigning = releaseSigning.values().every { it }
+if (!hasReleaseSigning && releaseSigning.values().any { it }) {
+    throw new GradleException('Incomplete Perlin Android signing configuration; supply all four PERLIN_KEYSTORE / PERLIN_KEY_* variables')
+}
+def allowDebugReleaseSigning = (project.findProperty('allowDebugReleaseSigning') ?: 'false').toString() == 'true'
 
 def buildCommit = (project.findProperty('buildCommit') ?: '').toString()
 def updateRepo = (project.findProperty('updateRepo') ?: '').toString()
@@ -73,12 +86,11 @@ android {
 
     signingConfigs {
         release {
-            def keystorePath = System.getenv('PERLIN_KEYSTORE')
-            if (keystorePath) {
-                storeFile file(keystorePath)
-                storePassword System.getenv('PERLIN_KEYSTORE_PASSWORD')
-                keyAlias System.getenv('PERLIN_KEY_ALIAS')
-                keyPassword System.getenv('PERLIN_KEY_PASSWORD')
+            if (hasReleaseSigning) {
+                storeFile file(releaseSigning['PERLIN_KEYSTORE'])
+                storePassword releaseSigning['PERLIN_KEYSTORE_PASSWORD']
+                keyAlias releaseSigning['PERLIN_KEY_ALIAS']
+                keyPassword releaseSigning['PERLIN_KEY_PASSWORD']
             }
         }
     }
@@ -86,7 +98,11 @@ android {
     buildTypes {
         release {
             minifyEnabled false
-            signingConfig System.getenv('PERLIN_KEYSTORE') ? signingConfigs.release : signingConfigs.debug
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            } else if (allowDebugReleaseSigning) {
+                signingConfig signingConfigs.debug
+            }
             externalNativeBuild {
                 cmake {
                     arguments '-DCMAKE_BUILD_TYPE=Release'
@@ -98,4 +114,20 @@ android {
     lint {
         abortOnError = false
     }
+}
+
+// Keep assembleDebug and IDE sync usable without production signing secrets.
+// Fail release assembly rather than quietly generating a different certificate.
+def checkReleaseSigning = tasks.register('checkPerlinReleaseSigning') {
+    doLast {
+        if (!hasReleaseSigning && !allowDebugReleaseSigning) {
+            throw new GradleException('Release signing key required. See docs/auto-update.md; for private development APKs only, use -PallowDebugReleaseSigning=true')
+        }
+        if (hasReleaseSigning && !file(releaseSigning['PERLIN_KEYSTORE']).isFile()) {
+            throw new GradleException('Perlin Android release keystore does not exist')
+        }
+    }
+}
+tasks.matching { it.name == 'preReleaseBuild' }.configureEach {
+    dependsOn checkReleaseSigning
 }

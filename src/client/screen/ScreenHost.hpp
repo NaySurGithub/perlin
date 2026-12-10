@@ -31,7 +31,7 @@ namespace perlin::screen {
         const ui::HudState& hudState;
         std::function<bool(int slot, bool right, bool shift)> dispatchSlotClick;
         bool& advancedTooltips;
-        std::function<void(const std::string&)> openUrl;
+        std::function<void(const std::string&)> openUrl{};
         ui::UiAssets* bookAssets = nullptr;
         ui::McFont* bookFont = nullptr;
         TexturePack* bookPack = nullptr;

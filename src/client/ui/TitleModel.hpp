@@ -1,8 +1,6 @@
 #pragma once
 #include "client/systems/storage/WorldLaunch.hpp"
 #include <chrono>
-#include <string>
-#include <vector>
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -10,7 +8,7 @@
 namespace perlin::ui {
     struct ServerEntry {
         std::string name;
-        std::string address;
+        std::string address{};
         enum class Status : uint8_t { Unknown, Pinging, Online, Offline } status = Status::Unknown;
         std::string motd{};
         std::string version{};
@@ -36,7 +34,7 @@ namespace perlin::ui {
         bool active = false;
         std::string headKey;
         bool java = false;
-        std::string linkedId;
+        std::string linkedId{};
     };
 
     inline bool Joinable(const ServerEntry& e) {
