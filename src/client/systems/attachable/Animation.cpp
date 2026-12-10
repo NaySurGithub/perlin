@@ -134,7 +134,7 @@ namespace perlin::attachable {
                        (-p0 + 3.0f * p1 - 3.0f * p2 + p3) * t * t * t);
     }
 
-    void AnimationLibrary::LoadAnimations(const std::string& text) {
+    void AnimationLibrary::LoadAnimations(const std::string& text, AnimationLibrary* superseded) {
         Json doc;
         std::string error;
         if (!Json::Parse(text, doc, error) || !doc.IsObject())
@@ -201,10 +201,16 @@ namespace perlin::attachable {
                     a.length = std::max(a.length, a.particles.back().first);
             }
             animations[id] = std::move(a);
+            if (superseded)
+                superseded->animations.erase(id);
         }
     }
 
-    const Animation* AnimationLibrary::Find(const std::string& id) const {
+    const Animation* AnimationLibrary::Find(const std::string& id, const AnimationLibrary* overrides) const {
+        if (overrides) {
+            if (const auto* animation = overrides->Find(id))
+                return animation;
+        }
         const auto it = animations.find(id);
         return it == animations.end() ? nullptr : &it->second;
     }

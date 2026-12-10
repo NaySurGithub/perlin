@@ -49,6 +49,7 @@ namespace perlin {
         seen.worldLive = f.live && f.live->Initialized();
         seen.worldReady = sessionReady;
         seen.hasSession = session != nullptr;
+        seen.previousFrameSubmitted = loop->previousFrameSubmitted;
         const physics::State& s = player.State();
         seen.x = s.x;
         seen.y = s.y;

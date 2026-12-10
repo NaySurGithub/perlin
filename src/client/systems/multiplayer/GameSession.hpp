@@ -1852,6 +1852,7 @@ namespace perlin {
         bool spawnSeen = false;
         bool repeatSpawn = false;
         bool spawnPoseConfirmed = false;
+        bool spawnPlacementNeedsPose = false;
         std::atomic<bool> spawnPlacementPending{false};
         std::chrono::steady_clock::time_point spawnAt;
         std::chrono::steady_clock::time_point startGameAt;

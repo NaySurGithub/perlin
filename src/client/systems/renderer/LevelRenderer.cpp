@@ -774,7 +774,8 @@ namespace perlin {
                 wantKey.erase(job.pos);
                 Tessellator mesh;
                 mesh.Begin();
-                BuildChunkMesh(level, job.pos, mesh, blocks.get(), biomeTints.get());
+                BuildChunkMesh(level, job.pos, mesh, blocks.get(), biomeTints.get(), nullptr,
+                               terrainLighting);
                 mesh.End();
                 context.UpdateChunkMesh(job.pos.x, job.pos.z, mesh, job.key);
                 shown.insert(job.pos);
@@ -815,7 +816,8 @@ namespace perlin {
             const uint32_t gen = generation.load();
             Level* target = &level;
 
-            batch[batchCount++] = {[this, target, job, gen, remesh, cancelled, lib = blocks, tints = biomeTints] {
+            batch[batchCount++] = {[this, target, job, gen, remesh, cancelled, lib = blocks, tints = biomeTints,
+                                    lighting = terrainLighting] {
                 const auto obsolete = [&] { return stopping || generation.load() != gen; };
                 const auto cancel = [&] {
                     if (obsolete()) return true;
@@ -831,7 +833,7 @@ namespace perlin {
                     reuse->generation = gen;
                 const auto t0 = std::chrono::steady_clock::now();
                 mesh->Begin();
-                BuildChunkMesh(*target, job.pos, *mesh, lib.get(), tints.get(), reuse.get());
+                BuildChunkMesh(*target, job.pos, *mesh, lib.get(), tints.get(), reuse.get(), lighting);
                 if (cancel()) return;
                 mesh->End(true);
                 mesh->ComputeBounds();
@@ -959,9 +961,18 @@ namespace perlin {
         }
     }
 
-    void LevelRenderer::Update(Level* level, float camX, float camZ, const Frustum& frustum) {
+    void LevelRenderer::Update(Level* level, float camX, float camZ, const Frustum& frustum,
+                               Dimension dimension) {
         if (!level)
             return;
+        TerrainLighting desiredLighting = TerrainLighting::Java;
+        if (options.lightingStyle == "bedrock")
+            desiredLighting =
+                dimension == Dimension::Nether ? TerrainLighting::BedrockNether : TerrainLighting::Bedrock;
+        if (desiredLighting != terrainLighting) {
+            terrainLighting = desiredLighting;
+            InvalidateMeshes(true);
+        }
         if (const uint64_t format = context.MeshFormatEpoch(); format != meshFormatSeen) {
             meshFormatSeen = format;
             InvalidateMeshes();
@@ -1093,7 +1104,8 @@ namespace perlin {
             for (const auto& entry : meshKey) {
                 Tessellator mesh;
                 mesh.Begin();
-                BuildChunkMesh(level, entry.first, mesh, blocks.get(), biomeTints.get());
+                BuildChunkMesh(level, entry.first, mesh, blocks.get(), biomeTints.get(), nullptr,
+                               terrainLighting);
                 mesh.End();
                 quads += mesh.Vertices().size();
             }

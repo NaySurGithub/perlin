@@ -25,12 +25,17 @@ namespace perlin::worldview {
         auto& damage = loop->damage;
         auto& preview = loop->preview;
         auto& waterVisionTime = loop->waterVisionTime;
+        if (loop->darknessSession != live) {
+            loop->darkness = {};
+            loop->darknessSession = live;
+        }
         tickDebt += dt * 20.0f;
         while (tickDebt >= 1.0) {
             tickDebt -= 1.0;
             blockLight.Tick();
             damage.Tick();
             modHost.TickMods(live);
+            int darknessTicks = 0;
             if (live || preview) {
                 tickHud();
                 {
@@ -79,6 +84,8 @@ namespace perlin::worldview {
                             fast = std::max(fast, fx.amplifier);
                         else if (fx.id == 4)
                             slow = std::max(slow, fx.amplifier);
+                        else if (fx.id == 30)
+                            darknessTicks = fx.ticks;
                     }
                     handIn.swingTicks = hand::SwingTicks(6, fast, slow);
                 }
@@ -115,6 +122,7 @@ namespace perlin::worldview {
                     }
                 }
             }
+            loop->darkness.Tick(darknessTicks);
             waterVisionTime =
                 underwater ? std::min(600, waterVisionTime + 1) : std::max(0, waterVisionTime - 10);
             if (live) {

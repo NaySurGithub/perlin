@@ -161,6 +161,7 @@ namespace perlin {
             bool nametagBackground = true;
             bool nametagShadow = false;
             bool customSkies = true;
+            std::string lightingStyle = "java";
             bool clouds = true;
             bool perlinBadges = true;
             int backgroundFps = 30;
@@ -175,6 +176,7 @@ namespace perlin {
             int renderResolution = -1; // migrate the old upscaler-only scale
             bool jumpTilt = false;
             display::FullscreenMode fullscreenMode{};
+            bool bedrockAnimations = false;
         };
     }
 
@@ -337,8 +339,7 @@ namespace perlin {
         o.fancyGraphics = stored.graphics != "fast";
         o.cloudRange = std::clamp(stored.cloudRange, 2, 128);
         o.rgss = false; // migrate the old supersampling toggle to independent edge AA
-        o.antiAliasing = stored.antiAliasing < 0 ? (stored.rgss ? 4 : 0)
-                           : antialiasing::Clamp(stored.antiAliasing);
+        o.antiAliasing = antialiasing::FromStored(stored.antiAliasing, stored.rgss);
         o.fovEffects = stored.fovEffects;
         o.motionBlur = std::clamp(stored.motionBlur, 0.0f, 1.0f);
         o.thirdPersonCrosshair = stored.thirdPersonCrosshair;
@@ -514,6 +515,8 @@ namespace perlin {
         o.nametagBackground = stored.nametagBackground;
         o.nametagShadow = stored.nametagShadow;
         o.customSkies = stored.customSkies;
+        o.lightingStyle = stored.lightingStyle == "bedrock" ? "bedrock" : "java";
+        o.bedrockAnimations = stored.bedrockAnimations;
         o.clouds = stored.clouds;
         o.perlinBadges = stored.perlinBadges;
         o.joinOlderServers = stored.joinOlderServers;
@@ -626,6 +629,8 @@ namespace perlin {
         stored.nametagBackground = nametagBackground;
         stored.nametagShadow = nametagShadow;
         stored.customSkies = customSkies;
+        stored.lightingStyle = lightingStyle;
+        stored.bedrockAnimations = bedrockAnimations;
         stored.clouds = clouds;
         stored.perlinBadges = perlinBadges;
         stored.joinOlderServers = joinOlderServers;

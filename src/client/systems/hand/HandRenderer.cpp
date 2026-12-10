@@ -95,10 +95,6 @@ namespace perlin {
             return a + (b - a) * t;
         }
 
-        bool ClassicAnimations() {
-            return anim::ClassicFirstPerson();
-        }
-
         std::string ShortName(const std::string& name) {
             return name.starts_with("minecraft:") ? name.substr(10) : name;
         }
@@ -1095,11 +1091,12 @@ namespace perlin {
     }
 
     void HandRenderer::DrawHeldItem(const ui::HudItem& item, const glm::mat4& arm, bool left,
-                                    const glm::vec3& light, float bowUseTicks, bool raised, bool javaEdition) {
+                                    const glm::vec3& light, float bowUseTicks, bool raised, bool javaEdition,
+                                    bool bedrockAnimations) {
         currentItem = item.name;
         if (!renderer || item.Empty())
             return;
-        const bool classic = ClassicAnimations() && !ModernItem(item.name);
+        const bool classic = anim::ClassicThirdPerson(javaEdition, bedrockAnimations) && !ModernItem(item.name);
         ui::HudItem renderedItem = item;
         if (item.name == "minecraft:bow" && bowUseTicks >= 0.0f) {
             const int frame = classic ? ClassicBowFrame(bowUseTicks)
@@ -1421,7 +1418,8 @@ namespace perlin {
         if (item.name == "minecraft:trident" && s.attachables &&
             DrawGeometryItem(item, m, !rightArm, true, in.light))
             return;
-        if (s.attachables && RenderAttachable(in, s, item, rightArm, m))
+        if (!anim::ClassicFirstPerson(in.javaEdition, in.bedrockAnimations) && s.attachables &&
+            RenderAttachable(in, s, item, rightArm, m))
             return;
         ui::HudItem pulled;
         if (useAnim && (isBow || isCrossbow)) {
@@ -1562,6 +1560,8 @@ namespace perlin {
 
     bool HandRenderer::RenderAttachable(const FrameIn& in, const HandSettings& s, const ui::HudItem& item,
                                         bool rightArm, const glm::mat4& hand) {
+        if (item.name != "minecraft:bow" && item.name != "minecraft:crossbow")
+            return false;
         currentItem = item.name;
         attachables.Configure(uiAssets.VanillaRoot());
         static const bool debug = PERLIN_ENV("PERLIN_ATTACH_DEBUG") != nullptr;
@@ -1571,9 +1571,6 @@ namespace perlin {
                     uiAssets.VanillaRoot());
             return false;
         }
-        if (!(item.name == "minecraft:bow" && PERLIN_ENV("PERLIN_BOW_ATTACHABLE")) &&
-            !(item.name == "minecraft:crossbow" && PERLIN_ENV("PERLIN_CROSSBOW_ATTACHABLE")))
-            return false;
         attachable::ItemState st;
         st.identifier = item.name;
         st.mainHand = rightArm == !s.leftHanded;
@@ -1611,7 +1608,7 @@ namespace perlin {
             }
             std::cout << std::endl;
         }
-        if (!frame.valid)
+        if (!frame.valid || frame.parts.empty())
             return false;
         static const glm::mat4 kCrossbow = T(0.2f, 0.3f, -0.3f) * Ry(90.0f) * S(0.5f);
         glm::mat4 m =
@@ -1631,12 +1628,15 @@ namespace perlin {
             m = hand * T(kEntityPlace.x, kEntityPlace.y, kEntityPlace.z) * Rz(kEntityPlace.w) *
                 glm::scale(glm::mat4(1.0f), glm::vec3(s.scale / 16.0f * 0.6f)) * T(-c.x, -c.y, -c.z);
         }
+        bool drawn = false;
         for (const attachable::Part& part : frame.parts) {
             const uint32_t texture = AttachableTexture(part.texture);
-            if (texture)
+            if (texture && !part.quads.empty()) {
                 DrawModel(part.quads, texture, m, in.light, 0.1f, frame.glint);
+                drawn = true;
+            }
         }
-        return true;
+        return drawn;
     }
 
     void HandRenderer::Render(const FrameIn& in, const HandSettings& s) {
@@ -1659,11 +1659,11 @@ namespace perlin {
         const float mainEquip = 1.0f - Lerp(in.partial, oMainHandHeight, mainHandHeight);
         const float offEquip = 1.0f - Lerp(in.partial, oOffHandHeight, offHandHeight);
         const bool mainRight = !s.leftHanded;
-        const bool rig = s.bedrockRig && PERLIN_ENV("PERLIN_BEDROCK_RIG");
+        const bool classic = anim::ClassicFirstPerson(local.javaEdition, local.bedrockAnimations);
+        const bool rig = !classic && s.bedrockRig && PERLIN_ENV("PERLIN_BEDROCK_RIG");
         javaItems = local.javaEdition;
         const auto item = [&](const ui::HudItem& held, bool right, float progress, float equip) {
-            if ((local.javaEdition && (LegacySkull(held) || !ModernItem(held.name))) ||
-                (ClassicAnimations() && !ModernItem(held.name) && !LegacySkull(held)))
+            if (classic && !ModernItem(held.name) && (local.javaEdition || !LegacySkull(held)))
                 RenderClassicItem(local, s, held, right, progress, equip);
             else
                 RenderItem(local, s, held, right, progress, equip);

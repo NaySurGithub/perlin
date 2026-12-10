@@ -14,6 +14,9 @@ namespace perlin::antialiasing {
         return 0;
     }
     constexpr int Clamp(int quality) { return kLevels[Index(quality)]; }
+    constexpr int FromStored(int quality, bool legacyRgss) {
+        return quality < 0 ? (legacyRgss ? 4 : 0) : Clamp(quality);
+    }
     constexpr float ToSlider(int quality) {
         return static_cast<float>(Index(quality)) / static_cast<float>(kLevels.size() - 1);
     }

@@ -57,6 +57,7 @@ namespace perlin::entity {
         void PrepareAssets();
 
         struct FrameIn {
+            bool bedrockAnimations = false;
             double time = 0;
             float dt = 0.016f;
 
@@ -271,7 +272,7 @@ namespace perlin::entity {
         void QueueChunkBorders(const FrameIn& in);
         void QueueFishingLines(const std::vector<Entity>& entities, const FrameIn& in);
         void QueueLightning(const std::vector<Entity>& entities, const FrameIn& in);
-        void TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw);
+        void TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw, bool classic);
         void DrawShadow(const glm::dvec3& pos, float radius, float strength, const FrameIn& in);
         uint32_t shadowTexture = 0;
         struct Tag {

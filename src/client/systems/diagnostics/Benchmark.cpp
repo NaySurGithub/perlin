@@ -105,7 +105,7 @@ namespace perlin::bench {
             shownIntervals.insert(shownIntervals.end(), intervalsMs.begin(), intervalsMs.end());
     }
 
-    Pose Run::Frame(double frameSeconds, int generatedNow) {
+    Pose Run::Frame(double frameSeconds, int generatedNow, bool submitted) {
         Pose pose;
         if (!spawned || phase == Phase::Done)
             return pose;
@@ -117,11 +117,18 @@ namespace perlin::bench {
                 if (elapsed >= settings.warmupSeconds)
                     phase = Phase::Recording;
             } else if (phase == Phase::Recording) {
-                frameMs.push_back(frameSeconds * 1000.0);
+                pendingFrameMs += frameSeconds * 1000.0;
+                if (submitted) {
+                    frameMs.push_back(pendingFrameMs);
+                    pendingFrameMs = 0.0;
+                }
                 recorded += frameSeconds;
                 generated += static_cast<size_t>(std::max(0, generatedNow));
-                if (recorded >= settings.seconds)
+                if (recorded >= settings.seconds) {
+                    if (!frameMs.empty())
+                        frameMs.back() += pendingFrameMs;
                     phase = Phase::Done;
+                }
             }
         }
         pose = PathAt(settings.moving ? elapsed : 0.0);

@@ -490,7 +490,9 @@ namespace perlin {
             out.firstPerson = deps.camera.mode == PerspectiveMode::FirstPerson;
             out.sneaking = deps.player.Sneaking();
             out.sprinting = deps.player.Sprinting();
-            out.style = anim::ClassicFirstPerson() ? abi::AnimationStyle::Java : abi::AnimationStyle::Bedrock;
+            out.style = anim::ClassicFirstPerson(modLive && modLive->IsJava(), deps.options.bedrockAnimations)
+                            ? abi::AnimationStyle::Java
+                            : abi::AnimationStyle::Bedrock;
             w.write(out);
             return Status::Ok;
         });

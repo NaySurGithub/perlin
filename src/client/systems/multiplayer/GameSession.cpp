@@ -693,12 +693,12 @@ namespace perlin {
         }
         if (startGameSeen && !initializedSent)
             FinishLoadingIfReady();
-        if (initializedSent && spawnPlacementPending && spawnPoseConfirmed) {
+        if (initializedSent && spawnPlacementPending && (!spawnPlacementNeedsPose || spawnPoseConfirmed)) {
             const auto current = GetPose();
             if (current.known && session::TerrainFootprintReady(current.x, current.z, 0.5,
                     [&](int cx, int cz) { return ColumnSettled(cx, cz) && netLevel.ColumnReady(cx, cz); })) {
                 spawnPlacementPending = false;
-                Log("bedrock", "authoritative spawn placement ready at ({},{},{})", current.x, current.y, current.z);
+                Log("bedrock", "spawn terrain ready at ({},{},{})", current.x, current.y, current.z);
             }
         }
         if (state == State::InGame && initializedSent && localRadiusLimited)
@@ -970,26 +970,34 @@ namespace perlin {
     void GameSession::FinishLoadingIfReady() {
         const auto now = std::chrono::steady_clock::now();
         const auto current = GetPose();
-        const bool allowPublisher = spawnSeen && !repeatSpawn && !spawnPoseConfirmed && !dimAckPending &&
+        const bool initialRemoteSpawn = spawnSeen && !repeatSpawn && !dimAckPending &&
             net && !net->IsLocalLoopback() && now - spawnAt >= std::chrono::seconds(1);
-        const auto ready = session::SelectSpawnTerrain(current.x, current.z, current.known, allowPublisher,
-            viewCenterChunk[0], viewCenterChunk[1], viewRadiusChunks,
+        const auto ready = session::SelectSpawnTerrain(
+            current.x, current.z, current.known, initialRemoteSpawn && !spawnPoseConfirmed, viewCenterChunk[0],
+            viewCenterChunk[1], viewRadiusChunks,
             [&](int cx, int cz) { return ColumnSettled(cx, cz) && netLevel.ColumnReady(cx, cz); });
-        if (ready == session::SpawnTerrain::Wait) return;
+        const bool waitingForTerrain = ready == session::SpawnTerrain::Wait;
+        // Some proxies send PlayerSpawn and wait for its ACK before sending any terrain.
+        if (waitingForTerrain && !session::CanAcknowledgeSpawnBeforeTerrain(
+                                     initialRemoteSpawn, current.known, ChunksReceived(), viewRadiusChunks))
+            return;
         // Some older proxies omit PlayerSpawn; tolerate that only after terrain actually exists.
         if (!spawnSeen && now - startGameAt <= std::chrono::seconds(8)) return;
         // The initial StartGame starts a loading screen. A subsequent
         // PlayerSpawn on the same connection does not necessarily do so.
         if (!repeatSpawn) SendLoadingScreen(false);
         const bool publisher = ready == session::SpawnTerrain::Publisher;
-        // The ACK carries only the runtime ID. Keep movement and the loading
-        // screen gated until the actual server position is delivered and loaded.
-        spawnPlacementPending = publisher;
+        // The ACK carries only the runtime ID. A publisher fallback also needs
+        // authoritative placement before the collision footprint can be checked.
+        spawnPlacementNeedsPose = publisher;
+        spawnPlacementPending = publisher || waitingForTerrain;
         if (SendSetLocalPlayerAsInitialized()) {
             repeatSpawn = false;
             if (publisher)
                 Log("bedrock", "initialization ACK at streamed publisher column ({},{}); waiting for authoritative player placement",
                     viewCenterChunk[0].load(), viewCenterChunk[1].load());
+            else if (waitingForTerrain)
+                Log("bedrock", "initialization ACK sent before terrain; waiting for spawn columns");
         } else {
             spawnPlacementPending = false;
         }

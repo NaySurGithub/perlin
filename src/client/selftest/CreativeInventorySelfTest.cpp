@@ -23,7 +23,7 @@ namespace {
         bool Initialize(RenderSurface&, const Options&) override { return true; }
         void Shutdown() override {}
         void BeginFrame(const FrameParams&) override {}
-        void EndFrame() override {}
+        bool EndFrame() override { return false; }
         void RequestScreenshot(const std::string&) override {}
         void UploadCrosshair(const Texture&) override {}
         void DrawHudCursor(float, float, float, float) override {}

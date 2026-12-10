@@ -11,12 +11,16 @@
 #include "client/systems/blocks/BlockModels.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
 #include "world/level/block/BlockPalette.hpp"
+#include "client/systems/gfx/BedrockLighting.hpp"
 #include "client/systems/gfx/Tessellator.hpp"
 #include "world/level/lighting/ChunkLighting.hpp"
 #include "world/level/lighting/LightRegistry.hpp"
 #include "world/level/lighting/LightStore.hpp"
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "world/movement/BambooShape.hpp"
+
+#include <glm/geometric.hpp>
+#include <glm/gtc/type_ptr.hpp>
 
 #include <algorithm>
 #include <array>
@@ -44,6 +48,12 @@ namespace perlin {
     static constexpr float kShadeBottom = 0.5f;
     static constexpr float kShadeX = 0.6f;
     static constexpr float kShadeZ = 0.8f;
+
+    static constexpr float VerticalFaceShade(TerrainLighting lighting, bool up) {
+        if (lighting == TerrainLighting::BedrockNether)
+            return BedrockVerticalFaceDimming(Dimension::Nether, up);
+        return up ? kShadeTop : kShadeBottom;
+    }
     static constexpr float kAoSolid = 0.2f;
     static constexpr int kBiomeBlendRadius = 2;
     static constexpr int kBiomeWidth = 16 + 2 * kBiomeBlendRadius;
@@ -302,9 +312,9 @@ namespace perlin {
         float sky = 15;
     };
 
-    static void EmitBox(Tessellator& tess, const CellLight& light, float bx, float by, float bz, float x0,
-                        float y0, float z0, float x1, float y1, float z1, int tTop, int tSide, int tBottom,
-                        float inset = 0.002f) {
+    static void EmitBox(Tessellator& tess, const CellLight& light, TerrainLighting terrainLighting, float bx,
+                        float by, float bz, float x0, float y0, float z0, float x1, float y1, float z1,
+                        int tTop, int tSide, int tBottom, float inset = 0.002f) {
         const float e = inset;
         x0 += e;
         y0 += e;
@@ -318,9 +328,12 @@ namespace perlin {
             int tile;
             float shade;
         };
-        const BF faces[6] = {{1, 1, tTop, kShadeTop}, {1, -1, tBottom, kShadeBottom},
-                             {0, 1, tSide, kShadeX},  {0, -1, tSide, kShadeX},
-                             {2, 1, tSide, kShadeZ},  {2, -1, tSide, kShadeZ}};
+        const BF faces[6] = {{1, 1, tTop, VerticalFaceShade(terrainLighting, true)},
+                             {1, -1, tBottom, VerticalFaceShade(terrainLighting, false)},
+                             {0, 1, tSide, kShadeX},
+                             {0, -1, tSide, kShadeX},
+                             {2, 1, tSide, kShadeZ},
+                             {2, -1, tSide, kShadeZ}};
         for (auto [axis, dir, tile, shade] : faces) {
             if (!tile)
                 continue;
@@ -1104,6 +1117,30 @@ namespace perlin {
         constexpr float kFaceShade[6] = {0.5f, 1.0f, 0.8f, 0.8f, 0.6f, 0.6f};
         constexpr int kVertexOrder[4] = {0, 3, 2, 1};
 
+        float ModelFaceShade(const ModelQuad& q, bool flush, TerrainLighting terrainLighting) {
+            if (!q.shade)
+                return 1.0f;
+            if (terrainLighting == TerrainLighting::Java)
+                return kFaceShade[q.shadeDir];
+
+            const float axisShade =
+                q.dir < 2 ? VerticalFaceShade(terrainLighting, q.dir == 1) : kFaceShade[q.dir];
+            if (flush)
+                return axisShade;
+
+            glm::vec3 normal = glm::cross(glm::make_vec3(q.pos[1]) - glm::make_vec3(q.pos[0]),
+                                          glm::make_vec3(q.pos[2]) - glm::make_vec3(q.pos[0]));
+            const float lengthSquared = glm::dot(normal, normal);
+            if (lengthSquared <= 0.0f)
+                return axisShade;
+            const int* axis = kFaceNormal[q.dir];
+            if (glm::dot(normal, glm::vec3(axis[0], axis[1], axis[2])) < 0.0f)
+                normal = -normal;
+            const Dimension dimension =
+                terrainLighting == TerrainLighting::BedrockNether ? Dimension::Nether : Dimension::Overworld;
+            return BedrockFaceDimming(normal / std::sqrt(lengthSquared), dimension);
+        }
+
         struct PackedLight {
             int block, sky;
         };
@@ -1149,9 +1186,10 @@ namespace perlin {
         class BlockMesher {
         public:
             BlockMesher(Tessellator& tess, const BlockCache& cache, BlockLibrary* library, BiomeTints* tints,
-                        const ChunkLighting::Result& lighting, ChunkPos pos, const LightRegistry& registry)
+                        const ChunkLighting::Result& lighting, ChunkPos pos, const LightRegistry& registry,
+                        TerrainLighting terrainLighting)
                 : tess(tess), cache(cache), library(library), tints(tints), lighting(lighting), pos(pos),
-                  registry(registry), textured(library && library->Ready()),
+                  registry(registry), terrainLighting(terrainLighting), textured(library && library->Ready()),
                   haveTints(tints && tints->Ready()), baseX(pos.x * 16), baseZ(pos.z * 16), biomeNames(256) {}
 
             void MeshCell(int x, int y, int z, int pass);
@@ -1226,6 +1264,7 @@ namespace perlin {
             const ChunkLighting::Result& lighting;
             ChunkPos pos;
             const LightRegistry& registry;
+            const TerrainLighting terrainLighting;
             const bool textured;
             const bool haveTints;
             const int baseX;
@@ -1672,8 +1711,8 @@ namespace perlin {
                 float ry0 = flipY ? 1 - ly1 : ly0, ry1 = flipY ? 1 - ly0 : ly1;
                 // The stair half-blocks share surfaces. Insetting each half
                 // independently creates a visible crack along every step.
-                EmitBox(tess, cellLight, bx, by, bz, rx0, ry0, rz0, rx1, ry1, rz1, ct, cs, cb,
-                        gi.stair ? 0.0f : 0.002f);
+                EmitBox(tess, cellLight, terrainLighting, bx, by, bz, rx0, ry0, rz0, rx1, ry1, rz1, ct, cs,
+                        cb, gi.stair ? 0.0f : 0.002f);
             };
             if (gi.stair) {
                 float yA0 = gi.stairTop ? 0.5f : 0.0f;
@@ -1701,46 +1740,46 @@ namespace perlin {
                     break;
                 }
             } else if (gi.fence) {
-                EmitBox(tess, cellLight, bx, by, bz, 6 / 16.0f, 0, 6 / 16.0f, 10 / 16.0f, 1, 10 / 16.0f, ct,
-                        cs, cb);
+                EmitBox(tess, cellLight, terrainLighting, bx, by, bz, 6 / 16.0f, 0, 6 / 16.0f, 10 / 16.0f, 1,
+                        10 / 16.0f, ct, cs, cb);
                 const float armY0 = 11 / 16.0f, armY1 = 15 / 16.0f;
                 if (gi.fenceArm[0])
-                    EmitBox(tess, cellLight, bx, by, bz, 10 / 16.0f, armY0, 6 / 16.0f, 1, armY1, 10 / 16.0f,
-                            ct, cs, cb);
+                    EmitBox(tess, cellLight, terrainLighting, bx, by, bz, 10 / 16.0f, armY0, 6 / 16.0f, 1,
+                            armY1, 10 / 16.0f, ct, cs, cb);
                 if (gi.fenceArm[1])
-                    EmitBox(tess, cellLight, bx, by, bz, 0, armY0, 6 / 16.0f, 6 / 16.0f, armY1, 10 / 16.0f,
-                            ct, cs, cb);
+                    EmitBox(tess, cellLight, terrainLighting, bx, by, bz, 0, armY0, 6 / 16.0f, 6 / 16.0f,
+                            armY1, 10 / 16.0f, ct, cs, cb);
                 if (gi.fenceArm[2])
-                    EmitBox(tess, cellLight, bx, by, bz, 6 / 16.0f, armY0, 10 / 16.0f, 1, armY1, 10 / 16.0f,
-                            ct, cs, cb);
+                    EmitBox(tess, cellLight, terrainLighting, bx, by, bz, 6 / 16.0f, armY0, 10 / 16.0f, 1,
+                            armY1, 10 / 16.0f, ct, cs, cb);
                 if (gi.fenceArm[3])
-                    EmitBox(tess, cellLight, bx, by, bz, 6 / 16.0f, armY0, 0, 10 / 16.0f, armY1, 6 / 16.0f,
-                            ct, cs, cb);
+                    EmitBox(tess, cellLight, terrainLighting, bx, by, bz, 6 / 16.0f, armY0, 0, 10 / 16.0f,
+                            armY1, 6 / 16.0f, ct, cs, cb);
             } else if (gi.wall) {
-                EmitBox(tess, cellLight, bx, by, bz, 5 / 16.0f, 0, 5 / 16.0f, 11 / 16.0f, 1, 11 / 16.0f, ct,
-                        cs, cb);
+                EmitBox(tess, cellLight, terrainLighting, bx, by, bz, 5 / 16.0f, 0, 5 / 16.0f, 11 / 16.0f, 1,
+                        11 / 16.0f, ct, cs, cb);
                 const int h[4] = {gi.wallArm[0] >= 2 ? 16 : 14, gi.wallArm[1] >= 2 ? 16 : 14,
                                   gi.wallArm[2] >= 2 ? 16 : 14, gi.wallArm[3] >= 2 ? 16 : 14};
                 if (gi.wallArm[0])
-                    EmitBox(tess, cellLight, bx, by, bz, 11 / 16.0f, 0, 5 / 16.0f, 1, h[0] / 16.0f,
-                            11 / 16.0f, ct, cs, cb);
+                    EmitBox(tess, cellLight, terrainLighting, bx, by, bz, 11 / 16.0f, 0, 5 / 16.0f, 1,
+                            h[0] / 16.0f, 11 / 16.0f, ct, cs, cb);
                 if (gi.wallArm[1])
-                    EmitBox(tess, cellLight, bx, by, bz, 0, 0, 5 / 16.0f, 5 / 16.0f, h[1] / 16.0f, 11 / 16.0f,
-                            ct, cs, cb);
+                    EmitBox(tess, cellLight, terrainLighting, bx, by, bz, 0, 0, 5 / 16.0f, 5 / 16.0f,
+                            h[1] / 16.0f, 11 / 16.0f, ct, cs, cb);
                 if (gi.wallArm[2])
-                    EmitBox(tess, cellLight, bx, by, bz, 5 / 16.0f, 0, 11 / 16.0f, 1, h[2] / 16.0f,
-                            11 / 16.0f, ct, cs, cb);
+                    EmitBox(tess, cellLight, terrainLighting, bx, by, bz, 5 / 16.0f, 0, 11 / 16.0f, 1,
+                            h[2] / 16.0f, 11 / 16.0f, ct, cs, cb);
                 if (gi.wallArm[3])
-                    EmitBox(tess, cellLight, bx, by, bz, 5 / 16.0f, 0, 0, 11 / 16.0f, h[3] / 16.0f,
-                            11 / 16.0f, ct, cs, cb);
+                    EmitBox(tess, cellLight, terrainLighting, bx, by, bz, 5 / 16.0f, 0, 0, 11 / 16.0f,
+                            h[3] / 16.0f, 11 / 16.0f, ct, cs, cb);
             } else {
                 float x0 = (1 + 2 * gi.cakeBites) / 16.0f;
                 if (x0 < 0)
                     x0 = 0;
                 if (x0 > 15 / 16.0f)
                     x0 = 15 / 16.0f;
-                EmitBox(tess, cellLight, bx, by, bz, x0, 0, 1 / 16.0f, 15 / 16.0f, 8 / 16.0f, 15 / 16.0f, ct,
-                        cs, cb);
+                EmitBox(tess, cellLight, terrainLighting, bx, by, bz, x0, 0, 1 / 16.0f, 15 / 16.0f, 8 / 16.0f,
+                        15 / 16.0f, ct, cs, cb);
             }
         }
 
@@ -2177,7 +2216,7 @@ namespace perlin {
                 const std::array<float, 3> base = BaseColor(q, tex.tile);
                 float u0, v0, u1, v1;
                 BlockLibrary::TileUV(tex.tile, u0, v0, u1, v1);
-                const float dirShade = q.shade ? kFaceShade[q.shadeDir] : 1.0f;
+                const float dirShade = ModelFaceShade(q, flush, m.terrainLighting);
                 float pos[4][3], col[4][3], uv[4][2], lt[4][2], vertexAo[4];
                 for (int k = 0; k < 4; k++) {
                     const int i = kVertexOrder[k];
@@ -2296,11 +2335,12 @@ namespace perlin {
                     uv[i][1] = base[(i + rot) & 3][1];
                 }
             }
+            const float topShade = VerticalFaceShade(terrainLighting, true);
             float col[4][3];
             for (auto& i : col) {
-                i[0] = baseRGB[0] * kShadeTop;
-                i[1] = baseRGB[1] * kShadeTop;
-                i[2] = baseRGB[2] * kShadeTop;
+                i[0] = baseRGB[0] * topShade;
+                i[1] = baseRGB[1] * topShade;
+                i[2] = baseRGB[2] * topShade;
             }
             tess.AddQuad(top, col, uv, false, cellLight.block, cellLight.sky);
             float sideUv[4][2] = {{u0, v1uv}, {u1, v1uv}, {u1, v1uv}, {u0, v1uv}};
@@ -2320,6 +2360,10 @@ namespace perlin {
                 tess.AddQuad(px, scol, uvS, false, cellLight.block, cellLight.sky);
             if (cache.Get(x - 1, y, z) == 0)
                 tess.AddQuad(nx, scol, uvS, false, cellLight.block, cellLight.sky);
+            if (terrainLighting != TerrainLighting::Java)
+                for (auto& c : scol)
+                    for (int channel = 0; channel < 3; ++channel)
+                        c[channel] = baseRGB[channel] * kShadeZ;
             if (cache.Get(x, y, z + 1) == 0)
                 tess.AddQuad(pz, scol, uvS, false, cellLight.block, cellLight.sky);
             if (cache.Get(x, y, z - 1) == 0)
@@ -2863,6 +2907,8 @@ namespace perlin {
 
             Face MakeFace(int fx, int fy, int fz, int tile, const Style& style, float shade,
                           const int (*cells)[3], const float (*verts)[3]) const {
+                if (fy != 0)
+                    shade = VerticalFaceShade(m.terrainLighting, fy > 0);
                 return Face{fx, fy, fz, tile, style.r, style.g, style.b, style.tinted, shade, cells, verts};
             }
 
@@ -3144,7 +3190,7 @@ namespace perlin {
     }
 
     void BuildChunkMesh(Level& level, const ChunkPos& pos, Tessellator& tess, BlockLibrary* library,
-                        BiomeTints* tints, MeshReuse* reuse) {
+                        BiomeTints* tints, MeshReuse* reuse, TerrainLighting terrainLighting) {
         const uint64_t t0 = NowUs();
         const LightRegistry& lights = LightRegistry::Instance();
         bool textured = library && library->Ready();
@@ -3227,7 +3273,8 @@ namespace perlin {
                   static_cast<uint64_t>(library ? library->BetterGrass() : 0),
                   static_cast<uint64_t>(library ? library->GlassMode() : 0),
                   static_cast<uint64_t>(textured) | (static_cast<uint64_t>(haveTints) << 1) |
-                      (static_cast<uint64_t>(blendGrass) << 2)})
+                      (static_cast<uint64_t>(blendGrass) << 2) |
+                      (static_cast<uint64_t>(terrainLighting) << 3)})
                 reuseKey = (reuseKey ^ v) * 1099511628211ull;
         }
         const bool partial = reuse && reuse->mesh && reuse->key == reuseKey &&
@@ -3270,7 +3317,7 @@ namespace perlin {
             for (auto& k : keep)
                 k = k & 2 ? 0 : 1;
         }
-        BlockMesher mesher(tess, cache, library, tints, lighting, pos, lights);
+        BlockMesher mesher(tess, cache, library, tints, lighting, pos, lights, terrainLighting);
 
         int rebuiltSections = 0, copiedSections = 0;
         for (int y = faceLo; y <= yHi; y++) {

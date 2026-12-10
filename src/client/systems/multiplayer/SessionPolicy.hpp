@@ -83,6 +83,11 @@ namespace perlin::session {
 
     enum class SpawnTerrain { Wait, Player, Publisher };
 
+    constexpr bool CanAcknowledgeSpawnBeforeTerrain(bool initialRemoteSpawn, bool poseKnown,
+                                                   int chunksReceived, int publisherRadius) {
+        return initialRemoteSpawn && poseKnown && chunksReceived == 0 && publisherRadius <= 0;
+    }
+
     // A proxy may hold the actual placement until the initialization ACK.
     // Only use the publisher to unblock that ACK when the unconfirmed initial
     // position lies outside the streamed area; never treat it as a player pose.

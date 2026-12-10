@@ -144,8 +144,8 @@ namespace perlin::entity {
     using molang::Value;
 
     namespace {
-        bool ClassicAnimations() {
-            return anim::ClassicThirdPerson();
+        bool ClassicAnimations(const Entity& e, const EntityRenderer::FrameIn& in) {
+            return anim::ClassicThirdPerson(e.javaEdition, in.bedrockAnimations);
         }
     }
 
@@ -272,6 +272,7 @@ namespace perlin::entity {
         int64_t serverAnimationOwner = 0;
         std::vector<EntityRenderer::Layer> cachedLayers;
         uint64_t spawnSerial = 0, cachedSkinSerial = 0;
+        bool cachedClassic = true;
         float cachedScale = 1.0f;
         glm::vec3 axisScale{1.0f};
         int cacheAge = 1 << 20;
@@ -384,15 +385,21 @@ namespace perlin::entity {
             return {0.f, 0.f};
         if (e.boxWidth > 0.0f && e.boxHeight > 0.0f)
             return {e.boxWidth * scale, e.boxHeight * scale};
-        if (e.isPlayer)
-            return PlayerBox(e);
-        if (e.isItem)
-            return {0.25f, 0.25f};
-        float w, h;
-        if (assets.CollisionBox(e.type, w, h))
-            return {w * scale, h * scale};
-
-        return {0.6f * scale, 1.8f * scale};
+        std::pair<float, float> box;
+        if (e.isPlayer) {
+            box = PlayerBox(e);
+        } else if (e.isItem) {
+            box = {0.25f, 0.25f};
+        } else {
+            float w = 0.6f, h = 1.8f;
+            assets.CollisionBox(e.type, w, h);
+            box = {w * scale, h * scale};
+        }
+        if (e.boxWidth > 0.0f)
+            box.first = e.boxWidth * scale;
+        if (e.boxHeight > 0.0f)
+            box.second = e.boxHeight * scale;
+        return box;
     }
 
     std::shared_ptr<EntityRenderer::SkinCache> EntityRenderer::SkinFor(const attachable::Geometry& geometry,
@@ -614,8 +621,8 @@ namespace perlin::entity {
         return 0;
     }
 
-    void EntityRenderer::TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw) {
-        v.body.classic = ClassicAnimations();
+    void EntityRenderer::TickPlayerBody(const Entity& e, View& v, float dt, float prevYaw, bool classic) {
+        v.body.classic = classic;
         if (v.fp && v.bodyTickAt == v.now)
             return;
         if (v.bodyTickAt >= 0.0 && v.now - v.bodyTickAt > 0.5)
@@ -667,8 +674,7 @@ namespace perlin::entity {
         if (buffered) {
 
             const double a = std::clamp(static_cast<double>(in.partialTick), 0.0, 1.0);
-            const glm::dvec3 step = e.pos - e.prevPos;
-            v.pos = glm::dot(step, step) > 144.0 ? e.pos : e.prevPos + step * a;
+            v.pos = e.InterpolatedPosition(a);
             const auto mix = [&](float from, float to) {
                 return from + math::WrapDegrees(to - from) * static_cast<float>(a);
             };
@@ -686,7 +692,7 @@ namespace perlin::entity {
             if (dt > 0.0f)
                 v.yawSpeed = math::WrapDegrees(v.yaw - prevYaw) / dt;
             v.headYaw = turn(v.headYaw, e.headYaw);
-            if (e.isSelf && e.isPlayer && ClassicAnimations() && !in.replay) {
+            if (e.isSelf && e.isPlayer && ClassicAnimations(e, in) && !in.replay) {
                 if (!v.headTickInit) {
                     v.headTickInit = true;
                     v.headTickPrev = v.headTickCur = e.headYaw;
@@ -701,6 +707,8 @@ namespace perlin::entity {
                 v.headTickClock = std::min(v.headTickClock, 0.05);
                 v.headYaw = v.headTickPrev + math::WrapDegrees(v.headTickCur - v.headTickPrev) *
                                                  static_cast<float>(v.headTickClock / 0.05);
+            } else {
+                v.headTickInit = false;
             }
             v.pitch = v.pitch + math::WrapDegrees(e.pitch - v.pitch) * static_cast<float>(follow);
         }
@@ -729,7 +737,7 @@ namespace perlin::entity {
         }
 
         if (e.isPlayer)
-            TickPlayerBody(e, v, dt, prevYaw);
+            TickPlayerBody(e, v, dt, prevYaw, ClassicAnimations(e, in));
 
         const glm::dvec3 step = v.pos - v.lastPos;
         const float horizontal = static_cast<float>(std::sqrt(step.x * step.x + step.z * step.z));
@@ -869,7 +877,11 @@ namespace perlin::entity {
 
     bool EntityRenderer::RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, Pose& pose,
                                        const FrameIn& in, const attachable::Geometry* bindGeometry) {
-        (void)in;
+        const bool classic = v.fp ? anim::ClassicFirstPerson(e.javaEdition, in.bedrockAnimations)
+                                  : ClassicAnimations(e, in);
+        const auto findAnimation = [&](const std::string& id) {
+            return assets.animations.Find(id, classic ? &assets.javaAnimationOverrides : nullptr);
+        };
         const attachable::BindLookup restRotation = attachable::RestRotationLookup(bindGeometry);
         const attachable::BindLookup defaultTranslation = attachable::DefaultTranslationLookup(bindGeometry);
         molang::Scope& scope = v.scope;
@@ -931,7 +943,7 @@ namespace perlin::entity {
                             (void)blend;
                             const auto child = def.animations.find(animShort);
                             const Animation* ca = child != def.animations.end()
-                                                      ? assets.animations.Find(child->second)
+                                                      ? findAnimation(child->second)
                                                       : nullptr;
                             if (!ca) {
                                 all = false;
@@ -968,7 +980,7 @@ namespace perlin::entity {
                 }
                 return;
             }
-            const Animation* a = assets.animations.Find(id);
+            const Animation* a = findAnimation(id);
             if (!a)
                 return;
             const double start = activate(path + id);
@@ -1031,7 +1043,7 @@ namespace perlin::entity {
         }
         bool serverPosed = false;
         for (const auto& request : std::views::reverse(e.serverAnimations)) {
-            const auto* clip = assets.animations.Find(resolveClip(request->animation));
+            const auto* clip = findAnimation(resolveClip(request->animation));
             if (!clip)
                 continue;
             auto& controller = v.serverControllers[request->controller];
@@ -1059,7 +1071,7 @@ namespace perlin::entity {
             const auto current = controller.current.request;
             if (!current)
                 continue;
-            clip = assets.animations.Find(resolveClip(current->animation));
+            clip = findAnimation(resolveClip(current->animation));
             if (!clip)
                 continue;
             const double elapsed = now - controller.current.started;
@@ -1082,7 +1094,7 @@ namespace perlin::entity {
             const auto next = std::ranges::find_if(e.serverAnimations, [&](const auto& candidate) {
                 return candidate->controller == current->controller &&
                        candidate->animation == current->nextState &&
-                       assets.animations.Find(resolveClip(candidate->animation));
+                       findAnimation(resolveClip(candidate->animation));
             });
             controller.Transition(next == e.serverAnimations.end() ? nullptr : *next, now);
         }
@@ -1278,7 +1290,7 @@ namespace perlin::entity {
                     xf.rotation.z, xf.position.x, xf.position.y, xf.position.z);
         const bool classicRig = ClassicRig(e, bindGeometry);
         bool classicPosed = false;
-        if (!serverPosed && classicRig && !v.fp && ClassicAnimations() && bindGeometry &&
+        if (!serverPosed && classicRig && !v.fp && ClassicAnimations(e, in) && bindGeometry &&
             v.swimAmount < 0.01f && v.lieAmount < 0.01f && !e.Has(flag::Gliding) &&
             !e.Has(flag::SpinAttack) && !e.sleeping && !e.dying) {
             java::PlayerState ps;
@@ -1521,7 +1533,7 @@ namespace perlin::entity {
                     v.armL = w * glm::translate(glm::mat4(1.0f), pv) * toJava;
                     v.hasArmL = true;
                 }
-                if (e.isPlayer && e.skin && e.skin->slim && ClassicAnimations()) {
+                if (e.isPlayer && e.skin && e.skin->slim && ClassicAnimations(e, in)) {
                     glm::mat4 parentWorld;
                     glm::vec3 parentPivot;
                     if (attachable::BoneWorldFromMatrices(*geometry, layerWorlds, "body", parentWorld,
@@ -1682,8 +1694,10 @@ namespace perlin::entity {
             const auto bind = [&](const std::string& name, const glm::mat4& boneWorld, bool left) {
                 if (name.empty() || (v.fp && name != "minecraft:bow"sv))
                     return;
-                static const bool bedrockAttach = PERLIN_ENV("PERLIN_BEDROCK_ATTACH") != nullptr;
-                if (!v.fp && !bedrockAttach && (name == "minecraft:bow"sv || name == "minecraft:crossbow"sv))
+                if (!v.fp && classicRig && ClassicAnimations(e, in) && name.starts_with("minecraft:"))
+                    return;
+                if (!v.fp && ClassicAnimations(e, in) &&
+                    (name == "minecraft:bow"sv || name == "minecraft:crossbow"sv))
                     return;
                 attachable::Frame frame;
                 if (!itemRenderer->ThirdPersonAttachable(
@@ -1899,7 +1913,7 @@ namespace perlin::entity {
         }
         if (e.type == "minecraft:arrow") {
             model = glm::rotate(model, 180.0f * kDeg, glm::vec3(0, 1, 0));
-            if (ClassicAnimations() && e.arrowShakeTicks > 0)
+            if (ClassicAnimations(e, in) && e.arrowShakeTicks > 0)
                 model = glm::rotate(model, classic::ArrowShake(e.arrowShakeTicks - in.partialTick) * kDeg,
                                     glm::vec3(1, 0, 0));
         }
@@ -2278,7 +2292,8 @@ namespace perlin::entity {
                 // both hands the main hand is the one in use.
                 const bool raised = v.blockingShield && name == "minecraft:shield" &&
                                     (main || e.mainHand != "minecraft:shield");
-                itemRenderer->DrawHeldItem(item, model * arm, left, light, bowTicks, raised, e.javaEdition);
+                itemRenderer->DrawHeldItem(item, model * arm, left, light, bowTicks, raised, e.javaEdition,
+                                           in.bedrockAnimations);
             };
             itemRenderer->SetWorldShadowOnly(shadowOnlyPass);
             itemRenderer->SetDollClip(dollModel ? dollClip : nullptr, dollLayer);
@@ -3038,6 +3053,7 @@ namespace perlin::entity {
         if (!in.frustum->Visible(x - r, y - 0.5f, z - r, x + r, y + std::max(h, 0.5f) + r, z + r))
             return true;
         return in.sectionReached && !e.isSelf && !e.isPlayer && e.nameTag.empty() &&
+               !motion::Profile(e.type, e.javaEdition) &&
                !in.sectionReached(static_cast<int>(std::floor(x)) >> 4, static_cast<int>(std::floor(y)) >> 4,
                                   static_cast<int>(std::floor(z)) >> 4);
     }
@@ -3140,7 +3156,7 @@ namespace perlin::entity {
                 std::max(0.0f, e.fuseTicks >= 0 ? static_cast<float>(e.fuseTicks) - in.partialTick
                                                 : 80.0f - static_cast<float>((in.time - v.born) * 20.0));
             scale = classic::TntScale(left);
-            if (ClassicAnimations())
+            if (ClassicAnimations(e, in))
                 whiteFlash = classic::TntFlash(left);
             else if (classic::TntFlash(left) > 0.0f)
                 light = glm::min(light * 1.8f + glm::vec3(0.35f), glm::vec3(2.0f));
@@ -3224,8 +3240,9 @@ namespace perlin::entity {
                                          const glm::dvec3& delta, const FrameIn& in) {
         const double reuseFor = LayerReuseSeconds(e, glm::dot(delta, delta));
         const uint64_t skinSerial = e.skin ? e.skin->serial : 0;
-        if (reuseFor > 0.0 && v.cachedSkinSerial == skinSerial && in.time - v.cacheTime < reuseFor &&
-            !v.cachedLayers.empty()) {
+        const bool classic = ClassicAnimations(e, in);
+        if (reuseFor > 0.0 && v.cachedClassic == classic && v.cachedSkinSerial == skinSerial &&
+            in.time - v.cacheTime < reuseFor && !v.cachedLayers.empty()) {
             DrawStyledLayers(e, v, v.cachedLayers, v.cachedScale, style, in);
             drawn++;
             return;
@@ -3253,6 +3270,7 @@ namespace perlin::entity {
         DrawStyledLayers(e, v, layers, scale, style, in);
         v.cachedScale = scale;
         v.cachedSkinSerial = skinSerial;
+        v.cachedClassic = classic;
         v.cacheTime = in.time;
         drawn++;
     }

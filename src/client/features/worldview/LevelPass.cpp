@@ -1,4 +1,5 @@
 #include "client/features/worldview/LevelPass.hpp"
+#include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/diagnostics/FrameProfiler.hpp"
 #include "util/Clock.hpp"
 #include "util/Log.hpp"
@@ -28,7 +29,7 @@ namespace perlin::worldview {
         if (live) {
             {
                 frame::ProfileScope p(frame::Profiler::LevelUpdate);
-                levelRenderer->Update(&live->NetLevel(), camera.x, camera.z, frustum);
+                levelRenderer->Update(&live->NetLevel(), camera.x, camera.z, frustum, f.dimension);
             }
             {
                 frame::ProfileScope p(frame::Profiler::LevelRender);
@@ -37,7 +38,7 @@ namespace perlin::worldview {
         } else if (previewLevel) {
             {
                 frame::ProfileScope p(frame::Profiler::LevelUpdate);
-                levelRenderer->Update(previewLevel.get(), camera.x, camera.z, frustum);
+                levelRenderer->Update(previewLevel.get(), camera.x, camera.z, frustum, f.dimension);
             }
             {
                 frame::ProfileScope p(frame::Profiler::LevelRender);
@@ -113,6 +114,7 @@ namespace perlin::worldview {
             !uiAssets.VanillaRoot().empty()) {
             HandRenderer::FrameIn handFrame;
             handFrame.javaEdition = live && live->IsJava();
+            handFrame.bedrockAnimations = options.bedrockAnimations;
             handFrame.partial = partial;
             handFrame.yaw = camera.yaw - 90.0f;
             handFrame.pitch = -camera.pitch;
@@ -172,7 +174,8 @@ namespace perlin::worldview {
                 renderer->FramebufferSize(sw, sh);
                 handRenderer.RenderScope(sw, sh, partial);
             }
-            if (modHost.ModHand().bedrockRig && PERLIN_ENV("PERLIN_BEDROCK_RIG") &&
+            if (!anim::ClassicFirstPerson(handFrame.javaEdition, handFrame.bedrockAnimations) &&
+                modHost.ModHand().bedrockRig && PERLIN_ENV("PERLIN_BEDROCK_RIG") &&
                 (fpSelf || previewEntitiesSpawned || true)) {
                 if (!fpSelf) {
                     fpSelf.emplace();
@@ -189,7 +192,9 @@ namespace perlin::worldview {
                 fpSelf->offHand = modHost.ModHand().showOffhand ? rs.off : std::string();
                 if (modHost.ModHand().leftHanded)
                     std::swap(fpSelf->mainHand, fpSelf->offHand);
+                fpSelf->javaEdition = handFrame.javaEdition;
                 entity::EntityRenderer::FrameIn fin;
+                fin.bedrockAnimations = options.bedrockAnimations;
                 fin.time = std::chrono::duration<double>(frameStart - startedAt).count();
                 fin.dt = dt;
                 fin.camera = {camera.x, camera.y, camera.z};

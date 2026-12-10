@@ -224,6 +224,7 @@ namespace perlin::entity {
         collisionBoxes.clear();
         seats.clear();
         animations = attachable::AnimationLibrary();
+        javaAnimationOverrides = attachable::AnimationLibrary();
         geometries = attachable::GeometryLibrary();
         if (root.empty())
             return;
@@ -285,6 +286,7 @@ namespace perlin::entity {
                 collisionBoxes.swap(staged->collisionBoxes);
                 seats.swap(staged->seats);
                 std::swap(animations, staged->animations);
+                std::swap(javaAnimationOverrides, staged->javaAnimationOverrides);
                 std::swap(geometries, staged->geometries);
                 std::swap(materialLibrary, staged->materialLibrary);
                 material::Registry::Instance().SetRoot(root);
@@ -466,7 +468,7 @@ namespace perlin::entity {
             if (file::Read(p, text))
                 animations.LoadAnimations(text);
         geometries.Detach("geometry.polarbear", {"head", "leg0", "leg1", "leg2", "leg3"});
-        LoadJavaOverrides(animations);
+        LoadJavaOverrides(javaAnimationOverrides);
         for (const fs::path& p : JsonFiles(fs::path(root) / "animation_controllers"))
             if (file::Read(p, text))
                 animations.LoadControllers(text);
@@ -572,7 +574,6 @@ namespace perlin::entity {
     }
 
     void EntityAssets::LoadDirectory(const std::string& dir, bool overlay) {
-        (void)overlay;
         std::string text;
         size_t before = entities.size();
         for (const fs::path& p : JsonFiles(fs::path(dir) / "models" / "entity"))
@@ -585,7 +586,7 @@ namespace perlin::entity {
                 geometries.Load(text);
         for (const fs::path& p : JsonFiles(fs::path(dir) / "animations"))
             if (file::Read(p, text))
-                animations.LoadAnimations(text);
+                animations.LoadAnimations(text, overlay ? &javaAnimationOverrides : nullptr);
         for (const fs::path& p : JsonFiles(fs::path(dir) / "animation_controllers"))
             if (file::Read(p, text))
                 animations.LoadControllers(text);

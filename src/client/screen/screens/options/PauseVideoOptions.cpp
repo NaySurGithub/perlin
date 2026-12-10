@@ -111,6 +111,7 @@ namespace perlin::screen {
 
         void AddVideoLighting(OptionsModel& m, Options& options) {
         m.Header("Lighting & Shadows");
+        m.Choice("Lighting Style", options.lightingStyle, {{"java", "Java"}, {"bedrock", "Bedrock"}});
         {
             static const char* const kQuality[5] = {"Off", "Low", "Medium", "High", "Ultra"};
             m.Slider("Shadow Quality", kQuality[std::clamp(options.shadowQuality, 0, 4)],
@@ -140,6 +141,7 @@ namespace perlin::screen {
 
         void AddVideoCamera(OptionsModel& m, Options& options) {
         m.Header("Camera");
+        m.Toggle("Bedrock Animations", options.bedrockAnimations);
         m.Toggle(i18n::TrOr("options.viewBobbing", "View Bobbing"), options.hand.viewBobbing);
         m.Toggle(i18n::TrOr("perlin.options.bobCamera", "Camera Bobbing"), options.hand.bobCamera);
         m.Toggle("Jump Tilt", options.jumpTilt);

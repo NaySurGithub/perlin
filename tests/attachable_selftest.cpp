@@ -279,6 +279,26 @@ int main(int argc, char** argv) {
     CHECK(molang::Expr::Parse("array.frames[9]")->Eval(s).s == "geometry.p0");
     CHECK(!molang::Expr::Parse("1 +")->Ok() || true);
 
+    {
+        attachable::AnimationLibrary pack, javaOverrides;
+        pack.LoadAnimations(R"({"animations":{"animation.test":{"animation_length":1},
+            "animation.fallback":{"animation_length":4}}})");
+        javaOverrides.LoadAnimations(R"({"animations":{"animation.test":{"animation_length":2}}})");
+        const auto length = [](const attachable::Animation* animation) {
+            return animation ? animation->length : -1.0f;
+        };
+        CHECK(length(pack.Find("animation.test")) == 1.0f);
+        CHECK(length(pack.Find("animation.test", &javaOverrides)) == 2.0f);
+        CHECK(length(pack.Find("animation.fallback", &javaOverrides)) == 4.0f);
+        CHECK(pack.Find("animation.missing", &javaOverrides) == nullptr);
+        pack.LoadAnimations(R"({"animations":{"animation.test":false}})", &javaOverrides);
+        CHECK(length(pack.Find("animation.test", &javaOverrides)) == 2.0f);
+        pack.LoadAnimations(R"({"animations":{"animation.test":{"animation_length":3}}})", &javaOverrides);
+        CHECK(length(pack.Find("animation.test")) == 3.0f);
+        CHECK(length(pack.Find("animation.test", &javaOverrides)) == 3.0f);
+        CHECK(javaOverrides.Find("animation.test") == nullptr);
+    }
+
     attachable::AnimationLibrary lib;
     lib.LoadAnimations(R"({"animations": {"animation.t": {"loop": true, "bones": {"Arm": {
         "position": {"0": [0, 0, 0], "1.0": [10, 20, 0]}, "rotation": ["c.is_first_person ? 38.0 : 0.0", 0, 0]}}}}})");

@@ -63,8 +63,9 @@ namespace perlin::attachable {
 
     class AnimationLibrary {
     public:
-        void LoadAnimations(const std::string& text);
-        const Animation* Find(const std::string& id) const;
+        // A resource-pack overlay supersedes matching lower-priority style overrides.
+        void LoadAnimations(const std::string& text, AnimationLibrary* superseded = nullptr);
+        const Animation* Find(const std::string& id, const AnimationLibrary* overrides = nullptr) const;
 
         struct State {
             std::vector<std::pair<std::string, std::shared_ptr<molang::Expr>>> animations;

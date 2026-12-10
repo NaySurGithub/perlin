@@ -82,6 +82,7 @@ namespace perlin::entity {
         bool CollisionBox(const std::string& identifier, float& width, float& height) const;
         MaterialLibrary materialLibrary;
         attachable::AnimationLibrary animations;
+        attachable::AnimationLibrary javaAnimationOverrides;
         attachable::GeometryLibrary geometries;
         size_t EntityCount() const { return entities.size(); }
         const std::string& Root() const { return root; }

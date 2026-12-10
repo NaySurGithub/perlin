@@ -1,4 +1,5 @@
 #include "client/systems/attachable/Geometry.hpp"
+#include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/entity/EntityQuery.hpp"
 #include "client/systems/entity/EntityScale.hpp"
 #include "client/systems/entity/JavaAnimation.hpp"
@@ -17,6 +18,13 @@ static void Check(bool ok, const char* why) {
     }
 }
 int main() {
+    Check(anim::ClassicFirstPerson(false, false) && anim::ClassicThirdPerson(false, false),
+          "Bedrock defaults to Java-style animations");
+    Check(!anim::ClassicFirstPerson(false, true) && !anim::ClassicThirdPerson(false, true),
+          "Bedrock pack animations are opt-in");
+    anim::gThirdPersonStyle.store(1);
+    Check(anim::ClassicThirdPerson(false, true), "a plugin can explicitly select classic animations");
+    anim::gThirdPersonStyle.store(0);
     attachable::GeometryLibrary geometries;
     geometries.Load(R"({"format_version":"1.12.0","minecraft:geometry":[
       {"description":{"identifier":"geometry.test:rig","texture_width":64,"texture_height":32},"bones":[{"name":"head"},{"name":"hat"}]},

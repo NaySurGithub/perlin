@@ -81,7 +81,7 @@ namespace perlin::bench {
         void Spawned(double x, double y, double z);
         bool HasSpawn() const { return spawned; }
 
-        Pose Frame(double frameSeconds, int generated = 0);
+        Pose Frame(double frameSeconds, int generated = 0, bool submitted = true);
         size_t GeneratedFrames() const { return generated; }
         const std::vector<double>& FrameTimes() const { return frameMs; }
         // intervals between frames shown, kept while recording
@@ -97,6 +97,7 @@ namespace perlin::bench {
         bool spawned = false;
         double sx = 0, sy = 0, sz = 0;
         double elapsed = 0, recorded = 0;
+        double pendingFrameMs = 0;
         std::vector<double> frameMs;
         size_t generated = 0;
         std::vector<double> shownIntervals;
