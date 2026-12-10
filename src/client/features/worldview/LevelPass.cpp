@@ -28,7 +28,7 @@ namespace perlin::worldview {
         if (live) {
             {
                 frame::ProfileScope p(frame::Profiler::LevelUpdate);
-                levelRenderer->Update(&live->NetLevel(), camera.x, camera.z, frustum);
+                levelRenderer->Update(&live->NetLevel(), camera.x, camera.z, frustum, f.dimension);
             }
             {
                 frame::ProfileScope p(frame::Profiler::LevelRender);
@@ -37,7 +37,7 @@ namespace perlin::worldview {
         } else if (previewLevel) {
             {
                 frame::ProfileScope p(frame::Profiler::LevelUpdate);
-                levelRenderer->Update(previewLevel.get(), camera.x, camera.z, frustum);
+                levelRenderer->Update(previewLevel.get(), camera.x, camera.z, frustum, f.dimension);
             }
             {
                 frame::ProfileScope p(frame::Profiler::LevelRender);

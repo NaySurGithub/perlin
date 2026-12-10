@@ -2452,6 +2452,8 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME grass_biome_selftest COMMAND grass_biome_selftest)
     perlin_add_mesher_test(ground_fire_mesh_selftest tests/ground_fire_mesh_selftest.cpp)
     add_test(NAME ground_fire_mesh_selftest COMMAND ground_fire_mesh_selftest)
+    perlin_add_mesher_test(bedrock_terrain_lighting_selftest tests/bedrock_terrain_lighting_selftest.cpp)
+    add_test(NAME bedrock_terrain_lighting_selftest COMMAND bedrock_terrain_lighting_selftest)
     if(Python3_FOUND)
         perlin_add_mesher_test(liquid_mesh_selftest tests/liquid_mesh_selftest.cpp)
         add_test(NAME liquid_mesh_selftest

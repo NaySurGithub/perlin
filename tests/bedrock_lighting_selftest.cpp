@@ -1,6 +1,7 @@
 #include "client/systems/gfx/BedrockLighting.hpp"
 
 #include <array>
+#include <cmath>
 #include <cstdio>
 
 namespace {
@@ -111,6 +112,17 @@ int main() {
     check(fade.At(1.0f) == 0.5f, "refreshing darkness fades from the current strength");
     fade.Tick(0);
     check(fade.At(0.5f) == 0.0f, "removing the effect clears both interpolation endpoints");
+
+    const glm::vec3 diagonal = glm::normalize(glm::vec3(1.0f, 1.0f, 0.0f));
+    check(std::abs(perlin::BedrockFaceDimming(diagonal, perlin::Dimension::Overworld) - std::sqrt(0.68f)) <
+              1e-6f,
+          "upward diagonal faces use the weighted length of the normal");
+    check(std::abs(perlin::BedrockFaceDimming(-diagonal, perlin::Dimension::Overworld) - std::sqrt(0.305f)) <
+              1e-6f,
+          "downward diagonal faces use the negative vertical coefficient");
+    check(std::abs(perlin::BedrockFaceDimming(-diagonal, perlin::Dimension::Nether) - std::sqrt(0.585f)) <
+              1e-6f,
+          "the Nether uses its own vertical coefficient for angled faces");
 
     return failures != 0;
 }

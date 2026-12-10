@@ -3,7 +3,18 @@
 #include "client/systems/gfx/Lightmap.hpp"
 #include "client/systems/renderer/Environment.hpp"
 
+#include <glm/geometric.hpp>
+
 namespace perlin {
+    constexpr float BedrockVerticalFaceDimming(Dimension dimension, bool up) {
+        return dimension == Dimension::Nether ? 0.9f : up ? 1.0f : 0.5f;
+    }
+
+    inline float BedrockFaceDimming(glm::vec3 unitNormal, Dimension dimension) {
+        const glm::vec3 dimming(0.6f, BedrockVerticalFaceDimming(dimension, unitNormal.y > 0.0f), 0.8f);
+        return glm::length(unitNormal * dimming);
+    }
+
     struct BedrockLightingInputs {
         Dimension dimension = Dimension::Overworld;
         double worldTicks = 6000.0;
