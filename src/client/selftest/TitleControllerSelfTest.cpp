@@ -259,15 +259,17 @@ namespace perlin::selftest {
             r.title.tab = ui::ServerTab::Lan;
             ui::ServerEntry lan{.name = "Lan", .address = "1.2.3.4:19132", .kind = ui::ServerEntry::Kind::Lan};
             lan.xuid = "lan:abc";
-            ui::ServerEntry plain{.name = "Plain", .address = "5.6.7.8:19132", .kind = ui::ServerEntry::Kind::Lan};
+            ui::ServerEntry bds{
+                .name = "BDS", .address = "http://192.168.1.2:19132", .kind = ui::ServerEntry::Kind::Lan};
             ui::ServerEntry realm{.name = "Realm", .address = "", .kind = ui::ServerEntry::Kind::Realm, .realmId = 42};
             ui::ServerEntry header{.name = "Header", .kind = ui::ServerEntry::Kind::Header};
             header.realmId = 2;
-            r.title.lan = {lan, plain, realm, header};
+            r.title.lan = {lan, bds, realm, header};
             r.Click(std::string(ui::kServerJoinPrefix) + "0");
             t.Equal(r.ports.Count("JoinLanGame:Lan"), 1, "lan entry with lan xuid joins via lan path");
             r.Click(std::string(ui::kServerJoinPrefix) + "1");
-            t.Equal(r.ports.joinedAddress, std::string("5.6.7.8:19132"), "plain lan entry joins by address");
+            t.Equal(r.ports.joinedAddress, bds.address,
+                    "a direct LAN server uses its advertised signaling route");
             r.Click(std::string(ui::kServerJoinPrefix) + "2");
             t.Check(r.ports.joinedRealm == 42, "realm entry joins by realm id");
             const int before = static_cast<int>(r.ports.calls.size());
