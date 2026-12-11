@@ -48,6 +48,10 @@ namespace perlin {
         void UseProtocol(int protocol);
         int SequenceProtocol() const { return sequenceProtocol; }
         bool SequenceLoaded() const { return !baseSequence.empty(); }
+        size_t SequenceCount() const {
+            std::lock_guard lock(mutex);
+            return sequence.size();
+        }
         static uint64_t NameSortKey(const std::string& name);
         struct CustomRun {
             std::string name;

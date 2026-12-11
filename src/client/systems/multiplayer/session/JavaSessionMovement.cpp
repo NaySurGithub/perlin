@@ -7,34 +7,40 @@
 #include <mutex>
 
 namespace perlin {
+    bool GameSession::SendJavaAbilities(bool fly) {
+        const bool next = fly && mayFly;
+        java::Writer p;
+        p.U8((javaInvulnerable ? 1 : 0) | (next ? 2 : 0) | (mayFly ? 4 : 0) | (instabuild ? 8 : 0));
+        p.F32(flySpeed);
+        p.F32(walkSpeed);
+        if (!SendJava(0x13, p))
+            return false;
+        isFlying = next;
+        ++abilitiesSeq;
+        return true;
+    }
     // EntityPlayerSP.onUpdate (bew.t_). Riding players send C05 and C0C only. Walking
     // players send sprint then sneak transitions, then (only while they are the camera
     // entity) the C03 family chosen by onUpdateWalkingPlayer. Abilities are sent from
     // onLivingUpdate, which runs before either.
     bool GameSession::SendJavaMove(const movement::MoveInput& input) {
-        if (!Initialized() || !movement::ValidMoveInput(input))
+        if (!Initialized())
             return false;
         java::PositionLook next;
         next.position = input.javaPosition.value_or(
             std::array<double, 3>{input.position[0], input.position[1], input.position[2]});
-        for (auto c : next.position)
-            if (!std::isfinite(c) || std::abs(c) >= 33554432.0)
-                return false;
         next.yaw = input.yaw;
         next.pitch = input.pitch;
+        // Java does not serialize AuthInput eye position, delta, or Bedrock yaw bounds.
+        if (!java::ValidPositionLook(next) ||
+            (input.javaRiding && (!std::isfinite(input.javaStrafe) || !std::isfinite(input.javaForward))))
+            return false;
         const auto has = [&](uint32_t flag) {
             return std::ranges::find(input.flags, flag) != input.flags.end();
         };
         if (has(InputFlag::StartFlying) || has(InputFlag::StopFlying)) {
-            const bool fly = has(InputFlag::StartFlying) && mayFly;
-            isFlying = fly;
-            java::Writer p;
-            p.U8((javaInvulnerable ? 1 : 0) | (isFlying ? 2 : 0) | (mayFly ? 4 : 0) | (instabuild ? 8 : 0));
-            p.F32(flySpeed);
-            p.F32(walkSpeed);
-            if (!SendJava(0x13, p))
+            if (!SendJavaAbilities(has(InputFlag::StartFlying)))
                 return false;
-            ++abilitiesSeq;
         }
         // The client's own position is what relative S08 teleports are added to.
         javaPosition = next.position;

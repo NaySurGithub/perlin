@@ -41,7 +41,6 @@ jobs:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
 
-    continue-on-error: ${{ matrix.experimental == true }}
     strategy:
       fail-fast: false
       matrix:
@@ -55,7 +54,6 @@ jobs:
           - name: linux-arm64
             os: ubuntu-24.04-arm
             appimage: aarch64
-            experimental: true
           - name: macos-arm64
             os: macos-15
           - name: macos-x64
@@ -500,7 +498,6 @@ jobs:
   windows-arm64:
     name: windows-arm64
     runs-on: windows-latest
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned FFmpeg SDK
@@ -669,7 +666,6 @@ jobs:
     name: freebsd-x64
     needs: shader-pack
     runs-on: ubuntu-24.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned FFmpeg SDK
@@ -749,11 +745,10 @@ jobs:
           if-no-files-found: error
 
   openbsd:
-    # Experimental native port: a failure must not block existing platforms.
+    # Experimental native port. A failed build remains visible; release is independent.
     name: openbsd-x64
     needs: shader-pack
     runs-on: ubuntu-24.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned FFmpeg SDK
@@ -831,11 +826,10 @@ jobs:
           if-no-files-found: error
 
   netbsd:
-    # Experimental native port: a failure must not block existing platforms.
+    # Experimental native port. A failed build remains visible; release is independent.
     name: netbsd-x64
     needs: shader-pack
     runs-on: ubuntu-24.04
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
       - name: Restore pinned FFmpeg SDK
@@ -952,7 +946,6 @@ jobs:
     # installation on the runner's own disk, cached between runs.
     name: flatpak-x64
     runs-on: ubuntu-24.04
-    continue-on-error: true
     env:
       FLATPAK_USER_DIR: ${{ github.workspace }}/.flatpak-user
     steps:
@@ -1627,47 +1620,83 @@ jobs:
         uses: actions/deploy-pages@v5
 
   release:
-    if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
+    # A failed dependency must not trigger GitHub's implicit success() guard.
+    # Wait for all platform jobs, but never publish a cancelled workflow.
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main') }}
     needs: [native, windows-arm64, freebsd, openbsd, netbsd, flatpak, web, android, ios, xbox]
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RELEASE_TAG: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'nightly' }}
+      BUILD_RESULTS: ${{ toJSON(needs) }}
     steps:
       - uses: actions/checkout@v4
 
+      # A platform may fail before uploading anything. A missing artifact group
+      # is normal for a partial release; a failure to download an existing
+      # artifact is not. Only query artifacts from this exact workflow run.
+      - name: Discover available packages
+        id: available
+        run: |
+          mkdir -p packages folders
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.expired == false) | .name' > available-artifacts.txt
+          cat available-artifacts.txt
+          if grep -Eq '^Perlin[^/]*\.(zip|apk|ipa|AppImage|flatpak|exe|msi|dmg|deb)$' available-artifacts.txt; then
+            echo 'packages=true' >> "$GITHUB_OUTPUT"
+          fi
+          if grep -Fxq 'Perlin-web' available-artifacts.txt; then
+            echo 'web=true' >> "$GITHUB_OUTPUT"
+          fi
+          if grep -Eq '^Perlin-.*-symbols$' available-artifacts.txt; then
+            echo 'symbols=true' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Download packages
+        if: steps.available.outputs.packages == 'true'
         uses: actions/download-artifact@v8
         with:
           pattern: "Perlin*.*"
           path: packages
           skip-decompress: true
       - name: Download web build
+        if: steps.available.outputs.web == 'true'
         uses: actions/download-artifact@v8
         with:
           name: Perlin-web
           path: folders/Perlin-web
       - name: Download debug symbols
+        if: steps.available.outputs.symbols == 'true'
         uses: actions/download-artifact@v8
         with:
-          pattern: "*-symbols"
+          pattern: "Perlin-*-symbols"
           path: folders
 
-      - name: Archive
-        run: |
-          mkdir release
-          find packages -type f \( -name '*.zip' -o -name '*.apk' -o -name '*.ipa' -o -name '*.AppImage' -o -name '*.flatpak' \
-            -o -name '*.exe' -o -name '*.msi' -o -name '*.dmg' -o -name '*.deb' \) -exec cp {} release/ \;
-          for dir in folders/*/; do
-            name=$(basename "$dir")
-            (cd "$dir" && zip -qr "$GITHUB_WORKSPACE/release/$name.zip" .)
-          done
-          ls -l release
+      - name: Archive successful packages
+        run: python3 tools/package/collect_release.py collect packages folders release
 
-          for z in release/Perlin-*.zip; do
-            if [ "$(unzip -Z1 "$z" | grep -vc '/$')" = 1 ] && unzip -Z1 "$z" | grep -q '\.zip$'; then
-              echo "::error::$z only holds another zip"; exit 1
-            fi
-          done
+      - name: Report platform results
+        run: |
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          results = json.loads(os.environ['BUILD_RESULTS'])
+          failed = [name for name, item in results.items() if item['result'] != 'success']
+          packages = sorted(p.name for p in Path('release').iterdir())
+          text = [f"Automatic build of {os.environ['GITHUB_SHA']}.", "",
+                  "**Partial release:** some platform jobs did not succeed." if failed else "All platform jobs succeeded.",
+                  "", "| Build job | Result |", "| --- | --- |"]
+          text += [f"| {name} | {item['result']} |" for name, item in sorted(results.items())]
+          text += ["", "Only packages uploaded by this workflow run are included. Missing platforms are not carried over from older releases.",
+                   "", "Available packages:"] + [f"- `{name}`" for name in packages]
+          report = "\n".join(text) + "\n"
+          Path('release-notes.md').write_text(report)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(report)
+          PY
 
       - name: Checksums and the downloads list
         run: |
@@ -1708,23 +1737,41 @@ jobs:
           open("release/altstore-source.json", "w").write(json.dumps(source, indent=2))
           PY
 
+      - name: Publish available nightly packages
+        uses: softprops/action-gh-release@v2
+        if: github.ref == 'refs/heads/main'
+        with:
+          tag_name: nightly
+          target_commitish: ${{ github.sha }}
+          name: Nightly build
+          prerelease: true
+          files: release/*
+          fail_on_unmatched_files: true
+          body_path: release-notes.md
+
+      - name: Publish available versioned packages
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          files: release/*
+          fail_on_unmatched_files: true
+          body_path: release-notes.md
+          generate_release_notes: true
+
+      # The nightly tag identifies a single commit to the built-in updater.
+      # Remove missing-platform binaries (and old iOS metadata) rather than
+      # advertising them as packages for the new commit. Preserve manual assets.
+      - name: Remove stale managed release assets
+        run: |
+          gh release view "$RELEASE_TAG" --json assets > previous-assets.json
+          python3 tools/package/collect_release.py stale release previous-assets.json > stale-assets.txt
+          while IFS= read -r asset; do
+            [ -n "$asset" ] || continue
+            gh release delete-asset "$RELEASE_TAG" "$asset" --yes
+          done < stale-assets.txt
+
       - name: Move the nightly tag
         if: github.ref == 'refs/heads/main'
         run: |
           git tag -f nightly "$GITHUB_SHA"
           git push -f origin refs/tags/nightly
-
-      - uses: softprops/action-gh-release@v2
-        if: github.ref == 'refs/heads/main'
-        with:
-          tag_name: nightly
-          name: Nightly build
-          prerelease: true
-          files: release/*
-          body: "Automatic build of the latest commit on main (${{ github.sha }})."
-
-      - uses: softprops/action-gh-release@v2
-        if: startsWith(github.ref, 'refs/tags/v')
-        with:
-          files: release/*
-          generate_release_notes: true

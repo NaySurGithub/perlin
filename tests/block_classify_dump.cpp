@@ -77,11 +77,31 @@ int main(int argc, char** argv) {
     palette.SetSequential(true);
     uint64_t hash = 1469598103934665603ull;
     size_t count = 0;
-    for (size_t r = 0; r < palette.StateCount(); r++) {
-        const uint16_t id = palette.InternRuntime(static_cast<int32_t>(r));
-        hash = HashInfo(Mix(hash, id), BlockClassifyProbe::Classify(id));
+    const size_t sequenceCount = palette.SequenceCount();
+    if (sequenceCount == 0 || palette.SequentialAir() < 0)
+        return 4;
+    size_t nonAir = 0;
+    for (size_t r = 0; r < sequenceCount; r++) {
+        const auto runtime = static_cast<int32_t>(r);
+        const std::string expectedName = palette.RuntimeName(runtime);
+        const uint16_t id = palette.InternRuntime(runtime);
+        if (expectedName.empty() || palette.Name(id) != expectedName ||
+            (id == 0) != (expectedName == "minecraft:air")) {
+            std::fprintf(stderr, "invalid sequential mapping at %zu: %s (local %u)\n", r,
+                         expectedName.c_str(), static_cast<unsigned>(id));
+            return 5;
+        }
+        const auto info = BlockClassifyProbe::Classify(id);
+        if (info.shape.isAir != (id == 0)) {
+            std::fprintf(stderr, "unexpected air classification at %zu (%s)\n", r, expectedName.c_str());
+            return 6;
+        }
+        nonAir += id != 0;
+        hash = HashInfo(Mix(hash, id), info);
         count++;
     }
+    if (nonAir == 0)
+        return 7;
     char actual[64];
     std::snprintf(actual, sizeof actual, "%zu %016llx", count, static_cast<unsigned long long>(hash));
     std::ifstream goldenFile(argv[4]);

@@ -153,6 +153,7 @@ namespace perlin {
         }
         std::array<double, 3> JavaPosition() const { return javaPosition; }
         bool SendJavaMove(const movement::MoveInput& input);
+        bool SendJavaAbilities(bool flying);
         bool SendJavaDig(uint32_t action, int x, int y, int z, int face);
         bool SendJavaPlace(int x, int y, int z, int face, const float click[3]);
         void PredictJavaBreak(int x, int y, int z) { SetJavaWorldBlock(x, y, z, 0); }

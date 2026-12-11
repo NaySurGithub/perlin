@@ -627,10 +627,15 @@ namespace perlin {
             if (found)
                 return Intern(hash);
             static std::atomic<bool> warned{false};
-            if (!warned.exchange(true))
-                std::cout << "[blocks] server uses sequential block ids but no sequence table is loaded; "
-                             "blocks it sends will read as air"
-                          << std::endl;
+            if (!warned.exchange(true)) {
+                const size_t size = SequenceCount();
+                if (!size)
+                    std::cout << "[blocks] server uses sequential block ids but no sequence table is loaded; "
+                                 "blocks it sends will read as air" << std::endl;
+                else
+                    std::cout << "[blocks] sequential block id " << runtimeId << " is outside the loaded table ("
+                              << size << " entries); this id will read as air" << std::endl;
+            }
             return 0;
         }
         return Intern(runtimeId);

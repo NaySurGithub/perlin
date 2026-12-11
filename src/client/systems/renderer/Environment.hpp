@@ -1,11 +1,10 @@
 #pragma once
+#include "world/level/Dimension.hpp"
 #include <glm/glm.hpp>
 
 #include <optional>
 
 namespace perlin {
-    enum class Dimension { Overworld, Nether, End };
-
     struct EnvironmentInput {
         double ticks = 6000.0;
         Dimension dimension = Dimension::Overworld;
@@ -36,8 +35,6 @@ namespace perlin {
         float skyFogEnd = 512.0f;
         float cloudFogEnd = 2048.0f;
     };
-
-    constexpr int kTicksPerDay = 24000;
 
     Environment SampleEnvironment(const EnvironmentInput& input);
     float EaseSunCurve(float x);

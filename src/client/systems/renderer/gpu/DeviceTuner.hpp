@@ -62,7 +62,10 @@ namespace perlin::gpu {
         }
         void SetBucket(uint32_t bucket) {
             if (bucket == resolutionBucket) return;
+            // Persist this class in the in-memory cache before switching views.
+            if (dirty) { Save(); dirty = true; }
             resolutionBucket = bucket;
+            stable = 0;
             for (auto& k : knobs) { k.decided = false; k.wins = 0; k.losses = 0; k.checked = false; }
             ApplyStored();
             AbortTrial();
@@ -199,6 +202,10 @@ namespace perlin::gpu {
             const uint64_t px = uint64_t{w} * h;
             uint32_t b = 0;
             for (uint64_t edge = 640ull * 360; px > edge && b < 15; edge *= 2) ++b;
+            // Similar pixel counts can expose very different geometry/overdraw on
+            // 21:9 and 32:9 displays. Keep independent measured choices.
+            if (h && uint64_t{w} >= uint64_t{h} * 3) b |= 32u;
+            else if (h && uint64_t{w} * 10 >= uint64_t{h} * 21) b |= 16u;
             return b;
         }
 

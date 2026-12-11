@@ -34,6 +34,7 @@ namespace perlin::update {
 #else
 #include "network/FastDownload.hpp"
 #include "network/Http.hpp"
+#include "util/JsonValue.hpp"
 #include "util/ZipFile.hpp"
 #endif
 
@@ -281,6 +282,39 @@ namespace perlin::update {
             }
             if (sha == kCommit) {
                 Set(State::UpToDate, "Up to date");
+                return;
+            }
+            // Partial nightlies may not have an installer for this platform. The
+            // manifest also guards the interval while release assets are replaced
+            // and before the nightly tag is moved to the new commit.
+            std::string asset(kAsset);
+            if (kKind == Kind::Ios)
+                asset = "Perlin.ipa";
+#if defined(__linux__) && !defined(__ANDROID__)
+            if (!AppImagePath().empty())
+                asset = AppImageAsset();
+#endif
+            const auto manifest = http::GetUrl("https://github.com/" + std::string(kRepo) +
+                                                   "/releases/download/nightly/downloads.json",
+                                               {{"User-Agent", "Perlin-updater"}}, 15);
+            json::Value downloads;
+            std::string error;
+            if (manifest.status != 200 || !json::Value::Parse(manifest.body, downloads, error)) {
+                Set(State::Failed, "Could not verify nightly packages");
+                return;
+            }
+            const auto* commit = downloads.Find("commit");
+            const auto* files = downloads.Find("files");
+            if (!commit || !commit->IsString() || commit->string != sha || !files || !files->IsArray()) {
+                Set(State::Failed, "Nightly release metadata is not ready");
+                return;
+            }
+            const bool available = std::ranges::any_of(files->array, [&](const json::Value& file) {
+                const auto* name = file.Find("name");
+                return name && name->IsString() && name->string == asset;
+            });
+            if (!available) {
+                Set(State::UpToDate, "No new nightly package for this platform");
                 return;
             }
             Log("update", "nightly {} is newer than this build ({})", Short(sha), Short(kCommit));

@@ -1,5 +1,6 @@
 // DeviceTuner: per-device selection between equivalent render paths.
 #include "client/systems/renderer/gpu/DeviceTuner.hpp"
+#include "client/systems/renderer/gpu/DepthPyramidPlan.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -160,6 +161,24 @@ int main() {
         Check(!t.Decided(Tunable::TerrainPrepass), "no decision without timings");
         Check(!t.Observe(TunerSample{12345, 0}, 1.0), "stale sample rejected");
     }
+    using perlin::gpu::DepthPyramidPlan;
+    Check(DeviceTuner::BucketFor(3440, 1440) != DeviceTuner::BucketFor(2560, 1920), "equal area different aspect ratio");
+    Check(DeviceTuner::BucketFor(5120, 1440) != DeviceTuner::BucketFor(3440, 1440), "32:9 and 21:9 distinct");
+    for (const auto& size : {std::pair{3440u, 1440u}, std::pair{5120u, 1440u}, std::pair{7680u, 2160u}, std::pair{3441u, 1441u}}) {
+        DepthPyramidPlan plan;
+        Check(DepthPyramidPlan::Build(size.first, size.second, 128ull * 1024 * 1024, plan), "wide depth pyramid fits");
+        uint64_t w = size.first, h = size.second, total = 0;
+        for (uint32_t i = 0; i < plan.levels; ++i) {
+            w = (w + 1) / 2; h = (h + 1) / 2;
+            Check(plan.offsets[i] == total, "wide mip offset exact");
+            total += w * h;
+        }
+        Check(w == 1 && h == 1 && total == plan.floats, "wide mip chain complete");
+        Check(!DepthPyramidPlan::Build(size.first, size.second, total * sizeof(float) - 1, plan), "respect device buffer limit");
+    }
+    DepthPyramidPlan rejected;
+    Check(!DepthPyramidPlan::Build(0, 1440, 1ull << 40, rejected), "zero-size surface rejected");
+    Check(!DepthPyramidPlan::Build(0xffffffffu, 0xffffffffu, 1ull << 40, rejected), "overflow rejected");
     Check(DeviceTuner::BucketFor(1920, 1080) != DeviceTuner::BucketFor(3840, 2160), "1080p and 4K differ");
     Check(DeviceTuner::BucketFor(1920, 1080) == DeviceTuner::BucketFor(1920, 1200), "similar sizes share a bucket");
     if (failures) return EXIT_FAILURE;

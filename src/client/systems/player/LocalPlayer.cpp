@@ -469,12 +469,16 @@ namespace perlin {
                         state.yaw, session.GetPose().pitch);
     }
 
+    void LocalPlayer::JavaAttackKnockback(GameSession& session) {
+        physics::java189::ApplyAttackSlowdown(state, sprinting, javaSprintTicks);
+        session.SetJavaSprintingAttribute(false);
+    }
+
     void LocalPlayer::ApplyServerMotion(GameSession& session, Camera& camera,
                                         GameSession::ServerMotion motion) {
         if (session.IsJava() && motion.hasVelocity && !motion.teleport) {
-            state.vx = (motion.javaAddVelocity ? state.vx : 0) + motion.javaVelocity[0];
-            state.vy = (motion.javaAddVelocity ? state.vy : 0) + motion.javaVelocity[1];
-            state.vz = (motion.javaAddVelocity ? state.vz : 0) + motion.javaVelocity[2];
+            physics::java189::ApplyVelocity(state, {motion.javaVelocity[0], motion.javaVelocity[1],
+                                                   motion.javaVelocity[2]}, motion.javaAddVelocity);
             return;
         }
         if (session.IsJava() && motion.teleport) {
@@ -776,6 +780,27 @@ namespace perlin {
             if (effect.id == 8)
                 jumpBoost = effect.amplifier + 1;
         }
+        const float sprintForward = physics::java189::InputForward(forward, sneak, usingItem);
+        if (physics::java189::UpdateSprint(
+                sprinting, javaSprintTicks, sprintTapTicks, prevSneakInput, prevForwardHigh, sprintForward,
+                state.onGround, state.horizontalCollision, sprint, !tooHungryToSprint, usingItem, blind))
+            session.SetJavaSprintingAttribute(sprinting);
+        bool flyChanged = sendStartFlying || sendStopFlying;
+        if (session.MayFly() && !session.Spectator() && jump && !jumpHeld) {
+            if (flyTapTicks > 0) {
+                flying = !flying;
+                flyChanged = true;
+                flyTapTicks = 0;
+            } else
+                flyTapTicks = 7;
+        }
+        // EntityPlayer decrements the timer after EntityPlayerSP checks the jump edge.
+        if (flyTapTicks > 0)
+            --flyTapTicks;
+        if (flyChanged && session.SendJavaAbilities(flying)) {
+            flyChanged = false;
+            sendStartFlying = sendStopFlying = false;
+        }
         // EntityPlayerSP.onLivingUpdate: horse jump charge (isRidingHorse), sent before C05/C0C.
         if (riding && session.JavaRidingHorse()) {
             if (horseJumpCounter < 0) {
@@ -798,24 +823,6 @@ namespace perlin {
         } else
             horseJumpPower = 0.0f;
         javaJumpInput = jump;
-        const float sprintForward = physics::java189::InputForward(forward, sneak, usingItem);
-        if (physics::java189::UpdateSprint(
-                sprinting, javaSprintTicks, sprintTapTicks, prevSneakInput, prevForwardHigh, sprintForward,
-                state.onGround, state.horizontalCollision, sprint, !tooHungryToSprint, usingItem, blind))
-            session.SetJavaSprintingAttribute(sprinting);
-        if (flyTapTicks > 0)
-            --flyTapTicks;
-        bool flyChanged = sendStartFlying || sendStopFlying;
-        if (session.MayFly() && !session.Spectator() && jump && !jumpHeld) {
-            if (flyTapTicks > 0) {
-                flying = !flying;
-                flyChanged = true;
-                flyTapTicks = 0;
-                flyPending = true;
-                flyPendingAt = std::chrono::steady_clock::now();
-            } else
-                flyTapTicks = 7;
-        }
         // EntityPlayerSP.isSneaking: movementInput.sneak && !sleeping.
         const bool asleep = session.Sleeping();
         sneaking = sneak && !asleep;
@@ -857,7 +864,8 @@ namespace perlin {
         }
         if (flying && state.onGround && !session.Spectator()) {
             flying = false;
-            flyChanged = true;
+            // Landing may follow a flight toggle in the same tick. Send both transitions.
+            flyChanged = !session.SendJavaAbilities(false);
         }
         jumpHeld = jump;
         prevForwardHigh = sprintForward >= 0.8f;
@@ -1947,7 +1955,7 @@ namespace perlin {
 
         const bool abilitiesSent = session.AbilitiesSeq() != abilitiesSeq;
         abilitiesSeq = session.AbilitiesSeq();
-        if (!flyPending && (abilitiesSent || session.IsFlying() != serverFlying)) {
+        if ((session.IsJava() || !flyPending) && (abilitiesSent || session.IsFlying() != serverFlying)) {
             serverFlying = session.IsFlying();
             if (serverFlying && session.MayFly() && !flying) {
                 flying = true;

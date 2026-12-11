@@ -46,6 +46,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Test partial release collection
+        run: python tests/release_assets_selftest.py
+
+      - name: Audit Java 1.8.9 packet registrations
+        run: python tools/ci/audit_java189_client.py --manifest-only
+
       - name: Cache dependencies
         id: cpm-cache
         uses: actions/cache/restore@v4

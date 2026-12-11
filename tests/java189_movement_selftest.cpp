@@ -48,6 +48,28 @@ static State Player(double x = .5, double y = 1, double z = .5) {
     return s;
 }
 int main() {
+    {
+        State motion = Player();
+        motion.jumpDelay = 4;
+        ApplyVelocity(motion, {-0.25, 0.5, 0.125}, false);
+        Check(motion.vx == -0.25 && motion.vy == 0.5 && motion.vz == 0.125 && motion.onGround && motion.jumpDelay == 4,
+              "S12 replaces all three motion axes without touching contacts");
+        ApplyVelocity(motion, {0.125, 0.25, -0.5}, true);
+        Check(motion.vx == -0.125 && motion.vy == 0.75 && motion.vz == -0.375,
+              "S27 adds explosion motion to preceding S12");
+        bool sprint = true;
+        int duration = 347;
+        ApplyAttackSlowdown(motion, sprint, duration);
+        Check(motion.vx == -0.125 * 0.6 && motion.vz == -0.375 * 0.6 && motion.vy == 0.75 && !sprint && !duration,
+              "knockback attack slows only horizontal motion and resets sprint timer");
+        ApplyPositionCorrection(motion, 10, 20, 30, 2);
+        Check(motion.vx == 0 && motion.vy == 0.75 && motion.vz == 0 && motion.jumpDelay == 4,
+              "S08 resets absolute axes but preserves relative velocity");
+        PositionLook p{{1234567.1234, 63.0, -1234567.5678}, 43200.0f, 90.0f, 0};
+        Check(ValidPositionLook(p), "Java keeps double position and unwrapped yaw");
+        p.position[0] = std::numeric_limits<double>::infinity();
+        Check(!ValidPositionLook(p), "reject nonfinite Java coordinate");
+    }
     Terrain w;
     double remainder = 0;
     Check(AdvanceTickClock(remainder, .25) == 5 && std::abs(remainder) < 1e-10,

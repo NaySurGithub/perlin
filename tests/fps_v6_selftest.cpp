@@ -30,6 +30,8 @@ int main() {
             tracker.SetAttribute(i, "minecraft:health", 0, 20, 20);
         if (i % 3 == 0)
             tracker.SetBoundingBox(i, 0.6f, 1.8f);
+        else if (i % 3 == 1)
+            tracker.SetBoundingBox(i, -1.0f, 0.75f);
         tracker.SetNameTag(i, std::string(64, 'x'));
         for (int j = 0; j < 8; ++j)
             tracker.SetPropertyText(i, "key" + std::to_string(j), std::string(80, 'y'));
@@ -49,7 +51,8 @@ int main() {
             assert(n < compactActors.size());
             const auto& a = compactActors[n++];
             assert(a.runtimeId == e.runtimeId && a.uniqueId == e.uniqueId && a.pos == e.pos);
-            assert(a.boxWidth == e.boxWidth && a.boxHeight == e.boxHeight);
+            assert(a.boxWidth == (e.boxWidth < 0.0f ? 0.0f : e.boxWidth));
+            assert(a.boxHeight == (e.boxHeight < 0.0f ? 0.0f : e.boxHeight));
             assert(a.mob == mob && a.stackable == stack && a.fallingBlock == fall && a.cushion == cush);
             assert(a.type == (e.boxWidth > 0 && e.boxHeight > 0 ? std::string() : e.type));
         }

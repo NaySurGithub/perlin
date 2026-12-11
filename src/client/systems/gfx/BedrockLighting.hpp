@@ -1,7 +1,7 @@
 #pragma once
 
 #include "client/systems/gfx/Lightmap.hpp"
-#include "client/systems/renderer/Environment.hpp"
+#include "world/level/Dimension.hpp"
 
 #include <glm/geometric.hpp>
 

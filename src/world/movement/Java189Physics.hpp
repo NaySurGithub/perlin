@@ -557,6 +557,21 @@ namespace perlin::physics::java189 {
         probe(s.x + radius, s.z - radius);
         probe(s.x + radius, s.z + radius);
     }
+    // S12 replaces motion; S27 explosion motion is additive. Neither changes
+    // contact flags, the collision box or the jump timer.
+    inline void ApplyVelocity(State& s, const std::array<double, 3>& velocity, bool additive) {
+        s.vx = (additive ? s.vx : 0.0) + velocity[0];
+        s.vy = (additive ? s.vy : 0.0) + velocity[1];
+        s.vz = (additive ? s.vz : 0.0) + velocity[2];
+    }
+    // EntityPlayer.attackTargetEntityWithCurrentItem calls setSprinting(false)
+    // after a successful knockback attack, even if it was not a sprint attack.
+    inline void ApplyAttackSlowdown(State& s, bool& sprinting, int& sprintTicks) {
+        s.vx *= 0.6;
+        s.vz *= 0.6;
+        sprinting = false;
+        sprintTicks = 0;
+    }
     inline void ApplyPositionCorrection(State& s, double x, double y, double z, uint8_t relativeAxes) {
         s.x = x;
         s.y = y;

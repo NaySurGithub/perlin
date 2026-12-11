@@ -28,6 +28,10 @@ namespace perlin::gpu {
             for (const Record& r : records) {
                 if (r.bucket >= buckets || r.bucket % layers != solidSlot)
                     continue;
+                // Once both streams can receive commands, later records cannot
+                // change this conservative answer. Avoid extra per-section math.
+                if (mayNear[r.bucket] && mayFar[r.bucket])
+                    continue;
                 const float dx = std::max({r.minX - camera[0], camera[0] - r.maxX, 0.0f});
                 const float dy = std::max({r.minY - camera[1], camera[1] - r.maxY, 0.0f});
                 const float dz = std::max({r.minZ - camera[2], camera[2] - r.maxZ, 0.0f});

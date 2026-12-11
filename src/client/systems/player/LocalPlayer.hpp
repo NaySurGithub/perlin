@@ -126,7 +126,7 @@ namespace perlin {
         void JavaLook(Camera& camera, float yawDegrees, float pitchDegrees, float degreesPerCount);
         // EntityPlayer.attackTargetEntityWithCurrentItem on a target whose client-side
         // attackEntityFrom succeeds: knockback slows the attacker and ends sprinting.
-        void JavaAttackKnockback() { state.vx *= 0.6; state.vz *= 0.6; sprinting = false; }
+        void JavaAttackKnockback(GameSession& session);
         float JavaYaw() const { return javaYaw; }
         float JavaPitch() const { return javaPitch; }
 

@@ -117,6 +117,7 @@ namespace perlin::screen {
     }
 
     void TitleController::Show(TimePoint now) {
+        titleScreen.clickRow = -1;
         screens.Open(titleScreen);
         titleScreen.openedAt = now;
         titleScreen.leftDown = true;
@@ -222,6 +223,7 @@ namespace perlin::screen {
     }
 
     void TitleController::TitleJoinRow(int row) {
+        titleScreen.clickRow = -1;
         const std::vector<ui::ServerEntry>& list = title.Shown();
         if (row < 0 || row >= static_cast<int>(list.size()))
             return;
@@ -585,6 +587,7 @@ namespace perlin::screen {
     }
 
     void TitleController::OpenServerTab(ui::ServerTab tab) {
+        titleScreen.clickRow = -1;
         title.tab = tab;
         title.selected = -1;
         title.scroll = 0;
@@ -593,6 +596,7 @@ namespace perlin::screen {
     }
 
     void TitleController::RefreshSavedServers() {
+        titleScreen.clickRow = -1;
         ports.RefreshFeatured(true);
         title::LoadServers(title.servers, options.server);
         title.selected = -1;
@@ -606,19 +610,27 @@ namespace perlin::screen {
 
     void TitleController::ClickServerRow(int row, TimePoint now) {
         const std::vector<ui::ServerEntry>& shown = title.Shown();
-        if (row >= static_cast<int>(shown.size()))
+        if (row < 0 || row >= static_cast<int>(shown.size())) {
+            titleScreen.clickRow = -1;
             return;
+        }
         const ui::ServerEntry& entry = shown[static_cast<size_t>(row)];
         if (entry.kind == ui::ServerEntry::Kind::Header) {
             title.friendsOpen[std::clamp<long long>(entry.realmId, 0, 3)] ^= true;
             title.selected = -1;
+            titleScreen.clickRow = -1;
             return;
         }
-        if (row == titleScreen.clickRow && now - titleScreen.clickAt < std::chrono::milliseconds(400))
-            TitleJoinRow(row);
+        const bool doubleClick = row == titleScreen.clickRow && row == title.selected &&
+                                 now >= titleScreen.clickAt &&
+                                 now - titleScreen.clickAt < std::chrono::milliseconds(400);
         title.selected = row;
-        titleScreen.clickRow = row;
-        titleScreen.clickAt = now;
+        if (doubleClick) {
+            TitleJoinRow(row);
+        } else {
+            titleScreen.clickRow = row;
+            titleScreen.clickAt = now;
+        }
     }
 
     void TitleController::Activate(const std::string& hover, TimePoint now) {
@@ -630,6 +642,8 @@ namespace perlin::screen {
             const std::string p = prefix;
             return hover.starts_with(p) ? std::atoi(hover.c_str() + p.size()) : -1;
         };
+        if (rowOf(ui::kServerRowPrefix) < 0)
+            titleScreen.clickRow = -1;
         const auto showPage = [&](ui::TitlePage page) {
             title.protocolOpen = false;
             title.page = page;

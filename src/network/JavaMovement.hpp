@@ -2,6 +2,7 @@
 #include "network/JavaProtocol.hpp"
 #include <array>
 #include <algorithm>
+#include <cmath>
 namespace perlin::java {
     inline double WireVelocity(uint16_t value) {
         return (value >= 32768 ? int(value) - 65536 : int(value)) / 8000.0;
@@ -21,6 +22,12 @@ namespace perlin::java {
         float yaw = 0, pitch = 0;
         uint8_t relative = 0;
     };
+    inline bool ValidPositionLook(const PositionLook& p) {
+        for (double v : p.position)
+            if (!std::isfinite(v) || std::abs(v) >= 33554432.0)
+                return false;
+        return std::isfinite(p.yaw) && std::isfinite(p.pitch);
+    }
     inline bool ReadPositionLook(Reader& in, const PositionLook& previous, PositionLook& result) {
         for (auto& c : result.position)
             c = in.F64();
@@ -32,14 +39,12 @@ namespace perlin::java {
         for (size_t i = 0; i < 3; ++i) {
             if (result.relative & (1u << i))
                 result.position[i] += previous.position[i];
-            if (!std::isfinite(result.position[i]) || std::abs(result.position[i]) >= 33554432.0)
-                return false;
         }
         if (result.relative & 8)
             result.yaw += previous.yaw;
         if (result.relative & 16)
             result.pitch += previous.pitch;
-        return std::isfinite(result.yaw) && std::isfinite(result.pitch);
+        return ValidPositionLook(result);
     }
     // EntityPlayerSP.onUpdateWalkingPlayer (bew.p). The reported position and rotation
     // start at zero for every new player entity and are not updated by S08 teleports:

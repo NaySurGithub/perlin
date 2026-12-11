@@ -5,6 +5,8 @@
 #include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
 #include <cstdio>
 #include <cstring>
+#include <set>
+#include <utility>
 using namespace perlin;
 using namespace perlin::gpu;
 namespace {
@@ -259,15 +261,48 @@ int main() {
     std::vector<GpuTerrain::Draw> draws;
     terrain.Draws(RenderLayer::Solid, false, draws);
     const auto d = terrain.Debug();
-    if (draws.empty() || draws.size() % 2)
-        return 26;
-    for (size_t i = 0; i < draws.size() / 2; ++i) {
-        const auto& nearDraw = draws[i];
-        const auto& farDraw = draws[i + draws.size() / 2];
-        if (nearDraw.page != farDraw.page || nearDraw.maxDraws != farDraw.maxDraws ||
-            nearDraw.commandOffset != farDraw.commandOffset + uint64_t{d.commandCapacity} * 20 ||
-            nearDraw.countOffset != farDraw.countOffset + uint64_t{d.bucketCount} * 12)
+    constexpr auto layers = static_cast<uint32_t>(GpuTerrain::kLayers.size());
+    const auto solid = static_cast<uint32_t>(GpuTerrain::LayerSlot(RenderLayer::Solid));
+    using Stream = std::pair<bool, uint32_t>; // near stream, page
+    std::set<Stream> expected, actual;
+    std::set<uint32_t> pages;
+    for (uint32_t i = 0; i < terrain.RecordCount(); ++i) {
+        const auto& r = terrain.RecordData()[i];
+        if (r.bucket >= d.bucketCount || r.bucket % layers != solid)
+            continue;
+        const auto page = r.bucket / layers;
+        pages.insert(page);
+        const float lo[] = {r.minX, r.minY, r.minZ}, hi[] = {r.maxX, r.maxY, r.maxZ};
+        float distanceSquared = 0.0f;
+        for (int axis = 0; axis < 3; ++axis) {
+            const float delta = in.camera[axis] - std::clamp(in.camera[axis], lo[axis], hi[axis]);
+            distanceSquared += delta * delta;
+        }
+        // The fixture uses records on both sides of the 40-block boundary.
+        // Include the conservative margin so no potentially occupied stream is skipped.
+        if (distanceSquared <= 1617.0f)
+            expected.emplace(true, page);
+        if (distanceSquared >= 1583.0f)
+            expected.emplace(false, page);
+    }
+    bool sawFar = false, sawNear = false;
+    for (const auto& draw : draws) {
+        const uint32_t bucket = draw.page * layers + solid;
+        if (bucket >= d.bucketCount || !draw.maxDraws || draw.maxDraws > d.buckets[bucket * 2 + 1])
+            return 26;
+        const bool nearStream = draw.countOffset >= uint64_t{3} * d.bucketCount * 4;
+        const uint64_t count = (uint64_t{nearStream ? 3u * d.bucketCount : 0u} + bucket) * 4;
+        const uint64_t command = (uint64_t{d.buckets[bucket * 2]} + (nearStream ? d.commandCapacity : 0u)) * 20;
+        if ((nearStream && sawFar) || draw.countOffset != count || draw.commandOffset != command ||
+            !actual.emplace(nearStream, draw.page).second)
             return 27;
+        sawNear |= nearStream;
+        sawFar |= !nearStream;
+    }
+    if (!sawNear || !sawFar || actual != expected || actual.size() >= pages.size() * 2) {
+        std::fprintf(stderr, "near-first streams: expected %zu, got %zu, pages %zu\n", expected.size(),
+                     actual.size(), pages.size());
+        return 26;
     }
     if (terrain.RunReference(in, false).indices != uint64_t{kLocalQuadCount + 541} * 6)
         return 28;

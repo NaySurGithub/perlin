@@ -279,7 +279,7 @@ namespace perlin::interaction {
                 for (const auto& [id, level] : hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].enchants)
                     if (id == 19) knockback += level;
                 if (knockback > 0)
-                    player.JavaAttackKnockback();
+                    player.JavaAttackKnockback(live);
             }
             return;
         }

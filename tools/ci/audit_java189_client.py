@@ -78,9 +78,20 @@ def source_coverage(entries):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("jar", type=Path, help="Path to the original Java Edition 1.8.9 client JAR")
+    ap.add_argument("jar", type=Path, nargs="?", help="Path to the original Java Edition 1.8.9 client JAR")
+    ap.add_argument("--manifest-only", action="store_true", help="Check source coverage against the committed JAR-derived manifest without the JAR")
     ap.add_argument("--write", action="store_true", help="Regenerate the reference manifest after reviewing the JAR")
     args = ap.parse_args()
+    if args.manifest_only:
+        if args.jar or args.write:
+            ap.error("--manifest-only cannot be combined with a JAR or --write")
+        manifest = json.loads(MANIFEST.read_text())
+        assert manifest["protocol"] == 47 and len(manifest["packets"]) == 111
+        source_coverage(manifest["packets"])
+        print("Structural coverage against the committed manifest only; original JAR not re-audited.")
+        return
+    if not args.jar:
+        ap.error("provide a client JAR or --manifest-only")
     manifest = extract(args.jar)
     if args.write:
         MANIFEST.parent.mkdir(parents=True, exist_ok=True)

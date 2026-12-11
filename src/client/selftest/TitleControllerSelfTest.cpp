@@ -282,12 +282,28 @@ namespace perlin::selftest {
             r.Click(std::string(ui::kServerRowPrefix) + "3");
             t.Check(r.title.friendsOpen[2] != openBefore, "clicking a header toggles its section");
 
-            r.ports.joinedAddress.clear();
-            r.Click(std::string(ui::kServerRowPrefix) + "1");
+            const std::string row = std::string(ui::kServerRowPrefix) + "1";
+            const std::string join = "JoinServer:" + bds.address;
+            const int joinsBefore = r.ports.Count(join);
+            r.now += std::chrono::milliseconds(500);
+            r.Click(row);
             t.Check(r.title.selected == 1, "row click selects");
-            t.Check(r.ports.joinedAddress.empty(), "single click does not join again");
-            r.Click(std::string(ui::kServerRowPrefix) + "1");
-            t.Equal(r.ports.joinedAddress, bds.address, "double click joins the row");
+            t.Equal(r.ports.Count(join), joinsBefore, "single click does not join again");
+            r.now += std::chrono::milliseconds(100);
+            r.Click(row);
+            t.Equal(r.ports.Count(join), joinsBefore + 1, "double click joins the row");
+            r.now += std::chrono::milliseconds(100);
+            r.Click(row);
+            t.Equal(r.ports.Count(join), joinsBefore + 1, "third click does not join a second time");
+            r.Click(std::string(ui::kServerRowPrefix) + "3");
+            r.Click(row);
+            t.Equal(r.ports.Count(join), joinsBefore + 1, "header click interrupts a double click");
+            r.now += std::chrono::milliseconds(400);
+            r.Click(row);
+            t.Equal(r.ports.Count(join), joinsBefore + 1, "expired double click does not join");
+            r.now += std::chrono::milliseconds(100);
+            r.Click(row);
+            t.Equal(r.ports.Count(join), joinsBefore + 2, "new double click joins after expiration");
         }
         {
             Rig r;

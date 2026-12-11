@@ -8,6 +8,7 @@
 #include "client/systems/renderer/gpu/TerrainIndexPattern.hpp"
 #include "client/systems/renderer/gpu/SubmissionPlanning.hpp"
 #include "client/systems/renderer/gpu/NearStreamPlan.hpp"
+#include "client/systems/renderer/gpu/DepthPyramidPlan.hpp"
 
 #include "util/Env.hpp"
 #include "util/Log.hpp"
@@ -364,15 +365,10 @@ namespace perlin::gpu {
     bool GpuTerrain::EnsureHiz(uint32_t w, uint32_t h) {
         if (w == hizW && h == hizH && hiz)
             return true;
-        uint32_t lw = (w + 1) / 2, lh = (h + 1) / 2, total = 0, levels = 0;
-        while (levels < 16) {
-            hizOffsets[levels++] = total;
-            total += lw * lh;
-            if (lw == 1 && lh == 1)
-                break;
-            lw = std::max(1u, (lw + 1) / 2);
-            lh = std::max(1u, (lh + 1) / 2);
-        }
+        DepthPyramidPlan plan;
+        if (!DepthPyramidPlan::Build(w, h, gpu->Caps().limits.max_buffer_size, plan))
+            return false;
+        const uint32_t total = plan.floats;
         if (!hiz || total > hizFloats) {
             ReleaseHizGroup();
             Drop(*gpu, hiz);
@@ -384,7 +380,8 @@ namespace perlin::gpu {
         }
         hizW = w;
         hizH = h;
-        hizLevels = levels;
+        hizLevels = plan.levels;
+        hizOffsets = plan.offsets;
         return true;
     }
 

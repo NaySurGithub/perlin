@@ -10,7 +10,7 @@ int main() {
     const auto expect = [&](auto actual, auto expected) {
         ++checks;
         if (actual != expected) {
-            std::cerr << "unexpected signaling route\n";
+            std::cerr << "unexpected signaling route/profile at check " << checks << "\n";
             std::exit(1);
         }
     };
@@ -42,7 +42,11 @@ int main() {
     expect(ApplyJoinProfile(destination, transfer), true);
     expect(destination.protocol, kBedrockProtocol);
     expect(destination.version, std::string(kBedrockVersion));
-    expect(JoinRegistrationPath(destination, 42), std::string("/v1/join?version=1.26.60&protocol=2225&platform=1&id=42"));
+    const std::string currentRegistration = std::string("/v1/join?version=") + kBedrockVersion +
+                                            "&protocol=" + std::to_string(kBedrockProtocol) + "&platform=1&id=42";
+    expect(JoinRegistrationPath(destination, 42), currentRegistration);
+    expect(SignalingRelayUrl(base, "mco.cubecraft.net", 19132, true, "GET", currentRegistration),
+           base + "/https/mco.cubecraft.net/19132" + currentRegistration);
     for (int protocol : {0, 121, kBedrockProtocol + 1}) {
         destination.protocol = protocol; destination.version = "1.0";
         expect(ApplyJoinProfile(destination, {}), true);
