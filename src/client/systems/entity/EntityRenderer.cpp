@@ -197,6 +197,7 @@ namespace perlin::entity {
         glm::dvec3 pos{0.0}, lastPos{0.0};
         float yaw = 0, headYaw = 0, pitch = 0;
         uint32_t moveSerial = 0, hurtSerial = 0, swingSerial = 0;
+        float walkDistance = 0;
         float limbSwing = 0, limbAmount = 0;
         float groundSpeed = 0, verticalSpeed = 0;
         float capeFlap = 0;
@@ -208,6 +209,7 @@ namespace perlin::entity {
         glm::mat4 itemR{1.0f}, itemL{1.0f};
         bool hasItemR = false, hasItemL = false;
         bool attachedItem[2] = {false, false};
+        std::shared_ptr<attachable::Attachables::Instance> heldAnimation[2];
         // The shield is raised: its item renders with the Java "using_item" model (shield_blocking).
         bool blockingShield = false;
         bool fp = false;
@@ -231,19 +233,14 @@ namespace perlin::entity {
         std::vector<std::string> localVariableNames;
         bool initialised = false;
         struct AnimStamp {
-            double start = 0;
+            attachable::AnimationClock clock;
             uint32_t seen = 0;
 
             double last = -1.0;
         };
         std::unordered_map<std::string, AnimStamp> animStart;
         uint32_t animEpoch = 0;
-        struct CtrlState {
-            std::string state;
-            double entered = 0;
-            bool started = false;
-        };
-        std::map<std::string, CtrlState> ctrl;
+        std::map<std::string, attachable::ControllerPlayback> ctrl;
         struct ServerPlayback {
             std::shared_ptr<const ServerAnimation> request;
             double started = 0;
@@ -736,6 +733,8 @@ namespace perlin::entity {
         const glm::dvec3 step = v.pos - v.lastPos;
         const float horizontal = static_cast<float>(std::sqrt(step.x * step.x + step.z * step.z));
         if (dt > 0.0f) {
+            if (horizontal <= 8.0f && e.onGround && !e.Has(flag::Sneaking))
+                v.walkDistance += horizontal * 0.6f;
             v.groundSpeed = horizontal / dt;
             v.verticalSpeed = static_cast<float>(step.y) / dt;
         }
@@ -881,12 +880,12 @@ namespace perlin::entity {
         molang::Scope& scope = v.scope;
         const double now = v.now;
         const uint32_t epoch = ++v.animEpoch;
-        const auto activate = [&](const std::string& key) {
+        const auto activate = [&](const std::string& key) -> View::AnimStamp& {
             auto it = v.animStart.find(key);
             if (it == v.animStart.end())
-                it = v.animStart.emplace(key, View::AnimStamp{now, epoch}).first;
+                it = v.animStart.emplace(key, View::AnimStamp{{now}, epoch}).first;
             it->second.seen = epoch;
-            return it->second.start;
+            return it->second;
         };
         EntityHost* host = static_cast<EntityHost*>(scope.host);
 
@@ -924,6 +923,7 @@ namespace perlin::entity {
             if (weight == 0.0f || depth > 4)
                 return;
             if (const auto* controller = assets.animations.FindController(id)) {
+                attachable::StateTimeGuard restore{scope};
                 auto& cs = v.ctrl[path + id];
                 const std::string stateBefore = cs.state;
                 const bool startedBefore = cs.started;
@@ -946,17 +946,15 @@ namespace perlin::entity {
                             key.assign(path).append(id).append("/").append(cs.state).append("/").append(
                                 child->second);
                             const auto startIt = v.animStart.find(key);
-                            const double start =
-                                startIt != v.animStart.end() ? startIt->second.start : cs.entered;
-                            const bool done = ca->loop != Animation::Loop::Yes && ca->length > 0 &&
-                                              now - start >= ca->length;
+                            const bool done =
+                                startIt != v.animStart.end() && startIt->second.clock.Finished(*ca, now);
                             all = all && done;
                             any = any || done;
                         }
                         host->allFinished = all && !st->second.animations.empty();
                         host->anyFinished = any;
                     }
-                    attachable::AdvanceController(*controller, scope, cs.state, cs.entered, now);
+                    cs.Advance(*controller, scope, now);
                 }
                 const auto st = controller->states.find(cs.state);
                 if (st == controller->states.end())
@@ -967,31 +965,21 @@ namespace perlin::entity {
                         fire(cue);
                 if (PERLIN_ENV("PERLIN_POSE_DEBUG"))
                     Log("ctrl", "{} state {}", id, cs.state);
+                cs.BeginPose(st->second, pose);
                 const std::string childPath = path + id + "/" + cs.state + "/";
                 for (const auto& [animShort, blend] : st->second.animations) {
                     const float w = blend ? static_cast<float>(blend->Number(scope)) : 1.0f;
                     run(animShort, w * weight, depth + 1, childPath);
                 }
+                cs.FinishPose(st->second, pose);
                 return;
             }
             const Animation* a = findAnimation(id);
             if (!a)
                 return;
-            const double start = activate(path + id);
-            double since = now - start;
-            host->animTime = static_cast<float>(since);
-            if (a->animTimeUpdate)
-                since = a->animTimeUpdate->Number(scope);
-            if (a->length > 0) {
-                if (a->loop == Animation::Loop::Yes)
-                    since = std::fmod(since, static_cast<double>(a->length));
-                else
-                    since = std::min(since, static_cast<double>(a->length));
-            }
-            host->animTime = static_cast<float>(since);
+            auto& stamp = activate(path + id);
+            const double since = stamp.clock.Update(*a, scope, now, host->animTime);
             if (!a->particles.empty()) {
-
-                View::AnimStamp& stamp = v.animStart[path + id];
                 const double prev = stamp.last;
                 for (const auto& [time, cue] : a->particles) {
                     const bool passed = prev < 0.0      ? time <= since
@@ -1022,13 +1010,16 @@ namespace perlin::entity {
             return name;
         };
         const auto applyServerClip = [&](const View::ServerPlayback& playback, float weight) {
+            attachable::StateTimeGuard restore{scope};
+            scope.stateTime = std::max(0.0, now - playback.started);
             const auto& id = resolveClip(playback.request->animation);
             const std::string path =
                 "server/" + std::to_string(reinterpret_cast<uintptr_t>(playback.request.get())) + "/";
             auto& stamp = v.animStart[path + id];
-            if (stamp.start != playback.started)
-                stamp = {playback.started, epoch};
+            if (stamp.clock.start != playback.started)
+                stamp = {{playback.started}, epoch};
             runId(id, weight, 0, path);
+            return stamp.clock.sample;
         };
 
         if (v.serverAnimationOwner != e.uniqueId) {
@@ -1069,11 +1060,18 @@ namespace perlin::entity {
             if (!clip)
                 continue;
             const double elapsed = now - controller.current.started;
-            const bool finished = clip->loop != Animation::Loop::Yes && elapsed >= clip->length;
+            attachable::StateTimeGuard restore{scope};
+            scope.stateTime = std::max(0.0, elapsed);
+            bool finished =
+                !clip->animTimeUpdate && clip->loop != Animation::Loop::Yes && elapsed >= clip->length;
             host->animTime = static_cast<float>(elapsed);
             host->allFinished = host->anyFinished = finished;
             if (amount > 0.0f) {
-                applyServerClip(controller.current, amount);
+                const double sample = applyServerClip(controller.current, amount);
+                if (clip->animTimeUpdate) {
+                    finished = clip->loop != Animation::Loop::Yes && sample >= clip->length;
+                    host->allFinished = host->anyFinished = finished;
+                }
                 serverPosed = true;
             }
 
@@ -1111,6 +1109,10 @@ namespace perlin::entity {
         host.e = &e;
         host.dt = v.dt;
         host.now = in.time;
+        host.partial = in.partialTick;
+        host.walkDistance = v.walkDistance;
+        if (e.isSelf)
+            host.swingDuration = in.ownSwingDuration;
         host.limbSwing = v.limbSwing;
         host.limbAmount = v.limbAmount;
         host.groundSpeed = v.groundSpeed;
@@ -1137,8 +1139,9 @@ namespace perlin::entity {
         host.cameraPitch = in.cameraPitch;
         host.firstPerson = v.fp;
         {
-            const std::string& usedItem = e.mainHand;
-            float maxUse = 72000.0f;
+            host.useOffhand = e.isSelf && in.ownUseOffhand && !e.offHand.empty();
+            const std::string& usedItem = host.useOffhand ? e.offHand : e.mainHand;
+            float maxUse = usedItem.empty() || usedItem == "minecraft:air" ? 0.0f : 72000.0f;
             if (usedItem == "minecraft:crossbow")
                 maxUse = 25.0f;
             else if (ui::IsFood(usedItem))
@@ -1173,6 +1176,7 @@ namespace perlin::entity {
             }
         } cacheGuard{v.scope};
         v.hasArmR = v.hasArmL = false;
+        v.hasItemR = v.hasItemL = false;
         auto& vars = v.scope.variables;
         for (const auto& name : v.localVariableNames)
             if (!e.molangVariables.contains(name))
@@ -1284,9 +1288,10 @@ namespace perlin::entity {
                     xf.rotation.z, xf.position.x, xf.position.y, xf.position.z);
         const bool classicRig = ClassicRig(e, bindGeometry);
         bool classicPosed = false;
-        if (!serverPosed && classicRig && !v.fp && anim::ClassicThirdPerson(in.bedrockAnimations) &&
-            bindGeometry && v.swimAmount < 0.01f && v.lieAmount < 0.01f && !e.Has(flag::Gliding) &&
-            !e.Has(flag::SpinAttack) && !e.sleeping && !e.dying) {
+        const bool javaPose =
+            !serverPosed && classicRig && !v.fp && anim::ClassicThirdPerson(in.bedrockAnimations);
+        if (javaPose && bindGeometry && v.swimAmount < 0.01f && v.lieAmount < 0.01f &&
+            !e.Has(flag::Gliding) && !e.Has(flag::SpinAttack) && !e.sleeping && !e.dying) {
             java::PlayerState ps;
             ps.headYaw = math::WrapDegrees(v.headYaw - v.yaw);
             ps.pitch = v.pitch;
@@ -1340,15 +1345,14 @@ namespace perlin::entity {
             }
         }
         v.classicPose = classicPosed;
-        if (!classicPosed && classicRig && e.Has(flag::Riding) && v.swimAmount < 0.01f &&
-            v.lieAmount < 0.01f) {
+        if (!classicPosed && javaPose && e.Has(flag::Riding) && v.swimAmount < 0.01f && v.lieAmount < 0.01f) {
 
             pose["rightleg"].rotation = {-81.0f, 18.0f, 0.0f};
             pose["leftleg"].rotation = {-81.0f, -18.0f, 0.0f};
             pose["rightarm"].rotation.x += -36.0f;
             pose["leftarm"].rotation.x += -36.0f;
         }
-        if (!classicPosed && classicRig && !v.fp && e.Has(flag::Sneaking) && v.swimAmount < 0.01f &&
+        if (!classicPosed && javaPose && e.Has(flag::Sneaking) && v.swimAmount < 0.01f &&
             v.lieAmount < 0.01f && !e.Has(flag::Riding))
             ApplyJavaCrouch(pose, bindGeometry);
         if (e.isPlayer && e.isSelf) {
@@ -1577,18 +1581,25 @@ namespace perlin::entity {
                 return !e.armor[slot].empty() && e.armor[slot] != "minecraft:air";
             };
             const bool maskSkin = voxelizedSkin && !v.fp && !e.spectator;
-            const attachable::BoneFilter filter = rules.empty() && !maskSkin
-                ? attachable::BoneFilter()
-                : attachable::BoneFilter([&](const std::string& bone) {
-                    if (maskSkin && policy::ArmorCoversSkinLayer(
-                            bone, worn(0), worn(1) && e.armor[1] != "minecraft:elytra", worn(2), worn(3)))
-                        return false;
-                    bool visible = true;
-                    for (const auto& [pattern, on] : rules)
-                        if (Matches(pattern, bone))
-                            visible = on;
-                    return visible;
-                });
+            const attachable::BoneFilter filter =
+                rules.empty() && !maskSkin && !v.fp
+                    ? attachable::BoneFilter()
+                    : attachable::BoneFilter([&](const std::string& bone) {
+                          if (v.fp && bone != "rightarm" && bone != "rightsleeve" &&
+                              bone != "rightarmclothing" &&
+                              (e.mainHand.empty() ||
+                               (bone != "leftarm" && bone != "leftsleeve" && bone != "leftarmclothing")))
+                              return false;
+                          if (maskSkin && policy::ArmorCoversSkinLayer(
+                                              bone, worn(0), worn(1) && e.armor[1] != "minecraft:elytra",
+                                              worn(2), worn(3)))
+                              return false;
+                          bool visible = true;
+                          for (const auto& [pattern, on] : rules)
+                              if (Matches(pattern, bone))
+                                  visible = on;
+                          return visible;
+                      });
             std::vector<std::pair<std::string, std::string>> materialRules;
             for (const auto& r : rc->materials) {
                 if (!r.value)
@@ -1694,8 +1705,9 @@ namespace perlin::entity {
             e.armor[1] != "minecraft:elytra" && (!e.isSelf || in.ownParts.cape))
             addLayer("controller.render.player.cape", true);
         if (itemRenderer && e.isPlayer && !e.spectator) {
+            const bool swapHands = e.isSelf && in.ownLeftHanded && !v.fp;
             const auto bind = [&](const std::string& name, const glm::mat4& boneWorld, bool left) {
-                if (name.empty() || (v.fp && name != "minecraft:bow"sv))
+                if (name.empty() || (v.fp && (left || name != "minecraft:bow"sv)))
                     return;
                 if (!v.fp && classicRig && anim::ClassicThirdPerson(in.bedrockAnimations) &&
                     name.starts_with("minecraft:"))
@@ -1704,9 +1716,19 @@ namespace perlin::entity {
                     (name == "minecraft:bow"sv || name == "minecraft:crossbow"sv))
                     return;
                 attachable::Frame frame;
-                if (!itemRenderer->ThirdPersonAttachable(
-                        name, left, v.fp, e.Has(flag::Sneaking), host.using_ && !left, host.usedTicks,
-                        host.blocking, static_cast<double>(in.time - v.born), e.mainHand, e.offHand, frame))
+                attachable::ItemState item;
+                item.identifier = name;
+                item.mainHand = left == swapHands;
+                item.firstPerson = v.fp;
+                item.lifeSeconds = in.time - v.born;
+                item.partial = in.partialTick;
+                item.using_ = host.using_ && item.mainHand != host.useOffhand;
+                item.usedTicks = host.usedTicks;
+                item.maxUseTicks = host.maxUseTicks;
+                item.blocking = host.blocking;
+                item.mainHandItem = e.mainHand;
+                item.offHandItem = e.offHand;
+                if (!itemRenderer->PlayerAttachable(item, v.heldAnimation[left], frame))
                     return;
                 for (const attachable::Part& part : frame.parts) {
                     Layer layer;
@@ -1736,11 +1758,13 @@ namespace perlin::entity {
                 v.attachedItem[left ? 1 : 0] = true;
             };
             v.attachedItem[0] = v.attachedItem[1] = false;
-            const bool swapHands = e.isSelf && in.ownLeftHanded && !v.fp;
             if (v.hasItemR)
                 bind(swapHands ? e.offHand : e.mainHand, v.itemR, false);
             if (v.hasItemL)
                 bind(swapHands ? e.mainHand : e.offHand, v.itemL, true);
+            for (int hand = 0; hand < 2; ++hand)
+                if (!v.attachedItem[hand])
+                    v.heldAnimation[hand].reset();
         }
         if (itemRenderer && !layers.empty() && !v.fp && !e.spectator) {
             static const int kOrder[4] = {0, 1, 2, 3};
@@ -2316,14 +2340,14 @@ namespace perlin::entity {
         }
     }
 
-    void EntityRenderer::RenderFirstPerson(const Entity& e, const FrameIn& in, const FpState& state) {
+    bool EntityRenderer::RenderFirstPerson(const Entity& e, const FrameIn& in, const FpState& state) {
         if (!renderer)
-            return;
+            return false;
         const std::string& root = uiAssets.VanillaRoot();
         if (root.empty())
-            return;
+            return false;
         if (!assetsReady)
-            return;
+            return false;
         auto& slot = views[e.runtimeId];
         if (!slot || slot->spawnSerial != e.spawnSerial) {
             slot = std::make_unique<View>();
@@ -2333,10 +2357,13 @@ namespace perlin::entity {
         v.lastSeen = in.time;
         v.fp = true;
         fp = &state;
-        Track(e, v, in);
+        // The world pass normally tracked the hidden local body already.
+        if (!v.init || v.now != in.time)
+            Track(e, v, in);
         std::vector<Layer> layers;
         float scale = 1.0f;
-        const bool built = Build(e, v, in, layers, scale);
+        const bool built =
+            Build(e, v, in, layers, scale) && (e.mainHand.empty() ? v.hasArmR : v.attachedItem[0]);
         if (PERLIN_ENV("PERLIN_FP_DEBUG"))
             Log("fp", "built={} layers={} main='{}'", built, layers.size(), e.mainHand);
         if (built) {
@@ -2371,6 +2398,7 @@ namespace perlin::entity {
         }
         v.fp = false;
         fp = nullptr;
+        return built;
     }
 
     void EntityRenderer::RenderDoll(const Entity& e, const FrameIn& in, float cx, float feetY,

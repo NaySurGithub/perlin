@@ -59,6 +59,7 @@ namespace perlin {
         void SwingOffhand() { offSwing.Start(); }
         void Attack(const HandSettings& settings, bool resetsCooldown);
         float SwingProgress(float partial) const;
+        float SwingDuration() const;
         float OffSwingProgress(float partial) const { return offSwing.Progress(partial); }
         bool UseOffhandAnim() const { return useOffhandAnim; }
         void ForceSwingProgress(float progress) { forcedSwing = progress; }
@@ -66,6 +67,7 @@ namespace perlin {
         struct FrameIn {
             bool javaEdition = false;
             bool bedrockAnimations = false;
+            bool mainRigRendered = false;
             float partial = 0;
             float yaw = 0, pitch = 0;
             glm::vec3 light{1.0f};
@@ -100,10 +102,9 @@ namespace perlin {
             dollLayer = layer;
         }
 
-        bool ThirdPersonAttachable(const std::string& item, bool left, bool firstPerson, bool sneaking,
-                                   bool using_, float usedTicks, bool blocking, double life,
-                                   const std::string& mainItem, const std::string& offItem,
-                                   attachable::Frame& out);
+        bool PlayerAttachable(attachable::ItemState& state,
+                              std::shared_ptr<attachable::Attachables::Instance>& instance,
+                              attachable::Frame& out);
 
         struct RigState {
             float attackTime = 0, armHeight = 1, offArmHeight = 1;
@@ -112,7 +113,7 @@ namespace perlin {
             float usedTicks = 0;
         };
         RigState Rig(float partial) const;
-        bool RigItem(const std::string& name);
+        bool WantsRig(bool bedrockAnimations, const HandSettings& settings) const;
 
         bool ArmorAttachable(const std::string& identifier, std::string& geometry, std::string& texture);
 

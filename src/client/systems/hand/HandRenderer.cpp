@@ -249,6 +249,10 @@ namespace perlin {
         return forcedSwing >= 0.0f ? forcedSwing : armSwing.Progress(partial);
     }
 
+    float HandRenderer::SwingDuration() const {
+        return static_cast<float>(armSwing.duration) / 20.0f;
+    }
+
     bool HandRenderer::ModernItem(const std::string& full) {
         const std::string n = ShortName(full);
         return n == "shield" || n == "trident" || n == "crossbow" || n == "spyglass" || n == "goat_horn" ||
@@ -1510,45 +1514,28 @@ namespace perlin {
         return r;
     }
 
-    bool HandRenderer::RigItem(const std::string& name) {
-        if (name != "minecraft:bow")
-            return false;
-        attachables.Configure(uiAssets.VanillaRoot());
-        return attachables.Has(name);
+    bool HandRenderer::WantsRig(bool bedrockAnimations, const HandSettings& settings) const {
+        return renderer && settings.show && !firstTick && !scoping && settings.bedrockRig &&
+               !settings.leftHanded && !anim::ClassicFirstPerson(bedrockAnimations) &&
+               (mainShown.Empty() || (settings.attachables && mainShown.name == "minecraft:bow"));
     }
 
-    bool HandRenderer::ThirdPersonAttachable(const std::string& item, bool left, bool firstPerson,
-                                             bool sneaking, bool using_, float usedTicks, bool blocking,
-                                             double life, const std::string& mainItem,
-                                             const std::string& offItem, attachable::Frame& out) {
-        // The shield is a Java special item: DrawHeldItem draws it from ShieldModel with the
-        // shield / shield_blocking third-person transforms, in every view including the paper doll.
-        if (item == "minecraft:shield")
+    bool HandRenderer::PlayerAttachable(attachable::ItemState& state,
+                                        std::shared_ptr<attachable::Attachables::Instance>& instance,
+                                        attachable::Frame& out) {
+        if (state.identifier == "minecraft:shield")
             return false;
         attachables.Configure(uiAssets.VanillaRoot());
-        if (!attachables.Has(item))
-            return false;
-        attachable::ItemState st;
-        st.identifier = item;
-        st.mainHand = !left;
-        st.firstPerson = firstPerson;
-        st.lifeSeconds = life;
-        st.using_ = using_;
-        st.usedTicks = usedTicks;
-        st.blocking = blocking;
-        st.mainHandItem = mainItem;
-        st.offHandItem = offItem;
-        (void)sneaking;
-        if (using_) {
-            if (item == "minecraft:bow") {
-                const float pull = usedTicks / 20.0f;
-                st.animationFrame = pull >= 0.9f ? 3 : pull >= 0.65f ? 2 : 1;
-            } else if (item == "minecraft:crossbow") {
-                const float charge = usedTicks / 25.0f;
-                st.animationFrame = charge >= 1.0f ? 3 : charge >= 0.58f ? 2 : 1;
+        if (state.using_) {
+            if (state.identifier == "minecraft:bow") {
+                const float pull = state.usedTicks / 20.0f;
+                state.animationFrame = pull >= 0.9f ? 3 : pull >= 0.65f ? 2 : 1;
+            } else if (state.identifier == "minecraft:crossbow") {
+                const float charge = state.usedTicks / 25.0f;
+                state.animationFrame = charge >= 1.0f ? 3 : charge >= 0.58f ? 2 : 1;
             }
         }
-        out = attachables.Evaluate(st, left ? 11 : 10);
+        out = attachables.Evaluate(state, instance);
         return out.valid && !out.parts.empty();
     }
 
@@ -1580,7 +1567,8 @@ namespace perlin {
         st.lifeSeconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - startedAt).count();
         st.mainHandItem = mainShown.name;
         st.offHandItem = offShown.name;
-        st.using_ = st.mainHand && useHeld;
+        st.using_ = st.mainHand != useOffhandAnim && useHeld;
+        st.maxUseTicks = item.name == "minecraft:crossbow" ? 25.0f : 72000.0f;
         st.usedTicks = static_cast<float>(usedTicks) + (useHeld ? in.partial : 0.0f);
         st.blocking = blocking;
         if (st.using_) {
@@ -1660,7 +1648,6 @@ namespace perlin {
         const float offEquip = 1.0f - Lerp(in.partial, oOffHandHeight, offHandHeight);
         const bool mainRight = !s.leftHanded;
         const bool classic = anim::ClassicFirstPerson(local.bedrockAnimations);
-        const bool rig = !classic && s.bedrockRig && PERLIN_ENV("PERLIN_BEDROCK_RIG");
         javaItems = local.javaEdition;
         const auto item = [&](const ui::HudItem& held, bool right, float progress, float equip) {
             if (classic && !ModernItem(held.name) && (local.javaEdition || !LegacySkull(held)))
@@ -1668,13 +1655,13 @@ namespace perlin {
             else
                 RenderItem(local, s, held, right, progress, equip);
         };
-        if (mainShown.Empty()) {
-            if (!rig)
+        if (!in.mainRigRendered) {
+            if (mainShown.Empty())
                 RenderArm(local, s, mainRight, swing, mainEquip);
-        } else if (!(rig && RigItem(mainShown.name))) {
-            item(mainShown, mainRight, swing, mainEquip);
+            else
+                item(mainShown, mainRight, swing, mainEquip);
         }
-        if ((s.showOffhand || OffhandExperiment()) && !offShown.Empty() && !(rig && RigItem(offShown.name)))
+        if ((s.showOffhand || OffhandExperiment()) && !offShown.Empty())
             item(offShown, !mainRight, showSwing ? offSwing.Progress(in.partial) : 0.0f, offEquip);
     }
 }
