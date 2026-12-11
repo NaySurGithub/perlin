@@ -17,8 +17,44 @@ UNIFORMS_END
 SAMPLER2D(s_cur, 28, 29);
 SAMPLER2D(s_hist, 30, 31);
 SAMPLER2D(s_bloom, 32, 33);
+SAMPLER2D(s_depth, 34, 35);
 #include "edge_aa.slang"
 #include "post_dither.slang"
+
+// The world depth is reversed-Z, which is affine in screen space across any
+// plane, so inside one face its second difference is zero up to rounding.
+// Creases between faces and silhouettes are not. Only those pixels are
+// anti-aliased; texture detail inside a face is never filtered.
+float perlinAADepth(vec2 uv)
+{
+    return texture2DLod(s_depth, clamp(uv, vec2_splat(0.0), vec2_splat(1.0)), 0.0).x;
+}
+
+bool perlinGeometryEdge(vec2 uv, vec2 texel)
+{
+    float c = perlinAADepth(uv);
+    float bend = 0.0;
+    float scale = c;
+    // Skip an axis at the screen border instead of reading a clamped
+    // neighbour, which would turn every sloped face into an edge there.
+    [branch] if (uv.x > texel.x && uv.x < 1.0 - texel.x)
+    {
+        float w = perlinAADepth(uv - vec2(texel.x, 0.0));
+        float e = perlinAADepth(uv + vec2(texel.x, 0.0));
+        bend = abs(w + e - 2.0 * c);
+        scale = max(scale, max(w, e));
+    }
+    [branch] if (uv.y > texel.y && uv.y < 1.0 - texel.y)
+    {
+        float n = perlinAADepth(uv - vec2(0.0, texel.y));
+        float s = perlinAADepth(uv + vec2(0.0, texel.y));
+        bend = max(bend, abs(n + s - 2.0 * c));
+        scale = max(scale, max(n, s));
+    }
+    // Relative to the nearest depth, so the test holds at every distance. The
+    // cleared background is 0 everywhere and never counts as an edge.
+    return bend > scale * 1.0e-4;
+}
 
 struct VsIn
 {
@@ -114,7 +150,21 @@ void stageMain()
         uv += wobble * 0.0021 * u_postFx.x * fade;
     }
     vec3 color = texture2D(s_cur, uv).rgb;
-    color = perlinEdgeAA(uv, 1.0 / max(u_aaSize.xy, vec2_splat(1.0)), color, u_postFx.w);
+    vec2 aaTexel = 1.0 / max(u_aaSize.xy, vec2_splat(1.0));
+    [branch] if (u_aaSize.z > 0.5)
+    {
+        // u_aaSize.zw is the world depth size. Restricted to geometry edges,
+        // a lower contrast threshold and the full subpixel blend are safe.
+        [branch] if (u_postFx.w > 0.5)
+        {
+            [branch] if (perlinGeometryEdge(uv, 1.0 / u_aaSize.zw))
+                color = perlinEdgeAATuned(uv, aaTexel, color, u_postFx.w, 0.0312, 0.063, 0.75);
+        }
+    }
+    else
+    {
+        color = perlinEdgeAA(uv, aaTexel, color, u_postFx.w);
+    }
     [branch] if (u_post.x > 0.0)
         color = mix(color, texture2D(s_hist, uv).rgb, u_post.x);
     [branch] if (u_bloom.x > 0.0)

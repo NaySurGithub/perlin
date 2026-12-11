@@ -1359,6 +1359,13 @@ namespace perlin {
                                 static_cast<uint64_t>(indexCount) * sizeof(uint32_t));
             }
             cloudIndexCount = vertexCount && indexCount ? indexCount : 0;
+            // Culling regenerates indices from the cell ranges; use it only when
+            // they describe exactly this mesh.
+            cloudCells.clear();
+            if (!mesh.cells.empty() && indexCount == vertexCount / 4 * 6 &&
+                static_cast<uint64_t>(mesh.cells.back().firstFace) + mesh.cells.back().faceCount ==
+                    vertexCount / 4)
+                cloudCells = mesh.cells;
             if (PackRunning())
                 cloudCpu = mesh;
             else
@@ -1476,10 +1483,51 @@ namespace perlin {
         }
         const float offsetX = -(now.xInCell + cellDx);
         const float offsetZ = -(now.zInCell + cellDz);
+        Source indices{cloudIb.Buffer(), 0};
+        uint32_t indexCount = cloudIndexCount;
         if (!packActive) {
             const Frustum cloudFrustum = Frustum::FromViewProjection(FromArray(frame.skyViewProjection));
             if (!CloudMeshVisible(cloudFrustum, offsetX, now.relativeBottomY, offsetZ, cloudBuiltRange))
                 return;
+            if (!cloudCells.empty()) {
+                const uint32_t kept = CloudCullBlocks(cloudCells, cloudFrustum, offsetX, now.relativeBottomY,
+                                                      offsetZ, cloudCullGrid);
+                if (!kept)
+                    return;
+                // Compaction costs an index upload whenever the visible block set
+                // changes, so use it only when it removes at least a quarter.
+                const uint64_t keptIndices = static_cast<uint64_t>(kept) * 6;
+                if (keptIndices * 4 <= static_cast<uint64_t>(cloudIndexCount) * 3) {
+                    if (cloudCulledSerial != cloudSerial || cloudCulledState != cloudCullGrid.state) {
+                        cloudCulledScratch.clear();
+                        cloudCulledScratch.reserve(static_cast<size_t>(keptIndices));
+                        AppendVisibleCloudIndices(cloudCells, cloudCullGrid, cloudCulledScratch);
+                        const auto count = static_cast<uint32_t>(cloudCulledScratch.size());
+                        if (count > cloudCulledCapacity || !cloudCulledIb.Buffer()) {
+                            if (cloudCulledIb.Buffer())
+                                gpu.ForgetBuffer(cloudCulledIb.Buffer());
+                            cloudCulledIb.Destroy(gpu.Dev());
+                            cloudCulledCapacity = std::min(cloudIndexCount, count + count / 4);
+                            if (!cloudCulledIb.Create(gpu.Dev(), cloudCulledCapacity, sizeof(uint32_t),
+                                                      conduit::buffer_usage::index, "cloud visible indices"))
+                                cloudCulledCapacity = 0;
+                        }
+                        cloudCulledCount = 0;
+                        cloudCulledSerial = ~0u;
+                        if (count && count <= cloudCulledCapacity && cloudCulledIb.Buffer()) {
+                            gpu.WriteBuffer(cloudCulledIb, 0, cloudCulledScratch.data(),
+                                            static_cast<uint64_t>(count) * sizeof(uint32_t));
+                            cloudCulledCount = count;
+                            cloudCulledSerial = cloudSerial;
+                            cloudCulledState = cloudCullGrid.state;
+                        }
+                    }
+                    if (cloudCulledCount && cloudCulledSerial == cloudSerial) {
+                        indices = {cloudCulledIb.Buffer(), 0};
+                        indexCount = cloudCulledCount;
+                    }
+                }
+            }
         }
 
         uni.Vec4("u_cloudOffset", offsetX, now.relativeBottomY, offsetZ, 0.0f);
@@ -1493,8 +1541,7 @@ namespace perlin {
             s.cull = cullMode == conduit::cull_mode::back    ? conduit::cull_mode::front
                      : cullMode == conduit::cull_mode::front ? conduit::cull_mode::back
                                                         : conduit::cull_mode::none;
-        const Source indices{cloudIb.Buffer(), 0};
-        Submit(View::Late, s, {cloudVb.Buffer(), 0}, &indices, conduit::index_type::u32, 0, cloudIndexCount);
+        Submit(View::Late, s, {cloudVb.Buffer(), 0}, &indices, conduit::index_type::u32, 0, indexCount);
         SetMatrix(mvp);
     }
 }

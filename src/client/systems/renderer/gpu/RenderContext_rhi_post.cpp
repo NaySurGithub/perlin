@@ -1147,8 +1147,17 @@ namespace perlin {
                      aligned ? static_cast<float>(blurKernel.pairs) : 0.0f,
                      view == View::BlurOut ? static_cast<float>(params.antiAliasing) : 0.0f);
             const auto* sourceDesc = gpu.Dev().get_desc(cur);
+            // The world depth limits edge AA to geometry edges. Every built-in
+            // world view renders into it, and the hand and HUD are drawn later.
+            const bool depthAA = view == View::BlurOut && params.antiAliasing > 0 && post.worldDepth &&
+                                 post.worldW > 0 && post.worldH > 0 &&
+                                 builtinPrograms[static_cast<size_t>(Program::Post)];
             uni.Vec4("u_aaSize", static_cast<float>(sourceDesc ? sourceDesc->width : outW),
-                     static_cast<float>(sourceDesc ? sourceDesc->height : outH), 0.0f, 0.0f);
+                     static_cast<float>(sourceDesc ? sourceDesc->height : outH),
+                     depthAA ? static_cast<float>(post.worldW) : 0.0f,
+                     depthAA ? static_cast<float>(post.worldH) : 0.0f);
+            if (depthAA)
+                BindTexture("s_depth", post.worldDepth, gpu::SamplerKind::PointClamp);
             uni.Set("u_blurOffsets", blurKernel.offsets.data(), 4);
             uni.Set("u_blurWeights", blurKernel.weights.data(), 4);
             uni.Vec4("u_bloom", plan.bloom && view == View::BlurOut ? params.bloom * 0.55f : 0.0f, 0.0f, 0.0f,

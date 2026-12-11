@@ -4,7 +4,10 @@
 float perlinAALuma(float3 c) { return dot(c, float3(0.299, 0.587, 0.114)); }
 float perlinAALumaAt(float2 uv) { return perlinAALuma(texture2DLod(s_cur, uv, 0.0).rgb); }
 
-float3 perlinEdgeAA(float2 uv, float2 texel, float3 center, float quality)
+// minContrast/relativeContrast skip low-contrast detail; subpixelStrength scales
+// the single-pixel-feature blend. perlinEdgeAA keeps the original tuning.
+float3 perlinEdgeAATuned(float2 uv, float2 texel, float3 center, float quality, float minContrast,
+                         float relativeContrast, float subpixelStrength)
 {
     [branch] if (quality < 0.5) return center;
     float m = perlinAALuma(center);
@@ -16,7 +19,7 @@ float3 perlinEdgeAA(float2 uv, float2 texel, float3 center, float quality)
     float hi = max(m, max(max(n, s), max(w, e)));
     float contrast = hi - lo;
     // Do not filter flat or low-contrast texture detail.
-    [branch] if (contrast < max(0.025, hi * 0.10)) return center;
+    [branch] if (contrast < max(minContrast, hi * relativeContrast)) return center;
 
     float nw = perlinAALumaAt(uv + texel * float2(-1.0, -1.0));
     float ne = perlinAALumaAt(uv + texel * float2(1.0, -1.0));
@@ -75,8 +78,13 @@ float3 perlinEdgeAA(float2 uv, float2 texel, float3 center, float quality)
     float average = (2.0 * (n + s + w + e) + nw + ne + sw + se) / 12.0;
     float subpixel = saturate(abs(average - m) / max(contrast, 1.0e-5));
     subpixel = subpixel * subpixel * (3.0 - 2.0 * subpixel);
-    subpixel = subpixel * subpixel * 0.35;
+    subpixel = subpixel * subpixel * subpixelStrength;
     float offset = max(coverage, subpixel);
     [branch] if (offset < 1.0e-4) return center;
     return texture2DLod(s_cur, uv + normal * min(offset, 0.5), 0.0).rgb;
+}
+
+float3 perlinEdgeAA(float2 uv, float2 texel, float3 center, float quality)
+{
+    return perlinEdgeAATuned(uv, texel, center, quality, 0.025, 0.10, 0.35);
 }

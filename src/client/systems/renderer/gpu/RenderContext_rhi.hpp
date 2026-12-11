@@ -962,6 +962,14 @@ namespace perlin {
         std::future<CloudMesh> cloudJob;
         bool cloudJobRunning = false;
         CloudFrame cloudJobFrame;
+        // Built-in clouds draw only the faces of blocks inside the frustum. The
+        // compacted index buffer is rebuilt when the visible block set changes.
+        std::vector<CloudCell> cloudCells;
+        CloudCullGrid cloudCullGrid;
+        std::vector<uint8_t> cloudCulledState;
+        std::vector<uint32_t> cloudCulledScratch;
+        gpu::Arena cloudCulledIb;
+        uint32_t cloudCulledCapacity = 0, cloudCulledCount = 0, cloudCulledSerial = ~0u;
 
         static constexpr uint32_t kUiMeshSlotBits = 20;
         static constexpr uint32_t kUiMeshSlotMask = (1u << kUiMeshSlotBits) - 1u;

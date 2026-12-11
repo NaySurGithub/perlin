@@ -796,6 +796,12 @@ namespace perlin {
         cloudPackSerial = ~0u;
         cloudIb.Destroy(dev);
         cloudVertexCapacity = cloudIndexCapacity = 0;
+        if (cloudCulledIb.Buffer())
+            gpu.ForgetBuffer(cloudCulledIb.Buffer());
+        cloudCulledIb.Destroy(dev);
+        cloudCulledCapacity = cloudCulledCount = 0;
+        cloudCulledSerial = ~0u;
+        cloudCulledState.clear();
         cloudBuilt = false;
         for (TexRec* t :
              {&lightmap, &sunTex, &moonTex, &endSkyTex, &cloudMapTex, &tileFlagsTex, &crosshair, &javaNoise,

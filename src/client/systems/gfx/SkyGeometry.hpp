@@ -36,9 +36,24 @@ namespace perlin {
         CloudCameraPos position = CloudCameraPos::Inside;
     };
 
+    // The faces of one cloud cell, in mesh order. Every face is four vertices
+    // and six indices, so face f uses vertices 4f..4f+3 and indices 6f..6f+5.
+    struct CloudCell {
+        int16_t x = 0, z = 0;
+        uint32_t firstFace = 0, faceCount = 0;
+    };
+
     struct CloudMesh {
         std::vector<TextureVertex> vertices;
         std::vector<uint32_t> indices;
+        std::vector<CloudCell> cells;
+    };
+
+    // Frustum state of the 4x4-cell blocks of a cloud mesh: 0 no faces,
+    // 1 possibly visible, 2 outside the frustum.
+    struct CloudCullGrid {
+        int minBlock = 0, side = 0;
+        std::vector<uint8_t> state;
     };
 
     constexpr float kCloudCellSize = 12.0f;
@@ -61,4 +76,13 @@ namespace perlin {
     bool CloudMeshVisible(const Frustum& frustum, float offsetX, float offsetY, float offsetZ, int rangeChunks);
     CloudMesh BuildCloudMesh(const CloudTexture& texture, const CloudFrame& frame, bool fancy,
                              int rangeChunks);
+    // Classifies the mesh's blocks with padded bounds, so a block is outside only when none of its
+    // faces can reach the clip volume. Returns the number of faces in possibly visible blocks.
+    uint32_t CloudCullBlocks(const std::vector<CloudCell>& cells, const Frustum& frustum, float offsetX,
+                             float offsetY, float offsetZ, CloudCullGrid& grid);
+    // Appends the indices of the faces in possibly visible blocks, in mesh order. They are the
+    // same values the full index buffer holds for those faces, so the drawn triangles and their
+    // relative order (which blending depends on) are unchanged.
+    void AppendVisibleCloudIndices(const std::vector<CloudCell>& cells, const CloudCullGrid& grid,
+                                   std::vector<uint32_t>& out);
 }
