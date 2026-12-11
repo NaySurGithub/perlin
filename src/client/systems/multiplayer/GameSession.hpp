@@ -32,6 +32,7 @@
 #include "network/PacketCipher.hpp"
 #include "network/PlayerConstants.hpp"
 #include "client/systems/multiplayer/MoveInput.hpp"
+#include "client/systems/multiplayer/MovementSpeedEffect.hpp"
 #include "client/systems/multiplayer/InventorySlots.hpp"
 #include "client/systems/multiplayer/InventoryTransactions.hpp"
 #include "client/systems/multiplayer/InventorySnapshots.hpp"
@@ -417,7 +418,7 @@ namespace perlin {
         struct MovementAttributeState {
             bool known = false;
             std::vector<proto::PlayerAttributesEntryModifiersEntry> modifiers;
-            std::array<bool, 2> effectModifiers{};
+            std::array<MovementSpeedEffect, physics::bds::kEffectSpeedModifiers.size()> speedEffects{};
             std::array<float, 3> base{};
             std::array<float, 2> limits{};
             float value = 0.1f;
