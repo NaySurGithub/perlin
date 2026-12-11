@@ -453,7 +453,8 @@ namespace perlin {
                                              const PlayerAttributesEntry& entry) {
         state.known = true;
         state.modifiers = entry.modifiers;
-        state.effectModifiers = {};
+        for (auto& effect : state.speedEffects)
+            effect.owned = false;
         const float baseMin = std::fmin(entry.defaultMax, entry.defaultMin);
         state.base = {baseMin, entry.defaultMax,
                       entry.defaultMax < entry.default_ ? entry.defaultMax
@@ -506,8 +507,7 @@ namespace perlin {
         bool effectsChanged = false;
         for (size_t i = 0; i < physics::bds::kEffectSpeedModifiers.size(); ++i) {
             const auto& modifier = physics::bds::kEffectSpeedModifiers[i];
-            effectsChanged |= physics::bds::SyncEffectSpeedModifier(state.modifiers, state.effectModifiers[i],
-                                                                    modifier, effectLevel(modifier));
+            effectsChanged |= state.speedEffects[i].Sync(state.modifiers, modifier, effectLevel(modifier));
         }
         const bool present = std::ranges::any_of(state.modifiers, IsSprintModifier);
         if (sprinting == present && !effectsChanged)
