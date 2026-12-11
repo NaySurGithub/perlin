@@ -20,20 +20,16 @@ int main() {
     Check(!defaults.bedrockAnimations, "Bedrock animations must be opt-in");
     Check(defaults.lightingStyle == "java", "Java lighting must be the default");
     Check(defaults.antiAliasing == 0, "Anti-aliasing must be off by default");
-    for (bool javaEdition : {false, true}) {
-        for (bool bedrockAnimations : {false, true}) {
-            const bool expected = javaEdition || !bedrockAnimations;
-            for (int first : {0, 1, 2}) {
-                for (int third : {0, 1, 2}) {
-                    anim::gFirstPersonStyle.store(first);
-                    anim::gThirdPersonStyle.store(third);
-                    Check(anim::ClassicFirstPerson(javaEdition, bedrockAnimations) ==
-                              (first == 0 ? expected : first == 1),
-                          "Incorrect first-person animation style or plugin priority");
-                    Check(anim::ClassicThirdPerson(javaEdition, bedrockAnimations) ==
-                              (third == 0 ? expected : third == 1),
-                          "Incorrect third-person animation style or plugin priority");
-                }
+    for (bool bedrockAnimations : {false, true}) {
+        const bool expected = !bedrockAnimations;
+        for (int first : {0, 1, 2}) {
+            for (int third : {0, 1, 2}) {
+                anim::gFirstPersonStyle.store(first);
+                anim::gThirdPersonStyle.store(third);
+                Check(anim::ClassicFirstPerson(bedrockAnimations) == (first == 0 ? expected : first == 1),
+                      "Incorrect first-person animation style or plugin priority");
+                Check(anim::ClassicThirdPerson(bedrockAnimations) == (third == 0 ? expected : third == 1),
+                      "Incorrect third-person animation style or plugin priority");
             }
         }
     }

@@ -1096,7 +1096,7 @@ namespace perlin {
         currentItem = item.name;
         if (!renderer || item.Empty())
             return;
-        const bool classic = anim::ClassicThirdPerson(javaEdition, bedrockAnimations) && !ModernItem(item.name);
+        const bool classic = anim::ClassicThirdPerson(bedrockAnimations) && !ModernItem(item.name);
         ui::HudItem renderedItem = item;
         if (item.name == "minecraft:bow" && bowUseTicks >= 0.0f) {
             const int frame = classic ? ClassicBowFrame(bowUseTicks)
@@ -1418,7 +1418,7 @@ namespace perlin {
         if (item.name == "minecraft:trident" && s.attachables &&
             DrawGeometryItem(item, m, !rightArm, true, in.light))
             return;
-        if (!anim::ClassicFirstPerson(in.javaEdition, in.bedrockAnimations) && s.attachables &&
+        if (!anim::ClassicFirstPerson(in.bedrockAnimations) && s.attachables &&
             RenderAttachable(in, s, item, rightArm, m))
             return;
         ui::HudItem pulled;
@@ -1659,7 +1659,7 @@ namespace perlin {
         const float mainEquip = 1.0f - Lerp(in.partial, oMainHandHeight, mainHandHeight);
         const float offEquip = 1.0f - Lerp(in.partial, oOffHandHeight, offHandHeight);
         const bool mainRight = !s.leftHanded;
-        const bool classic = anim::ClassicFirstPerson(local.javaEdition, local.bedrockAnimations);
+        const bool classic = anim::ClassicFirstPerson(local.bedrockAnimations);
         const bool rig = !classic && s.bedrockRig && PERLIN_ENV("PERLIN_BEDROCK_RIG");
         javaItems = local.javaEdition;
         const auto item = [&](const ui::HudItem& held, bool right, float progress, float equip) {

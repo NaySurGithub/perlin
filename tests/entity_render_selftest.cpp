@@ -18,12 +18,12 @@ static void Check(bool ok, const char* why) {
     }
 }
 int main() {
-    Check(anim::ClassicFirstPerson(false, false) && anim::ClassicThirdPerson(false, false),
+    Check(anim::ClassicFirstPerson(false) && anim::ClassicThirdPerson(false),
           "Bedrock defaults to Java-style animations");
-    Check(!anim::ClassicFirstPerson(false, true) && !anim::ClassicThirdPerson(false, true),
+    Check(!anim::ClassicFirstPerson(true) && !anim::ClassicThirdPerson(true),
           "Bedrock pack animations are opt-in");
     anim::gThirdPersonStyle.store(1);
-    Check(anim::ClassicThirdPerson(false, true), "a plugin can explicitly select classic animations");
+    Check(anim::ClassicThirdPerson(true), "a plugin can explicitly select classic animations");
     anim::gThirdPersonStyle.store(0);
     attachable::GeometryLibrary geometries;
     geometries.Load(R"({"format_version":"1.12.0","minecraft:geometry":[

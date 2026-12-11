@@ -174,9 +174,8 @@ namespace perlin::worldview {
                 renderer->FramebufferSize(sw, sh);
                 handRenderer.RenderScope(sw, sh, partial);
             }
-            if (!anim::ClassicFirstPerson(handFrame.javaEdition, handFrame.bedrockAnimations) &&
-                modHost.ModHand().bedrockRig && PERLIN_ENV("PERLIN_BEDROCK_RIG") &&
-                (fpSelf || previewEntitiesSpawned || true)) {
+            if (!anim::ClassicFirstPerson(handFrame.bedrockAnimations) && modHost.ModHand().bedrockRig &&
+                PERLIN_ENV("PERLIN_BEDROCK_RIG") && (fpSelf || previewEntitiesSpawned || true)) {
                 if (!fpSelf) {
                     fpSelf.emplace();
                     fpSelf->runtimeId = 0xFFFFFFFFFFFF0001ull;
