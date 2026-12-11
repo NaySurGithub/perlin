@@ -9,6 +9,7 @@
 #include "client/systems/renderer/RangeAllocator.hpp"
 #include "client/systems/renderer/gpu/SurfaceResizeState.hpp"
 #include "client/systems/renderer/gpu/IndexedAtlas.hpp"
+#include "client/systems/renderer/gpu/TextureScatter.hpp"
 
 #include <array>
 #include <cstring>
@@ -292,6 +293,14 @@ namespace perlin::gpu {
         void WriteTexture(conduit::texture_handle texture, uint32_t layer, uint32_t x, uint32_t y,
                           uint32_t width, uint32_t height, const void* data, uint32_t rowBytes = 0,
                           uint32_t mip = 0);
+        // Same result as WriteTexture for an RGBA8 array texture created with ScatterUsage(), but
+        // all such writes to one mip are recorded as one compute dispatch instead of one copy per
+        // subresource. Uses WriteTexture whenever the scatter path cannot keep the write order.
+        void ScatterTexture(conduit::texture_handle texture, uint32_t layer, uint32_t x, uint32_t y,
+                            uint32_t width, uint32_t height, const void* rgba, uint32_t rowBytes = 0,
+                            uint32_t mip = 0);
+        // Usage to add to textures that receive ScatterTexture writes; none when unsupported.
+        conduit::texture_usage ScatterUsage();
 
         conduit::texture_handle CreateSampled(conduit::texture_desc desc);
         void DestroyTexture(conduit::texture_handle texture);
@@ -435,6 +444,28 @@ namespace perlin::gpu {
         uint64_t savedCacheDigest = 0;
         size_t savedCacheSize = 0;
         std::vector<ImageWrite> imageWrites;
+        // Pending compute-scatter writes and their packed RGBA8 texels. No two
+        // overlap, and none targets a texture that also has pending copies.
+        std::vector<ScatterWrite> scatterWrites;
+        std::vector<uint32_t> scatterTexels;
+        struct ScatterStaged {
+            ScatterBatch batch;
+            conduit::bind_group_handle group;
+        };
+        std::vector<ScatterStaged> scatterStaged;
+        struct ScatterPipeline {
+            conduit::shader_handle shader;
+            conduit::bind_layout_handle bindLayout;
+            conduit::pipeline_layout_handle layout;
+            conduit::pipeline_handle pipeline;
+            int supported = -1; // -1 unknown, 0 no, 1 yes
+        } scatter;
+        bool ScatterSupported();
+        void DestroyScatterPipeline();
+        void DemoteScatter(uint32_t texture);
+        void DemoteAllScatter();
+        bool StageScatter(conduit::command_list& list);
+        void RecordScatter(conduit::command_list& list);
         std::unordered_map<uint32_t, conduit::state> textureStates;
         uint64_t textureLifetimeEpoch = 0;
         std::unordered_map<uint32_t, conduit::state> bufferStates;

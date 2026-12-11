@@ -1583,6 +1583,10 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(cloud_cull_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(cloud_cull_selftest PRIVATE cxx_std_23)
     add_test(NAME cloud_cull_selftest COMMAND cloud_cull_selftest)
+    add_executable(texture_scatter_selftest tests/texture_scatter_selftest.cpp)
+    target_include_directories(texture_scatter_selftest PRIVATE src)
+    target_compile_features(texture_scatter_selftest PRIVATE cxx_std_23)
+    add_test(NAME texture_scatter_selftest COMMAND texture_scatter_selftest)
     add_executable(heldbuild_selftest
         tests/heldbuild_selftest.cpp
         src/client/systems/player/HeldBuild.cpp

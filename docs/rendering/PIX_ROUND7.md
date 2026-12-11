@@ -41,11 +41,40 @@ and no jitter, so no ghosting.
 Java shader packs, Java-pack upscaling and custom post programs keep the
 previous luma-only filter (`perlinEdgeAA`, same tuning as before).
 
+### Animated atlas: one compute dispatch per mip instead of 428 copies
+One D3D12 copy writes only one subresource (one mip of one layer), so 85
+changed tiles x 5 mips was 428 `CopyTextureRegion` calls, about 2.2 ms on
+every animation tick. `UpdateAtlasRegion` now hands the per-mip rectangles to
+`Gpu::ScatterTexture`. At the start of the frame they are packed into one ring
+buffer slice per (atlas page, mip) and written by `atlas_scatter.slang`: one
+8x8x1 thread group per 8x8 block, with Z indexing the rectangle. That makes
+about 5 dispatches per tick, with a barrier to `shader_write` before them and
+back to `shader_read` after.
+
+The output is bit-identical to the copies: each byte b is written as b/255 to
+an RGBA8 UNORM texel, which converts back to b exactly.
+
+Ordering is preserved. A texture with pending copies, or a new write that
+overlaps a pending scattered rectangle, makes that texture's scattered writes
+fall back to ordinary copies in submission order. Any other `WriteTexture` to
+the texture does the same.
+
+The scatter runs only on D3D12 and Vulkan with compute, ring storage, 16-byte
+push constants and RGBA8 storage support. Otherwise atlas pages are made
+without storage usage and the copies stay exactly as before. That covers
+GLES, WebGPU, D3D11, a pack without the program, and a pipeline that fails to
+build. Set `PERLIN_NO_TEXTURE_SCATTER=1` to force the copies.
+
+WGSL cannot write rgba8 storage textures read-write, so the program carries
+`// conduit:targets spirv,dxil`. The Conduit packer change in this round
+honours that line. With an older packer, `PerlinShaders.cmake` leaves the file
+out of packs that include wgsl.
+
+The atlas pages gain storage usage where the scatter is on. On some GPUs this
+can turn off colour compression for those textures. Compare sampling cost in
+the terrain pass before and after.
+
 ## Not changed, with reasons
-- Animated atlas uploads: one D3D12 copy can write only one subresource
-  (one mip of one layer), so 85 changed tiles x 5 mips is 428 copies. Removing
-  them needs either a compute scatter into the atlas or shader-side frame
-  selection. Both change shaders and need native validation first.
 - Colour clear: this frame renders to the swapchain, which has no optimized
   clear value. The earlier background-fill experiment regressed and stays off.
 - Opaque prepass on D3D12: still restricted to stock Vulkan (round 6).
@@ -57,9 +86,17 @@ previous luma-only filter (`perlinEdgeAA`, same tuning as before).
   every removed face is outside one clip plane in double precision, and that an
   all-visible grid reproduces the original index buffer exactly. Passes with
   GCC and Clang, and under ASan/UBSan.
+- `texture_scatter_selftest` (new): byte -> /255 -> byte round trip for all
+  256 values, 200 random rounds comparing batched scatter against sequential
+  copies (also split at 7 jobs per batch), and the overlap rules. Passes with
+  GCC and Clang, and under ASan/UBSan.
+- Conduit `shader_variants_test` covers the new `conduit:targets` line. The
+  CMake fallback was checked against both the old and the new packer.
 - `custom_sky_selftest` still passes.
 - The renderer translation units syntax-check against Conduit and perlin-api.
 
 Not verified here: the slang shader pack (no compiler available in this
 environment), D3D12/Vulkan execution and real GPU timings. Build the shader
-pack and capture the same scene with AA on and off.
+pack, turn on the D3D12 debug layer or Vulkan validation for one run, and
+capture the same scene: the animation-tick frames should show a handful of
+`texture scatter` dispatches and no per-tile copies.

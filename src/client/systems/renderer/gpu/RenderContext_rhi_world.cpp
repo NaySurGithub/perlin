@@ -191,7 +191,8 @@ namespace perlin {
         const std::string name = "block atlas " + std::to_string(page);
         if (!MakeTexture(grown, static_cast<uint32_t>(tileSize), static_cast<uint32_t>(tileSize),
                          static_cast<uint32_t>(layers), static_cast<uint32_t>(MipCount(tileSize)),
-                         conduit::format::rgba8_unorm, gpu::SamplerKind::PointMipRepeat, name.c_str()))
+                         conduit::format::rgba8_unorm, gpu::SamplerKind::PointMipRepeat, name.c_str(),
+                         gpu.ScatterUsage()))
             return false;
         if (have > 0 && atlasSource.size() >= static_cast<size_t>(first + have) * tileSize * tileSize * 4) {
             BuildMipsBounded(atlasSource.data(), tileSize, first, have, [&](int tile, const gpu::TileMips& mips) {
@@ -215,7 +216,8 @@ namespace perlin {
         const std::string name = "block atlas " + std::to_string(page);
         if (!MakeTexture(rec, static_cast<uint32_t>(tilePx), static_cast<uint32_t>(tilePx),
                          static_cast<uint32_t>(layers), static_cast<uint32_t>(MipCount(tilePx)),
-                         conduit::format::rgba8_unorm, gpu::SamplerKind::PointMipRepeat, name.c_str())) {
+                         conduit::format::rgba8_unorm, gpu::SamplerKind::PointMipRepeat, name.c_str(),
+                         gpu.ScatterUsage())) {
             Log("render", "atlas page {} failed ({} layers of {}px)", page, layers, tilePx);
             return false;
         }
@@ -356,8 +358,10 @@ namespace perlin {
                 ? gpu::ChangedRgbaRect((*previous)[l], mips[l], w, w) : gpu::MipRect{0, 0, w, w};
             if (!rect) continue;
             const auto* pixels = mips[l].data() + (size_t{rect.y} * w + rect.x) * 4;
-            gpu.WriteTexture(page.handle, static_cast<uint32_t>(tile % atlasPageCap), rect.x, rect.y,
-                             rect.width, rect.height, pixels, w * 4, static_cast<uint32_t>(l));
+            // One compute dispatch per mip for all animated tiles of a tick, instead
+            // of one copy per mip and layer. Falls back to a copy when unsupported.
+            gpu.ScatterTexture(page.handle, static_cast<uint32_t>(tile % atlasPageCap), rect.x, rect.y,
+                               rect.width, rect.height, pixels, w * 4, static_cast<uint32_t>(l));
         }
     }
 

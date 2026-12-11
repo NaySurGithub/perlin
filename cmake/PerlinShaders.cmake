@@ -93,6 +93,19 @@ if(PERLIN_BUILD_INDEXED_ATLAS AND (CONDUIT_VULKAN OR CONDUIT_D3D12))
 endif()
 
 set(PERLIN_SLANG_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/src/shaders/slang")
+# atlas_scatter writes an rgba8 storage texture, which WGSL cannot do read-write.
+# It carries a `conduit:targets spirv,dxil` line; a packer that does not read
+# that line would still compile it for wgsl, so then leave it out of packs that
+# include wgsl (the renderer falls back to copies when the program is missing).
+set(_pack_args "${PERLIN_SLANG_ROOT}/programs")
+if("wgsl" IN_LIST PERLIN_SHADER_TARGETS)
+    file(READ "${CONDUIT_PACK_SHADERS}" _packer_source)
+    string(FIND "${_packer_source}" "conduit:targets" _packer_directives)
+    if(_packer_directives EQUAL -1)
+        file(GLOB _pack_args CONFIGURE_DEPENDS "${PERLIN_SLANG_ROOT}/programs/*.slang")
+        list(FILTER _pack_args EXCLUDE REGEX "/atlas_scatter\\.slang$")
+    endif()
+endif()
 file(GLOB PERLIN_SLANG_SOURCES CONFIGURE_DEPENDS "${PERLIN_SLANG_ROOT}/*.slang" "${PERLIN_SLANG_ROOT}/programs/*.slang"
      "${PERLIN_RD_SHADER_DIR}/*.slang")
 set(PERLIN_SHADER_PACK "${CMAKE_CURRENT_BINARY_DIR}/shaders/perlin_shaders.pack")
@@ -103,7 +116,7 @@ add_custom_command(
             --slangc "${PERLIN_SLANGC}" -I "${PERLIN_SLANG_ROOT}" -I "${PERLIN_RD_SHADER_DIR}" ${_dxc_args}
             --slots "${PERLIN_SLANG_ROOT}/texture_slots.json" --targets "${_targets}" ${_atlas_variants}
             --cache "${CMAKE_CURRENT_BINARY_DIR}/shaders/cache"
-            -o "${PERLIN_SHADER_PACK}" "${PERLIN_SLANG_ROOT}/programs" "${PERLIN_RD_SHADER_DIR}"
+            -o "${PERLIN_SHADER_PACK}" ${_pack_args} "${PERLIN_RD_SHADER_DIR}"
     DEPENDS ${PERLIN_SLANG_SOURCES} "${PERLIN_SLANG_ROOT}/texture_slots.json" "${CONDUIT_PACK_SHADERS}"
     COMMENT "Compiling slang shaders (${_targets})"
     VERBATIM)

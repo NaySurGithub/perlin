@@ -810,7 +810,8 @@ namespace perlin {
         static bool StageReversed(const Stage& stage);
         void UploadLightmap(const uint8_t* pixels);
         bool MakeTexture(TexRec& rec, uint32_t w, uint32_t h, uint32_t layers, uint32_t mips,
-                         conduit::format format, gpu::SamplerKind sampler, const char* name);
+                         conduit::format format, gpu::SamplerKind sampler, const char* name,
+                         conduit::texture_usage extraUsage = conduit::texture_usage::none);
         void FreeTexture(TexRec& rec) { rec.Reset(); }
         TexRec& AtlasPage(int page) { return page == 0 ? atlas : atlasMore[static_cast<size_t>(page - 1)]; }
         int AtlasLayersFor(int tiles, int tilePx) const;

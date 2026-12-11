@@ -547,9 +547,11 @@ namespace perlin {
     }
 
     bool RenderContext_rhi::MakeTexture(TexRec& rec, uint32_t w, uint32_t h, uint32_t layers, uint32_t mips,
-                                        conduit::format format, gpu::SamplerKind sampler, const char* name) {
+                                        conduit::format format, gpu::SamplerKind sampler, const char* name,
+                                        conduit::texture_usage extraUsage) {
         FreeTexture(rec);
         conduit::texture_desc td;
+        td.usage = td.usage | extraUsage;
         td.dim = layers > 1 ? conduit::texture_dim::tex2d_array : conduit::texture_dim::tex2d;
         td.format = format;
         td.width = w;
