@@ -47,6 +47,7 @@ namespace perlin {
             bool eating = false;
             bool useOff = false;
             bool javaEdition = false;
+            bool java1122 = false;
             int slot = 0;
             int swingTicks = 6;
         };
@@ -184,6 +185,7 @@ namespace perlin {
         hand::Swing armSwing;
         hand::Swing offSwing;
         bool useOffhandAnim = false;
+        bool modernJavaHands = false;
         bool showSwing = true;
         int attackStrengthTicker = 100;
         float forcedSwing = -1.0f;

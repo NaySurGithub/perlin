@@ -381,7 +381,7 @@ namespace perlin {
     }
 
     bool GameSession::InvBusy() const {
-        if (javaMode) {
+        if (IsJava()) {
             std::lock_guard lock(statusMutex);
             return !javaPendingClicks.empty() || !javaClicks.empty() || javaAwaitWindowSync ||
                    javaAwaitCursorSync;
@@ -403,7 +403,7 @@ namespace perlin {
     }
 
     void GameSession::InvPump() {
-        if (javaMode) {
+        if (IsJava()) {
             JavaInventoryPump();
             return;
         }
@@ -646,7 +646,7 @@ namespace perlin {
     }
 
     void GameSession::InvClick(int addr, bool right) {
-        if (javaMode) {
+        if (IsJava()) {
             // GuiContainer: a second left click on the same slot within 250 ms while holding
             // a stack is sent as PICKUP_ALL (mode 6) instead of a normal click.
             const auto now = std::chrono::steady_clock::now();
@@ -752,7 +752,7 @@ namespace perlin {
     }
 
     void GameSession::InvShiftClick(int addr) {
-        if (javaMode) {
+        if (IsJava()) {
             JavaClick(addr, 0, 1);
             return;
         }
@@ -853,7 +853,7 @@ namespace perlin {
     }
 
     void GameSession::InvHotbarKey(int addr, int hotbar) {
-        if (javaMode) {
+        if (IsJava()) {
             if (hotbar >= 0 && hotbar <= 8)
                 JavaClick(addr, hotbar, 2);
             return;
@@ -923,7 +923,7 @@ namespace perlin {
     }
 
     void GameSession::InvSwapOffhand(int addr) {
-        if (javaMode)
+        if (IsJava())
             return;
         if (addr < 0 || addr >= kInvTotal || addr == kInvOffhand || addr == kInvCursor || addr == kInvOutput)
             return;
@@ -953,7 +953,12 @@ namespace perlin {
     }
 
     void GameSession::SwapOffhand() {
-        if (javaMode)
+        if (IsJava1122()) {
+            // CPacketPlayerDigging.SWAP_HELD_ITEMS, origin and DOWN. The server swaps stacks.
+            SendJavaDigging(6, 0, 0, 0, 0);
+            return;
+        }
+        if (IsJava())
             return;
         int slot = 0;
         {
@@ -974,7 +979,7 @@ namespace perlin {
     }
 
     void GameSession::InvSpread(const std::vector<int>& slots, int mode) {
-        if (javaMode) {
+        if (IsJava()) {
             {
                 std::lock_guard lock(statusMutex);
                 if (!inventoryOpen || javaCloseWanted || javaAwaitWindowSync || javaAwaitCursorSync ||
@@ -1061,7 +1066,7 @@ namespace perlin {
     }
 
     void GameSession::InvCreativeClone(int addr) {
-        if (javaMode) {
+        if (IsJava()) {
             if (gameType == 1)
                 JavaClick(addr, 2, 3);
             return;
@@ -1080,7 +1085,7 @@ namespace perlin {
     }
 
     void GameSession::InvCreativePlace(int addr) {
-        if (javaMode) {
+        if (IsJava()) {
             JavaClick(addr, 0, 0);
             return;
         }
@@ -1128,7 +1133,7 @@ namespace perlin {
     }
 
     void GameSession::InvCreativeTake(uint32_t entryId, int mode) {
-        if (javaMode)
+        if (IsJava())
             return;
         InvEnqueue([this, entryId, mode](ItemStackRequest& r) {
             const auto found = std::ranges::find_if(
@@ -1169,7 +1174,7 @@ namespace perlin {
     }
 
     void GameSession::InvDestroyCursor() {
-        if (javaMode) {
+        if (IsJava()) {
             JavaClick(-999, 0, 0);
             return;
         }
@@ -1191,7 +1196,7 @@ namespace perlin {
     }
 
     void GameSession::InvDropCursor(bool whole) {
-        if (javaMode) {
+        if (IsJava()) {
             JavaClick(-999, whole ? 0 : 1, 0);
             return;
         }
@@ -1222,7 +1227,7 @@ namespace perlin {
     }
 
     bool GameSession::SendDropRequest(int slot, int count) {
-        if (javaMode)
+        if (IsJava())
             return JavaClick(slot, count <= 0 ? 1 : 0, 4);
         if (slot < 0 || slot >= 36)
             return false;
@@ -1260,7 +1265,7 @@ namespace perlin {
     }
 
     bool GameSession::SwapInventorySlots(int a, int b) {
-        if (javaMode) {
+        if (IsJava()) {
             if (b >= 0 && b < 9)
                 return JavaClick(a, b, 2);
             if (a >= 0 && a < 9)
@@ -1286,7 +1291,7 @@ namespace perlin {
     }
 
     void GameSession::InvDropSlot(int addr, bool whole) {
-        if (javaMode) {
+        if (IsJava()) {
             JavaClick(addr, whole ? 1 : 0, 4);
             return;
         }
@@ -1296,7 +1301,7 @@ namespace perlin {
     }
 
     void GameSession::InvReturnCursor() {
-        if (javaMode)
+        if (IsJava())
             return;
         for (int src : {kInvCursor, kInvCraft0, kInvCraft0 + 1, kInvCraft0 + 2, kInvCraft0 + 3, kInvWork0,
                         kInvWork0 + 1, kInvWork0 + 2, kInvWork0 + 3, kInvWork0 + 4, kInvWork0 + 5,
@@ -1422,7 +1427,7 @@ namespace perlin {
     }
 
     GameSession::FurnaceProgress GameSession::Furnace() const {
-        if (javaMode) {
+        if (IsJava()) {
             std::lock_guard lock(statusMutex);
             FurnaceProgress out;
             if (javaInventory.kind != java::WindowKind::Furnace)
@@ -1552,7 +1557,7 @@ namespace perlin {
     }
 
     void GameSession::InvFillRecipe(int index) {
-        if (javaMode)
+        if (IsJava())
             return;
         const bool filterLocked = RecipeBookUsesUnlocks();
         bool big;

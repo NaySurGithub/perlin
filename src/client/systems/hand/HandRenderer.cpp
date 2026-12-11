@@ -279,17 +279,21 @@ namespace perlin {
             const ui::HudItem& user = in.useOff ? in.off : in.main;
             const bool sameUse = useOffhandAnim == in.useOff && usedItemName == user.name && usedItemSlot == in.slot;
             useOffhandAnim = in.useOff;
+            modernJavaHands = in.java1122;
             usedItemName = user.name;
             usedItemSlot = in.slot;
             const bool drawable = is(user, "minecraft:bow") || is(user, "minecraft:crossbow") ||
                                   is(user, "minecraft:trident");
             const bool shield = is(in.main, "minecraft:shield") || is(in.off, "minecraft:shield");
             useHeld = in.useHeld && drawable;
-            swordBlocking = in.useHeld && !in.useOff && in.javaEdition && in.main.name.ends_with("_sword");
+            swordBlocking = in.useHeld && !in.useOff && in.javaEdition && !in.java1122 &&
+                            in.main.name.ends_with("_sword");
             usedTicks = useHeld ? (sameUse ? usedTicks + 1 : 1) : 0;
             blocking = OffhandExperiment()
                            ? shield && (in.sneaking || (in.useHeld && is(user, "minecraft:shield")))
                            : shield && (in.sneaking || (in.useHeld && (is(in.main, "minecraft:shield") || !drawable)));
+            if (in.java1122)
+                blocking = in.useHeld && is(user, "minecraft:shield");
             scoping = in.useHeld && is(user, "minecraft:spyglass");
             oScopeScale = scopeScale;
             scopeScale = scoping ? scopeScale + (1.125f - scopeScale) * 0.5f : 0.5f;
@@ -1347,6 +1351,8 @@ namespace perlin {
             return false;
         // With a shield in both hands the main hand's is the one in use.
         const bool mainHand = rightArm == !s.leftHanded;
+        if (modernJavaHands)
+            return mainHand != useOffhandAnim;
         return mainHand || mainShown.name != "minecraft:shield";
     }
 

@@ -24,11 +24,12 @@ namespace perlin::java {
         Connection(const Connection&) = delete;
         Connection& operator=(const Connection&) = delete;
         bool Open(std::string host, uint16_t port, std::string username, Authorize authorize,
-                  bool status = false);
+                  bool status = false, Version version = Version::Release189);
         void Poll(const Receive& receive);
         bool Send(uint32_t id, std::span<const uint8_t> body = {});
         void Close();
         State GetState() const { return state.load(); }
+        Version ProtocolVersion() const { return version; }
         const std::string& Error() const { return error; }
         const std::string& UUID() const { return uuid; }
         const std::string& Username() const { return username; }
@@ -52,6 +53,7 @@ namespace perlin::java {
         std::atomic<State> state{State::Closed};
         std::chrono::steady_clock::time_point deadline{};
         bool statusOnly = false;
+        Version version = Version::Release189;
         std::mutex sendMutex;
         int compression = -1;
         std::unique_ptr<Cipher> cipher;

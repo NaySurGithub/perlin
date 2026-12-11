@@ -18,11 +18,11 @@ namespace perlin {
             return false;
         OpenBookState state;
         state.world = WorldSerial();
-        state.original.edition = javaMode ? book::Edition::Java : book::Edition::Bedrock;
+        state.original.edition = IsJava() ? book::Edition::Java : book::Edition::Bedrock;
         {
             std::lock_guard lock(statusMutex);
             state.slot = std::clamp(inventory.selected, 0, 8);
-            if (javaMode) {
+            if (IsJava()) {
                 const auto& held = javaInventory.player[36 + state.slot];
                 if (java::Empty(held) || (held.id != 386 && held.id != 387))
                     return false;
@@ -127,7 +127,7 @@ namespace perlin {
             std::lock_guard lock(statusMutex);
             if (state.slot != inventory.selected || state.world != WorldSerial())
                 return false;
-            if (javaMode) {
+            if (IsJava()) {
                 if (javaInventory.player[36 + state.slot] != state.javaBook.stack)
                     return false;
             } else if (state.epoch != itemStateRevision || state.revision != itemSlotRevisions[state.slot] ||
@@ -139,7 +139,7 @@ namespace perlin {
         if (sign && desired.empty())
             desired.emplace_back();
         bool ok = true;
-        if (javaMode) {
+        if (IsJava()) {
             auto book = state.javaBook;
             std::vector<std::string> pages;
             for (const auto& page : desired)

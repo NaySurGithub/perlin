@@ -17,6 +17,7 @@
 #include "network/JavaConnection.hpp"
 #include "network/JavaSrv.hpp"
 #include "network/JavaWire.hpp"
+#include "network/Java1122Wire.hpp"
 #include <openssl/evp.h>
 #include <openssl/rand.h>
 #include <openssl/x509.h>
@@ -106,10 +107,13 @@ namespace perlin::java {
     Connection::~Connection() {
         Close();
     }
-    bool Connection::Open(std::string h, uint16_t p, std::string name, Authorize auth, bool status) {
-        if (state != State::Closed || h.empty() || !p || (!status && !ValidUsername(name)))
+    bool Connection::Open(std::string h, uint16_t p, std::string name, Authorize auth, bool status,
+                          Version requestedVersion) {
+        if (state != State::Closed || !FindVersion(requestedVersion) || h.empty() || !p ||
+            (!status && !ValidUsername(name)))
             return false;
         error.clear();
+        version = requestedVersion;
         cipher.reset();
         pending.clear();
         offset = 0;
@@ -160,10 +164,12 @@ namespace perlin::java {
     }
     bool Connection::SendFrame(uint32_t id, std::span<const uint8_t> body) {
         const auto phase = state.load();
-        const bool valid = phase == State::Opening  ? ValidateHandshake(id, body)
+        const bool valid = phase == State::Opening  ? ValidateHandshake(id, body, version)
                            : phase == State::Login  ? ValidateServerboundLogin(id, body)
                            : phase == State::Status ? ValidateStatus(id, body, false)
-                           : phase == State::Play   ? ValidateServerboundPlay(id, body)
+                           : phase == State::Play   ? (version == Version::Release1122
+                                                          ? v1122::ValidateServerbound(id, body)
+                                                          : ValidateServerboundPlay(id, body))
                                                     : false;
         if (!valid)
             return false;
@@ -185,7 +191,7 @@ namespace perlin::java {
     }
     bool Connection::Handshake() {
         Writer h;
-        h.Var(kProtocol);
+        h.Var(static_cast<uint32_t>(version));
         h.String(host);
         h.U16(port);
         h.Var(statusOnly ? 1 : 2);
@@ -349,11 +355,24 @@ namespace perlin::java {
                 bool good = false;
                 if (packetState == State::Login)
                     good = HandleLogin(id, in);
-                else if (packetState == State::Play && id == 0x46)
+                else if (packetState == State::Play && version == Version::Release189 && id == 0x46)
                     good = SetCompression(in);
-                else if ((packetState == State::Play && RegisteredPlay(id, true)) ||
-                         (packetState == State::Status && ValidateStatus(id, in.data.subspan(in.at), true)))
+                else if ((packetState == State::Play && RegisteredPlay(version, id, true)) ||
+                         (packetState == State::Status && ValidateStatus(id, in.data.subspan(in.at), true))) {
+                    if (packetState == State::Play && version == Version::Release1122 &&
+                        id == static_cast<uint32_t>(v1122::Clientbound::PluginMessage)) {
+                        Reader probe = in;
+                        std::string channel;
+                        Bytes payload;
+                        if (v1122::ReadPluginMessage(probe, channel, payload) && v1122::ForgeChannel(channel)) {
+                            Fail("Forge 1.12.2 handshake and mod registries are not implemented yet");
+                            break;
+                        }
+                    }
                     good = receive && receive(id, in);
+                    if (version == Version::Release1122 && packetState == State::Play)
+                        good = good && in.Remaining() == 0;
+                }
                 if (!good || !in.ok) {
                     if (state != State::Failed && state != State::Closed) {
                         const char* phase = packetState == State::Login  ? "login"

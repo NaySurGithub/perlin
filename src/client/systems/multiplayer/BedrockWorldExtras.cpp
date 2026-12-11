@@ -125,8 +125,10 @@ namespace perlin {
 
     bool GameSession::SendSignText(int x, int y, int z, bool front, const std::string& text) {
         if (IsJava()) {
-            auto packet = java::SignEditPacket(x, y, z, text);
-            return front && packet && SendJava(0x12, *packet);
+            auto packet = java::SignEditPacket(x, y, z, text, IsJava1122());
+            if (!front || !packet) return false;
+            if (IsJava1122()) return SendJava1122({java::v1122::Serverbound::UpdateSign, std::move(*packet)});
+            return SendJava(0x12, *packet);
         }
         const BlockEntity* old = nullptr;
         BlockEntity copy;

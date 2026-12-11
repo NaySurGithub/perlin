@@ -79,14 +79,12 @@ namespace perlin {
         }
         if (javaCameraEntity.load())
             return true; // isCurrentViewEntity() is false while spectating another entity.
-        java::Writer p;
-        auto encoder = javaMovement;
-        const uint32_t id = encoder.Encode(next, input.onGround, p);
-        if (!SendJava(id, p))
+        bool emitted = false;
+        if (!javaSession || !javaSession->SendMovement(next, input.onGround, emitted))
             return false;
-        javaMovement = encoder;
+        if (emitted)
+            ++movePacketsSent;
         ++authTick;
-        ++movePacketsSent;
         if (input.hasBlockAction)
             SendJavaDig(input.blockAction.action, input.blockAction.x, input.blockAction.y,
                         input.blockAction.z, input.blockAction.face);
@@ -101,7 +99,7 @@ namespace perlin {
         return SendJavaDigging(static_cast<int>(action), x, y, z, face);
     }
     bool GameSession::SendJavaDigging(int action, int x, int y, int z, int face) {
-        if (action < 0 || action > 5 || face < 0 || face > 5)
+        if (action < 0 || action > (IsJava1122() ? 6 : 5) || face < 0 || face > 5)
             return false;
         java::Writer p;
         p.U8(static_cast<uint8_t>(action));
@@ -126,11 +124,37 @@ namespace perlin {
     }
     // Minecraft.runTick: PlayerControllerMP.updateController runs first in every tick.
     void GameSession::JavaTickStart() {
-        if (!javaMode || !javaConnection || javaConnection->GetState() != java::Connection::State::Play)
+        if (!IsJava() || !JavaTransport() || JavaTransport()->GetState() != java::Connection::State::Play)
             return;
         JavaSyncHeldItem();
         if (javaJoined && std::clamp(chunkRadius, 2, 16) != javaSentViewDistance)
             JavaSendClientSettings();
+    }
+    void GameSession::JavaTickAttackCooldown() {
+        if (!IsJava1122()) return;
+        const auto held = JavaHeldStack();
+        std::lock_guard lock(attrMutex);
+        javaAttackCooldown.Tick(held);
+    }
+    void GameSession::JavaResetAttackCooldown() {
+        if (!IsJava1122()) return;
+        std::lock_guard lock(attrMutex);
+        javaAttackCooldown.Reset();
+    }
+    bool GameSession::JavaSprintAttackBonus() const {
+        if (!IsJava1122()) return true;
+        std::lock_guard lock(attrMutex);
+        return javaAttackCooldown.SprintBonus();
+    }
+    float GameSession::JavaAttackStrength(float partial) const {
+        if (!IsJava1122()) return 1.0f;
+        std::lock_guard lock(attrMutex);
+        return javaAttackCooldown.Strength(partial);
+    }
+    size_t GameSession::JavaAttachedRocketCount() const {
+        if (!IsJava1122()) return 0;
+        std::lock_guard lock(worldExtraMutex);
+        return javaAttachedRockets.size();
     }
     // GameSettings.sendSettingsToServer: sent on join and when the options change.
     void GameSession::JavaSendClientSettings() {
@@ -151,8 +175,11 @@ namespace perlin {
         j.Var(1);
         return SendJava(0x02, j);
     }
-    bool GameSession::SendJavaInteractAt(uint64_t target, float x, float y, float z) {
+    bool GameSession::SendJavaInteractAt(uint64_t target, float x, float y, float z, bool offhand) {
         JavaSyncHeldItem();
+        if (IsJava1122())
+            return SendJava1122(java::v1122::InteractEntity(static_cast<uint32_t>(target),
+                offhand ? java::v1122::Hand::Off : java::v1122::Hand::Main, std::array<float, 3>{x, y, z}));
         java::Writer j;
         j.Var(static_cast<uint32_t>(target));
         j.Var(2);
@@ -161,8 +188,11 @@ namespace perlin {
         j.F32(z);
         return SendJava(0x02, j);
     }
-    bool GameSession::SendJavaInteract(uint64_t target) {
+    bool GameSession::SendJavaInteract(uint64_t target, bool offhand) {
         JavaSyncHeldItem();
+        if (IsJava1122())
+            return SendJava1122(java::v1122::InteractEntity(static_cast<uint32_t>(target),
+                offhand ? java::v1122::Hand::Off : java::v1122::Hand::Main));
         java::Writer j;
         j.Var(static_cast<uint32_t>(target));
         j.Var(0);
@@ -170,8 +200,12 @@ namespace perlin {
     }
     // C08: hit offsets are written as (int)(offset * 16.0F) truncated to a byte.
     bool GameSession::SendJavaBlockPlacement(int x, int y, int z, int face, float hitX, float hitY,
-                                             float hitZ) {
+                                             float hitZ, bool offhand) {
         JavaSyncHeldItem();
+        if (IsJava1122())
+            return SendJava1122(java::v1122::BlockPlace(x, y, z, face,
+                                                        offhand ? java::v1122::Hand::Off : java::v1122::Hand::Main,
+                                                        hitX, hitY, hitZ));
         java::Writer p;
         p.Position(x, y, z);
         p.U8(static_cast<uint8_t>(face));
@@ -184,8 +218,11 @@ namespace perlin {
         return SendJava(0x08, p);
     }
     // PlayerControllerMP.sendUseItem: C08 with position (-1,-1,-1) and direction 255.
-    bool GameSession::SendJavaUseItem() {
+    bool GameSession::SendJavaUseItem(bool offhand) {
         JavaSyncHeldItem();
+        if (IsJava1122())
+            return SendJava1122(java::v1122::HandPacket(java::v1122::Serverbound::UseItem,
+                                                         offhand ? java::v1122::Hand::Off : java::v1122::Hand::Main));
         java::Writer p;
         p.Position(-1, -1, -1);
         p.U8(255);
@@ -198,10 +235,25 @@ namespace perlin {
         p.U8(0);
         return SendJava(0x08, p);
     }
+    bool GameSession::SendJavaSwing(bool offhand) {
+        if (IsJava1122())
+            return SendJava1122(java::v1122::HandPacket(java::v1122::Serverbound::Animation,
+                offhand ? java::v1122::Hand::Off : java::v1122::Hand::Main));
+        return SendJava(0x0a, java::Writer{});
+    }
     // PlayerControllerMP.onStoppedUsingItem: RELEASE_USE_ITEM at BlockPos.ORIGIN facing DOWN.
     bool GameSession::SendJavaReleaseItem() {
         JavaSyncHeldItem();
         return SendJavaDigging(5, 0, 0, 0, 0);
+    }
+    bool GameSession::SendJavaStartElytra() {
+        if (!IsJava1122())
+            return false;
+        java::Writer p;
+        p.Var(static_cast<uint32_t>(runtimeId));
+        p.Var(8); // START_FALL_FLYING
+        p.Var(0);
+        return SendJava(0x0b, p);
     }
     bool GameSession::SendJavaHorseJump(int power) {
         java::Writer p;

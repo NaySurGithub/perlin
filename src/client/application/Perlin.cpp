@@ -284,7 +284,7 @@ namespace perlin {
         const std::shared_ptr<friendworld::Lease>& friendLease = serverBrowser.FriendLease();
         session = std::make_unique<GameSession>();
         if (!pendingSingleplayer && !friendLease && java::IsTarget(options.server))
-            session->SelectJava189();
+            session->SelectJavaVersion(java::VersionForTarget(options.server));
         if (pendingSingleplayer)
             session->SetInjectedTransport(std::move(pendingSingleplayer));
         else if (!friendLease && versionOverride.protocol > 0 && versionOverride.server == options.server)

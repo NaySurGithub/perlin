@@ -1,3 +1,4 @@
+#include "network/Java1122Registry.hpp"
 #include "client/systems/text/ChatFormat.hpp"
 #include <set>
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
@@ -253,15 +254,25 @@ namespace perlin {
     void GameSession::TickItemCooldowns() {
         std::lock_guard lock(statusMutex);
         itemCooldowns.Tick();
+        for (auto it = javaCooldowns1122.begin(); it != javaCooldowns1122.end();) {
+            if (--it->second <= 0) it = javaCooldowns1122.erase(it);
+            else ++it;
+        }
     }
 
     int32_t GameSession::ItemCooldownTicks(std::string_view itemName) const {
         std::lock_guard lock(statusMutex);
+        if (IsJava1122()) {
+            for (const auto& [id, ticks] : javaCooldowns1122)
+                if (java::v1122::ItemName(id, 0) == itemName) return ticks;
+            return 0;
+        }
         const auto it = itemCooldownDefinitions.find(itemName);
         return it == itemCooldownDefinitions.end() ? 0 : itemCooldowns.Remaining(it->second.category);
     }
 
     bool GameSession::ItemUseOnCooldown(std::string_view itemName) const {
+        if (IsJava1122()) return ItemCooldownTicks(itemName) > 0;
         std::lock_guard lock(statusMutex);
         const auto it = itemCooldownDefinitions.find(itemName);
         return it != itemCooldownDefinitions.end() && it->second.type == itemcooldown::Type::Use &&
@@ -269,7 +280,11 @@ namespace perlin {
     }
 
     bool GameSession::HeldItemUseOnCooldown() const {
-        if (javaMode)
+        if (IsJava1122()) {
+            std::lock_guard lock(statusMutex);
+            return javaCooldowns1122.contains(javaInventory.player[useOffhand ? 45 : 36 + std::clamp(inventory.selected, 0, 8)].id);
+        }
+        if (IsJava())
             return false;
         std::lock_guard lock(statusMutex);
         const int selected = std::clamp(inventory.selected, 0, 8);
@@ -318,7 +333,7 @@ namespace perlin {
     int GameSession::HeldItemEnchantLevel(int id) const {
         std::lock_guard lock(statusMutex);
         const int selected = std::clamp(inventory.selected, 0, 8);
-        if (javaMode) {
+        if (IsJava()) {
             for (const auto& [enchant, level] : inventory.hotbar[selected].enchants)
                 if (enchant == id)
                     return level;
@@ -370,7 +385,7 @@ namespace perlin {
         int level = 0;
         for (const auto& item : inventory.armor)
             for (const auto& [id, enchantLevel] : item.enchants)
-                if (id == (javaMode ? 8 : 7))
+                if (id == (IsJava() ? 8 : 7))
                     level = std::max(level, enchantLevel);
         return level;
     }
@@ -537,7 +552,7 @@ namespace perlin {
     bool GameSession::SelectHotbarSlot(int slot) {
         if (slot < 0 || slot > 8)
             return false;
-        if (javaMode) {
+        if (IsJava()) {
             // InventoryPlayer.currentItem only; C09 is sent by syncCurrentPlayItem at the start
             // of the next tick or before the next interaction.
             std::lock_guard lock(statusMutex);
@@ -558,8 +573,8 @@ namespace perlin {
     }
 
     bool GameSession::SendSwingArm(const char* source) {
-        if (javaMode)
-            return SendJava(0x0a, java::Writer{});
+        if (IsJava())
+            return SendJavaSwing();
         const auto now = std::chrono::steady_clock::now();
         if (now - lastSwingAt < std::chrono::milliseconds(150))
             return false;

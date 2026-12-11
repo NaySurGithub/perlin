@@ -1,5 +1,6 @@
 #pragma once
 #include "client/systems/storage/WorldLaunch.hpp"
+#include "network/JavaTarget.hpp"
 #include <chrono>
 #include <cstdint>
 #include <string>
@@ -114,9 +115,9 @@ namespace perlin::ui {
         }
         int scroll = 0;
         bool adding = false;
-        bool javaProtocol = false;
+        java::TargetProtocol serverProtocol = java::TargetProtocol::Bedrock;
         bool protocolOpen = false;
-        bool protocolHighlight = false;
+        java::TargetProtocol protocolHighlight = java::TargetProtocol::Bedrock;
         std::string name;
         std::string address;
         int focus = 0;
@@ -236,6 +237,7 @@ namespace perlin::ui {
     inline constexpr const char* kProtocolDropdown = "protocol_dropdown";
     inline constexpr const char* kProtocolBedrock = "protocol_bedrock";
     inline constexpr const char* kProtocolJava189 = "protocol_java_189";
+    inline constexpr const char* kProtocolJava1122 = "protocol_java_1122";
     inline constexpr const char* kServerJoin = "servers_join";
     inline constexpr const char* kServerDirect = "servers_direct";
     inline constexpr const char* kServerAdd = "servers_add";

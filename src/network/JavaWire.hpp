@@ -5,9 +5,10 @@ namespace perlin::java {
     // Wire layouts checked against the protocol-47 registrations in the Java 1.8.9 client.
     // These readers validate payload shape, not gameplay semantics.
     inline bool RegisteredPlay(uint32_t id, bool clientbound) {
-        return id <= (clientbound ? 0x49u : 0x19u);
+        return RegisteredPlay(Version::Release189, id, clientbound);
     }
-    inline bool ValidateHandshake(uint32_t id, std::span<const uint8_t> body) {
+    inline bool ValidateHandshake(uint32_t id, std::span<const uint8_t> body,
+                                  Version version = Version::Release189) {
         if (id != 0)
             return false;
         Reader in{body};
@@ -15,7 +16,7 @@ namespace perlin::java {
         const auto host = in.String(255 * 4);
         const auto port = in.U16();
         const auto next = in.Var();
-        return in.ok && in.Remaining() == 0 && protocol == kProtocol && !host.empty() && port &&
+        return in.ok && in.Remaining() == 0 && FindVersion(version) && protocol == static_cast<uint32_t>(version) && !host.empty() && port &&
                (next == 1 || next == 2);
     }
     inline bool ValidateStatus(uint32_t id, std::span<const uint8_t> body, bool clientbound) {

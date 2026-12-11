@@ -1,6 +1,8 @@
 #include "client/systems/blocks/BlockCollision.hpp"
 #include "world/movement/VoxelShapes.hpp"
 #include "world/movement/Java189Collision.hpp"
+#include "world/movement/java/1.12.2/Collision.hpp"
+#include "network/JavaVersions.hpp"
 #include "world/movement/BambooShape.hpp"
 #include "client/systems/blocks/BlockGeometry.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
@@ -471,6 +473,14 @@ namespace perlin {
             if (legacy == 60) {
                 out.push_back({0, 0, 0, 1, .9375, 1});
                 return true;
+            }
+            if (level.JavaProtocol() == static_cast<uint32_t>(java::Version::Release1122) &&
+                (legacy == 198 || legacy == 203 || legacy == 205 || legacy == 208)) {
+                auto shape = physics::java1122::Collision(*raw, x, y, z, [&](int bx, int by, int bz) {
+                    return level.GetJavaBlock(bx, by, bz).value_or(0);
+                });
+                out = std::move(shape.boxes);
+                return !out.empty();
             }
             if (Stair(legacy) || Door(legacy) || Fence(legacy) || Gate(legacy) || Pane(legacy) ||
                 legacy == 139 || legacy == 44 || legacy == 126 || legacy == 182 || legacy == 96 ||
@@ -1028,10 +1038,12 @@ namespace perlin {
     }
 
     physics::BlockShape LevelCollision::QueryMain(int x, int y, int z) const {
-        if (const auto raw = level.GetJavaBlock(x, y, z))
-            return physics::java189::LegacyCollision(*raw, x, y, z, [&](int bx, int by, int bz) {
-                return level.GetJavaBlock(bx, by, bz).value_or(0);
-            });
+        if (const auto raw = level.GetJavaBlock(x, y, z)) {
+            const auto get = [&](int bx, int by, int bz) { return level.GetJavaBlock(bx, by, bz).value_or(0); };
+            if (level.JavaProtocol() == static_cast<uint32_t>(java::Version::Release1122))
+                return physics::java1122::Collision(*raw, x, y, z, get);
+            return physics::java189::LegacyCollision(*raw, x, y, z, get);
+        }
         // A Java client collides with nothing in a chunk it has not received (EmptyChunk is
         // air) and nothing outside 0..255; Bedrock's solid stand-in would push the player back.
         if (level.HasJavaStates())
