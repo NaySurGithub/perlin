@@ -87,6 +87,40 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    struct PillarCase {
+        const char* name;
+        int32_t hash;
+        unsigned capFace;
+    };
+    const PillarCase pillars[] = {
+        {"basalt", 1581894931, 0},          {"basalt", 526588360, 4},
+        {"basalt", -1657765794, 2},         {"polished_basalt", 2090385247, 0},
+        {"polished_basalt", 1035078676, 4}, {"polished_basalt", -1149275478, 2},
+    };
+    for (const auto& test : pillars) {
+        const auto* entry = m.Find(test.hash);
+        if (!entry || entry->groups.size() != 1 || entry->groups.front().size() != 1) {
+            std::printf("FAIL: missing %s axis model\n", test.name);
+            return 1;
+        }
+        const auto& faces = m.Variant(entry->groups.front().front().variant);
+        unsigned directions = 0;
+        for (const auto& face : faces) {
+            const bool cap = face.dir / 2 == test.capFace / 2;
+            if (face.dir > 5 || face.cull != face.dir || face.tex >= m.Textures().size() ||
+                m.Textures()[face.tex] !=
+                    std::string("textures/blocks/") + test.name + (cap ? "_top" : "_side")) {
+                std::printf("FAIL: wrong %s face texture or culling\n", test.name);
+                return 1;
+            }
+            directions |= 1u << face.dir;
+        }
+        if (faces.size() != 6 || directions != 0b111111) {
+            std::printf("FAIL: incomplete %s model\n", test.name);
+            return 1;
+        }
+    }
+
     size_t quads = 0;
     // The previous random negative-hash scan could visit no entries at all.
     // Verify the actual inventory meshes, including their texture references.
