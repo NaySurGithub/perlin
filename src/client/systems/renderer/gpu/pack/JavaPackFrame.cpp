@@ -810,6 +810,7 @@ namespace perlin::gpu {
             conduit::pipeline_handle pipe;
             gpu::RingSlice slice;
             uint32_t count = 0;
+            const std::vector<std::pair<uint32_t, uint32_t>>* ranges = nullptr;
             jshader::PackDrawState state;
         };
         static thread_local std::vector<Ready> ready;
@@ -1107,6 +1108,7 @@ namespace perlin::gpu {
                         continue;
                 }
                 r.count = d->count;
+                r.ranges = d->buffer && !d->ranges.empty() ? &d->ranges : nullptr;
                 r.state = baseState;
                 if (d->hasOffset) {
                     float* mv = r.state.modelView;
@@ -1162,7 +1164,12 @@ namespace perlin::gpu {
                     boundVertex = r.slice.buffer;
                     boundOffset = r.slice.offset;
                 }
-                list.draw(r.count, 1, 0, 0);
+                if (r.ranges) {
+                    for (const auto& [first, count] : *r.ranges)
+                        list.draw(count, 1, first, 0);
+                } else {
+                    list.draw(r.count, 1, 0, 0);
+                }
                 anyStorage = anyStorage || r.program->imageMask;
             }
             list.end_rendering();

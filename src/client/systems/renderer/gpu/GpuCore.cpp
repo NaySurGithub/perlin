@@ -2409,8 +2409,9 @@ namespace perlin::gpu {
         const uint32_t pitch = rowBytes ? rowBytes : width * 4;
         bool eligible = td && rgba && scatter.supported == 1 && td->format == format::rgba8_unorm &&
                         has(td->usage, texture_usage::storage) && td->samples == 1 &&
-                        td->dim == texture_dim::tex2d_array && mip < td->mips &&
-                        layer < td->depth_or_layers && width && height && pitch >= width * 4;
+                        (td->dim == texture_dim::tex2d_array || td->dim == texture_dim::tex2d) &&
+                        mip < td->mips && layer < TextureSlices(*td, mip) && width && height &&
+                        pitch >= width * 4;
         if (eligible) {
             const uint32_t mw = std::max(1u, td->width >> mip), mh = std::max(1u, td->height >> mip);
             eligible = mw <= kScatterMaxExtent && mh <= kScatterMaxExtent && x < mw && y < mh &&
@@ -2494,6 +2495,7 @@ namespace perlin::gpu {
             entries[1].binding = 1;
             entries[1].texture.texture = texture_handle{batch.texture};
             entries[1].texture.range = {batch.mip, 1, 0, 0};
+            // A plain 2D texture is written through a one-layer array view.
             entries[1].texture.view_dim = texture_dim::tex2d_array;
             bind_group_desc bg;
             bg.layout = scatter.bindLayout;

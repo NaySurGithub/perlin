@@ -385,14 +385,60 @@ namespace perlin {
         return kept;
     }
 
+    namespace {
+        bool CloudCellKept(const CloudCell& c, const CloudCullGrid& grid) {
+            const int bx = FloorDiv(c.x, kCloudCullBlockCells) - grid.minBlock;
+            const int bz = FloorDiv(c.z, kCloudCullBlockCells) - grid.minBlock;
+            return bx >= 0 && bz >= 0 && bx < grid.side && bz < grid.side &&
+                   grid.state[static_cast<size_t>(bz) * static_cast<size_t>(grid.side) +
+                              static_cast<size_t>(bx)] == 1;
+        }
+    }
+
+    uint32_t VisibleCloudFaceRanges(const std::vector<CloudCell>& cells, const CloudCullGrid& grid,
+                                    size_t maxRanges, std::vector<CloudFaceRange>& out) {
+        out.clear();
+        for (const CloudCell& c : cells) {
+            if (!c.faceCount || !CloudCellKept(c, grid))
+                continue;
+            if (!out.empty() && out.back().first + out.back().count == c.firstFace)
+                out.back().count += c.faceCount;
+            else
+                out.push_back({c.firstFace, c.faceCount});
+        }
+        maxRanges = std::max<size_t>(1, maxRanges);
+        if (out.size() > maxRanges) {
+            // Join the (size - maxRanges) smallest gaps; ties go to the earlier gap.
+            std::vector<uint32_t> order(out.size() - 1);
+            for (uint32_t i = 0; i < order.size(); ++i)
+                order[i] = i;
+            const auto gap = [&](uint32_t i) { return out[i + 1].first - (out[i].first + out[i].count); };
+            const size_t joins = out.size() - maxRanges;
+            std::nth_element(
+                order.begin(), order.begin() + static_cast<std::ptrdiff_t>(joins - 1), order.end(),
+                [&](uint32_t a, uint32_t b) { return gap(a) != gap(b) ? gap(a) < gap(b) : a < b; });
+            std::vector<uint8_t> join(order.size(), 0);
+            for (size_t i = 0; i < joins; ++i)
+                join[order[i]] = 1;
+            size_t kept = 0;
+            for (size_t i = 1; i < out.size(); ++i) {
+                if (join[i - 1])
+                    out[kept].count = out[i].first + out[i].count - out[kept].first;
+                else
+                    out[++kept] = out[i];
+            }
+            out.resize(kept + 1);
+        }
+        uint32_t covered = 0;
+        for (const CloudFaceRange& r : out)
+            covered += r.count;
+        return covered;
+    }
+
     void AppendVisibleCloudIndices(const std::vector<CloudCell>& cells, const CloudCullGrid& grid,
                                    std::vector<uint32_t>& out) {
         for (const CloudCell& c : cells) {
-            const int bx = FloorDiv(c.x, kCloudCullBlockCells) - grid.minBlock;
-            const int bz = FloorDiv(c.z, kCloudCullBlockCells) - grid.minBlock;
-            if (bx < 0 || bz < 0 || bx >= grid.side || bz >= grid.side ||
-                grid.state[static_cast<size_t>(bz) * static_cast<size_t>(grid.side) +
-                           static_cast<size_t>(bx)] != 1)
+            if (!CloudCellKept(c, grid))
                 continue;
             for (uint32_t f = c.firstFace, end = c.firstFace + c.faceCount; f < end; ++f) {
                 const uint32_t base = f * 4;

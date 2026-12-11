@@ -139,6 +139,37 @@ int main() {
                             !FaceOutsideClip(vpd, mesh, face, offsetX, frame.relativeBottomY, offsetZ))
                             conservative = false;
                     CHECK(conservative);
+
+                    // Face ranges (Java pack path): ascending, disjoint, within the mesh, at most
+                    // maxRanges, and covering every kept face. Unlimited ranges cover exactly them.
+                    const uint32_t totalFaces = static_cast<uint32_t>(keptFace.size());
+                    for (size_t maxRanges : {size_t{1}, size_t{3}, size_t{32}, size_t{1} << 20}) {
+                        std::vector<CloudFaceRange> ranges;
+                        const uint32_t covered = VisibleCloudFaceRanges(mesh.cells, grid, maxRanges, ranges);
+                        CHECK(ranges.size() <= maxRanges);
+                        bool ordered = true;
+                        uint32_t sum = 0, end = 0;
+                        std::vector<uint8_t> drawn(totalFaces, 0);
+                        for (size_t r = 0; r < ranges.size(); r++) {
+                            ordered = ordered && ranges[r].count > 0 && (r == 0 || ranges[r].first > end) &&
+                                      ranges[r].first + ranges[r].count <= totalFaces;
+                            if (!ordered)
+                                break;
+                            end = ranges[r].first + ranges[r].count;
+                            sum += ranges[r].count;
+                            for (uint32_t f = ranges[r].first; f < end; f++)
+                                drawn[f] = 1;
+                        }
+                        CHECK(ordered);
+                        CHECK(covered == sum);
+                        bool covers = ordered;
+                        for (uint32_t f = 0; f < totalFaces && covers; f++)
+                            covers = !keptFace[f] || drawn[f];
+                        CHECK(covers);
+                        if (maxRanges > ranges.size() + 1 || maxRanges == (size_t{1} << 20))
+                            CHECK(covered == kept);
+                        CHECK(kept == 0 ? ranges.empty() : !ranges.empty());
+                    }
                     if (kept * 6 < mesh.indices.size())
                         culledSomething++;
                 }

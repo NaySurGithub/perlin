@@ -971,6 +971,11 @@ namespace perlin {
         std::vector<uint32_t> cloudCulledScratch;
         gpu::Arena cloudCulledIb;
         uint32_t cloudCulledCapacity = 0, cloudCulledCount = 0, cloudCulledSerial = ~0u;
+        // Java pack clouds keep the full vertex buffer and draw only the vertex
+        // ranges of visible blocks, so culling never re-uploads vertices.
+        bool cloudPackFaceAligned = false;
+        CloudCullGrid cloudPackGrid;
+        std::vector<CloudFaceRange> cloudPackFaceRanges;
 
         static constexpr uint32_t kUiMeshSlotBits = 20;
         static constexpr uint32_t kUiMeshSlotMask = (1u << kUiMeshSlotBits) - 1u;

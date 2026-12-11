@@ -85,4 +85,15 @@ namespace perlin {
     // relative order (which blending depends on) are unchanged.
     void AppendVisibleCloudIndices(const std::vector<CloudCell>& cells, const CloudCullGrid& grid,
                                    std::vector<uint32_t>& out);
+
+    // A run of consecutive faces, in mesh order.
+    struct CloudFaceRange {
+        uint32_t first = 0, count = 0;
+        bool operator==(const CloudFaceRange&) const = default;
+    };
+    // Covers the faces of possibly visible blocks with at most maxRanges ascending runs. Runs are
+    // joined across the smallest gaps first, so some hidden faces may be included, but every face of
+    // a possibly visible block is, and in mesh order. Returns the number of faces covered.
+    uint32_t VisibleCloudFaceRanges(const std::vector<CloudCell>& cells, const CloudCullGrid& grid,
+                                    size_t maxRanges, std::vector<CloudFaceRange>& out);
 }

@@ -245,6 +245,7 @@ namespace perlin::gpu {
         td.height = static_cast<uint32_t>(H);
         td.mips = static_cast<uint32_t>(levels.size());
         td.name = "pack atlas";
+        td.usage = gpu.ScatterUsage();
         atlas = gpu.CreateSampled(td);
         if (!atlas) {
             std::fprintf(stderr, "[javapack] atlas texture creation failed (%dx%d)\n", W, H);
@@ -274,9 +275,10 @@ namespace perlin::gpu {
         std::vector<uint8_t> cur(rgba, rgba + static_cast<size_t>(atlasTilePx) * atlasTilePx * 4), next;
         int s = atlasTilePx;
         for (int l = 0; l < atlasLevels; l++) {
-            gpu.WriteTexture(atlas, 0, static_cast<uint32_t>(gx * s), static_cast<uint32_t>(gy * s),
-                             static_cast<uint32_t>(s), static_cast<uint32_t>(s), cur.data(), 0,
-                             static_cast<uint32_t>(l));
+            // Animated tiles of one tick share a compute dispatch per mip (copies when unsupported).
+            gpu.ScatterTexture(atlas, 0, static_cast<uint32_t>(gx * s), static_cast<uint32_t>(gy * s),
+                               static_cast<uint32_t>(s), static_cast<uint32_t>(s), cur.data(), 0,
+                               static_cast<uint32_t>(l));
             if (l + 1 >= atlasLevels)
                 break;
             next.assign(static_cast<size_t>(s / 2) * (s / 2) * 4, 0);

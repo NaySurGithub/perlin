@@ -1469,14 +1469,45 @@ namespace perlin {
                 cloudPackSerial = cloudSerial;
                 cloudPackSide = side;
                 cloudPackColor = color;
+                // Face f is vertices [6f, 6f + 6) only when every index made a vertex
+                // and the cell ranges describe this mesh.
+                cloudPackFaceAligned =
+                    !cloudCells.empty() && cloudPackCount == cloudCpu.indices.size() &&
+                    (static_cast<uint64_t>(cloudCells.back().firstFace) + cloudCells.back().faceCount) * 6 ==
+                        cloudCpu.indices.size();
             }
             if (!cloudPackCount || !cloudPackVb.Buffer())
                 return;
+            // Same frustum and padded block test as the built-in clouds, in camera-relative space.
+            const Frustum cloudFrustum = Frustum::FromViewProjection(FromArray(frame.skyViewProjection));
+            const float rel[3] = {offset[0] - frame.cameraPosition[0], offset[1] - frame.cameraPosition[1],
+                                  offset[2] - frame.cameraPosition[2]};
+            if (!CloudMeshVisible(cloudFrustum, rel[0], rel[1], rel[2], cloudBuiltRange))
+                return;
+            std::vector<std::pair<uint32_t, uint32_t>> ranges;
+            if (cloudPackFaceAligned) {
+                const uint32_t kept =
+                    CloudCullBlocks(cloudCells, cloudFrustum, rel[0], rel[1], rel[2], cloudPackGrid);
+                if (!kept)
+                    return;
+                // Ranges share one binding; each costs only a draw call. Keep them
+                // when they skip at least a quarter of the faces.
+                constexpr size_t kMaxCloudRanges = 32;
+                const uint64_t totalFaces = cloudPackCount / 6;
+                const uint32_t covered =
+                    VisibleCloudFaceRanges(cloudCells, cloudPackGrid, kMaxCloudRanges, cloudPackFaceRanges);
+                if (static_cast<uint64_t>(covered) * 4 <= totalFaces * 3) {
+                    ranges.reserve(cloudPackFaceRanges.size());
+                    for (const CloudFaceRange& r : cloudPackFaceRanges)
+                        ranges.emplace_back(r.first * 6, r.count * 6);
+                }
+            }
             gpu::JavaPack::ExternalDraw d;
             d.kind = gpu::JavaPack::ExternalDraw::Kind::Clouds;
             d.alphaRef = 0.1f;
             d.buffer = cloudPackVb.Buffer();
             d.count = cloudPackCount;
+            d.ranges = std::move(ranges);
             d.hasOffset = true;
             std::copy_n(offset, 3, d.offset);
             d.depthTest = true;

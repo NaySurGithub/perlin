@@ -31,6 +31,7 @@
 #include <string>
 #include <thread>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace perlin::gpu {
@@ -144,6 +145,8 @@ namespace perlin::gpu {
             float textureMatrix[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
             bool glintBlend = false;
             conduit::buffer_handle buffer;
+            // Vertex {first, count} runs to draw, ascending; empty draws [0, count).
+            std::vector<std::pair<uint32_t, uint32_t>> ranges;
             bool hasOffset = false;
             float offset[3] = {0, 0, 0};
             mutable RingSlice ring;

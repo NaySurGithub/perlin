@@ -74,6 +74,26 @@ The atlas pages gain storage usage where the scatter is on. On some GPUs this
 can turn off colour compression for those textures. Compare sampling cost in
 the terrain pass before and after.
 
+### Java shader packs
+- Animated tiles: `JavaPack::UpdateTile` now goes through `Gpu::ScatterTexture`
+  as well. Before, a pack frame paid for the copies twice: 5 for the engine
+  atlas plus 5 for the pack atlas, per tile. The pack atlas is a plain 2D
+  texture, so the scatter now accepts `tex2d` at layer 0 and writes it through
+  a one-layer array view. D3D12 and Vulkan both allow that view. The same
+  fallbacks apply.
+- Clouds: pack clouds keep their full vertex buffer and draw only the vertex
+  ranges of blocks inside the frustum. The block test is the same padded one
+  as the built-in clouds, and the ranges are joined to at most 32 across the
+  smallest gaps. Every kept face is drawn, in its original order, so blending
+  is unchanged, and culling never re-uploads vertices. The whole mesh is
+  skipped when it is off screen. Pack clouds do not cast shadows, so the
+  shadow pass is unaffected.
+- Not applicable: the depth-guided edge AA. A Java pack writes its final
+  image itself, and the engine post pass does not run on it.
+- Still off for packs, by design: indirect-draw merging (packs may read the
+  draw ID), stage fusion, GPU/fixed terrain culling and vertex relocation.
+  Each would change what a pack's own passes see.
+
 ## Not changed, with reasons
 - Colour clear: this frame renders to the swapchain, which has no optimized
   clear value. The earlier background-fill experiment regressed and stays off.
@@ -92,6 +112,11 @@ the terrain pass before and after.
   GCC and Clang, and under ASan/UBSan.
 - Conduit `shader_variants_test` covers the new `conduit:targets` line. The
   CMake fallback was checked against both the old and the new packer.
+- `cloud_cull_selftest` also checks the Java-pack face ranges for each view at
+  limits of 1, 3, 32 and unlimited: ascending, disjoint, within the mesh,
+  within the limit, covering every kept face, and exact when unlimited.
+- `uwp_packaging_selftest` passes. Its LevelDB fixture now includes the
+  Perlite `SessionInternal.hpp` that `PerlinPerlite.cmake` reads.
 - `custom_sky_selftest` still passes.
 - The renderer translation units syntax-check against Conduit and perlin-api.
 
