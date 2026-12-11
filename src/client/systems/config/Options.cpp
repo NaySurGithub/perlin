@@ -332,7 +332,7 @@ namespace perlin {
         o.onlineLogin = stored.onlineLogin;
         // Migrate every legacy transport preference to the only supported transport.
         o.transport = "nethernet";
-#ifndef __ANDROID__
+#ifndef PERLIN_MOBILE
         o.resourcePackDir = stored.resourcePackDir;
         o.bedrockSamplesDir = stored.bedrockSamplesDir;
 #endif
@@ -381,12 +381,17 @@ namespace perlin {
                                                                                                  : "off";
         o.skinParts = stored.skinParts;
         o.skinSlim = stored.skinSlim;
-#ifdef __ANDROID__
-        o.skin = paths::RelocateAndroidDataPath(o.skin, dir);
-        o.cape = paths::RelocateAndroidDataPath(o.cape, dir);
+#ifdef PERLIN_MOBILE
+#ifdef PERLIN_IOS
+        const auto relocate = paths::RelocateIosDataPath;
+#else
+        const auto relocate = paths::RelocateAndroidDataPath;
+#endif
+        o.skin = relocate(o.skin, dir);
+        o.cape = relocate(o.cape, dir);
         o.skinSlim.clear();
         for (const auto& [path, slim] : stored.skinSlim)
-            o.skinSlim[paths::RelocateAndroidDataPath(path, dir)] = slim;
+            o.skinSlim[relocate(path, dir)] = slim;
 #endif
         o.shaderSettings = stored.shaderSettings;
         o.shadowQuality = std::clamp(stored.shadowQuality, 0, 4);

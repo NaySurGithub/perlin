@@ -383,10 +383,16 @@ namespace perlin {
                                        [&](const auto& o) { return o.first != user.api; }),
                         order.end());
         else if (order.empty()) {
-#ifdef __EMSCRIPTEN__
+#if defined(PERLIN_IOS)
+            order.emplace_back(conduit::api::metal, 0);
+#elif defined(__ANDROID__)
+            if constexpr (!platform::kAndroidArm32)
+                order.emplace_back(conduit::api::vulkan, 0);
+            order.emplace_back(conduit::api::gles, 0);
+#elif defined(__EMSCRIPTEN__)
             order.emplace_back(conduit::api::gles, 0);
 #else
-            order.emplace_back(platform::kAndroidArm32 ? conduit::api::gles : conduit::api::vulkan, 0);
+            order.emplace_back(conduit::api::vulkan, 0);
 #endif
         }
 
