@@ -712,10 +712,16 @@ namespace perlin {
                               type == ContainerSlotType::CraftingInput ||
                               type == ContainerSlotType::CraftingOutput ||
                               type == ContainerSlotType::CreativeOutput;
-        const bool horseWin =
+        const bool explicitPlayer = container &&
+            (type == ContainerSlotType::Hotbar || type == ContainerSlotType::Inventory ||
+             type == ContainerSlotType::HotbarAndInventory || type == ContainerSlotType::Offhand ||
+             type == ContainerSlotType::Armor || type == ContainerSlotType::Cursor ||
+             type == ContainerSlotType::CraftingInput || type == ContainerSlotType::CraftingOutput ||
+             type == ContainerSlotType::CreativeOutput);
+        const bool horseWin = !explicitPlayer &&
             inventory.horseOpen && horseWindow > 0 && static_cast<int>(window) == horseWindow;
-        const bool chestWin = (inventory.chestOpen || inventory.furnaceKind >= 0) && chestWindow >= 0 &&
-                              static_cast<int>(window) == chestWindow;
+        const bool chestWin = !explicitPlayer && (inventory.chestOpen || inventory.furnaceKind >= 0) &&
+                              chestWindow >= 0 && static_cast<int>(window) == chestWindow;
         // A container window (1..99) that is not open yet: keep its items for the coming open.
         const int windowNumber = static_cast<int>(window);
         if (!chestWin && !horseWin && !uiWindow && !offhand && !armor && !playerInventory &&
@@ -1243,7 +1249,7 @@ namespace perlin {
             inventory.furnaceKind = -1;
             chestSlotType = ContainerSlotType::VirtualContainer;
             inventory.chestTitle = p.title.empty() ? "container.chest" : p.title;
-            inventory.chestFitRows = false;
+            inventory.chestFitRows = true;
             inventory.chestOpen = true;
             inventory.chestSlots =
                 p.content.empty() ? 27 : std::clamp(static_cast<int>(p.content.size()), 0, kInvChestCount);
@@ -1255,6 +1261,7 @@ namespace perlin {
             }
             if (auto held = pendingWindows.find(chestWindow); held != pendingWindows.end()) {
                 if (std::chrono::steady_clock::now() - held->second.at < std::chrono::seconds(5)) {
+                    inventory.chestSlots = std::max(inventory.chestSlots, held->second.size);
                     for (const auto& [c, raw] : held->second.slots) {
                         inventory.chest[c] = ConvertItemStack(raw);
                         chestRaw[c] = raw;

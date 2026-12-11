@@ -66,6 +66,20 @@ namespace perlin {
 #ifndef __EMSCRIPTEN__
         performance::CriticalThreadScope performanceScope;
 #endif
+#ifdef PERLIN_MOBILE
+        // Do not initialize native GPU objects while the Activity/scene is
+        // suspended or still has a zero-size drawable.
+        while (renderRunning && platform->isRunning && !args.headless) {
+            int w = 0, h = 0;
+            platform->GetFramebufferSize(w, h);
+            if (!platform->WindowMinimized() && w > 0 && h > 0 &&
+                platform->GetNativeWindowInfo().window)
+                break;
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        }
+        if (!renderRunning || !platform->isRunning)
+            return;
+#endif
         if (!renderer->Initialize(*platform, options)) {
             Log("render", "renderer initialisation failed");
 #ifdef __EMSCRIPTEN__
@@ -218,10 +232,10 @@ namespace perlin {
 #endif
         if (!PumpBatch())
             return;
-#ifdef __ANDROID__
-        // Avoid GPU acquire/present and frame-resource waits on a lost Android
-        // surface. The SDL event thread and sign-in tasks remain independent.
-        if (!replayStudio.Exporting() && !args.headless && platform->WindowMinimized()) {
+#ifdef PERLIN_MOBILE
+        // Do not submit GPU work while the OS has suspended the drawable.
+        // The SDL event thread and sign-in tasks remain independent.
+        if (!args.headless && platform->WindowMinimized()) {
             loop->previous = Clock::now();
             loop->paceDeadline = {};
             std::this_thread::sleep_for(std::chrono::milliseconds(50));

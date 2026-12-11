@@ -942,6 +942,37 @@ int HandlerDispatch() {
         Check(rig.session.GetInventory().offhand.count == 3,
               "out-of-range armor and hotbar responses cannot clear the offhand slot");
     }
+    {
+        using C = proto::ContainerSlotType;
+        InventoryRig rig;
+        rig.Open(proto::WindowType::Container);
+        rig.Store(1, C::Container, 0, 12, 50);
+        rig.Store(1, C::Cursor, 0, 2, 51);
+        rig.Store(1, C::Hotbar, 0, 3, 52);
+        const auto view = rig.session.GetInventory();
+        Check(view.chest[0].count == 12 && view.cursor.count == 2 && view.hotbar[0].count == 3,
+              "explicit cursor and player inventory updates cannot replace chest contents");
+    }
+    {
+        using C = proto::ContainerSlotType;
+        InventoryRig rig;
+        proto::VirtualContainerOpenPacket packet;
+        packet.windowId = static_cast<decltype(packet.windowId)>(2);
+        packet.sessionId = 42;
+        packet.title = "Virtual menu";
+        packet.content.resize(9);
+        Inject(rig.session, packet);
+        rig.Store(2, C::VirtualContainer, 0, 7, 88);
+        const auto view = rig.session.GetInventory();
+        Check(view.chestOpen && view.chestFitRows && view.chestSlots == 9 && view.chest[0].count == 7,
+              "a virtual container retains its own size and contents");
+        rig.session.InvClick(GameSession::kInvChest0, false);
+        Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
+                  rig.requests[0].actions[0].source.slotType.containerId == C::VirtualContainer &&
+                  rig.requests[0].actions[0].source.stackId == 88 &&
+                  rig.requests[0].actions[0].destination.slotType.containerId == C::Cursor,
+              "virtual-container pickup uses its own wire container and stack ID");
+    }
     for (const auto type : {proto::WindowType::Furnace, proto::WindowType::BlastFurnace,
                             proto::WindowType::Smoker}) {
         using C = proto::ContainerSlotType;

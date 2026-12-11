@@ -16,6 +16,7 @@
 #include <SDL3/SDL.h>
 #if defined(__ANDROID__)
 #include <jni.h>
+#include <android/native_window.h>
 #endif
 
 #ifdef _WIN32
@@ -238,9 +239,26 @@ std::unique_ptr<perlin::RenderContext> AppPlatform_SDL::CreateRenderContext() {
     return std::make_unique<perlin::RenderContext_rhi>();
 }
 
+#ifdef SDL_PLATFORM_ANDROID
+void AppPlatform_SDL::RetainAndroidWindow(void* handle) {
+    std::lock_guard lock(androidWindowMutex);
+    if (androidWindow.get() == handle)
+        return;
+    if (handle)
+        ANativeWindow_acquire(static_cast<ANativeWindow*>(handle));
+    androidWindow = std::shared_ptr<void>(handle, [](void* p) {
+        if (p)
+            ANativeWindow_release(static_cast<ANativeWindow*>(p));
+    });
+}
+#endif
+
 perlin::NativeWindowInfo AppPlatform_SDL::GetNativeWindowInfo() {
 #ifdef SDL_PLATFORM_ANDROID
-    return {androidSurface.Window(), native.display, native.wayland};
+    std::lock_guard lock(androidWindowMutex);
+    if (!androidSurface.Ready())
+        return {};
+    return {androidWindow.get(), native.display, native.wayland, androidWindow};
 #else
     return native;
 #endif
@@ -365,6 +383,8 @@ void AppPlatform_SDL::Vibrate(int milliseconds) {
 bool AppPlatform_SDL::WindowFocused() const {
 #ifdef PERLIN_UWP
     return !backgrounded.load() && uwpFocused.load();
+#elif defined(PERLIN_IOS)
+    return !backgrounded.load() && window && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
 #elif defined(SDL_PLATFORM_ANDROID)
     return androidSurface.Ready() && window && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
 #else
@@ -377,6 +397,8 @@ bool AppPlatform_SDL::WindowMinimized() const {
     return backgrounded.load() || uwpMinimized.load();
 #elif defined(SDL_PLATFORM_ANDROID)
     return !args.headless && !androidSurface.Ready();
+#elif defined(PERLIN_IOS)
+    return backgrounded.load() || (window && (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0);
 #else
     return window && (SDL_GetWindowFlags(window) & SDL_WINDOW_MINIMIZED) != 0;
 #endif
@@ -679,7 +701,6 @@ void AppPlatform_SDL::SetTouchMode(bool on) {
     if (on) {
         if (window && SDL_GetWindowRelativeMouseMode(window))
             SDL_SetWindowRelativeMouseMode(window, false);
-        recaptureAfterText = false;
         SyncNativeCursorCapture();
         if (game)
             game->GetInput().SetCaptured(true);
@@ -921,6 +942,15 @@ bool AppPlatform_SDL::Initialize() {
     native.window = metalView ? SDL_Metal_GetLayer(static_cast<SDL_MetalView>(metalView)) : nullptr;
 #elif defined(SDL_PLATFORM_ANDROID)
     native.window = SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+    // Activity creation can precede the native Surface. Give SDL a bounded
+    // chance to publish it rather than immediately exiting on a null handle.
+    for (int i = 0; !native.window && i < 100; ++i) {
+        SDL_PumpEvents();
+        SDL_Delay(10);
+        native.window = SDL_GetPointerProperty(SDL_GetWindowProperties(window),
+                                               SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
+    }
+    RetainAndroidWindow(native.window);
     androidSurface.Initialize(native.window);
 #else
     if (drv == "wayland") {
@@ -970,9 +1000,6 @@ bool AppPlatform_SDL::Initialize() {
 #ifdef PERLIN_UWP
     if (!args.hidden)
         SyncUwpCursor();
-#else
-    if (!args.hidden && (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS))
-        SetCursorCaptured(true);
 #endif
 #endif
     return true;
@@ -1103,9 +1130,9 @@ void AppPlatform_SDL::SyncDesktopFullscreen() {
 
 void AppPlatform_SDL::SetCursorCaptured(bool captured) {
     if (args.hidden) {
-        cursorCaptured = captured && args.controlPort != 0;
+        const bool want = captured && args.controlPort != 0;
         if (game)
-            game->GetInput().SetCaptured(cursorCaptured);
+            game->GetInput().SetCaptured(want);
         return;
     }
 #ifdef PERLIN_UWP
@@ -1116,21 +1143,25 @@ void AppPlatform_SDL::SetCursorCaptured(bool captured) {
     if (SDL_IsMainThread())
         SyncUwpCursor();
 #else
-    if (!captured) recaptureAfterText = false;
-    if (touchMode) {
-        if (game)
-            game->GetInput().SetCaptured(true);
-        return;
-    }
-    if (!window)
-        return;
-    if (captured != SDL_GetWindowRelativeMouseMode(window))
-        SDL_SetWindowRelativeMouseMode(window, captured);
-    SyncNativeCursorCapture();
+    cursorRequested.store(captured, std::memory_order_release);
+    if (SDL_IsMainThread())
+        ApplyNativeCursorRequest();
 #endif
 }
 
 #ifndef PERLIN_UWP
+void AppPlatform_SDL::ApplyNativeCursorRequest() {
+    if (!window || !game || args.hidden || !SDL_IsMainThread())
+        return;
+    auto& input = game->GetInput();
+    const bool want = perlin::platform::WantsNativeCapture(
+        cursorRequested.load(std::memory_order_acquire), WindowFocused(), WindowMinimized(),
+        input.TextMode(), touchMode, input.FreeCursor(), input.FocusPausePending());
+    if (want != SDL_GetWindowRelativeMouseMode(window))
+        SDL_SetWindowRelativeMouseMode(window, want);
+    SyncNativeCursorCapture();
+}
+
 void AppPlatform_SDL::SyncNativeCursorCapture() {
     if (!window || args.hidden) return;
     const bool nativeCaptured = SDL_GetWindowRelativeMouseMode(window);
@@ -1183,7 +1214,7 @@ void AppPlatform_SDL::SyncUwpCursor() {
     auto& input = game->GetInput();
     const bool active = WindowFocused() && !WindowMinimized();
     const bool want = perlin::uwp::WantsRelative(uwpCaptureRequested.load(std::memory_order_acquire),
-                                                active, input.TextMode(), touchMode);
+                                                active, input.TextMode() || input.FreeCursor() || input.FocusPausePending(), touchMode);
     if (want != uwpPreviousWant) {
         uwpPreviousWant = want;
         uwpCaptureRetry = {};
@@ -1333,6 +1364,13 @@ float AppPlatform_SDL::PointerStep() const {
 void AppPlatform_SDL::OnFocusLost(const SDL_Event& e, perlin::Input* input) {
     if (args.hidden)
         return;
+    if (input && input->pauseOnLostFocus && !input->TextMode() && !input->FreeCursor() &&
+#ifdef PERLIN_UWP
+        uwpCaptureRequested.load(std::memory_order_acquire))
+#else
+        cursorRequested.load(std::memory_order_acquire))
+#endif
+        input->RequestFocusPause();
 #ifdef PERLIN_UWP
     (void)e;
     if (input) {
@@ -1351,14 +1389,19 @@ void AppPlatform_SDL::OnFocusLost(const SDL_Event& e, perlin::Input* input) {
     pointerShown = false;
     SyncUwpCursor();
 #else
+    (void)e;
     if (input) {
-        if (input->pauseOnLostFocus || e.type != SDL_EVENT_WINDOW_FOCUS_LOST)
-            input->ReleaseAll();
+        input->ReleaseAll();
         float dx, dy;
         input->TakeMouseDelta(dx, dy);
+        input->TakeWheel();
+        input->SetTouchHold(false);
+        input->TakeTouchTaps();
+        touch.Cancel(*input);
     }
-    recaptureAfterText = false;
-    SetCursorCaptured(false);
+    if (window && SDL_GetWindowRelativeMouseMode(window))
+        SDL_SetWindowRelativeMouseMode(window, false);
+    SyncNativeCursorCapture();
 #endif
 }
 
@@ -1602,9 +1645,18 @@ void AppPlatform_SDL::OnMouseButtonDown(const SDL_MouseButtonEvent& b, perlin::I
 #endif
     if (input && !cursorCaptured)
         SyncPointer(b.x, b.y, *input);
-    if (!cursorCaptured && !(input && (input->TextMode() || input->FreeCursor()))) {
-        SetCursorCaptured(true);
-        return;
+    if (!cursorCaptured && input && !input->TextMode() && !input->FreeCursor() &&
+        !input->FocusPausePending()) {
+#ifdef PERLIN_UWP
+        const bool requested = uwpCaptureRequested.load(std::memory_order_acquire);
+#else
+        const bool requested = cursorRequested.load(std::memory_order_acquire);
+#endif
+        if (requested) {
+            // Browsers may require a real click to enter pointer lock.
+            SetCursorCaptured(true);
+            return;
+        }
     }
     if (input)
         if (int idx = ButtonIndex(b.button); idx >= 0)
@@ -1691,12 +1743,14 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
         // The browser coalesces all resize events at PumpFrame's end; do
         // not feed SDL_SetWindowSize back into the current event drain.
         break;
-#ifdef PERLIN_UWP
     case SDL_EVENT_WINDOW_FOCUS_GAINED:
+#ifdef PERLIN_UWP
         uwpCaptureRetry = {};
         SyncUwpCursor();
-        break;
+#else
+        ApplyNativeCursorRequest();
 #endif
+        break;
     case SDL_EVENT_WINDOW_FOCUS_LOST:
     case SDL_EVENT_WINDOW_MINIMIZED:
     case SDL_EVENT_WINDOW_HIDDEN:
@@ -1713,13 +1767,7 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
 #if defined(PERLIN_IOS) || defined(PERLIN_UWP)
     case SDL_EVENT_WILL_ENTER_BACKGROUND:
         backgrounded = true;
-#ifdef PERLIN_UWP
         OnFocusLost(e, input);
-#else
-        if (input)
-            input->ReleaseAll();
-        SetCursorCaptured(false);
-#endif
         if (game)
             game->OnBackground();
         break;
@@ -1737,9 +1785,7 @@ void AppPlatform_SDL::HandleEvent(const SDL_Event& e) {
         perlin::Log("app", "Android background: suspending rendering");
         androidSurface.OnBackground();
         backgrounded = true;
-        if (input)
-            input->ReleaseAll();
-        SetCursorCaptured(false);
+        OnFocusLost(e, input);
         if (game)
             game->OnBackground();
         break;
@@ -1920,8 +1966,11 @@ void AppPlatform_SDL::PumpFrame() {
 #endif
 #ifdef PERLIN_IOS
 
-    while (backgrounded && isRunning && SDL_WaitEvent(&e))
-        HandleEvent(e);
+    if (backgrounded && isRunning) {
+        if (SDL_WaitEventTimeout(&e, 50))
+            HandleEvent(e);
+        return;
+    }
 #endif
     if (args.headless) return;
 #if !defined(PERLIN_UWP) && !defined(PERLIN_MOBILE) && !defined(__EMSCRIPTEN__)
@@ -1930,7 +1979,10 @@ void AppPlatform_SDL::PumpFrame() {
 #ifdef SDL_PLATFORM_ANDROID
     void* nativeWindow = SDL_GetPointerProperty(SDL_GetWindowProperties(window),
                                                 SDL_PROP_WINDOW_ANDROID_WINDOW_POINTER, nullptr);
-    if (androidSurface.Publish(nativeWindow, [this] { SyncWindowMetrics(true); }))
+    if (androidSurface.Publish(nativeWindow, [this, nativeWindow] {
+            RetainAndroidWindow(nativeWindow);
+            SyncWindowMetrics(true);
+        }))
         perlin::Log("sdl", "Android surface ready; rebuilding swapchain");
     if (!androidSurface.Ready()) {
         perlin::performance::SetForeground(false);
@@ -1981,19 +2033,12 @@ void AppPlatform_SDL::PumpFrame() {
             // text entry in a menu must not forcibly grab the physical mouse.
             SyncUwpCursor();
 #else
-            if (text) {
-                const bool restore = cursorCaptured;
-                SetCursorCaptured(false);
-                recaptureAfterText = restore;
-                if (!touchMode)
+            ApplyNativeCursorRequest();
+            if (!touchMode) {
+                if (text)
                     SDL_StartTextInput(window);
-            } else {
-                if (!touchMode)
+                else
                     SDL_StopTextInput(window);
-                if (perlin::platform::RestoreAfterText(recaptureAfterText, WindowFocused(), touchMode,
-                                                      in.FreeCursor()))
-                    SetCursorCaptured(true);
-                recaptureAfterText = false;
             }
 #endif
         }
@@ -2051,11 +2096,7 @@ void AppPlatform_SDL::PumpFrame() {
 #ifdef PERLIN_UWP
     SyncUwpCursor();
 #else
-    SyncNativeCursorCapture();
-    if (!args.hidden && cursorCaptured && !WindowFocused()) {
-        recaptureAfterText = false;
-        SetCursorCaptured(false);
-    }
+    ApplyNativeCursorRequest();
 #endif
 }
 
@@ -2083,6 +2124,9 @@ void AppPlatform_SDL::Shutdown() {
         game->Shutdown();
         game.reset();
     }
+#ifdef SDL_PLATFORM_ANDROID
+    RetainAndroidWindow(nullptr);
+#endif
     if (metalView) {
         SDL_Metal_DestroyView(static_cast<SDL_MetalView>(metalView));
         metalView = nullptr;

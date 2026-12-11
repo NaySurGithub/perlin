@@ -287,6 +287,13 @@ static void TestSoundSystem() {
     CHECK(sounds.HasSounds() && sounds.DefinitionCount() == 2);
     CHECK(EventKey("minecraft:item_use_on") == EventKey("ItemUseOn") &&
           EventKey("item.use.on") == "itemuseon");
+    sounds.LoadBlocksText(R"({"grass":{"sound":"grass"}})");
+    sounds.SetBlockResourceKey([](const std::string& name) {
+        return name == "minecraft:grass_block" ? std::string("grass") : std::string();
+    });
+    CHECK(sounds.BlockSoundType("minecraft:grass_block") == "grass");
+    sounds.LoadBlocksText(R"({"minecraft:grass_block":{"sound":"custom_grass"}})");
+    CHECK(sounds.BlockSoundType("minecraft:grass_block") == "custom_grass");
     CHECK(sounds.BlockSoundType("minecraft:stone") == "stone");
     sounds.LoadBlocksText(R"({"custom:stone":{"sound":"wood"}})");
     CHECK(sounds.BlockSoundType("custom:stone") == "wood");

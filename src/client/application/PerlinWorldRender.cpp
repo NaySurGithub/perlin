@@ -65,6 +65,14 @@ namespace perlin {
             }
             hudScreen.Present(f, fbW, fbH);
         }
+        if (!replayCtl.Playing() && !replayStudio.EditorVisible() && !replayStudio.Exporting()) {
+            const bool gameplay = live && !WorldCovered() && !screens.AnyCoveringOpen() &&
+                                  !chat.IsOpen() && !screens.IsOpen(screen::Id::Bed) &&
+                                  !input.TextMode() && !input.FreeCursor();
+            if (!gameplay)
+                input.TakeFocusPause();
+            CaptureCursor(gameplay);
+        }
     }
 
     void Perlin::UpdateTouch(FrameContext& f) {

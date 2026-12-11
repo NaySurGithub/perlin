@@ -933,7 +933,7 @@ jobs:
           status=$(cat bsd-build-status.txt)
           if [ "$status" != 0 ]; then
             echo "NetBSD build/smoke test failed (exit $status)"
-            for log in bsd-elf.log bsd-loader.log bsd-boot.log; do
+            for log in bsd-elf.log bsd-loader.log bsd-boot.log bsd-title_ports.log bsd-title_controller.log; do
               if [ -f "$log" ]; then cat "$log"; fi
             done
             exit 1

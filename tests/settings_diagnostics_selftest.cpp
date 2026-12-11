@@ -42,6 +42,10 @@ int main() {
         bool requested = bits & 1, focus = bits & 2, touch = bits & 4, free = bits & 8;
         CHECK(platform::RestoreAfterText(requested, focus, touch, free) == (bits == 3));
     }
+    for (int bits = 0; bits < 128; ++bits) {
+        CHECK(platform::WantsNativeCapture(bits & 1, bits & 2, bits & 4, bits & 8,
+                                           bits & 16, bits & 32, bits & 64) == (bits == 3));
+    }
     namespace tex = gpu::ui_texture;
     CHECK(tex::ValidBinding(0, false) && !tex::ValidBinding(7, false) && tex::ValidBinding(7, true));
     CHECK(tex::ValidUpdate(16, 16, 0, 0, 16, 16, 0));

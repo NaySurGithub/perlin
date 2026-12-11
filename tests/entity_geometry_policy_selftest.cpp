@@ -16,5 +16,12 @@ int main() {
             return 1;
     if (!ClassicName("") || !ClassicName("geometry.humanoid.customSlim") || ClassicName("geometry.test:rig"))
         return 2;
+    if (!ArmorCoversSkinLayer("hat", true, false, false, false) ||
+        ArmorCoversSkinLayer("hat", false, true, true, true) ||
+        !ArmorCoversSkinLayer("leftsleeve", false, true, false, false) ||
+        !ArmorCoversSkinLayer("rightpants", false, false, false, true) ||
+        ArmorCoversSkinLayer("head", true, true, true, true) ||
+        ArmorCoversSkinLayer("jacket", false, false, false, true))
+        return 3;
     std::cout << "11 wildcard cases and classic rig classification passed\n";
 }

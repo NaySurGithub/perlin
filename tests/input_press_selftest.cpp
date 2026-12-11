@@ -34,6 +34,34 @@ int main() {
         Input input;
         Options options;
         InputManager manager(input, options);
+        input.SetTextMode(true);
+        input.OnMouseMove(12, 34);
+        input.OnKeyDown(Key::Shift);
+        input.OnMouseDown(Mouse::Left);
+        input.OnMouseMove(56, 78);
+        input.OnKeyUp(Key::Shift);
+        input.OnMouseUp(Mouse::Left);
+        input.OnMouseDown(Mouse::Right);
+        input.OnMouseUp(Mouse::Right);
+        manager.Poll();
+        auto events = manager.TakeGuiButtons();
+        CHECK(events.size() == 5);
+        if (events.size() == 5) {
+            CHECK(events[0].type == InputEvent::MouseDown && events[0].shift && events[0].x == 12);
+            CHECK(events[1].type == InputEvent::MouseMove && events[1].x == 56);
+            CHECK(events[2].type == InputEvent::MouseUp && !events[2].shift);
+            CHECK(events[3].key == Mouse::Right && events[4].type == InputEvent::MouseUp);
+        }
+        CHECK(manager.TakeGuiButtons().empty());
+        input.RequestFocusPause();
+        input.ReleaseAll();
+        manager.Poll();
+        CHECK(input.FocusPausePending() && input.TakeFocusPause() && !input.TakeFocusPause());
+    }
+    {
+        Input input;
+        Options options;
+        InputManager manager(input, options);
         manager.Poll();
         input.OnMouseDown(Mouse::Right);
         const Frame clickedAfterPoll = Sample(manager);

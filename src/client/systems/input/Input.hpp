@@ -13,6 +13,7 @@ namespace perlin {
         int key;
         float x, y;
         bool physicalMouse = false;
+        bool shift = false;
     };
 
     inline void AtomicAdd(std::atomic<float>& target, float value) {
@@ -70,7 +71,10 @@ namespace perlin {
         float TakeWheel() { return TakeWheelSources().Total(); }
         void SetCaptured(bool c) { captured = c; }
         bool Captured() const { return captured; }
-        bool pauseOnLostFocus = true;
+        std::atomic<bool> pauseOnLostFocus{true};
+        void RequestFocusPause() { focusPause = true; }
+        bool FocusPausePending() const { return focusPause.load(); }
+        bool TakeFocusPause() { return focusPause.exchange(false); }
         void OnKeyRepeat(int key);
         void OnChar(int codepoint);
         void SetTextMode(bool on) { textMode = on; }
@@ -131,6 +135,7 @@ namespace perlin {
         std::atomic<float> lookX{0}, lookY{0};
         std::atomic<float> mouseWheel{0}, otherWheel{0};
         std::atomic<bool> captured{false};
+        std::atomic<bool> focusPause{false};
         std::atomic<bool> freeCursor{false};
         std::atomic<bool> centerRequested{false};
         std::atomic<bool> textMode{false};

@@ -7,6 +7,10 @@ TEXTURES = {
 }
 
 
+PILLARS = {"basalt", "polished_basalt"}
+NATIVE_BLOCKS = {"bell", "heavy_core"} | PILLARS
+
+
 def cuboid(lo, hi, faces):
     return {"from": lo, "to": hi, "faces": faces}
 
@@ -59,6 +63,20 @@ def native_model(name, state, aliases):
                 d: face("core", rects.get(d, (0, 8, 8, 16)))
                 for d in ("down", "up", "west", "east", "north", "south")
             })]}
+
+    if name in PILLARS:
+        textures = {}
+        for kind in ("top", "side"):
+            key = f"native/{name}_{kind}"
+            aliases[key] = f"textures/blocks/{name}_{kind}"
+            textures[kind] = key
+        faces = {}
+        for direction in ("down", "up", "north", "south", "west", "east"):
+            faces[direction] = {
+                **face("top" if direction in ("up", "down") else "side", (0, 0, 16, 16)),
+                "cullface": direction,
+            }
+        return {"textures": textures, "elements": [cuboid((0, 0, 0), (16, 16, 16), faces)]}
 
     attachment, direction = state["attachment"], state["direction"]
     odd = direction % 2

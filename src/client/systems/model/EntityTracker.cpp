@@ -21,6 +21,7 @@ namespace perlin::entity {
         }
         constexpr double kPickupMs = 160.0;
         constexpr double kDeathMs = 1100.0;
+        bool RepairTntContact(Entity& e, const EntityTracker::ItemCollider& hit);
     }
 
     void EntityTracker::Clear() {
@@ -191,6 +192,8 @@ namespace perlin::entity {
         e.variant = variant;
         e.markVariant = markVariant;
         e.color = color;
+        if (!e.javaEdition)
+            RepairTntContact(e, itemCollider);
         ++e.moveSerial;
         ReviveLocked(e);
         byUnique[uid] = rid;
@@ -387,7 +390,7 @@ namespace perlin::entity {
             if (!motion::ResolveSupportOverlap(pos, blocked))
                 return false;
             e.pos = e.prevPos = pos;
-            e.vel.y = 0.0;
+            e.vel.y = std::max(0.0, e.vel.y);
             if (e.fallCorrection.y < 0.0)
                 e.fallCorrection.y = 0.0;
             return true;
@@ -561,8 +564,7 @@ namespace perlin::entity {
             e.dying = false;
         Receive(e, next, SignedPitch(pitch), yaw, headYaw, kind, ticks, forceCompletion, onGround);
         e.onGround = onGround;
-        if (onGround)
-            RepairTntContact(e, itemCollider);
+        RepairTntContact(e, itemCollider);
         e.moveSerial++;
     }
 
@@ -665,23 +667,28 @@ namespace perlin::entity {
             if (BallisticKind(e) != kNotBallistic) {
                 e.fallServerGrounded = onGround;
                 if (onGround) {
-                    e.pos.y = e.prevPos.y = e.netPos.y;
+                    if (BallisticKind(e) != kPrimedTnt)
+                        e.pos.y = e.prevPos.y = e.netPos.y;
                     e.vel.y = e.fallCorrection.y = 0.0;
                 }
             }
             e.onGround = onGround;
-            if (onGround)
-                RepairTntContact(e, itemCollider);
+            RepairTntContact(e, itemCollider);
             return;
         }
-        const glm::dvec3 next(x ? *x : e.netPos.x, y ? (e.isPlayer ? *y - kPlayerEye : *y) : e.netPos.y,
+        const bool keepContactY = !y && onGround && BallisticKind(e) == kPrimedTnt;
+        const double lastWireY = e.netPos.y;
+        const glm::dvec3 next(x ? *x : e.netPos.x,
+                              y ? (e.isPlayer ? *y - kPlayerEye : *y) :
+                                  (keepContactY ? e.pos.y : lastWireY),
                               z ? *z : e.netPos.z);
         Receive(e, next, pitch ? SignedPitch(*pitch) : e.netPitch, yaw ? *yaw : e.netYaw,
                 headYaw ? *headYaw : e.netHeadYaw, teleport ? MoveKind::Teleport : MoveKind::Lerp, ticks,
                 forceCompletion, onGround);
+        if (keepContactY)
+            e.netPos.y = lastWireY;
         e.onGround = onGround;
-        if (onGround)
-            RepairTntContact(e, itemCollider);
+        RepairTntContact(e, itemCollider);
         e.moveSerial++;
     }
 
@@ -1131,7 +1138,7 @@ namespace perlin::entity {
         };
         // Repair shallow support overlap before stepping; if the world is not
         // loaded or the actor is fully obstructed, wait for the next sample.
-        if (tnt && e.vel.y <= 0.0 && !RepairTntContact(e, itemCollider))
+        if (tnt && (!e.javaEdition || e.vel.y <= 0.0) && !RepairTntContact(e, itemCollider))
             return;
         glm::dvec3 p = e.pos;
         const glm::dvec3 pull = e.fallCorrection * 0.5;

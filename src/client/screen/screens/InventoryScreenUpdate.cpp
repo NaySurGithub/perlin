@@ -66,8 +66,8 @@ namespace perlin::screen {
                 this->chestUi.Warm(host.serverPackDirectories());
             }
         }
-        if (!this->IsOpen() && (workbenchOpened || horseOpened || chestOpened) &&
-            !host.screens.IsOpen(Id::Death)) {
+        if ((!this->IsOpen() && (workbenchOpened || horseOpened || chestOpened) ||
+             (chestOpened && live && !live->IsJava())) && !host.screens.IsOpen(Id::Death)) {
             if (chestOpened && live && !live->IsJava())
                 this->chestUi.Warm(host.serverPackDirectories());
             Open(now);
@@ -183,10 +183,13 @@ namespace perlin::screen {
         if (PERLIN_ENV("PERLIN_PREVIEW_ADV"))
             host.advancedTooltips = true;
         ui::InventoryView v;
+        int chestSlotCount = 0;
         v.javaEdition = live && live->IsJava();
         v.advancedTooltips = host.advancedTooltips;
         if (live) {
             const auto inv = live->GetInventory();
+            chestSlotCount = inv.chestSlots;
+            v.chestSlotCount = chestSlotCount;
             for (int i = 0; i < 9; i++)
                 v.slots[i] = ToHudItem(inv.hotbar[i]);
             for (int i = 0; i < 27; i++)
@@ -409,7 +412,7 @@ namespace perlin::screen {
         if (v.chestRows > 0) {
             if (!v.javaEdition)
                 this->chestUi.Warm(host.serverPackDirectories());
-            signature += "K" + std::to_string(v.chestRows) + v.title +
+            signature += "K" + std::to_string(v.chestRows) + ":" + std::to_string(v.chestSlotCount) + v.title +
                          (!v.javaEdition && this->chestUi.HasCustomLayout() ? "J" : "j");
             for (const auto& it : v.chestItems)
                 sig(it);
@@ -434,7 +437,8 @@ namespace perlin::screen {
             this->signature = signature;
             std::string error;
             ui::SceneDoc chestDoc;
-            const bool useCustomLayout = !v.javaEdition && v.chestRows > 0 && this->chestUi.HasCustomLayout();
+            const bool useCustomLayout = !v.javaEdition && v.chestRows > 0 &&
+                (v.chestSlotCount == 27 || v.chestSlotCount == 54) && this->chestUi.HasCustomLayout();
             this->jsonPanel = useCustomLayout &&
                               this->chestUi.Build(v, this->chestScreen, guiW, guiH, chestDoc, this->panel);
             if (useCustomLayout && !this->jsonPanel && this->chestUi.Problem() != this->chestProblem) {
@@ -462,6 +466,99 @@ namespace perlin::screen {
         hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
 
         const bool left = host.input.IsMouseDown(Mouse::Left), right = host.input.IsMouseDown(Mouse::Right);
+        // Bedrock container input is transition-based, not frame-sampled. The
+        // open transition consumes the opening click instead of suppressing
+        // every interaction for 150 ms (which also swallowed fast menu clicks).
+        if (live && !v.javaEdition && this->chest && v.furnace < 0) {
+            auto validSlot = [&](int addr) {
+                return (addr >= 0 && addr < 36) ||
+                       (addr >= ui::kInvAddrChest && addr - ui::kInvAddrChest < chestSlotCount);
+            };
+            auto hit = [&](float x, float y) {
+                hud.Overlay().MouseMove(x, y);
+                hud.UpdateOverlay(fbW, fbH, host.options.guiScale);
+                return hud.Overlay().OverlayHover();
+            };
+            auto click = [&](int addr, bool isRight, bool shift) {
+                if (!validSlot(addr) || host.dispatchSlotClick(addr, isRight, shift))
+                    return;
+                if (shift)
+                    live->InvShiftClick(addr);
+                else
+                    live->InvClick(addr, isRight);
+            };
+            auto addDragSlot = [&](int addr) {
+                if (validSlot(addr) && std::ranges::find(this->dragSlots, addr) == this->dragSlots.end())
+                    this->dragSlots.push_back(addr);
+            };
+            auto outside = [&](float x, float y) {
+                const int px = ui::InventoryPanelX(v, guiW), ph = ui::InventoryPanelH(v), py = (guiH - ph) / 2;
+                return this->jsonPanel
+                    ? x < this->panel[0] || y < this->panel[1] || x > this->panel[0] + this->panel[2] ||
+                          y > this->panel[1] + this->panel[3]
+                    : x < px || y < py || x > px + ui::InventoryPanelW(v) || y > py + ph;
+            };
+            for (const auto& event : host.inputManager.TakeGuiButtons()) {
+                const float x = event.x / static_cast<float>(scale), y = event.y / static_cast<float>(scale);
+                const auto id = hit(x, y);
+                const int addr = ui::InventoryAddrFromId(id);
+                if (event.type == InputEvent::MouseMove) {
+                    if (this->dragButton != 0)
+                        addDragSlot(addr);
+                    continue;
+                }
+                const bool isRight = event.key == Mouse::Right;
+                const int button = isRight ? 2 : 1;
+                if (event.type == InputEvent::MouseDown) {
+                    if (this->dragButton != 0)
+                        continue;
+                    if (id == "close") {
+                        this->closeClicked = true;
+                        break;
+                    }
+                    if (validSlot(addr)) {
+                        // Pickup/quick-move is immediate; a held stack can
+                        // start a distribution gesture, committed on release.
+                        if (!live->GetInventory().cursor.Empty() && !event.shift) {
+                            this->dragButton = button;
+                            this->dragSlots.assign(1, addr);
+                        } else {
+                            click(addr, isRight, event.shift);
+                        }
+                    } else if (addr < 0 && outside(x, y)) {
+                        live->InvDropCursor(!isRight);
+                    }
+                } else if (this->dragButton == button) {
+                    // Only visited slots belong to a drag. A press/release in
+                    // one frame remains a click at the original press slot.
+                    if (this->dragSlots.size() >= 2)
+                        live->InvSpread(this->dragSlots, isRight ? 1 : 0);
+                    else if (this->dragSlots.size() == 1)
+                        click(this->dragSlots.front(), isRight, false);
+                    this->dragButton = 0;
+                    this->dragSlots.clear();
+                }
+                this->signature.clear();
+            }
+            this->hoverId = hit(gx, gy);
+            this->hoverAddr = ui::InventoryAddrFromId(this->hoverId);
+            if (this->dragButton != 0) {
+                const bool held = this->dragButton == 1 ? left : right;
+                if (held) {
+                    addDragSlot(this->hoverAddr);
+                    this->signature.clear();
+                } else {
+                    // Focus loss clears pressed buttons without emitting a
+                    // release; abandon, rather than commit, that drag.
+                    this->dragButton = 0;
+                    this->dragSlots.clear();
+                    this->signature.clear();
+                }
+            }
+            this->leftDown = left;
+            this->rightDown = right;
+            return;
+        }
         const bool fresh = now - this->openedAt > std::chrono::milliseconds(v.javaEdition ? 0 : 150);
         const bool leftEdge = left && !this->leftDown, rightEdge = right && !this->rightDown;
         if (live && fresh) {
@@ -557,6 +654,11 @@ namespace perlin::screen {
         host.screens.Open(*this);
         this->openedAt = now;
         this->picked = -1;
+        this->dragButton = 0;
+        this->dragSlots.clear();
+        this->leftDown = host.input.IsMouseDown(Mouse::Left);
+        this->rightDown = host.input.IsMouseDown(Mouse::Right);
+        host.inputManager.TakeGuiButtons();
         this->signature.clear();
         host.inputManager.TakeTyped();
         host.input.SetTextMode(true);

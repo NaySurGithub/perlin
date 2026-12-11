@@ -543,7 +543,7 @@ namespace perlin::ui {
             }
             Label(slots, px + 8, py + 72, i18n::Tr("container.inventory"), "3");
         } else if (rows > 0) {
-            for (int i = 0; i < rows * 9; i++)
+            for (int i = 0; i < std::min(rows * 9, v.chestSlotCount); i++)
                 Cell(slots, "k" + std::to_string(i), px, py, kInvAddrChest + i,
                      v.chestItems[static_cast<size_t>(i)], false, rows);
             Label(slots, px + 8, py + rows * 18 + 20, i18n::Tr("container.inventory"), "3");

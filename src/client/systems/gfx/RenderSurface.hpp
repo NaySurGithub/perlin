@@ -1,4 +1,5 @@
 #pragma once
+#include <memory>
 
 namespace perlin {
 
@@ -6,6 +7,7 @@ namespace perlin {
         void* window = nullptr;
         void* display = nullptr;
         bool wayland = false;
+        std::shared_ptr<void> lifetime; // Optional retained native surface owner.
     };
 
     class RenderSurface {

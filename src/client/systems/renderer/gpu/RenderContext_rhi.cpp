@@ -280,6 +280,12 @@ namespace perlin {
     bool RenderContext_rhi::StartDevice(const std::string& forced, std::span<const uint8_t> pack,
                                         bool strict) {
         NativeWindowInfo native = surface->GetNativeWindowInfo();
+#ifdef PERLIN_MOBILE
+        if (!surface->IsHeadless() && !native.window) {
+            Log("gpu", "native mobile surface became unavailable during initialization");
+            return false;
+        }
+#endif
         conduit::user_choice user;
         user.api = forced == "auto" || forced.empty() ? conduit::api::none : conduit::api_from_id(forced);
         if (forced == "opengl" || forced == "gl")
@@ -401,6 +407,7 @@ namespace perlin {
 
             s.offscreen = surface->IsHeadless() || PERLIN_ENV("PERLIN_OFFSCREEN") != nullptr;
             s.window = {native.window, native.display, native.wayland};
+            s.windowLifetime = native.lifetime;
             s.width = static_cast<uint32_t>(std::max(1, width));
             s.height = static_cast<uint32_t>(std::max(1, height));
             s.present = vsync ? conduit::present_mode::fifo
@@ -1724,13 +1731,20 @@ namespace perlin {
             w = forcedW;
             h = forcedH;
         }
-        const bool drawable = offscreen || (w > 0 && h > 0 && !surface->WindowMinimized());
+        bool drawable = offscreen || (w > 0 && h > 0 && !surface->WindowMinimized());
         const bool nativeChanged = !offscreen && drawable && surface->TakeSurfaceChanged();
         if (nativeChanged) {
             const NativeWindowInfo native = surface->GetNativeWindowInfo();
-            gpu.SetWindow({native.window, native.display, native.wayland});
-            nativeWindow = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.window));
-            nativeDisplay = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.display));
+            if (!native.window) {
+                drawable = false;
+                gpu.InvalidateSurface();
+            } else {
+                gpu.SetWindow({native.window, native.display, native.wayland}, native.lifetime);
+                settings.window = {native.window, native.display, native.wayland};
+                settings.windowLifetime = native.lifetime;
+                nativeWindow = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.window));
+                nativeDisplay = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.display));
+            }
         }
         if (drawable)
             ApplyPresentMode();
@@ -2802,6 +2816,7 @@ namespace perlin {
                 surface->RenewRenderSurface();
                 const NativeWindowInfo native = surface->GetNativeWindowInfo();
                 settings.window = {native.window, native.display, native.wayland};
+                settings.windowLifetime = native.lifetime;
                 nativeWindow = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.window));
                 nativeDisplay = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(native.display));
                 int fw = 0, fh = 0;

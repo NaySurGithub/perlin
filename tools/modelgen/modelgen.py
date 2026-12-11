@@ -21,7 +21,7 @@ sys.path.insert(0, HERE)
 from javamodels import Models, DIRS, block_rotation
 from blockstates import load_all
 from translate import translate
-from native_models import native_model
+from native_models import NATIVE_BLOCKS, PILLARS, native_model
 from merge_inventory_models import pack, unpack
 
 JAVA_ASSETS = os.environ.get("JAVA_ASSETS", "")
@@ -227,7 +227,10 @@ class Gen:
             model += f'_{state["attachment"]}_{state["direction"]}'
         if model not in self.models.raw:
             self.models.raw[model] = native_model(name, state, self.alias)
-        return self.entry_of_variants([self.bake_variant(model, 0, 0, False)])
+        x, y = (0, 0)
+        if name in PILLARS:
+            x, y = {"x": (90, 90), "y": (0, 0), "z": (90, 0)}[state["pillar_axis"]]
+        return self.entry_of_variants([self.bake_variant(model, x, y, False)])
 
     def build_native_items(self):
         for name, state in (("bell", {"attachment": "standing", "direction": 0}), ("heavy_core", {})):
@@ -236,7 +239,7 @@ class Gen:
     def special_entry(self, rec):
         n = rec["name"].replace("minecraft:", "")
         base = n[6:] if n.startswith("waxed_") else n
-        if n in ("bell", "heavy_core"):
+        if n in NATIVE_BLOCKS:
             return self.native_entry(n, rec["state"])
         if n in ("frame", "glow_frame"):
             return self.frame_entry(rec, n)
@@ -531,8 +534,11 @@ def refresh_native_models():
     gen.tex_ids.update((path.decode(), i) for i, path in enumerate(textures))
     gen.build_native_items()
     blocks = dict(struct.iter_unpack("<II", states))
-    native_blocks = {rec["hash"] & 0xFFFFFFFF: gen.native_entry(rec["name"].split(":")[1], rec["state"])
-                     for rec in load_records() if rec["name"] in ("minecraft:bell", "minecraft:heavy_core")}
+    native_blocks = {}
+    for rec in load_records():
+        name = rec["name"].removeprefix("minecraft:")
+        if name in NATIVE_BLOCKS:
+            native_blocks[rec["hash"] & 0xFFFFFFFF] = gen.native_entry(name, rec["state"])
 
     # Keep packed quads for untouched variants byte-for-byte, and reuse equal
     # entries so refreshing an already updated file is idempotent.

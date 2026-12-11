@@ -76,6 +76,21 @@ int main() {
     tracker.Swing(17, true);
     CHECK(tracker.Find(17, entity));
     CHECK(entity.swingOffHand);
+    // A grounded TNT sample can be slightly embedded in a slab/floor;
+    // rotation-only and horizontal-only updates must retain the corrected Y.
+    tracker.SetItemCollider([](double, double minY, double, double, double, double) {
+        return minY < 1.0;
+    });
+    tracker.AddEntity(42, 42, "minecraft:tnt", {0, 0.8, 0}, 0, 0, 0, 0, 1, 0, 0, 0);
+    CHECK(tracker.Find(42, entity) && entity.pos.y >= 1.0 && entity.prevPos.y >= 1.0);
+    tracker.Move(42, {0, 0.7, 0}, 0, 0, 0, true);
+    CHECK(tracker.Find(42, entity) && entity.pos.y >= 1.0);
+    const float turn = 45.0f;
+    tracker.MoveDelta(42, nullptr, nullptr, nullptr, nullptr, &turn, nullptr, true);
+    CHECK(tracker.Find(42, entity) && entity.pos.y >= 1.0 && entity.prevPos.y >= 1.0);
+    const double nextX = 0.2;
+    tracker.MoveDelta(42, &nextX, nullptr, nullptr, nullptr, nullptr, nullptr, true);
+    CHECK(tracker.Find(42, entity) && entity.pos.y >= 1.0 && entity.prevPos.y >= 1.0);
     MetadataDictionaryEntry invalid;
     invalid.value.emplace<3>(1.0f);
     CHECK(!net::MetadataInteger(invalid, word));

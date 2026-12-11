@@ -144,12 +144,6 @@ namespace perlin::entity {
     using molang::Value;
 
     namespace {
-        bool ClassicAnimations(const Entity& e, const EntityRenderer::FrameIn& in) {
-            return anim::ClassicThirdPerson(e.javaEdition, in.bedrockAnimations);
-        }
-    }
-
-    namespace {
         bool Matches(const std::string& pattern, const std::string& bone) {
             return policy::BoneMatches(pattern, bone);
         }
@@ -692,7 +686,7 @@ namespace perlin::entity {
             if (dt > 0.0f)
                 v.yawSpeed = math::WrapDegrees(v.yaw - prevYaw) / dt;
             v.headYaw = turn(v.headYaw, e.headYaw);
-            if (e.isSelf && e.isPlayer && ClassicAnimations(e, in) && !in.replay) {
+            if (e.isSelf && e.isPlayer && anim::ClassicThirdPerson(in.bedrockAnimations) && !in.replay) {
                 if (!v.headTickInit) {
                     v.headTickInit = true;
                     v.headTickPrev = v.headTickCur = e.headYaw;
@@ -737,7 +731,7 @@ namespace perlin::entity {
         }
 
         if (e.isPlayer)
-            TickPlayerBody(e, v, dt, prevYaw, ClassicAnimations(e, in));
+            TickPlayerBody(e, v, dt, prevYaw, anim::ClassicThirdPerson(in.bedrockAnimations));
 
         const glm::dvec3 step = v.pos - v.lastPos;
         const float horizontal = static_cast<float>(std::sqrt(step.x * step.x + step.z * step.z));
@@ -877,8 +871,8 @@ namespace perlin::entity {
 
     bool EntityRenderer::RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, Pose& pose,
                                        const FrameIn& in, const attachable::Geometry* bindGeometry) {
-        const bool classic = v.fp ? anim::ClassicFirstPerson(e.javaEdition, in.bedrockAnimations)
-                                  : ClassicAnimations(e, in);
+        const bool classic = v.fp ? anim::ClassicFirstPerson(in.bedrockAnimations)
+                                  : anim::ClassicThirdPerson(in.bedrockAnimations);
         const auto findAnimation = [&](const std::string& id) {
             return assets.animations.Find(id, classic ? &assets.javaAnimationOverrides : nullptr);
         };
@@ -1290,8 +1284,8 @@ namespace perlin::entity {
                     xf.rotation.z, xf.position.x, xf.position.y, xf.position.z);
         const bool classicRig = ClassicRig(e, bindGeometry);
         bool classicPosed = false;
-        if (!serverPosed && classicRig && !v.fp && ClassicAnimations(e, in) && bindGeometry &&
-            v.swimAmount < 0.01f && v.lieAmount < 0.01f && !e.Has(flag::Gliding) &&
+        if (!serverPosed && classicRig && !v.fp && anim::ClassicThirdPerson(in.bedrockAnimations) &&
+            bindGeometry && v.swimAmount < 0.01f && v.lieAmount < 0.01f && !e.Has(flag::Gliding) &&
             !e.Has(flag::SpinAttack) && !e.sleeping && !e.dying) {
             java::PlayerState ps;
             ps.headYaw = math::WrapDegrees(v.headYaw - v.yaw);
@@ -1481,6 +1475,7 @@ namespace perlin::entity {
                 }
                 return;
             }
+            bool voxelizedSkin = false;
             if (in.skins3d && classicRig && geometry == bindGeometry && e.skin && texKey == "default" &&
                 !e.skin->skinRgba.empty() && geometry && glm::distance(e.pos, in.playerPos) < 16.0) {
                 auto& voxel = voxelGeometry[e.skin->serial];
@@ -1488,6 +1483,7 @@ namespace perlin::entity {
                     voxel = std::make_unique<attachable::Geometry>(attachable::VoxelizeSkinLayers(
                         *geometry, e.skin->skinRgba.data(), e.skin->skinWidth, e.skin->skinHeight));
                 geometry = voxel.get();
+                voxelizedSkin = true;
             }
             bool physicsCape = false;
             if (controllerId == "controller.render.player.cape" && e.isPlayer && in.capePhysics > 0) {
@@ -1533,7 +1529,7 @@ namespace perlin::entity {
                     v.armL = w * glm::translate(glm::mat4(1.0f), pv) * toJava;
                     v.hasArmL = true;
                 }
-                if (e.isPlayer && e.skin && e.skin->slim && ClassicAnimations(e, in)) {
+                if (e.isPlayer && e.skin && e.skin->slim && anim::ClassicThirdPerson(in.bedrockAnimations)) {
                     glm::mat4 parentWorld;
                     glm::vec3 parentPivot;
                     if (attachable::BoneWorldFromMatrices(*geometry, layerWorlds, "body", parentWorld,
@@ -1577,15 +1573,22 @@ namespace perlin::entity {
                 rules.emplace_back(part.pattern, part.visible ? part.visible->Eval(v.scope).Truthy() : true);
             (void)explicitVisibility;
             (void)defaultVisible;
-            const attachable::BoneFilter filter = rules.empty()
-                                                      ? attachable::BoneFilter()
-                                                      : attachable::BoneFilter([&](const std::string& bone) {
-                                                            bool visible = true;
-                                                            for (const auto& [pattern, on] : rules)
-                                                                if (Matches(pattern, bone))
-                                                                    visible = on;
-                                                            return visible;
-                                                        });
+            const auto worn = [&](int slot) {
+                return !e.armor[slot].empty() && e.armor[slot] != "minecraft:air";
+            };
+            const bool maskSkin = voxelizedSkin && !v.fp && !e.spectator;
+            const attachable::BoneFilter filter = rules.empty() && !maskSkin
+                ? attachable::BoneFilter()
+                : attachable::BoneFilter([&](const std::string& bone) {
+                    if (maskSkin && policy::ArmorCoversSkinLayer(
+                            bone, worn(0), worn(1) && e.armor[1] != "minecraft:elytra", worn(2), worn(3)))
+                        return false;
+                    bool visible = true;
+                    for (const auto& [pattern, on] : rules)
+                        if (Matches(pattern, bone))
+                            visible = on;
+                    return visible;
+                });
             std::vector<std::pair<std::string, std::string>> materialRules;
             for (const auto& r : rc->materials) {
                 if (!r.value)
@@ -1694,9 +1697,10 @@ namespace perlin::entity {
             const auto bind = [&](const std::string& name, const glm::mat4& boneWorld, bool left) {
                 if (name.empty() || (v.fp && name != "minecraft:bow"sv))
                     return;
-                if (!v.fp && classicRig && ClassicAnimations(e, in) && name.starts_with("minecraft:"))
+                if (!v.fp && classicRig && anim::ClassicThirdPerson(in.bedrockAnimations) &&
+                    name.starts_with("minecraft:"))
                     return;
-                if (!v.fp && ClassicAnimations(e, in) &&
+                if (!v.fp && anim::ClassicThirdPerson(in.bedrockAnimations) &&
                     (name == "minecraft:bow"sv || name == "minecraft:crossbow"sv))
                     return;
                 attachable::Frame frame;
@@ -1913,7 +1917,7 @@ namespace perlin::entity {
         }
         if (e.type == "minecraft:arrow") {
             model = glm::rotate(model, 180.0f * kDeg, glm::vec3(0, 1, 0));
-            if (ClassicAnimations(e, in) && e.arrowShakeTicks > 0)
+            if (anim::ClassicThirdPerson(in.bedrockAnimations) && e.arrowShakeTicks > 0)
                 model = glm::rotate(model, classic::ArrowShake(e.arrowShakeTicks - in.partialTick) * kDeg,
                                     glm::vec3(1, 0, 0));
         }
@@ -3156,7 +3160,7 @@ namespace perlin::entity {
                 std::max(0.0f, e.fuseTicks >= 0 ? static_cast<float>(e.fuseTicks) - in.partialTick
                                                 : 80.0f - static_cast<float>((in.time - v.born) * 20.0));
             scale = classic::TntScale(left);
-            if (ClassicAnimations(e, in))
+            if (anim::ClassicThirdPerson(in.bedrockAnimations))
                 whiteFlash = classic::TntFlash(left);
             else if (classic::TntFlash(left) > 0.0f)
                 light = glm::min(light * 1.8f + glm::vec3(0.35f), glm::vec3(2.0f));
@@ -3240,7 +3244,7 @@ namespace perlin::entity {
                                          const glm::dvec3& delta, const FrameIn& in) {
         const double reuseFor = LayerReuseSeconds(e, glm::dot(delta, delta));
         const uint64_t skinSerial = e.skin ? e.skin->serial : 0;
-        const bool classic = ClassicAnimations(e, in);
+        const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
         if (reuseFor > 0.0 && v.cachedClassic == classic && v.cachedSkinSerial == skinSerial &&
             in.time - v.cacheTime < reuseFor && !v.cachedLayers.empty()) {
             DrawStyledLayers(e, v, v.cachedLayers, v.cachedScale, style, in);

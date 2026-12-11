@@ -32,6 +32,7 @@ namespace perlin {
         pressed.reset();
         InputEvent ev;
         typed.clear();
+        guiButtons.clear();
         pluginEvents.clear();
         while (input.events.try_dequeue(ev)) {
             if (ev.type == InputEvent::MouseDown || ev.type == InputEvent::MouseUp) {
@@ -101,6 +102,17 @@ namespace perlin {
                 }
             }
             if (input.TextMode()) {
+                if ((ev.type == InputEvent::MouseDown || ev.type == InputEvent::MouseUp) &&
+                    (ev.key == Mouse::Left || ev.key == Mouse::Right))
+                    guiButtons.push_back(ev);
+                else if (ev.type == InputEvent::MouseMove &&
+                         (polledButtons.test(Mouse::Left) || polledButtons.test(Mouse::Right))) {
+                    // Preserve the path across distinct slots, but suppress
+                    // duplicate pointer positions emitted by some backends.
+                    if (guiButtons.empty() || guiButtons.back().type != InputEvent::MouseMove ||
+                        guiButtons.back().x != ev.x || guiButtons.back().y != ev.y)
+                        guiButtons.push_back(ev);
+                }
                 if (ev.type == InputEvent::Char)
                     typed.push_back({true, ev.key, false});
                 else if (ev.type == InputEvent::KeyDown || ev.type == InputEvent::KeyRepeat)

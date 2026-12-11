@@ -14,6 +14,7 @@ namespace perlin::screen {
     void PauseScreen::UpdatePauseScreen(ui::Hud& hud, GameSession* live, int fbW, int fbH) {
         const bool preview = PERLIN_ENV("PERLIN_PREVIEW_PAUSE") != nullptr;
         const auto now = Clock::now();
+        const bool focusPause = host.input.TakeFocusPause();
         const bool canOpen = (live || preview) && !host.screens.IsOpen(Id::Death) &&
                              !host.screens.IsOpen(Id::Form) && !host.screens.IsOpen(Id::Inventory) &&
                              !host.chat.IsOpen() && !host.screens.IsOpen(Id::Bed);
@@ -54,7 +55,7 @@ namespace perlin::screen {
             host.inputManager.TakeTyped();
             host.input.SetTextMode(true);
         } else if (!this->IsOpen() && canOpen &&
-                   (host.inputManager.Pressed(Action::Pause) || (preview && !this->previewOpened))) {
+                   (focusPause || host.inputManager.Pressed(Action::Pause) || (preview && !this->previewOpened))) {
             this->previewOpened = true;
             host.screens.Open(*this);
             this->view = PERLIN_ENV("PERLIN_PREVIEW_OPTIONS")

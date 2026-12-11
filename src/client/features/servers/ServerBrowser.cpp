@@ -18,7 +18,6 @@
 #include "util/Log.hpp"
 
 #include <algorithm>
-#include <set>
 #include "util/ResourcePaths.hpp"
 #include "util/Strings.hpp"
 #include <filesystem>
@@ -318,7 +317,7 @@ namespace perlin::servers {
             }
             tasks.Run([this] {
                 std::vector<ui::ServerEntry> rows;
-                std::set<std::string> discoveredIps;
+                std::vector<std::string> hosts;
                 std::string lanError;
 #ifndef __EMSCRIPTEN__
                 {
@@ -344,7 +343,7 @@ namespace perlin::servers {
                             e.motd = h.level;
                             e.version = h.version;
                             e.note = h.ip + (h.version.empty() ? "" : "  -  " + h.version);
-                            discoveredIps.insert(h.ip);
+                            hosts.push_back(h.ip);
                             rows.push_back(std::move(e));
                         }
                     } else if (!lanError.empty()) {
@@ -354,7 +353,6 @@ namespace perlin::servers {
 #endif
                 {
 #ifdef __EMSCRIPTEN__
-                    std::vector<std::string> hosts;
                     auto discovery = http::DiscoverWebLan();
                     json::Value found;
                     std::string parseError;
@@ -372,7 +370,7 @@ namespace perlin::servers {
                                                            : discovery.error;
                     }
 #else
-                    std::vector<std::string> hosts{"127.0.0.1"};
+                    hosts.emplace_back("127.0.0.1");
 #ifdef PERLIN_HAS_IFADDRS
                     net::ForEachInterface([&](const net::InterfaceAddress& i) {
                         if (!i.address || i.address->sa_family != AF_INET || i.loopback || !i.up)
@@ -397,8 +395,6 @@ namespace perlin::servers {
                         for (size_t i = next++; i < hosts.size(); i = next++) {
                             NetherNetServerInfo info;
                             std::string why;
-                            if (discoveredIps.contains(hosts[i]))
-                                continue;
                             if (!NetherNet::ProbeLocal(hosts[i], 19132, info, why, 1))
                                 continue;
                             ui::ServerEntry e;
@@ -407,11 +403,18 @@ namespace perlin::servers {
                             e.name = info.name.empty() ? "LAN Game" : info.name;
                             e.right = std::to_string(info.players) + "/" + std::to_string(info.maxPlayers);
                             e.motd = info.level;
+                            e.version = info.version;
                             e.note = e.address + (info.version.empty() ? "" : "  -  " + info.version);
                             std::lock_guard lock(foundMutex);
-                            if (std::ranges::none_of(
-                                    rows, [&](const ui::ServerEntry& r) { return r.address == e.address; }))
-                                rows.push_back(std::move(e));
+                            if (!info.name.empty() && !info.level.empty()) {
+                                const std::string source = hosts[i] + ":";
+                                // Prefer direct signaling when the same game also advertised over UDP.
+                                std::erase_if(rows, [&](const ui::ServerEntry& row) {
+                                    return row.xuid.starts_with("lan:") && row.address.starts_with(source) &&
+                                           row.name == info.name && row.motd == info.level;
+                                });
+                            }
+                            rows.push_back(std::move(e));
                         }
                     };
 #ifdef __EMSCRIPTEN__

@@ -53,6 +53,10 @@ namespace perlin::audio {
         void SetSubtitleHook(SubtitleHook hook) { subtitles = std::move(hook); }
         void SetBlockNamer(std::function<std::string(int32_t)> namer) { blockNamer = std::move(namer); }
 
+        void SetBlockResourceKey(std::function<std::string(const std::string&)> lookup) {
+            blockResourceKey = std::move(lookup);
+        }
+
         uint64_t PlayNamed(const std::string& name, const glm::dvec3& position, float volume, float pitch,
                            bool positional = true, const PlaybackOptions& playback = {});
         bool PlayLevelSound(const std::string& eventId, const glm::dvec3& position, int32_t extra,
@@ -98,6 +102,7 @@ namespace perlin::audio {
         std::mt19937 rng{std::random_device{}()};
         SubtitleHook subtitles;
         std::function<std::string(int32_t)> blockNamer;
+        std::function<std::string(const std::string&)> blockResourceKey;
     };
 
 }

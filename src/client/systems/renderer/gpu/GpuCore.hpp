@@ -148,6 +148,7 @@ namespace perlin::gpu {
         uint32_t adapterIndex = 0;
         bool validation = false;
         conduit::native_window window;
+        std::shared_ptr<void> windowLifetime;
         uint32_t width = 0, height = 0;
         conduit::present_mode present = conduit::present_mode::fifo;
         uint32_t framesInFlight = 2;
@@ -218,7 +219,10 @@ namespace perlin::gpu {
         bool PrepareSurface(uint32_t width, uint32_t height, bool drawable, bool nativeChanged);
         bool SurfaceReadyFor(uint32_t w, uint32_t h) const { return surfaceResize.ReadyFor({w, h}); }
         void InvalidateSurface() { surfaceResize.RequireRecreate(); }
-        void SetWindow(const conduit::native_window& window) { settings.window = window; }
+        void SetWindow(const conduit::native_window& window, std::shared_ptr<void> lifetime = {}) {
+            settings.window = window;
+            settings.windowLifetime = std::move(lifetime);
+        }
         void SetPresentMode(conduit::present_mode mode);
         conduit::format TargetFormat() const { return targetFormat; }
         uint32_t TargetWidth() const { return targetWidth; }
@@ -380,6 +384,8 @@ namespace perlin::gpu {
         GpuSettings settings;
         std::unique_ptr<conduit::instance> instance;
         std::unique_ptr<conduit::device> device;
+        // The retired swapchain retains its surface until it has been destroyed.
+        std::shared_ptr<void> swapchainLifetime;
         std::unique_ptr<conduit::swapchain> swapchain;
         conduit::shader_library library;
         std::vector<uint8_t> packBytes;

@@ -464,6 +464,7 @@ namespace perlin::gpu {
             sc.present = s.present;
             sc.hdr = s.hdr;
             sc.allow_sampling = true;
+            swapchainLifetime = settings.windowLifetime;
             swapchain = device->create_swapchain(sc);
             if (!swapchain)
                 return fail("could not create the swapchain");
@@ -553,6 +554,8 @@ namespace perlin::gpu {
         pipelineLayout = {};
         uniformLayout = textureLayout = {};
         swapchain.reset();
+        swapchainLifetime.reset();
+        settings.windowLifetime.reset();
         webGpuSurfaceImage = {};
         device->wait_idle();
         device.reset();
@@ -1175,6 +1178,7 @@ namespace perlin::gpu {
         // Keep the native HWND alive while retiring the old swapchain. In particular, do not
         // destroy a Win32 child surface while the Vulkan presentation engine is using it.
         swapchain.reset();
+        swapchainLifetime.reset();
         swapchain_desc sc;
         sc.window = settings.window;
         sc.width = w;
@@ -1183,6 +1187,7 @@ namespace perlin::gpu {
         sc.present = settings.present;
         sc.hdr = settings.hdr;
         sc.allow_sampling = true;
+        swapchainLifetime = settings.windowLifetime;
         swapchain = device->create_swapchain(sc);
         bool ok = swapchain && swapchain->width() && swapchain->height();
 #ifdef __EMSCRIPTEN__

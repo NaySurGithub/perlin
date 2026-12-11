@@ -186,8 +186,14 @@ namespace perlin::audio {
     std::string SoundSystem::BlockSoundType(const std::string& blockName) const {
         if (const auto exact = blockSoundType.find(blockName); exact != blockSoundType.end())
             return exact->second;
-        const auto it = blockSoundType.find(ShortName(blockName));
-        return it == blockSoundType.end() ? std::string() : it->second;
+        if (const auto bare = blockSoundType.find(ShortName(blockName)); bare != blockSoundType.end())
+            return bare->second;
+        if (blockResourceKey) {
+            if (const auto legacy = blockSoundType.find(blockResourceKey(blockName));
+                legacy != blockSoundType.end())
+                return legacy->second;
+        }
+        return {};
     }
 
     bool SoundSystem::FindBlockEvent(const std::string& soundType, const std::string& event,

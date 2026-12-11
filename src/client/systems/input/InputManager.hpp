@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <utility>
 
 namespace perlin {
     struct LookDelta {
@@ -80,6 +81,8 @@ namespace perlin {
             int mouse = -1;
         };
         std::vector<Typed> TakeTyped() { return std::move(typed); }
+        // Keep transitions in order, even when both edges occur in one frame.
+        std::vector<InputEvent> TakeGuiButtons() { return std::exchange(guiButtons, {}); }
 
         struct PluginInput {
             enum class Type { Move, Button, Wheel, Key, Text } type = Type::Move;
@@ -131,6 +134,7 @@ namespace perlin {
         uint64_t controlTick = 0, controlUntil = 0;
         std::optional<Action> rebinding;
         std::vector<Typed> typed;
+        std::vector<InputEvent> guiButtons;
         LookDelta look;
         float scroll = 0, nonMouseScroll = 0;
         float lastMouseX = 0, lastMouseY = 0;

@@ -95,6 +95,8 @@ private:
     bool cursorCaptured = false;
 #ifndef PERLIN_UWP
     void SyncNativeCursorCapture();
+    void ApplyNativeCursorRequest();
+    std::atomic<bool> cursorRequested{false};
 #endif
     bool textActive = false;
     bool keyboardShown = false;
@@ -105,7 +107,7 @@ private:
     std::atomic<double> uwpRefreshHz{0.0};
     std::chrono::steady_clock::time_point uwpRefreshChecked{};
     void SyncUwpRefresh();
-    std::atomic<bool> uwpCaptureRequested{true};
+    std::atomic<bool> uwpCaptureRequested{false};
     std::atomic<bool> uwpFocused{false}, uwpMinimized{true}, uwpFullscreen{false};
     std::atomic<int> uwpFullscreenRequest{-1};
     void SyncUwpFullscreen();
@@ -122,8 +124,12 @@ private:
     bool editMouseDown = false;
     std::atomic<bool> surfaceChanged{false};
     perlin::platform::AndroidSurfaceState androidSurface;
+#ifdef __ANDROID__
+    std::mutex androidWindowMutex;
+    std::shared_ptr<void> androidWindow;
+    void RetainAndroidWindow(void* window);
+#endif
     std::atomic<bool> backgrounded{false};
-    bool recaptureAfterText = false;
     bool touchMode = false;
 
     bool adaptiveInput = true;

@@ -31,13 +31,13 @@ namespace perlin {
         // notification must not restart item use or placement on another frame.
         if (buttons[button & 7].exchange(true, std::memory_order_relaxed))
             return;
-        events.enqueue({InputEvent::MouseDown, button, mouseX, mouseY, physical});
+        events.enqueue({InputEvent::MouseDown, button, mouseX, mouseY, physical, IsKeyDown(Key::Shift)});
     }
 
     void Input::OnMouseUp(int button, bool physical) {
         if (button < 0 || button >= 8) return;
         if (!buttons[button].exchange(false, std::memory_order_relaxed)) return;
-        events.enqueue({InputEvent::MouseUp, button, mouseX, mouseY, physical});
+        events.enqueue({InputEvent::MouseUp, button, mouseX, mouseY, physical, IsKeyDown(Key::Shift)});
     }
 
     void Input::OnPadDown(int code) {
