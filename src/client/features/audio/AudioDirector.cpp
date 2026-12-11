@@ -25,6 +25,8 @@ namespace perlin::audio {
         deps.sounds.SetBlockNamer([this](int32_t runtimeId) {
             return deps.palette.Name(deps.palette.InternRuntime(runtimeId));
         });
+        deps.sounds.SetBlockResourceKey(
+            [this](const std::string& name) { return deps.palette.ResourcePackKey(name); });
         deps.sounds.SetSubtitleHook([this](const std::string& sound, const glm::dvec3& position, float volume,
                                            bool global) {
             if (deps.options.sound.subtitles)
