@@ -874,7 +874,7 @@ namespace perlin {
         sprintHeld = sprint;
         const double horizontal = std::hypot(state.x - previous.x, state.z - previous.z),
                      vertical = state.y - previous.y;
-        walkBob.Tick(horizontal, state.onGround && !flying, false, vertical);
+        walkBob.Tick(horizontal, state.onGround && !flying, false, vertical, sneaking);
         tickTravelDistance = std::hypot(horizontal, vertical);
         travelDistance += tickTravelDistance;
         ++tickCounter;
@@ -1414,7 +1414,8 @@ namespace perlin {
         freezeStrength = physics::bds::FreezeStep(freezeStrength, rec.freezeRising);
         const double horizontalTravel = std::hypot(state.x - before.x, state.z - before.z);
         const double verticalTravel = state.y - before.y;
-        walkBob.Tick(horizontalTravel, state.onGround && !flying, state.inWater && sprinting, verticalTravel);
+        walkBob.Tick(horizontalTravel, state.onGround && !flying, state.inWater && sprinting, verticalTravel,
+                     sneaking);
         // Measure the simulated step, excluding teleports and prediction corrections.
         tickTravelDistance = std::hypot(horizontalTravel, verticalTravel);
         travelDistance += tickTravelDistance;

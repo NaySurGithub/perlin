@@ -1,3 +1,4 @@
+#include "client/systems/entity/BedrockAnimation.hpp"
 #include "client/systems/model/ProjectileMotion.hpp"
 #include "client/systems/entity/GeometryPolicy.hpp"
 #include <string_view>
@@ -224,6 +225,7 @@ namespace perlin::entity {
         bool flightKnown = false;
 
         bool headingPending = false;
+        float swimTime = 0;
         float glideTime = 0, yawSpeed = 0, standAmount = 0, sitAmount = 0, swimAmount = 0, lieAmount = 0,
               swellAmount = 0;
         molang::Scope scope;
@@ -733,8 +735,7 @@ namespace perlin::entity {
         const glm::dvec3 step = v.pos - v.lastPos;
         const float horizontal = static_cast<float>(std::sqrt(step.x * step.x + step.z * step.z));
         if (dt > 0.0f) {
-            if (horizontal <= 8.0f && e.onGround && !e.Has(flag::Sneaking))
-                v.walkDistance += horizontal * 0.6f;
+            v.walkDistance += bedrock::WalkStep(horizontal, e.onGround, e.Has(flag::Sneaking));
             v.groundSpeed = horizontal / dt;
             v.verticalSpeed = static_cast<float>(step.y) / dt;
         }
@@ -862,6 +863,7 @@ namespace perlin::entity {
         };
         ease(v.standAmount, e.Has(flag::Rearing), 0.5f);
         ease(v.sitAmount, e.Has(flag::Sitting), 0.3f);
+        v.swimTime = v.swimAmount > 0.0f ? v.swimTime + dt : 0.0f;
         ease(v.swimAmount, e.Has(flag::Swimming), 0.4f);
         ease(v.lieAmount, e.Has(flag::LayingDown), 0.4f);
         v.glideTime = e.Has(flag::Gliding) ? v.glideTime + dt : 0.0f;
@@ -869,7 +871,16 @@ namespace perlin::entity {
     }
 
     bool EntityRenderer::RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, Pose& pose,
-                                       const FrameIn& in, const attachable::Geometry* bindGeometry) {
+                                       const FrameIn& in, const attachable::Geometry* bindGeometry,
+                                       bool nativePlayer) {
+        if (nativePlayer) {
+            v.ctrl.clear();
+            if (e.serverAnimations.empty()) {
+                v.animStart.clear();
+                v.serverControllers.clear();
+                return false;
+            }
+        }
         const bool classic = v.fp ? anim::ClassicFirstPerson(in.bedrockAnimations)
                                   : anim::ClassicThirdPerson(in.bedrockAnimations);
         const auto findAnimation = [&](const std::string& id) {
@@ -995,13 +1006,17 @@ namespace perlin::entity {
             attachable::Apply(*a, scope, static_cast<float>(since), weight, pose, restRotation,
                               defaultTranslation);
         };
-        for (const auto& entry : def.animate) {
-            const float w = entry.weight ? static_cast<float>(entry.weight->Number(scope)) : 1.0f;
-            if (entry.name.starts_with("ctrl:")) {
-                if (const auto c = def.controllers.find(entry.name.substr(5)); c != def.controllers.end())
-                    runId(c->second, w, 0, "");
-            } else {
-                run(entry.name, w, 0, "");
+        // Standard Bedrock players have a native base pose. Only explicit server
+        // requests may layer clips on it, even when a pack replaces the root controller.
+        if (!nativePlayer) {
+            for (const auto& entry : def.animate) {
+                const float w = entry.weight ? static_cast<float>(entry.weight->Number(scope)) : 1.0f;
+                if (entry.name.starts_with("ctrl:")) {
+                    if (const auto c = def.controllers.find(entry.name.substr(5)); c != def.controllers.end())
+                        runId(c->second, w, 0, "");
+                } else {
+                    run(entry.name, w, 0, "");
+                }
             }
         }
         const auto resolveClip = [&](const std::string& name) -> const std::string& {
@@ -1129,6 +1144,7 @@ namespace perlin::entity {
         host.standAmount = v.standAmount;
         host.sitAmount = v.sitAmount;
         host.swimAmount = v.swimAmount;
+        host.swimTime = v.swimTime;
         host.lieAmount = v.lieAmount;
         host.swellAmount = v.swellAmount;
         host.hurtTime = v.hurtTimer * 20.0f;
@@ -1281,12 +1297,25 @@ namespace perlin::entity {
                 }
             return false;
         };
-        const bool serverPosed = RunAnimations(e, v, *def, pose, in, bindGeometry);
+        const bool classicRig = ClassicRig(e, bindGeometry);
+        const bool nativePlayer = bedrock::UsePlayerPose(classicRig, v.fp, in.bedrockAnimations);
+        if (nativePlayer) {
+            if (v.fp && fp) {
+                pose["rightarm"] = bedrock::FirstPersonArm(fp->attackTime, 1.0f - fp->armHeight);
+            } else {
+                const bool eating = host.using_ && ui::IsFood(host.useOffhand ? e.offHand : e.mainHand);
+                pose = bedrock::PlayerPose(host, v.attackTime, e.isSelf && in.ownLeftHanded, eating);
+            }
+        }
+        const bool serverPosed = RunAnimations(e, v, *def, pose, in, bindGeometry, nativePlayer);
+        if (v.fp && !serverPosed) {
+            v.scope.host = nullptr;
+            return false;
+        }
         if (PERLIN_ENV("PERLIN_POSE_DEBUG"))
             for (const auto& [bn, xf] : pose)
                 Log("pose", "{} {} rot {},{},{} pos {},{},{}", e.type, bn, xf.rotation.x, xf.rotation.y,
                     xf.rotation.z, xf.position.x, xf.position.y, xf.position.z);
-        const bool classicRig = ClassicRig(e, bindGeometry);
         bool classicPosed = false;
         const bool javaPose =
             !serverPosed && classicRig && !v.fp && anim::ClassicThirdPerson(in.bedrockAnimations);
@@ -1704,22 +1733,21 @@ namespace perlin::entity {
             e.skin && e.skin->capeWidth > 0 && !e.Has(flag::Invisible) && !v.fp &&
             e.armor[1] != "minecraft:elytra" && (!e.isSelf || in.ownParts.cape))
             addLayer("controller.render.player.cape", true);
-        if (itemRenderer && e.isPlayer && !e.spectator) {
-            const bool swapHands = e.isSelf && in.ownLeftHanded && !v.fp;
+        if (itemRenderer && e.isPlayer && !e.spectator && !v.fp) {
+            const bool swapHands = e.isSelf && in.ownLeftHanded;
             const auto bind = [&](const std::string& name, const glm::mat4& boneWorld, bool left) {
-                if (name.empty() || (v.fp && (left || name != "minecraft:bow"sv)))
+                if (name.empty())
                     return;
-                if (!v.fp && classicRig && anim::ClassicThirdPerson(in.bedrockAnimations) &&
-                    name.starts_with("minecraft:"))
+                if (classicRig && name.starts_with("minecraft:"))
                     return;
-                if (!v.fp && anim::ClassicThirdPerson(in.bedrockAnimations) &&
+                if (anim::ClassicThirdPerson(in.bedrockAnimations) &&
                     (name == "minecraft:bow"sv || name == "minecraft:crossbow"sv))
                     return;
                 attachable::Frame frame;
                 attachable::ItemState item;
                 item.identifier = name;
                 item.mainHand = left == swapHands;
-                item.firstPerson = v.fp;
+                item.firstPerson = false;
                 item.lifeSeconds = in.time - v.born;
                 item.partial = in.partialTick;
                 item.using_ = host.using_ && item.mainHand != host.useOffhand;
@@ -1733,18 +1761,10 @@ namespace perlin::entity {
                 for (const attachable::Part& part : frame.parts) {
                     Layer layer;
                     layer.texture = part.texture;
-                    static const glm::vec3 fpScale = [] {
-                        glm::vec3 f(1.0f, 1.0f, 1.0f);
-                        if (const char* e = PERLIN_ENV("PERLIN_FPF"))
-                            std::sscanf(e, "%f,%f,%f", &f.x, &f.y, &f.z);
-                        return f;
-                    }();
-                    const glm::mat4 fpFix = v.fp ? glm::scale(glm::mat4(1.0f), fpScale) : glm::mat4(1.0f);
                     const glm::mat4 bone =
-                        (part.texture.starts_with("textures/entity/")
-                             ? boneWorld * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, kAttachDrop, 0.0f))
-                             : boneWorld) *
-                        fpFix;
+                        part.texture.starts_with("textures/entity/")
+                            ? boneWorld * glm::translate(glm::mat4(1.0f), glm::vec3(0.0f, kAttachDrop, 0.0f))
+                            : boneWorld;
                     layer.material = assets.materialLibrary.Find("entity_alphatest");
                     layer.quads = part.quads;
                     for (attachable::Quad& q : layer.quads) {
@@ -2314,8 +2334,13 @@ namespace perlin::entity {
                 item.count = 1;
                 item.maxDamage = ui::MaxDurability(name);
                 const bool main = left == leftMain;
+                const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
+                const bool drawing =
+                    e.AimingBow() ||
+                    (!classic && v.wasUsing && (name == "minecraft:bow" || name == "minecraft:crossbow"));
+                const bool active = main != (!classic && e.isSelf && in.ownUseOffhand);
                 const float bowTicks =
-                    main && e.AimingBow() ? static_cast<float>((v.now - v.usingSince) * 20.0) : -1.0f;
+                    active && drawing ? static_cast<float>((v.now - v.usingSince) * 20.0) : -1.0f;
                 // Only the hand that holds the raised shield uses shield_blocking; with a shield in
                 // both hands the main hand is the one in use.
                 const bool raised = v.blockingShield && name == "minecraft:shield" &&
@@ -2362,15 +2387,13 @@ namespace perlin::entity {
             Track(e, v, in);
         std::vector<Layer> layers;
         float scale = 1.0f;
-        const bool built =
-            Build(e, v, in, layers, scale) && (e.mainHand.empty() ? v.hasArmR : v.attachedItem[0]);
+        const bool built = Build(e, v, in, layers, scale) && v.hasArmR;
         if (PERLIN_ENV("PERLIN_FP_DEBUG"))
             Log("fp", "built={} layers={} main='{}'", built, layers.size(), e.mainHand);
         if (built) {
-            const float eyeBlocks = e.Has(flag::Sneaking) ? 1.27f : 1.62f;
-            static const float eyeOverride = PERLIN_ENV("PERLIN_FPEYE")
-                                                 ? static_cast<float>(std::atof(PERLIN_ENV("PERLIN_FPEYE")))
-                                                 : 20.0f;
+            const float eyeBlocks = static_cast<float>(kPlayerEye);
+            static const float eyeOverride =
+                PERLIN_ENV("PERLIN_FPEYE") ? static_cast<float>(std::atof(PERLIN_ENV("PERLIN_FPEYE"))) : 0.0f;
             static const bool mirror = PERLIN_ENV("PERLIN_FPNOMIR") == nullptr;
             const float eyePx = eyeOverride > 0 ? eyeOverride : eyeBlocks * 16.0f / scale;
             const glm::mat4 flip = mirror ? glm::scale(glm::mat4(1.0f), glm::vec3(1.0f, 1.0f, -1.0f))

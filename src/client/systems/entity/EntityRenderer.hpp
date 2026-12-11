@@ -240,7 +240,7 @@ namespace perlin::entity {
         bool Build(const Entity& e, View& v, const FrameIn& in, std::vector<Layer>& layers, float& scale,
                    bool paperDoll = false);
         bool RunAnimations(const Entity& e, View& v, const ClientEntityDef& def, attachable::Pose& pose,
-                           const FrameIn& in, const attachable::Geometry* bindGeometry);
+                           const FrameIn& in, const attachable::Geometry* bindGeometry, bool nativePlayer);
         void Draw(const Entity& e, const View& v, std::span<const Layer> layers, float scale,
                   const FrameIn& in, const FrameIn::ModStyle* style = nullptr);
         const FpState* fp = nullptr;

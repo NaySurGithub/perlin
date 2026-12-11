@@ -9,6 +9,7 @@
 namespace perlin::entity {
     struct QueryContext {
         float walkDistance = 0;
+        float swimTime = 0;
         float swingDuration = 0.3f;
         const Entity* e = nullptr;
         float dt = 0, partial = 0;

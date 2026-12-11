@@ -67,7 +67,7 @@ namespace perlin::ui {
             {"Cloud Range", "", "", "How far away clouds are drawn. Larger ranges draw more clouds.", 2},
             {"Lighting Style", "", "", "Choose Java or Bedrock world lighting for any world or server.", 2},
             {"Bedrock Animations", "", "",
-             "Use Bedrock resource-pack animations. Java-style animations are the default. "
+             "Use built-in Bedrock player animations. Java-style animations are the default. "
              "Plugins can override first-person and third-person animations separately.",
              0},
             {"Better Grass", "", "",

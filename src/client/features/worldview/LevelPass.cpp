@@ -165,7 +165,8 @@ namespace perlin::worldview {
                 handFrame.rightSleeve = options.skinParts.rightSleeve;
             }
             const auto& settings = modHost.ModHand();
-            if (fpSelf && handRenderer.WantsRig(handFrame.bedrockAnimations, settings)) {
+            if (fpSelf && !fpSelf->serverAnimations.empty() &&
+                handRenderer.WantsRig(handFrame.bedrockAnimations, settings)) {
                 const HandRenderer::RigState rs = handRenderer.Rig(partial);
                 fpSelf->mainHand = rs.main;
                 fpSelf->offHand = settings.showOffhand ? rs.off : std::string();

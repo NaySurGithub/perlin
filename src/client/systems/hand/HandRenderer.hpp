@@ -9,7 +9,6 @@
 
 #include <glm/glm.hpp>
 
-#include <chrono>
 #include <cstdint>
 #include <string>
 #include <unordered_map>
@@ -23,9 +22,10 @@ namespace perlin::ui {
 namespace perlin {
     struct WalkBob {
         float walkDist = 0, walkDistO = 0;
+        float bedrockDist = 0, bedrockDistO = 0;
         float bob = 0, oBob = 0;
         float pitch = 0, oPitch = 0;
-        void Tick(double moved, bool onGround, bool swimming, double movedY = 0.0);
+        void Tick(double moved, bool onGround, bool swimming, double movedY, bool sneaking);
     };
 
     glm::mat4 BobViewMatrix(const WalkBob& bob, float partial, float strength);
@@ -173,8 +173,6 @@ namespace perlin {
         void RenderClassicItem(const FrameIn& in, const HandSettings& s, const ui::HudItem& item, bool rightArm,
                                float swing, float equip);
         glm::mat4 ClassicItemSpace(const Model& model) const;
-        bool RenderAttachable(const FrameIn& in, const HandSettings& s, const ui::HudItem& item,
-                              bool rightArm, const glm::mat4& hand);
         uint32_t AttachableTexture(const std::string& path);
         bool ShieldRaised(const ui::HudItem& item, bool rightArm, const HandSettings& s) const;
         void ClearItems();
@@ -206,7 +204,6 @@ namespace perlin {
         ui::UiAssets& uiAssets;
         attachable::Attachables attachables;
         std::unordered_map<std::string, uint32_t> attachableTextures;
-        std::chrono::steady_clock::time_point startedAt = std::chrono::steady_clock::now();
         bool useHeld = false;
         int eatTicks = 0;
         bool eatLatched = false;

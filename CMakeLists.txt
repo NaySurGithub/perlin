@@ -1599,6 +1599,12 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(helddestroy_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(helddestroy_selftest PRIVATE cxx_std_23)
     add_test(NAME helddestroy_selftest COMMAND helddestroy_selftest)
+    add_executable(bedrock_animation_selftest tests/bedrock_animation_selftest.cpp
+        src/client/systems/entity/BedrockAnimation.cpp src/client/systems/attachable/Geometry.cpp
+        src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Molang.cpp src/util/JsonValue.cpp)
+    target_include_directories(bedrock_animation_selftest PRIVATE src "${glm_SOURCE_DIR}")
+    target_compile_features(bedrock_animation_selftest PRIVATE cxx_std_23)
+    add_test(NAME bedrock_animation_selftest COMMAND bedrock_animation_selftest)
     add_executable(entity_animation_selftest tests/entity_animation_selftest.cpp
         src/client/systems/entity/JavaAnimation.cpp src/client/systems/attachable/Geometry.cpp
         src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Molang.cpp src/util/JsonValue.cpp)
