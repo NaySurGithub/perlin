@@ -641,6 +641,9 @@ namespace perlin {
         static const char* PacketName(uint32_t id);
 
     private:
+static uint64_t ReceivedChunkGeneration(const Level& level);
+bool CanUpdate() const;
+void ResetJavaConnection();
         bool PredictPlaceState(int x, int y, int z, int32_t runtimeId, bool resolved);
         void HandleBatch(PreparedBatch batch);
         bool NextBatch(PreparedBatch& batch);

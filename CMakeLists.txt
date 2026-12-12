@@ -698,6 +698,9 @@ foreach(PERLIN_PHYSICS_SOURCE IN ITEMS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/world/movement/VehiclePhysics.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/player/LocalPlayer.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/JavaSession.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/packets/Dispatch.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/PlayState.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/PlayerSettings.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/packets/Player.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/packets/Entities.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/packets/World.cpp"
@@ -1108,12 +1111,14 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(java189_oauth_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_oauth_selftest PRIVATE Threads::Threads)
     add_test(NAME java189_oauth_selftest COMMAND java189_oauth_selftest)
-    add_executable(java189_inventory_selftest tests/java/1.8.9/java189_inventory_selftest.cpp src/util/JsonValue.cpp)
+    add_executable(java189_inventory_selftest tests/java/1.8.9/java189_inventory_selftest.cpp src/util/JsonValue.cpp
+        src/network/java/JavaInventory.cpp src/network/java/JavaInventoryClicks.cpp)
     target_include_directories(java189_inventory_selftest PRIVATE src)
     target_compile_features(java189_inventory_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_inventory_selftest COMMAND java189_inventory_selftest)
     add_test(NAME java_session_sources_selftest COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/java_session_sources_selftest.py)
-    add_executable(java189_controller_selftest tests/java/1.8.9/java189_controller_selftest.cpp src/util/JsonValue.cpp)
+    add_executable(java189_controller_selftest tests/java/1.8.9/java189_controller_selftest.cpp src/util/JsonValue.cpp
+        src/network/java/JavaInventory.cpp src/network/java/JavaInventoryClicks.cpp)
     target_include_directories(java189_controller_selftest PRIVATE src)
     target_compile_features(java189_controller_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_controller_selftest COMMAND java189_controller_selftest)

@@ -53,11 +53,15 @@ namespace perlin {
         SetEmbeddedPaused(false);
     }
 
+    bool GameSession::CanUpdate() const {
+        return !Cancelled() && (!transferring.load(std::memory_order_acquire) || IsTransferWorker());
+    }
+
     void GameSession::Update() {
-        if (Cancelled() || (transferring.load(std::memory_order_acquire) && !IsTransferWorker()))
+        if (!CanUpdate())
             return;
         std::lock_guard lock(updateMutex);
-        if (Cancelled() || (transferring.load(std::memory_order_acquire) && !IsTransferWorker()))
+        if (!CanUpdate())
             return;
         if (IsJava()) {
             UpdateJava();
