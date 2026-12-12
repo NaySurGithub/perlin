@@ -92,7 +92,7 @@ namespace perlin::session {
         int inventoryWindow = 0;
         proto::WindowType inventoryWindowType = proto::WindowType::Inventory;
         proto::WindowType serverCloseWindowType = proto::WindowType::None;
-        std::atomic<int64_t> ownInventoryAskedAt{0};
+        std::optional<std::chrono::steady_clock::time_point> ownInventoryAskedAt;
         static constexpr int32_t kFirstStackRequestId = -3;
         int32_t nextStackRequestId = kFirstStackRequestId;
 

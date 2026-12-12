@@ -722,6 +722,7 @@ namespace perlin {
         using ScoreKey = session::ServerUiState::ScoreKey;
         using ScoreValue = session::ServerUiState::ScoreValue;
         session::ServerUiState serverUi;
+        session::EventInbox inbox;
 
         using ActiveEffect = session::LocalPlayerState::ActiveEffect;
         session::LocalPlayerState playerState;
@@ -939,7 +940,7 @@ namespace perlin {
                                   std::optional<itemcooldown::Type> action = std::nullopt) const;
         CreativeCatalog creative;
         void PushChat(const std::string& line);
-        void PushJavaChat(java::RichChat line);
+        void PushRichChat(java::RichChat line);
         void PushSound(SoundRequest request);
         void PushParticle(ParticleEvent event);
     };

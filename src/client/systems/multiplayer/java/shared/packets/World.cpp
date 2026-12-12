@@ -375,7 +375,7 @@ namespace perlin {
                 return false;
             // NetHandlerPlayClient.handleChangeGameState.
             if (reason == 0)
-                PushJavaChat(java::ReadRichChat(R"({"translate":"tile.bed.notValid"})"));
+                PushRichChat(java::ReadRichChat(R"({"translate":"tile.bed.notValid"})"));
             else if (reason == 1)
                 worldState.rainTarget = 1;
             else if (reason == 2)

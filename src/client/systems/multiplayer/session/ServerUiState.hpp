@@ -31,9 +31,6 @@ namespace perlin::session {
         std::map<int64_t, MapView> maps;
         std::deque<NpcDialogueView> npcDialogues;
         std::optional<TradeView> pendingTrade;
-        std::atomic<uint64_t> syntheticEntityId{0x7000000000ull};
-        std::atomic<int> gameCreditsStatus{0};
-        std::atomic<int> controlsScheme{0};
         mutable std::mutex mutex;
         std::deque<ServerForm> pendingForms;
         struct OpenBookState {
@@ -49,7 +46,7 @@ namespace perlin::session {
         ui::DduiState dduiState;
         std::deque<ui::DduiScreen> pendingDdui;
         std::set<uint32_t> openDdui;
-        std::atomic<bool> formClosed{false};
+        bool formClosed = false;
         std::vector<BossBar> bossBars;
         struct Objective {
             std::string name, display;
@@ -60,9 +57,7 @@ namespace perlin::session {
         struct ScoreKey {
             std::string objective;
             int64_t id = 0;
-            bool operator<(const ScoreKey& o) const {
-                return objective != o.objective ? objective < o.objective : id < o.id;
-            }
+            bool operator<(const ScoreKey& o) const;
         };
         struct ScoreValue {
             std::string name;
@@ -89,7 +84,6 @@ namespace perlin::session {
         std::vector<ui::CommandInfo> commands;
         uint32_t commandVersion = 0;
 
-        mutable std::mutex commandResultMutex;
         CommandResult commandResult;
 
         mutable std::mutex locatorMutex;
@@ -98,12 +92,15 @@ namespace perlin::session {
 
         TitleTextState titleText;
 
-        std::mutex chatMutex;
-        std::vector<java::RichChat> chatInbox;
+        void CloseFormsLocked();
+    };
 
-        std::mutex soundMutex;
-        std::vector<SoundRequest> soundInbox;
-        std::mutex particleMutex;
-        std::vector<ParticleEvent> particleInbox;
+    // Packet handlers only enqueue events. The frame loop takes whole buffers
+    // and does all rendering and audio work after releasing the lock.
+    struct EventInbox {
+        std::mutex mutex;
+        std::vector<java::RichChat> chat;
+        std::vector<SoundRequest> sounds;
+        std::vector<ParticleEvent> particles;
     };
 }

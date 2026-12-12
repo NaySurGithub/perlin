@@ -322,7 +322,8 @@ namespace perlin {
             p.boundingBox.height = playerState.ownHeight;
         }
         p.entityUniqueId = motionState.uniqueId;
-        p.isFlying = playerState.flying;
+        // Prediction sync has always sent this bit clear, independently of flight permissions.
+        p.isFlying = false;
         Log("move", "prediction sync");
         return Send(p);
     }

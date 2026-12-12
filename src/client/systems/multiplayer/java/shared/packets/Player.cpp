@@ -100,7 +100,7 @@ namespace perlin {
                     std::lock_guard lock(statusMutex);
                     serverUi.titleText.SetAction(text.text, TitleText::Clock::now());
                 } else
-                    PushJavaChat(std::move(text));
+                    PushRichChat(std::move(text));
             }
             return in.ok;
         }

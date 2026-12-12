@@ -19,7 +19,6 @@ namespace perlin::session {
         ScreenAnimation screenAnimation;
         std::atomic<bool> creditsRequested{false};
 
-        mutable std::mutex nameMutex;
         std::string name;
 
         int spawn[3] = {0, 0, 0};
@@ -38,8 +37,12 @@ namespace perlin::session {
 
         std::atomic<float> rainTarget{0.0f};
         std::atomic<float> thunderTarget{0.0f};
-        std::atomic<bool> dayCycleRunning{true};
+        bool dayCycleRunning = true;
 
         std::chrono::steady_clock::time_point timeAt;
+
+        // Call with timeMutex held. A pause or a rule change commits elapsed whole ticks.
+        bool ClockRunning() const;
+        void CommitElapsedTicks();
     };
 }

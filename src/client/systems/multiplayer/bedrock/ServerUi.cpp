@@ -415,11 +415,8 @@ namespace perlin {
         });
 
         On<ClientboundCloseFormPacket>([this](const ClientboundCloseFormPacket&) {
-            {
-                std::lock_guard<std::mutex> lk(serverUi.mutex);
-                serverUi.pendingForms.clear();
-            }
-            serverUi.formClosed = true;
+            std::lock_guard lock(serverUi.mutex);
+            serverUi.CloseFormsLocked();
         });
 
         On<ServerSettingsResponsePacket>([this](const ServerSettingsResponsePacket& p) {

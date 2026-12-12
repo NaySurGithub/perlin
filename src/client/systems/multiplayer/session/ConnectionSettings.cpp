@@ -6,7 +6,7 @@ namespace perlin {
     }
 
     std::string GameSession::WorldName() const {
-        std::lock_guard lock(worldState.nameMutex);
+        std::lock_guard lock(worldState.settingsMutex);
         return worldState.name;
     }
 

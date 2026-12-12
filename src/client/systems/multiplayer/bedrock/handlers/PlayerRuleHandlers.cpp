@@ -120,7 +120,7 @@ namespace perlin {
 
         On<CommandOutputPacket>([this](const CommandOutputPacket& p) {
             {
-                std::lock_guard lock(serverUi.commandResultMutex);
+                std::lock_guard lock(serverUi.commandMutex);
                 ++serverUi.commandResult.received;
                 serverUi.commandResult.success = p.successCount;
                 serverUi.commandResult.output.clear();

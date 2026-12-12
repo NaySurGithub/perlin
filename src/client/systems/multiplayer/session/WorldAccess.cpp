@@ -60,7 +60,8 @@ namespace perlin {
     }
 
     bool GameSession::TakeFormClosed() {
-        return serverUi.formClosed.exchange(false);
+        std::lock_guard lock(serverUi.mutex);
+        return std::exchange(serverUi.formClosed, false);
     }
 
     GameSession::ScoreboardView GameSession::Scoreboard() const {
@@ -114,7 +115,7 @@ namespace perlin {
     }
 
     GameSession::CommandResult GameSession::LastCommandResult() const {
-        std::lock_guard lock(serverUi.commandResultMutex);
+        std::lock_guard lock(serverUi.commandMutex);
         return serverUi.commandResult;
     }
 }

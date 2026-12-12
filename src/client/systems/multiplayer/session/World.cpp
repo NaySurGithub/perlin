@@ -55,17 +55,14 @@ namespace perlin {
     }
 
     void GameSession::DropFormsForWorldChange() {
-        {
-            std::lock_guard<std::mutex> lk(serverUi.mutex);
-            serverUi.pendingForms.clear();
-            serverUi.openBook.reset();
-            javaPlay.forms.clear();
-            serverUi.signForms.clear();
-            serverUi.pendingDdui.clear();
-            serverUi.openDdui.clear();
-            serverUi.dduiState.Clear();
-        }
-        serverUi.formClosed = true;
+        std::lock_guard lock(serverUi.mutex);
+        serverUi.CloseFormsLocked();
+        serverUi.openBook.reset();
+        javaPlay.forms.clear();
+        serverUi.signForms.clear();
+        serverUi.pendingDdui.clear();
+        serverUi.openDdui.clear();
+        serverUi.dduiState.Clear();
     }
 
     void GameSession::ResetWorldForDimension() {

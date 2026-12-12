@@ -93,7 +93,6 @@ namespace perlin {
             u.blockRuntimeId =
                 loaded ? static_cast<uint32_t>(BlockPalette::Instance().RuntimeId(clicked)) : 0;
         }
-        blockChanges.haveLoggedInteraction = true;
         static std::atomic<unsigned> useLogCount{0};
         if (PERLIN_ENV("PERLIN_BLOCK_DEBUG") || useLogCount.load(std::memory_order_relaxed) < 24) {
             useLogCount.fetch_add(1, std::memory_order_relaxed);
@@ -744,7 +743,10 @@ namespace perlin {
         p.actionId = InteractPacketActionId::OpenInventory;
         p.targetEntityId = motionState.runtimeId;
         p.hasPosition = false;
-        inventoryState.ownInventoryAskedAt = std::chrono::steady_clock::now().time_since_epoch().count();
+        {
+            std::lock_guard lock(statusMutex);
+            inventoryState.ownInventoryAskedAt = std::chrono::steady_clock::now();
+        }
         Log("inventory", "open (Interact OpenInventory, runtime id {})", motionState.runtimeId);
         return Send(p);
     }

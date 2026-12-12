@@ -491,12 +491,9 @@ namespace perlin {
 
             const auto wt = p.windowType;
 
-            const auto askedNs = inventoryState.ownInventoryAskedAt.exchange(0);
-            const bool ownInventory =
-                wt == WindowType::Inventory && askedNs != 0 &&
-                std::chrono::steady_clock::now() -
-                        std::chrono::steady_clock::time_point(std::chrono::steady_clock::duration(askedNs)) <
-                    std::chrono::seconds(3);
+            const auto requested = std::exchange(inventoryState.ownInventoryAskedAt, std::nullopt);
+            const bool ownInventory = wt == WindowType::Inventory && requested &&
+                                      std::chrono::steady_clock::now() - *requested < std::chrono::seconds(3);
 
             const bool actorInventory =
                 wt == WindowType::Inventory && static_cast<int>(p.windowId) != 0 && !ownInventory;

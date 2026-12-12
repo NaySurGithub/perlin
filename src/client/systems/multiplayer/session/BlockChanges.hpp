@@ -10,7 +10,6 @@ namespace perlin::session {
     struct BlockChanges {
         std::atomic<bool> itemUseOnActive{false};
         int itemUseDest[3] = {0, 0, 0};
-        std::atomic<bool> haveLoggedInteraction{false};
         mutable std::mutex placeMutex;
         PendingPlace pendingPlace;
 

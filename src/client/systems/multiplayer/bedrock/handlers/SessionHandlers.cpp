@@ -286,7 +286,7 @@ namespace perlin {
             DropFormsForWorldChange();
             blockPalette.UseProtocol(connectionState.serverProtocol);
             {
-                std::lock_guard lock(worldState.nameMutex);
+                std::lock_guard lock(worldState.settingsMutex);
                 worldState.name = p.worldName;
             }
             ParsePropertySchema(p.propertyData.bytes);
