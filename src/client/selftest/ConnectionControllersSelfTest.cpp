@@ -1,5 +1,5 @@
-#include "client/screen/screens/DisconnectController.hpp"
-#include "client/screen/screens/LoadingController.hpp"
+#include "client/screen/screens/connection/DisconnectController.hpp"
+#include "client/screen/screens/connection/LoadingController.hpp"
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/SelfTests.hpp"

@@ -1,6 +1,6 @@
 #pragma once
 #include "client/systems/storage/WorldLaunch.hpp"
-#include "network/JavaTarget.hpp"
+#include "network/java/JavaTarget.hpp"
 #include <chrono>
 #include <cstdint>
 #include <string>

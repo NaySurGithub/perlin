@@ -11,7 +11,7 @@
 #include "world/movement/java/1.12.2/Interaction.hpp"
 #include "world/movement/java/1.12.2/Mining.hpp"
 #include "world/movement/java/1.12.2/Physics.hpp"
-#include "network/JavaWindows.hpp"
+#include "network/java/JavaWindows.hpp"
 #include "util/JsonValue.hpp"
 
 #include <algorithm>

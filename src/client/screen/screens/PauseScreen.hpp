@@ -4,7 +4,7 @@
 #include "client/ui/ModScreen.hpp"
 #include "client/ui/Scrollbar.hpp"
 #include "client/screen/ScreenHost.hpp"
-#include "client/screen/screens/TitleScreen.hpp"
+#include "client/screen/screens/title/TitleScreen.hpp"
 #include "client/systems/config/Options.hpp"
 #include "client/systems/diagnostics/BenchmarkDriver.hpp"
 #include "client/systems/diagnostics/LogSnapshot.hpp"
@@ -18,7 +18,7 @@
 #include "client/screen/Frame.hpp"
 #include "client/systems/resources/PackInfo.hpp"
 #include "client/systems/resources/ShaderPackCache.hpp"
-#include "client/screen/screens/WardrobeState.hpp"
+#include "client/screen/screens/title/WardrobeState.hpp"
 #include "client/systems/storage/CacheStorage.hpp"
 #include <future>
 #include <set>

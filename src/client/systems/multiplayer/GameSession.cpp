@@ -1,6 +1,6 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "world/level/block/BlockPalette.hpp"
-#include "network/ClientIdentity.hpp"
+#include "network/bedrock/ClientIdentity.hpp"
 
 namespace perlin {
     GameSession::GameSession() : GameSession(BlockPalette::Instance()) {}

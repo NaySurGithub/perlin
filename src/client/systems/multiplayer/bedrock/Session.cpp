@@ -1,7 +1,7 @@
 #include "client/systems/multiplayer/bedrock/Session.hpp"
 #include "client/systems/multiplayer/SessionPolicy.hpp"
-#include "network/BatchCodec.hpp"
-#include "network/PacketHeader.hpp"
+#include "network/bedrock/BatchCodec.hpp"
+#include "network/bedrock/PacketHeader.hpp"
 #include "protocol/Packets.hpp"
 #include "util/VarInt.hpp"
 

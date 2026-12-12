@@ -10,8 +10,8 @@
 #include "client/systems/i18n/Lang.hpp"
 #include "world/movement/VoxelShapes.hpp"
 #include "client/systems/mods/ModManager.hpp"
-#include "network/ClientIdentity.hpp"
-#include "network/PacketDump.hpp"
+#include "network/bedrock/ClientIdentity.hpp"
+#include "network/bedrock/PacketDump.hpp"
 #include "world/level/block/BlockPalette.hpp"
 #include <atomic>
 #include <cctype>

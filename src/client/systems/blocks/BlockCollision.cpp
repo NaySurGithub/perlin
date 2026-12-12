@@ -2,7 +2,7 @@
 #include "world/movement/VoxelShapes.hpp"
 #include "world/movement/Java189Collision.hpp"
 #include "world/movement/java/1.12.2/Collision.hpp"
-#include "network/JavaVersions.hpp"
+#include "network/java/JavaVersions.hpp"
 #include "world/movement/BambooShape.hpp"
 #include "client/systems/blocks/BlockGeometry.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"

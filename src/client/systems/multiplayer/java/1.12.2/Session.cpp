@@ -1,5 +1,5 @@
 #include "client/systems/multiplayer/java/1.12.2/Session.hpp"
-#include "network/Java1122SessionWire.hpp"
+#include "network/java/1.12.2/Java1122SessionWire.hpp"
 
 namespace perlin::java::session::v1122 {
     uint32_t Session::IncomingHandler(uint32_t id) const { return java::v1122::SessionHandler(id); }

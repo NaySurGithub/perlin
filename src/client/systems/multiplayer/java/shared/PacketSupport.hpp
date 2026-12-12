@@ -1,7 +1,7 @@
 #pragma once
-#include "network/JavaChat.hpp"
-#include "network/Java1122SessionWire.hpp"
-#include "network/JavaMovement.hpp"
+#include "network/java/JavaChat.hpp"
+#include "network/java/1.12.2/Java1122SessionWire.hpp"
+#include "network/java/JavaMovement.hpp"
 #include <glm/vec3.hpp>
 #include <atomic>
 #include <cstdint>

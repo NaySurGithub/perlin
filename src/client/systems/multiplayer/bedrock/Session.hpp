@@ -1,7 +1,7 @@
 #pragma once
 
-#include "network/BatchPipeline.hpp"
-#include "network/PacketCipher.hpp"
+#include "network/bedrock/BatchPipeline.hpp"
+#include "network/bedrock/PacketCipher.hpp"
 #include "network/Transport.hpp"
 #include <cstdint>
 #include <memory>

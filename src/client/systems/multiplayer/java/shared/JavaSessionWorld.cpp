@@ -1,9 +1,9 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/multiplayer/java/shared/JavaSessionInternal.hpp"
-#include "network/JavaChunks.hpp"
-#include "network/Java1122Registry.hpp"
-#include "network/JavaPlayState.hpp"
-#include "network/JavaLegacyBlocks.hpp"
+#include "network/java/JavaChunks.hpp"
+#include "network/java/1.12.2/Java1122Registry.hpp"
+#include "network/java/JavaPlayState.hpp"
+#include "network/java/JavaLegacyBlocks.hpp"
 #include "world/level/block/BlockPalette.hpp"
 
 #include <algorithm>

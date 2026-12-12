@@ -1,9 +1,9 @@
 #include "client/systems/multiplayer/GameSession.hpp"
-#include "network/JavaLegacyText.hpp"
-#include "network/JavaEntityMetadata.hpp"
-#include "network/JavaLegacyBlocks.hpp"
-#include "network/Java1122SessionWire.hpp"
-#include "network/Java1122Registry.hpp"
+#include "network/java/JavaLegacyText.hpp"
+#include "network/java/JavaEntityMetadata.hpp"
+#include "network/java/JavaLegacyBlocks.hpp"
+#include "network/java/1.12.2/Java1122SessionWire.hpp"
+#include "network/java/1.12.2/Java1122Registry.hpp"
 #include "world/level/block/BlockPalette.hpp"
 
 #include <algorithm>

@@ -4,7 +4,7 @@
 #include "client/selftest/SelfTests.hpp"
 #include "client/selftest/ItemFixtures.hpp"
 #include "client/selftest/MovementProtocolFixtures.hpp"
-#include "network/PacketHeader.hpp"
+#include "network/bedrock/PacketHeader.hpp"
 #include "util/Json.hpp"
 
 #include <algorithm>

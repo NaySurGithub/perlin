@@ -6,7 +6,7 @@
 #include <vector>
 
 #include <glm/glm.hpp>
-#include "network/JavaWorldEvents.hpp"
+#include "network/java/JavaWorldEvents.hpp"
 
 namespace perlin::particle {
 

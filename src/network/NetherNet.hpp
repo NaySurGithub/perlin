@@ -1,5 +1,5 @@
 #pragma once
-#include "network/ClientIdentity.hpp"
+#include "network/bedrock/ClientIdentity.hpp"
 #include "network/Transport.hpp"
 #include "util/ServerAddress.hpp"
 #include <algorithm>

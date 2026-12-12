@@ -1,5 +1,5 @@
 #include "client/systems/multiplayer/GameSession.hpp"
-#include "network/JavaMovement.hpp"
+#include "network/java/JavaMovement.hpp"
 
 #include <algorithm>
 #include <array>

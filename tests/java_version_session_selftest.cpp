@@ -1,6 +1,6 @@
 #include "client/systems/multiplayer/java/1.8.9/Session.hpp"
 #include "client/systems/multiplayer/java/1.12.2/Session.hpp"
-#include "network/Java1122SessionWire.hpp"
+#include "network/java/1.12.2/Java1122SessionWire.hpp"
 #include <cstdlib>
 #include <iostream>
 using namespace perlin::java;

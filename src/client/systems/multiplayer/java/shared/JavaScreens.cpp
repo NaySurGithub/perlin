@@ -1,12 +1,12 @@
-#include "network/Java1122Registry.hpp"
+#include "network/java/1.12.2/Java1122Registry.hpp"
 // Java 1.8.9 screens that the reference client drives itself: enchanting, anvil, beacon and
 // villager containers, the creative inventory (C10 instead of window clicks), books, command
 // blocks, the spectator teleport menu and server resource packs (S48 / C19).
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "network/Http.hpp"
-#include "network/JavaChat.hpp"
-#include "network/JavaCreative189.hpp"
-#include "network/JavaWindows.hpp"
+#include "network/java/JavaChat.hpp"
+#include "network/java/1.8.9/JavaCreative189.hpp"
+#include "network/java/JavaWindows.hpp"
 #include "util/JsonValue.hpp"
 #include "util/Log.hpp"
 #include "util/Paths.hpp"

@@ -4,7 +4,7 @@
 #include "client/application/PerlinInternal.hpp"
 #include "client/services/account/XboxLogin.hpp"
 #include "client/services/account/JavaLogin.hpp"
-#include "network/JavaTarget.hpp"
+#include "network/java/JavaTarget.hpp"
 #include <filesystem>
 #include <fstream>
 #include <iterator>

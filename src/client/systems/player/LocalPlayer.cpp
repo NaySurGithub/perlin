@@ -9,7 +9,7 @@
 #include "world/movement/PerlinStatusEffect.hpp"
 #include "protocol/Packets.hpp"
 #include "world/level/block/BlockPalette.hpp"
-#include "network/PlayerConstants.hpp"
+#include "network/bedrock/PlayerConstants.hpp"
 #include "util/Env.hpp"
 
 #include <algorithm>

@@ -1,6 +1,6 @@
 #pragma once
 #include "client/systems/multiplayer/java/Session.hpp"
-#include "network/Java1122Wire.hpp"
+#include "network/java/1.12.2/Java1122Wire.hpp"
 
 namespace perlin::java::session::v1122 {
     class Session final : public session::Session {

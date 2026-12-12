@@ -1,7 +1,7 @@
 #include "client/systems/multiplayer/GameSession.hpp"
-#include "network/Java1122Registry.hpp"
-#include "network/JavaChat.hpp"
-#include "network/JavaLegacyBlocks.hpp"
+#include "network/java/1.12.2/Java1122Registry.hpp"
+#include "network/java/JavaChat.hpp"
+#include "network/java/JavaLegacyBlocks.hpp"
 #include "util/Log.hpp"
 #include "world/level/block/BlockPalette.hpp"
 

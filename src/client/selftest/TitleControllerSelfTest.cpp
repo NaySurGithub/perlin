@@ -1,8 +1,8 @@
-#include "client/screen/screens/TitleController.hpp"
+#include "client/screen/screens/title/TitleController.hpp"
 #include <filesystem>
 #include <fstream>
 #include "client/systems/storage/LegacyWorld.hpp"
-#include "client/screen/screens/TitleSupport.hpp"
+#include "client/screen/screens/title/TitleSupport.hpp"
 #include "client/selftest/Check.hpp"
 #include "client/selftest/SelfTestGlobals.hpp"
 #include "client/selftest/SelfTests.hpp"

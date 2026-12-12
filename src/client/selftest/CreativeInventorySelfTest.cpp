@@ -1,6 +1,6 @@
 #include "client/selftest/Check.hpp"
-#include "client/screen/screens/CreativeScreen.hpp"
-#include "client/screen/screens/InventoryScreen.hpp"
+#include "client/screen/screens/inventory/CreativeScreen.hpp"
+#include "client/screen/screens/inventory/InventoryScreen.hpp"
 #include "client/systems/gfx/RenderContext.hpp"
 #include "client/systems/input/InputManager.hpp"
 #include "client/systems/multiplayer/HudItemConvert.hpp"

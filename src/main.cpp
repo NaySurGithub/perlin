@@ -15,7 +15,7 @@
 #include "util/GamePerformance.hpp"
 #include "util/Paths.hpp"
 #include "util/Platform.hpp"
-#include "network/JavaTarget.hpp"
+#include "network/java/JavaTarget.hpp"
 
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_main.h>

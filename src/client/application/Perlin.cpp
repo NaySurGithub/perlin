@@ -8,7 +8,7 @@
 #include "client/systems/storage/CacheStorage.hpp"
 #include "client/services/update/Updater.hpp"
 #include "network/Http.hpp"
-#include "network/JavaTarget.hpp"
+#include "network/java/JavaTarget.hpp"
 #include "client/services/account/JavaLogin.hpp"
 #include "util/Log.hpp"
 #include "util/AndroidPerformance.hpp"

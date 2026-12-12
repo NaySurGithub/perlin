@@ -1,6 +1,6 @@
 #pragma once
 #include "client/services/account/AccountService.hpp"
-#include "network/JavaTextures.hpp"
+#include "network/java/JavaTextures.hpp"
 #include <atomic>
 #include <mutex>
 #include <vector>

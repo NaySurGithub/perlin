@@ -1,4 +1,4 @@
-#include "network/JavaLegacyText.hpp"
+#include "network/java/JavaLegacyText.hpp"
 #include <algorithm>
 #include "client/screen/screens/HudScreen.hpp"
 #include "client/systems/multiplayer/HudItemConvert.hpp"

@@ -1,6 +1,6 @@
-#include "network/BatchCodec.hpp"
-#include "network/PacketCipher.hpp"
-#include "network/PacketHeader.hpp"
+#include "network/bedrock/BatchCodec.hpp"
+#include "network/bedrock/PacketCipher.hpp"
+#include "network/bedrock/PacketHeader.hpp"
 #include <cstdio>
 #include <cstdlib>
 #include <random>

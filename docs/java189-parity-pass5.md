@@ -55,7 +55,7 @@ All drawn from the Java texture sheets with the 1.8.9 slot layouts:
 `GuiContainerCreative.handleMouseClick` is ported (`GameSession::JavaCreativeClick`):
 
 - The twelve 1.8.9 tabs with their icons and contents, generated from the 1.8.9 client
-  (`network/JavaCreative189.hpp`, 1302 stacks incl. enchanted books, plus the search list).
+  (`network/java/1.8.9/JavaCreative189.hpp`, 1302 stacks incl. enchanted books, plus the search list).
 - Tab items: pick up, shift for a full stack, right click to shrink, number keys fill a
   hotbar slot, middle click clones, drop key throws (C10 slot -1).
 - Hotbar in item tabs: `ContainerCreative.slotClick` (shift deletes), then C10 for the slot,

@@ -1,6 +1,6 @@
 #pragma once
 #include "client/systems/input/InputManager.hpp"
-#include "network/JavaChat.hpp"
+#include "network/java/JavaChat.hpp"
 #include "client/ui/Scrollbar.hpp"
 #include "client/systems/model/CommandInfo.hpp"
 #include "client/systems/model/HudState.hpp"

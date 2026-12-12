@@ -1035,63 +1035,63 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(level_dat_utf8_selftest PRIVATE src)
     target_compile_features(level_dat_utf8_selftest PRIVATE cxx_std_23)
     add_test(NAME level_dat_utf8_selftest COMMAND level_dat_utf8_selftest)
-    add_executable(java189_world_transition_selftest tests/java189_world_transition_selftest.cpp)
+    add_executable(java189_world_transition_selftest tests/java/1.8.9/java189_world_transition_selftest.cpp)
     target_include_directories(java189_world_transition_selftest PRIVATE src)
     target_compile_features(java189_world_transition_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_world_transition_selftest COMMAND java189_world_transition_selftest)
-    add_executable(java189_wire_selftest tests/java189_wire_selftest.cpp)
+    add_executable(java189_wire_selftest tests/java/1.8.9/java189_wire_selftest.cpp)
     target_include_directories(java189_wire_selftest PRIVATE src)
     target_compile_features(java189_wire_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_wire_selftest COMMAND java189_wire_selftest)
-    add_executable(java1122_wire_selftest tests/java1122_wire_selftest.cpp)
+    add_executable(java1122_wire_selftest tests/java/1.12.2/java1122_wire_selftest.cpp)
     target_include_directories(java1122_wire_selftest PRIVATE src)
     target_compile_features(java1122_wire_selftest PRIVATE cxx_std_23)
     add_test(NAME java1122_wire_selftest COMMAND java1122_wire_selftest)
-    add_executable(java1122_session_selftest tests/java1122_session_selftest.cpp src/util/JsonValue.cpp)
+    add_executable(java1122_session_selftest tests/java/1.12.2/java1122_session_selftest.cpp src/util/JsonValue.cpp)
     target_include_directories(java1122_session_selftest PRIVATE src)
     target_compile_features(java1122_session_selftest PRIVATE cxx_std_23)
     add_test(NAME java1122_session_selftest COMMAND java1122_session_selftest)
-    add_executable(java189_protocol_selftest tests/java189_protocol_selftest.cpp src/network/JavaProtocol.cpp)
+    add_executable(java189_protocol_selftest tests/java/1.8.9/java189_protocol_selftest.cpp src/network/java/JavaProtocol.cpp)
     target_include_directories(java189_protocol_selftest PRIVATE src)
     target_compile_features(java189_protocol_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_protocol_selftest PRIVATE miniz OpenSSL::Crypto)
     add_test(NAME java189_protocol_selftest COMMAND java189_protocol_selftest)
-    add_executable(java189_events_selftest tests/java189_events_selftest.cpp
+    add_executable(java189_events_selftest tests/java/1.8.9/java189_events_selftest.cpp
         src/util/JsonValue.cpp src/client/systems/model/BlockEntities.cpp)
     target_include_directories(java189_events_selftest PRIVATE src)
     target_compile_features(java189_events_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_events_selftest PRIVATE Threads::Threads)
     add_test(NAME java189_events_selftest COMMAND java189_events_selftest)
-    add_executable(java189_play_selftest tests/java189_play_selftest.cpp
+    add_executable(java189_play_selftest tests/java/1.8.9/java189_play_selftest.cpp
         src/util/JsonValue.cpp src/client/systems/model/BlockEntities.cpp src/world/movement/PlayerPhysics.cpp)
     target_include_directories(java189_play_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java189_play_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_play_selftest PRIVATE Threads::Threads)
     add_test(NAME java189_play_selftest COMMAND java189_play_selftest)
-    add_executable(java189_mining_selftest tests/java189_mining_selftest.cpp)
+    add_executable(java189_mining_selftest tests/java/1.8.9/java189_mining_selftest.cpp)
     target_include_directories(java189_mining_selftest PRIVATE src)
     target_compile_features(java189_mining_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_mining_selftest COMMAND java189_mining_selftest)
-    add_executable(java189_world_selftest tests/java189_world_selftest.cpp src/world/movement/PlayerPhysics.cpp)
+    add_executable(java189_world_selftest tests/java/1.8.9/java189_world_selftest.cpp src/world/movement/PlayerPhysics.cpp)
     target_include_directories(java189_world_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java189_world_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_world_selftest COMMAND java189_world_selftest)
-    add_executable(java189_movement_selftest tests/java189_movement_selftest.cpp src/world/movement/PlayerPhysics.cpp)
+    add_executable(java189_movement_selftest tests/java/1.8.9/java189_movement_selftest.cpp src/world/movement/PlayerPhysics.cpp)
     target_include_directories(java189_movement_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java189_movement_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_movement_selftest COMMAND java189_movement_selftest)
 
-    add_executable(java189_parity_selftest tests/java189_parity_selftest.cpp
+    add_executable(java189_parity_selftest tests/java/1.8.9/java189_parity_selftest.cpp
         src/world/movement/PlayerPhysics.cpp src/world/level/Level.cpp src/util/JsonValue.cpp)
     target_include_directories(java189_parity_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java189_parity_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_parity_selftest PRIVATE Threads::Threads)
     add_test(NAME java189_parity_selftest COMMAND java189_parity_selftest)
-    add_executable(java1122_physics_selftest tests/java1122_physics_selftest.cpp src/world/movement/PlayerPhysics.cpp)
+    add_executable(java1122_physics_selftest tests/java/1.12.2/java1122_physics_selftest.cpp src/world/movement/PlayerPhysics.cpp)
     target_include_directories(java1122_physics_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java1122_physics_selftest PRIVATE cxx_std_23)
     add_test(NAME java1122_physics_selftest COMMAND java1122_physics_selftest)
-    add_executable(java1122_boat_selftest tests/java1122_boat_selftest.cpp src/world/movement/PlayerPhysics.cpp)
+    add_executable(java1122_boat_selftest tests/java/1.12.2/java1122_boat_selftest.cpp src/world/movement/PlayerPhysics.cpp)
     target_include_directories(java1122_boat_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java1122_boat_selftest PRIVATE cxx_std_23)
     add_test(NAME java1122_boat_selftest COMMAND java1122_boat_selftest)
@@ -1102,26 +1102,26 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
             target_compile_options(${java_physics_test} PRIVATE -fno-fast-math -ffp-contract=off)
         endif()
     endforeach()
-    add_executable(java189_oauth_selftest tests/java189_oauth_selftest.cpp
+    add_executable(java189_oauth_selftest tests/java/1.8.9/java189_oauth_selftest.cpp
         src/client/services/account/JavaLogin.cpp src/util/JsonValue.cpp)
     target_include_directories(java189_oauth_selftest PRIVATE src)
     target_compile_features(java189_oauth_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_oauth_selftest PRIVATE Threads::Threads)
     add_test(NAME java189_oauth_selftest COMMAND java189_oauth_selftest)
-    add_executable(java189_inventory_selftest tests/java189_inventory_selftest.cpp src/util/JsonValue.cpp)
+    add_executable(java189_inventory_selftest tests/java/1.8.9/java189_inventory_selftest.cpp src/util/JsonValue.cpp)
     target_include_directories(java189_inventory_selftest PRIVATE src)
     target_compile_features(java189_inventory_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_inventory_selftest COMMAND java189_inventory_selftest)
     add_test(NAME java_session_sources_selftest COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/java_session_sources_selftest.py)
-    add_executable(java189_controller_selftest tests/java189_controller_selftest.cpp src/util/JsonValue.cpp)
+    add_executable(java189_controller_selftest tests/java/1.8.9/java189_controller_selftest.cpp src/util/JsonValue.cpp)
     target_include_directories(java189_controller_selftest PRIVATE src)
     target_compile_features(java189_controller_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_controller_selftest COMMAND java189_controller_selftest)
-    add_executable(java189_screens_selftest tests/java189_screens_selftest.cpp)
+    add_executable(java189_screens_selftest tests/java/1.8.9/java189_screens_selftest.cpp)
     target_include_directories(java189_screens_selftest PRIVATE src)
     target_compile_features(java189_screens_selftest PRIVATE cxx_std_23)
     add_test(NAME java189_screens_selftest COMMAND java189_screens_selftest)
-    add_executable(java189_teams_selftest tests/java189_teams_selftest.cpp src/network/JavaProtocol.cpp)
+    add_executable(java189_teams_selftest tests/java/1.8.9/java189_teams_selftest.cpp src/network/java/JavaProtocol.cpp)
     target_include_directories(java189_teams_selftest PRIVATE src)
     target_compile_features(java189_teams_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_teams_selftest PRIVATE miniz OpenSSL::Crypto)
@@ -1131,7 +1131,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(title_protocol_picker_selftest PRIVATE src)
     target_compile_features(title_protocol_picker_selftest PRIVATE cxx_std_23)
     add_test(NAME title_protocol_picker_selftest COMMAND title_protocol_picker_selftest)
-    add_executable(java189_gui_backdrop_selftest tests/java189_gui_backdrop_selftest.cpp
+    add_executable(java189_gui_backdrop_selftest tests/java/1.8.9/java189_gui_backdrop_selftest.cpp
         src/client/ui/SceneKit.cpp src/client/ui/Scene.cpp src/client/systems/text/FormatCodes.cpp)
     target_include_directories(java189_gui_backdrop_selftest PRIVATE src)
     target_compile_features(java189_gui_backdrop_selftest PRIVATE cxx_std_23)
@@ -1142,7 +1142,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         src/client/systems/multiplayer/java/1.12.2/Session.cpp)
     add_executable(java_version_session_selftest tests/java_version_session_selftest.cpp
         ${PERLIN_JAVA_VERSION_SESSION_SOURCES}
-        src/network/JavaProtocol.cpp src/network/JavaConnection.cpp src/util/ModSocket.cpp src/util/WebSocket.cpp)
+        src/network/java/JavaProtocol.cpp src/network/java/JavaConnection.cpp src/util/ModSocket.cpp src/util/WebSocket.cpp)
     target_include_directories(java_version_session_selftest PRIVATE src)
     target_compile_features(java_version_session_selftest PRIVATE cxx_std_23)
     target_link_libraries(java_version_session_selftest PRIVATE miniz OpenSSL::Crypto Threads::Threads)
@@ -1150,9 +1150,9 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         target_link_libraries(java_version_session_selftest PRIVATE ws2_32)
     endif()
     add_test(NAME java_version_session_selftest COMMAND java_version_session_selftest)
-    add_executable(java189_connection_selftest tests/java189_connection_selftest.cpp
+    add_executable(java189_connection_selftest tests/java/1.8.9/java189_connection_selftest.cpp
         ${PERLIN_JAVA_VERSION_SESSION_SOURCES}
-        src/network/JavaProtocol.cpp src/network/JavaConnection.cpp src/util/ModSocket.cpp src/util/WebSocket.cpp)
+        src/network/java/JavaProtocol.cpp src/network/java/JavaConnection.cpp src/util/ModSocket.cpp src/util/WebSocket.cpp)
     target_include_directories(java189_connection_selftest PRIVATE src)
     target_compile_features(java189_connection_selftest PRIVATE cxx_std_23)
     target_link_libraries(java189_connection_selftest PRIVATE miniz OpenSSL::Crypto Threads::Threads)
@@ -1162,9 +1162,9 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME java189_connection_selftest COMMAND "${Python3_EXECUTABLE}"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/java189_connection_fixture.py" "$<TARGET_FILE:java189_connection_selftest>")
     set_tests_properties(java189_connection_selftest PROPERTIES TIMEOUT 30)
-    add_executable(java1122_connection_selftest tests/java1122_connection_selftest.cpp
+    add_executable(java1122_connection_selftest tests/java/1.12.2/java1122_connection_selftest.cpp
         ${PERLIN_JAVA_VERSION_SESSION_SOURCES}
-        src/network/JavaProtocol.cpp src/network/JavaConnection.cpp src/util/ModSocket.cpp src/util/WebSocket.cpp)
+        src/network/java/JavaProtocol.cpp src/network/java/JavaConnection.cpp src/util/ModSocket.cpp src/util/WebSocket.cpp)
     target_include_directories(java1122_connection_selftest PRIVATE src)
     target_compile_features(java1122_connection_selftest PRIVATE cxx_std_23)
     target_link_libraries(java1122_connection_selftest PRIVATE miniz OpenSSL::Crypto Threads::Threads)
@@ -1735,7 +1735,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME material_selftest COMMAND material_selftest)
     add_executable(replay_library_test
         tests/replay_library_test.cpp
-        src/client/screen/screens/ReplayLibrary.cpp
+        src/client/screen/screens/title/ReplayLibrary.cpp
         src/client/systems/replay/ReplayFormat.cpp
         src/client/systems/replay/ReplayController.cpp
         src/util/JsonValue.cpp
@@ -2253,14 +2253,14 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME player_correction_offset_selftest COMMAND player_correction_offset_selftest)
 
 
-    add_executable(bds_numeric_selftest tests/bds_numeric_selftest.cpp)
+    add_executable(bds_numeric_selftest tests/bedrock/movement/bds_numeric_selftest.cpp)
     target_include_directories(bds_numeric_selftest PRIVATE src)
     target_compile_features(bds_numeric_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_numeric_selftest COMMAND bds_numeric_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_numeric.txt"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_sine.bin")
 
-    add_executable(bds_collision_selftest tests/bds_collision_selftest.cpp)
+    add_executable(bds_collision_selftest tests/bedrock/movement/bds_collision_selftest.cpp)
     target_include_directories(bds_collision_selftest PRIVATE src)
     target_compile_features(bds_collision_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_collision_selftest COMMAND bds_collision_selftest
@@ -2268,77 +2268,77 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_step.txt"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_broadphase.txt")
 
-    add_executable(bds_vertical_selftest tests/bds_vertical_selftest.cpp)
+    add_executable(bds_vertical_selftest tests/bedrock/movement/bds_vertical_selftest.cpp)
     target_include_directories(bds_vertical_selftest PRIVATE src)
     target_compile_features(bds_vertical_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_vertical_selftest COMMAND bds_vertical_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_vertical.txt")
 
-    add_executable(bds_water_drag_selftest tests/bds_water_drag_selftest.cpp)
+    add_executable(bds_water_drag_selftest tests/bedrock/movement/bds_water_drag_selftest.cpp)
     target_include_directories(bds_water_drag_selftest PRIVATE src)
     target_compile_features(bds_water_drag_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_water_drag_selftest COMMAND bds_water_drag_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_water_drag.txt"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_water_acceleration.txt")
 
-    add_executable(bds_movement_effects_selftest tests/bds_movement_effects_selftest.cpp)
+    add_executable(bds_movement_effects_selftest tests/bedrock/movement/bds_movement_effects_selftest.cpp)
     target_include_directories(bds_movement_effects_selftest PRIVATE src)
     target_compile_features(bds_movement_effects_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_movement_effects_selftest COMMAND bds_movement_effects_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_movement_effects.txt")
 
-    add_executable(bds_gliding_selftest tests/bds_gliding_selftest.cpp)
+    add_executable(bds_gliding_selftest tests/bedrock/movement/bds_gliding_selftest.cpp)
     target_include_directories(bds_gliding_selftest PRIVATE src)
     target_compile_features(bds_gliding_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_gliding_selftest COMMAND bds_gliding_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_rotation.txt"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_gliding.txt")
 
-    add_executable(bds_gliding_trace_selftest tests/bds_gliding_trace_selftest.cpp
+    add_executable(bds_gliding_trace_selftest tests/bedrock/movement/bds_gliding_trace_selftest.cpp
         src/world/movement/PlayerPhysics.cpp)
     target_include_directories(bds_gliding_trace_selftest PRIVATE src)
     target_compile_features(bds_gliding_trace_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_gliding_trace_selftest COMMAND bds_gliding_trace_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_gliding_sequence.txt")
 
-    add_executable(bds_trig_selftest tests/bds_trig_selftest.cpp)
+    add_executable(bds_trig_selftest tests/bedrock/movement/bds_trig_selftest.cpp)
     target_include_directories(bds_trig_selftest PRIVATE src)
     target_compile_features(bds_trig_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_trig_selftest COMMAND bds_trig_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_trig.txt"
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_relative_movement.txt")
 
-    add_executable(bds_finalization_selftest tests/bds_finalization_selftest.cpp)
+    add_executable(bds_finalization_selftest tests/bedrock/movement/bds_finalization_selftest.cpp)
     target_include_directories(bds_finalization_selftest PRIVATE src)
     target_compile_features(bds_finalization_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_finalization_selftest COMMAND bds_finalization_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_finalization.txt")
 
-    add_executable(bds_landing_selftest tests/bds_landing_selftest.cpp)
+    add_executable(bds_landing_selftest tests/bedrock/movement/bds_landing_selftest.cpp)
     target_include_directories(bds_landing_selftest PRIVATE src)
     target_compile_features(bds_landing_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_landing_selftest COMMAND bds_landing_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_landing.txt")
 
-    add_executable(bds_support_selftest tests/bds_support_selftest.cpp)
+    add_executable(bds_support_selftest tests/bedrock/movement/bds_support_selftest.cpp)
     target_include_directories(bds_support_selftest PRIVATE src)
     target_compile_features(bds_support_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_support_selftest COMMAND bds_support_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_support.txt")
 
-    add_executable(bds_world_collision_selftest tests/bds_world_collision_selftest.cpp)
+    add_executable(bds_world_collision_selftest tests/bedrock/movement/bds_world_collision_selftest.cpp)
     target_include_directories(bds_world_collision_selftest PRIVATE src)
     target_compile_features(bds_world_collision_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_world_collision_selftest COMMAND bds_world_collision_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_unavailable_chunks.txt")
 
-    add_executable(bds_terrain_query_selftest tests/bds_terrain_query_selftest.cpp)
+    add_executable(bds_terrain_query_selftest tests/bedrock/movement/bds_terrain_query_selftest.cpp)
     target_include_directories(bds_terrain_query_selftest PRIVATE src)
     target_compile_features(bds_terrain_query_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_terrain_query_selftest COMMAND bds_terrain_query_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_terrain_query.txt")
 
-    add_executable(bds_block_geometry_selftest tests/bds_block_geometry_selftest.cpp)
+    add_executable(bds_block_geometry_selftest tests/bedrock/movement/bds_block_geometry_selftest.cpp)
     target_include_directories(bds_block_geometry_selftest PRIVATE src)
     target_compile_features(bds_block_geometry_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_block_geometry_selftest COMMAND bds_block_geometry_selftest
@@ -2354,7 +2354,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(bamboo_shape_selftest PRIVATE cxx_std_23)
     add_test(NAME bamboo_shape_selftest COMMAND bamboo_shape_selftest)
 
-    add_executable(bds_block_offset_selftest tests/bds_block_offset_selftest.cpp)
+    add_executable(bds_block_offset_selftest tests/bedrock/movement/bds_block_offset_selftest.cpp)
     target_include_directories(bds_block_offset_selftest PRIVATE src)
     target_compile_features(bds_block_offset_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_block_offset_selftest COMMAND bds_block_offset_selftest
@@ -2368,85 +2368,85 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME block_offset_definition_selftest COMMAND block_offset_definition_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_block_offset.txt")
 
-    add_executable(bds_collision_cache_selftest tests/bds_collision_cache_selftest.cpp)
+    add_executable(bds_collision_cache_selftest tests/bedrock/movement/bds_collision_cache_selftest.cpp)
     target_include_directories(bds_collision_cache_selftest PRIVATE src)
     target_compile_features(bds_collision_cache_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_collision_cache_selftest COMMAND bds_collision_cache_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_collision_cache.txt")
 
-    add_executable(bds_cache_difference_selftest tests/bds_cache_difference_selftest.cpp)
+    add_executable(bds_cache_difference_selftest tests/bedrock/movement/bds_cache_difference_selftest.cpp)
     target_include_directories(bds_cache_difference_selftest PRIVATE src)
     target_compile_features(bds_cache_difference_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_cache_difference_selftest COMMAND bds_cache_difference_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_cache_difference.txt")
 
-    add_executable(bds_cache_refresh_selftest tests/bds_cache_refresh_selftest.cpp)
+    add_executable(bds_cache_refresh_selftest tests/bedrock/movement/bds_cache_refresh_selftest.cpp)
     target_include_directories(bds_cache_refresh_selftest PRIVATE src)
     target_compile_features(bds_cache_refresh_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_cache_refresh_selftest COMMAND bds_cache_refresh_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_cache_refresh.txt")
 
-    add_executable(bds_cache_refresh_records_selftest tests/bds_cache_refresh_records_selftest.cpp)
+    add_executable(bds_cache_refresh_records_selftest tests/bedrock/movement/bds_cache_refresh_records_selftest.cpp)
     target_include_directories(bds_cache_refresh_records_selftest PRIVATE src)
     target_compile_features(bds_cache_refresh_records_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_cache_refresh_records_selftest COMMAND bds_cache_refresh_records_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_cache_refresh_records.txt")
 
-    add_executable(bds_block_slowdown_selftest tests/bds_block_slowdown_selftest.cpp)
+    add_executable(bds_block_slowdown_selftest tests/bedrock/movement/bds_block_slowdown_selftest.cpp)
     target_include_directories(bds_block_slowdown_selftest PRIVATE src)
     target_compile_features(bds_block_slowdown_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_block_slowdown_selftest COMMAND bds_block_slowdown_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_block_slowdown.txt")
 
-    add_executable(bds_sneak_selftest tests/bds_sneak_selftest.cpp)
+    add_executable(bds_sneak_selftest tests/bedrock/movement/bds_sneak_selftest.cpp)
     target_include_directories(bds_sneak_selftest PRIVATE src)
     target_compile_features(bds_sneak_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_sneak_selftest COMMAND bds_sneak_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_sneak.txt")
 
-    add_executable(bds_inside_query_selftest tests/bds_inside_query_selftest.cpp)
+    add_executable(bds_inside_query_selftest tests/bedrock/movement/bds_inside_query_selftest.cpp)
     target_include_directories(bds_inside_query_selftest PRIVATE src)
     target_compile_features(bds_inside_query_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_inside_query_selftest COMMAND bds_inside_query_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_inside_query.txt")
 
-    add_executable(bds_jump_selftest tests/bds_jump_selftest.cpp)
+    add_executable(bds_jump_selftest tests/bedrock/movement/bds_jump_selftest.cpp)
     target_include_directories(bds_jump_selftest PRIVATE src)
     target_compile_features(bds_jump_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_jump_selftest COMMAND bds_jump_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_jump.txt")
 
-    add_executable(bds_jump_requests_selftest tests/bds_jump_requests_selftest.cpp)
+    add_executable(bds_jump_requests_selftest tests/bedrock/movement/bds_jump_requests_selftest.cpp)
     target_include_directories(bds_jump_requests_selftest PRIVATE src)
     target_compile_features(bds_jump_requests_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_jump_requests_selftest COMMAND bds_jump_requests_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_jump_requests.txt")
 
-    add_executable(bds_jump_predicate_selftest tests/bds_jump_predicate_selftest.cpp)
+    add_executable(bds_jump_predicate_selftest tests/bedrock/movement/bds_jump_predicate_selftest.cpp)
     target_include_directories(bds_jump_predicate_selftest PRIVATE src)
     target_compile_features(bds_jump_predicate_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_jump_predicate_selftest COMMAND bds_jump_predicate_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_jump_predicate.txt")
 
-    add_executable(bds_honey_selftest tests/bds_honey_selftest.cpp)
+    add_executable(bds_honey_selftest tests/bedrock/movement/bds_honey_selftest.cpp)
     target_include_directories(bds_honey_selftest PRIVATE src)
     target_compile_features(bds_honey_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_honey_selftest COMMAND bds_honey_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_honey.txt")
 
-    add_executable(bds_sprint_trace_selftest tests/bds_sprint_trace_selftest.cpp)
+    add_executable(bds_sprint_trace_selftest tests/bedrock/movement/bds_sprint_trace_selftest.cpp)
     target_include_directories(bds_sprint_trace_selftest PRIVATE src)
     target_compile_features(bds_sprint_trace_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_sprint_trace_selftest COMMAND bds_sprint_trace_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bedsim_sprint_jumps.txt")
 
-    add_executable(bds_fluid_state_selftest tests/bds_fluid_state_selftest.cpp)
+    add_executable(bds_fluid_state_selftest tests/bedrock/movement/bds_fluid_state_selftest.cpp)
     target_include_directories(bds_fluid_state_selftest PRIVATE src)
     target_compile_features(bds_fluid_state_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_fluid_state_selftest COMMAND bds_fluid_state_selftest
         "${CMAKE_CURRENT_SOURCE_DIR}/tests/data/bds_fluid_state.txt")
 
-    add_executable(bds_liquid_cells_selftest tests/bds_liquid_cells_selftest.cpp)
+    add_executable(bds_liquid_cells_selftest tests/bedrock/movement/bds_liquid_cells_selftest.cpp)
     target_include_directories(bds_liquid_cells_selftest PRIVATE src)
     target_compile_features(bds_liquid_cells_selftest PRIVATE cxx_std_23)
     add_test(NAME bds_liquid_cells_selftest COMMAND bds_liquid_cells_selftest
@@ -2578,7 +2578,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
 
     add_executable(auth_selftest
         tests/auth_selftest.cpp
-        src/network/XboxAuth.cpp src/network/XboxRelyingParties.cpp src/network/TokenStore.cpp src/network/AtomicFile.cpp src/network/SecretVault.cpp src/network/vault/DpapiVault.cpp src/network/vault/KeychainVault.cpp src/network/vault/LibsecretVault.cpp src/network/vault/KeystoreVault.cpp src/network/LoginBuilder.cpp src/network/ClientIdentity.cpp src/network/Http.cpp src/network/CaBundle.cpp src/network/PacketCipher.cpp src/network/PacketCipherHandshake.cpp
+        src/network/XboxAuth.cpp src/network/XboxRelyingParties.cpp src/network/TokenStore.cpp src/network/AtomicFile.cpp src/network/SecretVault.cpp src/network/vault/DpapiVault.cpp src/network/vault/KeychainVault.cpp src/network/vault/LibsecretVault.cpp src/network/vault/KeystoreVault.cpp src/network/bedrock/LoginBuilder.cpp src/network/bedrock/ClientIdentity.cpp src/network/Http.cpp src/network/CaBundle.cpp src/network/bedrock/PacketCipher.cpp src/network/bedrock/PacketCipherHandshake.cpp
         src/client/systems/resources/SkinLoader.cpp src/client/systems/resources/TextureLoader.cpp src/util/Json.cpp)
     target_include_directories(auth_selftest PRIVATE src "${stb_SOURCE_DIR}" "${httplib_SOURCE_DIR}")
     target_compile_definitions(auth_selftest PRIVATE CPPHTTPLIB_OPENSSL_SUPPORT OPENSSL_SUPPRESS_DEPRECATED)
@@ -2617,7 +2617,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     add_test(NAME network_latency_selftest COMMAND network_latency_selftest)
 
     add_executable(batch_codec_selftest tests/batch_codec_selftest.cpp
-        src/network/BatchCodec.cpp src/network/PacketCipher.cpp)
+        src/network/bedrock/BatchCodec.cpp src/network/bedrock/PacketCipher.cpp)
     target_include_directories(batch_codec_selftest PRIVATE src)
     target_link_libraries(batch_codec_selftest PRIVATE miniz OpenSSL::Crypto Threads::Threads)
     target_compile_features(batch_codec_selftest PRIVATE cxx_std_23)

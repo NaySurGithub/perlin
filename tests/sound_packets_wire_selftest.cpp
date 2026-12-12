@@ -1,5 +1,5 @@
 #include "network/Stream.hpp"
-#include "network/PacketDispatcher.hpp"
+#include "network/bedrock/PacketDispatcher.hpp"
 #include "protocol/Packets.hpp"
 
 #include <array>

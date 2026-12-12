@@ -2,7 +2,7 @@
 #include "network/XboxRelyingParties.hpp"
 #include <future>
 
-#include "network/ClientIdentity.hpp"
+#include "network/bedrock/ClientIdentity.hpp"
 #include "network/TokenStore.hpp"
 #include "network/Http.hpp"
 #include "util/Json.hpp"

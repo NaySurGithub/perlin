@@ -1,4 +1,4 @@
-#include "network/Java1122Registry.hpp"
+#include "network/java/1.12.2/Java1122Registry.hpp"
 #include "client/systems/text/ChatFormat.hpp"
 #include <set>
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"

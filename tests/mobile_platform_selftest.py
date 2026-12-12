@@ -45,7 +45,7 @@ for page in ("Worlds", "CreateWorld", "EditWorld", "SuperflatWorld"):
     assert "Page::" + page in screens
 assert "title.createFocus == title.createTab" in screens and "title.worldSearchFocus" in screens
 assert "pause.optionsUi.typingRow >= 0" in screens and "inventory.wantsKeyboard" in screens
-inventory = (root / "src/client/screen/screens/InventoryScreenUpdate.cpp").read_text()
+inventory = (root / "src/client/screen/screens/inventory/InventoryScreenUpdate.cpp").read_text()
 assert "wantsKeyboard = searching || anvilTyping" in inventory
 gpu = (root / "src/client/systems/renderer/gpu/RenderContext_rhi.cpp").read_text()
 fallback = gpu.split("else if (order.empty())", 1)[1].split("#elif defined(__EMSCRIPTEN__)", 1)[0]

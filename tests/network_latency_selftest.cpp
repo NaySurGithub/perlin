@@ -1,4 +1,4 @@
-#include "network/BatchPipeline.hpp"
+#include "network/bedrock/BatchPipeline.hpp"
 #include "network/ReceiveQueue.hpp"
 #include "network/LatencySamples.hpp"
 #include "network/NetherNetFraming.hpp"

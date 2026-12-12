@@ -1,7 +1,7 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/multiplayer/java/shared/JavaSessionInternal.hpp"
-#include "network/Java1122Extras.hpp"
-#include "network/Java1122Sounds.hpp"
+#include "network/java/1.12.2/Java1122Extras.hpp"
+#include "network/java/1.12.2/Java1122Sounds.hpp"
 #include "util/Log.hpp"
 #include <algorithm>
 #include <bit>

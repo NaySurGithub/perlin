@@ -1,5 +1,5 @@
 #include "util/EnvVar.hpp"
-#include "client/screen/screens/ReplayLibrary.hpp"
+#include "client/screen/screens/title/ReplayLibrary.hpp"
 #include "client/systems/replay/ReplayFormat.hpp"
 #include "client/ui/ReplayControls.hpp"
 #include "client/ui/TextEdit.hpp"

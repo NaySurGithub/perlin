@@ -1,6 +1,6 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "client/systems/i18n/Lang.hpp"
-#include "network/JavaLegacyText.hpp"
+#include "network/java/JavaLegacyText.hpp"
 
 #include <algorithm>
 #include <cctype>

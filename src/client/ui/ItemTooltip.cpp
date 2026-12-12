@@ -1,6 +1,6 @@
 #include "client/ui/ItemTooltip.hpp"
 #include "util/Resources.hpp"
-#include "network/JavaEnchants.hpp"
+#include "network/java/JavaEnchants.hpp"
 
 #include "client/systems/i18n/Lang.hpp"
 #include "client/systems/text/FormatCodes.hpp"

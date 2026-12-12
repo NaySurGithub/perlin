@@ -1,6 +1,6 @@
 #pragma once
 #include "client/systems/replay/ReplayFormat.hpp"
-#include "network/PlayerEyeHeight.hpp"
+#include "network/bedrock/PlayerEyeHeight.hpp"
 #include <algorithm>
 #include <cmath>
 #include <cstring>

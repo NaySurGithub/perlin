@@ -1,7 +1,7 @@
 #include "client/ui/GuiViewport.hpp"
 #include "client/screen/screens/ScreenInternal.hpp"
 #include "client/screen/screens/PauseFrame.hpp"
-#include "client/screen/screens/WardrobeController.hpp"
+#include "client/screen/screens/title/WardrobeController.hpp"
 #include <algorithm>
 #include "util/Log.hpp"
 

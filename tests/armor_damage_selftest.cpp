@@ -1,6 +1,6 @@
 #include "client/systems/multiplayer/ItemDamage.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
-#include "network/PacketDispatcher.hpp"
+#include "network/bedrock/PacketDispatcher.hpp"
 #include "protocol/Packets.hpp"
 
 #include <cstdio>

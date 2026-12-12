@@ -1,4 +1,4 @@
-#include "network/PacketDispatcher.hpp"
+#include "network/bedrock/PacketDispatcher.hpp"
 #include "network/Uuid.hpp"
 #include "protocol/Packets.hpp"
 #include "protocol/v944/Types.hpp"

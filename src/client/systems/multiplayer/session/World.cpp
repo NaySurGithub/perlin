@@ -14,15 +14,15 @@
 #include "client/systems/multiplayer/DeviceProfile.hpp"
 #include "client/systems/multiplayer/DefaultSkinGeometry.hpp"
 
-#include "network/ClientIdentity.hpp"
+#include "network/bedrock/ClientIdentity.hpp"
 
 #include <openssl/ec.h>
 #include "network/NetherNet.hpp"
 #include "util/VarInt.hpp"
-#include "network/LoginClaims.hpp"
-#include "network/LoginBuilder.hpp"
+#include "network/bedrock/LoginClaims.hpp"
+#include "network/bedrock/LoginBuilder.hpp"
 #include "network/Uuid.hpp"
-#include "network/PacketHeader.hpp"
+#include "network/bedrock/PacketHeader.hpp"
 #include "protocol/Packets.hpp"
 #include "util/Json.hpp"
 #include "world/level/block/BlockPalette.hpp"
@@ -30,7 +30,7 @@
 #include "client/systems/config/Options.hpp"
 #include "client/systems/resources/ServerBlocks.hpp"
 
-#include "network/BatchCodec.hpp"
+#include "network/bedrock/BatchCodec.hpp"
 
 #include <algorithm>
 #include <unordered_set>

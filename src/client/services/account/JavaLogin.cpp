@@ -1,6 +1,6 @@
 #include "client/services/account/JavaLogin.hpp"
-#include "network/JavaProtocol.hpp"
-#include "network/JavaOAuth.hpp"
+#include "network/java/JavaProtocol.hpp"
+#include "network/java/JavaOAuth.hpp"
 #include "network/Http.hpp"
 #include "network/TokenStore.hpp"
 #include "util/JsonValue.hpp"

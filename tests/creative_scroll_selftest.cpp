@@ -1,4 +1,4 @@
-#include "client/screen/screens/CreativeScroll.hpp"
+#include "client/screen/screens/inventory/CreativeScroll.hpp"
 #include <cassert>
 #include <cmath>
 #include <iostream>

@@ -11,7 +11,7 @@
 #include "client/ui/TextEdit.hpp"
 #include "util/Paths.hpp"
 #include "util/SimClock.hpp"
-#include "network/PlayerEyeHeight.hpp"
+#include "network/bedrock/PlayerEyeHeight.hpp"
 
 #include <algorithm>
 #include <cmath>

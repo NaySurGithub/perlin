@@ -1,8 +1,8 @@
 #pragma once
 
-#include "network/JavaConnection.hpp"
-#include "network/JavaEntityMetadata.hpp"
-#include "network/JavaMovement.hpp"
+#include "network/java/JavaConnection.hpp"
+#include "network/java/JavaEntityMetadata.hpp"
+#include "network/java/JavaMovement.hpp"
 #include <memory>
 
 namespace perlin::java::session {

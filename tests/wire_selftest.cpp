@@ -1,4 +1,4 @@
-#include "network/PacketDispatcher.hpp"
+#include "network/bedrock/PacketDispatcher.hpp"
 #include "util/VarInt.hpp"
 
 #include <array>

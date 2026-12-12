@@ -13,9 +13,9 @@
 #include "util/JsonValue.hpp"
 #include "util/Paths.hpp"
 #include "util/ServerAddress.hpp"
-#include "network/JavaTarget.hpp"
-#include "network/JavaConnection.hpp"
-#include "network/JavaForgeStatus.hpp"
+#include "network/java/JavaTarget.hpp"
+#include "network/java/JavaConnection.hpp"
+#include "network/java/JavaForgeStatus.hpp"
 #include "util/Log.hpp"
 
 #include <algorithm>

@@ -1,8 +1,8 @@
 #include "client/selftest/Check.hpp"
-#include "client/screen/screens/BookLayout.hpp"
+#include "client/screen/screens/books/BookLayout.hpp"
 #include "client/systems/multiplayer/ItemNbtInfo.hpp"
 #include "client/systems/resources/JavaPack.hpp"
-#include "network/JavaChat.hpp"
+#include "network/java/JavaChat.hpp"
 
 #include <random>
 
