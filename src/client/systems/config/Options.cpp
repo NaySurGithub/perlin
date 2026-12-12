@@ -177,6 +177,7 @@ namespace perlin {
             bool jumpTilt = false;
             display::FullscreenMode fullscreenMode{};
             bool bedrockAnimations = false;
+            std::string attackIndicator = "crosshair";
         };
     }
 
@@ -532,6 +533,9 @@ namespace perlin {
         o.customSkies = stored.customSkies;
         o.lightingStyle = stored.lightingStyle == "bedrock" ? "bedrock" : "java";
         o.bedrockAnimations = stored.bedrockAnimations;
+        o.attackIndicator = stored.attackIndicator == "off" || stored.attackIndicator == "hotbar"
+                                ? stored.attackIndicator
+                                : std::string("crosshair");
         o.clouds = stored.clouds;
         o.perlinBadges = stored.perlinBadges;
         o.joinOlderServers = stored.joinOlderServers;
@@ -646,6 +650,7 @@ namespace perlin {
         stored.customSkies = customSkies;
         stored.lightingStyle = lightingStyle;
         stored.bedrockAnimations = bedrockAnimations;
+        stored.attackIndicator = attackIndicator;
         stored.clouds = clouds;
         stored.perlinBadges = perlinBadges;
         stored.joinOlderServers = joinOlderServers;

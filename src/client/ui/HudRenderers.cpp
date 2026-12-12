@@ -197,6 +197,32 @@ namespace perlin::ui {
             }
         }
 
+        // Hotbar attack indicator: 18x18 at hotbar right + 6 (or left - 22 with the off hand on
+        // the right), two pixels below the hotbar top; the fill grows from the bottom.
+        void HotbarAttack(const HudState& s, float slot0X, float hotbarY, float unit, int layer, float alpha,
+                          SceneWriter& w) {
+            if (s.javaHotbarAttack < 0)
+                return;
+            const float hotbarLeft = slot0X - unit;
+            const float x = s.offhandRight ? hotbarLeft - 22.0f * unit : hotbarLeft + 188.0f * unit;
+            const float y = hotbarY + 2.0f * unit;
+            ImageStyle track;
+            track.alpha = alpha;
+            track.u = 0;
+            track.v = 0;
+            track.uw = 18;
+            track.vh = 18;
+            w.Image(x, y, 18.0f * unit, 18.0f * unit, layer, "mcres:attack_hotbar_track.png", track);
+            const int filled = std::min(s.javaHotbarAttack, 18);
+            if (filled <= 0)
+                return;
+            ImageStyle fill = track;
+            fill.v = static_cast<float>(18 - filled);
+            fill.vh = static_cast<float>(filled);
+            w.Image(x, y + static_cast<float>(18 - filled) * unit, 18.0f * unit, static_cast<float>(filled) * unit,
+                    layer + 1, "mcres:attack_hotbar_fill.png", fill);
+        }
+
         void Hotbar(const HudState& s, const LNode& n, SceneWriter& w) {
             if (n.index < 0 || n.index > 8)
                 return;
@@ -205,6 +231,8 @@ namespace perlin::ui {
             w.Image(n.ax, n.ay, n.w, n.h, n.layer, "textures/ui/hotbar_" + std::to_string(n.index), st);
             if (!s.offhand.Empty() && n.index == (s.offhandRight ? 8 : 0))
                 Offhand(s, n.ax, n.ay, n.w, n.h, n.layer, n.alpha, w);
+            if (n.index == 0)
+                HotbarAttack(s, n.ax, n.ay, n.w / 20.0f, n.layer, n.alpha, w);
         }
 
         void HotbarSlots(const HudState& s, const LNode& n, SceneWriter& w) {
@@ -218,6 +246,7 @@ namespace perlin::ui {
             if (!s.offhand.Empty())
                 Offhand(s, n.ax + static_cast<float>(s.offhandRight ? 8 : 0) * slotW, n.ay, slotW, n.h,
                         n.layer, n.alpha, w);
+            HotbarAttack(s, n.ax, n.ay, unit, n.layer, n.alpha, w);
         }
 
         void SlotOverlays(const HudState& s, const LNode& n, SceneWriter& w, bool background) {

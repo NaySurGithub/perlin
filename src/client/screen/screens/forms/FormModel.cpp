@@ -55,8 +55,48 @@ namespace perlin::ui {
     }
 
     namespace {
+        // Form text is either a plain string or, from the Script API's server-ui module, a
+        // RawMessage: {"rawtext":[{"text":..},{"translate":..,"with":[..] or {"rawtext":[..]}}]}.
+        // Reading only plain strings left titles and every button label blank.
+        std::string RawText(const json::Value* v, unsigned depth = 0) {
+            if (!v || depth > 16)
+                return {};
+            if (v->IsString())
+                return v->string;
+            if (v->IsNumber()) {
+                char buf[32];
+                std::snprintf(buf, sizeof buf, "%g", v->number);
+                return buf;
+            }
+            if (v->IsArray()) {
+                std::string out;
+                for (const auto& item : v->array)
+                    out += RawText(&item, depth + 1);
+                return out;
+            }
+            if (!v->IsObject())
+                return {};
+            if (const auto* parts = v->Find("rawtext"))
+                return RawText(parts, depth + 1);
+            if (const auto* text = v->Find("text"))
+                return RawText(text, depth + 1);
+            if (const auto* key = v->Find("translate"); key && key->IsString()) {
+                std::vector<std::string> args;
+                if (const auto* with = v->Find("with")) {
+                    const json::Value* list = with->IsObject() ? with->Find("rawtext") : with;
+                    if (list && list->IsArray())
+                        for (const auto& item : list->array)
+                            args.push_back(RawText(&item, depth + 1));
+                }
+                return i18n::Tr(key->string, args);
+            }
+            if (const auto* score = v->Find("score"))
+                return RawText(score->Find("value"), depth + 1);
+            return {};
+        }
+
         std::string Str(const json::Value* j) {
-            return j && j->IsString() ? j->string : std::string();
+            return RawText(j);
         }
 
         std::string JsonString(const std::string& s) {
@@ -243,7 +283,7 @@ namespace perlin::ui {
                         const json::Value* list = e.Find(kind == "dropdown" ? "options" : "steps");
                         if (list && list->IsArray())
                             for (const json::Value& o : list->array)
-                                el.options.push_back(o.IsString() ? o.string : std::string());
+                                el.options.push_back(Str(&o));
                         if (const json::Value* d = e.Find("default"))
                             el.index = static_cast<int>(d->NumberOr(0));
                         if (el.options.empty())

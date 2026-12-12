@@ -239,6 +239,12 @@ namespace perlin {
         void KeepReuse(const ChunkPos& pos, std::shared_ptr<MeshReuse> reuse);
         void DropReuse(const ChunkPos* pos);
         PosMap<std::shared_ptr<std::atomic_bool>> inFlight;
+        // Mesh jobs that are queued or running on the worker pool. A job's
+        // token is released when its closure is destroyed, so dropped jobs
+        // also count down. Custom block building mutates the live library and
+        // may only run while this is zero.
+        std::shared_ptr<std::atomic<int>> meshJobsOutstanding = std::make_shared<std::atomic<int>>(0);
+        bool customBuildDraining = false;
         PosSet shown;
         PosMap<ChunkInfo> info;
         PosMap<uint64_t> meshKey;

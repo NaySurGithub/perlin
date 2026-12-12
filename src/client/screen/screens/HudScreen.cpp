@@ -2,6 +2,7 @@
 #include "client/systems/player/Interaction.hpp"
 #include <algorithm>
 #include "client/screen/screens/HudScreen.hpp"
+#include "client/ui/ItemTooltip.hpp"
 #include "client/systems/multiplayer/HudItemConvert.hpp"
 #include "client/systems/sprites/ItemData.hpp"
 #include "client/ui/HudFeed.hpp"
@@ -451,6 +452,7 @@ namespace perlin::screen {
         s.screenAnimation = -1;
         s.screenAnimationT = 0;
         s.javaAttackIndicator = -1;
+        s.javaHotbarAttack = -1;
         if (!live)
             screenAnimation = {};
         applyModSlotOverlays(s);
@@ -474,10 +476,20 @@ namespace perlin::screen {
         if (!live)
             return;
         FillHudVitals(s, *live);
+        ui::SetTooltipJavaProtocol(live->IsJava() ? live->ServerProtocol() : 0);
         const bool attackIndicator =
             live->IsJava1122() ||
             (live->IsJava() && live->ServerProtocol() == static_cast<int>(java::Version::Release1201));
-        if (attackIndicator && s.visible && s.mode != ui::GameMode::Spectator &&
+        // GuiIngame.renderHotbar / Gui.renderHotbar: drawn with the hotbar in any perspective
+        // while the strength (partial tick 0) is below 1.
+        if (attackIndicator && options.attackIndicator == "hotbar" && s.visible &&
+            s.mode != ui::GameMode::Spectator && !replayCtl.Playing()) {
+            const float strength = live->javaPlayer.AttackStrength(0.f);
+            if (strength < 1.f)
+                s.javaHotbarAttack = std::clamp(static_cast<int>(strength * 19.f), 0, 18);
+        }
+        if (attackIndicator && options.attackIndicator == "crosshair" && s.visible &&
+            s.mode != ui::GameMode::Spectator &&
             camera.mode == PerspectiveMode::FirstPerson && !screens.AnyCoveringOpen() &&
             !replayCtl.Playing() && !inputManager.Raw().TouchInteract()) {
             bool slowAttack = false;

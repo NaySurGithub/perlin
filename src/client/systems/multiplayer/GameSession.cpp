@@ -52,7 +52,9 @@ namespace perlin {
 
     void GameSession::SetDisconnectInfo(int reason, const std::string& message, bool lost) {
         std::lock_guard<std::mutex> lk(connectionState.disconnectMutex);
-        if (connectionState.disconnectInfo.happened && !lost)
+        // Keep the first real disconnect: a server kick followed by the transport closing
+        // must still show the kick reason (and must not be treated as a dropped route).
+        if (connectionState.disconnectInfo.happened && (!lost || !connectionState.disconnectInfo.connectionLost))
             return;
         connectionState.disconnectInfo.happened = true;
         connectionState.disconnectInfo.reason = reason;
@@ -108,6 +110,11 @@ namespace perlin {
 
     bool GameSession::IsJava1122() const {
         return javaSession && javaSession->Protocol() == java::Version::Release1122;
+    }
+
+    bool GameSession::IsJavaModernCombat() const {
+        return javaSession && (javaSession->Protocol() == java::Version::Release1122 ||
+                               javaSession->Protocol() == java::Version::Release1201);
     }
 
     bool GameSession::IsJava() const {

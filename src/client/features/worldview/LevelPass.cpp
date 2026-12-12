@@ -106,7 +106,7 @@ namespace perlin::worldview {
         auto& dyn = f.dyn;
         auto& params = f.params;
         auto& fpSelf = f.fpSelf;
-        auto& startedAt = loop->startedAt;
+        (void)loop->startedAt;
         auto& damage = loop->damage;
         auto& preview = loop->preview;
         auto& handSky = loop->handSky;
@@ -177,11 +177,13 @@ namespace perlin::worldview {
                 fpSelf->javaEdition = handFrame.javaEdition;
                 entity::EntityRenderer::FrameIn fin;
                 fin.bedrockAnimations = options.bedrockAnimations;
-                fin.time = std::chrono::duration<double>(frameStart - startedAt).count();
+                fin.time = f.gameSeconds;
                 fin.replay = replayCtl.Playing();
+                fin.paused = f.localPaused && !fin.replay;
+                fin.javaProtocol = f.live && f.live->IsJava() ? f.live->ServerProtocol() : 0;
                 if (fin.replay)
                     fin.time = replayCtl.TimeMs() / 1000.0;
-                fin.dt = fin.replay ? replayStudio.ActorFrameDelta() : dt;
+                fin.dt = fin.replay ? replayStudio.ActorFrameDelta() : fin.paused ? 0.0f : dt;
                 fin.partialTick = fin.replay ? static_cast<float>(replayStudio.ActorPartialTick()) : partial;
                 fin.ownSwingDuration = handRenderer.SwingDuration();
                 fin.ownUseOffhand = handRenderer.UseOffhandAnim();

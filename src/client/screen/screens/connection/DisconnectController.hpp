@@ -36,5 +36,8 @@ namespace perlin::screen {
         ui::ChatLog& chat;
         ui::PanoramaBackdrop& panorama;
         ConnectionPorts& ports;
+        // Silent rejoins after the transport drops (no kick from the server).
+        int autoRejoins = 0;
+        Clock::time_point lastAutoRejoin{};
     };
 }

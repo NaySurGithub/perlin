@@ -32,6 +32,10 @@ namespace perlin {
         int width = 0, height = 0;
         GameSession* live = nullptr;
         bool localPaused = false;
+        // Seconds since start that stop while the local game is paused. Entity
+        // animation, capes, hurt flashes and texture animation use this clock so
+        // they freeze in the pause menu like the reference clients.
+        double gameSeconds = 0.0;
         bool earlyItemUse = false, blockedFoodUse = false;
         double worldTicks = frame::kNoonTick;
         bool underwater = false, eyeInLava = false;

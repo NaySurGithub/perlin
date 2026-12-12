@@ -50,6 +50,9 @@ namespace perlin {
             bool java1122 = false;
             int slot = 0;
             int swingTicks = 6;
+            // getCooledAttackStrength(1.0F) on 1.9+ Java: the main hand sinks after a hit
+            // and rises with the cooldown (equippedProgress target = strength cubed).
+            float attackStrength = 1.0f;
         };
         static bool ModernItem(const std::string& name);
         int EatTicks() const {
@@ -127,7 +130,7 @@ namespace perlin {
         struct RigState {
             float attackTime = 0, armHeight = 1, offArmHeight = 1;
             std::string main, off;
-            bool using_ = false, blocking = false;
+            bool using_ = false, blocking = false, swordBlocking = false;
             float usedTicks = 0;
         };
         RigState Rig(float partial) const;

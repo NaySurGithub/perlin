@@ -176,6 +176,10 @@ namespace perlin::screen {
             m.Toggle(i18n::TrOr("perlin.options.damageTint", "Damage Tint"), options.damageTint);
             m.Toggle(i18n::TrOr("perlin.options.thirdCrosshair", "Third Person Crosshair"),
                      options.thirdPersonCrosshair);
+            m.Choice(i18n::TrOr("options.attackIndicator", "Attack Indicator"), options.attackIndicator,
+                     {{"off", i18n::TrOr("options.off", "OFF")},
+                      {"crosshair", i18n::TrOr("options.attack.crosshair", "Crosshair")},
+                      {"hotbar", i18n::TrOr("options.attack.hotbar", "Hotbar")}});
             m.Toggle(i18n::TrOr("perlin.options.thirdNametag", "Third Person Nametag"),
                      options.thirdPersonNametag);
             m.Toggle(i18n::TrOr("perlin.options.nametagBackground", "Nametag Background"),

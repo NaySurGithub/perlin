@@ -47,9 +47,10 @@ namespace perlin::entity::java {
                 a.rotation.y = 0;
                 break;
             case ArmPose::Block:
-                a.rotation.x = a.rotation.x * 0.5f - 0.9424779f +
-                               std::clamp(p.head.rotation.x, -1.3962634f, 0.43633232f);
-                a.rotation.y = sign * pi / 6 + std::clamp(p.head.rotation.y, -pi / 6, pi / 6);
+                // ModelBiped (1.8.9 heldItemRight 3, 1.12.2 BLOCK) and 1.20.1 HumanoidModel
+                // BLOCK: no head tracking, that only arrived in later releases.
+                a.rotation.x = a.rotation.x * 0.5f - 0.9424779f;
+                a.rotation.y = sign * 0.5235988f;
                 break;
             case ArmPose::Trident:
                 a.rotation.x = a.rotation.x * 0.5f - pi;
@@ -115,7 +116,11 @@ namespace perlin::entity::java {
         }
         const bool prioritizeRight =
             s.usingItem ? !s.useLeft : (TwoHanded(s.mainLeft ? s.right : s.left) ? !s.mainLeft : s.mainLeft);
-        if (prioritizeRight) {
+        if (s.usingItem) {
+            // 1.20.1 HumanoidModel.setupAnim poses only the arm of the hand in use; the
+            // other arm keeps its walking swing with no item lowering.
+            Arm(p, s, !s.useLeft, s.useLeft ? s.left : s.right);
+        } else if (prioritizeRight) {
             Arm(p, s, true, s.right);
             if (!AffectsOtherArm(s.right))
                 Arm(p, s, false, s.left);
@@ -145,6 +150,7 @@ namespace perlin::entity::java {
             p.rightArm.rotation.x += 0.4f;
             p.leftArm.rotation.x += 0.4f;
             p.rightLeg.offset.z = p.leftLeg.offset.z = 4;
+            p.rightLeg.offset.y = p.leftLeg.offset.y = -0.2f;
             p.head.offset.y = -4.2f;
             p.body.offset.y = p.rightArm.offset.y = p.leftArm.offset.y = -3.2f;
         }

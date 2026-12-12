@@ -394,6 +394,65 @@ namespace perlin::interaction {
             particles.AddJavaCrit(target.runtimeId, target.pos, target.boxWidth, target.boxHeight, true);
     }
 
+    void Player::JavaAttackLegacy(GameSession& live, const entity::Entity& target, bool charged) {
+        const bool r1122 = live.IsJava1122();
+        const ui::HudItem& held = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)];
+        int knockbackLevel = 0, sharpness = 0;
+        for (const auto& [id, level] : held.enchants) {
+            if (id == 19)
+                knockbackLevel += level;
+            if (id == 16)
+                sharpness = level;
+        }
+        bool blind = false;
+        for (const auto& effect : live.GetEffects())
+            if (effect.id == 15)
+                blind = true;
+        const auto& state = player.State();
+        const bool riding = live.Movement().RidingUid() != 0;
+
+        if (r1122) {
+            // Identical rules to 1.20.1: charged (> 0.9) sprint knockback, crits that a
+            // sprint cancels, and the stationary sword sweep.
+            physics::java1201::AttackInput input;
+            input.charged = charged;
+            input.sprinting = player.Sprinting();
+            input.speed = live.javaPlayer.MovementSpeed();
+            input.riding = riding;
+            input.blind = blind;
+            input.sword = held.name.ends_with("_sword");
+            input.knockback = std::clamp(knockbackLevel, 0, 255);
+            const auto attack = physics::java1201::PredictAttack(state, input, target.type);
+            if (!attack.accepted)
+                return;
+            if (attack.knockback > 0) {
+                PredictImpulse(live, target, state.yaw, attack.knockback, false);
+                player.JavaAttackKnockback(live);
+            }
+            if (attack.sweep)
+                PredictSweep(live, state, target);
+            if (attack.critical)
+                particles.AddJavaCrit(target.runtimeId, target.pos, target.boxWidth, target.boxHeight, false);
+            if (sharpness > 0)
+                particles.AddJavaCrit(target.runtimeId, target.pos, target.boxWidth, target.boxHeight, true);
+            return;
+        }
+
+        // 1.8.9: attackEntityFrom only succeeds on the client for other players and a few
+        // objects. Sprinting always adds a knockback level and does not cancel crits.
+        if (!AttackKnocksBack(target.type, target.isPlayer))
+            return;
+        const int knockback = knockbackLevel + (player.Sprinting() ? 1 : 0);
+        if (knockback > 0)
+            player.JavaAttackKnockback(live);
+        const bool critical = target.isPlayer && state.fallDistance > 0 && !state.onGround &&
+                              !state.onClimbable && !state.inWater && !blind && !riding;
+        if (critical)
+            particles.AddJavaCrit(target.runtimeId, target.pos, target.boxWidth, target.boxHeight, false);
+        if (sharpness > 0)
+            particles.AddJavaCrit(target.runtimeId, target.pos, target.boxWidth, target.boxHeight, true);
+    }
+
     // Minecraft.clickMouse.
     void Player::JavaClickMouse(GameSession& live) {
         if (javaCtl.leftClickCounter > 0)
@@ -411,7 +470,10 @@ namespace perlin::interaction {
             live.javaPlayer.SendAttack(aimHit.entity);
 
             const bool strong = live.javaPlayer.SprintAttackBonus();
-            live.javaPlayer.ResetAttackCooldown();
+            // PlayerControllerMP.attackEntity / MultiPlayerGameMode.attack reset the
+            // cooldown only outside spectator mode.
+            if (live.GameType() != 6)
+                live.javaPlayer.ResetAttackCooldown();
             if (modern) {
                 if (known && live.GameType() != 6)
                     JavaAttack1201(live, target, strong);
@@ -421,15 +483,8 @@ namespace perlin::interaction {
             }
 
             // attackTargetEntityWithCurrentItem runs on the client outside spectator mode.
-            if (known && live.GameType() != 6 && AttackKnocksBack(target.type, target.isPlayer)) {
-                int knockback = strong && player.Sprinting() ? 1 : 0;
-                for (const auto& [id, level] :
-                     hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].enchants)
-                    if (id == 19)
-                        knockback += level;
-                if (knockback > 0)
-                    player.JavaAttackKnockback(live);
-            }
+            if (known && live.GameType() != 6)
+                JavaAttackLegacy(live, target, strong);
             if (live.IsJava1122())
                 JavaSwing(live);
             return;

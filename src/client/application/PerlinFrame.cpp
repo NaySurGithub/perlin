@@ -298,6 +298,9 @@ namespace perlin {
         FrameContext f;
         BeginFrame(f);
         f.localPaused = SyncEmbeddedPause();
+        if (f.localPaused)
+            loop->pausedSeconds += f.dt;
+        f.gameSeconds = std::chrono::duration<double>(f.frameStart - loop->startedAt).count() - loop->pausedSeconds;
         ImportDroppedFiles();
         RestorePlayerCamera();
         {
@@ -670,6 +673,8 @@ namespace perlin {
                 MeshProfilePrint();
         }
 
+        if (f.localPaused)
+            animationAt = frameStart; // texture animation stands still while paused
         const auto elapsedAnimationTicks = (frameStart - animationAt) / BlockLibrary::kAnimationTick;
         if (elapsedAnimationTicks > 0) {
             animationAt += elapsedAnimationTicks * BlockLibrary::kAnimationTick;

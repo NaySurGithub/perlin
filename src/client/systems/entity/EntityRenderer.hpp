@@ -67,6 +67,12 @@ namespace perlin::entity {
 
             float partialTick = 1.0f;
             bool replay = false;
+            // The local game is paused: hold every pose, cape, hurt flash and
+            // limb swing exactly where it was.
+            bool paused = false;
+            // Java protocol of the session (47, 340 or 763); 0 for Bedrock. Selects
+            // the third-person player model rules of that release.
+            int javaProtocol = 0;
             glm::dvec3 camera{0.0};
             std::function<glm::vec3(const glm::dvec3&)> light;
             std::function<glm::ivec2(const glm::dvec3&)> lightLevels;

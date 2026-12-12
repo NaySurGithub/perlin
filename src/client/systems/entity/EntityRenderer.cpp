@@ -603,8 +603,8 @@ namespace perlin::entity {
         const double reuseFor = LayerReuseSeconds(e, glm::dot(delta, delta));
         const uint64_t skinSerial = e.skin ? e.skin->serial : 0;
         const bool classic = anim::ClassicThirdPerson(in.bedrockAnimations);
-        if (reuseFor > 0.0 && v.cachedClassic == classic && v.cachedSkinSerial == skinSerial &&
-            in.time - v.cacheTime < reuseFor && !v.cachedLayers.empty()) {
+        if ((reuseFor > 0.0 || in.paused) && v.cachedClassic == classic && v.cachedSkinSerial == skinSerial &&
+            (in.paused || in.time - v.cacheTime < reuseFor) && !v.cachedLayers.empty()) {
             DrawStyledLayers(e, v, v.cachedLayers, v.cachedScale, style, in);
             drawn++;
             return;
@@ -679,7 +679,8 @@ namespace perlin::entity {
         if (shadowOnlySelf)
             v.hurtTimer = 0.0f;
         // the hidden first-person body keeps being tracked so pose transitions are current in third person
-        Track(e, v, in);
+        if (!(in.paused && v.init))
+            Track(e, v, in);
         if (hiddenSelf) {
             v.hurtSerial = e.hurtSerial;
             v.hurtTimer = 0.0f;

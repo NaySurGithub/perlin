@@ -399,9 +399,17 @@ namespace perlin {
                 crawling = state.crawling;
                 sneaking = state.collisionHeight == 1.5f;
             } else if (modern) {
+                const double startX = state.x, startZ = state.z;
                 physics::java1122::Tick(state, controls, bounded, javaPitch, gliding, levitation);
                 physics::java1122::BoostAttachedRockets(state, javaPitch,
                                                         session.javaPlayer.AttachedRocketCount());
+                // Entity.move: distanceWalkedModified grows by 0.6 per block moved, except while
+                // sneaking on the ground. The sweep attack compares one tick of it with the
+                // walking speed, so 1.12.2 needs it as well as 1.20.1.
+                state.javaPreviousWalkDistance = state.javaWalkDistance;
+                if (!(controls.sneak && state.onGround))
+                    state.javaWalkDistance +=
+                        static_cast<float>(std::hypot(state.x - startX, state.z - startZ) * 0.6);
             } else
                 physics::java189::Tick(state, controls, bounded);
         }

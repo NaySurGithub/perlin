@@ -800,6 +800,7 @@ namespace perlin {
         r.off = offShown.Empty() ? std::string() : offShown.name;
         r.using_ = useHeld;
         r.blocking = blocking;
+        r.swordBlocking = swordBlocking;
         r.usedTicks = static_cast<float>(usedTicks) + (useHeld ? partial : 0.0f);
         return r;
     }

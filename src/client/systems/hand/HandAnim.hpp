@@ -54,12 +54,13 @@ namespace perlin::hand {
     };
 
     inline void TickEquip(ui::HudItem& shown, int& shownSlot, float& height, const ui::HudItem& item,
-                          int slot, bool sameItem) {
+                          int slot, bool sameItem, float attackStrength = 1.0f) {
         const bool slotChanged = slot != shownSlot;
         const bool lower = !(shown.Empty() && item.Empty()) && (slotChanged || !sameItem);
         if (!lower && sameItem)
             shown = item;
-        height += std::clamp((lower ? 0.0f : 1.0f) - height, -0.4f, 0.4f);
+        const float raised = attackStrength * attackStrength * attackStrength;
+        height += std::clamp((lower ? 0.0f : raised) - height, -0.4f, 0.4f);
 
         if (height <= 0.1f) {
             shown = item;

@@ -1295,7 +1295,8 @@ namespace perlin::physics::java1201 {
         result.critical = player && state.fallDistance > 0 && !state.onGround && !state.onClimbable &&
                           !state.inWater && !input.blind && !input.riding;
         const float walked = state.javaWalkDistance - state.javaPreviousWalkDistance;
-        result.sweep = input.sword && state.onGround && walked < input.speed;
+        // Player.attack: the sweep (flag3) requires that the hit was not a critical (flag2).
+        result.sweep = !result.critical && input.sword && state.onGround && walked < input.speed;
         return result;
     }
 

@@ -238,6 +238,14 @@ namespace perlin::java::v763 {
         return it == std::end(blocks) ? UINT32_MAX : static_cast<uint32_t>(it - std::begin(blocks));
     }
 
+    StateSlot StateOffset(uint32_t state) {
+        const auto it = std::ranges::upper_bound(blocks, state, {}, &BlockRange::end);
+        if (it == std::end(blocks))
+            return {};
+        const uint32_t start = it == std::begin(blocks) ? 0u : std::prev(it)->end;
+        return {state - start, uint32_t(it->end) - start};
+    }
+
     std::string_view BlockName(uint32_t state) {
         auto it = std::ranges::upper_bound(blocks, state, {}, &BlockRange::end);
         return it == std::end(blocks) ? std::string_view{} : it->name;

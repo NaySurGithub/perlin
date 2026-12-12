@@ -19,6 +19,7 @@ namespace perlin {
 
     namespace friendworld {
         struct Lease;
+        class Signaling;
         struct IceServerInfo;
     }
 
@@ -136,6 +137,12 @@ namespace perlin {
         std::expected<void, std::string> NegotiateWithHost(friendworld::Lease& lease,
                                                            const ClientIdentity& identity,
                                                            const nethernet::CandidateLog& candidates);
+
+        // Keeps listening to the host after the channel opens: Bedrock hosts trickle
+        // further ICE candidates (relay routes in particular) after their answer.
+        void ListenAfterConnect(friendworld::Lease& lease);
+        std::string connectionId;
+        std::weak_ptr<friendworld::Signaling> lateSignaling;
 
         std::shared_ptr<int> life = std::make_shared<int>(0);
         std::atomic<bool> connected{false};

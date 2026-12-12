@@ -35,7 +35,7 @@ namespace perlin {
                    const std::vector<entity::Entity>& entities,
                    const std::function<glm::vec2(const entity::Entity&)>& bounds, const glm::dvec3& eye,
                    const glm::dvec3& dirIn, double reach, double entityReach, FluidAim fluids,
-                   bool javaEdition, double actorPartialTick) {
+                   bool javaEdition, double actorPartialTick, double javaPickRadius) {
         AimHit best;
         best.distance = javaEdition ? std::max(reach, entityReach) : reach;
         const double len = glm::length(dirIn);
@@ -125,7 +125,11 @@ namespace perlin {
             }
             const glm::vec2 wh = bounds(e);
             const double hw = wh.x * 0.5;
-            const double pad = targeting::PickRadius;
+            // Entity.getCollisionBorderSize / getPickRadius: 0.1 in 1.8.9, 0 from 1.9 on, and
+            // 1.0 for fireball-type projectiles in every version.
+            const bool fireball = e.type == "minecraft:fireball" || e.type == "minecraft:small_fireball" ||
+                                  e.type == "minecraft:wither_skull" || e.type == "minecraft:dragon_fireball";
+            const double pad = !javaEdition ? targeting::PickRadius : fireball ? 1.0 : javaPickRadius;
             const glm::dvec3 lo(feet.x - hw - pad, feet.y - pad, feet.z - hw - pad),
                 hi(feet.x + hw + pad, feet.y + wh.y + pad, feet.z + hw + pad);
             double t;

@@ -3,6 +3,10 @@
 #include "world/level/block/BlockPalette.hpp"
 #include "network/java/JavaPlayState.hpp"
 #include <cmath>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 
 namespace perlin {
     namespace {
@@ -14,6 +18,361 @@ namespace perlin {
             result["minecraft:void_air"] = 0;
             result["minecraft:grass"] = 31 * 16 + 1;
             return result;
+        }
+
+        using Props = std::vector<std::pair<std::string, std::string>>;
+
+        // Java 1.20.1 block names that Bedrock spells differently.
+        std::string_view BedrockName(std::string_view java) {
+            static const std::unordered_map<std::string_view, std::string_view> renames = {
+                {"minecraft:flowering_azalea_leaves", "minecraft:azalea_leaves_flowered"},
+                {"minecraft:note_block", "minecraft:noteblock"},
+                {"minecraft:powered_rail", "minecraft:golden_rail"},
+                {"minecraft:cobweb", "minecraft:web"},
+                {"minecraft:grass", "minecraft:short_grass"},
+                {"minecraft:dead_bush", "minecraft:deadbush"},
+                {"minecraft:tall_seagrass", "minecraft:seagrass"},
+                {"minecraft:piston_head", "minecraft:piston_arm_collision"},
+                {"minecraft:moving_piston", "minecraft:moving_block"},
+                {"minecraft:wall_torch", "minecraft:torch"},
+                {"minecraft:soul_wall_torch", "minecraft:soul_torch"},
+                {"minecraft:spawner", "minecraft:mob_spawner"},
+                {"minecraft:oak_sign", "minecraft:standing_sign"},
+                {"minecraft:dark_oak_sign", "minecraft:darkoak_standing_sign"},
+                {"minecraft:oak_wall_sign", "minecraft:wall_sign"},
+                {"minecraft:dark_oak_wall_sign", "minecraft:darkoak_wall_sign"},
+                {"minecraft:oak_pressure_plate", "minecraft:wooden_pressure_plate"},
+                {"minecraft:oak_door", "minecraft:wooden_door"},
+                {"minecraft:oak_trapdoor", "minecraft:trapdoor"},
+                {"minecraft:oak_fence_gate", "minecraft:fence_gate"},
+                {"minecraft:oak_button", "minecraft:wooden_button"},
+                {"minecraft:cobblestone_stairs", "minecraft:stone_stairs"},
+                {"minecraft:prismarine_brick_stairs", "minecraft:prismarine_bricks_stairs"},
+                {"minecraft:end_stone_brick_stairs", "minecraft:end_brick_stairs"},
+                {"minecraft:snow_block", "minecraft:snow"},
+                {"minecraft:sugar_cane", "minecraft:reeds"},
+                {"minecraft:nether_portal", "minecraft:portal"},
+                {"minecraft:jack_o_lantern", "minecraft:lit_pumpkin"},
+                {"minecraft:chain", "minecraft:iron_chain"},
+                {"minecraft:melon", "minecraft:melon_block"},
+                {"minecraft:attached_pumpkin_stem", "minecraft:pumpkin_stem"},
+                {"minecraft:attached_melon_stem", "minecraft:melon_stem"},
+                {"minecraft:lily_pad", "minecraft:waterlily"},
+                {"minecraft:nether_bricks", "minecraft:nether_brick"},
+                {"minecraft:water_cauldron", "minecraft:cauldron"},
+                {"minecraft:lava_cauldron", "minecraft:cauldron"},
+                {"minecraft:powder_snow_cauldron", "minecraft:cauldron"},
+                {"minecraft:nether_quartz_ore", "minecraft:quartz_ore"},
+                {"minecraft:slime_block", "minecraft:slime"},
+                {"minecraft:terracotta", "minecraft:hardened_clay"},
+                {"minecraft:stone_slab", "minecraft:normal_stone_slab"},
+                {"minecraft:end_stone_bricks", "minecraft:end_bricks"},
+                {"minecraft:beetroots", "minecraft:beetroot"},
+                {"minecraft:dirt_path", "minecraft:grass_path"},
+                {"minecraft:magma_block", "minecraft:magma"},
+                {"minecraft:red_nether_bricks", "minecraft:red_nether_brick"},
+                {"minecraft:shulker_box", "minecraft:undyed_shulker_box"},
+                {"minecraft:light_gray_glazed_terracotta", "minecraft:silver_glazed_terracotta"},
+                {"minecraft:kelp_plant", "minecraft:kelp"},
+                {"minecraft:void_air", "minecraft:air"},
+                {"minecraft:cave_air", "minecraft:air"},
+                {"minecraft:weeping_vines_plant", "minecraft:weeping_vines"},
+                {"minecraft:twisting_vines_plant", "minecraft:twisting_vines"},
+                {"minecraft:waxed_copper_block", "minecraft:waxed_copper"},
+                {"minecraft:cave_vines_plant", "minecraft:cave_vines"},
+                {"minecraft:big_dripleaf_stem", "minecraft:big_dripleaf"},
+                {"minecraft:small_dripleaf", "minecraft:small_dripleaf_block"},
+                {"minecraft:rooted_dirt", "minecraft:dirt_with_roots"},
+                {"minecraft:frogspawn", "minecraft:frog_spawn"},
+                {"minecraft:light", "minecraft:light_block_15"},
+            };
+            if (const auto it = renames.find(java); it != renames.end())
+                return it->second;
+            return java;
+        }
+
+        bool EndsWith(std::string_view s, std::string_view suffix) {
+            return s.size() >= suffix.size() && s.substr(s.size() - suffix.size()) == suffix;
+        }
+
+        // Decodes the properties that decide how a block looks for families whose
+        // ordering is fixed by their Java property definitions. Returns false when the
+        // block should keep the older collision-state based resolution.
+        bool DecodeAppearance(std::string_view java, uint32_t off, uint32_t count, std::string& name,
+                              Props& props) {
+            static constexpr const char* kHorizontal[] = {"north", "south", "west", "east"};
+            static constexpr int kFacing[] = {2, 3, 4, 5}; // Bedrock facing_direction
+            static constexpr const char* kAxis[] = {"x", "y", "z"};
+            name = std::string(BedrockName(java));
+            const bool pillarName = EndsWith(java, "_log") || EndsWith(java, "_wood") || EndsWith(java, "_stem") ||
+                                    EndsWith(java, "_hyphae") || java == "minecraft:basalt" ||
+                                    java == "minecraft:polished_basalt" || java == "minecraft:deepslate" ||
+                                    java == "minecraft:bone_block" || java == "minecraft:hay_block" ||
+                                    java == "minecraft:purpur_pillar" || java == "minecraft:quartz_pillar" ||
+                                    java == "minecraft:bamboo_block" || java == "minecraft:stripped_bamboo_block" ||
+                                    java == "minecraft:muddy_mangrove_roots" || EndsWith(java, "_froglight");
+            if (pillarName && count == 3) { // axis
+                props = {{"pillar_axis", kAxis[off]}};
+                return true;
+            }
+            if (java == "minecraft:chain" && count == 6) { // axis, waterlogged
+                props = {{"pillar_axis", kAxis[off / 2]}};
+                return true;
+            }
+            if (EndsWith(java, "_glazed_terracotta") && count == 4) { // facing
+                props = {{"facing_direction", std::to_string(kFacing[off])}};
+                return true;
+            }
+            if ((java == "minecraft:carved_pumpkin" || java == "minecraft:jack_o_lantern") && count == 4) {
+                props = {{"cardinal_direction", kHorizontal[off]}};
+                return true;
+            }
+            // Bedrock names the wall a torch hangs on; Java names the way it faces, so a Java
+            // east-facing wall torch is Bedrock "west" (as in LegacyProperties for 1.8.9).
+            static constexpr const char* kTorchSide[] = {"south", "north", "east", "west"};
+            if ((java == "minecraft:wall_torch" || java == "minecraft:soul_wall_torch") && count == 4) {
+                props = {{"torch_facing_direction", kTorchSide[off]}};
+                return true;
+            }
+            if (java == "minecraft:redstone_wall_torch" && count == 8) { // facing, lit
+                name = off % 2 == 0 ? "minecraft:redstone_torch" : "minecraft:unlit_redstone_torch";
+                props = {{"torch_facing_direction", kTorchSide[off / 2]}};
+                return true;
+            }
+            if (EndsWith(java, "_button") && count == 24) { // face, facing, powered
+                const uint32_t face = off / 8, facing = (off / 2) % 4;
+                const int direction = face == 0 ? 1 : face == 2 ? 0 : kFacing[facing];
+                props = {{"facing_direction", std::to_string(direction)},
+                         {"button_pressed_bit", off % 2 == 0 ? "1" : "0"}};
+                return true;
+            }
+            if (EndsWith(java, "_wall") && count == 324) { // east, north, south, up, waterlogged, west
+                static constexpr const char* kSide[] = {"none", "short", "tall"};
+                props = {{"wall_connection_type_east", kSide[(off / 108) % 3]},
+                         {"wall_connection_type_north", kSide[(off / 36) % 3]},
+                         {"wall_connection_type_south", kSide[(off / 12) % 3]},
+                         {"wall_post_bit", (off / 6) % 2 == 0 ? "1" : "0"},
+                         {"wall_connection_type_west", kSide[off % 3]}};
+                return true;
+            }
+            // Redstone diodes: Bedrock stores the opposite side to Java's facing (the legacy
+            // table maps 1.8.9 metadata the same way).
+            static constexpr const char* kOpposite[] = {"south", "north", "east", "west"};
+            if (java == "minecraft:repeater" && count == 64) { // delay, facing, locked, powered
+                name = off % 2 == 0 ? "minecraft:powered_repeater" : "minecraft:unpowered_repeater";
+                props = {{"repeater_delay", std::to_string(off / 16)},
+                         {"cardinal_direction", kOpposite[(off / 4) % 4]},
+                         {"locked", (off / 2) % 2 == 0 ? "1" : "0"}};
+                return true;
+            }
+            if (java == "minecraft:comparator" && count == 16) { // facing, mode, powered
+                const bool powered = off % 2 == 0;
+                name = powered ? "minecraft:powered_comparator" : "minecraft:unpowered_comparator";
+                props = {{"cardinal_direction", kOpposite[off / 4]},
+                         {"output_subtract_bit", (off / 2) % 2 == 1 ? "1" : "0"},
+                         {"output_lit_bit", powered ? "1" : "0"}};
+                return true;
+            }
+            static constexpr const char* kDirection[] = {"down", "up", "north", "south", "west", "east"};
+            if (java == "minecraft:barrel" && count == 12) { // facing (6), open
+                props = {{"facing_direction", std::to_string(off / 2)}, {"open_bit", off % 2 == 0 ? "1" : "0"}};
+                return true;
+            }
+            if ((java == "minecraft:lantern" || java == "minecraft:soul_lantern") && count == 4) { // hanging, wl
+                props = {{"hanging", off / 2 == 0 ? "1" : "0"}};
+                return true;
+            }
+            if ((java == "minecraft:campfire" || java == "minecraft:soul_campfire") && count == 32) {
+                // facing, lit, signal_fire, waterlogged
+                props = {{"cardinal_direction", kHorizontal[off / 8]},
+                         {"extinguished", (off / 4) % 2 == 0 ? "0" : "1"}};
+                return true;
+            }
+            if (EndsWith(java, "candle") && count == 16) { // candles 1-4, lit, waterlogged
+                props = {{"candles", std::to_string(off / 4)}, {"lit", (off / 2) % 2 == 0 ? "1" : "0"}};
+                return true;
+            }
+            if (java == "minecraft:sea_pickle" && count == 8) { // pickles 1-4, waterlogged
+                props = {{"cluster_count", std::to_string(off / 2)}, {"dead_bit", off % 2 == 0 ? "0" : "1"}};
+                return true;
+            }
+            if ((java == "minecraft:amethyst_cluster" || EndsWith(java, "_amethyst_bud")) && count == 12) {
+                props = {{"block_face", kDirection[off / 2]}}; // facing (6), waterlogged
+                return true;
+            }
+            // Java horizontal order north, south, west, east -> legacy/Bedrock "direction"
+            // (south 0, west 1, north 2, east 3).
+            static constexpr int kDir4[] = {2, 0, 1, 3};
+            const auto bit = [](bool on) {
+                return std::string(on ? "1" : "0");
+            };
+            if ((java == "minecraft:furnace" || java == "minecraft:smoker" ||
+                 java == "minecraft:blast_furnace") &&
+                count == 8) { // facing, lit
+                if (off % 2 == 0)
+                    name = java == "minecraft:furnace" ? "minecraft:lit_furnace"
+                           : java == "minecraft:smoker" ? "minecraft:lit_smoker"
+                                                        : "minecraft:lit_blast_furnace";
+                props = {{"cardinal_direction", kHorizontal[off / 2]}};
+                return true;
+            }
+            if ((java == "minecraft:dispenser" || java == "minecraft:dropper") && count == 12) { // facing, triggered
+                props = {{"facing_direction", std::to_string(off / 2)}, {"triggered_bit", bit(off % 2 == 0)}};
+                return true;
+            }
+            if ((java == "minecraft:chest" || java == "minecraft:trapped_chest") && count == 24) { // facing, type, wl
+                props = {{"cardinal_direction", kHorizontal[off / 6]}};
+                return true;
+            }
+            if (java == "minecraft:ender_chest" && count == 8) {
+                props = {{"cardinal_direction", kHorizontal[off / 2]}};
+                return true;
+            }
+            if (java == "minecraft:hopper" && count == 10) { // enabled, facing (down,north,south,west,east)
+                static constexpr int kHopper[] = {0, 2, 3, 4, 5};
+                props = {{"facing_direction", std::to_string(kHopper[off % 5])}, {"toggle_bit", bit(off / 5 != 0)}};
+                return true;
+            }
+            if (java == "minecraft:ladder" && count == 8) { // facing, waterlogged
+                props = {{"facing_direction", std::to_string(kFacing[off / 2])}};
+                return true;
+            }
+            if (java == "minecraft:lever" && count == 24) { // face, facing, powered
+                const uint32_t face = off / 8, facing = (off / 2) % 4;
+                const bool zAxis = facing < 2;
+                const char* direction = face == 1   ? kHorizontal[facing]
+                                        : face == 0 ? (zAxis ? "up_north_south" : "up_east_west")
+                                                    : (zAxis ? "down_north_south" : "down_east_west");
+                props = {{"lever_direction", direction}, {"open_bit", bit(off % 2 == 0)}};
+                return true;
+            }
+            if (java == "minecraft:tripwire_hook" && count == 16) { // attached, facing, powered
+                props = {{"direction", std::to_string(kDir4[(off / 2) % 4])},
+                         {"attached_bit", bit(off / 8 == 0)},
+                         {"powered_bit", bit(off % 2 == 0)}};
+                return true;
+            }
+            if (java == "minecraft:cocoa" && count == 12) { // age, facing
+                props = {{"age", std::to_string(off / 4)}, {"direction", std::to_string(kDir4[off % 4])}};
+                return true;
+            }
+            if (java == "minecraft:lectern" && count == 16) { // facing, has_book, powered
+                props = {{"cardinal_direction", kHorizontal[off / 4]}, {"powered_bit", bit(off % 2 == 0)}};
+                return true;
+            }
+            if ((java == "minecraft:beehive" || java == "minecraft:bee_nest") && count == 24) { // facing, honey
+                props = {{"direction", std::to_string(kDir4[off / 6])}, {"honey_level", std::to_string(off % 6)}};
+                return true;
+            }
+            if (java == "minecraft:loom" && count == 4) {
+                props = {{"direction", std::to_string(kDir4[off])}};
+                return true;
+            }
+            if (java == "minecraft:composter" && count == 9) {
+                props = {{"composter_fill_level", std::to_string(off)}};
+                return true;
+            }
+            if (java == "minecraft:respawn_anchor" && count == 5) {
+                props = {{"respawn_anchor_charge", std::to_string(off)}};
+                return true;
+            }
+            if (java == "minecraft:grindstone" && count == 12) { // face, facing
+                static constexpr const char* kAttach[] = {"standing", "side", "hanging"};
+                props = {{"attachment", kAttach[off / 4]}, {"direction", std::to_string(kDir4[off % 4])}};
+                return true;
+            }
+            if (java == "minecraft:bell" && count == 32) { // attachment, facing, powered
+                static constexpr const char* kAttach[] = {"standing", "hanging", "side", "multiple"};
+                props = {{"attachment", kAttach[off / 8]}, {"direction", std::to_string(kDir4[(off / 2) % 4])},
+                         {"toggle_bit", bit(off % 2 == 0)}};
+                return true;
+            }
+            if (java == "minecraft:pointed_dripstone" && count == 20) { // thickness, vertical_direction, wl
+                static constexpr const char* kThickness[] = {"merge", "tip", "frustum", "middle", "base"};
+                props = {{"dripstone_thickness", kThickness[off / 4]}, {"hanging", bit((off / 2) % 2 == 1)}};
+                return true;
+            }
+            if (java == "minecraft:turtle_egg" && count == 12) { // eggs 1-4, hatch 0-2
+                static constexpr const char* kEggs[] = {"one_egg", "two_egg", "three_egg", "four_egg"};
+                static constexpr const char* kCrack[] = {"no_cracks", "cracked", "max_cracked"};
+                props = {{"turtle_egg_count", kEggs[off / 3]}, {"cracked_state", kCrack[off % 3]}};
+                return true;
+            }
+            if (java == "minecraft:bamboo" && count == 12) { // age, leaves, stage
+                static constexpr const char* kLeaves[] = {"no_leaves", "small_leaves", "large_leaves"};
+                props = {{"bamboo_stalk_thickness", off / 6 == 0 ? "thin" : "thick"},
+                         {"bamboo_leaf_size", kLeaves[(off / 2) % 3]},
+                         {"age_bit", bit(off % 2 == 1)}};
+                return true;
+            }
+            if (java == "minecraft:scaffolding" && count == 32) { // bottom, distance, waterlogged
+                props = {{"bottom", bit(off / 16 == 0)}, {"stability", std::to_string((off / 2) % 8)}};
+                return true;
+            }
+            if (java == "minecraft:pink_petals" && count == 16) { // facing, flower_amount 1-4
+                props = {{"cardinal_direction", kHorizontal[off / 4]}, {"growth", std::to_string(off % 4)}};
+                return true;
+            }
+            if (java == "minecraft:mangrove_propagule" && count == 40) { // age, hanging, stage, waterlogged
+                props = {{"propagule_stage", std::to_string(off / 8)}, {"hanging", bit((off / 4) % 2 == 0)}};
+                return true;
+            }
+            if (java == "minecraft:big_dripleaf" && count == 32) { // facing, tilt, waterlogged
+                static constexpr const char* kTilt[] = {"none", "unstable", "partial_tilt", "full_tilt"};
+                props = {{"cardinal_direction", kHorizontal[off / 8]},
+                         {"big_dripleaf_tilt", kTilt[(off / 2) % 4]},
+                         {"big_dripleaf_head", "1"}};
+                return true;
+            }
+            if (java == "minecraft:big_dripleaf_stem" && count == 8) { // facing, waterlogged
+                props = {{"cardinal_direction", kHorizontal[off / 2]}, {"big_dripleaf_head", "0"}};
+                return true;
+            }
+            if (java == "minecraft:small_dripleaf" && count == 16) { // facing, half, waterlogged
+                props = {{"cardinal_direction", kHorizontal[off / 4]}, {"upper_block_bit", bit((off / 2) % 2 == 0)}};
+                return true;
+            }
+            // Block-entity blocks: Bedrock uses one block per kind and keeps colour or pattern
+            // in the block entity. Without these they resolved to stone.
+            if (EndsWith(java, "_bed") && count == 16) { // facing, occupied, part (head, foot)
+                name = "minecraft:bed";
+                props = {{"direction", std::to_string(kDir4[off / 4])},
+                         {"occupied_bit", bit((off / 2) % 2 == 0)},
+                         {"head_piece_bit", bit(off % 2 == 0)}};
+                return true;
+            }
+            if (java.starts_with("minecraft:potted_") && count == 1) {
+                name = "minecraft:flower_pot";
+                props.clear();
+                return true;
+            }
+            if ((EndsWith(java, "_wall_skull") || EndsWith(java, "_wall_head")) && count == 4) { // facing
+                const size_t cut = java.rfind("_wall_");
+                name = std::string(java.substr(0, cut)) + (EndsWith(java, "_skull") ? "_skull" : "_head");
+                props = {{"facing_direction", std::to_string(kFacing[off])}};
+                return true;
+            }
+            if (EndsWith(java, "_wall_banner") && count == 4) { // facing
+                name = "minecraft:wall_banner";
+                props = {{"facing_direction", std::to_string(kFacing[off])}};
+                return true;
+            }
+            if (EndsWith(java, "_banner") && count == 16) { // rotation
+                name = "minecraft:standing_banner";
+                props = {{"ground_sign_direction", std::to_string(off)}};
+                return true;
+            }
+            if (EndsWith(java, "_wall_sign") && count == 8) { // facing, waterlogged
+                props = {{"facing_direction", std::to_string(kFacing[off / 2])}};
+                return true;
+            }
+            if (EndsWith(java, "_sign") && !EndsWith(java, "_hanging_sign") && count == 32) { // rotation, waterlogged
+                if (name == java) // spruce_sign -> spruce_standing_sign
+                    name = std::string(java.substr(0, java.size() - 5)) + "_standing_sign";
+                props = {{"ground_sign_direction", std::to_string(off / 2)}};
+                return true;
+            }
+            return false;
         }
     }
 
@@ -27,6 +386,29 @@ namespace perlin {
         const uint16_t base = it == legacy.end() ? 16 : it->second;
         const auto raw = java::v763::CollisionState(state, base);
         uint16_t local = 0;
+
+        // Families whose appearance depends on properties the collision variants do not
+        // keep (log axis, wall arms, button and torch facing, sign rotation) and blocks
+        // whose Java name differs from Bedrock's: resolve them from the decoded state.
+        {
+            const auto slot = java::v763::StateOffset(state);
+            std::string bedrock;
+            Props props;
+            if (raw && slot.count && DecodeAppearance(name, slot.offset, slot.count, bedrock, props)) {
+                if (const auto hash = game.blockPalette.FindHashMatching(bedrock, props))
+                    return game.javaPlay.modernBlocks.emplace(state, std::pair{game.blockPalette.Intern(hash), raw})
+                        .first->second;
+            }
+            if (raw && it == legacy.end() && name != "minecraft:snow") {
+                const std::string_view renamed = BedrockName(name);
+                if (renamed != name)
+                    if (const auto hash =
+                            game.blockPalette.FindHashMatching(std::string(renamed), java::LegacyProperties(raw)))
+                        return game.javaPlay.modernBlocks
+                            .emplace(state, std::pair{game.blockPalette.Intern(hash), raw})
+                            .first->second;
+            }
+        }
 
         if (raw && (it != legacy.end() || name == "minecraft:snow")) {
             local = ResolveBlock(raw);

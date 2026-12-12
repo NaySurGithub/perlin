@@ -7,6 +7,7 @@
 #include "util/AndroidPerformance.hpp"
 #include "util/Platform.hpp"
 #include "client/systems/renderer/LevelRenderer.hpp"
+#include "client/systems/resources/ClientAssets.hpp"
 #include "util/PerformancePolicy.hpp"
 #include "client/systems/renderer/gpu/SafeMode.hpp"
 #include "client/systems/resources/BedrockSamples.hpp"
@@ -151,9 +152,15 @@ namespace perlin {
             }
             if (found) {
                 Texture track, fill, ready;
-                pack.Load("textures/ui/attack_track.png", track);
-                pack.Load("textures/ui/attack_fill.png", fill);
-                pack.Load("textures/ui/attack_ready.png", ready);
+                // A Java resource pack supplies these from icons.png; otherwise use the
+                // sprites extracted from Mojang's client jar.
+                const std::string javaAssets = clientassets::Directory(paths::DataDir()) + "/";
+                if (!pack.Load("textures/ui/attack_track.png", track) || track.width <= 0)
+                    LoadTexture(javaAssets + "attack_track.png", track);
+                if (!pack.Load("textures/ui/attack_fill.png", fill) || fill.width <= 0)
+                    LoadTexture(javaAssets + "attack_fill.png", fill);
+                if (!pack.Load("textures/ui/attack_ready.png", ready) || ready.width <= 0)
+                    LoadTexture(javaAssets + "attack_ready.png", ready);
                 context.UploadCrosshair(ui::CursorAtlas(cross, track, fill, ready));
                 crosshairLoaded = true;
             }
@@ -264,8 +271,16 @@ namespace perlin {
             const auto now = std::chrono::steady_clock::now();
 
             const bool packsSettling = serverPackReloadPending || serverPacks.Mounting();
-            if (!packsSettling && serverBlocks.Pending() &&
-                (fastBuild || now - lastCustomBuild >= std::chrono::milliseconds(60))) {
+            const bool wantCustomBuild = !packsSettling && serverBlocks.Pending() &&
+                                         (fastBuild || now - lastCustomBuild >= std::chrono::milliseconds(60));
+            // ApplyCustom grows the live appearance table, geometry and atlas
+            // that mesh workers read without a lock. Running it while workers
+            // are meshing corrupted memory and crashed on servers with many
+            // custom blocks, so stop dispatching and wait for them to drain.
+            if (wantCustomBuild && meshJobsOutstanding->load(std::memory_order_acquire) > 0) {
+                customBuildDraining = true;
+            } else if (wantCustomBuild) {
+                customBuildDraining = false;
                 lastCustomBuild = now;
                 if (blocks->ApplyCustom(options.bedrockSamplesDir + "/repo/resource_pack",
                                         fastBuild ? 40.0 : 6.0) &&
@@ -276,6 +291,8 @@ namespace perlin {
                         context.UploadAtlas(blocks->AtlasPixels().data(), BlockLibrary::TilePx(), tiles);
                     uploadedTiles = tiles;
                 }
+            } else {
+                customBuildDraining = false;
             }
             RemeshWaiting();
             return;

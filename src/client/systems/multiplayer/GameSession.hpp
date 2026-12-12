@@ -137,6 +137,9 @@ namespace perlin {
         void SelectJavaVersion(java::Version version);
         bool IsJava() const;
         bool IsJava1122() const;
+        // Java 1.9+ combat and dual wielding (1.12.2 and 1.20.1): attack cooldown,
+        // shields instead of sword blocking, and an off hand.
+        bool IsJavaModernCombat() const;
         void SetProtocolOverride(int protocol, std::string version);
         // Whether to join a server on an older Minecraft version, with a warning, or refuse it.
         void SetJoinOlderServers(bool on);

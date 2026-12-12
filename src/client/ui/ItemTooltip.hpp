@@ -19,6 +19,8 @@ namespace perlin::ui {
 
     std::string PrettyItemName(const std::string& id);
 
+    // Java protocol (47, 340 or 763) whose ItemStack tooltip layout to follow; 0 for Bedrock.
+    void SetTooltipJavaProtocol(int protocol);
     void SetTooltipExtender(std::function<std::vector<std::string>(const HudItem&)> extender);
     std::vector<TooltipLine> BuildItemTooltip(const HudItem& item, bool advanced,
                                               const std::string& nameOverride = {}, bool javaEdition = false);

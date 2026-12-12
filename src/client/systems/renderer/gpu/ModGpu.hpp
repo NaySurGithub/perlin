@@ -160,6 +160,9 @@ namespace perlin::gpu {
         std::unordered_map<GroupKey, conduit::bind_group_handle, GroupKeyHash> textureGroups;
         std::unordered_map<GroupKey, conduit::bind_group_handle, GroupKeyHash> transientTextureGroups;
         std::unordered_map<GroupKey, conduit::bind_group_handle, GroupKeyHash> storageGroups;
+        // Reused for every draw so the bind-group cache lookup does not allocate.
+        GroupKey textureKeyScratch;
+        std::vector<conduit::bind_group_entry> textureEntryScratch;
         std::vector<std::pair<std::string, uint32_t>> touched;
         std::vector<PendingWrite> pending;
         std::vector<ModOp> opScratch;

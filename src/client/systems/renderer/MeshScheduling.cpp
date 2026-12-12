@@ -467,6 +467,10 @@ namespace perlin {
             return;
         }
 
+        // A custom block build is waiting for the workers to finish with the
+        // live library; do not hand them new work until it has run.
+        if (customBuildDraining)
+            return;
         freeSlots = std::min(freeSlots, meshPool->Available());
         size_t admitted = 0;
         // Publish a few jobs at a time: workers can start immediately while
@@ -500,10 +504,14 @@ namespace perlin {
 
             const uint32_t gen = generation.load();
             Level* target = &level;
+            meshJobsOutstanding->fetch_add(1, std::memory_order_acq_rel);
+            std::shared_ptr<void> jobToken(nullptr, [counter = meshJobsOutstanding](void*) {
+                counter->fetch_sub(1, std::memory_order_acq_rel);
+            });
 
             batch[batchCount++] = {
                 [this, target, job, gen, remesh, cancelled, lib = blocks, tints = biomeTints,
-                 lighting = terrainLighting] {
+                 lighting = terrainLighting, jobToken = std::move(jobToken)] {
                     const auto obsolete = [&] {
                         return stopping || generation.load() != gen;
                     };

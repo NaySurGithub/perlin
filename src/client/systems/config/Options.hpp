@@ -112,6 +112,8 @@ namespace perlin {
         int antiAliasing = 0;
         float motionBlur = 0.0f;
         bool thirdPersonCrosshair = false;
+        // Java 1.9+ attack indicator: "off", "crosshair" (vanilla default) or "hotbar".
+        std::string attackIndicator = "crosshair";
         std::string glass = "normal";
         bool thirdPersonNametag = false;
         bool nametagBackground = true;

@@ -677,8 +677,10 @@ namespace perlin {
     }
 
     const BlockAppearance* BlockLibrary::LookByName(const std::string& name) const {
+        std::unique_lock<std::mutex> lookLock(lookMutex);
         auto it = appearances.find(name);
         if (it == appearances.end()) {
+            lookLock.unlock();
             if (name.contains(':') && !name.starts_with("minecraft:"))
                 ServerBlocks::Instance().Want(name, ServerBlocks::kNoChunk, 0);
             return nullptr;

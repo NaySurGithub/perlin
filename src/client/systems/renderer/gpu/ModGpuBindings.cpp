@@ -121,11 +121,15 @@ namespace perlin::gpu {
 
     conduit::bind_group_handle ModGpu::Run::ResolveTextures(Pack& pack) {
         conduit::device& dev = g.gpu.Dev();
-        GroupKey key;
+        // Draws run this for every pipeline bind; reuse the scratch storage so a cache
+        // hit costs a hash lookup and no heap allocation.
+        GroupKey& key = g.textureKeyScratch;
         const auto& textureSlots = pack.library.texture_slots();
+        key.values.clear();
         key.values.reserve(1 + textureSlots.size() * 3);
         key.values.push_back(pack.textureLayout.value);
-        std::vector<conduit::bind_group_entry> entries;
+        std::vector<conduit::bind_group_entry>& entries = g.textureEntryScratch;
+        entries.clear();
         entries.reserve(textureSlots.size() * 2);
         for (const conduit::texture_slot& s : textureSlots) {
             const Slot& b = slots[s.slot];
@@ -196,9 +200,9 @@ namespace perlin::gpu {
                 return {};
             }
             if (g.textureGroups.size() < 4096)
-                g.textureGroups.emplace(std::move(key), textures);
+                g.textureGroups.emplace(key, textures);
             else
-                g.transientTextureGroups.emplace(std::move(key), textures);
+                g.transientTextureGroups.emplace(key, textures);
         }
 
         return textures;

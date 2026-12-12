@@ -86,7 +86,11 @@ namespace perlin::worldview {
                 handIn.off = hudState.offhand;
                 handIn.slot = std::clamp(hudState.selectedSlot, 0, 8);
                 handIn.javaEdition = live && live->IsJava();
-                handIn.java1122 = live && live->IsJava1122();
+                // The hand renderer's "java1122" path is the 1.9+ one: shields, no sword
+                // blocking, cooldown and off hand. 1.20.1 must use it too.
+                handIn.java1122 = live && live->IsJavaModernCombat();
+                if (handIn.java1122)
+                    handIn.attackStrength = live->javaPlayer.AttackStrength(1.0f);
                 if (live) {
                     int fast = -1, slow = -1;
                     for (const auto& fx : live->GetEffects()) {

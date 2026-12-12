@@ -146,6 +146,8 @@ namespace perlin::interaction {
         void JavaSendClickBlockToController(GameSession& live, bool leftClick);
         void JavaClickMouse(GameSession& live);
         void JavaAttack1201(GameSession& live, const entity::Entity& target, bool charged);
+        // EntityPlayer.attackTargetEntityWithCurrentItem on the client for 1.8.9 and 1.12.2.
+        void JavaAttackLegacy(GameSession& live, const entity::Entity& target, bool charged);
         bool JavaCanBlockBePlaced(GameSession& live, int block, int x, int y, int z, int face);
         bool JavaCanPlaceItemBlock(GameSession& live, const java::Slot& held, int x, int y, int z, int face);
         bool JavaItemOnUse(GameSession& live, const java::Slot& held, int x, int y, int z, int face, float hx,

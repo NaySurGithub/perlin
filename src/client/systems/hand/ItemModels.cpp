@@ -223,7 +223,8 @@ namespace perlin {
             offHandHeight = 1.0f;
         } else {
             hand::TickEquip(mainShown, mainSlot, mainHandHeight, in.main, in.slot,
-                            SameItem(mainShown, in.main));
+                            SameItem(mainShown, in.main),
+                            in.java1122 ? std::clamp(in.attackStrength, 0.0f, 1.0f) : 1.0f);
             int offSlot = 0;
             hand::TickEquip(offShown, offSlot, offHandHeight, in.off, 0, SameItem(offShown, in.off));
         }

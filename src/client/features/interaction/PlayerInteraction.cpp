@@ -208,7 +208,9 @@ namespace perlin::interaction {
                      : PickRange(creative, static_cast<int>(input.ActiveDevice())),
                 java ? physics::java189::EntityReach(creative) : EntityPickRange(creative),
                 FluidAimFor(hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name), java,
-                live && !java ? player.PartialTick() : 1.0);
+                live && !java ? player.PartialTick() : 1.0,
+                // 1.9+ removed the 0.1 hitbox margin; keeping it gave 1.12.2/1.20.1 extra reach.
+                java && live->IsJavaModernCombat() ? 0.0 : 0.1);
 
             const glm::dvec3 look(targeting::ViewVector(camera.yaw, camera.pitch));
             if (!java && aimHit.kind == AimHit::Kind::None && look.y < -0.7 && !touchAim) {

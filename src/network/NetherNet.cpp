@@ -583,7 +583,7 @@ namespace perlin {
     std::expected<void, std::string> NetherNet::NegotiateWithHost(friendworld::Lease& lease,
                                                                   const ClientIdentity& identity,
                                                                   const nethernet::CandidateLog& candidates) {
-        const std::string connectionId = std::to_string(NewConnectionId());
+        connectionId = std::to_string(NewConnectionId());
         auto inbox = std::make_shared<nethernet::SignalInbox>(lease.hostNetworkId, connectionId);
         HandlerScope handler(*lease.signaling, [inbox](const std::string& from, const std::string& text) {
             inbox->Receive(from, text);
@@ -626,11 +626,52 @@ namespace perlin {
             return Fail(std::move(negotiated.error()));
         connected = true;
         Log("nethernet", "ReliableDataChannel open");
+        ListenAfterConnect(lease);
         return true;
+    }
+
+    void NetherNet::ListenAfterConnect(friendworld::Lease& lease) {
+        if (!lease.signaling || !impl || !impl->pc)
+            return;
+        // Before this, the negotiation handler was detached as soon as the data channel
+        // opened, so candidates the Realm or friend host sent afterwards were dropped. When
+        // the first direct route stopped answering, ICE had nothing to fall back to and the
+        // session ended with "transport closed".
+        auto inbox = std::make_shared<nethernet::SignalInbox>(lease.hostNetworkId, connectionId);
+        std::weak_ptr<rtc::PeerConnection> weakPc = impl->pc;
+        lease.signaling->SetHandler([inbox, weakPc](const std::string& from, const std::string& text) {
+            inbox->Receive(from, text);
+            while (auto signal = inbox->Next(std::chrono::milliseconds(0))) {
+                const auto pc = weakPc.lock();
+                if (!pc)
+                    return;
+                if (signal->command == "CANDIDATEADD") {
+                    try {
+                        std::string mid = "0";
+                        if (auto remote = pc->remoteDescription(); remote && remote->mediaCount() > 0)
+                            mid = std::visit(
+                                [](auto* m) {
+                                    return m->mid();
+                                },
+                                remote->media(0));
+                        Log("nethernet", "late remote candidate: {}", signal->payload);
+                        pc->addRemoteCandidate(rtc::Candidate(signal->payload, mid));
+                    } catch (const std::exception& e) {
+                        Log("nethernet", "bad late remote candidate: {}", e.what());
+                    }
+                } else if (signal->command == "CONNECTERROR") {
+                    Log("nethernet", "host reported connection error {}", signal->payload);
+                }
+            }
+        });
+        lateSignaling = lease.signaling;
     }
 
     void NetherNet::Disconnect() {
         connected = false;
+        if (const auto signaling = lateSignaling.lock())
+            signaling->SetHandler(nullptr);
+        lateSignaling.reset();
         if (impl) {
             try {
                 if (impl->reliable) {

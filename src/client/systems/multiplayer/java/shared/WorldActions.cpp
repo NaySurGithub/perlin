@@ -44,6 +44,12 @@ namespace perlin {
         const auto name = game.IsJava1122() ? java::v1122::BlockName(value) : java::LegacyBlock(value);
         int32_t hash = palette.FindHashMatching(name, game.IsJava1122() ? java::v1122::BlockProperties(value)
                                                                         : java::LegacyProperties(value));
+        // 1.12.2 names that Bedrock spells differently (these fell back to stone).
+        if (!hash && name == "minecraft:end_stone_bricks")
+            hash = palette.FindHash("minecraft:end_bricks", "", "");
+        if (!hash && name == "minecraft:light_gray_glazed_terracotta")
+            hash = palette.FindHashMatching("minecraft:silver_glazed_terracotta",
+                                            java::v1122::BlockProperties(value));
         if (!hash && (value >> 4) == 30)
             hash = palette.FindHash("minecraft:cobweb", "", "");
         if (!hash && (value >> 4) == 165)

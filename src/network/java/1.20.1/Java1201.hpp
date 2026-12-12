@@ -81,6 +81,12 @@ namespace perlin::java::v763 {
 
     uint32_t BlockIdForState(uint32_t state);
     std::string_view BlockName(uint32_t state);
+    // Position of a state inside its block's range. Java numbers a block's states as
+    // the cartesian product of its properties sorted by name, last property fastest.
+    struct StateSlot {
+        uint32_t offset = 0, count = 0;
+    };
+    StateSlot StateOffset(uint32_t state);
     uint16_t CollisionState(uint32_t state, uint16_t base);
 
     struct SlabPlacement {

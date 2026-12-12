@@ -38,6 +38,27 @@ namespace perlin::screen {
             disconnect.leftDown = false;
             return false;
         }
+        // A NetherNet/RakNet route that dies without a Disconnect packet (ICE failure,
+        // "transport closed") is retried automatically a few times, as the manual Rejoin
+        // button already does, instead of dropping the player to the disconnect screen.
+        if (!preview && session && !ports.InSingleplayer() && ports.SessionReady()) {
+            const GameSession::DisconnectInfo lost = session->GetDisconnectInfo();
+            if (lost.connectionLost && lost.outdated == 0) {
+                if (now - lastAutoRejoin > std::chrono::minutes(2))
+                    autoRejoins = 0;
+                if (autoRejoins < 3 && session->RequestReconnect()) {
+                    ++autoRejoins;
+                    lastAutoRejoin = now;
+                    Log("ui", "connection lost; rejoining automatically ({}/3)", autoRejoins);
+                    if (disconnect.IsOpen()) {
+                        hud.Overlay().ClearOverlay();
+                        screens.Close(disconnect);
+                        disconnect.signature.clear();
+                    }
+                    return true;
+                }
+            }
+        }
         if (!disconnect.IsOpen()) {
             screens.Open(disconnect);
             disconnect.openedAt = now;

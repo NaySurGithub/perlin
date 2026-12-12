@@ -189,7 +189,7 @@ namespace perlin::worldview {
         self.offHandAux = hudState.offhand.aux;
         {
             const HandRenderer::RigState rig = handRenderer.Rig(0.0f);
-            if (rig.using_ || rig.blocking || handRenderer.EatTicks() > 0)
+            if (rig.using_ || rig.blocking || rig.swordBlocking || handRenderer.EatTicks() > 0)
                 self.flags |= entity::flag::UsingItem;
         }
         if (player.Sneaking() && !player.Crawling())
@@ -270,14 +270,18 @@ namespace perlin::worldview {
         auto& previewLevel = loop->previewLevel;
         entity::EntityRenderer::FrameIn ein;
         ein.bedrockAnimations = options.bedrockAnimations;
-        ein.time = std::chrono::duration<double>(frameStart - startedAt).count();
+        ein.time = f.gameSeconds;
+        (void)startedAt;
+        (void)frameStart;
         ein.replay = replayCtl.Playing();
+        ein.paused = f.localPaused && !ein.replay;
+        ein.javaProtocol = f.live && f.live->IsJava() ? f.live->ServerProtocol() : 0;
         if (ein.replay) {
             ein.time = replayCtl.TimeMs() / 1000.0;
             ein.dt = replayStudio.ActorFrameDelta();
             ein.partialTick = static_cast<float>(replayStudio.ActorPartialTick());
         } else {
-            ein.dt = dt;
+            ein.dt = ein.paused ? 0.0f : dt;
             ein.partialTick = player.PartialTick();
         }
         {
@@ -692,7 +696,7 @@ namespace perlin::worldview {
                         particles.Destroy(bx, by, bz, id);
                 }
             }
-        particleClock += std::min(dt, 0.25f);
+        particleClock += f.localPaused ? 0.0f : std::min(dt, 0.25f);
         frame::ProfileScope particleScope(frame::Profiler::Particles);
         for (int steps = 0; particleClock >= 0.05 && steps < 5; steps++, particleClock -= 0.05)
             particles.Tick(pw, glm::dvec3(camera.x, camera.y, camera.z));
@@ -703,7 +707,7 @@ namespace perlin::worldview {
                 dataParticleCheck = std::chrono::steady_clock::now();
                 dataParticles.Configure(serverPacks.Directories());
             }
-            dataParticles.Update(std::min(dt, 0.1f), dataWorld);
+            dataParticles.Update(f.localPaused ? 0.0f : std::min(dt, 0.1f), dataWorld);
         }
         particleQuads.clear();
         particles.Collect(static_cast<float>(particleClock / 0.05), pw, particleQuads);

@@ -37,6 +37,7 @@ namespace perlin {
         int webAppliedCap = -1;
         bool webWaitingForGpu = false;
         uint64_t animationStep = 0;
+        double pausedSeconds = 0.0;
         bool appliedVsync;
 
         DamageEffect damage;

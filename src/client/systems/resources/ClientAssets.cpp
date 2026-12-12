@@ -17,7 +17,7 @@ namespace fs = std::filesystem;
 
 namespace perlin::clientassets {
     namespace {
-        constexpr const char* kMarker = ".ready13";
+        constexpr const char* kMarker = ".ready14";
         const std::string kBase = "assets/minecraft/textures/";
 
         struct Image {
@@ -340,6 +340,14 @@ namespace perlin::clientassets {
             Paste(hud, gui("sprites/hud/effect_background_ambient.png"), 24, 0);
             emit("ui_hud_effect.png", hud);
         }
+        // Attack indicator (icons.png 36,94 / 52,94 / 68,94 in 1.9-1.20.1; the same
+        // pixels became separate sprites later). Without these the cooldown was drawn
+        // from a placeholder mask instead of the real texture.
+        emit("attack_track.png", gui("sprites/hud/crosshair_attack_indicator_background.png"));
+        emit("attack_fill.png", gui("sprites/hud/crosshair_attack_indicator_progress.png"));
+        emit("attack_ready.png", gui("sprites/hud/crosshair_attack_indicator_full.png"));
+        emit("attack_hotbar_track.png", gui("sprites/hud/hotbar_attack_indicator_background.png"));
+        emit("attack_hotbar_fill.png", gui("sprites/hud/hotbar_attack_indicator_progress.png"));
         const std::string effects = kBase + "mob_effect/";
         for (const auto& [name, index] : jar.index) {
             (void)index;

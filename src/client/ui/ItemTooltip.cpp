@@ -253,6 +253,123 @@ namespace perlin::ui {
         Extender() = std::move(extender);
     }
 
+    namespace {
+        int& TooltipProtocol() {
+            static int protocol = 0;
+            return protocol;
+        }
+
+        // ItemSword / ItemTool attack damage in 1.8.9 (4 + material, 3 + material, ...).
+        // Hoes have no attribute modifiers and armour is not an attribute there.
+        bool Attributes189(const std::string& name, double& damage) {
+            const int tier = Tier(name);
+            if (tier < 0 || tier > 4)
+                return false;
+            static const double kMaterial[] = {0, 1, 2, 0, 3};
+            const std::string kind = name.substr(name.find('_') + 1);
+            const double base = kind == "sword" ? 4 : kind == "axe" ? 3 : kind == "pickaxe" ? 2 : kind == "shovel" ? 1 : -1;
+            if (base < 0)
+                return false;
+            damage = base + kMaterial[tier];
+            return true;
+        }
+
+        std::string Num3(double v) { // DecimalFormat("#.###")
+            char b[32];
+            std::snprintf(b, sizeof b, "%.3f", v);
+            std::string s = b;
+            while (!s.empty() && s.back() == '0')
+                s.pop_back();
+            if (!s.empty() && s.back() == '.')
+                s.pop_back();
+            return s;
+        }
+
+        int SharpnessLevel(const HudItem& item) {
+            for (const auto& [id, level] : item.enchants)
+                if (JavaDisplayIndex(id) == 9)
+                    return level;
+            return 0;
+        }
+
+        // Attribute section of ItemStack.getTooltip for the selected Java release.
+        bool AddJavaAttributeLines(std::vector<TooltipLine>& lines, const HudItem& item,
+                                   const std::string& shortName, int protocol) {
+            constexpr uint32_t kGray = 0xAAAAAA, kBlue = 0x5555FF, kDarkGreen = 0x00AA00;
+            const int sharpness = SharpnessLevel(item);
+            if (protocol == 47) {
+                double damage = 0;
+                if (!Attributes189(shortName, damage))
+                    return true;
+                damage += sharpness * 1.25;
+                lines.push_back({"", 0xFFFFFF, false});
+                lines.push_back({"+" + Num3(damage) + " Attack Damage", kBlue, false});
+                return true;
+            }
+            if (protocol != 340 && protocol != 763)
+                return false;
+            const bool r1122 = protocol == 340;
+            if (r1122 && (shortName.starts_with("netherite_") || shortName == "trident" || shortName == "mace" ||
+                          shortName == "turtle_helmet"))
+                return true;
+            if (!r1122 && shortName == "mace")
+                return true;
+            Attr attr{};
+            if (!Attributes(shortName, attr))
+                return true;
+            const auto slotLabel = [&](const char* slot) -> std::string {
+                if (!r1122)
+                    return SlotLabel(slot);
+                if (!std::strcmp(slot, "mainhand"))
+                    return "When in main hand:";
+                if (!std::strcmp(slot, "head"))
+                    return "When on head:";
+                if (!std::strcmp(slot, "chest"))
+                    return "When on body:";
+                if (!std::strcmp(slot, "legs"))
+                    return "When on legs:";
+                return "When on feet:";
+            };
+            lines.push_back({"", 0xFFFFFF, false});
+            lines.push_back({slotLabel(attr.slot), kGray, false});
+            const uint32_t equalsColor = r1122 ? kGray : kDarkGreen;
+            if (attr.damage > 0 || attr.speed > 0) {
+                // 1.9+ sharpness: 1 + 0.5 * (level - 1).
+                const double damage = attr.damage + (sharpness > 0 ? 1.0 + 0.5 * (sharpness - 1) : 0.0);
+                const TooltipLine damageLine{" " + Num(damage) + " Attack Damage", equalsColor, false};
+                const TooltipLine speedLine{" " + Num(attr.speed) + " Attack Speed", equalsColor, false};
+                if (r1122) {
+                    // HashMultimap order: generic.attackSpeed hashes before generic.attackDamage.
+                    lines.push_back(speedLine);
+                    lines.push_back(damageLine);
+                } else {
+                    lines.push_back(damageLine);
+                    lines.push_back(speedLine);
+                }
+                return true;
+            }
+            const TooltipLine armorLine{"+" + Num(attr.armor) + " Armor", kBlue, false};
+            if (r1122) {
+                if (attr.toughness > 0)
+                    lines.push_back({"+" + Num(attr.toughness) + " Armor Toughness", kBlue, false});
+                if (attr.armor > 0)
+                    lines.push_back(armorLine);
+            } else {
+                if (attr.armor > 0)
+                    lines.push_back(armorLine);
+                if (attr.toughness > 0)
+                    lines.push_back({"+" + Num(attr.toughness) + " Armor Toughness", kBlue, false});
+                if (attr.knockback > 0) // shown multiplied by ten
+                    lines.push_back({"+" + Num(attr.knockback * 10.0) + " Knockback Resistance", kBlue, false});
+            }
+            return true;
+        }
+    }
+
+    void SetTooltipJavaProtocol(int protocol) {
+        TooltipProtocol() = protocol;
+    }
+
     std::string JavaEnchantmentName(int id, int level) {
         const int displayId = JavaDisplayIndex(id);
         if (displayId < 0 || displayId >= static_cast<int>(sizeof(kEnchants) / sizeof(kEnchants[0])))
@@ -297,7 +414,9 @@ namespace perlin::ui {
             lines.push_back({l, 0xAA00AA, !explicitStyle(l)});
 
         Attr attr{};
-        if (Attributes(shortName, attr)) {
+        if (javaEdition && AddJavaAttributeLines(lines, item, shortName, TooltipProtocol())) {
+            // Version-specific Java layout already added.
+        } else if (Attributes(shortName, attr)) {
             lines.push_back({"", 0xFFFFFF, false});
             lines.push_back({SlotLabel(attr.slot), 0xAAAAAA, false});
             if (attr.damage > 0)

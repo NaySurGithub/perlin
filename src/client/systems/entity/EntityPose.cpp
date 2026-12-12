@@ -229,9 +229,21 @@ namespace perlin::entity {
             } else {
                 host.using_ = e.Has(flag::UsingItem) || e.AimingBow();
                 host.usedTicks = host.using_ ? static_cast<float>((v.now - v.usingSince) * 20.0) : 0.0f;
-                host.blocking =
-                    e.Has(flag::Blocking) ||
-                    (host.using_ && (usedItem == "minecraft:shield" || e.offHand == "minecraft:shield"));
+                if (e.javaEdition && in.javaProtocol != 0) {
+                    // Java raises a shield only while that hand is the active hand; holding one
+                    // in the off hand while eating or drawing a bow must not block.
+                    bool activeOff = host.useOffhand;
+                    if (!e.isSelf) {
+                        const auto hand = e.props.find("java_active_hand");
+                        activeOff = hand != e.props.end() && hand->second > 0.5f;
+                    }
+                    host.blocking = in.javaProtocol >= 340 && host.using_ &&
+                                    (activeOff ? e.offHand : e.mainHand) == "minecraft:shield";
+                } else {
+                    host.blocking =
+                        e.Has(flag::Blocking) ||
+                        (host.using_ && (usedItem == "minecraft:shield" || e.offHand == "minecraft:shield"));
+                }
             }
         }
         v.blockingShield = host.blocking;
@@ -399,8 +411,61 @@ namespace perlin::entity {
             ps.riding = e.Has(flag::Riding);
             ps.usingItem = host.using_;
             ps.useTicks = host.usedTicks;
+            const int javaProtocol = e.javaEdition ? in.javaProtocol : 0;
+            bool activeOff = host.useOffhand;
+            if (javaProtocol >= 340 && !e.isSelf) {
+                const auto hand = e.props.find("java_active_hand");
+                activeOff = hand != e.props.end() && hand->second > 0.5f;
+            }
+            const auto javaArmPose = [&](const std::string& item, bool offhand) {
+                using java::ArmPose;
+                if (item.empty() || item == "minecraft:air")
+                    return ArmPose::Empty;
+                const bool active = host.using_ && offhand == activeOff;
+                if (javaProtocol == 47) {
+                    // RenderPlayer 1.8.9: heldItemRight 3 for EnumAction.BLOCK (swords),
+                    // aimedBow for bows, otherwise 1. There is no off hand.
+                    if (offhand)
+                        return ArmPose::Empty;
+                    if (host.using_ && item.ends_with("_sword"))
+                        return ArmPose::Block;
+                    if (host.using_ && item == "minecraft:bow")
+                        return ArmPose::Bow;
+                    return ArmPose::Item;
+                }
+                if (javaProtocol == 340) {
+                    // RenderPlayer 1.12.2: BLOCK and BOW_AND_ARROW only for the active hand.
+                    if (active && item == "minecraft:shield")
+                        return ArmPose::Block;
+                    if (active && item == "minecraft:bow")
+                        return ArmPose::Bow;
+                    return ArmPose::Item;
+                }
+                // PlayerRenderer.getArmPose 1.20.1.
+                if (active) {
+                    if (item == "minecraft:shield")
+                        return ArmPose::Block;
+                    if (item == "minecraft:bow")
+                        return ArmPose::Bow;
+                    if (item == "minecraft:trident")
+                        return ArmPose::Trident;
+                    if (item == "minecraft:crossbow")
+                        return ArmPose::CrossbowCharge;
+                    if (item == "minecraft:spyglass")
+                        return ArmPose::Spyglass;
+                    if (item == "minecraft:goat_horn")
+                        return ArmPose::Horn;
+                    if (item == "minecraft:brush")
+                        return ArmPose::Brush;
+                } else if (!host.using_ && item == "minecraft:crossbow" && e.Has(flag::Charged)) {
+                    return ArmPose::CrossbowHold;
+                }
+                return ArmPose::Item;
+            };
             const auto armPose = [&](const std::string& item, bool offhand) {
                 using java::ArmPose;
+                if (javaProtocol != 0)
+                    return javaArmPose(item, offhand);
                 if (item.empty())
                     return ArmPose::Empty;
                 const bool shield = item == "minecraft:shield";
@@ -422,13 +487,18 @@ namespace perlin::entity {
                     return ArmPose::Brush;
                 return ArmPose::Item;
             };
-            const bool leftMain = e.isSelf && in.ownLeftHanded;
+            // 1.8.9 has no main-hand setting.
+            const bool leftMain = e.isSelf && in.ownLeftHanded && javaProtocol != 47;
             ps.mainLeft = ps.attackLeft = ps.useLeft = leftMain;
+            if (javaProtocol >= 340)
+                ps.useLeft = activeOff ? !leftMain : leftMain;
             (leftMain ? ps.left : ps.right) = armPose(e.mainHand, false);
             (leftMain ? ps.right : ps.left) = armPose(e.offHand, true);
-            if (e.AimingBow())
+            if (e.AimingBow() && javaProtocol == 0)
                 (leftMain ? ps.left : ps.right) = java::ArmPose::Bow;
-            const java::PlayerPose jp = java::AnimatePlayerClassic(ps);
+            // 1.8.9 and 1.12.2 share ModelBiped; 1.20.1 uses HumanoidModel.
+            const java::PlayerPose jp =
+                javaProtocol == 763 ? java::AnimatePlayer(ps) : java::AnimatePlayerClassic(ps);
             v.classicLimbs = jp;
             const attachable::BoneXform root = pose.count("root") ? pose["root"] : attachable::BoneXform{};
             attachable::Pose posed = pose;

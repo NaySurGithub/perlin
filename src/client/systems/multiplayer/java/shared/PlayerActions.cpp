@@ -106,6 +106,18 @@ namespace perlin {
                 java::v763::WriteVehicle(position, {vehicle->position, vehicle->yaw, vehicle->pitch});
                 if (!play.Transport()->Send(0x18, position.bytes))
                     return false;
+                // LocalPlayer.tick 1.20.1: after the vehicle move a controlling passenger
+                // also runs sendIsSprintingIfNeeded (1.8.9 and 1.12.2 never do while riding).
+                const bool sprinting = has(20) || has(25);
+                if (sprinting != play.sentSprint) {
+                    java::Writer p;
+                    p.Var(static_cast<uint32_t>(motion.runtimeId));
+                    p.Var(sprinting ? 3u : 4u);
+                    p.Var(0);
+                    if (!packets.Send(0x0b, p))
+                        return false;
+                    play.sentSprint = sprinting;
+                }
             } else if (controlled && game.IsJava1122()) {
                 if (!packets.Send1122(
                         java::v1122::VehiclePosition({vehicle->position, vehicle->yaw, vehicle->pitch})))
