@@ -1,25 +1,6 @@
-#ifdef PERLIN_UWP
-#include "client/services/update/Updater.hpp"
-namespace perlin::update {
-    bool Supported() {
-        return false;
-    }
-    std::string BuildLabel() {
-        return "Xbox UWP (sideload)";
-    }
-    void OnStartup() {}
-    void Start(bool) {}
-    Status Current() {
-        return {State::Disabled, 0, {}, "Install a newer signed AppX through Xbox Device Portal."};
-    }
-    bool Act() {
-        return false;
-    }
-    void OnExit() {}
-}
-#else
 #include "util/TaskGroup.hpp"
 #include "client/services/update/Updater.hpp"
+#include "client/services/update/UpdatePackage.hpp"
 
 #include "util/Log.hpp"
 #include "util/Paths.hpp"
@@ -48,8 +29,14 @@ namespace perlin::update {
 
 #if defined(_WIN32)
 #include <windows.h>
+#if !defined(PERLIN_UWP)
+#include <shellapi.h>
+#endif
 #elif !defined(__EMSCRIPTEN__)
 #include <sys/stat.h>
+#if defined(__OpenBSD__) || defined(__NetBSD__)
+#include <sys/utsname.h>
+#endif
 #include <unistd.h>
 #if defined(__ANDROID__)
 #include <SDL3/SDL_system.h>
@@ -71,6 +58,13 @@ extern char** environ;
 #define PERLIN_UPDATE_ASSET ""
 #endif
 
+#ifndef PERLIN_UPDATE_CHANNEL
+#define PERLIN_UPDATE_CHANNEL "nightly"
+#endif
+#ifndef PERLIN_UPDATE_RUN
+#define PERLIN_UPDATE_RUN 0
+#endif
+
 namespace fs = std::filesystem;
 
 #if defined(__EMSCRIPTEN__)
@@ -80,14 +74,14 @@ EM_JS(void, perlin_js_check_version, (), {
     fetch("version.json", {cache: "no-store"})
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (v) {
-            if (!v || !v.commit) return;
+            if (!v || !v.commit) { _perlin_web_version(0); return; }
             var size = lengthBytesUTF8(v.commit) + 1;
             var ptr = _malloc(size);
             stringToUTF8(v.commit, ptr, size);
             _perlin_web_version(ptr);
             _free(ptr);
         })
-        .catch(function () {});
+        .catch(function () { _perlin_web_version(0); });
 });
 // clang-format on
 // clang-format off
@@ -95,7 +89,10 @@ EM_JS(void, perlin_js_reload_fresh, (), {
     var reload = function () { location.reload(); };
     if (!self.caches) { reload(); return; }
     caches.keys()
-        .then(function (keys) { return Promise.all(keys.map(function (k) { return caches.delete(k); })); })
+        .then(function (keys) { var scope = new URL(".", location.href).href;
+            return Promise.all(keys.filter(function (k) {
+                return k.indexOf("perlin-static-") === 0 && k.endsWith(":" + scope);
+            }).map(function (k) { return caches.delete(k); })); })
         .then(reload, reload);
 });
 // clang-format on
@@ -110,8 +107,11 @@ namespace perlin::update {
         constexpr std::string_view kStageDir = ".perlin-update";
         constexpr std::string_view kOldSuffix = ".perlin-old";
 
-        enum class Kind { Desktop, Android, Ios, Web };
+        enum class Kind { Desktop, Android, Ios, Xbox, Web };
         constexpr Kind kKind = [] {
+#ifdef PERLIN_UWP
+            return Kind::Xbox;
+#endif
             switch (platform::kOs) {
             case platform::Os::Web:
                 return Kind::Web;
@@ -127,7 +127,8 @@ namespace perlin::update {
         struct Shared {
             std::mutex mutex;
             Status status;
-            std::string latestSha;
+            std::string releaseTag;
+            std::string digest;
             fs::path payload;
             std::atomic<bool> restart{false};
             std::atomic<bool> started{false};
@@ -149,8 +150,16 @@ namespace perlin::update {
             return std::string(sha.substr(0, 7));
         }
 
+        constexpr bool kStable = std::string_view(PERLIN_UPDATE_CHANNEL) == "stable";
+
         std::string ReleasePage() {
-            return "https://github.com/" + std::string(kRepo) + "/releases/tag/nightly";
+            return "https://github.com/" + std::string(kRepo) +
+                   (kStable ? "/releases/latest" : "/releases/tag/nightly");
+        }
+
+        std::string AssetUrl(std::string_view tag, std::string_view asset) {
+            return "https://github.com/" + std::string(kRepo) + "/releases/download/" + std::string(tag) +
+                   "/" + std::string(asset);
         }
 
         std::string AppImagePath() {
@@ -161,28 +170,30 @@ namespace perlin::update {
             return {};
         }
 
-#if defined(__linux__) && !defined(__ANDROID__)
-        std::string AppImageAsset() {
-            std::string a(kAsset);
-            if (a.ends_with(".zip"))
-                a.replace(a.size() - 4, 4, ".AppImage");
-            return a;
-        }
-#endif
-
-        bool ManagedElsewhere() {
-            if (std::getenv("FLATPAK_ID") != nullptr || std::getenv("SNAP") != nullptr)
-                return true;
-#if !defined(__EMSCRIPTEN__) && !defined(__ANDROID__)
-            // System packages (the .deb) put a marker beside the program: their package manager
-            // updates them, and the folder is not writable anyway.
+        Package CurrentPackage() {
+            if constexpr (kKind == Kind::Ios)
+                return Package::Ipa;
+            if constexpr (kKind == Kind::Xbox)
+                return Package::Xbox;
+            if constexpr (kKind == Kind::Android)
+                return Package::Apk;
+#if defined(_WIN32) && !defined(PERLIN_UWP)
+            const fs::path exe = paths::ExeDir();
             std::error_code ec;
-            const std::string exe = paths::ExeDir();
-            if (!exe.empty() &&
-                std::filesystem::exists(std::filesystem::path(exe) / "package-managed.txt", ec))
-                return true;
+            if (fs::exists(exe / "package-managed.txt", ec))
+                return Package::Msi;
+            if (fs::exists(exe / "inno-installed.txt", ec) || fs::exists(exe / "unins000.dat", ec))
+                return Package::Setup;
+#elif defined(__linux__) && !defined(__ANDROID__)
+            if (std::getenv("FLATPAK_ID") != nullptr)
+                return Package::Flatpak;
+            if (!AppImagePath().empty())
+                return Package::AppImage;
+            std::error_code ec;
+            if (fs::exists(fs::path(paths::ExeDir()) / "package-managed.txt", ec))
+                return Package::Deb;
 #endif
-            return false;
+            return Package::Archive;
         }
 
 #if !defined(__EMSCRIPTEN__)
@@ -197,9 +208,12 @@ namespace perlin::update {
             return exe;
         }
 
-        fs::path StageRoot() {
-            return kKind == Kind::Desktop ? InstallRoot() / std::string(kStageDir)
-                                          : fs::path(paths::DataDir()) / "update";
+        fs::path StageRoot(Package package) {
+            if (package == Package::Archive)
+                return InstallRoot() / std::string(kStageDir);
+            if (package == Package::AppImage)
+                return AppImagePath() + ".perlin-update";
+            return fs::path(paths::DataDir()) / "update" / std::string(kStable ? "stable" : "nightly");
         }
 
         std::string LatestCommit() {
@@ -268,124 +282,7 @@ namespace perlin::update {
             return ok;
         }
 
-        fs::path StagedFor(const std::string& sha) {
-            const fs::path dir = StageRoot() / sha;
-            std::error_code ec;
-            if (kKind == Kind::Android)
-                return fs::exists(dir / std::string(kAsset), ec) ? dir / std::string(kAsset) : fs::path();
-            return fs::exists(dir / ".complete", ec) ? dir / "files" : fs::path();
-        }
-
-        void Work() {
-            Set(State::Checking, "Checking for updates...");
-            const std::string sha = LatestCommit();
-            if (sha.empty()) {
-                Set(State::Failed, "Could not check for updates");
-                return;
-            }
-            {
-                Shared& s = State_();
-                std::lock_guard lock(s.mutex);
-                s.latestSha = sha;
-                s.status.latest = Short(sha);
-            }
-            if (sha == kCommit) {
-                Set(State::UpToDate, "Up to date");
-                return;
-            }
-            // Partial nightlies may not have an installer for this platform. The
-            // manifest also guards the interval while release assets are replaced
-            // and before the nightly tag is moved to the new commit.
-            std::string asset(kAsset);
-            if (kKind == Kind::Ios)
-                asset = "Perlin.ipa";
-#if defined(__linux__) && !defined(__ANDROID__)
-            if (!AppImagePath().empty())
-                asset = AppImageAsset();
-#endif
-            const auto manifest = http::GetUrl("https://github.com/" + std::string(kRepo) +
-                                                   "/releases/download/nightly/downloads.json",
-                                               {{"User-Agent", "Perlin-updater"}}, 15);
-            json::Value downloads;
-            std::string error;
-            if (manifest.status != 200 || !json::Value::Parse(manifest.body, downloads, error)) {
-                Set(State::Failed, "Could not verify nightly packages");
-                return;
-            }
-            const auto* commit = downloads.Find("commit");
-            const auto* files = downloads.Find("files");
-            if (!commit || !commit->IsString() || commit->string != sha || !files || !files->IsArray()) {
-                Set(State::Failed, "Nightly release metadata is not ready");
-                return;
-            }
-            const bool available = std::ranges::any_of(files->array, [&](const json::Value& file) {
-                const auto* name = file.Find("name");
-                return name && name->IsString() && name->string == asset;
-            });
-            if (!available) {
-                Set(State::UpToDate, "No new nightly package for this platform");
-                return;
-            }
-            Log("update", "nightly {} is newer than this build ({})", Short(sha), Short(kCommit));
-            if (kKind == Kind::Ios) {
-                Set(State::Available, "Update " + Short(sha) + " available - tap to get it");
-                return;
-            }
-#if defined(__linux__) && !defined(__ANDROID__)
-            if (const std::string image = AppImagePath(); !image.empty()) {
-                const fs::path next = image + ".new";
-                std::error_code ec;
-                std::string have;
-                if (std::ifstream mark(image + ".new.sha"); mark)
-                    mark >> have;
-                if (have != sha || !fs::exists(next, ec)) {
-                    download::Progress progress;
-                    std::atomic<bool> done{false};
-                    std::thread watcher([&] {
-                        while (!done) {
-                            const uint64_t total = progress.total.load();
-                            Set(State::Downloading, "Downloading update...",
-                                total ? static_cast<float>(progress.done.load()) / static_cast<float>(total)
-                                      : 0.0f);
-                            std::this_thread::sleep_for(std::chrono::milliseconds(250));
-                        }
-                    });
-                    const bool fetched = download::Fetch("https://github.com/" + std::string(kRepo) +
-                                                             "/releases/download/nightly/" + AppImageAsset(),
-                                                         next, &progress);
-                    done = true;
-                    watcher.join();
-                    if (!fetched) {
-                        Set(State::Available,
-                            "Update " + Short(sha) + " available (could not write beside the AppImage)");
-                        return;
-                    }
-                    ::chmod(next.c_str(), 0755);
-                    std::ofstream(image + ".new.sha") << sha;
-                }
-                State_().payload = next;
-                Set(State::Ready, "Restart to update");
-                return;
-            }
-#endif
-            if (fs::path staged = StagedFor(sha); !staged.empty()) {
-                State_().payload = staged;
-                Set(State::Ready,
-                    kKind == Kind::Android ? "Update downloaded - tap to install" : "Restart to update");
-                return;
-            }
-
-            const fs::path dir = StageRoot() / sha;
-            std::error_code ec;
-            fs::remove_all(StageRoot(), ec);
-            fs::create_directories(dir, ec);
-            if (ec) {
-                Set(State::Available, "Update " + Short(sha) + " available (this folder is read-only)");
-                return;
-            }
-            const std::string url = "https://github.com/" + std::string(kRepo) +
-                                    "/releases/download/nightly/" + std::string(kAsset);
-            const fs::path archive = dir / std::string(kAsset);
+        bool FetchPackage(const std::string& url, const fs::path& path) {
             download::Progress progress;
             std::atomic<bool> done{false};
             std::thread watcher([&] {
@@ -396,30 +293,137 @@ namespace perlin::update {
                     std::this_thread::sleep_for(std::chrono::milliseconds(250));
                 }
             });
-            const bool fetched = download::Fetch(url, archive, &progress);
+            bool fetched = false;
+            try {
+                fetched = download::Fetch(url, path, &progress);
+            } catch (...) {
+                done = true;
+                watcher.join();
+                throw;
+            }
             done = true;
             watcher.join();
-            if (!fetched) {
-                Set(State::Failed, "Update download failed");
-                return;
-            }
-            if (kKind == Kind::Android) {
-                // Keep the ABI-specific filename, including staged updates.
-                State_().payload = archive;
-                Set(State::Ready, "Update downloaded - tap to install");
-                return;
-            }
-            if (!Extract(archive, dir / "files")) {
-                Set(State::Failed, "Update package is damaged");
-                return;
-            }
-            fs::remove(archive, ec);
-            std::FILE* mark = std::fopen((dir / ".complete").string().c_str(), "wb");
-            if (mark)
-                std::fclose(mark);
-            State_().payload = dir / "files";
+            return fetched;
+        }
 
-            Set(State::Ready, "Restart to update");
+        bool CompatibleArchive(const fs::path& files) {
+#if defined(__OpenBSD__) || defined(__NetBSD__)
+            utsname host{};
+            if (uname(&host) != 0)
+                return false;
+            std::ifstream build(files / "BSD-BUILD.txt");
+            std::string line, system, release, machine;
+            std::getline(build, line);
+            return (build >> system >> release >> machine) && system == host.sysname &&
+                   release == host.release && machine == host.machine;
+#else
+            (void)files;
+            return true;
+#endif
+        }
+
+        void Work() {
+            Set(State::Checking, "Checking for updates...");
+            const Package package = CurrentPackage();
+            const std::string asset = PackageAsset(package, kAsset);
+            const auto response = http::GetUrl(kStable ? ReleasePage() + "/download/downloads.json"
+                                                       : AssetUrl("nightly", "downloads.json"),
+                                               {{"User-Agent", "Perlin-updater"}}, 15);
+            json::Value downloads;
+            std::string error;
+            if (response.status != 200 || !json::Value::Parse(response.body, downloads, error)) {
+                Set(State::Failed, "Could not check for updates");
+                return;
+            }
+            const auto* commit = downloads.Find("commit");
+            const auto* files = downloads.Find("files");
+            const auto* release = downloads.Find("tag");
+            if (!commit || !commit->IsString() || !IsReleaseCommit(commit->string) || !files ||
+                !files->IsArray() || !release || !release->IsString() || !IsReleaseTag(release->string) ||
+                (release->string == "nightly") == kStable) {
+                Set(State::Failed, "Release metadata is invalid");
+                return;
+            }
+            const std::string& sha = commit->string;
+            const auto* run = downloads.Find("run");
+            if (sha == kCommit ||
+                (PERLIN_UPDATE_RUN > 0 && run && run->IsNumber() && run->number <= PERLIN_UPDATE_RUN)) {
+                Set(State::UpToDate, "Up to date");
+                return;
+            }
+            if (!kStable && sha != LatestCommit()) {
+                Set(State::Failed, "Nightly release is still publishing");
+                return;
+            }
+            const auto found = std::ranges::find_if(files->array, [&](const json::Value& file) {
+                const auto* name = file.Find("name");
+                return name && name->IsString() && name->string == asset;
+            });
+            if (found == files->array.end()) {
+                Set(State::UpToDate, "No new package for this installation");
+                return;
+            }
+            const auto* digest = found->Find("sha256");
+            if (!digest || !digest->IsString() || digest->string.size() != 64) {
+                Set(State::Failed, "Update checksum is missing");
+                return;
+            }
+            {
+                auto& shared = State_();
+                std::lock_guard lock(shared.mutex);
+                shared.releaseTag = release->string;
+                shared.digest = digest->string;
+                shared.status.latest = Short(sha);
+            }
+            if (package == Package::Ipa || package == Package::Xbox) {
+                Set(State::Available, package == Package::Ipa
+                                          ? "Update available - open release"
+                                          : "Update available - install in Xbox Device Portal");
+                return;
+            }
+
+            const fs::path dir = StageRoot(package) / (sha + "-" + asset);
+            const fs::path archive = dir / asset;
+            std::error_code ec;
+            fs::create_directories(dir, ec);
+            if (ec) {
+                Set(State::Available, "Update " + Short(sha) + " available (this folder is read-only)");
+                return;
+            }
+            if (!VerifyPackage(archive, digest->string)) {
+                fs::remove(archive, ec);
+                if (!FetchPackage(AssetUrl(release->string, asset), archive)) {
+                    Set(State::Failed, "Update download failed");
+                    return;
+                }
+                if (!VerifyPackage(archive, digest->string)) {
+                    fs::remove(archive, ec);
+                    Set(State::Failed, "Update checksum mismatch");
+                    return;
+                }
+            }
+
+            fs::path payload = archive;
+            if (package == Package::Archive) {
+                payload = dir / "files";
+                fs::remove_all(payload, ec);
+                if (ec || !Extract(archive, payload)) {
+                    Set(State::Failed, "Update package is damaged");
+                    return;
+                }
+                if (!CompatibleArchive(payload)) {
+                    Set(State::Available, "New archive targets a different BSD release");
+                    return;
+                }
+            }
+#if defined(__linux__) && !defined(__ANDROID__)
+            if (package == Package::AppImage && ::chmod(payload.c_str(), 0755) != 0) {
+                Set(State::Failed, "Could not make the AppImage executable");
+                return;
+            }
+#endif
+            State_().payload = std::move(payload);
+            Set(State::Ready, UsesInstaller(package) ? "Install update" : "Restart to update");
         }
 
         bool Install(const fs::path& staged) {
@@ -427,12 +431,14 @@ namespace perlin::update {
             if (const std::string image = AppImagePath(); !image.empty()) {
 
                 fs::rename(staged, image, ec);
-                fs::remove(image + ".new.sha", ec);
                 if (ec)
                     Log("update", "could not replace the AppImage");
                 else
                     Log("update", "installed the update");
-                return !ec;
+                const bool installed = !ec;
+                if (installed)
+                    fs::remove_all(StageRoot(Package::AppImage), ec);
+                return installed;
             }
             const fs::path root = InstallRoot();
             std::vector<std::pair<fs::path, fs::path>> moved;
@@ -440,6 +446,8 @@ namespace perlin::update {
             std::vector<fs::path> items;
             for (const fs::directory_entry& e : fs::directory_iterator(staged, ec))
                 items.push_back(e.path());
+            if (ec || items.empty())
+                return false;
             for (const fs::path& item : items) {
                 const fs::path target = root / item.filename();
                 const fs::path aside = target.string() + std::string(kOldSuffix);
@@ -483,6 +491,8 @@ namespace perlin::update {
             }
 #endif
 #if defined(__ANDROID__) || defined(PERLIN_IOS)
+            (void)root;
+#elif defined(PERLIN_UWP)
             (void)root;
 #elif defined(_WIN32)
             wchar_t path[MAX_PATH * 4] = {};
@@ -556,22 +566,20 @@ namespace perlin::update {
             return !kCommit.empty();
         // Initial OpenBSD/NetBSD packages are release-specific. Do not silently
         // replace a user's binary with one built against a newer BSD release.
-        if constexpr (platform::kOs == platform::Os::OpenBsd || platform::kOs == platform::Os::NetBsd)
+        if (std::getenv("SNAP") || (kKind == Kind::Desktop && paths::ExeDir().empty()))
             return false;
-        if (ManagedElsewhere() || (kKind == Kind::Desktop && paths::ExeDir().empty()))
-            return false;
-        return !kCommit.empty() && !kRepo.empty() && (kKind == Kind::Ios || !kAsset.empty());
+        return !kCommit.empty() && !kRepo.empty() && !PackageAsset(CurrentPackage(), kAsset).empty();
     }
 
     std::string BuildLabel() {
-        return kCommit.empty() ? "dev build" : "nightly " + Short(kCommit);
+        return kCommit.empty() ? "dev build" : (kStable ? "release " : "nightly ") + Short(kCommit);
     }
 
     void OnStartup() {
 #if !defined(__EMSCRIPTEN__)
         if (kKind != Kind::Desktop || paths::ExeDir().empty())
             return;
-        if constexpr (platform::kOs == platform::Os::OpenBsd || platform::kOs == platform::Os::NetBsd)
+        if (CurrentPackage() != Package::Archive)
             return;
         std::error_code ec;
         for (const fs::directory_entry& e : fs::directory_iterator(InstallRoot(), ec))
@@ -582,10 +590,7 @@ namespace perlin::update {
 
     void Start(bool enabled) {
         if (!Supported() || !enabled) {
-            if constexpr (platform::kOs == platform::Os::OpenBsd || platform::kOs == platform::Os::NetBsd)
-                Set(State::Disabled, "Install a newer BSD release archive manually.");
-            else
-                Set(State::Disabled, Supported() ? "Auto update is off" : "");
+            Set(State::Disabled, Supported() ? "Auto update is off" : "");
             return;
         }
         if (State_().started.exchange(true))
@@ -611,39 +616,69 @@ namespace perlin::update {
     }
 
     bool Act() {
-        const Status st = Current();
-        switch (kKind) {
-        case Kind::Web:
+        const Status status = Current();
 #if defined(__EMSCRIPTEN__)
-            if (st.state == State::Available)
-                perlin_js_reload_fresh();
-#endif
-            return false;
-        case Kind::Ios:
-            if (st.state == State::Available)
-                SDL_OpenURL(ReleasePage().c_str());
-            return false;
-        case Kind::Android:
-#if defined(__ANDROID__)
-            if (st.state == State::Ready && !InstallApk(State_().payload))
-                SDL_OpenURL(ReleasePage().c_str());
-#endif
-            return false;
-        case Kind::Desktop:
-            if (st.state == State::Ready) {
-                State_().restart = true;
-                return true;
-            }
-            if (st.state == State::Available)
-                SDL_OpenURL(ReleasePage().c_str());
+        if (status.state == State::Available)
+            perlin_js_reload_fresh();
+#else
+        if (status.state == State::Available) {
+            SDL_OpenURL(ReleasePage().c_str());
             return false;
         }
+        if (status.state != State::Ready)
+            return false;
+        const Package package = CurrentPackage();
+        const auto& shared = State_();
+        if (UsesInstaller(package)) {
+            if (!VerifyPackage(shared.payload, shared.digest)) {
+                Set(State::Failed, "Update checksum mismatch");
+                return false;
+            }
+#if defined(__ANDROID__)
+            if (InstallApk(shared.payload))
+                return false;
+#elif defined(_WIN32) && !defined(PERLIN_UWP)
+            if (package == Package::Msi || package == Package::Setup) {
+                const auto executable = shared.payload.wstring();
+                if (package == Package::Setup) {
+                    if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"open", executable.c_str(),
+                                                                L"/NORESTART", nullptr, SW_SHOWNORMAL)) > 32)
+                        return true;
+                } else {
+                    wchar_t system[MAX_PATH]{};
+                    const UINT length = GetSystemDirectoryW(system, MAX_PATH);
+                    if (length && length < MAX_PATH) {
+                        const auto installer = fs::path(system) / "msiexec.exe";
+                        const auto parameters = L"/i \"" + executable + L"\" /norestart";
+                        if (reinterpret_cast<INT_PTR>(ShellExecuteW(nullptr, L"runas", installer.c_str(),
+                                                                    parameters.c_str(), nullptr,
+                                                                    SW_SHOWNORMAL)) > 32)
+                            return true;
+                    }
+                }
+                Set(State::Ready, "Installer could not start - retry update");
+                return false;
+            }
+#else
+            const std::string url = LocalFileUrl(shared.payload);
+            if (!url.empty() && SDL_OpenURL(url.c_str()))
+                return false;
+#endif
+            SDL_OpenURL(AssetUrl(shared.releaseTag, PackageAsset(package, kAsset)).c_str());
+            return false;
+        }
+        State_().restart = true;
+        return true;
+#endif
         return false;
     }
 
     void OnExit() {
 #if !defined(__EMSCRIPTEN__)
-        if (kKind != Kind::Desktop || Current().state != State::Ready)
+        const Package package = CurrentPackage();
+        if ((package != Package::Archive && package != Package::AppImage) || Current().state != State::Ready)
+            return;
+        if (package == Package::AppImage && !VerifyPackage(State_().payload, State_().digest))
             return;
         if (Install(State_().payload) && State_().restart)
             Relaunch();
@@ -655,11 +690,11 @@ namespace perlin::update {
 extern "C" EMSCRIPTEN_KEEPALIVE void perlin_web_version(const char* commit) {
     using namespace perlin::update;
     const std::string latest = commit ? commit : "";
-    if (latest.empty() || latest == kCommit)
+    if (!IsReleaseCommit(latest))
+        Set(State::Failed, "Could not check the hosted version");
+    else if (latest == kCommit)
         Set(State::UpToDate, "Up to date");
     else
         Set(State::Available, "A newer version is live - click to reload");
 }
 #endif
-
-#endif // PERLIN_UWP

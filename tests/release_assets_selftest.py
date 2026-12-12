@@ -1,6 +1,10 @@
 #!/usr/bin/env python3
 """Partial-release regressions, independent of GitHub and C++ dependencies."""
 import importlib.util
+import json
+import os
+import subprocess
+import sys
 import pathlib
 import tempfile
 import unittest
@@ -70,6 +74,22 @@ class ReleaseAssets(unittest.TestCase):
         (nested / 'Perlin-linux-x64.zip').write_bytes((self.packages / 'Perlin-linux-x64.zip').read_bytes())
         with self.assertRaisesRegex(ValueError, 'duplicate'):
             self.collect()
+
+    def test_update_manifest_for_tagged_installer(self):
+        self.out.mkdir()
+
+        (self.out / 'Perlin-windows-arm64.msi').write_bytes(b'abc')
+        raw = subprocess.check_output(
+            [sys.executable, ROOT / 'tools/package/downloads_json.py',
+             self.out, 'example/perlin', 'v1.2.3', 'a' * 40],
+            env=dict(os.environ, GITHUB_RUN_NUMBER='713'),
+        )
+        manifest = json.loads(raw)
+        self.assertEqual((manifest['tag'], manifest['commit'], manifest['run']), ('v1.2.3', 'a' * 40, 713))
+        entry, = manifest['files']
+        self.assertEqual((entry['arch'], entry['kind']), ('arm64', 'msi'))
+        self.assertEqual(entry['sha256'], 'ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+        self.assertTrue(entry['url'].endswith('/v1.2.3/Perlin-windows-arm64.msi'))
 
     def test_stale_assets(self):
         self.assertEqual(release.stale_assets(

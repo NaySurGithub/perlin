@@ -3,7 +3,7 @@
 ;   iscc /DAppVersion=1.0.123 /DSourceDir=..\..\dist /DOutputDir=..\..\pkg /DOutputName=Perlin-windows-x64-setup /DArch=x64 perlin.iss
 ;
 ; It installs for the current user by default (no administrator prompt), into
-; %LOCALAPPDATA%\Programs\Perlin, so the built-in updater can replace the files in place. People
+; %LOCALAPPDATA%\Programs\Perlin, and the updater launches the matching setup installer. People
 ; who want it for every user can pick that on the first page.
 
 #ifndef AppVersion
@@ -64,7 +64,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 ; Everything the build installed, except the portable marker (an installed copy keeps its data
 ; in %APPDATA%\Perlin like any other program).
-Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "portable.txt"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#SourceDir}\*"; DestDir: "{app}"; Excludes: "portable.txt,package-managed.txt,inno-installed.txt"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "inno-installed.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\Perlin"; Filename: "{app}\Perlin.exe"

@@ -1,7 +1,6 @@
 #!/bin/sh
 # Builds a .deb from the installed tree: the program in /opt/perlin, `perlin` on the PATH, the
-# desktop entry and icons. The package manager updates it, so the built-in updater stays off
-# (package-managed.txt beside the program tells it so).
+# desktop entry and icons. The package-managed.txt marker selects Debian package updates.
 #
 #   make-deb.sh <dist> <out.deb> <version> <amd64|arm64>
 set -eu
@@ -17,7 +16,7 @@ mkdir -p "$pkg/DEBIAN" "$pkg/opt/perlin" "$pkg/usr/bin" "$pkg/usr/share/applicat
 cp -a "$dist/." "$pkg/opt/perlin/"
 rm -rf "$pkg/opt/perlin/share"
 rm -f "$pkg/opt/perlin/portable.txt"
-echo "Installed by the perlin package; updates come from the package manager." > "$pkg/opt/perlin/package-managed.txt"
+echo "Installed by the Perlin Debian package." > "$pkg/opt/perlin/package-managed.txt"
 chmod 755 "$pkg/opt/perlin/Perlin"
 ln -s /opt/perlin/Perlin "$pkg/usr/bin/perlin"
 cp "$root/platforms/linux/io.perlin.client.desktop" "$pkg/usr/share/applications/"

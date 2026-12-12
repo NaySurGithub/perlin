@@ -23,7 +23,8 @@ env:
   CPM_SOURCE_CACHE: ${{ github.workspace }}/.cpm-cache
   DEPS_CACHE_VERSION: v5
 
-  PERLIN_UPDATE_FLAGS: ${{ github.ref == 'refs/heads/main' && format('-DPERLIN_BUILD_COMMIT={0} -DPERLIN_UPDATE_REPO={1} -DPERLIN_BUNDLE_VERSION=1.0.{2}', github.sha, github.repository, github.run_number) || '' }}
+  PERLIN_UPDATE_CHANNEL: ${{ startsWith(github.ref, 'refs/tags/v') && 'stable' || 'nightly' }}
+  PERLIN_UPDATE_FLAGS: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && format('-DPERLIN_BUILD_COMMIT={0} -DPERLIN_UPDATE_REPO={1} -DPERLIN_BUNDLE_VERSION=1.0.{2} -DPERLIN_UPDATE_RUN={2} -DPERLIN_UPDATE_CHANNEL={3}', github.sha, github.repository, github.run_number, startsWith(github.ref, 'refs/tags/v') && 'stable' || 'nightly') || '' }}
   EMSDK_VERSION: 4.0.10
   OPENSSL_VERSION: openssl-3.0.15
   SDL_REF: release-3.4.18
@@ -362,7 +363,9 @@ jobs:
         run: |
           dotnet tool install --global wix --version 5.0.2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$env:USERPROFILE\.dotnet\tools\wix.exe" build -arch x64 -d "Version=1.0.${{ github.run_number }}" -d "AppUrl=https://github.com/${{ github.repository }}" `
+          $run = [long]$env:GITHUB_RUN_NUMBER
+          $msiVersion = "1.$([math]::Floor($run / 65536)).$($run % 65536)"
+          & "$env:USERPROFILE\.dotnet\tools\wix.exe" build -arch x64 -d "Version=$msiVersion" -d "AppUrl=https://github.com/${{ github.repository }}" `
             -bindpath "dist=$env:GITHUB_WORKSPACE\dist" -bindpath "$env:GITHUB_WORKSPACE\platforms\windows" `
             -o "pkg\Perlin-${{ matrix.name }}.msi" platforms\windows\perlin.wxs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -652,7 +655,9 @@ jobs:
         run: |
           dotnet tool install --global wix --version 5.0.2
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & "$env:USERPROFILE\.dotnet\tools\wix.exe" build -arch arm64 -d "Version=1.0.${{ github.run_number }}" -d "AppUrl=https://github.com/${{ github.repository }}" `
+          $run = [long]$env:GITHUB_RUN_NUMBER
+          $msiVersion = "1.$([math]::Floor($run / 65536)).$($run % 65536)"
+          & "$env:USERPROFILE\.dotnet\tools\wix.exe" build -arch arm64 -d "Version=$msiVersion" -d "AppUrl=https://github.com/${{ github.repository }}" `
             -bindpath "dist=$env:GITHUB_WORKSPACE\dist" -bindpath "$env:GITHUB_WORKSPACE\platforms\windows" `
             -o pkg\Perlin-windows-arm64.msi platforms\windows\perlin.wxs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -986,6 +991,15 @@ jobs:
           exit 1
       - name: Build
         run: |
+          python3 - <<'PY_FLATPAK'
+          import json, os
+          from pathlib import Path
+          path = Path("platforms/linux/flatpak/io.perlin.client.yml")
+          flags = os.environ.get("PERLIN_UPDATE_FLAGS", "").split()
+          marker = "    config-opts:\n"
+          text = path.read_text()
+          path.write_text(text.replace(marker, marker + "".join("      - " + json.dumps(flag) + "\n" for flag in flags), 1))
+          PY_FLATPAK
           for i in 1 2; do
             flatpak-builder --user --disable-rofiles-fuse --force-clean --ccache --repo=repo \
               --state-dir .flatpak-builder --default-branch=master build-flatpak platforms/linux/flatpak/io.perlin.client.yml && break
@@ -1310,7 +1324,7 @@ jobs:
             --build-cache
             -PappVersionCode="$GITHUB_RUN_NUMBER"
             -PappVersionName="1.0.$GITHUB_RUN_NUMBER"
-            ${{ github.ref == 'refs/heads/main' && format('-PbuildCommit={0} -PupdateRepo={1}', github.sha, github.repository) || '' }}
+            ${{ env.PERLIN_ANDROID_PUBLISH == 'true' && format('-PbuildCommit={0} -PupdateRepo={1} -PupdateChannel={2}', github.sha, github.repository, env.PERLIN_UPDATE_CHANNEL) || '' }}
           )
           if [ "$PERLIN_ANDROID_PUBLISH" != true ]; then
             args+=(-PallowDebugReleaseSigning=true)
@@ -1731,28 +1745,35 @@ jobs:
           cat release/downloads.json
 
       - name: iOS app source
-        if: github.ref == 'refs/heads/main'
         run: |
           [ -f release/Perlin.ipa ] || exit 0
           size=$(stat -c %s release/Perlin.ipa)
           python3 - "$size" <<'PY'
-          import json, sys, datetime, os
+          import hashlib, json, sys, datetime, os
           repo = os.environ["GITHUB_REPOSITORY"]
+          nightly = os.environ["RELEASE_TAG"] == "nightly"
+          base_url = f"https://github.com/{repo}/releases"
+          source_url = base_url + ("/download/nightly" if nightly else "/latest/download")
+          download_url = f'{base_url}/download/{os.environ["RELEASE_TAG"]}/Perlin.ipa'
+          with open("release/Perlin.ipa", "rb") as ipa:
+              digest = hashlib.file_digest(ipa, "sha256").hexdigest()
           version = "1.0." + os.environ["GITHUB_RUN_NUMBER"]
           source = {
-              "name": "Perlin nightly",
-              "identifier": "io.perlin.client.source",
-              "sourceURL": f"https://github.com/{repo}/releases/download/nightly/altstore-source.json",
+              "name": "Perlin nightly" if nightly else "Perlin",
+              "identifier": "io.perlin.client.source" if nightly else "io.perlin.client.source.stable",
+              "sourceURL": source_url + "/altstore-source.json",
               "apps": [{
                   "name": "Perlin",
                   "bundleIdentifier": "io.perlin.client",
                   "developerName": repo.split("/")[0],
-                  "localizedDescription": "Nightly build of Perlin.",
+                  "localizedDescription": "Nightly build of Perlin." if nightly else "Perlin release.",
                   "iconURL": f"https://raw.githubusercontent.com/{repo}/main/platforms/icon/perlin.png",
                   "versions": [{
                       "version": version,
                       "date": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
-                      "downloadURL": f"https://github.com/{repo}/releases/download/nightly/Perlin.ipa",
+                      "downloadURL": download_url,
+                      "buildVersion": version,
+                      "sha256": digest,
                       "size": int(sys.argv[1]),
                       "minOSVersion": "15.0",
                   }],

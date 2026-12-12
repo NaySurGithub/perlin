@@ -110,7 +110,7 @@ elseif(PERLIN_UWP)
         COMMAND ${CMAKE_COMMAND} -E copy $<TARGET_RUNTIME_DLLS:Perlin> "${CMAKE_BINARY_DIR}/uwp-stage"
         DEPENDS Perlin perlin_uwp_api_check COMMAND_EXPAND_LISTS VERBATIM)
 elseif(WIN32)
-    target_link_libraries(Perlin PRIVATE ws2_32 crypt32 dbghelp advapi32 user32 gdi32 bcrypt iphlpapi winhttp)
+    target_link_libraries(Perlin PRIVATE ws2_32 crypt32 dbghelp advapi32 user32 gdi32 bcrypt iphlpapi winhttp shell32)
 elseif(PERLIN_IOS)
 
     set(PERLIN_IOS_OBJC "${CMAKE_CURRENT_SOURCE_DIR}/src/client/platform/ios/DocumentPicker.mm")

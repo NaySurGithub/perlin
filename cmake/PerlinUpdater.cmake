@@ -1,5 +1,10 @@
 set(PERLIN_BUILD_COMMIT "" CACHE STRING "git commit this build is made from (nightly builds)")
-set(PERLIN_UPDATE_REPO "" CACHE STRING "owner/repo whose 'nightly' release the updater follows")
+set(PERLIN_UPDATE_REPO "" CACHE STRING "owner/repo whose releases the updater follows")
+set(PERLIN_UPDATE_CHANNEL "nightly" CACHE STRING "release channel: nightly or stable")
+set(PERLIN_UPDATE_RUN "0" CACHE STRING "release build sequence")
+if(NOT PERLIN_UPDATE_CHANNEL MATCHES "^(nightly|stable)$" OR NOT PERLIN_UPDATE_RUN MATCHES "^[0-9]+$")
+    message(FATAL_ERROR "Invalid Perlin update channel or build sequence")
+endif()
 if(ANDROID)
     set(_perlin_asset "${PERLIN_ANDROID_UPDATE_ASSET}")
 elseif(PERLIN_IOS)
@@ -35,4 +40,6 @@ if(PERLIN_NEW_BSD AND NOT PERLIN_UPDATE_ASSET STREQUAL PERLIN_BSD_UPDATE_ASSET)
 endif()
 set_property(SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/src/client/services/update/Updater.cpp" APPEND PROPERTY COMPILE_DEFINITIONS
     "PERLIN_BUILD_COMMIT=\"${PERLIN_BUILD_COMMIT}\"" "PERLIN_UPDATE_REPO=\"${PERLIN_UPDATE_REPO}\""
-    "PERLIN_UPDATE_ASSET=\"${PERLIN_UPDATE_ASSET}\"")
+    "PERLIN_UPDATE_ASSET=\"${PERLIN_UPDATE_ASSET}\""
+    "PERLIN_UPDATE_CHANNEL=\"${PERLIN_UPDATE_CHANNEL}\""
+    "PERLIN_UPDATE_RUN=${PERLIN_UPDATE_RUN}")

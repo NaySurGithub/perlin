@@ -25,10 +25,9 @@ ports are experimental.
   `ldd ./Perlin` for unresolved dependencies. GPU support varies by OS and card.
 - Extract the package and run `./Perlin` in a graphical session. No root account
   is needed to run the game. Data follows the existing XDG data path policy.
-- Update by manually extracting a newer archive for the same BSD release. The
-  in-game executable replacement updater is intentionally disabled for these
-  ports; it must not replace a working native binary with a Linux or other BSD
-  release asset.
+- The updater checks the downloaded archive against the running OS release and
+  machine architecture before staging it. A package for a different BSD release
+  requires an OS upgrade and a separate installation.
 
 ## Build
 

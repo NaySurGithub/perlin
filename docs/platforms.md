@@ -7,7 +7,7 @@ Every platform builds from the same CMake project and ships in the `nightly` rel
 | Windows x64 | `Perlin-windows-x64.zip` | D3D12, D3D11, Vulkan | WasmEdge | built in | self-installs | `windows-x64` |
 | Windows on ARM | `Perlin-windows-arm64.zip` | D3D12, D3D11, Vulkan | wasm3 | built in | self-installs | `windows-arm64` (cross-compiled) |
 | Linux x64 / arm64 | `Perlin-linux-*.zip`, `Perlin-linux-*.AppImage` | Vulkan | WasmEdge | built in | self-installs (AppImage replaces itself) | `linux-x64`, `linux-arm64` |
-| Flatpak (x64) | `Perlin.flatpak` | Vulkan | WasmEdge | built in | through Flatpak | `flatpak-x64` |
+| Flatpak (x64) | `Perlin.flatpak` | Vulkan | WasmEdge | built in | downloads, desktop software center | `flatpak-x64` |
 | SteamOS / Steam Deck | AppImage or Flatpak | Vulkan | WasmEdge | built in | as above | — |
 | OpenBSD 7.9 x64 (experimental) | `Perlin-openbsd-x64.zip` | Vulkan/GLES if supported by the driver | wasm3 | configured | manual | `openbsd-x64` |
 | NetBSD 10.2 x64 (experimental) | `Perlin-netbsd-x64.zip` | Vulkan/GLES if supported by the driver | wasm3 | configured | manual | `netbsd-x64` |

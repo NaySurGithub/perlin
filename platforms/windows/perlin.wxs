@@ -8,7 +8,7 @@
   It installs for every user into Program Files\Perlin with a Start menu entry, upgrades any
   older Perlin MSI in place, and can be deployed silently (msiexec /i Perlin-windows-x64.msi /qn),
   which is what IT departments and Group Policy want. An install there is not writable by the
-  player, so package-managed.txt turns the built-in updater off: a newer MSI updates it.
+  player, so package-managed.txt routes the updater through Windows Installer.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="Perlin" Manufacturer="The Perlin Project" Version="$(Version)"
@@ -33,6 +33,7 @@
         <Exclude Files="!(bindpath.dist)\Perlin.exe" />
         <Exclude Files="!(bindpath.dist)\portable.txt" />
         <Exclude Files="!(bindpath.dist)\package-managed.txt" />
+        <Exclude Files="!(bindpath.dist)\inno-installed.txt" />
       </Files>
       <Component Directory="INSTALLFOLDER">
         <File Id="PerlinExe" Source="!(bindpath.dist)\Perlin.exe" KeyPath="yes">

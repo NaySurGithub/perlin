@@ -2,34 +2,36 @@
 
 Every push to `main` builds all platforms and replaces the assets of the `nightly` release:
 
-| Asset | Platform |
-|-------|----------|
-| `Perlin-windows-x64.zip`, `Perlin-windows-arm64.zip` | Windows (x64, ARM) |
-| `Perlin-linux-x64.zip`, `Perlin-linux-arm64.zip` | Linux (x64, arm64) |
-| `Perlin-linux-x64.AppImage`, `Perlin-linux-arm64.AppImage` | Linux, single file (replaces itself on update) |
-| `Perlin.flatpak` | Linux Flatpak bundle (updates through Flatpak) |
-| `Perlin-freebsd-x64.zip` | FreeBSD |
-| `Perlin-openbsd-x64.zip`, `Perlin-netbsd-x64.zip` | Experimental BSD native x64 builds (manual updates) |
-| `Perlin-macos-arm64.zip`, `Perlin-macos-x64.zip` | macOS 12+ (signed app bundle, zipped with `ditto` on the Mac) |
-| `Perlin.apk` | Android ARM64 devices (legacy asset name) |
-| `Perlin-android-arm32.apk` | Android ARMv7 devices |
-| `Perlin-android-x64.apk` | Android x86_64 devices |
-| `Perlin.ipa`, `altstore-source.json` | iOS / iPadOS 15+ |
-| `Perlin-web.zip` | the web build (also deployed to GitHub Pages) |
+Published builds carry their commit, build sequence, and repository. Main follows
+the nightly channel. Tagged builds follow the latest versioned release. Each
+download is matched to its format and architecture and checked against the
+release's SHA-256 manifest before installation.
 
-Builds of `main` carry their commit and repository (`PERLIN_BUILD_COMMIT`, `PERLIN_UPDATE_REPO`, CMake cache
-variables set by CI). At start the game asks GitHub which commit the `nightly` tag points at; when it differs:
+| Download | Update behavior |
+|---|---|
+| Windows MSI | Downloads the matching MSI. **Install update** opens Windows Installer, requests administrator approval, and closes Perlin so Windows can replace it. |
+| Windows Setup EXE | Downloads the matching Setup EXE and opens its upgrade wizard. |
+| Windows portable and plain ZIPs, Linux ZIP, FreeBSD ZIP | Stages an in-place update and offers a restart. Portable settings and worlds stay in the data directory. |
+| macOS ZIP or DMG | An app copied from either download updates in place from the matching ZIP. A read-only disk image offers the release download. |
+| Linux AppImage | Downloads the matching AppImage and replaces it on restart. |
+| Debian package | Downloads the matching DEB and opens it in the desktop package installer. |
+| Flatpak bundle | Downloads the new bundle and opens it through the desktop's file-opening portal. A software center that handles Flatpak bundles can install it. |
+| OpenBSD and NetBSD ZIPs | Updates in place when the archive matches the running OS release and machine architecture. |
+| Android APKs | Downloads the matching ABI and opens the Android package installer. |
+| iOS IPA | Detects new releases. AltStore or SideStore installs updates through the source feed for the chosen channel. |
+| Xbox Dev Mode AppX | Detects new signed bundles. Install the update through Xbox Device Portal. |
+| Web ZIP and GitHub Pages | Offers a fresh reload after the host deploys a new build. Self-hosted sites deploy their own ZIP updates. |
 
-- **Windows, Linux, macOS**: the platform's archive is downloaded and unpacked beside the game in the background
-  (`.perlin-update/`). The title screen shows **Restart to update**; otherwise the new build is moved into place when
-  the game closes. Replaced files are renamed `*.perlin-old` and deleted on the next start. A folder the game cannot
-  write to (macOS App Translocation, a system-wide install) shows the update as available instead.
-- **OpenBSD / NetBSD**: install a newer archive built for the same OS release manually. These experimental jobs do not block other release platforms.
-- **Android**: the APK for the installed ABI is downloaded and the title screen offers to install it; Android shows its own confirmation.
-- **iOS**: AltStore / SideStore update the app from `altstore-source.json`; the title screen links the release.
-- **Web**: the page compares `version.json` with its own commit and offers a reload that skips the caches.
+Older MSI, DEB, and Flatpak builds that disabled update checking need one
+manual upgrade to a build with this updater. MSI upgrades preserve the Windows
+Installer registration and the player's data. If a Linux desktop cannot open
+its installer, download the matching package from the release and use
+`sudo apt install ./Perlin-linux-x64.deb` (or its arm64 equivalent) or
+`flatpak install --reinstall ./Perlin.flatpak` in the same Flatpak installation
+scope as the original app.
 
-Options → Perlin Settings → **Auto Update** turns it off; `PERLIN_NO_UPDATE=1` does too. Local builds never update.
+Options → Perlin Settings → **Auto Update** turns off checks, as does
+`PERLIN_NO_UPDATE=1`. Local development builds have no release feed.
 
 ## Repository secrets
 

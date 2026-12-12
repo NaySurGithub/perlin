@@ -177,3 +177,7 @@ perlin_selftest(legacy_world_selftest tests/legacy_world_selftest.cpp)
 perlin_selftest(surface_resize_selftest tests/surface_resize_selftest.cpp)
 
 perlin_selftest(android_surface_selftest tests/android_surface_selftest.cpp)
+
+perlin_selftest(update_package_selftest tests/update_package_selftest.cpp
+    src/client/services/update/UpdatePackage.cpp)
+target_link_libraries(update_package_selftest PRIVATE OpenSSL::Crypto)

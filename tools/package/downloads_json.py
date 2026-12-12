@@ -69,7 +69,8 @@ def main():
             "sha256": digest.hexdigest(),
             "url": f"https://github.com/{repo}/releases/download/{tag}/{name}",
         })
-    json.dump({"tag": tag, "commit": commit, "files": files}, sys.stdout, indent=2)
+    json.dump({"tag": tag, "commit": commit, "run": int(os.environ.get("GITHUB_RUN_NUMBER", "0")),
+               "files": files}, sys.stdout, indent=2)
     sys.stdout.write("\n")
 
 
