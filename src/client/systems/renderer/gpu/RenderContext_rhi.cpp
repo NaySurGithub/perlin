@@ -273,6 +273,12 @@ namespace perlin {
             // Also handles a saved Vulkan preference from a previous ARM64 install.
             user.api = conduit::api::gles;
         }
+        if constexpr (platform::kOs == platform::Os::Android) {
+            // Android defaults to OpenGL ES. Vulkan is only used when chosen explicitly in
+            // the renderer setting, or as the fallback if GLES cannot start.
+            if (user.api == conduit::api::none)
+                user.api = conduit::api::gles;
+        }
         user.workload = conduit::workload::draw_heavy;
         user.output_width = static_cast<uint32_t>(std::max(1, width));
         user.output_height = static_cast<uint32_t>(std::max(1, height));
@@ -360,9 +366,9 @@ namespace perlin {
 #if defined(PERLIN_IOS)
             order.emplace_back(conduit::api::metal, 0);
 #elif defined(__ANDROID__)
+            order.emplace_back(conduit::api::gles, 0);
             if constexpr (!platform::kAndroidArm32)
                 order.emplace_back(conduit::api::vulkan, 0);
-            order.emplace_back(conduit::api::gles, 0);
 #elif defined(__EMSCRIPTEN__)
             order.emplace_back(conduit::api::gles, 0);
 #else

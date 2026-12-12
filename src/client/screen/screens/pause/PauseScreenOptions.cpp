@@ -576,7 +576,8 @@ namespace perlin::screen {
         };
         head(i18n::TrOr("perlin.options.header.graphics", "Graphics"));
         {
-            std::vector<std::pair<std::string, std::string>> apis = {{"auto", "Auto"}};
+            std::vector<std::pair<std::string, std::string>> apis = {
+                {"auto", platform::kOs == platform::Os::Android ? "Auto (OpenGL ES)" : "Auto"}};
             for (conduit::api api : conduit::compiled_apis())
                 apis.emplace_back(conduit::api_id(api), conduit::api_name(api));
             size_t at = 0;
