@@ -1,66 +1,19 @@
-#include "client/systems/resources/Brand.hpp"
-#include "util/Paths.hpp"
-#include "util/Env.hpp"
 #include "client/systems/multiplayer/GameSession.hpp"
-#include "client/systems/multiplayer/SessionPolicy.hpp"
-
-#include "client/systems/mods/ModManager.hpp"
-#include "util/SimClock.hpp"
-#include "util/GamePerformance.hpp"
-#include "util/SystemInfo.hpp"
-#include "client/systems/multiplayer/NbtJson.hpp"
 #include "client/systems/multiplayer/PacketLog.hpp"
-#include "client/systems/multiplayer/BlobCache.hpp"
-#include "client/systems/multiplayer/DeviceProfile.hpp"
-#include "client/systems/multiplayer/DefaultSkinGeometry.hpp"
-
-#include "network/bedrock/ClientIdentity.hpp"
-
-#include <openssl/ec.h>
-#include "network/NetherNet.hpp"
-#include "util/VarInt.hpp"
-#include "network/bedrock/LoginClaims.hpp"
-#include "network/bedrock/LoginBuilder.hpp"
-#include "network/Uuid.hpp"
-#include "network/bedrock/PacketHeader.hpp"
-#include "protocol/Packets.hpp"
-#include "util/Json.hpp"
-#include "world/level/block/BlockPalette.hpp"
-#include "world/level/chunk/ChunkCodec.hpp"
-#include "client/systems/config/Options.hpp"
-#include "client/systems/resources/ServerBlocks.hpp"
-
-#include "network/bedrock/BatchCodec.hpp"
-
-#include <algorithm>
-#include <utility>
-#include <unordered_set>
-#include <chrono>
-#include <cctype>
-#include <cmath>
-#include <cstdint>
-#include <cstdio>
-#include <cstring>
-#include <ctime>
-#include <iostream>
-#include <mutex>
-#include <random>
-#include <set>
-#include <streambuf>
-#include <thread>
 #include "util/Log.hpp"
+#include "util/ThreadPool.hpp"
+#include "world/level/chunk/ChunkBounds.hpp"
+#include <algorithm>
+#include <cstdlib>
+#include <mutex>
+#include <set>
+#include <thread>
+#include <unordered_set>
 
 namespace perlin {
-    using namespace batchcodec;
     using proto::LevelChunkPacket;
-    using proto::SubChunkEntryEntry;
-    using proto::SubChunkEntryEntryResult;
     using proto::SubchunkPacket;
-    using proto::Blob;
-    using proto::ClientCacheBlobStatusPacket;
     using proto::ClientCacheMissResponsePacket;
-    using proto::SubchunkRequestPacket;
-
     namespace {
         thread_local const Level* chunkDispatchLevel = nullptr;
         thread_local uint64_t chunkDispatchGeneration = 0;
@@ -83,7 +36,7 @@ namespace perlin {
         };
 
     }
-    uint64_t GameSession::ReceivedChunkGeneration(const Level& level) {
+    uint64_t bedrock::ChunkPipeline::ReceivedGeneration(const Level& level) {
         return chunkDispatchLevel == &level ? chunkDispatchGeneration : level.IngestGeneration();
     }
     void GameSession::StartChunkWorker() {
@@ -107,10 +60,7 @@ namespace perlin {
         {
             std::lock_guard<std::mutex> lk(chunkPipeline.mutex);
             chunkPipeline.stop = true;
-            ++chunkPipeline.cancellation;
-            chunkPipeline.completed = chunkPipeline.submitted;
-            chunkPipeline.in.clear();
-            chunkPipeline.queuedBytes = 0;
+            chunkPipeline.CancelQueuedWorkLocked();
         }
         chunkPipeline.cv.notify_all();
         chunkPipeline.completionCv.notify_all();
@@ -122,107 +72,29 @@ namespace perlin {
         chunkPipeline.decodePool.reset();
     }
 
-    void GameSession::QueueChunkPacket(uint32_t id, const std::vector<uint8_t>& body,
-                                       const net::context::Settings& codec) {
+    void bedrock::ChunkPipeline::Enqueue(const Level& level, uint32_t id, const std::vector<uint8_t>& body,
+                                         const net::context::Settings& codec) {
         {
-            std::lock_guard lock(chunkPipeline.mutex);
-            if (chunkPipeline.stop)
+            std::lock_guard lock(mutex);
+            if (stop)
                 return;
-            chunkPipeline.in.push_back({id, body, codec, ReceivedChunkGeneration(netLevel),
-                                        ++chunkPipeline.submitted, chunkPipeline.cancellation});
-            chunkPipeline.queuedBytes += body.size();
+            in.push_back({id, body, codec, ReceivedGeneration(level), ++submitted, cancellation});
+            queuedBytes += body.size();
         }
-        chunkPipeline.cv.notify_one();
-    }
-
-    bool GameSession::ChunkReceiveBackpressured() {
-        std::lock_guard lock(chunkPipeline.mutex);
-#ifdef PERLIN_MOBILE
-        constexpr size_t maxBytes = (sizeof(void*) == 4 ? 4u : 8u) << 20;
-#else
-        constexpr size_t maxBytes = 16u << 20;
-#endif
-        return chunkPipeline.queuedBytes + chunkPipeline.activeBytes >= maxBytes ||
-               chunkPipeline.in.size() + chunkPipeline.activeCount >= 512;
-    }
-
-    void GameSession::CancelQueuedChunkWork() {
-        {
-            std::lock_guard lock(chunkPipeline.mutex);
-            chunkPipeline.in.clear();
-            chunkPipeline.queuedBytes = 0;
-            ++chunkPipeline.cancellation;
-            chunkPipeline.completed = chunkPipeline.submitted;
-        }
-        chunkPipeline.completionCv.notify_all();
-    }
-
-    GameSession::ChunkBarrierResult GameSession::WaitForEarlierChunkWork(uint64_t generation) {
-        std::unique_lock lock(chunkPipeline.mutex);
-        if (chunkPipeline.stop)
-            return ChunkBarrierResult::Cancelled;
-        // A sent-packet observer cannot synchronously read the unfinished world
-        // dispatch that is calling it, or reorder an entire UI lifecycle safely.
-        if (chunkPipeline.workerId == std::this_thread::get_id())
-            return ChunkBarrierResult::Reentrant;
-        const uint64_t watermark = chunkPipeline.submitted;
-        const uint64_t cancellation = chunkPipeline.cancellation;
-        ++chunkPipeline.barrierWaiters;
-        chunkPipeline.completionCv.notify_all();
-        chunkPipeline.completionCv.wait(lock, [&] {
-            return chunkPipeline.completed >= watermark || chunkPipeline.cancellation != cancellation ||
-                   chunkPipeline.stop;
-        });
-        --chunkPipeline.barrierWaiters;
-        if (chunkPipeline.cancellation != cancellation || chunkPipeline.stop ||
-            generation != netLevel.IngestGeneration())
-            return ChunkBarrierResult::Cancelled;
-        return ChunkBarrierResult::Ready;
+        cv.notify_one();
     }
 
     void GameSession::ChunkWorkerMain() {
         std::deque<ChunkPacket> batch;
-        {
-            std::lock_guard lock(chunkPipeline.mutex);
-            chunkPipeline.workerId = std::this_thread::get_id();
-        }
-        for (;;) {
-            {
-                std::unique_lock lock(chunkPipeline.mutex);
-                chunkPipeline.busy = false;
-                chunkPipeline.completionCv.notify_all();
-                chunkPipeline.cv.wait(lock, [&] {
-                    return chunkPipeline.stop || !chunkPipeline.in.empty();
-                });
-                if (chunkPipeline.stop) {
-                    chunkPipeline.workerId = {};
-                    chunkPipeline.completionCv.notify_all();
-                    return;
-                }
-                batch.swap(chunkPipeline.in);
-                chunkPipeline.activeBytes = std::exchange(chunkPipeline.queuedBytes, 0);
-                chunkPipeline.activeCount = batch.size();
-                chunkPipeline.busy = true;
-            }
+        while (chunkPipeline.TakeBatch(batch)) {
             for (auto& packet : batch) {
-                bool current;
-                {
-                    std::lock_guard lock(chunkPipeline.mutex);
-                    current = !chunkPipeline.stop && packet.cancellation == chunkPipeline.cancellation;
-                }
-                if (current && !Cancelled() && packet.generation == netLevel.IngestGeneration()) {
+                if (chunkPipeline.IsCurrent(packet) && !Cancelled() &&
+                    packet.generation == netLevel.IngestGeneration()) {
                     const ChunkDispatchScope chunkScope(netLevel, packet.generation);
                     const net::context::ScopedSettings codecScope(packet.codec);
                     dispatcher.Dispatch(packet.id, packet.body.data(), packet.body.size());
                 }
-                {
-                    std::lock_guard lock(chunkPipeline.mutex);
-                    chunkPipeline.activeBytes -= packet.body.size();
-                    std::vector<uint8_t>().swap(packet.body);
-                    --chunkPipeline.activeCount;
-                    chunkPipeline.completed = std::max(chunkPipeline.completed, packet.sequence);
-                }
-                chunkPipeline.completionCv.notify_all();
+                chunkPipeline.Finish(packet);
             }
             batch.clear();
         }
@@ -323,7 +195,7 @@ namespace perlin {
             id == ClientCacheMissResponsePacket::kId || id == proto::UpdateBlockPacket::kId ||
             id == proto::UpdateBlockSyncedPacket::kId || id == proto::UpdateSubchunkBlocksPacket::kId ||
             id == proto::BlockEntityDataPacket::kId) {
-            QueueChunkPacket(id, body, codec);
+            chunkPipeline.Enqueue(netLevel, id, body, codec);
             return;
         }
         bool worldRead = id == proto::ContainerOpenPacket::kId || id == proto::OpenSignPacket::kId;
@@ -336,11 +208,11 @@ namespace perlin {
                             event.event == proto::LevelEventPacketEvent::BlockStopBreak;
         }
         if (worldRead) {
-            const uint64_t generation = ReceivedChunkGeneration(netLevel);
-            const auto barrier = WaitForEarlierChunkWork(generation);
-            if (barrier == ChunkBarrierResult::Cancelled)
+            const uint64_t generation = chunkPipeline.ReceivedGeneration(netLevel);
+            const auto barrier = chunkPipeline.WaitForEarlierWork(netLevel, generation);
+            if (barrier == bedrock::ChunkPipeline::BarrierResult::Cancelled)
                 return;
-            if (barrier == ChunkBarrierResult::Reentrant) {
+            if (barrier == bedrock::ChunkPipeline::BarrierResult::Reentrant) {
                 Log("chunk", "cancelled reentrant world-reading packet {} from the chunk worker",
                     PacketName(id));
                 return;

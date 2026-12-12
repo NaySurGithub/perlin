@@ -102,7 +102,7 @@ namespace perlin {
     }
 
     void GameSession::HandleLevelChunk(const LevelChunkPacket& pkt, std::optional<ChunkLoadContext> resumed) {
-        const uint64_t generation = ReceivedChunkGeneration(netLevel);
+        const uint64_t generation = chunkPipeline.ReceivedGeneration(netLevel);
         const bool requestMode = IsRequestMode(pkt);
         const bool distant = requestMode && std::max(std::abs(pkt.x - loadProgress.viewCenterChunk[0]),
                                                      std::abs(pkt.z - loadProgress.viewCenterChunk[1])) >
@@ -375,7 +375,7 @@ namespace perlin {
     }
 
     void GameSession::HandleSubChunk(const SubchunkPacket& pkt) {
-        const uint64_t generation = ReceivedChunkGeneration(netLevel);
+        const uint64_t generation = chunkPipeline.ReceivedGeneration(netLevel);
         {
             std::lock_guard commitLock(chunkPipeline.commitMutex);
             if (generation != netLevel.IngestGeneration() || pkt.dimension != worldState.dimensionId)
@@ -607,7 +607,7 @@ namespace perlin {
     }
 
     void GameSession::HandleCacheMiss(const ClientCacheMissResponsePacket& pkt) {
-        const uint64_t generation = ReceivedChunkGeneration(netLevel);
+        const uint64_t generation = chunkPipeline.ReceivedGeneration(netLevel);
         if (generation != netLevel.IngestGeneration())
             return;
         std::vector<BlobWait> ready;
@@ -816,7 +816,7 @@ namespace perlin {
     }
 
     bool GameSession::ChunkInputCurrent() const {
-        return ReceivedChunkGeneration(netLevel) == netLevel.IngestGeneration();
+        return chunkPipeline.ReceivedGeneration(netLevel) == netLevel.IngestGeneration();
     }
 
     std::shared_ptr<GameSession::DeferredChunkChanges> GameSession::ActiveChunkChanges(int x, int y, int z) {

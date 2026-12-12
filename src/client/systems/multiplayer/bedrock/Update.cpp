@@ -125,12 +125,12 @@ namespace perlin {
             // The transport can close immediately after queueing a Bedrock
             // DisconnectPacket. Preserve that explicit reason if present.
             PreparedBatch finalBatch;
-            while (!ChunkReceiveBackpressured() && NextBatch(finalBatch)) {
+            while (!chunkPipeline.Backpressured() && NextBatch(finalBatch)) {
                 HandleBatch(std::move(finalBatch));
                 if (state == State::Failed)
                     return;
             }
-            if (ChunkReceiveBackpressured())
+            if (chunkPipeline.Backpressured())
                 return;
             // The decoder may still be preparing the final DisconnectPacket.
             if (bedrockSession.batchPipeline.Active() && !bedrockSession.batchPipeline.Drained())
@@ -219,7 +219,7 @@ namespace perlin {
                                       bedrockSession.batchPipeline.PendingBytes() >= 1024 * 1024
                                   ? 8
                                   : 4));
-        while (!Cancelled() && !ChunkReceiveBackpressured() && NextBatch(msg)) {
+        while (!Cancelled() && !chunkPipeline.Backpressured() && NextBatch(msg)) {
             HandleBatch(std::move(msg));
             if (state == State::Failed)
                 return;

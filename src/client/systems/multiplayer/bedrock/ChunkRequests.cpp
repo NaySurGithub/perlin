@@ -1,66 +1,15 @@
-#include "client/systems/resources/Brand.hpp"
-#include "util/Paths.hpp"
-#include "util/Env.hpp"
 #include "client/systems/multiplayer/GameSession.hpp"
-#include "client/systems/multiplayer/SessionPolicy.hpp"
-
-#include "client/systems/mods/ModManager.hpp"
-#include "util/SimClock.hpp"
-#include "util/GamePerformance.hpp"
-#include "util/SystemInfo.hpp"
-#include "client/systems/multiplayer/NbtJson.hpp"
-#include "client/systems/multiplayer/PacketLog.hpp"
-#include "client/systems/multiplayer/BlobCache.hpp"
-#include "client/systems/multiplayer/DeviceProfile.hpp"
-#include "client/systems/multiplayer/DefaultSkinGeometry.hpp"
-
-#include "network/bedrock/ClientIdentity.hpp"
-
-#include <openssl/ec.h>
-#include "network/NetherNet.hpp"
-#include "util/VarInt.hpp"
-#include "network/bedrock/LoginClaims.hpp"
-#include "network/bedrock/LoginBuilder.hpp"
-#include "network/Uuid.hpp"
-#include "network/bedrock/PacketHeader.hpp"
-#include "protocol/Packets.hpp"
-#include "util/Json.hpp"
-#include "world/level/block/BlockPalette.hpp"
-#include "world/level/chunk/ChunkCodec.hpp"
-#include "client/systems/config/Options.hpp"
-#include "client/systems/resources/ServerBlocks.hpp"
-
-#include "network/bedrock/BatchCodec.hpp"
-
-#include <algorithm>
-#include <utility>
-#include <unordered_set>
-#include <chrono>
-#include <cctype>
-#include <cmath>
-#include <cstdint>
-#include <cstdio>
-#include <cstring>
-#include <ctime>
-#include <iostream>
-#include <mutex>
-#include <random>
-#include <set>
-#include <streambuf>
-#include <thread>
 #include "util/Log.hpp"
+#include "world/level/chunk/ChunkCodec.hpp"
+#include "world/level/block/BlockPalette.hpp"
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <mutex>
+#include <unordered_set>
 
 namespace perlin {
-    using namespace batchcodec;
-    using proto::LevelChunkPacket;
-    using proto::SubChunkEntryEntry;
-    using proto::SubChunkEntryEntryResult;
-    using proto::SubchunkPacket;
-    using proto::Blob;
-    using proto::ClientCacheBlobStatusPacket;
-    using proto::ClientCacheMissResponsePacket;
     using proto::SubchunkRequestPacket;
-
     void GameSession::QueueSubChunkRequests(int dim, int cx, int cz, int firstSubY, int count, bool distant) {
         bool idle = false;
         {
@@ -87,12 +36,7 @@ namespace perlin {
             std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
             for (const auto& [pos, info] : chunkPipeline.columns)
                 cols.emplace_back(pos, ColumnInfo{info.dim, info.firstSubY, info.slots, {}});
-            chunkPipeline.requestedSlots.clear();
-            chunkPipeline.colPending.clear();
-            chunkPipeline.retries.clear();
-            chunkPipeline.inflight.clear();
-            chunkPipeline.reqQueue = {};
-            chunkPipeline.reqQueueFar = {};
+            chunkPipeline.ClearRequests();
         }
         for (const auto& [pos, info] : cols) {
             if (info.dim != worldState.dimensionId)

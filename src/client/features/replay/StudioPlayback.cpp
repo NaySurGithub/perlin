@@ -239,11 +239,11 @@ namespace perlin::replay {
             const int64_t epoch = static_cast<int64_t>(replayCtl.SeekTargetMs()) / 1000;
             bool keepWorld =
                 host.LoadingDone() && session->ReplayCanRewind(epoch) && session->ReplayRewindWorld(epoch);
-            std::unique_ptr<GameSession> old = std::move(session);
+            std::unique_ptr<GameSession> previousSession = std::move(session);
             particleLevel = nullptr;
             MakeSession();
             if (keepWorld) {
-                session->AdoptWorld(*old);
+                session->AdoptWorld(*previousSession);
                 if (levelRenderer)
                     levelRenderer->RebindLevel(&session->NetLevel());
                 replayWorldFromMs = static_cast<double>(epoch) * 1000.0;
@@ -251,9 +251,9 @@ namespace perlin::replay {
                 replayWorldFromMs = 0;
                 host.ResetLoading();
             }
-            if (!old->Transferring())
-                old->Disconnect();
-            retiredSessions.push_back(std::move(old));
+            if (!previousSession->Transferring())
+                previousSession->Disconnect();
+            retiredSessions.push_back(std::move(previousSession));
             replayTickClock.Reset(replayCtl.TimeMs());
             // New session actors must not inherit timestamps or visual state from
             // the abandoned future, even when chunk meshes can be retained.

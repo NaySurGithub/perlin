@@ -426,7 +426,7 @@ namespace perlin {
         using SentTap = session::PacketObservers::SentTap;
         void SetSentTap(SentTap t);
         void BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol);
-        void AdoptWorld(GameSession& old);
+        void AdoptWorld(GameSession& source);
         void WaitChunkWorkIdle();
         void ReplayEpoch(int64_t epoch);
         bool ReplayCanRewind(int64_t epoch) const;
@@ -681,7 +681,6 @@ namespace perlin {
         void BedrockInvSpread(const std::vector<int>& slots, int mode);
         struct InventoryMover;
         void StackAddress(proto::StackRequestSlotInfo& slot, int address, const proto::ItemV4& raw);
-        static uint64_t ReceivedChunkGeneration(const Level& level);
         bool CanUpdate() const;
         void ResetJavaConnection();
         bool PredictPlaceState(int x, int y, int z, int32_t runtimeId, bool resolved);
@@ -774,12 +773,8 @@ namespace perlin {
         void ChunkWorkerMain();
         void StartChunkWorker();
         void StopChunkWorker();
-        enum class ChunkBarrierResult { Ready, Cancelled, Reentrant };
-        ChunkBarrierResult WaitForEarlierChunkWork(uint64_t generation);
-        void CancelQueuedChunkWork();
-        bool ChunkReceiveBackpressured();
-        void QueueChunkPacket(uint32_t id, const std::vector<uint8_t>& body,
-                              const net::context::Settings& codec);
+        void ResetChunkTracking();
+
         bool ConnectWithRetry(const std::string& host, uint16_t port, bool transfer);
         bool ConnectImpl(const std::string& host, uint16_t port, const nethernet::JoinPreference& preference);
         bool FinishAuthentication();

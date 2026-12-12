@@ -62,6 +62,26 @@ namespace perlin::bedrock {
             uint64_t sequence = 0;
             uint64_t cancellation = 0;
         };
+        enum class BarrierResult { Ready, Cancelled, Reentrant };
+
+        static uint64_t ReceivedGeneration(const Level& level);
+        void Enqueue(const Level& level, uint32_t id, const std::vector<uint8_t>& body,
+                     const net::context::Settings& codec);
+        bool TakeBatch(std::deque<ChunkPacket>& batch);
+        bool IsCurrent(const ChunkPacket& packet);
+        void Finish(ChunkPacket& packet);
+        bool Backpressured();
+        BarrierResult WaitForEarlierWork(const Level& level, uint64_t generation);
+        void WaitUntilIdle();
+        bool Idle();
+        void CancelQueuedWorkLocked();
+        void CancelQueuedWork();
+        bool Rewind(Level& level, int64_t epoch);
+        void ClearBlobWaits();
+        // Both operations require the request lock. A reload retains the known columns.
+        void ClearRequests();
+        void ClearColumns();
+
         std::deque<ChunkPacket> in;
         size_t queuedBytes = 0, activeBytes = 0, activeCount = 0;
         bool stop = false;
@@ -74,37 +94,16 @@ namespace perlin::bedrock {
         class NearestQueue {
         public:
             using Key = std::tuple<int, int, int, int>;
-            NearestQueue() : set(Less{this}) {}
+            NearestQueue();
             NearestQueue(const NearestQueue&) = delete;
             NearestQueue& operator=(const NearestQueue&) = delete;
-            NearestQueue& operator=(NearestQueue&&) {
-                set.clear();
-                return *this;
-            }
-            void SetCenter(int x, int z) {
-                if (x == cx && z == cz)
-                    return;
-                std::vector<Key> all(set.begin(), set.end());
-                set.clear();
-                cx = x;
-                cz = z;
-                set.insert(all.begin(), all.end());
-            }
-            void push(const Key& k) {
-                set.insert(k);
-            }
-            bool empty() const {
-                return set.empty();
-            }
-            size_t size() const {
-                return set.size();
-            }
-            Key front() const {
-                return *set.begin();
-            }
-            void pop() {
-                set.erase(set.begin());
-            }
+            void clear();
+            void SetCenter(int x, int z);
+            void push(const Key& k);
+            bool empty() const;
+            size_t size() const;
+            Key front() const;
+            void pop();
             template <class Pred> void EraseIf(Pred&& pred) {
                 std::erase_if(set, pred);
             }
@@ -112,17 +111,7 @@ namespace perlin::bedrock {
         private:
             struct Less {
                 const NearestQueue* q;
-                bool operator()(const Key& a, const Key& b) const {
-                    const auto d = [this](const Key& k) {
-                        const long long dx = std::get<1>(k) - q->cx, dz = std::get<3>(k) - q->cz;
-                        return dx * dx + dz * dz;
-                    };
-                    const long long da = d(a), db = d(b);
-                    if (da != db)
-                        return da < db;
-                    return std::tie(std::get<0>(a), std::get<1>(a), std::get<3>(a), std::get<2>(a)) <
-                           std::tie(std::get<0>(b), std::get<1>(b), std::get<3>(b), std::get<2>(b));
-                }
+                bool operator()(const Key& a, const Key& b) const;
             };
             int cx = 0, cz = 0;
             std::set<Key, Less> set;
@@ -168,9 +157,7 @@ namespace perlin::bedrock {
             bool hasData = true;
             bool retry = false;
             bool requireLatest = false;
-            const std::vector<uint8_t>& Bytes() const {
-                return borrowed ? *borrowed : owned;
-            }
+            const std::vector<uint8_t>& Bytes() const;
         };
     };
 }
