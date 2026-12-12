@@ -142,11 +142,14 @@ int main() {
     CHECK(SelectSpawnTerrain(0.5, 0.5, false, true, 46, -6, 8, spawnReady) == SpawnTerrain::Wait);
 
     // A remote proxy can wait for the initial ACK before it starts streaming.
-    CHECK(CanAcknowledgeSpawnBeforeTerrain(true, true, 0, 0));
-    CHECK(!CanAcknowledgeSpawnBeforeTerrain(false, true, 0, 0));
-    CHECK(!CanAcknowledgeSpawnBeforeTerrain(true, false, 0, 0));
-    CHECK(!CanAcknowledgeSpawnBeforeTerrain(true, true, 1, 0));
-    CHECK(!CanAcknowledgeSpawnBeforeTerrain(true, true, 0, 8));
+    CHECK(CanAcknowledgeSpawnBeforeTerrain(true, true));
+    CHECK(!CanAcknowledgeSpawnBeforeTerrain(false, true));
+    CHECK(!CanAcknowledgeSpawnBeforeTerrain(true, false));
+    CHECK(SubChunkRequestAllowance(0, false) == 192);
+    CHECK(SubChunkRequestAllowance(191, false) == 1);
+    CHECK(SubChunkRequestAllowance(192, false) == 0);
+    CHECK(SubChunkRequestAllowance(3000, true) == 0);
+    CHECK(SubChunkRequestAllowance(0, true) == 1536);
 
     using ProtocolSource = LoginProtocolSelection::Source;
     const int latest = perlin::kBedrockProtocol;

@@ -35,6 +35,7 @@ namespace perlin::nethernet {
         std::string overrideVersion;
         bool transfer = false;
         bool retryCurrent = false;
+        bool reuseRoute = false;
     };
     struct JoinProfile {
         int protocol = kBedrockProtocol;

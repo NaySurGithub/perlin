@@ -232,26 +232,60 @@ namespace perlin {
 
     }
 
-    bool bedrock::Session::ConnectWithRetry(const std::string& host, uint16_t port, bool transfer) {
+    bool bedrock::Session::ConnectWithRetry(const std::string& host, uint16_t port, bool transfer,
+                                            bool reconnect) {
         auto& connection = game.connectionState;
 
         const bool direct = !connection.friendLease && !injectedTransport;
+        const bool realm = connection.friendLease && connection.friendLease->realmId != 0;
+        const bool embedded = injectedTransport && injectedTransport->IsLocalLoopback();
+        std::string destination = host;
+        uint16_t destinationPort = port;
+        if (realm && (connection.friendLease->realmClaimed.exchange(true) ||
+                      !connection.friendLease->signaling || !connection.friendLease->signaling->Alive())) {
+            if (!RefreshRealm(destination, destinationPort))
+                return false;
+        }
+        if (realm)
+            connection.friendLease->realmClaimed = true;
         const nethernet::JoinPreference preference{connection.serverProtocol.load(), connection.gameVersion,
                                                    connection.protocolOverride, connection.versionOverride,
-                                                   transfer};
-        if (ConnectImpl(host, port, preference))
+                                                   transfer, false, reconnect};
+        if (ConnectImpl(destination, destinationPort, preference))
             return true;
-        if (!direct || game.Cancelled() || !net)
+        if (game.Cancelled() || embedded)
+            return false;
+        // A transport can fail before StartGame, before the UI owns a live session.
+        // Retry once here, with a new Realm endpoint rather than the old lease.
+        bool lost;
+        {
+            std::lock_guard lock(connection.disconnectMutex);
+            lost = connection.disconnectInfo.connectionLost;
+        }
+        if (!transfer && (realm || direct) && lost) {
+            Log("bedrock", "transport failed during login; retrying once");
+            ResetForTransfer();
+            if (realm) {
+                if (!RefreshRealm(destination, destinationPort))
+                    return false;
+                connection.friendLease->realmClaimed = true;
+            }
+            auto retry = preference;
+            retry.transfer = realm;
+            return ConnectImpl(destination, destinationPort, retry);
+        }
+        if (!direct || !net)
             return false;
         auto retry = session::SelectLoginRetry(net->Info(), connection.protocolOverride,
                                                connection.loginRejection, connection.joinOlderServers);
         if (!retry)
             return false;
         retry->transfer = transfer;
+        retry->reuseRoute = reconnect;
         Log("bedrock", "server rejected protocol {}; retrying once with {}", connection.serverProtocol.load(),
             retry->retryCurrent ? kBedrockProtocol : retry->overrideProtocol);
         ResetForTransfer();
-        return ConnectImpl(host, port, *retry);
+        return ConnectImpl(destination, destinationPort, *retry);
     }
 
     void bedrock::Session::SetOutdated(int who) {
@@ -445,7 +479,7 @@ namespace perlin {
             net = std::move(injectedTransport);
         } else {
             SignalingRoute route = game.signalingRoute;
-            if (transfer || route.port == 0) {
+            if ((transfer && !preference.reuseRoute) || route.port == 0) {
                 route.port = port;
                 if (transfer)
                     route.https = host != "localhost" && host != "127.0.0.1" && host != "::1";
@@ -457,9 +491,12 @@ namespace perlin {
                       ? nether->ConnectFriend(*game.connectionState.friendLease, *game.identity)
                       : nether->Connect(host, route, *game.identity, 10, preference))) {
                 game.lastError = "transport: NetherNet: " + nether->LastError();
+                game.SetDisconnectInfo(-1, game.lastError, true);
                 game.state = GameSession::State::Failed;
                 return false;
             }
+            if (direct)
+                game.signalingRoute = route;
             net = std::move(nether);
         }
         if (game.Cancelled()) {
@@ -562,6 +599,7 @@ namespace perlin {
             if (std::chrono::steady_clock::now() - start > std::chrono::seconds(60)) {
                 game.lastError =
                     "handshake timed out in state " + std::to_string(static_cast<int>(game.state.load()));
+                game.SetDisconnectInfo(-1, game.lastError, true);
                 game.state = GameSession::State::Failed;
             }
             if (game.state == GameSession::State::InGame || game.state == GameSession::State::Failed)

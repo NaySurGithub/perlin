@@ -701,6 +701,7 @@ namespace perlin::servers {
                     std::shared_ptr<friendworld::Lease> lease;
                     if (friendworld::JoinRealm(acct, address.host, address.protocol, kBedrockVersion,
                                                address.host, lease, error)) {
+                        lease->realmId = id;
                         std::lock_guard lock(tabMutex);
                         friendLeaseReady = std::move(lease);
                     } else {

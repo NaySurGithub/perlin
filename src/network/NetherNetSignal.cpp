@@ -57,9 +57,37 @@ namespace perlin::nethernet {
         auto signal = ParseSignal(text, connection);
         if (!signal)
             return;
-        std::lock_guard lock(m);
+        std::unique_lock lock(m);
         items.push_back(std::move(*signal));
         cv.notify_all();
+        Drain(lock);
+    }
+
+    void SignalInbox::Forward(std::function<void(Signal)> handler) {
+        std::unique_lock lock(m);
+        liveHandler = std::move(handler);
+        Drain(lock);
+    }
+
+    void SignalInbox::Drain(std::unique_lock<std::mutex>& lock) {
+        if (draining || !liveHandler)
+            return;
+        draining = true;
+        while (!items.empty()) {
+            auto handler = liveHandler;
+            auto signal = std::move(items.front());
+            items.pop_front();
+            lock.unlock();
+            try {
+                handler(std::move(signal));
+            } catch (...) {
+                lock.lock();
+                draining = false;
+                throw;
+            }
+            lock.lock();
+        }
+        draining = false;
     }
 
     std::optional<Signal> SignalInbox::Next(std::chrono::milliseconds wait) {

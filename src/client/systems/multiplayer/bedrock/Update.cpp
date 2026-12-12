@@ -12,6 +12,18 @@ namespace perlin {
         auto& world = game.worldState;
         auto& loading = game.loadProgress;
 
+        if (game.state == GameSession::State::Failed || game.state == GameSession::State::Disconnected)
+            return;
+        if (game.state == GameSession::State::InGame && game.chunkPipeline.cacheStalled.exchange(false)) {
+            if (net && !net->IsLocalLoopback() && !game.IsReplay()) {
+                disableCacheForRetry = true;
+                Log("bedrock", "terrain blob delivery stalled; reconnecting with client cache disabled");
+                game.SetDisconnectInfo(-1, "Terrain cache delivery stalled; retrying without the blob cache.", true);
+                game.lastError = "terrain cache delivery stalled";
+                game.state = GameSession::State::Failed;
+                return;
+            }
+        }
         game.bedrockPlayer.ExpirePredictions();
         if (game.state == GameSession::State::InGame) {
             game.PumpInventory();
@@ -31,6 +43,33 @@ namespace perlin {
                 loading.spawnPlacementPending = false;
                 Log("bedrock", "spawn terrain ready at ({},{},{})", current.x, current.y, current.z);
             }
+        }
+        // Detect a stalled initial spawn independently of chat/entity traffic.
+        // A slowly progressing world is not treated as a timeout.
+        if (loading.startGameSeen && !loading.Initialized() && !loading.repeatSpawn &&
+            !world.dimAckPending && net && !net->IsLocalLoopback() && !game.IsReplay()) {
+            const auto now = std::chrono::steady_clock::now();
+            const int columns = loading.chunksReceived.load();
+            const uint64_t sections = loading.statSubChunksApplied.load();
+            const bool ack = loading.initializedSent.load();
+            if (terrainProgressAt == std::chrono::steady_clock::time_point{} ||
+                columns != terrainProgressColumns || sections != terrainProgressSections ||
+                ack != terrainProgressAck) {
+                terrainProgressAt = now;
+                terrainProgressColumns = columns;
+                terrainProgressSections = sections;
+                terrainProgressAck = ack;
+            } else if (now - terrainProgressAt >= std::chrono::seconds(45)) {
+                game.lastError = "initial spawn terrain stopped progressing";
+                Log("bedrock", "{} (columns={}, sections={}, spawn={}, initialized={})", game.lastError,
+                    columns, sections, loading.spawnSeen, ack);
+                disableCacheForRetry = true;
+                game.SetDisconnectInfo(-1, game.lastError, true);
+                game.state = GameSession::State::Failed;
+                return;
+            }
+        } else {
+            terrainProgressAt = {};
         }
         if (!game.IsReplay() && game.state == GameSession::State::InGame && loading.startGameSeen &&
             loading.lastRequestedChunkRadius.load() !=
@@ -195,6 +234,7 @@ namespace perlin {
             const auto again = packs.Tick();
             if (again.step == PackDownloader::Step::Failed) {
                 game.lastError = "resource pack download failed: " + again.message;
+                game.SetDisconnectInfo(-1, game.lastError, true);
                 game.state = GameSession::State::Failed;
             } else if (again.step == PackDownloader::Step::RequestChunk) {
                 for (const uint32_t index : again.chunks)

@@ -114,6 +114,7 @@ namespace perlin::bedrock {
         std::lock_guard lock(blobMutex);
         blobWaits.clear();
         blobWaiters.clear();
+        cacheStalled = false;
     }
 
     void ChunkPipeline::ClearRequests() {

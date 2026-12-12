@@ -34,16 +34,16 @@ namespace perlin {
             std::lock_guard lock(session.chunkPipeline.blobMutex);
             return session.chunkPipeline.blobWaits.size();
         }
-        static void ExpireBlobs(GameSession& session) {
+        static bool ExpireBlobs(GameSession& session) {
             {
                 std::lock_guard lock(session.chunkPipeline.blobMutex);
                 for (auto& [id, wait] : session.chunkPipeline.blobWaits) {
                     (void)id;
-                    wait.asks = 2;
-                    wait.askedAt = std::chrono::steady_clock::now() - std::chrono::seconds(4);
+                    wait.askedAt = std::chrono::steady_clock::now() - std::chrono::seconds(21);
                 }
             }
             session.chunkPipeline.RetryBlobWaits();
+            return session.chunkPipeline.cacheStalled.exchange(false);
         }
         static std::pair<size_t, size_t> Changes(GameSession& session, int x, int z) {
             std::lock_guard lock(session.chunkPipeline.commitMutex);
@@ -520,10 +520,11 @@ namespace perlin::selftest {
 
             rig.PendingColumn(4, 0, hash + 5, 2);
             rig.Send(Reply(4, -4, 0, Subchunk(-4, 112)));
-            ChunkPipelineTestAccess::ExpireBlobs(rig.session);
-            check.Check(
-                rig.session.chunkPipeline.PendingSubChunkRequests() > 0 && rig.At(4, -4, 0) == local(112),
-                "an exhausted column cache wait requests missing sections without clearing newer data");
+            const auto pendingBefore = rig.session.chunkPipeline.PendingSubChunkRequests();
+            const bool stalled = ChunkPipelineTestAccess::ExpireBlobs(rig.session);
+            check.Check(stalled && rig.session.chunkPipeline.PendingSubChunkRequests() == pendingBefore &&
+                            rig.At(4, -4, 0) == local(112),
+                        "expired whole-column cache waits signal recovery without inventing subchunk requests");
 
             ChunkCodec::CellIds biomeCells;
             for (size_t cell = 0; cell < biomeCells.size(); ++cell)

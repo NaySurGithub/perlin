@@ -1,4 +1,5 @@
 #pragma once
+#include <atomic>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -39,6 +40,9 @@ namespace perlin {
             std::string worldName;
             std::string version;
             int protocol = 0;
+            int64_t realmId = 0;
+            std::atomic<bool> realmClaimed{false};
+            std::atomic<bool> realmRetired{false};
             std::function<void()> leave;
 
             Lease() = default;

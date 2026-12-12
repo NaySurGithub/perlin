@@ -89,9 +89,15 @@ namespace perlin::session {
 
     enum class SpawnTerrain { Wait, Player, Publisher };
 
-    constexpr bool CanAcknowledgeSpawnBeforeTerrain(bool initialRemoteSpawn, bool poseKnown,
-                                                    int chunksReceived, int publisherRadius) {
-        return initialRemoteSpawn && poseKnown && chunksReceived == 0 && publisherRadius <= 0;
+    constexpr bool CanAcknowledgeSpawnBeforeTerrain(bool initialRemoteSpawn, bool poseKnown) {
+        // PlayerSpawn is the server's spawn permission. Some servers wait for
+        // the initialization ACK before delivering the remaining terrain.
+        return initialRemoteSpawn && poseKnown;
+    }
+
+    constexpr size_t SubChunkRequestAllowance(size_t outstanding, bool initialized) {
+        const size_t limit = initialized ? 1536 : 192;
+        return outstanding >= limit ? 0 : limit - outstanding;
     }
 
     // A proxy may hold the actual placement until the initialization ACK.

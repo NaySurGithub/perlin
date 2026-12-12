@@ -142,6 +142,7 @@ namespace perlin {
             std::lock_guard<std::mutex> lk(connectionState.disconnectMutex);
             connectionState.disconnectInfo = DisconnectInfo{};
         }
+        connectionState.reconnectRequested = true;
         connectionState.transferRequested = true;
         return true;
     }

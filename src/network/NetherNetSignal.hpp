@@ -3,6 +3,7 @@
 #include <condition_variable>
 #include <cstdint>
 #include <deque>
+#include <functional>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -36,6 +37,8 @@ namespace perlin::nethernet {
 
         void Receive(const std::string& from, const std::string& text);
         std::optional<Signal> Next(std::chrono::milliseconds wait);
+        // Switch from polling to ordered live delivery without dropping queued signals.
+        void Forward(std::function<void(Signal)> handler);
 
     private:
         const std::string host;
@@ -43,6 +46,9 @@ namespace perlin::nethernet {
         std::mutex m;
         std::condition_variable cv;
         std::deque<Signal> items;
+        std::function<void(Signal)> liveHandler;
+        bool draining = false;
+        void Drain(std::unique_lock<std::mutex>& lock);
     };
 
 }

@@ -98,6 +98,33 @@ int main() {
     result = packs.OnChunk({.packId = id, .chunkIndex = 1, .payload = payload});
     CHECK(result.step == PackDownloader::Step::PackDone && packs.AllReceived());
     std::filesystem::remove_all(dir);
+    packs.Reset();
+    // A Realm may advertise a different size in the initial offer.
+    offer.size = 9;
+    CHECK(packs.Plan({offer}).size() == 1);
+    packs.OnDataInfo(info);
+    packs.OnChunk({.packId = id, .chunkIndex = 0, .payload = {'a', 'b'}});
+    packs.OnChunk({.packId = id, .chunkIndex = 1, .payload = {'c', 'd'}});
+    CHECK(packs.OnChunk({.packId = id, .chunkIndex = 2, .payload = {'e', 'f'}}).step ==
+          PackDownloader::Step::PackDone);
+    packs.Reset();
+    CHECK(packs.Plan({offer}).empty() && packs.Cached() == 1);
+    packs.Reset();
+    offer.size = 10;
+    CHECK(packs.Plan({offer}).size() == 1);
+    std::filesystem::remove_all(dir);
+    packs.Reset();
+    // Realm-sized chunks get a bounded request window, replenished on receipt.
+    constexpr uint32_t realmChunk = 102400;
+    offer.size = 37ull * realmChunk;
+    CHECK(packs.Plan({offer}).size() == 1);
+    result = packs.OnDataInfo({.packId = id, .maxChunkSize = realmChunk,
+                               .chunkCount = 37, .size = offer.size});
+    CHECK((result.chunks == std::vector<uint32_t>{0, 1, 2, 3, 4}));
+    result = packs.OnChunk({.packId = id, .chunkIndex = 0,
+                            .payload = std::vector<uint8_t>(realmChunk, 42)});
+    CHECK((result.chunks == std::vector<uint32_t>{5}));
+    std::filesystem::remove_all(dir);
     if (!failures)
         std::puts("pack_download_retry_selftest: ok");
     return failures != 0;

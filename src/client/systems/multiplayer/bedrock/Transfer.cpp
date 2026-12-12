@@ -1,10 +1,12 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "util/ThreadPool.hpp"
+#include "network/Realms.hpp"
 #include "util/Log.hpp"
 
 #include <exception>
 #include <mutex>
 #include <thread>
+#include <utility>
 
 namespace perlin {
     namespace {
@@ -37,8 +39,9 @@ namespace perlin {
         connection.transferring = true;
         const std::string host = connection.transferHost;
         const uint16_t port = connection.transferPort;
+        const bool reconnect = connection.reconnectRequested.exchange(false);
         try {
-            connection.transferThread = std::thread([this, host, port] {
+            connection.transferThread = std::thread([this, host, port, reconnect] {
                 NameThisThread("perlin-transfer");
                 TransferScope scope(this, game.connectionState.transferring);
                 try {
@@ -46,7 +49,18 @@ namespace perlin {
                     if (game.Cancelled())
                         return;
                     ResetForTransfer();
-                    const bool connected = ConnectWithRetry(host, port, true);
+                    std::string destination = host;
+                    uint16_t destinationPort = port;
+                    auto& lease = game.connectionState.friendLease;
+                    if (reconnect && lease && lease->realmId != 0) {
+                        if (!RefreshRealm(destination, destinationPort))
+                            return;
+                    } else if (!reconnect && lease) {
+                        // A server-issued Transfer targets a new address, not the original Realm peer.
+                        lease->Release();
+                        lease.reset();
+                    }
+                    const bool connected = ConnectWithRetry(destination, destinationPort, true, reconnect);
                     if (!connected)
                         Log("bedrock", "transfer failed: {}", game.lastError);
                     else
@@ -63,16 +77,47 @@ namespace perlin {
         }
     }
 
+    bool bedrock::Session::RefreshRealm(std::string& host, uint16_t& port) {
+        auto& lease = game.connectionState.friendLease;
+        if (!lease || lease->realmId == 0)
+            return true;
+        const int64_t id = lease->realmId;
+        const std::string worldName = lease->worldName;
+        if (!lease->realmRetired.exchange(true) && lease->signaling)
+            lease->signaling->Close();
+        realms::Address address;
+        std::string error;
+        std::shared_ptr<friendworld::Lease> fresh;
+        if (!game.account || !realms::Join(*game.account, id, address, error) ||
+            address.protocol == "DEFAULT" ||
+            !friendworld::JoinRealm(*game.account, address.host, address.protocol,
+                                    kBedrockVersion, worldName, fresh, error)) {
+            if (error.empty())
+                error = "Could not refresh the Realm connection";
+            game.SetDisconnectInfo(-1, error, true);
+            game.FailConnect(error);
+            return false;
+        }
+        fresh->realmId = id;
+        lease = std::move(fresh);
+        host = address.host;
+        port = 0;
+        Log("realms", "refreshed Realm join endpoint for {}", id);
+        return true;
+    }
+
     void bedrock::Session::ResetForTransfer() {
         auto& loading = game.loadProgress;
         auto& motion = game.motionState;
 
         StopBatchPipeline();
+        game.chunkPipeline.Stop();
         game.scriptMessages.Clear();
         loading.grantedRadius.store(0);
         loading.viewRadiusChunks = 0;
         Disconnect();
         game.ResetWorldForDimension();
+        game.chunkPipeline.Start();
         game.entities.Clear();
         ResetNegotiation();
         game.SetEmbeddedPaused(false);

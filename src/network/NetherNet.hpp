@@ -105,13 +105,7 @@ namespace perlin {
 #endif
 
         bool IsConnected() const override;
-#ifdef __EMSCRIPTEN__
         std::string LastError() const override;
-#else
-        std::string LastError() const override {
-            return lastError;
-        }
-#endif
         const NetherNetServerInfo& Info() const override {
             return serverInfo;
         }
@@ -140,7 +134,8 @@ namespace perlin {
 
         // Keeps listening to the host after the channel opens: Bedrock hosts trickle
         // further ICE candidates (relay routes in particular) after their answer.
-        void ListenAfterConnect(friendworld::Lease& lease);
+        void ListenAfterConnect(friendworld::Lease& lease,
+                                const std::shared_ptr<nethernet::SignalInbox>& inbox);
         std::string connectionId;
         std::weak_ptr<friendworld::Signaling> lateSignaling;
 

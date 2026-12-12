@@ -162,10 +162,10 @@ namespace perlin::bedrock {
             ChunkLoadContext context;
             std::vector<uint8_t> tail;
             std::chrono::steady_clock::time_point askedAt;
-            int asks = 0;
         };
         std::mutex blobMutex;
         uint64_t nextBlobWait = 0;
+        std::atomic<bool> cacheStalled{false};
         std::unordered_map<uint64_t, BlobWait> blobWaits;
         std::unordered_map<uint64_t, std::vector<uint64_t>> blobWaiters;
         std::atomic<uint64_t> statBlobHit{0}, statBlobMiss{0};

@@ -99,6 +99,8 @@ namespace perlin::screen {
         if (!loading.startAt.time_since_epoch().count())
             loading.startAt = now;
         const int chunks = session->Loading().ChunksReceived();
+        if (chunks < loading.chunkBase)
+            loading.chunkBase = 0;
         const int freshChunks = chunks - loading.chunkBase;
 
         if (levelRenderer)
@@ -129,8 +131,12 @@ namespace perlin::screen {
                                                                              levelRenderer->MeshesInFlight())
                                   : 0;
 
-        const bool enough = !session->IsJava() && freshChunks >= 9 && assets && placed && meshed >= 9 &&
-                            levelRenderer && levelRenderer->MeshesInFlight() == 0;
+        const auto pose = session->Movement().Pose();
+        const bool spawnUploaded = levelRenderer && pose.known &&
+            perlin::session::TerrainFootprintReady(pose.x, pose.z, 0.5, [&](int x, int z) {
+                return levelRenderer->HasUploadedChunk(session->NetLevel(), ChunkPos{x, z});
+            });
+        const bool enough = !session->IsJava() && freshChunks > 0 && assets && placed && spawnUploaded;
         if (enough) {
             if (!loading.readyArmed) {
                 loading.readyArmed = true;
@@ -158,10 +164,16 @@ namespace perlin::screen {
             }
         } else if (!placed || (session->IsJava() && !session->Movement().Pose().known) || freshChunks == 0) {
             t.message = tr("perlin.loading.world", "Waiting for the world");
-            if (waited > std::chrono::seconds(20))
-                t.detail = tr("perlin.loading.worldSlow", "The server has not sent any terrain yet (%1 s)",
-                              {std::to_string(static_cast<int>(
-                                  std::chrono::duration_cast<std::chrono::seconds>(waited).count()))});
+            if (waited > std::chrono::seconds(20)) {
+                const auto elapsed = std::to_string(static_cast<int>(
+                    std::chrono::duration_cast<std::chrono::seconds>(waited).count()));
+                if (freshChunks == 0)
+                    t.detail = tr("perlin.loading.worldSlow", "The server has not sent any terrain yet (%1 s)",
+                                  {elapsed});
+                else
+                    t.detail = "Waiting for spawn terrain (" + elapsed + " s; " +
+                               std::to_string(freshChunks) + " columns received)";
+            }
         } else {
             t.message = tr("progressScreen.message.building", "Building terrain");
             const float fraction = std::min(1.0f, static_cast<float>(std::min<size_t>(meshed, 49)) / 49.0f);

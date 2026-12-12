@@ -69,25 +69,33 @@ namespace perlin {
             }
         }
 
-        void RespondToPacks(GameSession& game, PackStatus status, const char* name) {
+        bool RespondToPacks(GameSession& game, PackStatus status, const char* name) {
             Log("bedrock", "ResourcePackClientResponse {}", static_cast<int>(status));
             ResourcePackClientResponsePacket response;
             response.responseStatus = status;
             response.responseStatusName = name;
-            game.Send(response);
+            return game.Send(response);
         }
     }
 
     void bedrock::Session::ResetNegotiation() {
         cacheStatusSent = false;
         packsCompletedSent = false;
+        terrainProgressAt = {};
+        terrainProgressColumns = 0;
+        terrainProgressSections = 0;
+        terrainProgressAck = false;
         game.loadProgress.lastRequestedChunkRadius = 0;
     }
 
     void bedrock::Session::MountPacks() {
         packs.MountAll();
         i18n::Lang::Get().Invalidate();
-        RespondToPacks(game, PackStatus::HaveAllPacks, "downloadingfinished");
+        if (!RespondToPacks(game, PackStatus::HaveAllPacks, "downloadingfinished")) {
+            game.lastError = "failed to send HaveAllPacks";
+            game.SetDisconnectInfo(-1, game.lastError, true);
+            game.state = GameSession::State::Failed;
+        }
     }
 
     void bedrock::Session::HandlePackDownload(const PackDownloader::Result& result) {
@@ -113,14 +121,25 @@ namespace perlin {
     void bedrock::Session::AdvertiseCache() {
         if (cacheStatusSent)
             return;
-        game.Send(ClientCacheStatusPacket{.enabled = BlobCache::Instance().Usable()});
-        cacheStatusSent = true;
+        const bool enabled = !disableCacheForRetry && BlobCache::Instance().Usable();
+        cacheStatusSent = game.Send(ClientCacheStatusPacket{.enabled = enabled});
+        Log("bedrock", "ClientCacheStatus enabled={} sent={}", enabled, cacheStatusSent);
+        if (!cacheStatusSent) {
+            game.lastError = "failed to send ClientCacheStatus";
+            game.SetDisconnectInfo(-1, game.lastError, true);
+            game.state = GameSession::State::Failed;
+        }
     }
 
     void bedrock::Session::CompletePackNegotiation() {
         if (!packsCompletedSent) {
-            RespondToPacks(game, PackStatus::Completed, "resourcepackstackfinished");
-            packsCompletedSent = true;
+            packsCompletedSent = RespondToPacks(game, PackStatus::Completed, "resourcepackstackfinished");
+            if (!packsCompletedSent) {
+                game.lastError = "failed to send resource pack completion";
+                game.SetDisconnectInfo(-1, game.lastError, true);
+                game.state = GameSession::State::Failed;
+                return;
+            }
         }
         AdvertiseCache();
     }
@@ -241,6 +260,7 @@ namespace perlin {
             Log("bedrock", "Transfer -> {}:{}", t.serverAddress, t.port);
             connection.transferHost = t.serverAddress;
             connection.transferPort = t.port;
+            connection.reconnectRequested = false;
             connection.transferRequested = true;
         });
 

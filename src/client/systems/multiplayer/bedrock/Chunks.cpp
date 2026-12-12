@@ -430,6 +430,10 @@ namespace perlin {
                 body.owned = JoinBlobs(wait);
                 body.borrowed = nullptr;
                 bodies.push_back(std::move(body));
+            } else {
+                std::lock_guard lock(game.loadProgress.reqMutex);
+                if (const auto pending = inflight.find(body.key); pending != inflight.end())
+                    pending->second = std::chrono::steady_clock::now() + std::chrono::seconds(20);
             }
         }
         SendBlobStatus(missing, have);
@@ -578,7 +582,10 @@ namespace perlin {
                                have.begin() + static_cast<std::ptrdiff_t>(h + hn));
             m += mn;
             h += hn;
-            game.Send(status);
+            if (!game.Send(status)) {
+                cacheStalled = true;
+                return;
+            }
         }
     }
 
@@ -660,29 +667,19 @@ namespace perlin {
     }
 
     void bedrock::ChunkPipeline::RetryBlobWaits() {
-        constexpr auto kAskAgain = std::chrono::seconds(3);
-        constexpr int kMaxAsks = 3;
+        constexpr auto kBlobDeadline = std::chrono::seconds(20);
         const auto now = std::chrono::steady_clock::now();
-        std::vector<uint64_t> missing;
         {
             std::lock_guard commitLock(commitMutex);
             loadOrder.Synchronize(game.netLevel.IngestGeneration());
             std::vector<std::tuple<int, int, int, int>> dropped;
-            std::vector<std::pair<ChunkLoadContext, int>> droppedColumns;
+            bool inlineCacheExpired = false;
             {
                 std::lock_guard lock(blobMutex);
                 for (auto it = blobWaits.begin(); it != blobWaits.end();) {
                     BlobWait& wait = it->second;
                     const bool current = ChunkContextCurrent(wait.context, !wait.column.has_value());
-                    if (current && now - wait.askedAt < kAskAgain) {
-                        ++it;
-                        continue;
-                    }
-                    if (current && ++wait.asks < kMaxAsks) {
-                        wait.askedAt = now;
-                        for (size_t i = 0; i < wait.hashes.size(); i++)
-                            if (!wait.filled[i])
-                                missing.push_back(wait.hashes[i]);
+                    if (current && now - wait.askedAt < kBlobDeadline) {
                         ++it;
                         continue;
                     }
@@ -696,7 +693,7 @@ namespace perlin {
                     }
                     if (current) {
                         if (wait.column)
-                            droppedColumns.emplace_back(wait.context, wait.column->dimension);
+                            inlineCacheExpired = true;
                         else
                             dropped.push_back(wait.slot);
                     }
@@ -708,27 +705,11 @@ namespace perlin {
             });
             for (const auto& key : dropped)
                 CompleteRequest(key, true);
-            // A lost full-column cache response must not leave its reserved column
-            // empty forever. Request only sections that no newer reply has filled.
-            for (const auto& [context, dimension] : droppedColumns) {
-                const DimensionInfo info = ChunkCodec::Dimension(dimension);
-                {
-                    std::lock_guard lock(game.loadProgress.reqMutex);
-                    ColumnInfo& column = columns[{context.order.x, context.order.z}];
-                    column.dim = dimension;
-                    column.firstSubY = info.MinSubChunk();
-                    column.slots = info.slots;
-                }
-                for (int i = 0; i < info.slots; ++i) {
-                    const int y = info.MinSubChunk() + i;
-                    if (!game.netLevel.HasSectionAt(context.order.x * 16, y * 16, context.order.z * 16))
-                        QueueSubChunkRequests(dimension, context.order.x, context.order.z, y, 1);
-                }
-            }
+            // Full-column mode does not authorize SubchunkRequest. Recover
+            // with a new cache-disabled login if the peer never supplies blobs.
+            if (inlineCacheExpired || !dropped.empty())
+                cacheStalled = true;
         }
-        std::sort(missing.begin(), missing.end());
-        missing.erase(std::unique(missing.begin(), missing.end()), missing.end());
-        SendBlobStatus(missing, {});
     }
 
     bool bedrock::ChunkPipeline::PrepareSubChunk(int cx, int cz, int absSubY, const SubChunkData& sc,

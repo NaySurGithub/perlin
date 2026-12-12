@@ -2,6 +2,7 @@
 #include "network/NetherNetJoin.hpp"
 #include "client/systems/multiplayer/PackDownloader.hpp"
 #include <atomic>
+#include <chrono>
 #include <optional>
 #include <unordered_map>
 #include "network/XboxAuth.hpp"
@@ -39,11 +40,12 @@ namespace perlin::bedrock {
 
         static std::string BrandFrom(const std::string& engine, const std::string& gameVersion);
         bool SendLoadingScreen(bool start, std::optional<uint32_t> id = std::nullopt);
-        bool ConnectWithRetry(const std::string& host, uint16_t port, bool transfer);
+        bool ConnectWithRetry(const std::string& host, uint16_t port, bool transfer, bool reconnect = false);
         bool ConnectImpl(const std::string& host, uint16_t port, const nethernet::JoinPreference& preference);
         bool FinishAuthentication();
         void BeginTransfer();
         void ResetForTransfer();
+        bool RefreshRealm(std::string& host, uint16_t& port);
         bool IsTransferWorker() const;
         void Update();
         void SetOutdated(int who);
@@ -99,6 +101,11 @@ namespace perlin::bedrock {
 
         PackDownloader packs;
         bool cacheStatusSent = false;
+        bool disableCacheForRetry = false;
+        std::chrono::steady_clock::time_point terrainProgressAt{};
+        int terrainProgressColumns = 0;
+        uint64_t terrainProgressSections = 0;
+        bool terrainProgressAck = false;
         bool packsCompletedSent = false;
 
         std::unique_ptr<Transport> injectedTransport;

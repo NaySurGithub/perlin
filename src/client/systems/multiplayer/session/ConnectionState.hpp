@@ -20,6 +20,7 @@ namespace perlin::session {
         std::atomic<bool> cancelled{false};
         std::atomic<bool> transferring{false};
         std::atomic<bool> transferRequested{false};
+        std::atomic<bool> reconnectRequested{false};
         std::thread transferThread;
 
         std::mutex updateMutex;

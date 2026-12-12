@@ -23,8 +23,7 @@ namespace perlin {
         const bool waitingForTerrain = ready == session::SpawnTerrain::Wait;
         // Some proxies send PlayerSpawn and wait for its ACK before sending any terrain.
         if (waitingForTerrain && !session::CanAcknowledgeSpawnBeforeTerrain(
-                                     initialRemoteSpawn, current.known, game.loadProgress.ChunksReceived(),
-                                     game.loadProgress.viewRadiusChunks))
+                                     initialRemoteSpawn, current.known))
             return;
         // Some older proxies omit PlayerSpawn; tolerate that only after terrain actually exists.
         if (!game.loadProgress.spawnSeen && now - game.loadProgress.startGameAt <= std::chrono::seconds(8))

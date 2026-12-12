@@ -136,6 +136,25 @@ int main() {
         CHECK(!inbox.Next(std::chrono::milliseconds(10)));
     }
 
+    {
+        SignalInbox inbox("realm", "123");
+        inbox.Receive("realm", "CONNECTRESPONSE 123 answer");
+        CHECK(inbox.Next(std::chrono::milliseconds(0))->payload == "answer");
+        // Already queued when ReliableDataChannel opens, plus new trickle ICE.
+        inbox.Receive("realm", "CANDIDATEADD 123 queued");
+        std::vector<std::string> delivered;
+        inbox.Forward([&](Signal signal) {
+            delivered.push_back(signal.payload);
+            if (signal.payload == "queued")
+                inbox.Receive("realm", "CANDIDATEADD 123 reentrant");
+        });
+        inbox.Receive("realm", "CANDIDATEADD 999 stale");
+        inbox.Receive("other", "CANDIDATEADD 123 foreign");
+        inbox.Receive("realm", "CANDIDATEADD 123 live");
+        CHECK((delivered == std::vector<std::string>{"queued", "reentrant", "live"}));
+        CHECK(!inbox.Next(std::chrono::milliseconds(0)));
+    }
+
     if (failures) {
         std::fprintf(stderr, "nethernet_signal_selftest FAILED (%d)\n", failures);
         return 1;

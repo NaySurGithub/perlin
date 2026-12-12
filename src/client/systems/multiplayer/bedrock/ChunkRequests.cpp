@@ -1,5 +1,6 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 #include "util/Log.hpp"
+#include "client/systems/multiplayer/SessionPolicy.hpp"
 #include "world/level/chunk/ChunkCodec.hpp"
 #include "world/level/block/BlockPalette.hpp"
 #include <algorithm>
@@ -236,7 +237,12 @@ namespace perlin {
 
     void bedrock::ChunkPipeline::PumpRequests(int budget) {
         constexpr size_t kMaxBatch = 32;
+        if (game.Cancelled() || game.connectionState.transferring || game.connectionState.transferRequested ||
+            game.state != GameSession::State::InGame)
+            return;
         RetryBlobWaits();
+        if (cacheStalled)
+            return;
         auto now = std::chrono::steady_clock::now();
         std::vector<std::pair<int, int>> completed;
         {
@@ -263,7 +269,11 @@ namespace perlin {
             int dimension = 0, cx = 0, cz = 0, firstY = 0, count = 0;
             {
                 std::lock_guard<std::mutex> lk(game.loadProgress.reqMutex);
-                const bool farOk = game.netLevel.lodOnlyCount.load() < 1500 && inflight.size() < 3000;
+                const size_t allowance = session::SubChunkRequestAllowance(inflight.size(),
+                                                                          game.loadProgress.Initialized());
+                if (allowance == 0)
+                    break;
+                const bool farOk = game.netLevel.lodOnlyCount.load() < 1500;
                 reqQueue.SetCenter(game.loadProgress.viewCenterChunk[0],
                                    game.loadProgress.viewCenterChunk[1]);
                 reqQueueFar.SetCenter(game.loadProgress.viewCenterChunk[0],
@@ -284,7 +294,7 @@ namespace perlin {
                 cz = std::get<3>(key);
                 std::array<int, kMaxBatch> ys{};
                 size_t used = 0;
-                while (!queue.empty() && used < kMaxBatch) {
+                while (!queue.empty() && used < std::min(kMaxBatch, allowance)) {
                     auto k = queue.front();
                     if (std::get<0>(k) != dimension || std::get<1>(k) != cx || std::get<3>(k) != cz)
                         break;
@@ -315,7 +325,16 @@ namespace perlin {
             req.origin = {cx, 0, cz};
             for (int i = 0; i < count; i++)
                 req.requests.push_back({0, static_cast<int8_t>(firstY + i), 0});
-            game.Send(req);
+            if (!game.Send(req)) {
+                std::lock_guard lock(game.loadProgress.reqMutex);
+                for (int j = 0; j < count; ++j) {
+                    const auto key = std::make_tuple(dimension, cx, firstY + j, cz);
+                    inflight.erase(key);
+                    if (requestedSlots.contains(key))
+                        reqQueue.push(key);
+                }
+                break;
+            }
             game.loadProgress.statRequestsSent += count;
         }
         LogChunkStats();

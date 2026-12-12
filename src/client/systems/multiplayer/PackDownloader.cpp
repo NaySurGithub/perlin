@@ -81,6 +81,7 @@ namespace perlin {
         currentKey.clear();
         queuedKeys.clear();
         fileFor.clear();
+        offeredSizes.clear();
         active.clear();
         offeredPacks.clear();
         retryCount = 0;
@@ -95,7 +96,24 @@ namespace perlin {
         const auto path = std::filesystem::path(directory) / fileName;
         if (!std::filesystem::is_regular_file(path, ec))
             return false;
-        return size == 0 || std::filesystem::file_size(path, ec) == size;
+        const uint64_t actual = std::filesystem::file_size(path, ec);
+        if (ec)
+            return false;
+        if (size == 0 || actual == size)
+            return true;
+        // ResourcePacksInfo and ResourcePackDataInfo can advertise different
+        // sizes. Only reuse such a file when a completed, validated transfer
+        // recorded both sizes for this exact UUID/version.
+        std::ifstream receipt(path.string() + ".complete");
+        uint64_t offered = 0, received = 0;
+        return (receipt >> offered >> received) && offered == size && received == actual;
+    }
+
+    void PackDownloader::RecordCompleted(const std::string& fileName, uint64_t offeredSize,
+                                         uint64_t actualSize) {
+        const auto path = std::filesystem::path(directory) / (fileName + ".complete");
+        std::ofstream receipt(path, std::ios::trunc);
+        receipt << offeredSize << ' ' << actualSize << '\n';
     }
 
     bool PackDownloader::Store(const std::string& fileName, const std::vector<uint8_t>& bytes) {
@@ -112,6 +130,9 @@ namespace perlin {
             if (!out)
                 return false;
         }
+        // Invalidate any receipt before replacing the corresponding archive.
+        std::filesystem::remove(path.string() + ".complete", ec);
+        ec.clear();
         std::filesystem::rename(tmp, path, ec);
         return !ec;
     }
@@ -154,6 +175,7 @@ namespace perlin {
             }
             awaiting.insert(str::Lower(uuid));
             fileFor[str::Lower(uuid)] = fileName;
+            offeredSizes[str::Lower(uuid)] = pack.size;
             request.push_back(uuid + "_" + pack.version);
         }
         return request;
@@ -205,6 +227,9 @@ namespace perlin {
                 a.chunkCount = static_cast<uint32_t>(computed);
         }
         a.size = info.size;
+        a.offeredSize = offeredSizes[key];
+        if (info.maxChunkSize > 0)
+            a.window = std::clamp(512u * 1024u / info.maxChunkSize, 1u, 100u);
         expectedBytes += info.size;
         a.hash = info.hash;
         a.fileName = fileFor.contains(key) ? fileFor[key] : SafeName(key) + ".zip";
@@ -317,15 +342,19 @@ namespace perlin {
             Refill(a, r);
             return r;
         }
-        if (a.size != 0 && a.data.size() != a.size)
+        const bool sizeMatches = a.data.size() == a.size;
+        const bool hashMatches = a.hash.empty() || Sha256(a.data) == a.hash;
+        if (!sizeMatches)
             Log("packs", "warning: {} is {} bytes, the server said {}", a.packId, a.data.size(), a.size);
-        if (!a.hash.empty() && Sha256(a.data) != a.hash)
+        if (!hashMatches)
             Log("packs", "warning: {} does not match the SHA-256 the server announced", a.packId);
         if (!Store(a.fileName, a.data)) {
             r.step = Step::Failed;
             r.message = "could not write " + a.fileName + " to " + directory;
             return r;
         }
+        if (sizeMatches && hashMatches)
+            RecordCompleted(a.fileName, a.offeredSize, a.size);
         Log("packs", "{} saved as {} ({} bytes)", a.packId, a.fileName, a.data.size());
         downloaded++;
         donePacks++;
