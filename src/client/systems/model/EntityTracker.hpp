@@ -160,6 +160,7 @@ namespace perlin::entity {
         int variant = 0, markVariant = 0, color = 0;
         float health = -1.0f;
         uint32_t moveSerial = 0;
+        uint32_t javaVehicleCorrectionSerial = 0;
         uint32_t hurtSerial = 0;
         bool dying = false;
         uint32_t swingSerial = 0;
@@ -304,6 +305,9 @@ namespace perlin::entity {
         void RotateHead(uint64_t rid, float pitch, float headYaw, bool onGround);
         void MoveJava(uint64_t rid,glm::dvec3 position,bool relative,bool hasPosition,
                       std::optional<float> yaw,std::optional<float> pitch,bool onGround);
+        void CorrectJavaVehicle(uint64_t rid, glm::dvec3 pos, float yaw, float pitch);
+        bool PredictJavaVehicle(uint64_t rid, uint32_t correctionSerial, glm::dvec3 pos,
+                                glm::dvec3 velocity, float yaw, float pitch, bool ground);
         void RotateJavaHead(uint64_t rid,float head);
         void SetJavaPlayerInfo(const std::string& uuid,const std::string& name,int mode);
         void SetJavaSkinParts(uint64_t rid,uint8_t parts);
@@ -347,7 +351,7 @@ namespace perlin::entity {
         void Visit(const std::function<void(const Entity&)>& visit) const;
         void Snapshot(std::vector<Entity>& out) const;
         void SnapshotCollision(std::vector<CollisionActor>& out) const;
-        void SnapshotJavaCollisionBoxes(int64_t ridingUid, std::vector<physics::Box>& out) const;
+        void SnapshotJavaCollisionBoxes(int64_t ridingUid, std::vector<physics::Box>& out, bool modern = false) const;
         size_t Count() const;
         bool Find(uint64_t rid, Entity& out) const;
         bool FindUnique(int64_t uid, Entity& out) const;

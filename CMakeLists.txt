@@ -698,6 +698,10 @@ foreach(PERLIN_PHYSICS_SOURCE IN ITEMS
         "${CMAKE_CURRENT_SOURCE_DIR}/src/world/movement/VehiclePhysics.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/player/LocalPlayer.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/JavaSession.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/packets/Player.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/packets/Entities.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/packets/World.cpp"
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/shared/packets/Interface.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/Session.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/1.8.9/Session.cpp"
         "${CMAKE_CURRENT_SOURCE_DIR}/src/client/systems/multiplayer/java/1.12.2/Session.cpp"
@@ -1008,6 +1012,11 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(task_group_selftest PRIVATE cxx_std_23)
     target_link_libraries(task_group_selftest PRIVATE Threads::Threads)
     add_test(NAME task_group_selftest COMMAND task_group_selftest)
+    add_executable(threading_selftest tests/threading_selftest.cpp)
+    target_include_directories(threading_selftest PRIVATE src)
+    target_compile_features(threading_selftest PRIVATE cxx_std_23)
+    target_link_libraries(threading_selftest PRIVATE Threads::Threads)
+    add_test(NAME threading_selftest COMMAND threading_selftest)
     add_executable(java_program_cache_selftest tests/java_program_cache_selftest.cpp
         src/client/systems/renderer/gpu/JavaProgramCache.cpp)
     target_include_directories(java_program_cache_selftest PRIVATE src "${glm_SOURCE_DIR}")
@@ -1038,7 +1047,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(java1122_wire_selftest PRIVATE src)
     target_compile_features(java1122_wire_selftest PRIVATE cxx_std_23)
     add_test(NAME java1122_wire_selftest COMMAND java1122_wire_selftest)
-    add_executable(java1122_session_selftest tests/java1122_session_selftest.cpp)
+    add_executable(java1122_session_selftest tests/java1122_session_selftest.cpp src/util/JsonValue.cpp)
     target_include_directories(java1122_session_selftest PRIVATE src)
     target_compile_features(java1122_session_selftest PRIVATE cxx_std_23)
     add_test(NAME java1122_session_selftest COMMAND java1122_session_selftest)
@@ -1082,7 +1091,11 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(java1122_physics_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
     target_compile_features(java1122_physics_selftest PRIVATE cxx_std_23)
     add_test(NAME java1122_physics_selftest COMMAND java1122_physics_selftest)
-    foreach(java_physics_test java1122_physics_selftest java189_world_selftest java189_movement_selftest java189_parity_selftest java189_play_selftest)
+    add_executable(java1122_boat_selftest tests/java1122_boat_selftest.cpp src/world/movement/PlayerPhysics.cpp)
+    target_include_directories(java1122_boat_selftest PRIVATE src "${CMAKE_CURRENT_BINARY_DIR}/generated")
+    target_compile_features(java1122_boat_selftest PRIVATE cxx_std_23)
+    add_test(NAME java1122_boat_selftest COMMAND java1122_boat_selftest)
+    foreach(java_physics_test java1122_boat_selftest java1122_physics_selftest java189_world_selftest java189_movement_selftest java189_parity_selftest java189_play_selftest)
         if(MSVC)
             target_compile_options(${java_physics_test} PRIVATE /fp:strict)
         else()
@@ -1660,7 +1673,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(helddestroy_selftest PRIVATE cxx_std_23)
     add_test(NAME helddestroy_selftest COMMAND helddestroy_selftest)
     add_executable(bedrock_animation_selftest tests/bedrock_animation_selftest.cpp
-        src/client/systems/entity/BedrockAnimation.cpp src/client/systems/attachable/Geometry.cpp
+        src/client/systems/entity/BedrockAnimation.cpp src/client/systems/attachable/BedrockHandAnimation.cpp src/client/systems/attachable/Geometry.cpp
         src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Molang.cpp src/util/JsonValue.cpp)
     target_include_directories(bedrock_animation_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(bedrock_animation_selftest PRIVATE cxx_std_23)

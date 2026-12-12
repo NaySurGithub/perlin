@@ -47,6 +47,13 @@ namespace perlin {
         SetPose(input.position[0], input.position[1], input.position[2], input.yaw, input.pitch);
         pose.onGround = input.onGround;
         if (input.javaRiding) {
+            const auto& vehicle = input.javaVehicle;
+            const bool controlled = IsJava1122() && vehicle && ridingDriver.load() &&
+                                    uint64_t(ridingUid.load()) == vehicle->runtime;
+            if (controlled) {
+                if (!java::ValidPositionLook({vehicle->position, vehicle->yaw, vehicle->pitch}) ||
+                    !SendJava1122(java::v1122::BoatPaddles(vehicle->paddles[0], vehicle->paddles[1]))) return false;
+            }
             java::Writer look;
             java::WriteLook(look, next.yaw, next.pitch, input.onGround);
             if (!SendJava(0x05, look))
@@ -55,6 +62,8 @@ namespace perlin {
             java::WriteSteer(steer, input.javaStrafe, input.javaForward, input.javaJump, input.javaSneak);
             if (!SendJava(0x0c, steer))
                 return false;
+            if (controlled && !SendJava1122(java::v1122::VehiclePosition(
+                    {vehicle->position, vehicle->yaw, vehicle->pitch}))) return false;
             ++authTick;
             ++movePacketsSent;
             return true;
@@ -268,7 +277,10 @@ namespace perlin {
         if (!vehicle)
             return false;
         entity::Entity e;
-        return entities.FindUnique(vehicle, e) && e.type == "minecraft:horse";
+        if (!entities.FindUnique(vehicle, e)) return false;
+        return e.type == "minecraft:horse" || (IsJava1122() &&
+            (e.type == "minecraft:donkey" || e.type == "minecraft:mule" ||
+             e.type == "minecraft:skeleton_horse" || e.type == "minecraft:zombie_horse"));
     }
     bool GameSession::SendJavaPlace(int x, int y, int z, int face, const float click[3]) {
         if (face < 0 || (face > 5 && face != 255))

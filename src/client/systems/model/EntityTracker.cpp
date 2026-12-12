@@ -602,6 +602,35 @@ namespace perlin::entity {
         ++e.moveSerial;
     }
 
+    void EntityTracker::CorrectJavaVehicle(uint64_t rid, glm::dvec3 pos, float yaw, float pitch) {
+        std::lock_guard lock(mutex);
+        auto it = entities.find(rid);
+        if (it == entities.end()) return;
+        auto& e = it->second;
+        e.pos = e.prevPos = e.netPos = pos;
+        e.yaw = e.prevYaw = e.netYaw = yaw;
+        e.pitch = e.prevPitch = e.netPitch = pitch;
+        e.haveNet = true;
+        e.lerp = {};
+        e.hasQueued = false;
+        ++e.javaVehicleCorrectionSerial;
+        ++e.moveSerial;
+    }
+    bool EntityTracker::PredictJavaVehicle(uint64_t rid, uint32_t correctionSerial, glm::dvec3 pos,
+                                          glm::dvec3 velocity, float yaw, float pitch, bool ground) {
+        std::lock_guard lock(mutex);
+        auto it = entities.find(rid);
+        if (it == entities.end() || it->second.javaVehicleCorrectionSerial != correctionSerial) return false;
+        auto& e = it->second;
+        e.pos = pos;
+        e.vel = velocity;
+        e.yaw = yaw;
+        e.pitch = pitch;
+        e.onGround = ground;
+        e.lerp = {};
+        e.hasQueued = false;
+        return true;
+    }
     void EntityTracker::RotateJavaHead(uint64_t rid, float head) {
         std::lock_guard lock(mutex);
         const auto it = entities.find(rid);
@@ -964,14 +993,14 @@ namespace perlin::entity {
         out.resize(i);
     }
 
-    void EntityTracker::SnapshotJavaCollisionBoxes(int64_t ridingUid, std::vector<physics::Box>& out) const {
+    void EntityTracker::SnapshotJavaCollisionBoxes(int64_t ridingUid, std::vector<physics::Box>& out, bool modern) const {
         std::lock_guard lock(mutex);
         out.clear();
         for (const auto& [rid, e] : entities) {
             if (!e.javaEdition || e.dying || e.localOnly || rid == selfRuntime ||
                 (ridingUid != 0 && e.uniqueId == ridingUid))
                 continue;
-            if (auto box = physics::java189::SolidEntityBox(e.type, e.pos.x, e.pos.y, e.pos.z))
+            if (auto box = physics::java189::SolidEntityBox(e.type, e.pos.x, e.pos.y, e.pos.z, modern))
                 out.push_back(*box);
         }
     }

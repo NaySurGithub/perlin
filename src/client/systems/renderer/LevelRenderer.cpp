@@ -70,7 +70,7 @@ namespace perlin {
                                                            static_cast<unsigned>(policy.uploadBytes >> 20), 1, 128)) << 20;
         // Let the OS place workers; hard pinning on heterogeneous phones can
         // concentrate all meshing on the same two cores and starve the frame.
-        meshPool = std::make_unique<ThreadPool>(threads, true, "perlin-mesh");
+        meshPool = std::make_unique<ThreadPool>(threads, true, "perlin-mesh", false, maxInFlight + 3);
         Log("render", "mesh workers {}, decode helpers {}, generation {}, in-flight {}, upload {} MiB/frame",
             threads, policy.decode, policy.generation, maxInFlight, uploadBytes >> 20);
     }
@@ -787,6 +787,7 @@ namespace perlin {
             return;
         }
 
+        freeSlots = std::min(freeSlots, meshPool->Available());
         size_t admitted = 0;
         // Publish a few jobs at a time: workers can start immediately while
         // the render thread prepares the next group of snapshots.

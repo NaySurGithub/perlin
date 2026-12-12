@@ -1,4 +1,4 @@
-#include "client/systems/entity/BedrockAnimation.hpp"
+#include "client/systems/attachable/BedrockHandAnimation.hpp"
 #include "client/systems/config/RenderResolution.hpp"
 #include "client/systems/attachable/AnimationStyle.hpp"
 #include "client/systems/gfx/BedrockLighting.hpp"

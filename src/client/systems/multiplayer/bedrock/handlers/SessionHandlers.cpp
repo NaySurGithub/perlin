@@ -1,4 +1,5 @@
-#include "client/systems/multiplayer/handlers/HandlerSupport.hpp"
+#include "util/Log.hpp"
+#include "client/systems/multiplayer/bedrock/handlers/HandlerSupport.hpp"
 
 namespace perlin {
     using namespace proto;
@@ -39,11 +40,9 @@ namespace perlin {
 
     void GameSession::RegisterSessionHandlers() {
         On<NetworkSettingsPacket>([this](const NetworkSettingsPacket& p) {
-            compressThreshold = p.compressionThreshold;
-            compressAlgorithm = static_cast<uint16_t>(p.compressionAlgorithm);
-            compressEnabled = true;
+            bedrockSession.ConfigureCompression(p.compressionThreshold, static_cast<uint16_t>(p.compressionAlgorithm));
             Log("bedrock", "NetworkSettings threshold={} algorithm={}", p.compressionThreshold,
-                compressAlgorithm);
+                bedrockSession.compressAlgorithm);
             if (!SendLogin()) {
                 lastError = "failed to send Login";
                 state = State::Failed;
