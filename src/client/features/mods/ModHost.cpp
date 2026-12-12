@@ -1,3 +1,4 @@
+#include "client/features/mods/ModViews.hpp"
 #include "client/systems/config/AntiAliasing.hpp"
 #include "client/features/mods/ModsInternal.hpp"
 #include "client/systems/renderer/chunk/BlockColours.hpp"
@@ -35,37 +36,6 @@
 namespace perlin {
     using abi::Status;
     namespace {
-        abi::Item ToItem(const GameSession::ItemStackInfo& s) {
-            abi::Item i;
-            if (s.Empty())
-                return i;
-            i.name = s.name;
-            i.count = s.count;
-            i.aux = s.aux;
-            i.damage = s.damage;
-            i.enchanted = s.enchanted;
-            i.customName = s.customName;
-            for (const auto& e : s.enchants)
-                i.enchants.emplace_back(e.first, e.second);
-            i.lore = s.lore;
-            return i;
-        }
-
-        abi::Item ToItem(const ui::HudItem& s) {
-            abi::Item i;
-            if (s.Empty())
-                return i;
-            i.name = s.name;
-            i.count = s.count;
-            i.aux = s.aux;
-            i.damage = s.maxDamage > 0 ? s.aux : 0;
-            i.enchanted = s.enchanted;
-            i.customName = s.customName;
-            for (const auto& e : s.enchants)
-                i.enchants.emplace_back(e.first, e.second);
-            i.lore = s.lore;
-            return i;
-        }
 
         struct OptionAccess {
             std::string key;
@@ -230,21 +200,21 @@ namespace perlin {
             abi::Inventory inv;
             if (!modLive) {
                 for (int i = 0; i < 9; i++)
-                    inv.slots[static_cast<size_t>(i)] = ToItem(deps.hudState.hotbar[i]);
-                inv.offhand = ToItem(deps.hudState.offhand);
+                    inv.slots[static_cast<size_t>(i)] = mods::ToItem(deps.hudState.hotbar[i]);
+                inv.offhand = mods::ToItem(deps.hudState.offhand);
                 inv.selected = deps.hudState.selectedSlot;
                 w.write(inv);
                 return Status::Ok;
             }
             const GameSession::InventoryView view = modLive->GetInventory();
             for (int i = 0; i < 9; i++)
-                inv.slots[static_cast<size_t>(i)] = ToItem(view.hotbar[i]);
+                inv.slots[static_cast<size_t>(i)] = mods::ToItem(view.hotbar[i]);
             for (int i = 0; i < 27; i++)
-                inv.slots[static_cast<size_t>(9 + i)] = ToItem(view.main[i]);
+                inv.slots[static_cast<size_t>(9 + i)] = mods::ToItem(view.main[i]);
             for (int i = 0; i < 4; i++)
-                inv.armor[static_cast<size_t>(i)] = ToItem(view.armor[i]);
-            inv.offhand = ToItem(view.offhand);
-            inv.cursor = ToItem(view.cursor);
+                inv.armor[static_cast<size_t>(i)] = mods::ToItem(view.armor[i]);
+            inv.offhand = mods::ToItem(view.offhand);
+            inv.cursor = mods::ToItem(view.cursor);
             inv.selected = view.selected;
             inv.open = modLive->InventoryIsOpen();
             w.write(inv);

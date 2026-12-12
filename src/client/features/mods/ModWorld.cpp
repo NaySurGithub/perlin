@@ -1,3 +1,4 @@
+#include "client/features/mods/ModViews.hpp"
 #include "client/systems/config/AntiAliasing.hpp"
 #include "client/features/mods/ModsInternal.hpp"
 #include "client/systems/renderer/chunk/BlockColours.hpp"
@@ -37,50 +38,6 @@ namespace perlin {
     namespace {
         constexpr uint8_t kMapWaterFlag = 2, kMapLavaFlag = 4, kMapLeavesFlag = 8, kMapSnowFlag = 16,
                           kMapRockFlag = 32;
-        abi::Entity ToEntity(const entity::Entity& e) {
-            abi::Entity out;
-            out.runtimeId = e.runtimeId;
-            out.uniqueId = e.uniqueId;
-            out.type = e.type;
-            out.name = e.name;
-            out.nameTag = e.nameTag;
-            out.uuid = e.uuid;
-            out.x = e.pos.x;
-            out.y = e.pos.y;
-            out.z = e.pos.z;
-            out.yaw = e.yaw;
-            out.pitch = e.pitch;
-            out.headYaw = e.headYaw;
-            out.health = e.health;
-            out.scale = e.scale;
-            out.onGround = e.onGround;
-            out.isPlayer = e.isPlayer;
-            out.isItem = e.isItem;
-            out.isSelf = e.isSelf;
-            out.flags = abi::EntityFlags::from_bits(e.flags);
-            out.itemName = e.itemName;
-            out.itemCount = e.itemCount;
-            out.mainHand = e.mainHand;
-            out.offHand = e.offHand;
-            for (int i = 0; i < 4; i++)
-                out.armor[static_cast<size_t>(i)] = e.armor[i];
-            out.vehicleUid = e.vehicleUid;
-            out.ownerUid = e.ownerUid;
-            out.targetUid = e.targetUid;
-            out.variant = e.variant;
-            out.markVariant = e.markVariant;
-            out.color = e.color;
-            out.dying = e.dying;
-            const auto health = e.attributes.find("minecraft:health");
-            out.maxHealth = health != e.attributes.end() ? health->second.max : -1.0f;
-            for (const auto& [name, a] : e.attributes)
-                out.attributes.push_back({name, a.min, a.value, a.max});
-            for (const auto& [key, value] : e.props)
-                out.properties.emplace_back(key, value);
-            for (const auto& [key, text] : e.propText)
-                out.propertyText.emplace_back(key, text);
-            return out;
-        }
 
         class NameCache {
         public:
@@ -766,7 +723,7 @@ namespace perlin {
             }
             w.put<uint32_t>(static_cast<uint32_t>(picked.size()));
             for (const entity::Entity* e : picked)
-                w.write(ToEntity(*e));
+                w.write(mods::EntityDetails(*e));
             return Status::Ok;
         });
 
@@ -778,7 +735,7 @@ namespace perlin {
             const bool ok = modLive ? modLive->Entities().Find(id, e) : deps.previewEntities.Find(id, e);
             if (!ok)
                 return Status::NotFound;
-            w.write(ToEntity(e));
+            w.write(mods::EntityDetails(e));
             return Status::Ok;
         });
 

@@ -1,3 +1,4 @@
+#include "client/features/mods/ModViews.hpp"
 #include "client/features/mods/ModsInternal.hpp"
 #include "network/NetherNet.hpp"
 #include "client/features/mods/ModHost.hpp"
@@ -36,21 +37,6 @@ namespace perlin {
             return i.name + "|" + std::to_string(i.aux) + "|" + std::to_string(i.count) + "|" + i.customName;
         }
 
-        abi::Item ToAbi(const ui::HudItem& s) {
-            abi::Item i;
-            if (s.Empty())
-                return i;
-            i.name = s.name;
-            i.count = s.count;
-            i.aux = s.aux;
-            i.damage = s.maxDamage > 0 ? s.aux : 0;
-            i.enchanted = s.enchanted;
-            i.customName = s.customName;
-            for (const auto& e : s.enchants)
-                i.enchants.emplace_back(e.first, e.second);
-            i.lore = s.lore;
-            return i;
-        }
     }
 
     void ModHost::RegisterHudHooks() {
@@ -87,7 +73,7 @@ namespace perlin {
                 modHooks.tooltipLines.clear();
             }
             abi::EventTooltip e;
-            e.item = ToAbi(item);
+            e.item = mods::ToItem(item);
             abi::Writer w;
             w.write(e);
             mods.Dispatch(abi::Event::Tooltip, w, 20.0);
