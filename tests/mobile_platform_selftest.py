@@ -29,7 +29,8 @@ assert "metal" in ios["UIRequiredDeviceCapabilities"]
 platform = root / "src/client/platform"
 picker = (platform / "ios/DocumentPicker.mm").read_text()
 assert "SDL_PROP_WINDOW_UIKIT_WINDOW_POINTER" in picker and "dataWithContentsOfURL" not in picker
-sdl = (platform / "sdl/AppPlatform_SDL.cpp").read_text()
+sdl = "\n".join((platform / "sdl" / name).read_text()
+                for name in ("AppPlatform_SDL.cpp", "SdlDialogs.cpp", "SdlInput.cpp"))
 assert sdl.count("StageMobileImport(") == 2
 assert '"documentExtension"' in sdl and "String documentExtension(String uri)" in activity
 pump = sdl.split("void AppPlatform_SDL::PumpFrame()", 1)[1].split("void AppPlatform_SDL::Run()", 1)[0]
