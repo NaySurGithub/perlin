@@ -35,8 +35,8 @@ if(NOT TARGET perlin_gpu)
         pack/Bindings.cpp
         pack/JavaPackAtlas.cpp
         pack/JavaPackFrame.cpp
-        pack/pack/Geometry.cpp
-        pack/pack/ExternalDraws.cpp
+        pack/Geometry.cpp
+        pack/ExternalDraws.cpp
         JavaProgramCache.cpp
         PackConvert.cpp
         PackSkyMesh.cpp
