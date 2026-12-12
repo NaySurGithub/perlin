@@ -1,4 +1,5 @@
 #pragma once
+#include "client/systems/attachable/Attachable.hpp"
 #include "client/systems/entity/EntityRenderer.hpp"
 #include "client/systems/entity/JavaAnimation.hpp"
 #include "client/systems/entity/CapePhysics.hpp"
