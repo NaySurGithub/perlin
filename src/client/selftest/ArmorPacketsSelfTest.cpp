@@ -149,7 +149,7 @@ namespace perlin::selftest {
             Check(rig.session.GetInventory().armor[1].damage == 35,
                   "another actor's equipment does not replace local armor");
 
-            rig.session.Inventory().ClickSlot(GameSession::kInvArmor0 + 1, false);
+            rig.session.Inventory().ClickSlot(perlin::inventory::kArmor0 + 1, false);
             rig.AckLatest();
             rig.session.Inventory().ClickSlot(0, false);
             rig.AckLatest();
@@ -191,7 +191,7 @@ namespace perlin::selftest {
             rig.Damage(0, 5);
             Check(rig.session.GetInventory().armor[0].Empty(),
                   "damage does not populate an empty armor slot");
-            rig.session.Inventory().ClickSlot(GameSession::kInvArmor0, false);
+            rig.session.Inventory().ClickSlot(perlin::inventory::kArmor0, false);
             Check(rig.requests.empty(), "clearing equipment clears its raw inventory stack too");
         }
         {

@@ -282,7 +282,7 @@ namespace perlin {
         if (loop->webWaitingForGpu || webCapped) {
             if (sessionReady && session && !session->Transferring()) {
                 session->Update();
-                session->PumpRequests(256);
+                session->chunkPipeline.PumpRequests(256);
             }
             platform->PumpFrame();
             return;

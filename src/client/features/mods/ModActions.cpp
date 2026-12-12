@@ -198,7 +198,7 @@ namespace perlin {
             if (!modLive)
                 return Status::Unavailable;
             deps.handRenderer.Swing(deps.options.hand);
-            modLive->SendSwingArm("build");
+            modLive->Actions().SendSwingArm("build");
             return Status::Ok;
         });
 
@@ -234,7 +234,7 @@ namespace perlin {
             int dest[3];
             std::copy(use.dest, use.dest + 3, dest);
             deps.handRenderer.Swing(deps.options.hand);
-            modLive->SendSwingArm("build");
+            modLive->Actions().SendSwingArm("build");
             modLive->Actions().SendUseItemOnBlock(x, y, z, face, click, eye, static_cast<int>(use.use), dest);
             return Status::Ok;
         });
@@ -252,7 +252,7 @@ namespace perlin {
             const glm::vec3 point = ModEntityClick(e);
             const float click[3] = {point.x, point.y, point.z};
             deps.handRenderer.Swing(deps.options.hand);
-            modLive->SendSwingArm("attack");
+            modLive->Actions().SendSwingArm("attack");
             modLive->Actions().SendAttackEntity(id, eye, click);
             return Status::Ok;
         });
@@ -271,7 +271,7 @@ namespace perlin {
                            const glm::vec3 point = ModEntityClick(e);
                            const float click[3] = {point.x, point.y, point.z};
                            deps.handRenderer.Swing(deps.options.hand);
-                           modLive->SendSwingArm("interact");
+                           modLive->Actions().SendSwingArm("interact");
                            modLive->Actions().SendInteractEntity(id, eye, click);
                            return Status::Ok;
                        });
@@ -284,7 +284,7 @@ namespace perlin {
             if (!modLive)
                 return Status::Unavailable;
             deps.handRenderer.Swing(deps.options.hand);
-            modLive->SendSwingArm("mine");
+            modLive->Actions().SendSwingArm("mine");
             modLive->Actions().SendBreakAction(0, x, y, z, face);
             if (modLive->GameType() == 1)
                 modLive->Actions().SendBreakAction(1, x, y, z, face);

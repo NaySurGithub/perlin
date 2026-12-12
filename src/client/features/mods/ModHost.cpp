@@ -228,7 +228,7 @@ namespace perlin {
             if (!modLive)
                 return Status::Unavailable;
             deps.hudState.selectedSlot = slot;
-            modLive->SelectHotbarSlot(slot);
+            modLive->Inventory().SelectHotbarSlot(slot);
             return Status::Ok;
         });
 
@@ -244,7 +244,8 @@ namespace perlin {
 
         scope.Register(Op::InventorySwap, [this](CallContext&, abi::Reader& r, abi::Writer&) {
             const int32_t a = r.get<int32_t>(), b = r.get<int32_t>();
-            if (!r.Ok() || a < 0 || b < 0 || a >= GameSession::kInvSlots || b >= GameSession::kInvSlots)
+            if (!r.Ok() || a < 0 || b < 0 || a >= perlin::inventory::kPlayerSlots ||
+                b >= perlin::inventory::kPlayerSlots)
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;
@@ -256,7 +257,7 @@ namespace perlin {
             const int32_t slot = r.get<int32_t>();
             const bool right = r.boolean();
             const bool shift = r.boolean();
-            if (!r.Ok() || slot < 0 || slot >= GameSession::kInvSlots)
+            if (!r.Ok() || slot < 0 || slot >= perlin::inventory::kPlayerSlots)
                 return Status::BadArguments;
             if (!modLive)
                 return Status::Unavailable;

@@ -24,11 +24,26 @@
 namespace perlin {
     class GameSession;
     struct SubChunkData;
+    struct MovementProtocolTestAccess;
+    struct ChunkPipelineTestAccess;
 }
 
 namespace perlin::bedrock {
     struct ChunkPipeline {
         explicit ChunkPipeline(GameSession& game);
+        void Reload();
+        void PumpRequests(int budget);
+        int PendingSubChunkRequests() const;
+
+    private:
+        friend class perlin::GameSession;
+        friend struct perlin::MovementProtocolTestAccess;
+        friend struct perlin::ChunkPipelineTestAccess;
+        friend class Interactions;
+        friend class Handlers;
+        friend class Session;
+
+        void PruneChunks(int centerChunkX, int centerChunkZ, int radiusChunks);
         struct DeferredChunkChanges {
             struct CellEdit {
                 uint64_t revision = 0;

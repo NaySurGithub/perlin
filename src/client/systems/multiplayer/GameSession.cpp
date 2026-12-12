@@ -9,6 +9,7 @@ namespace perlin {
         bedrock::Handlers::Bind(*this);
         chunkPipeline.Start();
     }
+
     GameSession::~GameSession() {
         Retire();
     }
@@ -36,7 +37,7 @@ namespace perlin {
     session::PlayerActions& GameSession::Actions() {
         if (IsJava())
             return javaPlayer;
-        return interactions;
+        return bedrockPlayer;
     }
 
     const char* GameSession::PacketName(uint32_t id) {
@@ -124,5 +125,149 @@ namespace perlin {
             chunkPipeline.Stop();
             javaSession = std::move(selected);
         }
+    }
+
+    bool GameSession::RequestReconnect() {
+        if (IsJava() || connectionState.lastHost.empty() || connectionState.transferring ||
+            (bedrockSession.net && bedrockSession.net->IsLocalLoopback()))
+            return false;
+        connectionState.transferHost = connectionState.lastHost;
+        connectionState.transferPort = connectionState.lastPort;
+        {
+            std::lock_guard<std::mutex> lk(connectionState.disconnectMutex);
+            connectionState.disconnectInfo = DisconnectInfo{};
+        }
+        connectionState.transferRequested = true;
+        return true;
+    }
+
+    net::context::Settings GameSession::PacketCodecSettings() const {
+        return {connectionState.serverProtocol.load(std::memory_order_relaxed),
+                connectionState.shieldItemId.load(std::memory_order_relaxed)};
+    }
+
+    void GameSession::CancelConnect() noexcept {
+        connectionState.cancelled.store(true, std::memory_order_release);
+    }
+
+    bool GameSession::Cancelled() const noexcept {
+        return connectionState.cancelled.load(std::memory_order_acquire);
+    }
+
+    void GameSession::SetPackDirectory(const std::string& dir) {
+        bedrockSession.packs.SetDirectory(dir);
+    }
+
+    std::vector<PackDownloader::PackFile> GameSession::ServerPackFiles() const {
+        return bedrockSession.packs.Files();
+    }
+
+    bool GameSession::Transferring() const {
+        return connectionState.transferring;
+    }
+
+    std::string GameSession::ServerBrand() const {
+        std::lock_guard lock(bedrockSession.brandMutex);
+        return bedrockSession.serverBrand;
+    }
+
+    std::string GameSession::ServerAddress() const {
+        return connectionState.serverAddress;
+    }
+
+    std::string GameSession::GameVersion() const {
+        return connectionState.gameVersion;
+    }
+
+    GameSession::State GameSession::GetState() const {
+        return state;
+    }
+
+    PackDownloader::Progress GameSession::PackProgress() const {
+        return bedrockSession.packs.GetProgress();
+    }
+
+    std::string GameSession::LastError() const {
+        return lastError;
+    }
+
+    GameSession::DisconnectInfo GameSession::GetDisconnectInfo() const {
+        std::lock_guard<std::mutex> lk(connectionState.disconnectMutex);
+        return connectionState.disconnectInfo;
+    }
+
+    int GameSession::ServerProtocol() const {
+        return connectionState.serverProtocol;
+    }
+
+    const std::string& GameSession::PlayerName() const {
+        return playerName;
+    }
+
+    void GameSession::SetPlayerName(const std::string& name) {
+        playerName = name.empty() ? std::string("Perlin") : name;
+    }
+
+    void GameSession::SetNetherNetSignaling(SignalingRoute route) {
+        signalingRoute = route;
+    }
+
+    void GameSession::FailConnect(std::string error) {
+        lastError = std::move(error);
+        state = State::Failed;
+    }
+
+    void GameSession::SetInjectedTransport(std::unique_ptr<Transport> transport) {
+        bedrockSession.injectedTransport = std::move(transport);
+    }
+
+    void GameSession::SetFriendLease(std::shared_ptr<friendworld::Lease> lease) {
+        connectionState.friendLease = std::move(lease);
+    }
+
+    void GameSession::SetSkin(LoadedSkin loaded) {
+        skin = std::move(loaded);
+    }
+
+    const LoadedSkin& GameSession::Skin() const {
+        return skin;
+    }
+
+    void GameSession::SetAccount(std::shared_ptr<xbox::Account> a, std::string loginKey) {
+        account = std::move(a);
+        connectionState.accountKey = std::move(loginKey);
+    }
+
+    void GameSession::SetEmbeddedAccountCacheKey(std::string loginKey) {
+        SetAccount(nullptr, std::move(loginKey));
+    }
+
+    void GameSession::SetJoinOlderServers(bool on) {
+        connectionState.joinOlderServers = on;
+    }
+
+    void GameSession::SetProtocolOverride(int protocol, std::string version) {
+        connectionState.protocolOverride = protocol;
+        connectionState.versionOverride = std::move(version);
+    }
+
+    float GameSession::TransportPingMs() const {
+        return networkStats.transportPingMs.load(std::memory_order_relaxed);
+    }
+
+    uint64_t GameSession::PacketsSent() const {
+        return networkStats.txPackets;
+    }
+
+    uint64_t GameSession::BytesSent() const {
+        return networkStats.txBytes;
+    }
+
+    uint64_t GameSession::BytesReceived() const {
+        return networkStats.ReceiveTotals().bytes;
+    }
+
+    uint64_t GameSession::PacketsReceived() const {
+        return networkStats.ReceiveTotals().packets;
     }
 }

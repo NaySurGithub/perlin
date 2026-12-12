@@ -212,7 +212,7 @@ namespace perlin {
     bool bedrock::Interactions::SendBreakAction(uint32_t action, int bx, int by, int bz, int face) {
         auto& motion = game.motionState;
 
-        if (!game.serverAuthBreaking.load()) {
+        if (!game.ServerAuthoritativeBlockBreaking()) {
             if (action == 26 || action == 27)
                 return true;
             proto::PlayerActionPacket actionPacket;

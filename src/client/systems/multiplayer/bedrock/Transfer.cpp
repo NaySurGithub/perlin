@@ -26,20 +26,6 @@ namespace perlin {
         return transferOwner == this;
     }
 
-    bool GameSession::RequestReconnect() {
-        if (IsJava() || connectionState.lastHost.empty() || connectionState.transferring ||
-            (bedrockSession.net && bedrockSession.net->IsLocalLoopback()))
-            return false;
-        connectionState.transferHost = connectionState.lastHost;
-        connectionState.transferPort = connectionState.lastPort;
-        {
-            std::lock_guard<std::mutex> lk(connectionState.disconnectMutex);
-            connectionState.disconnectInfo = DisconnectInfo{};
-        }
-        connectionState.transferRequested = true;
-        return true;
-    }
-
     void bedrock::Session::BeginTransfer() {
         auto& connection = game.connectionState;
 

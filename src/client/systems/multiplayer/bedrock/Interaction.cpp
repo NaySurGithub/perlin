@@ -39,6 +39,22 @@ namespace perlin {
         }
     }
 
+    bool bedrock::Interactions::SendSwingArm(const char* source) {
+        const auto now = std::chrono::steady_clock::now();
+        auto& motion = game.motionState;
+        if (now - motion.lastSwingAt < std::chrono::milliseconds(150))
+            return false;
+        motion.lastSwingAt = now;
+
+        AnimatePacket packet;
+        packet.actionId = AnimatePacketActionId::SwingArm;
+        packet.runtimeEntityId = motion.runtimeId;
+        packet.hasSwingSource = true;
+        packet.swingSource = source;
+        packet.hand = game.useOffhand || game.attackOffhand ? 1 : 0;
+        return game.Send(packet);
+    }
+
     bool bedrock::Interactions::SendUseItemOnBlock(int bx, int by, int bz, int face, const float click[3],
                                                    const float eye[3], int use, const int dest[3],
                                                    bool repeat) {
@@ -469,15 +485,13 @@ namespace perlin {
         }
         return game.inventoryState.SendDropRequest(slot, count);
     }
-}
 
-namespace perlin {
-    bool GameSession::PredictPlace(int x, int y, int z, int32_t heldRuntimeId) {
-        return interactions.PredictPlaceState(x, y, z, heldRuntimeId, false);
+    bool bedrock::Interactions::PredictPlace(int x, int y, int z, int32_t heldRuntimeId) {
+        return PredictPlaceState(x, y, z, heldRuntimeId, false);
     }
 
-    bool GameSession::PredictBridgePlace(int x, int y, int z, int32_t heldRuntimeId, int face,
-                                         const float click[3]) {
+    bool bedrock::Interactions::PredictBridgePlace(int x, int y, int z, int32_t heldRuntimeId, int face,
+                                                   const float click[3]) {
         auto& palette = BlockPalette::Instance();
         const uint16_t held = palette.InternRuntime(heldRuntimeId);
         const std::string name = palette.Name(held);
@@ -486,8 +500,7 @@ namespace perlin {
             if (placed == 0)
                 return false;
             const int32_t runtime = palette.RuntimeId(placed);
-            return palette.InternRuntime(runtime) == placed &&
-                   interactions.PredictPlaceState(x, y, z, runtime, true);
+            return palette.InternRuntime(runtime) == placed && PredictPlaceState(x, y, z, runtime, true);
         }
         auto states = palette.States(held);
         const auto bareKey = [](const std::string& key) {
@@ -517,7 +530,7 @@ namespace perlin {
                 value.i = blockuse::IsUpsideDownStairPlacement(face, click[1], value.i != 0) ? 1 : 0;
                 resolved++;
             } else if (stairs && bare == "weirdo_direction" && !text) {
-                value.i = blockuse::StairDirection(motionState.pose.yaw);
+                value.i = blockuse::StairDirection(game.motionState.pose.yaw);
                 resolved++;
             } else if (pillar && text) {
                 value.s = kAxis[blockuse::PillarAxis(face)];
@@ -533,7 +546,7 @@ namespace perlin {
         const int32_t runtime = palette.RuntimeId(placed);
         if (palette.Name(placed) != name || palette.InternRuntime(runtime) != placed)
             return false;
-        return interactions.PredictPlaceState(x, y, z, runtime, true);
+        return PredictPlaceState(x, y, z, runtime, true);
     }
 
     bool bedrock::Interactions::PredictPlaceState(int x, int y, int z, int32_t heldRuntimeId, bool resolved) {
@@ -725,9 +738,7 @@ namespace perlin {
                 pal.Name(pal.InternRuntime(held)), (runtimeId != held ? "  <-- different" : ""));
         }
     }
-}
 
-namespace perlin {
     void bedrock::Interactions::NoteUnknownBlock(int32_t networkId) {
         static std::mutex m;
         static std::vector<int32_t> seen;
@@ -740,131 +751,18 @@ namespace perlin {
         seen.push_back(networkId);
         Log("block", "server sent block id {} that matches no known block state", networkId);
     }
-}
 
-namespace perlin {
-    using namespace proto;
-    void GameSession::EndItemUseOn() {
-        if (!blockChanges.itemUseOnActive.exchange(false))
+    void bedrock::Interactions::EndItemUseOn() {
+        if (!game.blockChanges.itemUseOnActive.exchange(false))
             return;
         PlayerActionPacket stop;
-        stop.runtimeEntityId = motionState.runtimeId;
+        stop.runtimeEntityId = game.motionState.runtimeId;
         stop.action = proto::Action::StopItemUseOn;
-        stop.position = {blockChanges.itemUseDest[0], blockChanges.itemUseDest[1],
-                         blockChanges.itemUseDest[2]};
+        stop.position = {game.blockChanges.itemUseDest[0], game.blockChanges.itemUseDest[1],
+                         game.blockChanges.itemUseDest[2]};
         stop.resultPosition = {0, 0u, 0};
         stop.face = 0;
-        Send(stop);
-    }
-
-    bool session::InventoryState::Open() {
-        InteractPacket p;
-        p.actionId = InteractPacketActionId::OpenInventory;
-        p.targetEntityId = game.motionState.runtimeId;
-        p.hasPosition = false;
-        {
-            std::lock_guard lock(game.statusMutex);
-            ownInventoryAskedAt = std::chrono::steady_clock::now();
-        }
-        Log("inventory", "open (Interact OpenInventory, runtime id {})", game.motionState.runtimeId);
-        return game.Send(p);
-    }
-
-    bool session::InventoryState::OpenMount() {
-        const int64_t uid = game.motionState.ridingUid.load();
-        entity::Entity mount;
-        if (uid == 0 || !game.entities.FindUnique(uid, mount))
-            return false;
-        InteractPacket p;
-        p.actionId = InteractPacketActionId::OpenInventory;
-        p.targetEntityId = mount.runtimeId;
-        p.hasPosition = false;
-        Log("inventory", "open mount inventory (target {})", mount.runtimeId);
-        return game.Send(p);
-    }
-
-    bool session::InventoryState::Close() {
-        ReturnCursor();
-        {
-            std::lock_guard lock(game.statusMutex);
-            closeWanted = true;
-        }
-        game.PumpInventory();
-        return true;
-    }
-
-    void session::InventoryState::ResetContainerStateLocked() {
-        auto& slots = game.inventory;
-
-        ++containerGeneration;
-        virtualContainerSession.reset();
-        virtualCloseRequested = false;
-        queue.clear();
-        inventoryOpen = false;
-        serverClosedInventory = false;
-        workbenchOpen = false;
-        workbenchJustOpened = false;
-        horseJustOpened = false;
-        chestJustOpened = false;
-        closeWanted = false;
-        inventoryWindow = 0;
-        inventoryWindowType = WindowType::Inventory;
-        serverCloseWindowType = WindowType::None;
-        slots.horseOpen = false;
-        horseWindow = -1;
-        slots.chestOpen = false;
-        slots.furnaceKind = -1;
-        chestWindow = -1;
-        pendingWindows.clear();
-        for (int a = inventory::kWork0; a < inventory::kTotal; ++a) {
-            InfoLocked(a) = {};
-            RawLocked(a) = {};
-            ++itemSlotRevisions[a];
-        }
-        slots.chestSlots = 0;
-        slots.horseChestSlots = 0;
-        RecomputeOutputLocked();
-    }
-
-    bool session::InventoryState::SendCloseNow() {
-        int window;
-        std::optional<uint64_t> virtualSession;
-        bool requested = false;
-        {
-            std::lock_guard lock(game.statusMutex);
-            if (!inventoryOpen)
-                return true;
-            window = inventoryWindow;
-            virtualSession = virtualContainerSession;
-            requested = virtualCloseRequested;
-            ResetContainerStateLocked();
-        }
-        if (virtualSession) {
-            // A virtual container is closed by session: the client reports the close, or
-            // confirms the one the server requested.
-            VirtualContainerClosePacket v;
-            v.sessionId = *virtualSession;
-            v.kind = requested ? VirtualContainerClosePacketKind::Confirmed
-                               : VirtualContainerClosePacketKind::Closed;
-            v.cause = requested ? VirtualContainerClosePacketCause::ServerRequested
-                                : VirtualContainerClosePacketCause::UserClosed;
-            Log("inventory", "close virtual container {} (window {})", v.sessionId, window);
-            return game.Send(v);
-        }
-        ContainerClosePacket p;
-        p.windowId = static_cast<WindowID>(window);
-        p.windowType = WindowType::None;
-        p.server = false;
-        Log("inventory", "close window {}", window);
-        return game.Send(p);
-    }
-
-    bool session::InventoryState::TakeServerClose() {
-        std::lock_guard lock(game.statusMutex);
-        if (!serverClosedInventory || !inventoryOpen || inventoryWindowType != serverCloseWindowType)
-            return false;
-        serverClosedInventory = false;
-        return true;
+        game.Send(stop);
     }
 
 }

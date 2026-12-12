@@ -11,9 +11,6 @@
 #include <unordered_set>
 
 namespace perlin {
-    using proto::LevelChunkPacket;
-    using proto::SubchunkPacket;
-    using proto::ClientCacheMissResponsePacket;
     namespace {
         thread_local const Level* chunkDispatchLevel = nullptr;
         thread_local uint64_t chunkDispatchGeneration = 0;
@@ -102,28 +99,28 @@ namespace perlin {
         }
     }
 
-    void GameSession::PruneChunks(int centerX, int centerZ, int radius) {
-        std::lock_guard commitLock(chunkPipeline.commitMutex);
-        chunkPipeline.loadOrder.Synchronize(netLevel.IngestGeneration());
+    void bedrock::ChunkPipeline::PruneChunks(int centerX, int centerZ, int radius) {
+        std::lock_guard commitLock(commitMutex);
+        loadOrder.Synchronize(game.netLevel.IngestGeneration());
         auto outside = [&](const ChunkPos& p) {
             return ChunkBounds::Outside(p.x, p.z, centerX, centerZ, radius);
         };
         std::vector<ChunkPos> loaded;
-        netLevel.CollectOutsideChunks(centerX, centerZ, radius, loaded);
+        game.netLevel.CollectOutsideChunks(centerX, centerZ, radius, loaded);
         for (const ChunkPos& p : loaded) {
-            netLevel.RemoveChunk(p.x, p.z);
-            blockEntities.RemoveChunk(p.x, p.z);
-            NoteModChunk(false, p.x, p.z);
+            game.netLevel.RemoveChunk(p.x, p.z);
+            game.blockEntities.RemoveChunk(p.x, p.z);
+            game.NoteModChunk(false, p.x, p.z);
         }
-        std::lock_guard<std::mutex> lk(loadProgress.reqMutex);
+        std::lock_guard<std::mutex> lk(game.loadProgress.reqMutex);
         // A publisher radius reduction can remove tens of thousands of
         // columns. Sweep each request container once, not once per column.
-        std::erase_if(chunkPipeline.columns, [&](const auto& entry) {
+        std::erase_if(columns, [&](const auto& entry) {
             return outside(entry.first);
         });
-        loadProgress.seenColumns.EraseOutside(centerX, centerZ, radius);
-        chunkPipeline.loadOrder.ForgetOutside(centerX, centerZ, radius);
-        chunkPipeline.ForgetColumnRequestsIf(outside, false);
+        game.loadProgress.seenColumns.EraseOutside(centerX, centerZ, radius);
+        loadOrder.ForgetOutside(centerX, centerZ, radius);
+        ForgetColumnRequestsIf(outside, false);
     }
 
     // Caller holds both chunkCommitMutex and reqMutex. Keep load tickets and
@@ -153,79 +150,9 @@ namespace perlin {
         });
     }
 
-    void GameSession::OnGamePacket(uint32_t id, const std::vector<uint8_t>& body, bool injected) {
-        if (Cancelled())
-            return;
-        const net::context::Settings codec = PacketCodecSettings();
-        const net::context::ScopedSettings codecScope(codec);
-        networkStats.ReceivedBedrockPacket(id, body.size());
-        if (observers.onPacket)
-            observers.onPacket(id, body);
-        if (observers.tapActive.load(std::memory_order_acquire)) {
-            std::lock_guard<std::mutex> tl(observers.tapMutex);
-            if (observers.recordTap)
-                observers.recordTap(injected ? 2 : 0, id, body);
-        }
-        if (observers.dropActive.load(std::memory_order_acquire)) {
-            std::lock_guard<std::mutex> lk(observers.dropMutex);
-            if (std::ranges::find(observers.dropped, id) != observers.dropped.end())
-                return;
-        }
-        {
-            static std::atomic<unsigned> dumped{0};
-            const unsigned number = dumped.load(std::memory_order_relaxed);
-            if (number < 12 && dumped.fetch_add(1, std::memory_order_relaxed) < 12) {
-                static const char* hx = "0123456789abcdef";
-                std::string h;
-                for (size_t i = 0; i < body.size() && i < 64; i++) {
-                    h += hx[body[i] >> 4];
-                    h += hx[body[i] & 15];
-                }
-                Log("net", "packet #{} id {} len {} hex {}", number + 1, id, body.size(), h);
-            }
-        }
-        {
-            static std::set<uint32_t> seen;
-            static std::mutex seenMutex;
-            std::lock_guard lock(seenMutex);
-            if (seen.insert(id).second)
-                Log("net", "first {} (id {}, {} bytes)", PacketName(id), id, body.size());
-        }
-
-        packetlog::Record(false, id, body.data(), body.size());
-        if (id == LevelChunkPacket::kId || id == SubchunkPacket::kId ||
-            id == ClientCacheMissResponsePacket::kId || id == proto::UpdateBlockPacket::kId ||
-            id == proto::UpdateBlockSyncedPacket::kId || id == proto::UpdateSubchunkBlocksPacket::kId ||
-            id == proto::BlockEntityDataPacket::kId) {
-            chunkPipeline.Enqueue(netLevel, id, body, codec);
-            return;
-        }
-        bool worldRead = id == proto::ContainerOpenPacket::kId || id == proto::OpenSignPacket::kId;
-        if (id == proto::LevelEventPacket::kId) {
-            proto::LevelEventPacket event;
-            net::ReadStream stream(body.data(), body.size());
-            if (proto::Read(stream, event))
-                worldRead = event.event == proto::LevelEventPacketEvent::BlockStartBreak ||
-                            event.event == proto::LevelEventPacketEvent::BlockBreakSpeed ||
-                            event.event == proto::LevelEventPacketEvent::BlockStopBreak;
-        }
-        if (worldRead) {
-            const uint64_t generation = chunkPipeline.ReceivedGeneration(netLevel);
-            const auto barrier = chunkPipeline.WaitForEarlierWork(netLevel, generation);
-            if (barrier == bedrock::ChunkPipeline::BarrierResult::Cancelled)
-                return;
-            if (barrier == bedrock::ChunkPipeline::BarrierResult::Reentrant) {
-                Log("chunk", "cancelled reentrant world-reading packet {} from the chunk worker",
-                    PacketName(id));
-                return;
-            }
-            std::lock_guard commitLock(chunkPipeline.commitMutex);
-            if (generation != netLevel.IngestGeneration())
-                return;
-            dispatcher.Dispatch(id, body.data(), body.size());
-            return;
-        }
-        dispatcher.Dispatch(id, body.data(), body.size());
+    // The commit lock excludes publication of chunks decoded for the previous level.
+    void bedrock::ChunkPipeline::ResetTracking() {
+        loadOrder.Synchronize(game.netLevel.IngestGeneration());
+        changes.clear();
     }
-
 }

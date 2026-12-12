@@ -10,6 +10,9 @@ namespace perlin::bedrock {
     class Interactions final : public perlin::session::PlayerActions {
     public:
         explicit Interactions(GameSession& game);
+        bool PredictPlace(int x, int y, int z, int32_t heldRuntimeId);
+        bool PredictBridgePlace(int x, int y, int z, int32_t heldRuntimeId, int face, const float click[3]);
+        void EndItemUseOn();
         bool PredictPlaceState(int x, int y, int z, int32_t runtimeId, bool resolved);
         void ConfirmPlace(int x, int y, int z, int32_t runtimeId);
         void ExpirePredictions();
@@ -19,6 +22,7 @@ namespace perlin::bedrock {
         void QueueMotion(perlin::session::ServerMotion motion);
 
         bool SendMove(const movement::MoveInput& input) override;
+        bool SendSwingArm(const char* source) override;
         bool SendBreakAction(uint32_t action, int bx, int by, int bz, int face) override;
         bool RequestRespawn() override;
         bool StopSleeping() override;

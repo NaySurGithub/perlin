@@ -340,7 +340,7 @@ namespace perlin {
     void java::InventoryActions::SyncInventoryLocked() {
         auto& slots = game.inventory;
         auto& window = game.javaPlay.inventory;
-        auto& items = game.inventoryState;
+        auto& panel = game.inventoryWindow;
 
         size_t index = 0;
         const java::Slot empty;
@@ -362,20 +362,20 @@ namespace perlin {
         sync(slots.offhand, game.IsJava1122() ? window.player[45] : empty);
         sync(slots.cursor, window.cursor);
         sync(slots.output,
-             items.workbenchOpen && !window.container.empty() ? window.container[0] : window.player[0]);
+             panel.workbenchOpen && !window.container.empty() ? window.container[0] : window.player[0]);
         for (int i = 0; i < 9; i++)
-            sync(slots.work[i], items.workbenchOpen && i + 1 < static_cast<int>(window.container.size())
+            sync(slots.work[i], panel.workbenchOpen && i + 1 < static_cast<int>(window.container.size())
                                     ? window.container[i + 1]
                                     : empty);
         for (int i = 0; i < 54; i++)
-            sync(slots.chest[i], !items.workbenchOpen && i < static_cast<int>(window.container.size())
+            sync(slots.chest[i], !panel.workbenchOpen && i < static_cast<int>(window.container.size())
                                      ? window.container[i]
                                      : empty);
     }
 
     int java::InventoryActions::WireSlotLocked(int addr) const {
         auto& window = game.javaPlay.inventory;
-        auto& items = game.inventoryState;
+        auto& panel = game.inventoryWindow;
 
         if (addr >= 0 && addr < 9)
             return window.PlayerWire(36 + addr);
@@ -388,17 +388,17 @@ namespace perlin {
         if (addr >= inventory::kCraft0 && addr < inventory::kOutput)
             return window.PlayerWire(1 + addr - inventory::kCraft0);
         if (addr == inventory::kOutput)
-            return items.workbenchOpen ? 0 : window.PlayerWire(0);
-        if (addr >= inventory::kWork0 && addr < inventory::kPlayerSlots && items.workbenchOpen)
+            return panel.workbenchOpen ? 0 : window.PlayerWire(0);
+        if (addr >= inventory::kWork0 && addr < inventory::kPlayerSlots && panel.workbenchOpen)
             return 1 + addr - inventory::kWork0;
-        if (addr >= inventory::kChest0 && addr < inventory::kTotal && !items.workbenchOpen && window.window &&
+        if (addr >= inventory::kChest0 && addr < inventory::kTotal && !panel.workbenchOpen && window.window &&
             addr - inventory::kChest0 < static_cast<int>(window.container.size()))
             return addr - inventory::kChest0;
         return -1;
     }
 
     bool java::InventoryActions::ClickLocked(int slot, int button, int mode) {
-        if (!game.inventoryState.inventoryOpen || closeWanted || awaitWindowSync || awaitCursorSync ||
+        if (!game.inventoryWindow.open || closeWanted || awaitWindowSync || awaitCursorSync ||
             clicks.size() >= 128 || (slot != -999 && !game.javaPlay.inventory.At(slot)))
             return false;
         clicks.push_back({slot, button, mode});
@@ -417,7 +417,7 @@ namespace perlin {
     }
 
     void java::InventoryActions::ResetWindowLocked() {
-        auto& items = game.inventoryState;
+        auto& panel = game.inventoryWindow;
         auto& slots = game.inventory;
 
         game.javaPlay.inventory.Close();
@@ -425,14 +425,10 @@ namespace perlin {
         pendingClicks.clear();
         awaitWindowSync = awaitCursorSync = false;
         closeWanted = false;
-        items.inventoryOpen = false;
-        items.workbenchOpen = items.workbenchJustOpened = items.chestJustOpened = false;
+        panel = {};
         slots.chestOpen = slots.horseOpen = false;
         slots.chestSlots = 0;
         slots.furnaceKind = -1;
-        items.chestWindow = -1;
-        items.inventoryWindow = 0;
-        items.inventoryWindowType = proto::WindowType::Inventory;
         for (int i = 0; i < 5; i++)
             game.javaPlay.inventory.player[i] = {};
         SyncInventoryLocked();
@@ -443,7 +439,7 @@ namespace perlin {
     bool java::InventoryActions::Open() {
         {
             std::lock_guard lock(game.statusMutex);
-            if (game.javaPlay.inventory.window || game.inventoryState.inventoryOpen)
+            if (game.javaPlay.inventory.window || game.inventoryWindow.open)
                 return true;
         }
         if (!game.javaPlayer.RidingHorse() && !game.IsJava1122()) {
@@ -452,7 +448,7 @@ namespace perlin {
             game.javaPackets.Send(0x16, p);
         }
         std::lock_guard lock(game.statusMutex);
-        game.inventoryState.inventoryOpen = true;
+        game.inventoryWindow.open = true;
         game.javaPlay.serverClosed = false;
         return true;
     }
@@ -464,7 +460,7 @@ namespace perlin {
                 game.javaPlay.serverClosed = false;
                 return true;
             }
-            if (!game.inventoryState.inventoryOpen)
+            if (!game.inventoryWindow.open)
                 return true;
             closeWanted = true;
         }
@@ -522,7 +518,7 @@ namespace perlin {
     bool java::InventoryActions::HandleWindowPacket(uint32_t id, java::Reader& in) {
         auto& play = game.javaPlay;
         auto& screens = game.javaScreens;
-        auto& items = game.inventoryState;
+        auto& panel = game.inventoryWindow;
 
         if (id == 0x2d) { // S2D: every type opens a screen and takes the server's window id.
             auto window = in.U8();
@@ -546,21 +542,16 @@ namespace perlin {
             ResetWindowLocked();
             play.inventory.Open(window, *spec);
             screens.WindowOpenedLocked();
-            items.inventoryOpen = true;
+            panel.open = true;
             play.serverClosed = false;
-            items.inventoryWindow = window;
-            items.workbenchOpen = spec->kind == java::WindowKind::Workbench;
-            items.workbenchJustOpened = items.workbenchOpen;
-            game.inventory.chestOpen = !items.workbenchOpen;
+            panel.workbenchOpen = spec->kind == java::WindowKind::Workbench;
+            panel.workbenchJustOpened = panel.workbenchOpen;
+            game.inventory.chestOpen = !panel.workbenchOpen;
             game.inventory.chestFitRows = true;
-            game.inventory.chestSlots = items.workbenchOpen ? 0 : spec->slots;
+            game.inventory.chestSlots = panel.workbenchOpen ? 0 : spec->slots;
             game.inventory.chestTitle = std::move(title);
             game.inventory.furnaceKind = spec->kind == java::WindowKind::Furnace ? 0 : -1;
-            items.chestWindow = items.workbenchOpen ? -1 : window;
-            items.chestJustOpened = !items.workbenchOpen;
-            items.inventoryWindowType = items.workbenchOpen               ? proto::WindowType::Workbench
-                                        : game.inventory.furnaceKind >= 0 ? proto::WindowType::Furnace
-                                                                          : proto::WindowType::Container;
+            panel.chestJustOpened = !panel.workbenchOpen;
             SyncInventoryLocked();
             return true;
         }
@@ -570,7 +561,7 @@ namespace perlin {
             if (!in.ok)
                 return false;
             std::lock_guard lock(game.statusMutex);
-            const bool open = items.inventoryOpen || play.inventory.window;
+            const bool open = panel.open || play.inventory.window;
             ResetWindowLocked();
             if (open)
                 play.serverClosed = true;
@@ -730,6 +721,15 @@ namespace perlin {
         Click(addr, right ? 1 : 0, 0);
     }
 
+    bool java::InventoryActions::SelectHotbarSlot(int slot) {
+        if (slot < 0 || slot > 8)
+            return false;
+        // The next tick or interaction synchronizes the selected item with the server.
+        std::lock_guard lock(game.statusMutex);
+        game.inventory.selected = slot;
+        return true;
+    }
+
     void java::InventoryActions::HotbarKey(int addr, int hotbar) {
         if (hotbar >= 0 && hotbar <= 8)
             Click(addr, hotbar, 2);
@@ -745,7 +745,7 @@ namespace perlin {
     void java::InventoryActions::Spread(const std::vector<int>& slots, int mode) {
         {
             std::lock_guard lock(game.statusMutex);
-            if (!game.inventoryState.inventoryOpen || closeWanted || awaitWindowSync || awaitCursorSync ||
+            if (!game.inventoryWindow.open || closeWanted || awaitWindowSync || awaitCursorSync ||
                 java::Empty(game.javaPlay.inventory.cursor))
                 return;
             std::vector<int> wire;

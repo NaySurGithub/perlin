@@ -22,7 +22,7 @@ namespace perlin {
                 motion.hasRotation = true;
                 motion.yaw = game.motionState.pose.yaw;
                 motion.pitch = p.pitch;
-                game.interactions.QueueMotion(motion);
+                game.bedrockPlayer.QueueMotion(motion);
                 return;
             }
             const Vec3F& eye = p.position;
@@ -48,7 +48,7 @@ namespace perlin {
                 motion.yaw = p.yaw;
                 motion.pitch = p.pitch;
                 motion.hasVelocity = true;
-                game.interactions.QueueMotion(motion);
+                game.bedrockPlayer.QueueMotion(motion);
             }
         });
 
@@ -90,7 +90,7 @@ namespace perlin {
                 motion.poseChanged = true;
                 motion.teleport = true;
                 motion.hasVelocity = true;
-                game.interactions.QueueMotion(motion);
+                game.bedrockPlayer.QueueMotion(motion);
             }
             proto::PlayerActionPacket done;
             done.runtimeEntityId = game.motionState.runtimeId;
@@ -153,7 +153,7 @@ namespace perlin {
             motion.velocity[0] = p.delta.x;
             motion.velocity[1] = p.delta.y;
             motion.velocity[2] = p.delta.z;
-            game.interactions.QueueMotion(motion);
+            game.bedrockPlayer.QueueMotion(motion);
         });
 
         game.On<SetEntityMotionPacket>([&game](const SetEntityMotionPacket& p) {
@@ -168,7 +168,7 @@ namespace perlin {
             motion.velocity[0] = p.velocity.x;
             motion.velocity[1] = p.velocity.y;
             motion.velocity[2] = p.velocity.z;
-            game.interactions.QueueMotion(motion);
+            game.bedrockPlayer.QueueMotion(motion);
             if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
                 Log("move", "motion_received tick={} afterAuthTick={} velocity=({},{},{})", p.tick,
                     game.motionState.LastAuthTick(), p.velocity.x, p.velocity.y, p.velocity.z);

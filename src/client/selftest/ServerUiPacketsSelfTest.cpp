@@ -8,7 +8,7 @@ namespace perlin::selftest {
         Checker t("server_ui_packets_test");
         GameSession session;
         session.BeginReplayMode("server-ui", 7, kBedrockProtocol);
-        session.SelectHotbarSlot(3);
+        session.Inventory().SelectHotbarSlot(3);
         size_t replies = 0;
         session.SetSentTap([&](uint32_t, const std::vector<uint8_t>&) {
             ++replies;

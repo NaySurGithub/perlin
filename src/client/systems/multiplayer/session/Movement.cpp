@@ -97,4 +97,40 @@ namespace perlin {
         motionState.pose.known = true;
     }
 
+    void session::MovementState::DismountJava() {
+        ridingUid = 0;
+        ridingDriver = false;
+        javaPassengerCount = 0;
+        javaPassengerIndex = 0;
+    }
+
+    proto::Vec3F GameSession::HeadPos(const float fallback[3]) const {
+        if (!motionState.haveLastAuthPos)
+            return {fallback[0], fallback[1], fallback[2]};
+        return {motionState.lastAuthHead[0], motionState.lastAuthHead[1], motionState.lastAuthHead[2]};
+    }
+
+    void GameSession::EndBlockActionTick() {
+        std::lock_guard lock(motionState.pendingInputMutex);
+        motionState.blockActionGroup++;
+    }
+
+    std::optional<std::array<float, 3>> GameSession::OwnSeatOffset() const {
+        std::lock_guard lock(playerState.attrMutex);
+        return motionState.ownSeatOffset;
+    }
+
+    void GameSession::SetPredictedVehicle(uint64_t runtime) {
+        motionState.predictedVehicleRuntime = runtime;
+    }
+
+    void GameSession::ArmPredictionSync() {
+        if (playerState.predictionSyncCountdown < 0)
+            playerState.predictionSyncCountdown = 200;
+    }
+
+    void GameSession::QueueInputFlag(uint32_t flag) {
+        std::lock_guard lock(motionState.pendingInputMutex);
+        motionState.pendingInputFlags.push_back(flag);
+    }
 }

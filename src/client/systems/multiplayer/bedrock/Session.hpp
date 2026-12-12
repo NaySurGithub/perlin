@@ -1,7 +1,10 @@
 #pragma once
 #include "network/NetherNetJoin.hpp"
 #include "client/systems/multiplayer/PackDownloader.hpp"
+#include <atomic>
 #include <optional>
+#include <unordered_map>
+#include "network/XboxAuth.hpp"
 
 #include "network/bedrock/BatchPipeline.hpp"
 #include "network/bedrock/PacketCipher.hpp"
@@ -21,6 +24,7 @@ namespace perlin::bedrock {
     class Session final {
     public:
         explicit Session(GameSession& game);
+        static void PrewarmLogin(std::shared_ptr<xbox::Account> account, const std::string& loginKey);
         Session(const Session&) = delete;
         Session& operator=(const Session&) = delete;
 
@@ -52,6 +56,7 @@ namespace perlin::bedrock {
         void AdvertiseCache();
         bool AcknowledgeSpawn();
         void FinishLoadingIfReady();
+        bool SendLatencyReply(uint64_t timestamp);
         bool Transmit(uint32_t packetId, const std::vector<uint8_t>& body, bool reliable);
         void HandleBatch(PreparedBatch batch);
         void StartBatchPipeline();
@@ -65,6 +70,32 @@ namespace perlin::bedrock {
         void StopReceive();
         void ConfigureCompression(uint16_t threshold, uint16_t algorithm);
         void Disconnect();
+
+        void DispatchPacket(uint32_t id, const std::vector<uint8_t>& body, bool injected = false);
+        void ParsePropertySchema(const std::vector<uint8_t>& nbt);
+        void ApplyEntityProperties(uint64_t rid, const std::string& type,
+                                   const proto::EntityProperties& props);
+
+        struct PropertyDef {
+            std::string name;
+            int type = 0;
+            std::vector<std::string> values;
+        };
+        mutable std::mutex propertyMutex;
+        std::unordered_map<std::string, std::vector<PropertyDef>> propertySchemas;
+
+        std::atomic<bool> serverAuthBreaking{true};
+        mutable std::mutex brandMutex;
+        std::string serverBrand;
+        std::string lastSentSkinName;
+
+        struct OrbPickup {
+            uint64_t timeMs = 0;
+            float x = 0;
+            float y = 0;
+            float z = 0;
+        };
+        OrbPickup lastOrb;
 
         PackDownloader packs;
         bool cacheStatusSent = false;

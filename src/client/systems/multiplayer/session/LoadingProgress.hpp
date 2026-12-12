@@ -27,7 +27,7 @@ namespace perlin::session {
 
         std::atomic<bool> gotSpawn{false};
         std::atomic<int> chunksReceived{0};
-        std::mutex reqMutex;
+        mutable std::mutex reqMutex;
 
         std::atomic<bool> initializedSent{false};
         bool startGameSeen = false;

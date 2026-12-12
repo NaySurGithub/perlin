@@ -28,7 +28,7 @@ namespace perlin {
         }
     }
 
-    void session::InventoryState::ClickSlot(int addr, bool right) {
+    void bedrock::InventoryState::ClickSlot(int addr, bool right) {
         if (addr < 0 || addr >= inventory::kTotal || addr == inventory::kCursor)
             return;
         Enqueue([this, addr, right](ItemStackRequest& r) {
@@ -47,10 +47,10 @@ namespace perlin {
                     (!SameStack(cursorRaw, slotRaw) ||
                      cursor.count + slotItem.count > inventory::VanillaStackLimit(cursor.name)))
                     return false;
-                const ItemStackInfo outInfo = slotItem;
+                const session::ItemStackInfo outInfo = slotItem;
                 const ItemV4 outRaw = slotRaw;
                 mover.CraftPrelude(outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
-                                   workbenchOpen);
+                                   game.inventoryWindow.workbenchOpen);
                 game.inventory.output = outInfo;
                 extraRaw[inventory::kOutput - 36] = outRaw;
                 extraRaw[inventory::kOutput - 36].stackId = r.requestId;
@@ -112,7 +112,7 @@ namespace perlin {
         });
     }
 
-    void session::InventoryState::ShiftClick(int addr) {
+    void bedrock::InventoryState::ShiftClick(int addr) {
         if (addr < 0 || addr >= inventory::kTotal || addr == inventory::kCursor)
             return;
         Enqueue([this, addr](ItemStackRequest& r) {
@@ -129,7 +129,7 @@ namespace perlin {
             if (addr == inventory::kOutput) {
                 if (craftedRecipe < 0 || craftedRecipe >= static_cast<int>(recipes.size()))
                     return false;
-                ItemStackInfo outInfo = slotItem;
+                session::ItemStackInfo outInfo = slotItem;
                 ItemV4 outRaw = RawLocked(addr);
                 int room = 0;
                 for (int d = 0; d < 36; ++d) {
@@ -142,8 +142,8 @@ namespace perlin {
                 // Perlite accepts up to 64 recipe executions in one request. A
                 // normal crafting-grid stack also holds at most 64 ingredients.
                 int crafts = std::min(64, room / outInfo.count);
-                for (int i = 0; i < (workbenchOpen ? 9 : 4); ++i) {
-                    const int input = CraftGridAddress(workbenchOpen, i);
+                for (int i = 0; i < (game.inventoryWindow.workbenchOpen ? 9 : 4); ++i) {
+                    const int input = CraftGridAddress(game.inventoryWindow.workbenchOpen, i);
                     const auto& stack = InfoLocked(input);
                     if (!stack.Empty()) {
                         const auto& raw = RawLocked(input);
@@ -155,7 +155,7 @@ namespace perlin {
                 if (crafts == 0)
                     return false;
                 mover.CraftPrelude(outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
-                                   workbenchOpen, static_cast<uint8_t>(crafts));
+                                   game.inventoryWindow.workbenchOpen, static_cast<uint8_t>(crafts));
                 outInfo.count *= crafts;
                 outRaw.count = static_cast<uint16_t>(outInfo.count);
                 slots.output = outInfo;
@@ -163,7 +163,7 @@ namespace perlin {
                 extraRaw[inventory::kOutput - 36].stackId = r.requestId;
                 extraRaw[inventory::kOutput - 36].hasStackId = true;
                 ok = mover.QuickMove(inventory::kOutput, {{0, 8}, {9, 35}}) && slots.output.Empty();
-                slots.output = ItemStackInfo{};
+                slots.output = session::ItemStackInfo{};
                 extraRaw[inventory::kOutput - 36] = ItemV4{};
                 RecomputeOutputLocked();
                 return ok;
@@ -208,7 +208,23 @@ namespace perlin {
         });
     }
 
-    void session::InventoryState::HotbarKey(int addr, int hotbar) {
+    bool bedrock::InventoryState::SelectHotbarSlot(int slot) {
+        if (slot < 0 || slot > 8)
+            return false;
+        MobEquipmentPacket packet;
+        {
+            std::lock_guard lock(game.statusMutex);
+            game.inventory.selected = slot;
+            packet.item = inventoryRaw[slot];
+        }
+        packet.runtimeEntityId = game.motionState.runtimeId;
+        packet.slot = static_cast<uint8_t>(slot);
+        packet.selectedSlot = packet.slot;
+        packet.windowId = WindowID::Inventory;
+        return game.Send(packet);
+    }
+
+    void bedrock::InventoryState::HotbarKey(int addr, int hotbar) {
         if (addr < 0 || addr >= inventory::kTotal || addr == inventory::kCursor || hotbar < 0 || hotbar > 8 ||
             addr == hotbar)
             return;
@@ -216,7 +232,7 @@ namespace perlin {
             if (!ContainerSlotAvailable(game.inventory, addr))
                 return false;
             InventoryMover mover{*this, r};
-            const ItemStackInfo addressItem = InfoLocked(addr), hotbarItem = InfoLocked(hotbar);
+            const session::ItemStackInfo addressItem = InfoLocked(addr), hotbarItem = InfoLocked(hotbar);
             const bool addrEmpty = addressItem.Empty(), hotbarEmpty = hotbarItem.Empty();
             if (addrEmpty && hotbarEmpty)
                 return false;
@@ -227,21 +243,21 @@ namespace perlin {
                     hotbarItem.count + addressItem.count > inventory::VanillaStackLimit(addressItem.name) ||
                     LockedInSlot(RawLocked(hotbar)))
                     return false;
-                const ItemStackInfo outInfo = addressItem;
+                const session::ItemStackInfo outInfo = addressItem;
                 ItemV4 outRaw = RawLocked(addr);
                 mover.CraftPrelude(outInfo, outRaw, recipes[static_cast<size_t>(craftedRecipe)].netId,
-                                   workbenchOpen);
+                                   game.inventoryWindow.workbenchOpen);
                 game.inventory.output = outInfo;
                 extraRaw[inventory::kOutput - 36] = outRaw;
                 extraRaw[inventory::kOutput - 36].stackId = r.requestId;
                 extraRaw[inventory::kOutput - 36].hasStackId = true;
                 const bool ok = mover.QuickMove(inventory::kOutput, {{hotbar, hotbar}});
-                game.inventory.output = ItemStackInfo{};
+                game.inventory.output = session::ItemStackInfo{};
                 extraRaw[inventory::kOutput - 36] = ItemV4{};
                 RecomputeOutputLocked();
                 return ok;
             }
-            const auto fits = [&](const ItemStackInfo& item) {
+            const auto fits = [&](const session::ItemStackInfo& item) {
                 if (item.Empty())
                     return true;
                 if (addr >= inventory::kArmor0 && addr < inventory::kOffhand)
@@ -270,7 +286,7 @@ namespace perlin {
         });
     }
 
-    void session::InventoryState::SwapOffhand(int addr) {
+    void bedrock::InventoryState::SwapOffhand(int addr) {
         if (addr < 0 || addr >= inventory::kTotal || addr == inventory::kOffhand ||
             addr == inventory::kCursor || addr == inventory::kOutput)
             return;
@@ -294,7 +310,7 @@ namespace perlin {
         });
     }
 
-    void session::InventoryState::SwapOffhand() {
+    void bedrock::InventoryState::SwapOffhand() {
         int slot = 0;
         {
             std::lock_guard lock(game.statusMutex);
@@ -303,17 +319,7 @@ namespace perlin {
         SwapOffhand(slot);
     }
 
-    GameSession::CreativeCatalog GameSession::Creative() const {
-        std::lock_guard lock(statusMutex);
-        return creative;
-    }
-
-    uint32_t GameSession::CreativeVersion() const {
-        std::lock_guard lock(statusMutex);
-        return creative.version;
-    }
-
-    void session::InventoryState::Spread(const std::vector<int>& slots, int mode) {
+    void bedrock::InventoryState::Spread(const std::vector<int>& slots, int mode) {
         if (slots.empty())
             return;
         Enqueue([this, slots, mode](ItemStackRequest& r) {
@@ -333,7 +339,7 @@ namespace perlin {
                     continue;
                 if (a == inventory::kOffhand && !OffhandAllowed(cursor.name))
                     continue;
-                const ItemStackInfo& slotItem = InfoLocked(a);
+                const session::ItemStackInfo& slotItem = InfoLocked(a);
                 if (!slotItem.Empty() && !SameStack(RawLocked(a), cursorRaw))
                     continue;
                 if (a >= inventory::kChest0 &&

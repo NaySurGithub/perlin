@@ -127,9 +127,11 @@ namespace perlin {
                     static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
                                               std::chrono::steady_clock::now().time_since_epoch())
                                               .count());
-                const float dx = p.position.x - game.lastOrbX, dy = p.position.y - game.lastOrbY,
-                            dz = p.position.z - game.lastOrbZ;
-                if (nowMs - game.lastLocalOrbMs < 200u && dx * dx + dy * dy + dz * dz < 9.0f)
+                const auto& orb = game.bedrockSession.lastOrb;
+                const float dx = p.position.x - orb.x;
+                const float dy = p.position.y - orb.y;
+                const float dz = p.position.z - orb.z;
+                if (nowMs - orb.timeMs < 200u && dx * dx + dy * dy + dz * dz < 9.0f)
                     break;
                 named("random.orb");
                 break;
@@ -236,10 +238,10 @@ namespace perlin {
                     palette.Name(palette.InternRuntime(static_cast<int32_t>(p.blockRuntimeId))),
                     game.motionState.LastAuthTick());
             }
-            game.interactions.NoteUnknownBlock(static_cast<int32_t>(p.blockRuntimeId));
+            game.bedrockPlayer.NoteUnknownBlock(static_cast<int32_t>(p.blockRuntimeId));
             if (p.layer == 0)
-                game.interactions.ConfirmPlace(p.position.x, static_cast<int32_t>(p.position.y), p.position.z,
-                                               static_cast<int32_t>(p.blockRuntimeId));
+                game.bedrockPlayer.ConfirmPlace(p.position.x, static_cast<int32_t>(p.position.y),
+                                                p.position.z, static_cast<int32_t>(p.blockRuntimeId));
             if (p.layer == 0) {
                 const uint16_t id = palette.InternRuntime(static_cast<int32_t>(p.blockRuntimeId));
                 auto& mm = mods::ModManager::Instance();
@@ -327,9 +329,9 @@ namespace perlin {
             for (const BlockUpdate& b : p.blocks) {
                 if (!sane(b))
                     continue;
-                game.interactions.NoteUnknownBlock(static_cast<int32_t>(b.runtimeId));
-                game.interactions.ConfirmPlace(b.position.x, static_cast<int32_t>(b.position.y), b.position.z,
-                                               static_cast<int32_t>(b.runtimeId));
+                game.bedrockPlayer.NoteUnknownBlock(static_cast<int32_t>(b.runtimeId));
+                game.bedrockPlayer.ConfirmPlace(b.position.x, static_cast<int32_t>(b.position.y),
+                                                b.position.z, static_cast<int32_t>(b.runtimeId));
                 const uint16_t id = game.blockPalette.InternRuntime(static_cast<int32_t>(b.runtimeId));
                 game.netLevel.SetBlock(b.position.x, static_cast<int32_t>(b.position.y), b.position.z, id);
                 chunks.RecordChunkCellUpdate(b.position.x, static_cast<int32_t>(b.position.y), b.position.z,
@@ -346,7 +348,7 @@ namespace perlin {
             const int x = p.position.x, y = static_cast<int32_t>(p.position.y), z = p.position.z;
             const uint16_t id = game.blockPalette.InternRuntime(static_cast<int32_t>(p.blockRuntimeId));
             if (p.layer == 0)
-                game.interactions.ConfirmPlace(x, y, z, static_cast<int32_t>(p.blockRuntimeId));
+                game.bedrockPlayer.ConfirmPlace(x, y, z, static_cast<int32_t>(p.blockRuntimeId));
             if (p.layer == 0)
                 game.netLevel.SetBlock(x, y, z, id);
             else if (p.layer == 1)

@@ -84,4 +84,15 @@ namespace perlin::session {
         outTicksOfDay = static_cast<int>(total % 24000);
         return true;
     }
+
+    bool WorldState::ClockRunning() const {
+        return dayCycleRunning && !clockPaused && !embeddedPaused;
+    }
+
+    void WorldState::CommitElapsedTicks() {
+        const auto now = SimClock::Now();
+        if (timeTotal >= 0 && ClockRunning() && timeAt.time_since_epoch().count() != 0)
+            timeTotal += std::chrono::duration_cast<std::chrono::milliseconds>(now - timeAt).count() / 50;
+        timeAt = now;
+    }
 }

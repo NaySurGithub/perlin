@@ -62,7 +62,7 @@ namespace perlin {
                 Log("npcname", "addplayer rid={} user={}", p.runtimeId, flat);
             }
             ApplyMetadata(game.entities, p.runtimeId, p.metadata, true);
-            game.ApplyEntityProperties(p.runtimeId, "minecraft:player", p.properties);
+            game.bedrockSession.ApplyEntityProperties(p.runtimeId, "minecraft:player", p.properties);
         });
 
         game.On<AddPaintingPacket>([&game](const AddPaintingPacket& p) {
@@ -85,7 +85,7 @@ namespace perlin {
                                MetaFlags(p.metadata), 1.0f, 0, 0, 0);
             entities.SetMotion(p.runtimeId, {p.velocity.x, p.velocity.y, p.velocity.z});
             ApplyMetadata(game.entities, p.runtimeId, p.metadata);
-            game.ApplyEntityProperties(p.runtimeId, p.entityType, p.properties);
+            game.bedrockSession.ApplyEntityProperties(p.runtimeId, p.entityType, p.properties);
             for (const EntityAttributesEntry& a : p.attributes) {
                 entities.SetAttribute(p.runtimeId, a.name, a.min, a.value, a.max);
                 if (a.name == "minecraft:health")
@@ -139,13 +139,13 @@ namespace perlin {
                 r.volume = 0.35f;
                 r.pitch = 1.0f + (static_cast<float>(taken.runtimeId % 5) * 0.03f);
                 game.PushSound(std::move(r));
-                game.lastLocalOrbMs =
-                    static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
-                                              std::chrono::steady_clock::now().time_since_epoch())
-                                              .count());
-                game.lastOrbX = r.x;
-                game.lastOrbY = r.y;
-                game.lastOrbZ = r.z;
+                auto& orb = game.bedrockSession.lastOrb;
+                orb.timeMs = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                                                       std::chrono::steady_clock::now().time_since_epoch())
+                                                       .count());
+                orb.x = r.x;
+                orb.y = r.y;
+                orb.z = r.z;
             }
             game.entities.Pickup(p.runtimeEntityId, p.target);
         });
@@ -166,7 +166,7 @@ namespace perlin {
             session::ServerMotion motion;
             motion.poseChanged = true;
             motion.onGround = onGround;
-            game.interactions.QueueMotion(motion);
+            game.bedrockPlayer.QueueMotion(motion);
             Log("move", "server actor placement pos=({},{},{}) afterAuthTick={}", x, y, z,
                 game.motionState.LastAuthTick());
         };
@@ -286,7 +286,7 @@ namespace perlin {
             ApplyMetadata(game.entities, p.runtimeEntityId, p.metadata);
             entity::Entity target;
             if (game.entities.Find(p.runtimeEntityId, target))
-                game.ApplyEntityProperties(p.runtimeEntityId, target.type, p.properties);
+                game.bedrockSession.ApplyEntityProperties(p.runtimeEntityId, target.type, p.properties);
         });
     }
 }

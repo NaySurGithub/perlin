@@ -8,7 +8,7 @@
 #include "client/systems/multiplayer/bedrock/Interactions.hpp"
 #include "client/systems/multiplayer/bedrock/handlers/Handlers.hpp"
 
-#include "client/systems/multiplayer/session/InventoryState.hpp"
+#include "client/systems/multiplayer/bedrock/inventory/InventoryState.hpp"
 #include "client/systems/multiplayer/session/LocalPlayerState.hpp"
 #include "client/systems/multiplayer/session/MovementState.hpp"
 #include "client/systems/multiplayer/session/BlockChanges.hpp"
@@ -90,7 +90,7 @@ namespace perlin {
 
         friend class bedrock::Session;
         friend struct bedrock::ChunkPipeline;
-        friend struct session::InventoryState;
+        friend struct bedrock::InventoryState;
         friend class bedrock::Handlers;
         friend class bedrock::Interactions;
 
@@ -111,6 +111,8 @@ namespace perlin {
 
         using PacketHandler = session::PacketObservers::PacketHandler;
 
+        bedrock::ChunkPipeline chunkPipeline{*this};
+        bedrock::Interactions bedrockPlayer{*this};
         java::PlayerActions javaPlayer{*this};
         java::InventoryActions javaInventory{*this};
         java::Screens javaScreens{*this};
@@ -144,7 +146,6 @@ namespace perlin {
         entity::EntityTracker& Entities();
         void SetAccount(std::shared_ptr<xbox::Account> a, std::string loginKey = {});
         void SetEmbeddedAccountCacheKey(std::string loginKey);
-        static void PrewarmLogin(std::shared_ptr<xbox::Account> account, const std::string& loginKey);
         // Whether to join a server on an older Minecraft version, with a warning, or refuse it.
         void SetJoinOlderServers(bool on);
         void SetChunkRadius(int r);
@@ -199,7 +200,6 @@ namespace perlin {
 
         using PlayerPose = session::PlayerPose;
         void EndBlockActionTick();
-        void EndItemUseOn();
         bool TakeBlockNamesLearned();
         bool ServerAuthoritativeBlockBreaking() const;
         std::string ServerBrand() const;
@@ -232,9 +232,6 @@ namespace perlin {
         void ResetServerGui();
         using InventoryUiOptions = session::InventoryUiOptions;
         using FurnaceUiOptions = session::FurnaceUiOptions;
-        std::atomic<bool> serverAuthBreaking{true};
-        mutable std::mutex brandMutex;
-        std::string serverBrand;
 
         using BlockActionData = movement::BlockActionData;
         using MoveInput = movement::MoveInput;
@@ -269,7 +266,6 @@ namespace perlin {
         void ArmPredictionSync();
         void NoteBrokenSupport(int x, int y, int z, std::vector<std::pair<int, uint16_t>> above);
         void QueueInputFlag(uint32_t flag);
-        void PruneChunks(int centerChunkX, int centerChunkZ, int radiusChunks);
         bool SendChat(const std::string& message);
         // Script messages (ScriptMessagePacket): the carrier of the Perlin mod channel. The server
         // sends "perlin:<channel>" ones to client mods; the rest are the scripting API's own.
@@ -293,12 +289,7 @@ namespace perlin {
         bool SendCommand(const std::string& command);
         bool SendSettingsCommand(const std::string& command);
         bool SendSkinUpdate();
-        std::string lastSentSkinName;
-        uint64_t lastLocalOrbMs = 0;
-        float lastOrbX = 0.0f, lastOrbY = 0.0f, lastOrbZ = 0.0f;
         using TabPlayer = session::TabPlayer;
-        void ReloadChunks();
-        bool SendLatencyReply(uint64_t timestamp);
         using BlockCrack = session::BlockCrack;
         std::vector<BlockCrack> Cracks();
         void ClearCrack(int x, int y, int z);
@@ -371,12 +362,6 @@ namespace perlin {
         using Vitals = session::Vitals;
         using InventoryView = session::InventoryView;
         using FurnaceProgress = session::FurnaceProgress;
-        static constexpr int kInvArmor0 = inventory::kArmor0, kInvOffhand = inventory::kOffhand,
-                             kInvCraft0 = inventory::kCraft0, kInvOutput = inventory::kOutput,
-                             kInvCursor = inventory::kCursor, kInvWork0 = inventory::kWork0,
-                             kInvSlots = inventory::kPlayerSlots, kInvHorse0 = inventory::kHorse0,
-                             kInvHorseCount = inventory::kHorseCount, kInvChest0 = inventory::kChest0,
-                             kInvChestCount = inventory::kChestCount, kInvTotal = inventory::kTotal;
         static bool IsCraftAddr(int a);
         using CreativeGroup = session::CreativeGroup;
         using CreativeItem = session::CreativeItem;
@@ -399,11 +384,7 @@ namespace perlin {
         int SoulSpeedEnchant() const;
         int SwiftSneakEnchant() const;
         TitleText GetTitleText() const;
-        bool SelectHotbarSlot(int slot);
-        bool SendSwingArm(const char* source = "build");
 
-        bool PredictPlace(int x, int y, int z, int32_t heldRuntimeId);
-        bool PredictBridgePlace(int x, int y, int z, int32_t heldRuntimeId, int face, const float click[3]);
         void TickItemCooldowns();
         int32_t ItemCooldownTicks(std::string_view itemName) const;
         bool ItemUseOnCooldown(std::string_view itemName) const;
@@ -431,7 +412,6 @@ namespace perlin {
         bool HorseOpen() const;
         using RecipeEntry = session::RecipeEntry;
         std::vector<RecipeEntry> GetRecipes(int side) const;
-        uint32_t CreativeEntryFor(const ItemStackInfo& info) const;
         bool InventoryIsOpen() const;
 
         using SignEditRequest = session::SignEditRequest;
@@ -448,8 +428,6 @@ namespace perlin {
         Level& NetLevel();
         BlockEntityStore& BlockEntities();
         const BlockEntityStore& BlockEntities() const;
-        void PumpRequests(int budget);
-        int PendingSubChunkRequests() const;
 
         static const char* PacketName(uint32_t id);
 
@@ -458,16 +436,7 @@ namespace perlin {
         void SetDisconnectInfo(int reason, const std::string& message, bool lost);
 
         net::context::Settings PacketCodecSettings() const;
-        void OnGamePacket(uint32_t id, const std::vector<uint8_t>& body, bool injected = false);
 
-        struct PropertyDef {
-            std::string name;
-            int type = 0;
-            std::vector<std::string> values;
-        };
-        void ParsePropertySchema(const std::vector<uint8_t>& nbt);
-        void ApplyEntityProperties(uint64_t rid, const std::string& type,
-                                   const proto::EntityProperties& props);
         void RecordLocalActor(uint64_t id, bool removed, const entity::LocalActor& actor = {});
 
         void ResetWorldForDimension();
@@ -499,21 +468,17 @@ namespace perlin {
         using ActiveEffect = session::LocalPlayerState::ActiveEffect;
 
         BlockEntityStore blockEntities;
-        mutable std::mutex propertyMutex;
-        std::unordered_map<std::string, std::vector<PropertyDef>> propertySchemas;
         CameraEffects cameraEffects;
         mutable std::mutex worldExtraMutex;
 
         session::ServerUiState serverUi;
         session::EventInbox inbox;
         session::LocalPlayerState playerState;
-        session::InventoryState inventoryState{*this};
+        bedrock::InventoryState inventoryState{*this};
         net::PacketDispatcher dispatcher;
-        bedrock::ChunkPipeline chunkPipeline{*this};
         session::WorldState worldState;
         session::LoadingProgress loadProgress;
         session::ConnectionState connectionState;
-        bedrock::Interactions interactions{*this};
         bedrock::Session bedrockSession{*this};
         std::unique_ptr<java::session::Session> javaSession;
         java::PlayState javaPlay{*this};
@@ -542,6 +507,7 @@ namespace perlin {
         session::NetworkStats networkStats;
 
         mutable std::mutex statusMutex;
+        session::InventoryWindow inventoryWindow;
         InventoryView inventory;
         CreativeCatalog creative;
     };

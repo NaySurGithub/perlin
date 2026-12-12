@@ -13,6 +13,7 @@ namespace perlin::java {
     class PlayerActions final : public perlin::session::PlayerActions {
     public:
         bool SendMove(const movement::MoveInput& input) override;
+        bool SendSwingArm(const char* source) override;
         bool SendBreakAction(uint32_t action, int bx, int by, int bz, int face) override;
         bool RequestRespawn() override;
         bool StopSleeping() override;

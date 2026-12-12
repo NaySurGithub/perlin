@@ -3,11 +3,19 @@
 #include "client/systems/multiplayer/session/Views.hpp"
 
 namespace perlin::session {
+    struct InventoryWindow {
+        bool open = false;
+        bool workbenchOpen = false;
+        bool workbenchJustOpened = false;
+        bool chestJustOpened = false;
+    };
+
     class InventoryActions {
     public:
         virtual bool Busy() const = 0;
         virtual void ClickSlot(int addr, bool right) = 0;
         virtual void ShiftClick(int addr) = 0;
+        virtual bool SelectHotbarSlot(int slot) = 0;
         virtual void HotbarKey(int addr, int hotbar) = 0;
         virtual void SwapOffhand(int addr) = 0;
         virtual void SwapOffhand() = 0;

@@ -101,8 +101,8 @@ namespace perlin {
             Log("bedrock", "dimension_ack afterAuthTick={} elapsedMs={} columnSettled={} pos=({},{},{})",
                 game.motionState.LastAuthTick(), elapsed, settled, current.x, current.y, current.z);
         }
-        game.interactions.SendPlayerAction(static_cast<uint32_t>(proto::Action::DimensionChangeAck), 0, 0, 0,
-                                           0);
+        game.bedrockPlayer.SendPlayerAction(static_cast<uint32_t>(proto::Action::DimensionChangeAck), 0, 0, 0,
+                                            0);
         SendLoadingScreen(false, world.dimLoadingId);
     }
 }

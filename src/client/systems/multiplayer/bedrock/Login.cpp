@@ -592,7 +592,7 @@ namespace perlin {
         return game.Send(*login);
     }
 
-    void GameSession::PrewarmLogin(std::shared_ptr<xbox::Account> account, const std::string& loginKey) {
+    void bedrock::Session::PrewarmLogin(std::shared_ptr<xbox::Account> account, const std::string& loginKey) {
         if (!account || loginKey.empty())
             return;
         std::lock_guard lock(gLoginMutex);

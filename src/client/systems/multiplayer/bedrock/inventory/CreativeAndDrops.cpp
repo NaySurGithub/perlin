@@ -16,20 +16,20 @@ namespace perlin {
     using namespace bedrock::actions;
     using inventory::SameRaw;
     using inventory::SameStack;
-    uint32_t GameSession::CreativeEntryFor(const ItemStackInfo& info) const {
-        std::lock_guard lock(statusMutex);
-        for (const CreativeItem& c : creative.items)
+    uint32_t bedrock::InventoryState::CreativeEntryFor(const session::ItemStackInfo& info) const {
+        std::lock_guard lock(game.statusMutex);
+        for (const session::CreativeItem& c : game.creative.items)
             if (c.info.name == info.name && c.info.aux == info.aux &&
                 c.info.blockRuntimeId == info.blockRuntimeId)
                 return c.entryId;
-        for (const CreativeItem& c : creative.items)
+        for (const session::CreativeItem& c : game.creative.items)
             if (c.info.name == info.name && c.info.aux == info.aux)
                 return c.entryId;
         return 0;
     }
 
-    void session::InventoryState::CreativeClone(int addr) {
-        ItemStackInfo info;
+    void bedrock::InventoryState::CreativeClone(int addr) {
+        session::ItemStackInfo info;
         {
             std::lock_guard lock(game.statusMutex);
             if (addr < 0 || addr >= inventory::kPlayerSlots)
@@ -38,30 +38,30 @@ namespace perlin {
         }
         if (info.Empty())
             return;
-        if (const uint32_t entry = game.CreativeEntryFor(info))
+        if (const uint32_t entry = CreativeEntryFor(info))
             CreativeTake(entry, 0);
     }
 
-    void session::InventoryState::CreativePlace(int addr) {
-        ItemStackInfo info;
+    void bedrock::InventoryState::CreativePlace(int addr) {
+        session::ItemStackInfo info;
         {
             std::lock_guard lock(game.statusMutex);
             info = game.inventory.cursor;
         }
         if (info.Empty() || addr < 0 || addr >= 36)
             return;
-        const uint32_t entry = game.CreativeEntryFor(info);
+        const uint32_t entry = CreativeEntryFor(info);
         if (!entry)
             return;
         Enqueue([this, entry, addr](ItemStackRequest& r) {
-            const auto found = std::ranges::find_if(game.creative.items, [&](const CreativeItem& c) {
+            const auto found = std::ranges::find_if(game.creative.items, [&](const session::CreativeItem& c) {
                 return c.entryId == entry;
             });
             const auto rawIt = creativeRaw.find(entry);
             if (found == game.creative.items.end() || rawIt == creativeRaw.end())
                 return false;
             auto& dst = InfoLocked(addr);
-            ItemStackInfo out = found->info;
+            session::ItemStackInfo out = found->info;
             out.count = inventory::VanillaStackLimit(out.name);
             ItemV4 raw = rawIt->second;
             raw.count = static_cast<uint16_t>(out.count);
@@ -80,21 +80,21 @@ namespace perlin {
             extraRaw[inventory::kOutput - 36].hasStackId = true;
             const int room = out.count - dst.count;
             const bool moved = room > 0 && mover.Move(inventory::kOutput, addr, room);
-            game.inventory.output = ItemStackInfo{};
+            game.inventory.output = session::ItemStackInfo{};
             extraRaw[inventory::kOutput - 36] = ItemV4{};
             return moved;
         });
     }
 
-    void session::InventoryState::CreativeTake(uint32_t entryId, int mode) {
+    void bedrock::InventoryState::CreativeTake(uint32_t entryId, int mode) {
         Enqueue([this, entryId, mode](ItemStackRequest& r) {
-            const auto found = std::ranges::find_if(game.creative.items, [&](const CreativeItem& c) {
+            const auto found = std::ranges::find_if(game.creative.items, [&](const session::CreativeItem& c) {
                 return c.entryId == entryId;
             });
             const auto rawIt = creativeRaw.find(entryId);
             if (found == game.creative.items.end() || rawIt == creativeRaw.end())
                 return false;
-            ItemStackInfo out = found->info;
+            session::ItemStackInfo out = found->info;
             out.count = mode == 1 ? 1 : inventory::VanillaStackLimit(out.name);
             ItemV4 raw = rawIt->second;
             raw.count = static_cast<uint16_t>(out.count);
@@ -120,13 +120,13 @@ namespace perlin {
             } else {
                 ok = mover.Move(inventory::kOutput, inventory::kCursor, out.count);
             }
-            game.inventory.output = ItemStackInfo{};
+            game.inventory.output = session::ItemStackInfo{};
             extraRaw[inventory::kOutput - 36] = ItemV4{};
             return ok;
         });
     }
 
-    void session::InventoryState::DestroyCursor() {
+    void bedrock::InventoryState::DestroyCursor() {
         Enqueue([this](ItemStackRequest& r) {
             auto& C = InfoLocked(inventory::kCursor);
             auto& raw = RawLocked(inventory::kCursor);
@@ -138,13 +138,13 @@ namespace perlin {
             a.count = static_cast<uint8_t>(std::min(C.count, 255));
             StackAddress(a.source, inventory::kCursor, raw);
             r.actions.push_back(a);
-            C = ItemStackInfo{};
+            C = session::ItemStackInfo{};
             raw = ItemV4{};
             return true;
         });
     }
 
-    void session::InventoryState::DropCursor(bool whole) {
+    void bedrock::InventoryState::DropCursor(bool whole) {
         Enqueue([this, whole](ItemStackRequest& r) {
             auto& C = InfoLocked(inventory::kCursor);
             auto& raw = RawLocked(inventory::kCursor);
@@ -164,14 +164,14 @@ namespace perlin {
             C.count -= a.count;
             raw.count = static_cast<uint16_t>(raw.count - a.count);
             if (C.count <= 0) {
-                C = ItemStackInfo{};
+                C = session::ItemStackInfo{};
                 raw = ItemV4{};
             }
             return true;
         });
     }
 
-    bool session::InventoryState::SendDropRequest(int slot, int count) {
+    bool bedrock::InventoryState::SendDropRequest(int slot, int count) {
         if (slot < 0 || slot >= 36)
             return false;
         {
@@ -207,7 +207,7 @@ namespace perlin {
         return true;
     }
 
-    bool session::InventoryState::SwapSlots(int a, int b) {
+    bool bedrock::InventoryState::SwapSlots(int a, int b) {
         if (a < 0 || a >= 36 || b < 0 || b >= 36 || a == b)
             return false;
         {
@@ -225,13 +225,13 @@ namespace perlin {
         return true;
     }
 
-    void session::InventoryState::DropSlot(int addr, bool whole) {
+    void bedrock::InventoryState::DropSlot(int addr, bool whole) {
         if (addr < 0 || addr >= 36)
             return;
         SendDropRequest(addr, whole ? 0 : 1);
     }
 
-    void session::InventoryState::ReturnCursor() {
+    void bedrock::InventoryState::ReturnCursor() {
         for (int src :
              {inventory::kCursor, inventory::kCraft0, inventory::kCraft0 + 1, inventory::kCraft0 + 2,
               inventory::kCraft0 + 3, inventory::kWork0, inventory::kWork0 + 1, inventory::kWork0 + 2,
@@ -248,12 +248,4 @@ namespace perlin {
     }
 }
 
-namespace perlin {
-    bool GameSession::TakeHorseOpened() {
-        std::lock_guard lock(statusMutex);
-        const bool v = inventoryState.horseJustOpened;
-        inventoryState.horseJustOpened = false;
-        return v;
-    }
-
-}
+namespace perlin {}

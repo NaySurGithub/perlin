@@ -12,13 +12,13 @@
 #include "client/systems/multiplayer/bedrock/inventory/Actions.hpp"
 
 namespace perlin {
-    session::InventoryState::InventoryState(GameSession& owner) : game(owner) {}
+    bedrock::InventoryState::InventoryState(GameSession& owner) : game(owner) {}
 
     using namespace proto;
     using namespace bedrock::actions;
     using inventory::SameRaw;
     using inventory::SameStack;
-    session::ItemStackInfo& session::InventoryState::InfoLocked(int a) {
+    session::ItemStackInfo& bedrock::InventoryState::InfoLocked(int a) {
         auto& slots = game.inventory;
 
         if (a < 9)
@@ -42,7 +42,7 @@ namespace perlin {
         return slots.cursor;
     }
 
-    ItemV4& session::InventoryState::RawLocked(int a) {
+    ItemV4& bedrock::InventoryState::RawLocked(int a) {
         if (a >= inventory::kChest0 && a < inventory::kTotal)
             return chestRaw[a - inventory::kChest0];
         if (a >= inventory::kHorse0 && a < inventory::kChest0)
@@ -50,7 +50,7 @@ namespace perlin {
         return a < 36 ? inventoryRaw[a] : extraRaw[a - 36];
     }
 
-    int session::InventoryState::WearableSwapSlotLocked(int heldAddress, bool creative) {
+    int bedrock::InventoryState::WearableSwapSlotLocked(int heldAddress, bool creative) {
         const auto& held = RawLocked(heldAddress);
         const int slot = ArmorSlotOf(InfoLocked(heldAddress).name);
         if (slot < 0 || slot >= 4 || held.networkId == 0 || held.count == 0)
@@ -72,7 +72,7 @@ namespace perlin {
         return slot;
     }
 
-    const ItemV4& session::InventoryState::InvSnapshot::Raw(int a) const {
+    const ItemV4& bedrock::InventoryState::InvSnapshot::Raw(int a) const {
         if (a >= inventory::kChest0)
             return chest[a - inventory::kChest0];
         if (a >= inventory::kHorse0)
@@ -80,7 +80,7 @@ namespace perlin {
         return a < 36 ? raw[a] : extra[a - 36];
     }
 
-    const GameSession::ItemStackInfo& session::InventoryState::InvSnapshot::Info(int a) const {
+    const GameSession::ItemStackInfo& bedrock::InventoryState::InvSnapshot::Info(int a) const {
         if (a < 9)
             return view.hotbar[a];
         if (a < 36)
@@ -102,7 +102,7 @@ namespace perlin {
         return view.chest[a - inventory::kChest0];
     }
 
-    session::InventoryState::InvSnapshot session::InventoryState::CaptureInventoryLocked() const {
+    bedrock::InventoryState::InvSnapshot bedrock::InventoryState::CaptureInventoryLocked() const {
         InvSnapshot snapshot;
         snapshot.view = game.inventory;
         std::copy(std::begin(inventoryRaw), std::end(inventoryRaw), std::begin(snapshot.raw));
@@ -115,14 +115,14 @@ namespace perlin {
         return snapshot;
     }
 
-    void session::InventoryState::RecordInventoryPredictionLocked(InvSnapshot& snapshot) {
+    void bedrock::InventoryState::RecordInventoryPredictionLocked(InvSnapshot& snapshot) {
         for (int a = 0; a < inventory::kTotal; ++a) {
             if (!SameRaw(snapshot.Raw(a), RawLocked(a)))
                 snapshot.journal.Record(a, itemSlotRevisions[a]);
         }
     }
 
-    void session::InventoryState::RollbackInventoryLocked(const InvSnapshot& snapshot) {
+    void bedrock::InventoryState::RollbackInventoryLocked(const InvSnapshot& snapshot) {
         if (snapshot.stateRevision != itemStateRevision)
             return;
         bool craftChanged = false;
@@ -140,7 +140,7 @@ namespace perlin {
             RecomputeOutputLocked();
     }
 
-    void session::InventoryState::ForgetInventoryRequestsLocked(bool rollback) {
+    void bedrock::InventoryState::ForgetInventoryRequestsLocked(bool rollback) {
         if (rollback) {
             for (const auto& [id, snapshot] : snapshots)
                 RollbackInventoryLocked(snapshot);
@@ -152,12 +152,12 @@ namespace perlin {
         legacyDrops.clear();
     }
 
-    bool session::InventoryState::Busy() const {
+    bool bedrock::InventoryState::Busy() const {
         std::lock_guard lock(game.statusMutex);
         return !inFlight.empty() || !queue.empty();
     }
 
-    void session::InventoryState::Enqueue(std::function<bool(ItemStackRequest&)> op) {
+    void bedrock::InventoryState::Enqueue(std::function<bool(ItemStackRequest&)> op) {
         {
             std::lock_guard lock(game.statusMutex);
             // Retain manual clicks in order, not an unlimited queue of stale
@@ -169,7 +169,7 @@ namespace perlin {
         game.PumpInventory();
     }
 
-    void session::InventoryState::Pump() {
+    void bedrock::InventoryState::Pump() {
         // The outer pump processes synchronous acknowledgements after game.Send
         // returns. Reentrant or concurrent dispatch must not send recursively.
         if (pumping.test_and_set(std::memory_order_acquire))
@@ -266,7 +266,7 @@ namespace perlin {
         }
     }
 
-    bool session::InventoryState::BuildLegacyInventoryLocked(const InvSnapshot& before,
+    bool bedrock::InventoryState::BuildLegacyInventoryLocked(const InvSnapshot& before,
                                                              InventoryTransactionPacket& pkt) {
         pkt.transaction.transactionType = TransactionTransactionType::Normal;
         const auto place = [&](int a, int& window, int& slot) {

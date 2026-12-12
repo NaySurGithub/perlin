@@ -256,6 +256,10 @@ namespace perlin {
         return SendUse(std::nullopt, offhand);
     }
 
+    bool java::PlayerActions::SendSwingArm(const char*) {
+        return SendSwing(false);
+    }
+
     bool java::PlayerActions::SendSwing(bool offhand) {
         return game.javaSession && game.javaSession->SendNative(game.javaSession->EncodeSwing(offhand));
     }
@@ -456,5 +460,13 @@ namespace perlin {
         p.Position(0, 0, 0);
         p.U8(0);
         return game.javaPackets.Send(0x07, p);
+    }
+
+    int java::PlayerActions::PassengerIndex() const {
+        return game.motionState.javaPassengerIndex.load();
+    }
+
+    int java::PlayerActions::PassengerCount() const {
+        return game.motionState.javaPassengerCount.load();
     }
 }

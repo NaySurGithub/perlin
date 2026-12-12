@@ -7,6 +7,7 @@ namespace perlin::session {
     class PlayerActions {
     public:
         virtual bool SendMove(const movement::MoveInput& input) = 0;
+        virtual bool SendSwingArm(const char* source = "build") = 0;
         virtual bool SendBreakAction(uint32_t action, int bx, int by, int bz, int face) = 0;
         virtual bool RequestRespawn() = 0;
         virtual bool StopSleeping() = 0;

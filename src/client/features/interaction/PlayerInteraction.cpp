@@ -83,7 +83,7 @@ namespace perlin::interaction {
             StopHeldItemUse();
             hudState.selectedSlot = newSlot;
             if (live)
-                live->SelectHotbarSlot(newSlot);
+                live->Inventory().SelectHotbarSlot(newSlot);
             else
                 previewSlot = newSlot;
         }
@@ -283,7 +283,7 @@ namespace perlin::interaction {
         if (!live.Actions().DropSelected(wholeStack ? 0 : 1) || live.IsJava())
             return;
         SwingHand();
-        live.SendSwingArm("dropitem");
+        live.Actions().SendSwingArm("dropitem");
     }
 
     bool Player::ExtinguishTargetFire(GameSession& live, int x, int y, int z, int face) {
@@ -339,7 +339,7 @@ namespace perlin::interaction {
         SwingHand();
         if (mining.swingClock > 0.3) {
             mining.swingClock = 0;
-            live.SendSwingArm("mine");
+            live.Actions().SendSwingArm("mine");
         }
         return true;
     }
@@ -423,7 +423,7 @@ namespace perlin::interaction {
             if (live)
                 live->SetAttackOffhand(offAttack);
             if (live) {
-                live->SendSwingArm(aimHit.kind == AimHit::Kind::Block ? "mine" : "attack");
+                live->Actions().SendSwingArm(aimHit.kind == AimHit::Kind::Block ? "mine" : "attack");
                 if (aimHit.kind == AimHit::Kind::None)
                     live->QueueInputFlag(InputFlag::MissedSwing);
                 entity::Entity attacked;
@@ -565,7 +565,7 @@ namespace perlin::interaction {
             }
             if (swingClock > 0.3) {
                 swingClock = 0;
-                live->SendSwingArm("mine");
+                live->Actions().SendSwingArm("mine");
             }
         } else if (breaking) {
             StopBreaking(live);

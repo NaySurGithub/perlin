@@ -120,7 +120,7 @@ namespace perlin {
 
         game.On<NetworkStackLatencyPacket>([&game](const NetworkStackLatencyPacket& p) {
             if (p.needsResponse)
-                game.SendLatencyReply(p.timestamp);
+                game.bedrockSession.SendLatencyReply(p.timestamp);
         });
 
         game.On<CommandOutputPacket>([&game](const CommandOutputPacket& p) {

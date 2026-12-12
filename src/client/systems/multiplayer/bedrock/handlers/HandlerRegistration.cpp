@@ -39,7 +39,10 @@ namespace perlin {
         game.On<ClientCacheMissResponsePacket>([&game](const ClientCacheMissResponsePacket& p) {
             game.chunkPipeline.HandleCacheMiss(p);
         });
-        BindPlayerState(game);
+        BindInventory(game);
+        BindContainer(game);
+        BindEquipment(game);
+        BindHud(game);
     }
 
 }

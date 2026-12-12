@@ -12,7 +12,7 @@ namespace perlin {
         auto& world = game.worldState;
         auto& loading = game.loadProgress;
 
-        game.interactions.ExpirePredictions();
+        game.bedrockPlayer.ExpirePredictions();
         if (game.state == GameSession::State::InGame) {
             game.PumpInventory();
             game.chunkPipeline.UpdateColumnLod();

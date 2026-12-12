@@ -567,7 +567,7 @@ namespace perlin::selftest {
             InventoryRig rig;
             rig.Store(119, C::Offhand, 0, 3, 91);
             rig.Respond(C::Armor, 4, 0, 0);
-            rig.Respond(C::Hotbar, GameSession::kInvOffhand, 0, 0);
+            rig.Respond(C::Hotbar, perlin::inventory::kOffhand, 0, 0);
             Check(rig.session.GetInventory().offhand.count == 3,
                   "out-of-range armor and hotbar responses cannot clear the offhand slot");
         }
@@ -595,7 +595,7 @@ namespace perlin::selftest {
             const auto view = rig.session.GetInventory();
             Check(view.chestOpen && view.chestFitRows && view.chestSlots == 9 && view.chest[0].count == 7,
                   "a virtual container retains its own size and contents");
-            rig.session.Inventory().ClickSlot(GameSession::kInvChest0, false);
+            rig.session.Inventory().ClickSlot(perlin::inventory::kChest0, false);
             Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].source.slotType.containerId == C::VirtualContainer &&
                       rig.requests[0].actions[0].source.stackId == 88 &&
@@ -618,7 +618,7 @@ namespace perlin::selftest {
             const auto view = rig.session.GetInventory();
             Check(view.chest[0].count == 1 && view.chest[1].count == 2 && view.chest[2].count == 3,
                   "furnace ingredient, fuel and output responses update their own slots");
-            rig.session.Inventory().ClickSlot(GameSession::kInvChest0, false);
+            rig.session.Inventory().ClickSlot(perlin::inventory::kChest0, false);
             Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].source.slotType.containerId == ingredient &&
                       rig.requests[0].actions[0].source.stackId == 100,
@@ -635,7 +635,7 @@ namespace perlin::selftest {
             const auto view = rig.session.GetInventory();
             Check(view.horse[0].count == 1 && view.horse[2].count == 3,
                   "horse equipment and horse chest responses reach separate local slots");
-            rig.session.Inventory().ClickSlot(GameSession::kInvHorse0, false);
+            rig.session.Inventory().ClickSlot(perlin::inventory::kHorse0, false);
             Check(rig.requests.size() == 1 && rig.requests[0].actions.size() == 1 &&
                       rig.requests[0].actions[0].source.stackId == 71,
                   "the next horse action uses the server-confirmed stack ID");
@@ -645,7 +645,7 @@ namespace perlin::selftest {
             InventoryRig rig;
             rig.Open(proto::WindowType::Horse);
             rig.Store(1, C::HorseEquip, 0, 1, 51);
-            rig.session.Inventory().ClickSlot(GameSession::kInvHorse0, false);
+            rig.session.Inventory().ClickSlot(perlin::inventory::kHorse0, false);
             Check(rig.requests.size() == 1 && rig.session.GetInventory().horse[0].Empty(),
                   "taking horse equipment creates an optimistic request");
             if (!rig.requests.empty()) {
@@ -658,7 +658,7 @@ namespace perlin::selftest {
                 Check(rig.session.GetInventory().horse[0].count == 1 &&
                           rig.session.GetInventory().cursor.Empty(),
                       "a rejected horse request restores the visible inventory");
-                rig.session.Inventory().ClickSlot(GameSession::kInvHorse0, false);
+                rig.session.Inventory().ClickSlot(perlin::inventory::kHorse0, false);
                 Check(rig.requests.size() == 2 && rig.requests[1].actions.size() == 1 &&
                           rig.requests[1].actions[0].source.stackId == 51,
                       "a rejected horse request restores the raw item and stack ID for the next request");

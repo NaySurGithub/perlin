@@ -164,7 +164,7 @@ namespace perlin::interaction {
                                             static_cast<float>(useAim.point.z)};
                     if (!java) {
                         SwingHand();
-                        live->SendSwingArm("interact");
+                        live->Actions().SendSwingArm("interact");
                     }
                     live->Actions().SendInteractEntity(useAim.entity, eyeF, click);
                     interactedEntity = java || frame::InteractionTakesUse(target.type, ui::IsFood(held.name));
@@ -218,7 +218,7 @@ namespace perlin::interaction {
                         handRenderer.Swing(options.hand);
                     selfSwing++;
                     if (live)
-                        live->SendSwingArm(use == blockuse::Use::Place ? "build" : "interact");
+                        live->Actions().SendSwingArm(use == blockuse::Use::Place ? "build" : "interact");
                 }
                 if (sent && !overlapsPadded && use == blockuse::Use::Place && holdsBlock) {
                     if (placeRuntime == 0) {
@@ -226,9 +226,10 @@ namespace perlin::interaction {
                     } else if (live && bedrockBuild) {
                         float click[3];
                         clickOf(useAim, click);
-                        live->PredictBridgePlace(dest[0], dest[1], dest[2], placeRuntime, useAim.face, click);
+                        live->bedrockPlayer.PredictBridgePlace(dest[0], dest[1], dest[2], placeRuntime,
+                                                               useAim.face, click);
                     } else if (live && !java) {
-                        live->PredictPlace(dest[0], dest[1], dest[2], placeRuntime);
+                        live->bedrockPlayer.PredictPlace(dest[0], dest[1], dest[2], placeRuntime);
                     }
                     sounds.PlayBlockEvent(held.name, "place",
                                           glm::dvec3(dest[0] + 0.5, dest[1] + 0.5, dest[2] + 0.5));
@@ -264,7 +265,7 @@ namespace perlin::interaction {
             }
         }
         if (!useHeld && live)
-            live->EndItemUseOn();
+            live->bedrockPlayer.EndItemUseOn();
         if (usingItem && !useHeld)
             ReleaseHeldItem(live, held, eyeF);
 
@@ -299,7 +300,7 @@ namespace perlin::interaction {
             heldDestroy.Reset();
             heldBuild.Stop();
             if (live)
-                live->EndItemUseOn();
+                live->bedrockPlayer.EndItemUseOn();
             StopBreaking(live);
             return;
         }
@@ -326,7 +327,7 @@ namespace perlin::interaction {
             heldDestroy.Reset();
             heldBuild.Stop();
             if (live)
-                live->EndItemUseOn();
+                live->bedrockPlayer.EndItemUseOn();
             StopBreaking(live);
             return;
         }

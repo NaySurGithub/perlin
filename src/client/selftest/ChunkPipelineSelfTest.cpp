@@ -77,7 +77,7 @@ namespace perlin {
         }
         static bool InventoryOpen(GameSession& session) {
             std::lock_guard lock(session.statusMutex);
-            return session.inventoryState.inventoryOpen;
+            return session.inventoryWindow.open;
         }
     };
 
@@ -522,7 +522,7 @@ namespace perlin::selftest {
             rig.Send(Reply(4, -4, 0, Subchunk(-4, 112)));
             ChunkPipelineTestAccess::ExpireBlobs(rig.session);
             check.Check(
-                rig.session.PendingSubChunkRequests() > 0 && rig.At(4, -4, 0) == local(112),
+                rig.session.chunkPipeline.PendingSubChunkRequests() > 0 && rig.At(4, -4, 0) == local(112),
                 "an exhausted column cache wait requests missing sections without clearing newer data");
 
             ChunkCodec::CellIds biomeCells;
@@ -610,7 +610,7 @@ namespace perlin::selftest {
             rig.Blob(hash + 8, Subchunk(0, 150));
             check.Check(rig.At(9, 0, 0) == local(152) && rig.Text(144, 0, 0, "new-base"),
                         "edits older than a newer base ticket are not replayed over that authoritative base");
-            rig.session.PumpRequests(0);
+            rig.session.chunkPipeline.PumpRequests(0);
             check.Check(
                 ChunkPipelineTestAccess::ChangeColumns(rig.session) == 0,
                 "completed blob contexts release their coalesced history instead of retaining it permanently");

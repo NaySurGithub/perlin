@@ -41,4 +41,10 @@ namespace perlin::session {
         out[1] = lastBlockPos[1];
         out[2] = lastBlockPos[2];
     }
+
+    void LoadingProgress::ResetSpawn() {
+        startGameSeen = false;
+        spawnSeen = false;
+        repeatSpawn = false;
+    }
 }

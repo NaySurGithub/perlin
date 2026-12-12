@@ -190,7 +190,7 @@ namespace perlin::selftest {
             if (decoded)
                 requests.insert(requests.end(), packet.requests.begin(), packet.requests.end());
         });
-        crafting.Inventory().ShiftClick(GameSession::kInvOutput);
+        crafting.Inventory().ShiftClick(perlin::inventory::kOutput);
         const auto limited = crafting.GetInventory();
         Check(limited.hotbar[0].count == 64 && limited.craft[0].count == 6 && limited.cursor.Empty(),
               "shift-click crafts all whole batches that fit and leaves excess ingredients in the grid");
@@ -210,7 +210,7 @@ namespace perlin::selftest {
         inventory.slot = 1;
         inventory.item = {};
         Inject(crafting, inventory);
-        crafting.Inventory().ShiftClick(GameSession::kInvOutput);
+        crafting.Inventory().ShiftClick(perlin::inventory::kOutput);
         const auto remaining = crafting.GetInventory();
         Check(requests.size() == 2 && remaining.hotbar[1].count == 12 && remaining.craft[0].Empty() &&
                   remaining.output.Empty(),

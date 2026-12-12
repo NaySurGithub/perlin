@@ -81,7 +81,7 @@ namespace perlin::worldview {
         if (swingAt && !swung && t > std::atof(swingAt)) {
             swung = true;
             handRenderer.Attack(modHost.ModHand(), true);
-            live->SendSwingArm("attack");
+            live->Actions().SendSwingArm("attack");
         }
         if (shot) {
             const std::string spec = shot;

@@ -20,7 +20,7 @@ namespace perlin {
                 Log("chunk", "publisher centre ({},{},{}) radius {} blocks, {} server-built chunks listed",
                     p.coordinates.x, p.coordinates.y, p.coordinates.z, p.radius, p.savedChunks.size());
             if (radius > 0)
-                game.PruneChunks(cx, cz, radius + 2);
+                game.chunkPipeline.PruneChunks(cx, cz, radius + 2);
         });
 
         game.On<DimensionDataPacket>([](const DimensionDataPacket& p) {
@@ -146,7 +146,7 @@ namespace perlin {
                 motion.poseChanged = true;
                 motion.teleport = true;
                 motion.hasVelocity = true;
-                game.interactions.QueueMotion(motion);
+                game.bedrockPlayer.QueueMotion(motion);
             }
             world.dimLoadingId = p.loadingScreenId;
             world.dimAckSince = std::chrono::steady_clock::now();

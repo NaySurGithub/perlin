@@ -91,16 +91,6 @@ namespace perlin {
         }
     }
 
-    void GameSession::NoteModChunk(bool loaded, int x, int z) const {
-        auto& mm = mods::ModManager::Instance();
-        const abi::Event event = loaded ? abi::Event::ChunkLoaded : abi::Event::ChunkUnloaded;
-        if (!mm.Wants(event))
-            return;
-        abi::Writer w;
-        w.write(abi::EventChunk{x, z, static_cast<abi::Dimension>(worldState.dimensionId.load())});
-        mm.Queue(event, std::move(w));
-    }
-
     void bedrock::ChunkPipeline::HandleLevelChunk(const LevelChunkPacket& pkt,
                                                   std::optional<ChunkLoadContext> resumed) {
         auto& loading = game.loadProgress;

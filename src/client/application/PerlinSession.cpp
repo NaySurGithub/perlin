@@ -63,7 +63,7 @@ namespace perlin {
         if (!live)
             return;
         live->Update();
-        live->PumpRequests(256);
+        live->chunkPipeline.PumpRequests(256);
         if (f.localPaused) {
             // Drain network/terrain updates without advancing player physics.
             live->Entities().Snapshot(frameEntities);

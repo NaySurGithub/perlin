@@ -321,7 +321,7 @@ namespace perlin {
                 std::lock_guard lock(world.settingsMutex);
                 world.name = p.worldName;
             }
-            game.ParsePropertySchema(p.propertyData.bytes);
+            ParsePropertySchema(p.propertyData.bytes);
             if (!p.blockProperties.empty()) {
                 const size_t n = RegisterCustomBlocks(p.blockProperties);
                 Log("blocks", "server defines {} custom blocks ({} states)", p.blockProperties.size(), n);
@@ -365,7 +365,7 @@ namespace perlin {
                 world.serial.store(++nextWorld, std::memory_order_release);
             }
             world.hardcore = p.hardcore;
-            game.serverAuthBreaking = p.serverAuthoritativeBlockBreaking;
+            serverAuthBreaking = p.serverAuthoritativeBlockBreaking;
             Log("bedrock", "serverAuthoritativeBlockBreaking={}",
                 (p.serverAuthoritativeBlockBreaking ? "true" : "false"));
             Log("bedrock", "serverAuthoritativeInventory={}",
@@ -376,8 +376,8 @@ namespace perlin {
             Log("bedrock", "StartGame gameVersion={} engine={} paletteChecksum={} blockProperties={}",
                 p.gameVersion, p.engine, p.blockPalletteChecksum, p.blockProperties.size());
             {
-                std::lock_guard lock(game.brandMutex);
-                game.serverBrand = BrandFrom(p.engine, p.gameVersion);
+                std::lock_guard lock(brandMutex);
+                serverBrand = BrandFrom(p.engine, p.gameVersion);
             }
             game.previewOffhand = p.engine.find("Perlin Server") != std::string::npos;
             Log("bedrock", "client_side_generation={} (requested chunk radius {}, max view distance {})",

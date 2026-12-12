@@ -6,6 +6,9 @@
 #include "network/java/JavaChat.hpp"
 #include "util/Log.hpp"
 
+#include <mutex>
+#include <utility>
+
 namespace perlin {
     namespace {
         std::string CommandLine(const std::string& command) {
@@ -29,21 +32,6 @@ namespace perlin {
         p.message = message;
         Log("bedrock", "chat> {}", message);
         return Send(p);
-    }
-
-    bool GameSession::SendLatencyReply(uint64_t timestamp) {
-        proto::NetworkStackLatencyPacket p;
-        // The native reader converts milliseconds to nanoseconds in an unsigned
-        // 64-bit value. The reply writes that value and keeps the server flag.
-        p.timestamp = timestamp * uint64_t{1'000'000};
-        p.needsResponse = 1;
-        ++networkStats.latencyRequests;
-        if (Send(p)) {
-            ++networkStats.latencyReplies;
-            return true;
-        }
-        ++networkStats.latencyReplyFailures;
-        return false;
     }
 
     bool GameSession::SendScriptMessage(const std::string& id, const std::string& data) {
@@ -120,10 +108,51 @@ namespace perlin {
         p.skin.persona = false;
         p.skin.primaryUser = true;
         p.skin.trusted = "true";
-        p.oldSkinName = lastSentSkinName;
-        lastSentSkinName = skinId;
+        p.oldSkinName = bedrockSession.lastSentSkinName;
+        bedrockSession.lastSentSkinName = skinId;
         p.skinName = skinId;
         return Send(p);
     }
 
+    std::vector<GameSession::ScriptMessage> GameSession::TakeScriptMessages() {
+        std::lock_guard<std::mutex> lk(scriptMutex);
+        return scriptMessages.Take();
+    }
+
+    void GameSession::PushChat(const std::string& line) {
+        PushRichChat({line, {}});
+    }
+
+    void GameSession::PushSound(SoundRequest request) {
+        std::lock_guard lock(inbox.mutex);
+        if (inbox.sounds.size() < 256)
+            inbox.sounds.push_back(std::move(request));
+    }
+
+    std::vector<GameSession::SoundRequest> GameSession::TakeSounds() {
+        std::lock_guard lock(inbox.mutex);
+        return std::exchange(inbox.sounds, {});
+    }
+
+    void GameSession::PushParticle(ParticleEvent event) {
+        std::lock_guard lock(inbox.mutex);
+        if (inbox.particles.size() < 512)
+            inbox.particles.push_back(std::move(event));
+    }
+
+    std::vector<GameSession::ParticleEvent> GameSession::TakeParticles() {
+        std::lock_guard lock(inbox.mutex);
+        return std::exchange(inbox.particles, {});
+    }
+
+    void GameSession::PushRichChat(java::RichChat line) {
+        std::lock_guard lock(inbox.mutex);
+        if (inbox.chat.size() < 256)
+            inbox.chat.push_back(std::move(line));
+    }
+
+    std::vector<java::RichChat> GameSession::TakeChat() {
+        std::lock_guard lock(inbox.mutex);
+        return std::exchange(inbox.chat, {});
+    }
 }

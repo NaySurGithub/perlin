@@ -190,7 +190,7 @@ namespace perlin {
             // controller (and the hotbar slot it last reported) is kept.
             {
                 std::lock_guard lock(game.statusMutex);
-                const bool wasOpen = game.inventoryState.inventoryOpen || play.inventory.window;
+                const bool wasOpen = game.inventoryWindow.open || play.inventory.window;
                 game.javaInventory.ResetWindowLocked();
                 play.inventory.ResetPlayer();
                 play.creativeSnapshot = {};

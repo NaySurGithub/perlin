@@ -31,7 +31,7 @@ namespace perlin {
             return session.motionState.haveLastAuthPos;
         }
         static bool SendPrediction(GameSession& session) {
-            return session.interactions.SendPredictionSync();
+            return session.bedrockPlayer.SendPredictionSync();
         }
         static bool SendInitialized(GameSession& session) {
             return session.bedrockSession.AcknowledgeSpawn();

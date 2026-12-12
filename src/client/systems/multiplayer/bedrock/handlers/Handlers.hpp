@@ -19,7 +19,6 @@ namespace perlin::bedrock {
         static void BindWorldExtra(GameSession& game);
         static void BindProtocolExtras(GameSession& game);
         static void BindIgnored(GameSession& game);
-        static void BindPlayerState(GameSession& game);
         static void BindInventory(GameSession& game);
         static void BindContainer(GameSession& game);
         static void BindEquipment(GameSession& game);
