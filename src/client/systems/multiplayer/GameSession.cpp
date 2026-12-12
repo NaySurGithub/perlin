@@ -55,9 +55,7 @@ namespace perlin {
             scriptMessages.Clear();
         }
         entities.ClearServerAnimations();
-        loadProgress.cacheStatusSent = false;
-        loadProgress.packsCompletedSent = false;
-        loadProgress.lastRequestedChunkRadius = 0;
+        loadProgress.ResetNegotiation();
         SetEmbeddedPaused(false);
     }
 

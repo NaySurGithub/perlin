@@ -5,19 +5,10 @@
 namespace perlin {
     void GameSession::BeginReplayMode(const std::string& name, uint64_t localRuntimeId, int protocol) {
         cameraEffects.Reset();
-        ResetPlayerAbilities();
-        ResetPlayerAttributes();
-        playerState.chargedItemUseReset = false;
-        playerState.serverUsingItem = false;
-        playerState.serverStoppedUsingItem = false;
+        ResetLocalPlayer();
         {
             std::lock_guard lock(statusMutex);
-            ++inventoryState.itemStateRevision;
-            inventoryState.itemSlotRevisions.fill(0);
-            inventoryState.itemCooldownRevisions.clear();
-            inventoryState.itemCooldowns.Clear();
-            ResetContainerStateLocked();
-            ForgetInventoryRequestsLocked(false);
+            ResetSessionItemsLocked();
         }
         observers.replayMode = true;
         playerName = name;

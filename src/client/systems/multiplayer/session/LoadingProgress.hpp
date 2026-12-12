@@ -7,6 +7,9 @@
 
 namespace perlin::session {
     struct LoadingProgress {
+        void ResetNegotiation();
+        void ResetSpawn();
+
         int maxViewDistance = 32;
         std::atomic<int> grantedRadius{0};
         std::atomic<int64_t> lastColumnMs{0};

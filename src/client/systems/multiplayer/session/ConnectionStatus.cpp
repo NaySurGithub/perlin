@@ -1,6 +1,18 @@
 #include "client/systems/multiplayer/GameSession.hpp"
 
 namespace perlin {
+    void session::LoadingProgress::ResetNegotiation() {
+        cacheStatusSent = false;
+        packsCompletedSent = false;
+        lastRequestedChunkRadius = 0;
+    }
+
+    void session::LoadingProgress::ResetSpawn() {
+        startGameSeen = false;
+        spawnSeen = false;
+        repeatSpawn = false;
+    }
+
     void GameSession::SetSentTap(SentTap t) {
         std::lock_guard<std::mutex> lk(observers.tapMutex);
         observers.sentTap = std::move(t);

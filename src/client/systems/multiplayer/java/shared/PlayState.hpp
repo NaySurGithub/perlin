@@ -25,6 +25,9 @@
 
 namespace perlin::java {
     struct PlayState {
+        void ClearSkinRequests();
+        void ResetWorldExtras();
+        void ResetMovementHistory();
         bool localAppearance = false;
         java::Connection::Authorize authorize;
         std::array<uint16_t, 4096> blocks{};

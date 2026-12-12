@@ -128,13 +128,9 @@ namespace perlin {
         bedrockSession.Disconnect();
         ResetWorldForDimension();
         entities.Clear();
-        loadProgress.cacheStatusSent = false;
-        loadProgress.packsCompletedSent = false;
-        loadProgress.lastRequestedChunkRadius = 0;
+        loadProgress.ResetNegotiation();
         SetEmbeddedPaused(false);
-        loadProgress.startGameSeen = false;
-        loadProgress.spawnSeen = false;
-        loadProgress.repeatSpawn = false;
+        loadProgress.ResetSpawn();
         loadProgress.initializedSent = false;
         loadProgress.gotSpawn = false;
         motionState.runtimeId = 0;

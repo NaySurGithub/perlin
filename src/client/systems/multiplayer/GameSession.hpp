@@ -682,6 +682,7 @@ namespace perlin {
         struct InventoryMover;
         void StackAddress(proto::StackRequestSlotInfo& slot, int address, const proto::ItemV4& raw);
         bool CanUpdate() const;
+        void ResetJavaAttributesLocked();
         void ResetJavaConnection();
         bool PredictPlaceState(int x, int y, int z, int32_t runtimeId, bool resolved);
         void HandleBatch(PreparedBatch batch);
@@ -917,8 +918,10 @@ namespace perlin {
                                  const std::optional<proto::FullContainerName>& container, int firstSlot,
                                  const std::vector<proto::ItemV4>& items, bool whole);
         void ResetPlayerState();
-        void ResetPlayerAbilities();
-        void ResetPlayerAttributes();
+        void ResetLocalPlayer();
+        void ResetSessionItemsLocked();
+        void ResetActiveEffectsLocked();
+        void ResetCreativeCatalogLocked();
         mutable std::mutex statusMutex;
         InventoryView inventory;
         bool RecipeBookUsesUnlocks() const;

@@ -318,19 +318,13 @@ namespace perlin {
         ServerBlocks::Instance().ClearItems();
         ResetServerGui();
         cameraEffects.Reset();
-        ResetPlayerAbilities();
-        ResetPlayerAttributes();
-        playerState.chargedItemUseReset = false;
-        playerState.serverUsingItem = false;
-        playerState.serverStoppedUsingItem = false;
+        ResetLocalPlayer();
         ChunkCodec::ResetDimensions();
         lastError.clear();
         state = State::Connecting;
         networkStats.diagLostLogged = false;
         ResetMovementProtocolState();
-        loadProgress.startGameSeen = false;
-        loadProgress.spawnSeen = false;
-        loadProgress.repeatSpawn = false;
+        loadProgress.ResetSpawn();
         networkStats.latencyRequests = 0;
         networkStats.latencyReplies = 0;
         networkStats.latencyReplyFailures = 0;
@@ -347,23 +341,11 @@ namespace perlin {
 
         {
             std::lock_guard lk(statusMutex);
-            ++inventoryState.itemStateRevision;
-            inventoryState.itemSlotRevisions.fill(0);
-            inventoryState.itemCooldownRevisions.clear();
-            ResetContainerStateLocked();
-            ForgetInventoryRequestsLocked(false);
-            playerState.activeEffects.clear();
-            playerState.pendingMovementEffects.clear();
-            playerState.pendingEffectUpdates.clear();
-            motionState.serverMotions.clear();
-            inventoryState.itemCooldowns.Clear();
+            ResetSessionItemsLocked();
+            ResetActiveEffectsLocked();
             inventoryState.itemCooldownDefinitions.clear();
             inventoryState.itemNames.clear();
-            inventoryState.recipeUnlocks.Clear();
-            creative.groups.clear();
-            creative.items.clear();
-            ++creative.version;
-            inventoryState.creativeRaw.clear();
+            ResetCreativeCatalogLocked();
         }
 
         {

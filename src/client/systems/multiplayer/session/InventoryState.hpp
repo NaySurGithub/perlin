@@ -16,6 +16,8 @@
 
 namespace perlin::session {
     struct InventoryState {
+        void ResetRevisions();
+
         std::atomic<bool> legacyInventory{false};
         std::vector<proto::ItemV4> legacyDrops;
 

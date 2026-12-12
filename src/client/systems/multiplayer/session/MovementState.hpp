@@ -11,6 +11,8 @@
 
 namespace perlin::session {
     struct MovementState {
+        void DismountJava();
+
         PlayerPose pose;
         uint64_t runtimeId = 0;
         int64_t uniqueId = 0;

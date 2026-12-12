@@ -63,9 +63,7 @@ namespace perlin {
             javaPlay.wireDimension = dim;
             worldState.dimensionId = Dimension(dim);
             worldState.flatWorld = type == "flat";
-            motionState.ridingUid = 0;
-            motionState.ridingDriver = false;
-            motionState.javaPassengerIndex = motionState.javaPassengerCount = 0;
+            motionState.DismountJava();
             javaPlay.cameraEntity = 0;
             {
                 std::lock_guard lock(worldState.settingsMutex);
@@ -202,17 +200,10 @@ namespace perlin {
             {
                 std::lock_guard lock(playerState.attrMutex);
                 playerState.ownAttributes["minecraft:movement"] = 0.1f;
-                javaPlay.movementAttribute = {};
-                javaPlay.attackCooldown = {};
-                playerState.ownFlagWords[0] &=
-                    ~(uint64_t(entity::flag::Gliding) | uint64_t(entity::flag::UsingItem));
-                playerState.serverUsingItem = false;
-                playerState.serverStoppedUsingItem = false;
+                ResetJavaAttributesLocked();
             }
             javaPlay.sprintState = -1;
-            motionState.ridingUid = 0;
-            motionState.ridingDriver = false;
-            motionState.javaPassengerIndex = motionState.javaPassengerCount = 0;
+            motionState.DismountJava();
             javaPlay.cameraEntity = 0;
             SetJavaSleeping(motionState.runtimeId, false);
             motionState.pose = {};

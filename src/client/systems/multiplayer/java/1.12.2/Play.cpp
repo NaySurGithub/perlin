@@ -188,9 +188,7 @@ namespace perlin {
                 motionState.ridingUid = update.vehicle;
                 motionState.ridingDriver = self == update.riders.begin();
             } else if (motionState.ridingUid.load() == update.vehicle) {
-                motionState.ridingUid = 0;
-                motionState.ridingDriver = false;
-                motionState.javaPassengerIndex = motionState.javaPassengerCount = 0;
+                motionState.DismountJava();
             }
             return true;
         }

@@ -1,46 +1,59 @@
 #include "client/systems/multiplayer/GameSession.hpp"
-#include "network/java/JavaChunks.hpp"
-#include "network/java/1.12.2/Java1122SessionWire.hpp"
-#include "network/java/1.12.2/Java1122Registry.hpp"
 #include "client/systems/multiplayer/java/shared/JavaSessionInternal.hpp"
-#include "network/java/JavaChat.hpp"
-#include "network/java/JavaLegacyText.hpp"
-#include "network/java/JavaEntityMetadata.hpp"
-#include "network/java/JavaLegacyBlocks.hpp"
-#include "network/java/JavaTarget.hpp"
-#include "network/java/JavaWorldEvents.hpp"
-#include "network/java/JavaWire.hpp"
-#include "util/JsonValue.hpp"
-#include "util/Log.hpp"
-#include "world/level/block/BlockPalette.hpp"
 #include <algorithm>
-#include <array>
-#include <atomic>
-#include <chrono>
-#include <cmath>
-#include <memory>
 #include <mutex>
-#include <optional>
-#include <random>
-#include <span>
-#include <string>
-#include <string_view>
-#include <thread>
 #include <utility>
-#include <vector>
-
-#include "client/systems/multiplayer/java/shared/PacketSupport.hpp"
 
 namespace perlin {
     using namespace java_session_detail;
+
+    void session::MovementState::DismountJava() {
+        ridingUid = 0;
+        ridingDriver = false;
+        javaPassengerCount = 0;
+        javaPassengerIndex = 0;
+    }
+
+    void GameSession::ResetJavaAttributesLocked() {
+        javaPlay.movementAttribute = {};
+        javaPlay.attackCooldown = {};
+        playerState.ownFlagWords[0] &= ~(uint64_t(entity::flag::Gliding) | uint64_t(entity::flag::UsingItem));
+        playerState.serverUsingItem = false;
+        playerState.serverStoppedUsingItem = false;
+    }
+
+    void java::PlayState::ClearSkinRequests() {
+        skinRequests.clear();
+        skinQueue.clear();
+        skinCache.clear();
+    }
+
+    void java::PlayState::ResetWorldExtras() {
+        lookBlock.reset();
+        recipes1122.clear();
+        highlightedRecipes1122.clear();
+        advancements1122.Clear();
+        advancementTab1122.clear();
+        recipeBookOpen1122 = false;
+        recipeBookFilter1122 = false;
+        lastRecipe1122.reset();
+    }
+
+    void java::PlayState::ResetMovementHistory() {
+        position = {};
+        sentSprint = false;
+        sentSneak = false;
+        sentHeldSlot = 0;
+        sentViewDistance = -1;
+        invulnerable = false;
+    }
+
     void GameSession::ResetJavaConnection() {
         javaPlay.joined = false;
         javaPlay.skyLight = true;
         javaPlay.wireDimension = 0;
         ResetJavaPlayExtras(true);
-        javaPlay.skinRequests.clear();
-        javaPlay.skinQueue.clear();
-        javaPlay.skinCache.clear();
+        javaPlay.ClearSkinRequests();
         {
             std::lock_guard lock(blockChanges.crackMutex);
             blockChanges.crackStates.clear();
@@ -53,12 +66,7 @@ namespace perlin {
         }
         {
             std::lock_guard lock(playerState.attrMutex);
-            javaPlay.movementAttribute = {};
-            javaPlay.attackCooldown = {};
-            playerState.ownFlagWords[0] &=
-                ~(uint64_t(entity::flag::Gliding) | uint64_t(entity::flag::UsingItem));
-            playerState.serverUsingItem = false;
-            playerState.serverStoppedUsingItem = false;
+            ResetJavaAttributesLocked();
         }
         javaPlay.sprintState = -1;
         javaPlay.blocksKnown.fill(false);
@@ -66,23 +74,11 @@ namespace perlin {
         javaPlay.commandMinecarts.clear();
         javaPlay.appearanceCache.clear();
         javaSession->ResetMovement();
-        javaPlay.position = {};
-        javaPlay.sentSprint = javaPlay.sentSneak = false;
-        javaPlay.sentHeldSlot = 0;
-        javaPlay.sentViewDistance = -1;
-        javaPlay.invulnerable = false;
-        motionState.ridingUid = 0;
-        motionState.ridingDriver = false;
-        motionState.javaPassengerIndex = motionState.javaPassengerCount = 0;
+        javaPlay.ResetMovementHistory();
+        motionState.DismountJava();
         {
             std::lock_guard lock(worldExtraMutex);
-            javaPlay.lookBlock.reset();
-            javaPlay.recipes1122.clear();
-            javaPlay.highlightedRecipes1122.clear();
-            javaPlay.advancements1122.Clear();
-            javaPlay.advancementTab1122.clear();
-            javaPlay.recipeBookOpen1122 = javaPlay.recipeBookFilter1122 = false;
-            javaPlay.lastRecipe1122.reset();
+            javaPlay.ResetWorldExtras();
         }
         javaPlay.scoreIds.clear();
         javaPlay.teamWarningAt = {};
@@ -151,16 +147,13 @@ namespace perlin {
     bool GameSession::RequestJavaCompletion(const std::string& text) {
         if (!IsJava() || !Initialized() || text.empty() || text.size() > 1024)
             return false;
+        std::optional<std::array<int, 3>> block;
         {
             std::lock_guard lock(worldExtraMutex);
             if (javaPlay.completionPending)
                 return false;
             javaPlay.completionPending = text;
             javaPlay.completion.reset();
-        }
-        std::optional<std::array<int, 3>> block;
-        {
-            std::lock_guard lock(worldExtraMutex);
             block = javaPlay.lookBlock;
         }
         java::Writer p;
@@ -176,9 +169,7 @@ namespace perlin {
     }
     std::optional<std::pair<std::string, std::vector<std::string>>> GameSession::TakeJavaCompletion() {
         std::lock_guard lock(worldExtraMutex);
-        auto result = std::move(javaPlay.completion);
-        javaPlay.completion.reset();
-        return result;
+        return std::exchange(javaPlay.completion, std::nullopt);
     }
     bool GameSession::RequestJavaStatistics() {
         return false;

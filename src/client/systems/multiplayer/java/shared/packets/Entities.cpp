@@ -218,9 +218,7 @@ namespace perlin {
                 if (!in.ok)
                     return false;
                 if (static_cast<int64_t>(eid) == motionState.ridingUid.load()) {
-                    motionState.ridingUid = 0;
-                    motionState.ridingDriver = false;
-                    motionState.javaPassengerIndex = motionState.javaPassengerCount = 0;
+                    motionState.DismountJava();
                 }
                 if (IsJava1122()) {
                     std::lock_guard lock(worldExtraMutex);

@@ -11,6 +11,9 @@
 
 namespace perlin::session {
     struct LocalPlayerState {
+        void ResetAbilities();
+        void ResetAttributesLocked();
+
         std::atomic<uint32_t> inputLocks{0};
         std::atomic<bool> immobile{false};
 

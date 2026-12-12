@@ -109,40 +109,8 @@ namespace perlin {
         }
 
     }
-    void GameSession::ResetPlayerAbilities() {
-        playerState.mayFly = playerState.noClip = playerState.instabuild = playerState.isFlying = false;
-        playerState.mayMine = true;
-        playerState.flySpeed = 0.05f;
-        playerState.vFlySpeed = 1.0f;
-        playerState.walkSpeed = 0.1f;
-        ++playerState.abilitiesSeq;
-    }
-
-    void GameSession::ResetPlayerAttributes() {
-        std::lock_guard lock(playerState.attrMutex);
-        playerState.ownFlagWords = {};
-        playerState.ownFlagWordsKnown = {};
-        playerState.ownPlayerFlags = 0;
-        playerState.inputLocks = 0;
-        playerState.immobile = false;
-        playerState.ownAttributes.clear();
-        playerState.movementAttribute.reset();
-        playerState.movementState = {};
-        playerState.pendingAttributeUpdates.clear();
-        playerState.freezeUpdates.clear();
-        playerState.ownScale = 1.0f;
-        playerState.ownWidth = 0.6f;
-        playerState.ownHeight = 1.8f;
-        playerState.ownNameTag.clear();
-        motionState.ownSeatOffset.reset();
-    }
-
     void GameSession::ResetPlayerState() {
-        ResetPlayerAbilities();
-        ResetPlayerAttributes();
-        playerState.chargedItemUseReset = false;
-        playerState.serverUsingItem = false;
-        playerState.serverStoppedUsingItem = false;
+        ResetLocalPlayer();
         connectionState.shieldItemId = -1;
         ResetServerGui();
         cameraEffects.Reset();
@@ -156,16 +124,11 @@ namespace perlin {
             worldState.screenAnimation = {};
         }
         std::lock_guard lock(statusMutex);
-        ++inventoryState.itemStateRevision;
-        inventoryState.itemSlotRevisions.fill(0);
-        inventoryState.itemCooldownRevisions.clear();
+        inventoryState.ResetRevisions();
         playerState.vitals = Vitals{};
-        playerState.activeEffects.clear();
+        ResetActiveEffectsLocked();
         inventoryState.itemCooldowns.Clear();
         inventoryState.itemCooldownDefinitions.clear();
-        playerState.pendingEffectUpdates.clear();
-        motionState.serverMotions.clear();
-        playerState.pendingMovementEffects.clear();
         inventory = InventoryView{};
         ResetContainerStateLocked();
         for (ItemV4& raw : inventoryState.inventoryRaw)
@@ -176,11 +139,7 @@ namespace perlin {
         motionState.ridingUid = 0;
         playerState.immobile = false;
         inventoryState.recipes.clear();
-        inventoryState.recipeUnlocks.Clear();
-        creative.groups.clear();
-        creative.items.clear();
-        ++creative.version;
-        inventoryState.creativeRaw.clear();
+        ResetCreativeCatalogLocked();
         inventoryState.craftedRecipe = -1;
         serverUi.titleText = TitleText{};
     }
