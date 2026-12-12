@@ -13,6 +13,26 @@ namespace perlin {
         Retire();
     }
 
+    const session::LocalPlayerState& GameSession::Player() const {
+        return playerState;
+    }
+
+    const session::WorldState& GameSession::World() const {
+        return worldState;
+    }
+
+    const session::ServerUiState& GameSession::ServerUi() const {
+        return serverUi;
+    }
+
+    const session::MovementState& GameSession::Movement() const {
+        return motionState;
+    }
+
+    const session::LoadingProgress& GameSession::Loading() const {
+        return loadProgress;
+    }
+
     session::PlayerActions& GameSession::Actions() {
         if (IsJava())
             return javaPlayer;

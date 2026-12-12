@@ -168,7 +168,7 @@ namespace perlin {
             motion.onGround = onGround;
             game.interactions.QueueMotion(motion);
             Log("move", "server actor placement pos=({},{},{}) afterAuthTick={}", x, y, z,
-                game.LastAuthTick());
+                game.motionState.LastAuthTick());
         };
         game.On<MoveEntityPacket>([&game, placeLocalActor](const MoveEntityPacket& p) {
             auto& motion = game.motionState;

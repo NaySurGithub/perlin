@@ -164,7 +164,7 @@ namespace perlin {
         scope.Register(Op::ServerCommands, [this](CallContext&, abi::Reader&, abi::Writer& w) {
             if (!modLive)
                 return Status::Unavailable;
-            const auto list = modLive->Commands();
+            const auto list = modLive->ServerUi().Commands();
             w.put<uint32_t>(static_cast<uint32_t>(list.size()));
             for (const auto& c : list)
                 w.str(c.name);

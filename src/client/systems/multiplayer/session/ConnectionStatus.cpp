@@ -42,32 +42,12 @@ namespace perlin {
         return connectionState.serverProtocol;
     }
 
-    bool GameSession::MayFly() const {
-        return playerState.mayFly;
-    }
-
-    bool GameSession::Instabuild() const {
-        return playerState.instabuild;
-    }
-
-    bool GameSession::MayMine() const {
-        return playerState.mayMine;
-    }
-
     bool GameSession::TakeChargedItemUseReset() {
         return playerState.chargedItemUseReset.exchange(false);
     }
 
     bool GameSession::TakeServerStoppedUsingItem() {
         return playerState.serverStoppedUsingItem.exchange(false);
-    }
-
-    bool GameSession::IsFlying() const {
-        return playerState.isFlying;
-    }
-
-    uint32_t GameSession::AbilitiesSeq() const {
-        return playerState.abilitiesSeq;
     }
 
     void GameSession::ApplyGameTypeAbilities(int worldGameType) {
@@ -83,35 +63,6 @@ namespace perlin {
             playerState.isFlying = false;
             playerState.noClip = false;
         }
-    }
-
-    bool GameSession::Invisible() const {
-        std::lock_guard lock(playerState.attrMutex);
-        return (playerState.ownFlagWords[0] & (1ull << 5)) != 0;
-    }
-
-    bool GameSession::Sleeping() const {
-        std::lock_guard lock(playerState.attrMutex);
-        return (playerState.ownFlagWords[1] & proto::FlagsMetadataFlags2::Sleeping) != 0 ||
-               (playerState.ownPlayerFlags & 2) != 0;
-    }
-
-    bool GameSession::ServerGliding() const {
-        std::lock_guard<std::mutex> lk(playerState.attrMutex);
-        return ((playerState.ownFlagWords[0] >> 32) & 1ull) != 0;
-    }
-
-    bool GameSession::PushTowardsClosestSpace() const {
-        std::lock_guard<std::mutex> lk(playerState.attrMutex);
-        return (playerState.ownFlagWords[1] & proto::FlagsMetadataFlags2::PushTowardsClosestSpace) != 0;
-    }
-
-    std::array<uint64_t, 2> GameSession::OwnActorFlags() const {
-        std::lock_guard lock(playerState.attrMutex);
-        auto flags = playerState.ownFlagWords;
-        if (!playerState.ownFlagWordsKnown[0])
-            flags[0] |= proto::FlagsMetadataFlags1::AffectedByGravity;
-        return flags;
     }
 
     int GameSession::GameType() const {
@@ -131,39 +82,4 @@ namespace perlin {
         return playerState.noClip || GameType() == 6;
     }
 
-    float GameSession::FlySpeed() const {
-        return playerState.flySpeed;
-    }
-
-    float GameSession::VFlySpeed() const {
-        return playerState.vFlySpeed;
-    }
-
-    float GameSession::WalkSpeed() const {
-        return playerState.walkSpeed;
-    }
-
-    uint64_t GameSession::CurrentServerTick() const {
-        return motionState.serverTick;
-    }
-
-    bool GameSession::HaveStartPos() const {
-        return loadProgress.haveStartPos;
-    }
-
-    void GameSession::GetStartPos(float out[3]) const {
-        out[0] = loadProgress.startPos[0];
-        out[1] = loadProgress.startPos[1];
-        out[2] = loadProgress.startPos[2];
-    }
-
-    bool GameSession::HaveWorldSpawn() const {
-        return worldState.haveWorldSpawn;
-    }
-
-    void GameSession::GetWorldSpawn(int out[3]) const {
-        out[0] = worldState.spawn[0];
-        out[1] = worldState.spawn[1];
-        out[2] = worldState.spawn[2];
-    }
 }

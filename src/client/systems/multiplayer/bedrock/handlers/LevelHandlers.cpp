@@ -234,7 +234,7 @@ namespace perlin {
                 Log("block", "update_block ({},{},{}) layer {} id {} {} afterAuthTick={}", p.position.x,
                     p.position.y, p.position.z, p.layer, static_cast<int32_t>(p.blockRuntimeId),
                     palette.Name(palette.InternRuntime(static_cast<int32_t>(p.blockRuntimeId))),
-                    game.LastAuthTick());
+                    game.motionState.LastAuthTick());
             }
             game.interactions.NoteUnknownBlock(static_cast<int32_t>(p.blockRuntimeId));
             if (p.layer == 0)
@@ -314,7 +314,7 @@ namespace perlin {
                     std::cout << "; first (" << p.blocks[0].position.x << ","
                               << static_cast<int32_t>(p.blocks[0].position.y) << "," << p.blocks[0].position.z
                               << ") rid " << p.blocks[0].runtimeId;
-                std::cout << " afterAuthTick=" << game.LastAuthTick() << std::endl;
+                std::cout << " afterAuthTick=" << game.motionState.LastAuthTick() << std::endl;
             }
             for (const BlockUpdate& b : p.extra)
                 if (sane(b)) {

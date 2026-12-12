@@ -26,7 +26,7 @@ namespace perlin {
                 return;
             }
             const Vec3F& eye = p.position;
-            const bool loadingPlacement = !game.Initialized();
+            const bool loadingPlacement = !game.loadProgress.Initialized();
             game.loadProgress.spawnPoseConfirmed = true;
             game.motionState.runtimeId = p.runtimeId;
             game.motionState.pose = {
@@ -143,7 +143,7 @@ namespace perlin {
                     p.position.z, p.delta.x, p.delta.y, p.delta.z);
             if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
                 Log("move", "correction_received #{} tick={} afterAuthTick={}",
-                    game.motionState.correctionsReceived.load(), p.tick, game.LastAuthTick());
+                    game.motionState.correctionsReceived.load(), p.tick, game.motionState.LastAuthTick());
             session::ServerMotion motion;
             motion.poseChanged = true;
             motion.correction = true;
@@ -171,7 +171,7 @@ namespace perlin {
             game.interactions.QueueMotion(motion);
             if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
                 Log("move", "motion_received tick={} afterAuthTick={} velocity=({},{},{})", p.tick,
-                    game.LastAuthTick(), p.velocity.x, p.velocity.y, p.velocity.z);
+                    game.motionState.LastAuthTick(), p.velocity.x, p.velocity.y, p.velocity.z);
             game.NoteKnockback(p.velocity.x, p.velocity.z);
         });
     }

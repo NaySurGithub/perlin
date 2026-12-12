@@ -18,7 +18,7 @@
 
 namespace perlin::screen {
     void InventoryScreen::ApplyServerOptions(GameSession& live) {
-        const auto options = live.GetInventoryUiOptions();
+        const auto options = live.ServerUi().InventoryOptions();
         if (optionsSession != &live || options.serial == 0) {
             optionsSession = &live;
             optionsSerialSeen = 0;
@@ -79,7 +79,7 @@ namespace perlin::screen {
             Open(now);
             if (live) {
 
-                if (live->RidingUid() != 0 && live->Inventory().OpenMount()) {
+                if (live->Movement().RidingUid() != 0 && live->Inventory().OpenMount()) {
                     this->mountAsk = now;
                 } else {
                     live->Inventory().Open();
@@ -90,7 +90,7 @@ namespace perlin::screen {
         if (this->IsOpen() && live && this->mountAsk != TimePoint{} &&
             now - this->mountAsk > std::chrono::milliseconds(450)) {
             this->mountAsk = {};
-            if (live->RidingUid() != 0 && !live->HorseOpen())
+            if (live->Movement().RidingUid() != 0 && !live->HorseOpen())
                 live->Inventory().Open();
         }
         if (!this->IsOpen())

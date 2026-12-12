@@ -173,11 +173,11 @@ namespace perlin::interaction {
         if (input.TouchInteract() && !touchAim)
             return;
         if ((live || previewLevel) && (!spectator || (live && live->IsJava())) && levelRenderer) {
-            const int64_t selfUid = live ? live->SelfUid() : 0;
+            const int64_t selfUid = live ? live->Movement().SelfUid() : 0;
             const auto ridesSelf = [&](const entity::Entity& e) {
                 int64_t vehicle = e.vehicleUid;
                 for (int depth = 0; vehicle != 0 && depth < 8; depth++) {
-                    if (vehicle == selfUid || (live && vehicle == live->RidingUid()))
+                    if (vehicle == selfUid || (live && vehicle == live->Movement().RidingUid()))
                         return true;
                     const auto it = std::ranges::find_if(frameEntities, [&](const entity::Entity& o) {
                         return o.uniqueId == vehicle;
@@ -241,9 +241,9 @@ namespace perlin::interaction {
         }
 
         bool MayStartBreaking(GameSession& live, const ui::HudItem& held, const std::string& blockName) {
-            if (live.Spectator() || !live.MayMine())
+            if (live.Spectator() || !live.Player().MayMine())
                 return false;
-            const int type = live.GameType() == 5 ? live.World().worldGameMode : live.GameType();
+            const int type = live.GameType() == 5 ? live.World().Settings().worldGameMode : live.GameType();
             if (type == 2) {
                 const std::string bare =
                     blockName.starts_with("minecraft:") ? blockName.substr(10) : blockName;
@@ -302,9 +302,9 @@ namespace perlin::interaction {
     }
 
     bool Player::TrackCreativeHold(GameSession& live, const ui::HudItem& held) {
-        const uint64_t world = live.WorldSerial();
+        const uint64_t world = live.World().Serial();
         const uint64_t teleport = player.TeleportSerial();
-        const int dimension = live.DimensionId();
+        const int dimension = live.World().DimensionId();
         if (creativeBreakSession != &live || creativeBreakWorld != world ||
             creativeBreakTeleport != teleport || creativeBreakDimension != dimension) {
             heldDestroy.Reset();
@@ -313,8 +313,8 @@ namespace perlin::interaction {
             creativeBreakTeleport = teleport;
             creativeBreakDimension = dimension;
         }
-        return live.MayMine() && !live.Spectator() && !live.DimensionChanging() &&
-               !live.Adventure().immutableWorld && !held.name.ends_with("_sword");
+        return live.Player().MayMine() && !live.Spectator() && !live.World().DimensionChanging() &&
+               !live.World().Adventure().immutableWorld && !held.name.ends_with("_sword");
     }
 
     bool Player::BreakCreativeTarget(GameSession& live, helddestroy::Target target) {
@@ -427,7 +427,7 @@ namespace perlin::interaction {
                 if (aimHit.kind == AimHit::Kind::None)
                     live->QueueInputFlag(InputFlag::MissedSwing);
                 entity::Entity attacked;
-                const bool mobBlocked = live->Adventure().noPvm &&
+                const bool mobBlocked = live->World().Adventure().noPvm &&
                                         live->Entities().Find(aimHit.entity, attacked) && !attacked.isPlayer;
                 if (aimHit.kind == AimHit::Kind::Entity && !mobBlocked &&
                     !dispatchModInteract(abi::InteractKind::Attack, 0, 0, 0, 0, aimHit.entity)) {
@@ -469,7 +469,8 @@ namespace perlin::interaction {
             breakClock -= tickSeconds;
             --breakDelayTicks;
         }
-        if (live && attackHeld && !live->Adventure().immutableWorld && aimHit.kind == AimHit::Kind::Block) {
+        if (live && attackHeld && !live->World().Adventure().immutableWorld &&
+            aimHit.kind == AimHit::Kind::Block) {
             const bool newTarget = !breaking || aimHit.bx != bkx || aimHit.by != bky || aimHit.bz != bkz;
             if (newTarget && breakDelayTicks > 0 && !breaking) {
             } else if (newTarget && dispatchModInteract(abi::InteractKind::StartBreak, aimHit.bx, aimHit.by,

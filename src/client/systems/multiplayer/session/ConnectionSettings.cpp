@@ -5,11 +5,6 @@ namespace perlin {
         return playerName;
     }
 
-    std::string GameSession::WorldName() const {
-        std::lock_guard lock(worldState.settingsMutex);
-        return worldState.name;
-    }
-
     void GameSession::SetPlayerName(const std::string& name) {
         playerName = name.empty() ? std::string("Perlin") : name;
     }
@@ -61,10 +56,6 @@ namespace perlin {
             platform::kAndroidArm32 ? std::clamp(r, 2, platform::kAndroidArm32MaxRenderDistance) : r;
     }
 
-    int GameSession::RequestedRadius() const {
-        return loadProgress.chunkRadius;
-    }
-
     void GameSession::SetProtocolOverride(int protocol, std::string version) {
         connectionState.protocolOverride = protocol;
         connectionState.versionOverride = std::move(version);
@@ -91,7 +82,4 @@ namespace perlin {
         loadProgress.maxViewDistance = r;
     }
 
-    int GameSession::GrantedRadius() const {
-        return loadProgress.grantedRadius.load();
-    }
 }

@@ -108,7 +108,7 @@ namespace perlin::interaction {
                 nameAt(clicked[0] + kOff[f][0], clicked[1] + kOff[f][1], clicked[2] + kOff[f][2]), clicked,
                 useAim.face, holdsItem, holdsBlock, player.Sneaking());
             use = r.use;
-            if (use == blockuse::Use::Place && live && live->Adventure().immutableWorld)
+            if (use == blockuse::Use::Place && live && live->World().Adventure().immutableWorld)
                 use = blockuse::Use::Nothing;
             std::copy(r.dest, r.dest + 3, dest);
         }
@@ -156,7 +156,7 @@ namespace perlin::interaction {
                 entity::Entity target;
                 if (live->Entities().Find(useAim.entity, target) &&
                     (java ? !target.spectator : frame::IsInteractable(target.type)) &&
-                    !(live->InputLocks() & 128u) &&
+                    !(live->Player().InputLocks() & 128u) &&
                     !dispatchModInteract(abi::InteractKind::InteractEntity, 0, 0, 0, 0, useAim.entity)) {
 
                     const float click[3] = {static_cast<float>(useAim.point.x),
@@ -510,7 +510,7 @@ namespace perlin::interaction {
     }
 
     bool Player::RainingOnPlayer(GameSession& live) const {
-        if (live.DimensionId() != 0)
+        if (live.World().DimensionId() != 0)
             return false;
         const float delta = rainLevel - previousRainLevel;
         if (!(delta + previousRainLevel > 0.2f) || !levelRenderer)

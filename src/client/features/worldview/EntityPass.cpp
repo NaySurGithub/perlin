@@ -147,13 +147,13 @@ namespace perlin::worldview {
         self.javaEdition = live && live->IsJava();
         self.name = live ? live->PlayerName() : std::string("Perlin");
         if (live) {
-            const auto actorFlags = live->OwnActorFlags();
+            const auto actorFlags = live->Player().ActorFlags();
             self.flags = actorFlags[0];
             self.flagsExtended = actorFlags[1];
-            self.sleeping = live->Sleeping();
+            self.sleeping = live->Player().Sleeping();
             self.spectator = ui::GameModeFromProtocol(live->GameType()) == ui::GameMode::Spectator;
             self.onGround = player.State().onGround;
-            self.nameTag = live->OwnNameTag();
+            self.nameTag = live->Player().NameTag();
             self.serverAnimations = live->Entities().LocalServerAnimations();
         }
         glm::vec3 selfEye(camera.x, camera.y, camera.z);
@@ -174,7 +174,7 @@ namespace perlin::worldview {
         }
         self.moveSerial = 1;
         self.swingSerial = interaction.selfSwing;
-        self.hurtSerial = live ? live->HurtCount() : 0;
+        self.hurtSerial = live ? live->Player().HurtCount() : 0;
         self.mainHand = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].name;
         self.mainHandAux = hudState.hotbar[std::clamp(hudState.selectedSlot, 0, 8)].aux;
         for (int i = 0; i < 4; i++) {
@@ -223,7 +223,7 @@ namespace perlin::worldview {
         }
         if (replayCtl.Playing() && live) {
             const std::string& rn = replayCtl.Meta().playerName;
-            for (const auto& tp : live->PlayerList())
+            for (const auto& tp : live->ServerUi().PlayerList())
                 if (tp.skin && !tp.skin->skinRgba.empty() &&
                     (tp.name == rn || tp.uid == static_cast<int64_t>(replayCtl.Meta().localRuntimeId))) {
                     self.skin = tp.skin;
@@ -232,14 +232,14 @@ namespace perlin::worldview {
                 }
         }
         fpSelf = self;
-        if (live && live->RidingUid() != 0) {
-            self.vehicleUid = live->RidingUid();
+        if (live && live->Movement().RidingUid() != 0) {
+            self.vehicleUid = live->Movement().RidingUid();
             self.flags |= entity::flag::Riding;
         }
         dollSelf = self;
         if (live) {
-            self.scale = live->OwnScale();
-            self.dying = !self.spectator && live->DeathPending();
+            self.scale = live->Player().Scale();
+            self.dying = !self.spectator && live->Player().DeathPending();
         }
         if (live && self.sleeping)
             ApplyBedPose(blockPalette, live->NetLevel(), self);

@@ -352,11 +352,11 @@ namespace perlin::selftest {
         }
         {
             perlin::GameSession session;
-            Check(session.World().difficulty == 2, "difficulty default");
+            Check(session.World().Settings().difficulty == 2, "difficulty default");
             perlin::proto::SetDifficultyPacket diff;
             diff.difficulty = 3;
             Inject(session, diff);
-            Check(session.World().difficulty == 3, "level handler: set_difficulty applied");
+            Check(session.World().Settings().difficulty == 3, "level handler: set_difficulty applied");
 
             perlin::proto::SetPlayerGameTypePacket gt;
             gt.gamemode = static_cast<decltype(gt.gamemode)>(1);
@@ -367,11 +367,11 @@ namespace perlin::selftest {
             Inject(session, defaultMode);
             gt.gamemode = static_cast<decltype(gt.gamemode)>(5);
             Inject(session, gt);
-            Check(session.GameType() == 1 && session.MayFly() && session.Instabuild(),
+            Check(session.GameType() == 1 && session.Player().MayFly() && session.Player().Instabuild(),
                   "default mode inherits Creative");
             defaultMode.gamemode = static_cast<decltype(defaultMode.gamemode)>(0);
             Inject(session, defaultMode);
-            Check(session.GameType() == 0 && !session.MayFly() && !session.Instabuild(),
+            Check(session.GameType() == 0 && !session.Player().MayFly() && !session.Player().Instabuild(),
                   "default mode follows Survival");
 
             perlin::proto::SetTimePacket t;
@@ -379,18 +379,18 @@ namespace perlin::selftest {
             Inject(session, t);
             int64_t day = 0;
             int ticks = 0;
-            Check(session.GetWorldTime(day, ticks) && day == 0 && ticks >= 6000 && ticks < 6100,
+            Check(session.World().GetTime(day, ticks) && day == 0 && ticks >= 6000 && ticks < 6100,
                   "world-state handler: set_time applied");
 
             session.InjectIncoming(perlin::proto::SetDifficultyPacket::kId, {});
-            Check(session.World().difficulty == 3, "truncated packet leaves state unchanged");
+            Check(session.World().Settings().difficulty == 3, "truncated packet leaves state unchanged");
             session.InjectIncoming(0x7fffffff, {1, 2, 3});
-            Check(session.World().difficulty == 3, "unknown packet id ignored");
+            Check(session.World().Settings().difficulty == 3, "unknown packet id ignored");
 
             perlin::proto::SetDifficultyPacket again;
             again.difficulty = 0;
             Inject(session, again);
-            Check(session.World().difficulty == 0, "later packet supersedes earlier state");
+            Check(session.World().Settings().difficulty == 0, "later packet supersedes earlier state");
         }
         {
             using namespace perlin;
@@ -452,7 +452,7 @@ namespace perlin::selftest {
             head.headYaw = 90;
             head.onGround = true;
             Inject(session, head);
-            auto pose = session.GetPose();
+            auto pose = session.Movement().Pose();
             Check(pose.x == 1 && pose.y == 64 && pose.z == 3 && pose.yaw == 20,
                   "OnlyHeadRot does not replace local position or body yaw");
             Check(pose.pitch == 10 && pose.headYaw == 90 && pose.onGround,
@@ -465,18 +465,18 @@ namespace perlin::selftest {
 
             head.pitch = std::numeric_limits<float>::quiet_NaN();
             Inject(session, head);
-            Check(session.GetPose().pitch == 10 && !session.TakeServerMotion(motion),
+            Check(session.Movement().Pose().pitch == 10 && !session.TakeServerMotion(motion),
                   "invalid local rotation leaves pose and motion queue unchanged");
 
             head.pitch = 15;
             head.mode = perlin::proto::MovePlayerPacketMode::Teleport;
             Inject(session, head);
-            Check(session.GetPose().x == 1 && !session.TakeServerMotion(motion),
+            Check(session.Movement().Pose().x == 1 && !session.TakeServerMotion(motion),
                   "teleport mode without teleport data leaves the player unchanged");
             head.teleport = perlin::proto::MovePlayerPacketTeleport{};
             head.tick = 42;
             Inject(session, head);
-            pose = session.GetPose();
+            pose = session.Movement().Pose();
             Check(pose.x == 200000 && pose.z == -200000 && pose.yaw == 120 && pose.pitch == 15,
                   "teleport applies valid distant position and full rotation");
             Check(session.TakeServerMotion(motion) && motion.poseChanged && motion.teleport &&
@@ -484,13 +484,13 @@ namespace perlin::selftest {
                   "teleport still queues its existing simulation reset");
             head.position.x = movement::kPositionLimit;
             Inject(session, head);
-            Check(session.GetPose().x == 200000 && !session.TakeServerMotion(motion),
+            Check(session.Movement().Pose().x == 200000 && !session.TakeServerMotion(motion),
                   "out-of-range teleport cannot change pose or queue motion");
             session.SetPose(-200000, 20000, 200000, 30, 5);
-            Check(session.GetPose().x == -200000 && session.GetPose().y == 20000,
+            Check(session.Movement().Pose().x == -200000 && session.Movement().Pose().y == 20000,
                   "local pose synchronization accepts valid distant coordinates");
             session.SetPose(movement::kPositionLimit, 64, 0, 30, 5);
-            Check(session.GetPose().x == -200000, "out-of-range local pose is rejected");
+            Check(session.Movement().Pose().x == -200000, "out-of-range local pose is rejected");
         }
         {
             perlin::GameSession session;
@@ -499,7 +499,8 @@ namespace perlin::selftest {
             head.runtimeId = 7;
             head.mode = perlin::proto::MovePlayerPacketMode::Rotation;
             Inject(session, head);
-            Check(!session.GetPose().known, "head rotation cannot manufacture an initial spawn position");
+            Check(!session.Movement().Pose().known,
+                  "head rotation cannot manufacture an initial spawn position");
             session.Entities().AddPlayer(8, 80, "remote", "Remote", {5, 64, -7}, 0, 25, 25, 0, "");
             head.runtimeId = 8;
             head.position = {999, 500, 999};
@@ -526,12 +527,12 @@ namespace perlin::selftest {
             correction.tick = 12;
             Inject(session, correction);
             perlin::GameSession::ServerMotion motion;
-            Check(session.GetPose().x == 1 && session.CorrectionCount() == 0 &&
+            Check(session.Movement().Pose().x == 1 && session.Movement().CorrectionCount() == 0 &&
                       !session.TakeServerMotion(motion),
                   "non-finite correction velocity cannot poison local prediction state");
             correction.delta.y = -0.0784f;
             Inject(session, correction);
-            Check(session.GetPose().x == 4 && session.CorrectionCount() == 1 &&
+            Check(session.Movement().Pose().x == 4 && session.Movement().CorrectionCount() == 1 &&
                       session.TakeServerMotion(motion) && motion.correction && motion.tick == 12 &&
                       motion.velocity[1] == -0.0784f,
                   "finite player correction still updates pose and queues velocity replay");

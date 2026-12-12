@@ -218,7 +218,7 @@ namespace perlin::packs {
             }
         }
         if (renderer->JavaShaderPackActive() && live) {
-            int dim = std::clamp(live->DimensionId(), 0, 2);
+            int dim = std::clamp(live->World().DimensionId(), 0, 2);
 
             if (const char* forced = std::getenv("PERLIN_DEV_PACK_DIMENSION"))
                 dim = std::clamp(std::atoi(forced), 0, 2);

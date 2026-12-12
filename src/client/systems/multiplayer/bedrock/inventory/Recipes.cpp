@@ -141,7 +141,7 @@ namespace perlin {
     }
 
     bool session::InventoryState::RecipeBookUsesUnlocks() const {
-        const WorldSettings settings = game.World();
+        const WorldSettings settings = game.worldState.Settings();
         const int rawMode = game.playerState.gameType.load();
         const int mode = rawMode == 5 ? settings.worldGameMode : rawMode;
         const auto rule = settings.rules.find("recipesunlock");

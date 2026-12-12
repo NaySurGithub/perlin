@@ -7,6 +7,16 @@
 
 namespace perlin::session {
     struct LoadingProgress {
+        bool Initialized() const;
+        int RequestedRadius() const;
+        int GrantedRadius() const;
+        bool HasStartPosition() const;
+        void GetStartPosition(float out[3]) const;
+        bool HasSpawn() const;
+        int ChunksReceived() const;
+        bool HasBlockPosition() const;
+        void GetBlockPosition(int out[3]) const;
+
         void ResetSpawn();
 
         int maxViewDistance = 32;

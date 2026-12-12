@@ -348,7 +348,7 @@ namespace perlin {
                         world.settings.rules[name] = *i;
                 }
             }
-            if (game.AbilitiesSeq() == 0)
+            if (game.playerState.AbilitiesSeq() == 0)
                 game.ApplyGameTypeAbilities(static_cast<int>(p.worldGamemode));
             if (!motion.pose.known && SaneWorldPos(x, y, z))
                 motion.pose = {x, y, z, p.rotation.z, p.rotation.x, p.rotation.z, false, true};
@@ -400,7 +400,7 @@ namespace perlin {
             }
             Log("bedrock", "time: dayCycleStopTime={} currentTick={}", p.dayCycleStopTime, p.currentTick);
             double known = 0.0;
-            if (!game.GetWorldTicks(known) && p.currentTick > 0)
+            if (!game.worldState.GetTicks(known) && p.currentTick > 0)
                 game.NoteTime(p.currentTick);
             RequestChunkRadius();
             SendLoadingScreen(true);

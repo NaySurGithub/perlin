@@ -180,7 +180,7 @@ namespace perlin {
                 active.clear(std::memory_order_release);
             }
         } guard{pumping};
-        while (!game.IsEmbeddedPaused()) {
+        while (!game.worldState.IsEmbeddedPaused()) {
             ItemStackRequestPacket pkt;
             InventoryTransactionPacket legacyPacket;
             std::optional<InvSnapshot> legacyPrediction;

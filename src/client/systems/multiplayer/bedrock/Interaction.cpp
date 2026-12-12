@@ -111,7 +111,7 @@ namespace perlin {
                 (use == 2   ? "place"
                  : use == 1 ? "interact"
                             : "nothing"),
-                dest[0], dest[1], dest[2], repeat ? "held-repeat" : "press", game.LastAuthTick());
+                dest[0], dest[1], dest[2], repeat ? "held-repeat" : "press", game.motionState.LastAuthTick());
         }
         // A block's own interaction runs before ItemStack::useOn. Cooldown
         // prevents using the held block, but does not prevent opening a chest.
@@ -155,7 +155,8 @@ namespace perlin {
             changes.itemUseDest[2] = dest[2];
         }
         if (use == 2) {
-            const int mode = game.GameType() == 5 ? game.World().worldGameMode : game.GameType();
+            const int mode =
+                game.GameType() == 5 ? game.worldState.Settings().worldGameMode : game.GameType();
             const bool creative = mode == 1 || mode == 6;
             if (!creative) {
                 std::lock_guard lock(game.statusMutex);
@@ -187,9 +188,9 @@ namespace perlin {
         p.transaction.transactionType = TransactionTransactionType::ItemUse;
         TransactionUseItem u;
         const int32_t legacyId = NextLegacyItemUseId();
-        const uint64_t worldAtUse = game.WorldSerial();
+        const uint64_t worldAtUse = game.worldState.Serial();
         const int mode = game.GameType();
-        const bool creative = mode == 1 || (mode == 5 && game.World().worldGameMode == 1);
+        const bool creative = mode == 1 || (mode == 5 && game.worldState.Settings().worldGameMode == 1);
         int selected = 0;
         bool offhand = false, immediate = false, onCooldown = false;
         int armorSlot = -1;
@@ -251,7 +252,7 @@ namespace perlin {
             epoch = items.itemStateRevision;
             if (immediate) {
                 auto after = u.heldItem;
-                if (!game.Instabuild()) {
+                if (!game.playerState.Instabuild()) {
                     --after.count;
                     if (after.count == 0)
                         after = {};
@@ -322,7 +323,7 @@ namespace perlin {
             return false;
         if (immediate || !changes.empty()) {
             std::lock_guard lock(game.statusMutex);
-            if (epoch == items.itemStateRevision && worldAtUse == game.WorldSerial()) {
+            if (epoch == items.itemStateRevision && worldAtUse == game.worldState.Serial()) {
                 const bool unchanged = std::ranges::all_of(changes, [&](const SlotChange& change) {
                     std::vector<uint8_t> bytes;
                     return change.revision == game.inventoryState.itemSlotRevisions[change.address] &&

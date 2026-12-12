@@ -21,26 +21,6 @@ namespace perlin {
         return connectionState.transferring;
     }
 
-    bool GameSession::FlatWorld() const {
-        return worldState.flatWorld;
-    }
-
-    uint64_t GameSession::WorldSerial() const {
-        return worldState.serial.load(std::memory_order_acquire);
-    }
-
-    bool GameSession::Hardcore() const {
-        return worldState.hardcore;
-    }
-
-    GameSession::PlayerPose GameSession::GetPose() const {
-        return motionState.pose;
-    }
-
-    uint64_t GameSession::GetRuntimeId() const {
-        return motionState.runtimeId;
-    }
-
     void GameSession::EndBlockActionTick() {
         std::lock_guard lock(motionState.pendingInputMutex);
         motionState.blockActionGroup++;
@@ -68,30 +48,9 @@ namespace perlin {
         return *ScoreboardSnapshot();
     }
 
-    uint32_t GameSession::InputLocks() const {
-        return playerState.inputLocks.load();
-    }
-
-    bool GameSession::IsImmobile() const {
-        return playerState.immobile.load();
-    }
-
-    uint32_t GameSession::HiddenHud() const {
-        return serverUi.hiddenHud.load();
-    }
-
     std::optional<std::array<float, 3>> GameSession::OwnSeatOffset() const {
         std::lock_guard lock(playerState.attrMutex);
         return motionState.ownSeatOffset;
-    }
-
-    std::string GameSession::OwnNameTag() const {
-        std::lock_guard lock(playerState.attrMutex);
-        return playerState.ownNameTag;
-    }
-
-    bool GameSession::RidingAsDriver() const {
-        return motionState.ridingDriver.load();
     }
 
     int java::PlayerActions::PassengerIndex() const {
@@ -106,16 +65,4 @@ namespace perlin {
         motionState.predictedVehicleRuntime = runtime;
     }
 
-    uint64_t GameSession::LastAuthTick() const {
-        return motionState.authTick;
-    }
-
-    uint64_t GameSession::CorrectionCount() const {
-        return motionState.correctionsReceived.load();
-    }
-
-    GameSession::CommandResult GameSession::LastCommandResult() const {
-        std::lock_guard lock(serverUi.commandMutex);
-        return serverUi.commandResult;
-    }
 }

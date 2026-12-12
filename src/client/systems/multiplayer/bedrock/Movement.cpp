@@ -14,7 +14,7 @@ namespace perlin {
         auto& motion = game.motionState;
 
         const net::context::ScopedSettings codecScope(game.PacketCodecSettings());
-        if (!game.Initialized() || !movement::ValidMoveInput(input))
+        if (!game.loadProgress.Initialized() || !movement::ValidMoveInput(input))
             return false;
 
         std::vector<uint32_t> inputFlags;

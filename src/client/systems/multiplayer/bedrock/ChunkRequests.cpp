@@ -268,7 +268,7 @@ namespace perlin {
             }
         }
         chunkPipeline.FinishColumns(completed);
-        const auto deadline = now + std::chrono::milliseconds(Initialized() ? 2 : 6);
+        const auto deadline = now + std::chrono::milliseconds(loadProgress.Initialized() ? 2 : 6);
         for (int i = 0; i < budget && (i == 0 || std::chrono::steady_clock::now() < deadline); i++) {
             int dimension = 0, cx = 0, cz = 0, firstY = 0, count = 0;
             {

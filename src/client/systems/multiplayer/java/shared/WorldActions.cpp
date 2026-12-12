@@ -266,7 +266,7 @@ namespace perlin {
     }
 
     std::vector<perlin::session::TabPlayer> java::WorldActions::TabPlayers() const {
-        auto players = game.PlayerList();
+        auto players = game.serverUi.PlayerList();
         std::lock_guard lock(game.serverUi.mutex);
         auto key = [&](const perlin::session::TabPlayer& p) {
             auto* team = game.javaPlay.teams.Find(p.name);

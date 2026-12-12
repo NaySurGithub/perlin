@@ -5,16 +5,6 @@ namespace perlin {
         return (a >= kInvCraft0 && a < kInvOutput) || (a >= kInvWork0 && a < kInvSlots);
     }
 
-    std::vector<GameSession::LocatorWaypoint> GameSession::GetLocatorWaypoints() const {
-        std::lock_guard lock(serverUi.locatorMutex);
-        return serverUi.locatorWaypoints;
-    }
-
-    std::map<int64_t, std::optional<glm::vec3>> GameSession::GetTrackedPlayerLocations() const {
-        std::lock_guard lock(serverUi.locatorMutex);
-        return serverUi.trackedPlayerLocations;
-    }
-
     EquipmentSnapshot<GameSession::ItemStackInfo> GameSession::GetEquipment() const {
         std::lock_guard lock(statusMutex);
         return CopyEquipment<ItemStackInfo>(inventory);
@@ -45,14 +35,6 @@ namespace perlin {
 
     void GameSession::SetAttackOffhand(bool v) {
         attackOffhand = v;
-    }
-
-    int64_t GameSession::RidingUid() const {
-        return motionState.ridingUid.load();
-    }
-
-    int64_t GameSession::SelfUid() const {
-        return motionState.uniqueId;
     }
 
     bool GameSession::WorkbenchOpen() const {
@@ -89,14 +71,6 @@ namespace perlin {
 
     const BlockEntityStore& GameSession::BlockEntities() const {
         return blockEntities;
-    }
-
-    bool GameSession::HasSpawn() const {
-        return loadProgress.gotSpawn;
-    }
-
-    int GameSession::ChunksReceived() const {
-        return loadProgress.chunksReceived;
     }
 
     proto::Vec3F GameSession::HeadPos(const float fallback[3]) const {

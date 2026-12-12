@@ -144,7 +144,7 @@ namespace perlin::worldview {
                 handSkin = &liveHandSkin;
 
                 if (replayCtl.Playing()) {
-                    for (const auto& tp : session->PlayerList()) {
+                    for (const auto& tp : session->ServerUi().PlayerList()) {
                         if (!tp.skin || tp.skin->skinRgba.empty() || tp.name != replayCtl.Meta().playerName)
                             continue;
                         if (replayHandSerial != tp.skin->serial) {

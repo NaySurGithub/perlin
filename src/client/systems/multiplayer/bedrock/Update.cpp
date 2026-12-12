@@ -23,7 +23,7 @@ namespace perlin {
             FinishLoadingIfReady();
         if (loading.initializedSent && loading.spawnPlacementPending &&
             (!loading.spawnPlacementNeedsPose || loading.spawnPoseConfirmed)) {
-            const auto current = game.GetPose();
+            const auto current = game.motionState.Pose();
             if (current.known &&
                 session::TerrainFootprintReady(current.x, current.z, 0.5, [&](int cx, int cz) {
                     return game.ColumnSettled(cx, cz) && game.netLevel.ColumnReady(cx, cz);
@@ -38,7 +38,7 @@ namespace perlin {
                                                   loading.initializedSent.load()))
             RequestChunkRadius();
         if (world.dimAckPending) {
-            const auto destination = game.GetPose();
+            const auto destination = game.motionState.Pose();
             const bool local = net && net->IsLocalLoopback();
             // Perlite resumes interactions after the ack. Wait for the
             // destination columns intersecting the player's collision footprint.
@@ -175,7 +175,7 @@ namespace perlin {
         const auto receiveStart = std::chrono::steady_clock::now();
         int handled = 0;
         const auto receiveBudget = std::chrono::milliseconds(
-            !game.Initialized()
+            !game.loadProgress.Initialized()
                 ? 12
                 : (batchPipeline.PendingCount() >= 32 || batchPipeline.PendingBytes() >= 1024 * 1024 ? 8
                                                                                                      : 4));
@@ -187,7 +187,7 @@ namespace perlin {
             if (std::chrono::steady_clock::now() - receiveStart > receiveBudget) {
                 if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
                     Log("net", "receive budget reached batches={} afterAuthTick={}", handled,
-                        game.LastAuthTick());
+                        game.motionState.LastAuthTick());
                 break;
             }
         }

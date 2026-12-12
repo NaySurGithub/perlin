@@ -59,7 +59,7 @@ namespace perlin {
     std::vector<GameSession::EffectState> GameSession::GetEffects() const {
         std::lock_guard lock(statusMutex);
         std::vector<EffectState> out;
-        const uint64_t now = LastAuthTick();
+        const uint64_t now = motionState.LastAuthTick();
         for (const ActiveEffect& e : playerState.activeEffects) {
             EffectState s;
             s.id = e.id;

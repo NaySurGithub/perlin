@@ -17,7 +17,7 @@ namespace perlin {
         if (GameType() == 6 || Cancelled())
             return false;
         OpenBookState state;
-        state.world = WorldSerial();
+        state.world = worldState.Serial();
         state.original.edition = IsJava() ? book::Edition::Java : book::Edition::Bedrock;
         {
             std::lock_guard lock(statusMutex);
@@ -70,7 +70,7 @@ namespace perlin {
         if (state.original.pages.size() > book::kMaxPages)
             state.original.editable = false;
         std::lock_guard lock(serverUi.mutex);
-        if (state.world != WorldSerial())
+        if (state.world != worldState.Serial())
             return true;
         if (serverUi.openBook && !serverUi.openBook->pending && serverUi.openBook->original.editable)
             return true;
@@ -81,7 +81,8 @@ namespace perlin {
 
     bool GameSession::TakeBook(book::Document& out) {
         std::lock_guard lock(serverUi.mutex);
-        if (!serverUi.openBook || !serverUi.openBook->pending || serverUi.openBook->world != WorldSerial())
+        if (!serverUi.openBook || !serverUi.openBook->pending ||
+            serverUi.openBook->world != worldState.Serial())
             return false;
         serverUi.openBook->pending = false;
         out = serverUi.openBook->original;
@@ -93,7 +94,7 @@ namespace perlin {
     bool GameSession::BookOpen(uint64_t token) const {
         std::lock_guard lock(serverUi.mutex);
         return serverUi.openBook && serverUi.openBook->original.token == token &&
-               serverUi.openBook->world == WorldSerial();
+               serverUi.openBook->world == worldState.Serial();
     }
 
     void GameSession::CancelBook(uint64_t token) {
@@ -107,7 +108,7 @@ namespace perlin {
         {
             std::lock_guard lock(serverUi.mutex);
             if (!serverUi.openBook || serverUi.openBook->original.token != token ||
-                serverUi.openBook->world != WorldSerial() ||
+                serverUi.openBook->world != worldState.Serial() ||
                 page >= serverUi.openBook->original.pages.size() || serverUi.openBook->original.editable ||
                 action >= serverUi.openBook->original.pages[page].actions.size())
                 return false;
@@ -120,7 +121,7 @@ namespace perlin {
         OpenBookState state;
         {
             std::lock_guard lock(serverUi.mutex);
-            if (!serverUi.openBook || serverUi.openBook->world != WorldSerial() ||
+            if (!serverUi.openBook || serverUi.openBook->world != worldState.Serial() ||
                 serverUi.openBook->original.token != document.token ||
                 !book::ValidEdit(serverUi.openBook->original, document, sign))
                 return false;
@@ -128,7 +129,7 @@ namespace perlin {
         }
         {
             std::lock_guard lock(statusMutex);
-            if (state.slot != inventory.selected || state.world != WorldSerial())
+            if (state.slot != inventory.selected || state.world != worldState.Serial())
                 return false;
             if (IsJava()) {
                 if (javaPlay.inventory.player[36 + state.slot] != state.javaBook.stack)
@@ -155,7 +156,7 @@ namespace perlin {
                 java::Writer p;
                 p.String(payload->first);
                 p.Raw(payload->second);
-                ok = state.world == WorldSerial() && javaPackets.Send(0x17, p);
+                ok = state.world == worldState.Serial() && javaPackets.Send(0x17, p);
             }
         } else {
             for (const auto& edit : book::PlanEdits(state.original.pages, desired)) {
@@ -181,7 +182,7 @@ namespace perlin {
                     packet.type = Type::SwapPages;
                     break;
                 }
-                if (state.world != WorldSerial() || !Send(packet)) {
+                if (state.world != worldState.Serial() || !Send(packet)) {
                     ok = false;
                     break;
                 }
@@ -193,7 +194,7 @@ namespace perlin {
                 packet.title = document.title;
                 packet.author = playerName;
                 packet.xuid = connectionState.onlineCreds.xuid;
-                ok = state.world == WorldSerial() && Send(packet);
+                ok = state.world == worldState.Serial() && Send(packet);
             }
         }
         // Even a partially sent Bedrock edit sequence must not be replayed on

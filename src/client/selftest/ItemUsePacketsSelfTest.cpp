@@ -124,7 +124,7 @@ namespace {
             layer.enabled = enabled ? 1u << 11 : 0;
             packet.abilities.push_back(layer);
             Inject(packet);
-            check.Check(session.Instabuild() == enabled,
+            check.Check(session.Player().Instabuild() == enabled,
                         "the incoming layered ability supplies Instabuild to item use");
         }
     };

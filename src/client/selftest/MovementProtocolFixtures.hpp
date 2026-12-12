@@ -69,10 +69,10 @@ namespace perlin {
             record.freeze = freeze;
             record.attributes.speed =
                 session.PredictedMovementSpeed(input.sprint, freeze, record.movementAttribute);
-            record.attributes.underwaterSpeed = session.UnderwaterMovementSpeedAttribute();
-            record.attributes.lavaSpeed = session.LavaMovementSpeedAttribute();
-            record.attributes.airDrag = session.AirDragAttribute();
-            record.attributePresence = session.MovementAttributePresence();
+            record.attributes.underwaterSpeed = session.Player().UnderwaterMovementSpeedAttribute();
+            record.attributes.lavaSpeed = session.Player().LavaMovementSpeedAttribute();
+            record.attributes.airDrag = session.Player().AirDragAttribute();
+            record.attributePresence = session.Player().MovementAttributePresence();
             record.attributeUpdates.swap(player.futureAttributeUpdates);
             record.before = record.after = player.state;
             player.history.push_back(std::move(record));

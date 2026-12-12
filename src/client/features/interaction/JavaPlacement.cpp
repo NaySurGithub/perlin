@@ -131,7 +131,7 @@ namespace perlin::interaction {
                 return false;
             if (view.entities)
                 for (const entity::Entity& e : *view.entities) {
-                    if (e.runtimeId == live.GetRuntimeId() || !Blocks(e))
+                    if (e.runtimeId == live.Movement().RuntimeId() || !Blocks(e))
                         continue;
                     const auto hb = entityRenderer.HitBox(e);
                     const double w = hb.first * 0.5;
@@ -224,7 +224,7 @@ namespace perlin::interaction {
                 return false;
             if (view.entities)
                 for (const entity::Entity& e : *view.entities) {
-                    if (e.runtimeId == live.GetRuntimeId() || (!anyEntity && !Blocks(e)))
+                    if (e.runtimeId == live.Movement().RuntimeId() || (!anyEntity && !Blocks(e)))
                         continue;
                     const auto hb = entityRenderer.HitBox(e);
                     const double w = hb.first * 0.5;
@@ -579,7 +579,7 @@ namespace perlin::interaction {
             JavaSwing(live, offhand); // ItemFishingRod.onItemRightClick swings after casting or reeling.
         if (held.id == 386 && !offhand)
             live.OpenHeldBook(); // ItemWritableBook: EntityPlayerSP.displayGUIBook
-        return !modern || starts || physics::java1122::AirUseSucceeds(held.id, live.ServerGliding());
+        return !modern || starts || physics::java1122::AirUseSucceeds(held.id, live.Player().ServerGliding());
     }
 
     // Minecraft.rightClickMouse.

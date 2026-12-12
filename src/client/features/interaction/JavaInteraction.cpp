@@ -79,9 +79,10 @@ namespace perlin::interaction {
         }
         const auto& state = player.State();
         const double eye =
-            state.y + (live.IsJava1122() ? physics::java1122::EyeHeight(state, player.Sneaking(),
-                                                                        live.Sleeping(), state.gliding)
-                                         : (player.Sneaking() ? kSneakEyeHeight : kEyeHeight));
+            state.y + (live.IsJava1122()
+                           ? physics::java1122::EyeHeight(state, player.Sneaking(), live.Player().Sleeping(),
+                                                          state.gliding)
+                           : (player.Sneaking() ? kSneakEyeHeight : kEyeHeight));
         const int ey = Floor(eye);
         c.headInWater = EyeInWater(RawAt(live, Floor(state.x), ey, Floor(state.z)), eye - ey);
         const auto data = destroy::Lookup(name);

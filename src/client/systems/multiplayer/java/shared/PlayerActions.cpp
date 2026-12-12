@@ -36,7 +36,7 @@ namespace perlin {
         auto& motion = game.motionState;
         auto& packets = game.javaPackets;
 
-        if (!game.Initialized())
+        if (!game.loadProgress.Initialized())
             return false;
         java::PositionLook next;
         next.position = input.javaPosition.value_or(

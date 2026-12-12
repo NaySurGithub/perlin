@@ -190,7 +190,7 @@ namespace perlin {
     }
 
     void java::Screens::SpectatorPlayers(const std::vector<std::string>& names) {
-        auto players = game.PlayerList();
+        auto players = game.serverUi.PlayerList();
         std::erase_if(players, [&](const perlin::session::TabPlayer& p) {
             return p.javaGameMode == 3 || (!names.empty() && std::ranges::find(names, p.name) == names.end());
         });
@@ -219,7 +219,7 @@ namespace perlin {
             for (const auto& [id, team] : game.javaPlay.teams.teams)
                 ids.push_back(id);
         }
-        const auto online = game.PlayerList();
+        const auto online = game.serverUi.PlayerList();
         LocalForm f;
         f.kind = LocalForm::Kind::SpectatorTeams;
         std::vector<std::string> buttons;
@@ -511,7 +511,7 @@ namespace perlin {
     bool java::Screens::RequestCompletion(const std::string& text) {
         auto& play = game.javaPlay;
 
-        if (!game.IsJava() || !game.Initialized() || text.empty() || text.size() > 1024)
+        if (!game.IsJava() || !game.loadProgress.Initialized() || text.empty() || text.size() > 1024)
             return false;
         std::optional<std::array<int, 3>> block;
         {

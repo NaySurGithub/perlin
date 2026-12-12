@@ -31,23 +31,6 @@ namespace perlin {
         return true;
     }
 
-    bool GameSession::ReadDduiScreen(const ui::DduiScreen& screen, json::Value& out,
-                                     uint64_t& revision) const {
-        std::lock_guard lock(serverUi.mutex);
-        const auto* value = serverUi.dduiState.Read(screen.StoreName(), ui::DduiState::kVariableProperty);
-        if (!value || !value->IsObject() || !serverUi.openDdui.contains(screen.formId))
-            return false;
-        if (revision != serverUi.dduiState.Revision())
-            out = *value;
-        revision = serverUi.dduiState.Revision();
-        return true;
-    }
-
-    bool GameSession::DduiScreenIsOpen(uint32_t id) const {
-        std::lock_guard lock(serverUi.mutex);
-        return serverUi.openDdui.contains(id);
-    }
-
     bool GameSession::SendDduiUpdate(const ui::DduiScreen& screen, const std::string& path,
                                      const json::Value& value) {
         // Older protocols name the store, property and path separately; their
@@ -172,7 +155,7 @@ namespace perlin {
             // BossStatus.setBossStatus for the boss being rendered (servers keep an invisible
             // wither in front of the player). Its health fraction and display name are shown.
             std::vector<BossBar> out;
-            const auto me = GetPose();
+            const auto me = motionState.Pose();
             double best = 1e18;
             BossBar bar;
             entities.Visit([&](const entity::Entity& e) {
@@ -217,11 +200,6 @@ namespace perlin {
         return serverUi.guiData.TakeNotice(out);
     }
 
-    GuiDataState::Flash GameSession::PickItemFlash() const {
-        std::lock_guard lock(serverUi.mutex);
-        return serverUi.guiData.GetFlash();
-    }
-
     void GameSession::TickServerGui() {
         std::lock_guard lock(serverUi.mutex);
         serverUi.guiData.Tick();
@@ -236,17 +214,6 @@ namespace perlin {
         serverUi.dduiState.Clear();
         serverUi.inventoryUiOptions = {};
         serverUi.furnaceUiOptions = {};
-    }
-
-    GameSession::InventoryUiOptions GameSession::GetInventoryUiOptions() const {
-        std::lock_guard lock(serverUi.mutex);
-        return serverUi.inventoryUiOptions;
-    }
-
-    GameSession::FurnaceUiOptions GameSession::GetFurnaceUiOptions(int type) const {
-        std::lock_guard lock(serverUi.mutex);
-        return type >= 1 && type <= 3 ? serverUi.furnaceUiOptions[static_cast<size_t>(type - 1)]
-                                      : FurnaceUiOptions{};
     }
 
     std::shared_ptr<const GameSession::ScoreboardView> GameSession::ScoreboardSnapshot() const {
@@ -400,7 +367,7 @@ namespace perlin {
         game.On<SetPlayerInventoryOptionsPacket>([&game](const SetPlayerInventoryOptionsPacket& p) {
             auto& uiState = game.serverUi;
 
-            if (game.GetRuntimeId() == 0)
+            if (game.motionState.RuntimeId() == 0)
                 return;
             std::lock_guard lock(uiState.mutex);
             uiState.inventoryUiOptions = {static_cast<int32_t>(p.leftTab),
@@ -412,7 +379,7 @@ namespace perlin {
         });
 
         game.On<SetPlayerFurnaceOptionsPacket>([&game](const SetPlayerFurnaceOptionsPacket& p) {
-            if (game.GetRuntimeId() == 0)
+            if (game.motionState.RuntimeId() == 0)
                 return;
             const int type = static_cast<int>(p.furnaceType);
             if (type < 1 || type > 3)
@@ -540,7 +507,7 @@ namespace perlin {
                 return e.entryType != Type::Remove && e.entryType != Type::FakePlayer;
             });
             const std::vector<session::TabPlayer> players =
-                needsPlayers ? game.PlayerList() : std::vector<session::TabPlayer>{};
+                needsPlayers ? game.serverUi.PlayerList() : std::vector<session::TabPlayer>{};
             std::lock_guard<std::mutex> lk(uiState.mutex);
             uiState.scoreboardCache.Invalidate();
             for (const auto& e : p.entries) {

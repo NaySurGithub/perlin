@@ -149,7 +149,7 @@ namespace perlin {
         std::lock_guard lock(statusMutex);
         Vitals current = playerState.vitals;
         current.regeneration = current.hungerEffect = current.poison = current.wither = false;
-        const uint64_t now = LastAuthTick();
+        const uint64_t now = motionState.LastAuthTick();
         for (const ActiveEffect& effect : playerState.activeEffects) {
             if (physics::bds::StatusEffectTicksAt(effect.duration, effect.appliedTick, now) == 0)
                 continue;

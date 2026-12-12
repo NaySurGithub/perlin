@@ -90,13 +90,13 @@ namespace perlin {
         const bool sneak = sneakToggle ? sneakLatch : input.IsDown(Action::Sneak);
         const bool sprint =
             sprintToggle ? (sprintLatch || input.InjectedDown(Action::Sprint)) : input.IsDown(Action::Sprint);
-        const bool riding = session.RidingUid() != 0;
+        const bool riding = session.Movement().RidingUid() != 0;
         const bool usingItem = itemSlow && input.IsDown(Action::Use) &&
                                (!itemSlowUntil || tickCounter < itemSlowUntil) && !riding;
         const float forward = input.Axis(Action::Forward, Action::Back),
                     strafe = input.Axis(Action::Right, Action::Left);
         const auto vitals = session.GetVitals();
-        tooHungryToSprint = vitals.known && vitals.hunger <= 6 && !session.MayFly();
+        tooHungryToSprint = vitals.known && vitals.hunger <= 6 && !session.Player().MayFly();
         bool blind = false;
         int jumpBoost = 0, levitation = 0;
         for (const auto& effect : session.GetEffects()) {
@@ -114,7 +114,7 @@ namespace perlin {
                          usingItem, blind))
             session.javaPlayer.SetSprintingAttribute(sprinting);
         bool flyChanged = sendStartFlying || sendStopFlying;
-        if (session.MayFly() && !session.Spectator() && jump && !jumpHeld) {
+        if (session.Player().MayFly() && !session.Spectator() && jump && !jumpHeld) {
             if (flyTapTicks > 0) {
                 flying = !flying;
                 flyChanged = true;
@@ -153,16 +153,16 @@ namespace perlin {
         if (modern && !riding && !session.Spectator()) {
             const auto chest = session.javaInventory.PlayerStack(6);
             if (physics::java1122::CanStartElytra(jump, javaJumpInput, state.onGround, state.vy, flying,
-                                                  session.ServerGliding(), chest.id == 443 && chest.count > 0,
-                                                  chest.damage))
+                                                  session.Player().ServerGliding(),
+                                                  chest.id == 443 && chest.count > 0, chest.damage))
                 session.javaPlayer.SendStartElytra();
         }
         javaJumpInput = jump;
         // EntityPlayerSP.isSneaking: movementInput.sneak && !sleeping.
-        const bool asleep = session.Sleeping();
+        const bool asleep = session.Player().Sleeping();
         sneaking = sneak && !asleep;
         swimming = crawling = false;
-        gliding = modern && session.ServerGliding() && !flying && !riding && !asleep;
+        gliding = modern && session.Player().ServerGliding() && !flying && !riding && !asleep;
         physics::java189::Controls controls;
         controls.forward = forward;
         controls.strafe = strafe;
@@ -175,7 +175,7 @@ namespace perlin {
         // IAttributeInstance: the sprint modifier (0.30000001192092896, operation 2) is applied in
         // double precision and read back as a float by getAIMoveSpeed.
         controls.speed = session.javaPlayer.MovementSpeed();
-        controls.flySpeed = session.FlySpeed();
+        controls.flySpeed = session.Player().FlySpeed();
         controls.jumpBoost = jumpBoost;
         controls.depthStrider = session.WaterWalkSpeedEnchant();
         state.yaw = javaYaw;
@@ -183,10 +183,10 @@ namespace perlin {
         std::optional<movement::MoveInput::JavaVehiclePose> vehiclePose;
         entity::Entity mount;
         const bool javaBoatMounted = modern && riding &&
-                                     session.Entities().FindUnique(session.RidingUid(), mount) &&
+                                     session.Entities().FindUnique(session.Movement().RidingUid(), mount) &&
                                      mount.type == "minecraft:boat";
-        const bool driveBoat =
-            javaBoatMounted && session.RidingAsDriver() && !asleep && !session.javaWorld.CameraEntity();
+        const bool driveBoat = javaBoatMounted && session.Movement().RidingAsDriver() && !asleep &&
+                               !session.javaWorld.CameraEntity();
         if (!driveBoat)
             javaBoatRuntime = 0;
         if (modern)
@@ -219,7 +219,8 @@ namespace perlin {
                     javaBoat.medium = physics::java1122::SenseBoat(javaBoat, world).medium;
                 }
                 std::vector<physics::Box> entityBoxes;
-                session.Entities().SnapshotJavaCollisionBoxes(session.RidingUid(), entityBoxes, true);
+                session.Entities().SnapshotJavaCollisionBoxes(session.Movement().RidingUid(), entityBoxes,
+                                                              true);
                 physics::java189::BorderedWorld bounded(world, session.javaWorld.Border(), state,
                                                         entityBoxes);
                 const physics::java1122::BoatControls rowing{
@@ -266,7 +267,8 @@ namespace perlin {
             // vehicle boxes, not the previous render-frame's Bedrock snapshot.
             std::vector<physics::Box> entityBoxes;
             if (!controls.noClip)
-                session.Entities().SnapshotJavaCollisionBoxes(session.RidingUid(), entityBoxes, modern);
+                session.Entities().SnapshotJavaCollisionBoxes(session.Movement().RidingUid(), entityBoxes,
+                                                              modern);
             physics::java189::BorderedWorld bounded(world, session.javaWorld.Border(), state, entityBoxes);
             if (modern) {
                 physics::java1122::Tick(state, controls, bounded, javaPitch, gliding, levitation);
@@ -294,7 +296,7 @@ namespace perlin {
         const int bowTicks = fovBow ? static_cast<int>(std::min<uint64_t>(
                                           tickCounter >= itemUseStart ? tickCounter - itemUseStart : 0, 20))
                                     : -1;
-        fov.Tick(JavaMovementFovTarget(controls.speed, session.WalkSpeed(), flying, bowTicks, false,
+        fov.Tick(JavaMovementFovTarget(controls.speed, session.Player().WalkSpeed(), flying, bowTicks, false,
                                        fovEffectsEnabled ? 1.0f : 0.0f));
         GameSession::MoveInput packet;
         packet.javaPosition = std::array<double, 3>{state.x, state.y, state.z};
@@ -350,7 +352,7 @@ namespace perlin {
             in.sprint = sprinting;
             in.sneak = sneaking;
             in.flying = flying;
-            tickObserver(session.LastAuthTick(), state, in);
+            tickObserver(session.Movement().LastAuthTick(), state, in);
         }
     }
 

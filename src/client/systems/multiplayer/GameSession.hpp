@@ -116,6 +116,12 @@ namespace perlin {
         java::Screens javaScreens{*this};
         java::WorldActions javaWorld{*this};
 
+        const session::LocalPlayerState& Player() const;
+        const session::WorldState& World() const;
+        const session::ServerUiState& ServerUi() const;
+        const session::MovementState& Movement() const;
+        const session::LoadingProgress& Loading() const;
+
         session::PlayerActions& Actions();
         session::InventoryActions& Inventory();
         void PumpInventory();
@@ -128,7 +134,6 @@ namespace perlin {
         GameSession& operator=(const GameSession&) = delete;
 
         const std::string& PlayerName() const;
-        std::string WorldName() const;
         void SetPlayerName(const std::string& name);
         void SetNetherNetSignaling(SignalingRoute route);
         void FailConnect(std::string error);
@@ -143,13 +148,11 @@ namespace perlin {
         // Whether to join a server on an older Minecraft version, with a warning, or refuse it.
         void SetJoinOlderServers(bool on);
         void SetChunkRadius(int r);
-        int RequestedRadius() const;
         void SetProtocolOverride(int protocol, std::string version);
         void RequestChunkRadiusNow();
         void SetNearRadius(int r);
         int NearRadius() const;
         void SetMaxViewDistance(int r);
-        int GrantedRadius() const;
 
         bool Connect(const std::string& host, uint16_t port);
         void SelectJavaVersion(java::Version version);
@@ -163,11 +166,6 @@ namespace perlin {
         void SetPackDirectory(const std::string& dir);
         std::vector<PackDownloader::PackFile> ServerPackFiles() const;
         bool Transferring() const;
-        bool FlatWorld() const;
-        // Changes with every StartGame, across sessions too: the local player starts over in a new world
-        // instead of keeping the position it had in the last one.
-        uint64_t WorldSerial() const;
-        bool Hardcore() const;
 
         void Update();
 
@@ -200,8 +198,6 @@ namespace perlin {
         }
 
         using PlayerPose = session::PlayerPose;
-        PlayerPose GetPose() const;
-        uint64_t GetRuntimeId() const;
         void EndBlockActionTick();
         void EndItemUseOn();
         bool TakeBlockNamesLearned();
@@ -222,8 +218,6 @@ namespace perlin {
         bool RunBookCommand(uint64_t token, size_t page, size_t action);
 
         bool TakeDduiScreen(ui::DduiScreen& out);
-        bool ReadDduiScreen(const ui::DduiScreen& screen, json::Value& out, uint64_t& revision) const;
-        bool DduiScreenIsOpen(uint32_t id) const;
         bool SendDduiUpdate(const ui::DduiScreen& screen, const std::string& path, const json::Value& value);
         bool CloseDduiScreen(uint32_t id, const std::string& reason);
         bool TakeFormClosed();
@@ -234,16 +228,10 @@ namespace perlin {
         ScoreboardView Scoreboard() const;
         bool TakeToast(ServerToast& out);
         bool TakePickItemNotice(GuiDataState::Notice& out);
-        GuiDataState::Flash PickItemFlash() const;
         void TickServerGui();
         void ResetServerGui();
         using InventoryUiOptions = session::InventoryUiOptions;
         using FurnaceUiOptions = session::FurnaceUiOptions;
-        InventoryUiOptions GetInventoryUiOptions() const;
-        FurnaceUiOptions GetFurnaceUiOptions(int type) const;
-        uint32_t InputLocks() const;
-        bool IsImmobile() const;
-        uint32_t HiddenHud() const;
         std::atomic<bool> serverAuthBreaking{true};
         mutable std::mutex brandMutex;
         std::string serverBrand;
@@ -255,23 +243,15 @@ namespace perlin {
         bool TakeVehicleCorrection(VehicleCorrection& out);
         std::optional<std::array<float, 3>> OwnSeatOffset() const;
 
-        std::string OwnNameTag() const;
-        bool RidingAsDriver() const;
         void SetPredictedVehicle(uint64_t runtime);
 
         using ServerMotion = session::ServerMotion;
-        uint64_t LastAuthTick() const;
-        uint64_t CorrectionCount() const;
         using CommandResult = session::CommandResult;
-        CommandResult LastCommandResult() const;
         bool TakeServerMotion(ServerMotion& out);
-        float MovementSpeedAttribute() const;
         using EffectState = session::EffectState;
         float PredictedMovementSpeed(bool sprinting, std::optional<float> freezeStrength = std::nullopt,
                                      std::span<const EffectState> effects = {});
         using MovementAttributeState = session::MovementAttributeState;
-        MovementAttributeState CaptureMovementAttribute() const;
-        std::array<bool, 4> MovementAttributePresence() const;
         static void ApplyMovementAttribute(MovementAttributeState& state,
                                            const proto::PlayerAttributesEntry& entry);
         static float PredictedMovementSpeed(MovementAttributeState& state, bool sprinting,
@@ -286,16 +266,7 @@ namespace perlin {
         std::vector<AttributeUpdate> TakeAttributeUpdates();
         using FreezeUpdate = session::FreezeUpdate;
         std::vector<FreezeUpdate> TakeFreezeUpdates();
-        std::optional<proto::PlayerAttributesEntry> MovementAttribute() const;
-        bool ServerSprinting() const;
-        bool ServerSwimming() const;
-        std::array<float, 2> ActorSize() const;
-        float OwnScale() const;
-        float UnderwaterMovementSpeedAttribute() const;
-        float LavaMovementSpeedAttribute() const;
-        std::optional<float> AirDragAttribute() const;
         void ArmPredictionSync();
-        bool Initialized() const;
         void NoteBrokenSupport(int x, int y, int z, std::vector<std::pair<int, uint16_t>> above);
         void QueueInputFlag(uint32_t flag);
         void PruneChunks(int centerChunkX, int centerChunkZ, int radiusChunks);
@@ -325,47 +296,27 @@ namespace perlin {
         std::string lastSentSkinName;
         uint64_t lastLocalOrbMs = 0;
         float lastOrbX = 0.0f, lastOrbY = 0.0f, lastOrbZ = 0.0f;
-        uint32_t CommandsVersion() const;
-        std::vector<ui::CommandInfo> Commands() const;
         using TabPlayer = session::TabPlayer;
-        std::vector<TabPlayer> PlayerList() const;
-        std::vector<std::string> PlayerNames() const;
         void ReloadChunks();
         bool SendLatencyReply(uint64_t timestamp);
         using BlockCrack = session::BlockCrack;
         std::vector<BlockCrack> Cracks();
         void ClearCrack(int x, int y, int z);
-        bool DeathPending() const;
         void ClearDeath();
-        std::string DeathCause() const;
         void SetPose(float x, float y, float z, float yaw, float pitch);
-        bool HaveBlockPos() const;
-        bool GetWorldTime(int64_t& outDay, int& outTicksOfDay) const;
-        bool GetWorldTicks(double& outTicks) const;
         void SetDayCycle(bool running);
         void SetEmbeddedPaused(bool paused);
-        bool IsEmbeddedPaused() const;
         using WorldSettings = session::WorldSettings;
         using AdventureSettings = session::AdventureSettings;
         static constexpr int kTotemScreenAnimation = 1000;
         using ScreenAnimation = session::ScreenAnimation;
         ScreenAnimation TakeScreenAnimation();
         bool TakeCreditsRequest();
-        AdventureSettings Adventure() const;
-        WorldSettings World() const;
         int OwnPermission() const;
-        int DimensionId() const;
         void NoteModChunk(bool loaded, int x, int z) const;
-        bool DimensionChanging() const;
-        uint32_t HurtCount() const;
         using HurtSource = session::HurtSource;
-        HurtSource LatestHurtSource() const;
-        float RainTarget() const;
-        float ThunderTarget() const;
         void NoteTime(int64_t totalOrTod);
         void NoteClock(int64_t time, bool paused);
-        void GetBlockPos(int out[3]) const;
-        bool GetSpawn(float out[3]) const;
 
         void SetPacketHandler(PacketHandler h);
         void SetDroppedPackets(std::vector<uint32_t> ids);
@@ -406,33 +357,15 @@ namespace perlin {
         DisconnectInfo GetDisconnectInfo() const;
         bool RequestReconnect();
         int ServerProtocol() const;
-        bool MayFly() const;
-        bool Instabuild() const;
-        bool MayMine() const;
         bool TakeChargedItemUseReset();
         bool TakeServerStoppedUsingItem();
-        bool IsFlying() const;
-        uint32_t AbilitiesSeq() const;
         void ApplyGameTypeAbilities(int worldGameType);
-        bool Invisible() const;
-        bool Sleeping() const;
-        bool ServerGliding() const;
-        bool PushTowardsClosestSpace() const;
-        std::array<uint64_t, 2> OwnActorFlags() const;
         // Protocol 5 is "default", not Survival. Resolve it once here for all
         // UI, inventory, player physics and mod consumers of the local mode.
         int GameType() const;
         bool Spectator() const;
         bool NoClip() const;
-        float FlySpeed() const;
-        float VFlySpeed() const;
-        float WalkSpeed() const;
-        uint64_t CurrentServerTick() const;
-        bool HaveStartPos() const;
-        void GetStartPos(float out[3]) const;
         bool ColumnSettled(int cx, int cz) const;
-        bool HaveWorldSpawn() const;
-        void GetWorldSpawn(int out[3]) const;
 
         using ItemStackInfo = session::ItemStackInfo;
         using Vitals = session::Vitals;
@@ -457,8 +390,6 @@ namespace perlin {
         Vitals GetVitals() const;
 
         using LocatorWaypoint = session::LocatorWaypoint;
-        std::vector<LocatorWaypoint> GetLocatorWaypoints() const;
-        std::map<int64_t, std::optional<glm::vec3>> GetTrackedPlayerLocations() const;
         InventoryView GetInventory() const;
         EquipmentSnapshot<ItemStackInfo> GetEquipment() const;
         std::array<ItemStackInfo, 4> GetArmor() const;
@@ -485,8 +416,6 @@ namespace perlin {
         void SetUseOffhand(bool v);
         bool UsingOffhand() const;
         void SetAttackOffhand(bool v);
-        int64_t RidingUid() const;
-        int64_t SelfUid() const;
         bool DropInventorySlot(int slot, bool whole);
         std::vector<EffectState> GetEffects() const;
         using EffectUpdate = session::EffectUpdate;
@@ -519,8 +448,6 @@ namespace perlin {
         Level& NetLevel();
         BlockEntityStore& BlockEntities();
         const BlockEntityStore& BlockEntities() const;
-        bool HasSpawn() const;
-        int ChunksReceived() const;
         void PumpRequests(int budget);
         int PendingSubChunkRequests() const;
 

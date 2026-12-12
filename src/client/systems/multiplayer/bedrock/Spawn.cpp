@@ -10,7 +10,7 @@
 namespace perlin {
     void bedrock::Session::FinishLoadingIfReady() {
         const auto now = std::chrono::steady_clock::now();
-        const auto current = game.GetPose();
+        const auto current = game.motionState.Pose();
         const bool initialRemoteSpawn = game.loadProgress.spawnSeen && !game.loadProgress.repeatSpawn &&
                                         !game.worldState.dimAckPending && net && !net->IsLocalLoopback() &&
                                         now - game.loadProgress.spawnAt >= std::chrono::seconds(1);
@@ -22,9 +22,9 @@ namespace perlin {
             });
         const bool waitingForTerrain = ready == session::SpawnTerrain::Wait;
         // Some proxies send PlayerSpawn and wait for its ACK before sending any terrain.
-        if (waitingForTerrain &&
-            !session::CanAcknowledgeSpawnBeforeTerrain(
-                initialRemoteSpawn, current.known, game.ChunksReceived(), game.loadProgress.viewRadiusChunks))
+        if (waitingForTerrain && !session::CanAcknowledgeSpawnBeforeTerrain(
+                                     initialRemoteSpawn, current.known, game.loadProgress.ChunksReceived(),
+                                     game.loadProgress.viewRadiusChunks))
             return;
         // Some older proxies omit PlayerSpawn; tolerate that only after terrain actually exists.
         if (!game.loadProgress.spawnSeen && now - game.loadProgress.startGameAt <= std::chrono::seconds(8))
@@ -92,14 +92,14 @@ namespace perlin {
             return;
         Log("bedrock", "dimension {} loaded, acknowledging", world.dimensionId.load());
         if (PERLIN_ENV("PERLIN_BLOCK_DEBUG")) {
-            const auto current = game.GetPose();
+            const auto current = game.motionState.Pose();
             const bool settled = game.ColumnSettled(static_cast<int>(std::floor(current.x)) >> 4,
                                                     static_cast<int>(std::floor(current.z)) >> 4);
             const auto elapsed = std::chrono::duration_cast<std::chrono::milliseconds>(
                                      std::chrono::steady_clock::now() - world.dimAckSince)
                                      .count();
             Log("bedrock", "dimension_ack afterAuthTick={} elapsedMs={} columnSettled={} pos=({},{},{})",
-                game.LastAuthTick(), elapsed, settled, current.x, current.y, current.z);
+                game.motionState.LastAuthTick(), elapsed, settled, current.x, current.y, current.z);
         }
         game.interactions.SendPlayerAction(static_cast<uint32_t>(proto::Action::DimensionChangeAck), 0, 0, 0,
                                            0);

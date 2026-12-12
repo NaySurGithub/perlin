@@ -153,7 +153,7 @@ namespace perlin {
                 return;
             if (PERLIN_ENV("PERLIN_BLOCK_DEBUG"))
                 Log("effect", "id={} event={} duration={} serverTick={} afterAuthTick={}", p.effectId,
-                    static_cast<int>(p.eventId), p.duration, p.tick, game.LastAuthTick());
+                    static_cast<int>(p.eventId), p.duration, p.tick, game.motionState.LastAuthTick());
             const bool on = p.eventId != MobEffectPacketEventId::Remove;
             std::lock_guard lock(game.statusMutex);
             player.pendingEffectUpdates.push_back(
@@ -168,7 +168,7 @@ namespace perlin {
                 return;
             }
 
-            const uint64_t now = game.LastAuthTick();
+            const uint64_t now = game.motionState.LastAuthTick();
             const uint64_t stamp = p.tick != 0 ? p.tick : now;
             physics::bds::StatusEffectValue value{p.amplifier,
                                                   physics::bds::StatusEffectTicksAt(p.duration, stamp, now),
