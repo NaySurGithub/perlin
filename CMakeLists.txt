@@ -792,6 +792,19 @@ foreach(PERLIN_STRICT_MATH_SOURCE IN ITEMS
     endif()
 endforeach()
 
+set(PERLIN_ENTITY_TRACKER_SOURCES
+    src/client/systems/model/EntityTracker.cpp
+    src/client/systems/model/EntityMotion.cpp)
+
+set(PERLIN_ENTITY_RENDERER_SOURCES
+    src/client/systems/entity/EntityRenderer.cpp
+    src/client/systems/entity/EntityAnimation.cpp
+    src/client/systems/entity/EntityPose.cpp
+    src/client/systems/entity/EntityDraw.cpp
+    src/client/systems/entity/EntityEffects.cpp
+    src/client/systems/entity/EntityOverlays.cpp
+    src/client/systems/entity/BlockEntityDraw.cpp)
+
 include(CheckIPOSupported)
 if(EMSCRIPTEN OR ANDROID OR PERLIN_IOS)
     set(PERLIN_IPO OFF)
@@ -801,9 +814,9 @@ endif()
 if(PERLIN_IPO AND PERLIN_LTO)
     set_property(TARGET Perlin PROPERTY INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
     if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-        set_property(SOURCE src/client/systems/entity/EntityRenderer.cpp APPEND PROPERTY COMPILE_OPTIONS -fno-lto)
+        set_property(SOURCE ${PERLIN_ENTITY_RENDERER_SOURCES} APPEND PROPERTY COMPILE_OPTIONS -fno-lto)
     elseif(MSVC)
-        set_property(SOURCE src/client/systems/entity/EntityRenderer.cpp APPEND PROPERTY COMPILE_OPTIONS /GL-)
+        set_property(SOURCE ${PERLIN_ENTITY_RENDERER_SOURCES} APPEND PROPERTY COMPILE_OPTIONS /GL-)
     endif()
 endif()
 
@@ -818,7 +831,7 @@ endif()
 include(cmake/PerlinFFmpeg.cmake)
 if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     enable_testing()
-    add_executable(skin_lifetime_selftest tests/skin_lifetime_selftest.cpp src/client/systems/model/EntityTracker.cpp)
+    add_executable(skin_lifetime_selftest tests/skin_lifetime_selftest.cpp ${PERLIN_ENTITY_TRACKER_SOURCES})
     target_include_directories(skin_lifetime_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(skin_lifetime_selftest PRIVATE cxx_std_23)
     add_test(NAME skin_lifetime_selftest COMMAND skin_lifetime_selftest)
@@ -897,7 +910,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     endif()
     add_test(NAME chat_mention_selftest COMMAND chat_mention_selftest)
     add_executable(fps_v6_selftest tests/fps_v6_selftest.cpp
-        src/client/systems/model/EntityTracker.cpp src/client/systems/renderer/DynamicLights.cpp)
+        ${PERLIN_ENTITY_TRACKER_SOURCES} src/client/systems/renderer/DynamicLights.cpp)
     target_include_directories(fps_v6_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(fps_v6_selftest PRIVATE cxx_std_23)
     target_link_libraries(fps_v6_selftest PRIVATE Threads::Threads)
@@ -1191,7 +1204,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_include_directories(mod_support_selftest PRIVATE src ${PERLIN_API_INCLUDE_DIRS})
     target_compile_features(mod_support_selftest PRIVATE cxx_std_23)
     add_test(NAME mod_support_selftest COMMAND mod_support_selftest)
-    add_executable(actor_lerp_selftest tests/actor_lerp_selftest.cpp src/client/systems/model/EntityTracker.cpp)
+    add_executable(actor_lerp_selftest tests/actor_lerp_selftest.cpp ${PERLIN_ENTITY_TRACKER_SOURCES})
     target_include_directories(actor_lerp_selftest PRIVATE src "${glm_SOURCE_DIR}")
     target_compile_features(actor_lerp_selftest PRIVATE cxx_std_23)
     add_test(NAME actor_lerp_selftest COMMAND actor_lerp_selftest)
@@ -1202,7 +1215,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(block_palette_selftest PRIVATE cxx_std_23)
     add_test(NAME block_palette_selftest COMMAND block_palette_selftest "${CMAKE_CURRENT_SOURCE_DIR}/resources/data/blocks/block_states.json" "${CMAKE_CURRENT_SOURCE_DIR}/resources/data/blocks/block_versions.json")
     add_executable(entity_render_selftest tests/entity_render_selftest.cpp
-        src/client/systems/entity/EntityQuery.cpp src/client/systems/model/EntityTracker.cpp src/client/systems/entity/BlockEntityView.cpp
+        src/client/systems/entity/EntityQuery.cpp ${PERLIN_ENTITY_TRACKER_SOURCES} src/client/systems/entity/BlockEntityView.cpp
         src/client/systems/model/BlockEntities.cpp src/client/systems/attachable/Geometry.cpp
         src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Molang.cpp src/util/JsonValue.cpp
         src/world/level/block/BlockPalette.cpp src/util/Json.cpp)
@@ -1211,7 +1224,7 @@ if(PERLIN_BUILD_TESTS AND NOT EMSCRIPTEN AND NOT ANDROID AND NOT PERLIN_IOS)
     target_compile_features(entity_render_selftest PRIVATE cxx_std_23)
     add_test(NAME entity_render_selftest COMMAND entity_render_selftest)
     add_executable(molang_query_selftest tests/molang_query_selftest.cpp
-        src/client/systems/entity/EntityQuery.cpp src/client/systems/model/EntityTracker.cpp src/client/systems/entity/BlockEntityView.cpp
+        src/client/systems/entity/EntityQuery.cpp ${PERLIN_ENTITY_TRACKER_SOURCES} src/client/systems/entity/BlockEntityView.cpp
         src/client/systems/model/BlockEntities.cpp src/client/systems/attachable/Geometry.cpp
         src/client/systems/attachable/Animation.cpp src/client/systems/attachable/Molang.cpp src/util/JsonValue.cpp
         src/world/level/block/BlockPalette.cpp src/util/Json.cpp)

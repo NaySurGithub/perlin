@@ -357,6 +357,7 @@ namespace perlin::entity {
         bool FindUnique(int64_t uid, Entity& out) const;
 
     private:
+        Entity* FindLocked(uint64_t rid);
         void AttachSkinLocked(Entity& e);
         Entity& PrepareSpawnLocked(uint64_t rid, int64_t uid, const std::string& type, const std::string& uuid = {});
         void UnindexLocked(const Entity& e) const;
